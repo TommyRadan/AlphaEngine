@@ -18,10 +18,11 @@
 #   --fix            reformat with clang-format instead of failing on a diff
 #   --preset <name>  configure / build preset from CMakePresets.json (default: debug)
 #   --frames <n>     smoke-run length in frames (default: 300, as in CI)
-#   --demos          also build and smoke-run every alpha_demo_* executable
+#   --demos          also smoke-run every project under projects/ besides the default one
 #   --capture <dir>  also write a reproducible capture into <dir>: a screenshot and the
-#                    per-frame statistics of each executable run, at a fixed 1/60 s frame
-#                    time; compare two with scripts/compare_capture.py dir <a> <b>
+#                    per-frame statistics of each project run (AlphaEngine.* for the default,
+#                    <project>.* for the rest), at a fixed 1/60 s frame time; compare two with
+#                    scripts/compare_capture.py dir <a> <b>
 #   --no-tidy        skip clang-tidy
 #   --no-tests       skip the unit tests
 #   --no-smoke       skip the smoke runs
@@ -68,8 +69,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-source_dirs=(core platform runtime assets rendering_engine editor external tests)
-spdx_paths=(core platform runtime assets rendering_engine editor external tests shaders cmake scripts CMakeLists.txt .github/workflows)
+source_dirs=(core platform runtime assets rendering_engine editor app external tests)
+spdx_paths=(core platform runtime assets rendering_engine editor app external tests shaders cmake scripts CMakeLists.txt .github/workflows)
 log_dir="$repo_root/build-logs"
 mkdir -p "$log_dir"
 
@@ -187,7 +188,7 @@ if [ "$run_tidy" = 1 ]; then
         esac
     done
     if [ "$all" = 1 ]; then
-        tidy_pattern="$repo_root/(runtime|core|platform|assets|rendering_engine|editor|external|tests)/"
+        tidy_pattern="$repo_root/(runtime|core|platform|assets|rendering_engine|editor|app|external|tests)/"
     elif [ ${#tidy_sources[@]} -gt 0 ]; then
         tidy_pattern=$(printf '%s\n' "${tidy_sources[@]}" | sort -u | sed 's/[.[\*^$()+?{|]/\\&/g' | paste -sd '|')
     else
@@ -200,7 +201,7 @@ if [ "$run_tidy" = 1 ]; then
     else
         run-clang-tidy-18 -p build-tidy -quiet "$tidy_pattern" > "$log_dir/tidy.log" 2>&1
         tidy_exit=$?
-        warnings=$(grep -E "^$repo_root/(runtime|core|platform|assets|rendering_engine|editor|external|tests)/.*(warning|error):" "$log_dir/tidy.log" | sort -u)
+        warnings=$(grep -E "^$repo_root/(runtime|core|platform|assets|rendering_engine|editor|app|external|tests)/.*(warning|error):" "$log_dir/tidy.log" | sort -u)
         if [ "$tidy_exit" != 0 ] || [ -n "$warnings" ]; then
             echo "$warnings" | head -40
             record "clang-tidy" FAIL "see build-logs/tidy.log"
@@ -225,11 +226,24 @@ if [ "$run_tests" = 1 ] && [ "$built" = 1 ] && [ "$tests_built" = 1 ]; then
 fi
 
 # ---- smoke runs ---------------------------------------------------------
-smoke() { # name executable log [extra env...]
-    local name=$1 exe=$2 log=$3; shift 3
+# The projects --demos adds: every directory under projects/ but the default one, showcase, which the build writes
+# beside the executable as the project.json AlphaEngine runs with no --project.
+demo_projects=()
+if [ "$demos" = 1 ]; then
+    for dir in projects/*/; do
+        name=$(basename "$dir")
+        [ "$name" = showcase ] || [ ! -f "$dir/project.json" ] || demo_projects+=("$name")
+    done
+fi
+smoke() { # name log [project] -- [extra env...]
+    local name=$1 log=$2 project_args=()
+    shift 2
+    if [ "${1:-}" != -- ]; then project_args=(--project "projects/$1"); shift; fi
+    shift
     if env "$@" VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
         ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
-        xvfb-run -a "$exe" --width 640 --height 360 --frames "$frames" --fail-on-error > "$log" 2>&1; then
+        xvfb-run -a ./Binaries/AlphaEngine "${project_args[@]}" --width 640 --height 360 --frames "$frames" \
+        --fail-on-error > "$log" 2>&1; then
         record "$name" pass "$frames frames"
     else
         grep -E '\[ERR\]|\[FTL\]|Validation' "$log" | head -20
@@ -238,25 +252,23 @@ smoke() { # name executable log [extra env...]
 }
 if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     section "smoke runs"
-    smoke "smoke" ./Binaries/AlphaEngine "$log_dir/smoke.log"
-    smoke "smoke (sync validation)" ./Binaries/AlphaEngine "$log_dir/smoke-sync.log" \
+    smoke "smoke" "$log_dir/smoke.log" --
+    smoke "smoke (sync validation)" "$log_dir/smoke-sync.log" -- \
         VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-    if [ "$demos" = 1 ]; then
-        for exe in Binaries/alpha_demo_*; do
-            [ -x "$exe" ] || continue
-            smoke "smoke $(basename "$exe")" "./$exe" "$log_dir/smoke-$(basename "$exe").log"
-        done
-    fi
+    for project in "${demo_projects[@]}"; do
+        smoke "smoke $project" "$log_dir/smoke-$project.log" "$project" --
+    done
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"
 fi
 
 # ---- capture ------------------------------------------------------------
-capture() { # executable
-    local exe=$1 name
-    name=$(basename "$exe")
+capture() { # name [project]
+    local name=$1 project_args=()
+    [ $# -gt 1 ] && project_args=(--project "projects/$2")
     if VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
-        xvfb-run -a "$exe" --width 640 --height 360 --frames "$frames" --frame-time 0.0166667 --fail-on-error \
+        xvfb-run -a ./Binaries/AlphaEngine "${project_args[@]}" --width 640 --height 360 --frames "$frames" \
+        --frame-time 0.0166667 --fail-on-error \
         --screenshot "$capture_dir/$name.png" --stats-out "$capture_dir/$name.jsonl" > "$log_dir/capture-$name.log" 2>&1; then
         record "capture $name" pass "${capture_dir%/}/$name.{png,jsonl}"
     else
@@ -267,12 +279,10 @@ capture() { # executable
 if [ -n "$capture_dir" ] && [ "$built" = 1 ]; then
     section "capture"
     mkdir -p "$capture_dir"
-    capture ./Binaries/AlphaEngine
-    if [ "$demos" = 1 ]; then
-        for exe in Binaries/alpha_demo_*; do
-            [ -x "$exe" ] && capture "./$exe"
-        done
-    fi
+    capture AlphaEngine
+    for project in "${demo_projects[@]}"; do
+        capture "$project" "$project"
+    done
 elif [ -n "$capture_dir" ]; then
     record "capture" skip "nothing built"
 fi

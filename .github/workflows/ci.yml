@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SOURCE_DIRS: "runtime core platform assets rendering_engine editor external tests"
+  SOURCE_DIRS: "runtime core platform assets rendering_engine editor app external tests"
   CLANG_VERSION: "18"
   # Dev packages every Linux job that configures the tree installs. SDL3 is
   # built from source via FetchContent and on Linux its CMake refuses to
@@ -86,7 +86,7 @@ jobs:
           # Every first-party source, shader, build file, script and workflow
           # must start with the SPDX identifier line (line 2 after a shebang).
           # Directory pathspecs recurse; vendor/ is deliberately not listed.
-          files=$(git ls-files -- core platform runtime assets rendering_engine editor external tests shaders cmake scripts CMakeLists.txt .github/workflows \
+          files=$(git ls-files -- core platform runtime assets rendering_engine editor app external tests shaders cmake scripts CMakeLists.txt .github/workflows \
             | grep -E '(\.(cpp|hpp|h|c|glsl|cmake|ps1|yml)|CMakeLists\.txt)$')
           echo "Checking $(echo "${files}" | wc -l) files"
           failed=0
@@ -165,18 +165,18 @@ jobs:
           # repo's top-level modules and not vendored sources that happen
           # to live under a like-named subdirectory (e.g. SDL3's
           # build/_deps/sdl3-src/src/core/).
-          pattern="${GITHUB_WORKSPACE}/(runtime|core|platform|assets|rendering_engine|editor|external|tests)/"
+          pattern="${GITHUB_WORKSPACE}/(runtime|core|platform|assets|rendering_engine|editor|app|external|tests)/"
           run-clang-tidy -p build -quiet "${pattern}"
 
   # ---------------------------------------------------------------------------
   # build-linux: compile the full AlphaEngine target (the Vulkan backend,
-  # glslang, ImGui), every demo executable (alpha_demos) and the unit tests
-  # (alpha_tests) with GCC and with Clang + libc++ on Linux, then run the
-  # unit tests, which need no window or GPU. The engine binaries themselves
-  # are not run interactively here — see the smoke job below for that — so
-  # this job proves that the tree compiles, links and passes its unit tests
-  # on both Linux toolchains; with only the MSVC matrix a Linux-only
-  # breakage would keep CI green.
+  # glslang, ImGui, and every game module the projects under projects/
+  # run), the demo target (alpha_demos) and the unit tests (alpha_tests)
+  # with GCC and with Clang + libc++ on Linux, then run the unit tests,
+  # which need no window or GPU. The engine binary itself is not run here
+  # — see the smoke job below for that — so this job proves that the tree
+  # compiles, links and passes its unit tests on both Linux toolchains;
+  # with only the MSVC matrix a Linux-only breakage would keep CI green.
   # ---------------------------------------------------------------------------
   build-linux:
     name: build (linux-${{ matrix.compiler }})
@@ -267,22 +267,27 @@ jobs:
       - name: Verify output
         run: |
           set -euo pipefail
-          for exe in Binaries/AlphaEngine Binaries/alpha_demo_*; do
-            if [ ! -x "${exe}" ]; then
-              echo "Missing ${exe}" >&2
-              exit 1
-            fi
-            echo "Built ${exe} ($(stat -c %s "${exe}") bytes)"
-          done
+          if [ ! -x Binaries/AlphaEngine ]; then
+            echo "Missing Binaries/AlphaEngine" >&2
+            exit 1
+          fi
+          echo "Built Binaries/AlphaEngine ($(stat -c %s Binaries/AlphaEngine) bytes)"
+          if [ ! -f Binaries/project.json ]; then
+            echo "Missing Binaries/project.json, the project AlphaEngine runs by default" >&2
+            exit 1
+          fi
 
   # ---------------------------------------------------------------------------
   # smoke: launches the real Debug binary headlessly under Xvfb, on Mesa's
   # software Vulkan implementation (lavapipe) with the Khronos validation
   # layer, for a bounded number of frames (--frames), and fails the step on
   # any [ERR] or [FTL] line (--fail-on-error) — so a validation message, not
-  # only a crash, fails CI. Run twice: once with the layer's default checks,
-  # once with synchronization validation added, which catches a different
-  # class of hazard (a missing barrier) the default checks miss.
+  # only a crash, fails CI. The default project runs twice: once with the
+  # layer's default checks, once with synchronization validation added,
+  # which catches a different class of hazard (a missing barrier) the
+  # default checks miss. Every other project under projects/ then runs
+  # once, for fewer frames, with the default checks: each installs game
+  # modules the default project does not.
   #
   # The unit tests (alpha_tests) run first, in the same Debug build, so the
   # sanitizer entry below runs them under the sanitizers too.
@@ -396,6 +401,22 @@ jobs:
             --width 640 --height 360 --frames 300 --fail-on-error \
             2>&1 | tee smoke-sync-validation.log
 
+      - name: Smoke run (demo projects)
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          for project in projects/*/; do
+            name=$(basename "${project}")
+            if [ "${name}" = showcase ]; then
+              continue
+            fi
+            echo "::group::${name}"
+            xvfb-run -a ./Binaries/AlphaEngine --project "${project}" \
+              --width 640 --height 360 --frames 60 --fail-on-error \
+              2>&1 | tee "smoke-project-${name}.log"
+            echo "::endgroup::"
+          done
+
       - name: Upload smoke logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -407,9 +428,9 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # build: Windows MSVC build matrix (Debug + Release), building the default
-  # target (AlphaEngine), then every demo executable (alpha_demos) and the
-  # unit tests (alpha_tests), which the default build leaves out, and
-  # running the unit tests. The Vulkan SDK is an
+  # target (AlphaEngine, with every game module), then the demo target
+  # (alpha_demos) and the unit tests (alpha_tests), which the default build
+  # leaves out, and running the unit tests. The Vulkan SDK is an
   # unconditional build dependency. The SDK comes from the LunarG installer
   # at a pinned version so the job is reproducible; CMake's find_package(Vulkan)
   # picks it up through the VULKAN_SDK environment variable. glslang is fetched
