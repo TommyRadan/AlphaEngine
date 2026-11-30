@@ -103,21 +103,29 @@ namespace runtime
         animator_component& operator=(const animator_component&) = delete;
 
         /**
-         * @brief A new animator over the same skeleton and clips, with the
-         *        same state machine and playback, for @c scene::clone.
+         * @brief The state machine (states, transitions) and current playback
+         *        (layers and the current state), opaque: what the registry's
+         *        @c "playback" handle field reads, so @c scene::clone gives
+         *        the copy the same playback the source has, sampling the same
+         *        pose the moment it is made.
          *
-         * The skeleton and clips are shared (both are immutable data), and
-         * the state machine (states, transitions) and current playback
-         * (layers and the current state) are copied, so the clone samples
-         * the same pose the source does the moment it is made. Node and skin
-         * bindings are never copied: @c scene::clone has no way to tell a
-         * binding into the cloned subtree (which could be remapped to the
-         * copy) from one to a node outside it (which could not), so a
-         * binding of either kind is dropped, with a warning, and the clone
-         * drives no nodes or meshes until @ref bind_node / @ref bind_skin are
-         * called again.
+         * The skeleton and clips are copied (shared, both being immutable
+         * data) through the @c "rig" field before it. Node and skin bindings
+         * are not part of it: a clone cannot tell a binding into the cloned
+         * subtree (which could be remapped to the copy) from one to a node
+         * outside it (which could not), so the copy drives no nodes or meshes
+         * until @ref bind_node / @ref bind_skin are called again.
          */
-        animator_component clone() const;
+        struct playback_state;
+
+        /** @brief A snapshot of this animator's @ref playback_state; null for an empty animator. */
+        std::shared_ptr<const playback_state> playback_snapshot() const;
+
+        /**
+         * @brief Restores @p state, taken from an animator over the same
+         *        skeleton and clips; ignored when either is null.
+         */
+        void restore_playback(const std::shared_ptr<const playback_state>& state);
 
         /**
          * @brief Makes @p target follow @p joint: while a clip animates the

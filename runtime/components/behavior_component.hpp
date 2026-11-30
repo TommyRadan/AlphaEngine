@@ -54,8 +54,8 @@ namespace runtime
      *
      * The deltas come from the clock of the engine whose scene the node
      * belongs to (@c runtime::services_of); in a scene no engine created
-     * both are zero. Move-only; cloned
-     * through @ref clone, which defers to @ref behavior::clone.
+     * both are zero. Move-only; cloned through @ref clone, which copies
+     * each behaviour (see there).
      */
     struct behavior_component
     {
@@ -102,15 +102,19 @@ namespace runtime
         behavior* add(node& owner, std::unique_ptr<behavior> logic);
 
         /**
-         * @brief A component carrying @ref behavior::clone of each of this
-         *        one's behaviours, for @c scene::clone.
+         * @brief A component carrying a copy of each of this one's
+         *        behaviours, for @c scene::clone.
          *
-         * A behaviour whose type does not implement @ref behavior::clone is
-         * left off the copy, with a warning naming it; when none of them
+         * A behaviour of a registered type is copied through the type
+         * registry (a new instance given its reflected fields); any other
+         * through @ref behavior::clone. One that cannot be copied either way
+         * is left off the copy, with a warning naming it; when none of them
          * can be copied the result is empty, so the store leaves the
-         * component off the copy.
+         * component off the copy. @p services are those of the scene the
+         * copy is made for (null for none): what a behaviour's factory and
+         * setters are handed, as in a scene load.
          */
-        std::optional<behavior_component> clone() const;
+        std::optional<behavior_component> clone(const engine_services* services) const;
 
         /** @brief Number of behaviours. */
         std::size_t size() const noexcept

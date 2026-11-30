@@ -135,11 +135,6 @@ namespace runtime
         }
     }
 
-    collider_component collider_component::clone() const
-    {
-        return collider_component{state().settings};
-    }
-
     physics::collider_settings collider_component::settings() const
     {
         return state().settings;

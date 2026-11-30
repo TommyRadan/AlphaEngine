@@ -63,11 +63,6 @@ namespace runtime
         void on_destroy();
         /** @brief Takes the body out of (or back into) the simulation with its node. */
         void on_active_changed(node& owner, bool active);
-        /**
-         * @brief A component with the same settings and current velocities,
-         *        for @c scene::clone. Listeners are not copied.
-         */
-        rigidbody_component clone() const;
 
         physics::rigidbody_settings settings() const;
         void set_settings(const physics::rigidbody_settings& settings);

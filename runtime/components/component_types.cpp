@@ -15,16 +15,20 @@
  *   is placed by its node, so it has no position or direction of its own.
  * - @c "mesh": the mesh as an asset reference (runtime/scene_assets.hpp)
  *   and the material as an object — @c "standard" (a full description),
- *   or @c "phong" / @c "basic" (the renderer's built-in instance).
- * - @c "renderable", @c "ui_element" and @c "animator": registered so they
- *   have names, but what they hold (a mesh source or a UI element built in
- *   code, a skeleton and clips from an imported model) has no data form
- *   yet, so a populated one is saved as a placeholder.
+ *   or @c "phong" / @c "basic" (the renderer's built-in instance). Both are
+ *   held as the shared mesh and material, which a clone shares.
+ * - @c "renderable" and @c "ui_element": registered so they have names,
+ *   but what they hold (a mesh source or a UI element built in code) has
+ *   no data form yet, so a populated one is saved as a placeholder and left
+ *   off a clone.
+ * - @c "animator": the skeleton and clips (@c "rig") and the state machine
+ *   and playback (@c "playback") as handle fields, which a clone copies;
+ *   they come from an imported model and have no data form yet, so a
+ *   populated animator is saved as a placeholder.
  * - @c "rigidbody": body type, mass, friction, restitution, damping,
  *   gravity scale and, for a dynamic body, its current velocities.
- * - @c "collider": shape, fitting, dimensions, offset and the trigger flag.
- *   A convex hull's explicit point list has no field kind yet, so such a
- *   collider is saved as a placeholder.
+ * - @c "collider": shape, fitting, dimensions, a convex hull's points, the
+ *   offset and the trigger flag.
  * - @c "audio_source": the clip as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
  */
@@ -34,7 +38,9 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
@@ -484,43 +490,55 @@ namespace
         return component.owned_material() != nullptr ? component.owned_material() : borrowed(component.material());
     }
 
-    bool set_mesh_reference(mesh_component& component,
-                            const std::string& reference,
-                            const runtime::engine_services* services)
+    std::string mesh_reference_of(const std::shared_ptr<rendering_engine::mesh_asset>& mesh)
     {
-        std::shared_ptr<rendering_engine::mesh_asset> mesh;
-        if (!reference.empty())
-        {
-            if (services == nullptr || services->assets == nullptr)
-            {
-                LOG_WRN("runtime::mesh_component: no asset cache to resolve mesh '%s' with", reference.c_str());
-                return false;
-            }
-            mesh = runtime::resolve_mesh_reference(*services->assets, reference);
-            if (mesh == nullptr)
-            {
-                return false;
-            }
-        }
-        component = mesh_component{material_handle(component), std::move(mesh)};
-        return true;
+        return mesh != nullptr ? runtime::mesh_reference(*mesh) : std::string{};
     }
 
-    bool set_material(mesh_component& component,
-                      const runtime::object_value& value,
-                      const runtime::engine_services* services)
+    std::optional<std::shared_ptr<rendering_engine::mesh_asset>> resolve_mesh(const std::string& reference,
+                                                                              const runtime::engine_services* services)
     {
-        std::shared_ptr<rendering_engine::material> material;
-        if (!value.empty())
+        if (reference.empty())
         {
-            material = build_material(value, services);
-            if (material == nullptr)
-            {
-                return false;
-            }
+            return std::shared_ptr<rendering_engine::mesh_asset>{};
         }
+        if (services == nullptr || services->assets == nullptr)
+        {
+            LOG_WRN("runtime::mesh_component: no asset cache to resolve mesh '%s' with", reference.c_str());
+            return std::nullopt;
+        }
+        std::shared_ptr<rendering_engine::mesh_asset> mesh =
+            runtime::resolve_mesh_reference(*services->assets, reference);
+        if (mesh == nullptr)
+        {
+            return std::nullopt;
+        }
+        return mesh;
+    }
+
+    void set_mesh(mesh_component& component, std::shared_ptr<rendering_engine::mesh_asset> mesh)
+    {
+        component = mesh_component{material_handle(component), std::move(mesh)};
+    }
+
+    std::optional<std::shared_ptr<rendering_engine::material>>
+    resolve_material(const runtime::object_value& value, const runtime::engine_services* services)
+    {
+        if (value.empty())
+        {
+            return std::shared_ptr<rendering_engine::material>{};
+        }
+        std::shared_ptr<rendering_engine::material> material = build_material(value, services);
+        if (material == nullptr)
+        {
+            return std::nullopt;
+        }
+        return material;
+    }
+
+    void set_material(mesh_component& component, std::shared_ptr<rendering_engine::material> material)
+    {
         component = mesh_component{std::move(material), component.mesh()};
-        return true;
     }
 
     std::string mesh_placeholder_reason(const mesh_component& component)
@@ -763,18 +781,22 @@ namespace
     void register_mesh(runtime::type_registry& registry)
     {
         registry.register_component<mesh_component>("mesh")
-            .field(
-                "mesh",
-                [](const mesh_component& c)
-                { return c.mesh() != nullptr ? runtime::mesh_reference(*c.mesh()) : std::string{}; },
-                set_mesh_reference)
+            .field("mesh", &mesh_component::mesh, set_mesh, mesh_reference_of, resolve_mesh)
             .asset("mesh")
             .construct_only()
             .field(
-                "material", [](const mesh_component& c) { return describe_material(c.material()); }, set_material)
+                "material",
+                material_handle,
+                set_material,
+                [](const std::shared_ptr<rendering_engine::material>& material)
+                { return describe_material(material.get()); },
+                resolve_material)
             .construct_only()
             .placeholder_reason(mesh_placeholder_reason)
-            .lossy_reason(mesh_lossy_reason);
+            .lossy_reason(mesh_lossy_reason)
+            .uncopyable_reason(
+                [](const mesh_component& c) -> std::string
+                { return c.has_private_mesh() ? "its mesh is a private upload, which cannot be shared" : ""; });
     }
 
     using runtime::collider_component;
@@ -867,14 +889,9 @@ namespace
             .when([](const collider_component& c) { return c.shape() == collider_shape::capsule; });
         add_collider_field(collider, "center", &collider_settings::center)
             .when([](const collider_component& c) { return c.shape() != collider_shape::convex_hull; });
+        add_collider_field(collider, "points", &collider_settings::points)
+            .when([](const collider_component& c) { return c.shape() == collider_shape::convex_hull; });
         add_collider_field(collider, "trigger", &collider_settings::is_trigger);
-        collider.placeholder_reason(
-            [](const collider_component& c) -> std::string
-            {
-                return c.shape() == collider_shape::convex_hull && !c.settings().points.empty()
-                           ? "a convex hull's point list has no field kind yet"
-                           : "";
-            });
     }
 
     using runtime::audio_source_component;
@@ -890,33 +907,29 @@ namespace
         source = audio_source_component{std::move(settings)};
     }
 
-    std::string clip_reference(const audio_source_component& source)
+    std::string clip_reference(const std::shared_ptr<core::audio_clip>& clip)
     {
-        const std::shared_ptr<core::audio_clip>& clip = source.clip();
         return clip != nullptr && !clip->key.empty() ? runtime::file_reference(clip->key) : std::string{};
     }
 
-    bool set_clip_reference(audio_source_component& source,
-                            const std::string& reference,
-                            const runtime::engine_services* services)
+    std::optional<std::shared_ptr<core::audio_clip>> load_clip(const std::string& reference,
+                                                               const runtime::engine_services* services)
     {
         if (reference.empty())
         {
-            source.set_clip(nullptr);
-            return true;
+            return std::shared_ptr<core::audio_clip>{};
         }
         if (services == nullptr || services->audio == nullptr)
         {
             LOG_WRN("runtime::audio_source_component: no audio mixer to load clip '%s' with", reference.c_str());
-            return false;
+            return std::nullopt;
         }
         std::shared_ptr<core::audio_clip> clip = services->audio->load_clip(core::os::utf8_path(reference));
         if (clip == nullptr)
         {
-            return false;
+            return std::nullopt;
         }
-        source.set_clip(std::move(clip));
-        return true;
+        return clip;
     }
 
     bool is_spatial(const audio_source_component& source)
@@ -927,7 +940,7 @@ namespace
     void register_audio(runtime::type_registry& registry)
     {
         registry.register_component<audio_source_component>("audio_source")
-            .field("clip", clip_reference, set_clip_reference)
+            .field("clip", &audio_source_component::clip, &audio_source_component::set_clip, clip_reference, load_clip)
             .asset("audio")
             .field("gain", &audio_source_component::gain, &audio_source_component::set_gain)
             .field("pitch", &audio_source_component::pitch, &audio_source_component::set_pitch)
@@ -982,6 +995,33 @@ namespace
 
         registry.register_component<runtime::audio_listener_component>("audio_listener");
     }
+    using runtime::animator_component;
+
+    // What an animator plays: the skeleton and clips of an imported model.
+    struct animator_rig
+    {
+        std::shared_ptr<const runtime::animation::skeleton> skeleton;
+        std::vector<std::shared_ptr<const runtime::animation::animation_clip>> clips;
+    };
+
+    void register_animator(runtime::type_registry& registry)
+    {
+        registry.register_component<animator_component>("animator")
+            .handle(
+                "rig",
+                [](const animator_component& c) { return animator_rig{c.skeleton(), c.clips()}; },
+                [](animator_component& c, animator_rig rig)
+                { c = animator_component{std::move(rig.skeleton), std::move(rig.clips)}; })
+            .construct_only()
+            .handle("playback", &animator_component::playback_snapshot, &animator_component::restore_playback)
+            .placeholder_reason(
+                [](const animator_component& c) -> std::string
+                {
+                    return c.skeleton() != nullptr || !c.clips().empty() ? "its skeleton, clips and bindings come from "
+                                                                           "an imported model and have no data form yet"
+                                                                         : "";
+                });
+    }
 } // namespace
 
 void runtime::register_component_types(type_registry& registry)
@@ -996,18 +1036,15 @@ void runtime::register_component_types(type_registry& registry)
 
     registry.register_component<runtime::renderable_component>("renderable")
         .placeholder_reason([](const runtime::renderable_component& c) -> std::string
-                            { return c.get() != nullptr ? "a renderable built in code has no data form yet" : ""; });
+                            { return c.get() != nullptr ? "a renderable built in code has no data form yet" : ""; })
+        .uncopyable_reason([](const runtime::renderable_component& c) -> std::string
+                           { return c.get() != nullptr ? "a renderable built in code cannot be copied" : ""; });
 
     registry.register_component<runtime::ui_element_component>("ui_element")
         .placeholder_reason([](const runtime::ui_element_component& c) -> std::string
-                            { return c.get() != nullptr ? "a UI element built in code has no data form yet" : ""; });
+                            { return c.get() != nullptr ? "a UI element built in code has no data form yet" : ""; })
+        .uncopyable_reason([](const runtime::ui_element_component& c) -> std::string
+                           { return c.get() != nullptr ? "a UI element built in code cannot be copied" : ""; });
 
-    registry.register_component<runtime::animator_component>("animator")
-        .placeholder_reason(
-            [](const runtime::animator_component& c) -> std::string
-            {
-                return c.skeleton() != nullptr || !c.clips().empty()
-                           ? "its skeleton, clips and bindings come from an imported model and have no data form yet"
-                           : "";
-            });
+    register_animator(registry);
 }

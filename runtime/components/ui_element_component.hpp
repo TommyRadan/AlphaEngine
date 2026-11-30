@@ -43,8 +43,8 @@ namespace runtime
      * render extraction (@ref runtime::extract_render_proxies) calls once per
      * frame: the element's quads are captured again only when its revision
      * moved. Move-only, and not cloneable (an element cannot be copied
-     * generically): a clone of the node leaves it off, with the store's
-     * warning.
+     * generically): a clone of the node leaves a populated one off, with a
+     * warning (its registered @c uncopyable_reason).
      */
     struct ui_element_component
     {

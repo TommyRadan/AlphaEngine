@@ -78,8 +78,3 @@ void runtime::audio_listener_component::on_active_changed(node& owner, bool acti
         audio->set_listener_enabled(m_token, active);
     }
 }
-
-runtime::audio_listener_component runtime::audio_listener_component::clone() const
-{
-    return audio_listener_component{};
-}

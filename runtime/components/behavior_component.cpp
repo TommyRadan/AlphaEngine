@@ -3,12 +3,14 @@
 
 #include <runtime/components/behavior_component.hpp>
 
+#include <typeindex>
 #include <typeinfo>
 #include <utility>
 
 #include <core/log.hpp>
 #include <core/time.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/reflection.hpp>
 
 namespace
 {
@@ -183,16 +185,33 @@ void runtime::behavior_component::on_destroy()
     m_behaviors.clear();
 }
 
-std::optional<runtime::behavior_component> runtime::behavior_component::clone() const
+std::optional<runtime::behavior_component> runtime::behavior_component::clone(const engine_services* services) const
 {
+    const type_registry& registry = default_type_registry();
     behavior_component copy;
     for (const entry& held : m_behaviors)
     {
-        std::unique_ptr<behavior> logic = held.logic->clone();
+        const behavior& source = *held.logic;
+        std::unique_ptr<behavior> logic;
+        const type_info* registered = registry.find(std::type_index{typeid(source)});
+        if (registered != nullptr && registered->category == type_category::behavior && registered->create_behavior)
+        {
+            logic = registered->create_behavior(services);
+            if (logic != nullptr &&
+                !registered->copy(dynamic_cast<const void*>(&source), dynamic_cast<void*>(logic.get()), services))
+            {
+                LOG_WRN("runtime::behavior_component: a field of behaviour '%s' could not be copied to the clone",
+                        registered->name.c_str());
+            }
+        }
+        else
+        {
+            logic = source.clone();
+        }
         if (!logic)
         {
-            const behavior& source = *held.logic;
-            LOG_WRN("runtime::behavior_component: behaviour type '%s' does not implement clone(); left off the clone",
+            LOG_WRN("runtime::behavior_component: behaviour type '%s' has no registered name and does not implement "
+                    "clone(); left off the clone",
                     typeid(source).name());
             continue;
         }
