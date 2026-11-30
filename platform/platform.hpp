@@ -72,13 +72,17 @@ namespace platform
 
     /**
      * @brief Adds the platform's sinks to @c core::logging: the @c engine.log
-     *        mirror beside the executable (@ref base_path), which keeps a copy
-     *        of the log when the console that launched the engine closes with
-     *        it, and the capture of SDL's own diagnostics, logged under the
-     *        @c "sdl" category at the level @c core::logging sets for it.
+     *        mirror in @p log_directory, which keeps a copy of the log when
+     *        the console that launched the engine closes with it, and the
+     *        capture of SDL's own diagnostics, logged under the @c "sdl"
+     *        category at the level @c core::logging sets for it.
+     *
+     * The engine passes its preference directory (@ref pref_path), which is
+     * writable wherever the game is installed; an empty @p log_directory, or
+     * one the file cannot be created in, leaves the mirror out.
      *
      * Call once, before @c LOG_INIT, so the mirror holds the log from its
      * first line.
      */
-    void install_log_sinks();
+    void install_log_sinks(const std::filesystem::path& log_directory);
 } // namespace platform

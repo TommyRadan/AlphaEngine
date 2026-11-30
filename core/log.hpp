@@ -26,8 +26,8 @@
  * exits) right after it; that is what lets @c main unwind, show the error dialog and tear the engine down.
  *
  * Sinks: every message is written to stderr and to each sink added through @ref core::logging::add_sink — the
- * platform module adds an engine.log mirror beside the executable and routes its OS library's own diagnostics in
- * through @ref core::logging::forward.
+ * platform module adds an engine.log mirror in the per-user preference directory and routes its OS library's own
+ * diagnostics in through @ref core::logging::forward.
  *
  * Every message that reaches the sinks is also kept in a bounded in-memory ring (@ref core::logging::recent_messages)
  * so a debug console can display the recent log without re-parsing the file.

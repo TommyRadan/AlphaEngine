@@ -76,9 +76,9 @@ namespace
 
 int main(int argc, char* argv[])
 {
-    // The engine.log mirror and SDL's own diagnostics join the log before
-    // its first line.
-    platform::install_log_sinks();
+    // The engine.log mirror, in the per-user preference directory, and
+    // SDL's own diagnostics join the log before its first line.
+    platform::install_log_sinks(platform::pref_path("AlphaEngine", "AlphaEngine"));
     LOG_INIT(argc, argv);
     core::os::install_crash_handler(&on_crash);
 
