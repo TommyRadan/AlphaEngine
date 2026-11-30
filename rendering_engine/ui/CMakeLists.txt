@@ -5,6 +5,7 @@
 # label), the layout rect that places them and the sprite batch they queue
 # their quads on, all in namespace rendering_engine::ui.
 target_sources(alpha_render PRIVATE
+    element.cpp
     element.hpp
     label.cpp
     label.hpp

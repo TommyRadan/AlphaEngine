@@ -70,15 +70,16 @@ namespace rendering_engine
             {
                 const std::size_t quads = proxy.data.groups[index].vertices.size() / vertices_per_quad;
                 const group_resources& group = resources.groups[index];
-                draw_item item{};
-                item.mat = mat;
-                item.vertex_buffer = group.vertex_buffer;
-                item.index_buffer = resources.index_buffer;
-                item.per_draw_bind_group = group.bind_group;
-                item.vertex_count = static_cast<uint32_t>(quads * vertices_per_quad);
-                item.index_count = static_cast<uint32_t>(quads * indices_per_quad);
-                item.vertex_stride = sizeof(ui_vertex);
-                m_draws.push_back(item);
+                ui_draw draw{};
+                draw.item.mat = mat;
+                draw.item.vertex_buffer = group.vertex_buffer;
+                draw.item.index_buffer = resources.index_buffer;
+                draw.item.per_draw_bind_group = group.bind_group;
+                draw.item.vertex_count = static_cast<uint32_t>(quads * vertices_per_quad);
+                draw.item.index_count = static_cast<uint32_t>(quads * indices_per_quad);
+                draw.item.vertex_stride = sizeof(ui_vertex);
+                draw.clip = proxy.data.clip;
+                m_draws.push_back(draw);
             }
         }
 

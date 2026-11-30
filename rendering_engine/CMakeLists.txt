@@ -24,6 +24,8 @@ target_sources(alpha_render PRIVATE
     renderer.hpp
     settings_registration.cpp
     settings_registration.hpp
+    ui_clip.cpp
+    ui_clip.hpp
     ui_draws.cpp
     ui_draws.hpp
     ui_proxy.hpp

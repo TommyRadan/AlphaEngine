@@ -67,6 +67,18 @@ namespace rendering_engine::ui
         return result;
     }
 
+    ui_clip layout_rect::as_clip() const
+    {
+        // resolve()'s corners, expanded: min = anchor_min * S + position -
+        // pivot * size, and max = min + (anchor_max - anchor_min) * S + size.
+        ui_clip clip{};
+        clip.anchor_min = anchor_min;
+        clip.anchor_max = anchor_max;
+        clip.offset_min = position - pivot * size;
+        clip.offset_max = position + (core::math::vec2{1.0f, 1.0f} - pivot) * size;
+        return clip;
+    }
+
     bool layout_rect::contains(const rect& parent, const core::math::vec2& point) const
     {
         // Undo the rotation about the pivot, then test the upright rect

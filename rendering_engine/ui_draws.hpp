@@ -12,11 +12,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
+#include <rendering_engine/ui_clip.hpp>
 
 namespace rendering_engine
 {
@@ -28,6 +30,17 @@ namespace rendering_engine
     struct material;
     struct render_world;
     struct ui_proxy;
+
+    /**
+     * @brief One draw of the UI pass: a quad group's draw item and the rect
+     *        its element is clipped to (none: the whole drawable), which the
+     *        pass resolves into a scissor against the drawable's size.
+     */
+    struct ui_draw
+    {
+        draw_item item;
+        std::optional<ui_clip> clip;
+    };
 
     /**
      * @brief Builds the frame's UI draws from a world's UI proxies and keeps
@@ -58,7 +71,7 @@ namespace rendering_engine
         void build(const render_world& world, gpu::device& device);
 
         /** @brief This frame's UI draws, in paint order. */
-        std::span<const draw_item> draws() const noexcept
+        std::span<const ui_draw> draws() const noexcept
         {
             return m_draws;
         }
@@ -100,6 +113,6 @@ namespace rendering_engine
         static void release(gpu::device& device, proxy_resources& resources);
 
         std::vector<proxy_resources> m_resources;
-        std::vector<draw_item> m_draws;
+        std::vector<ui_draw> m_draws;
     };
 } // namespace rendering_engine

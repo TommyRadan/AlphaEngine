@@ -135,10 +135,10 @@ void rendering_engine::ui::panel::set_rotation(float radians)
 
 bool rendering_engine::ui::panel::contains(const rect& drawable, const core::math::vec2& point) const
 {
-    return m_rect.contains(drawable, point);
+    return m_rect.contains(drawable, point) && clip_contains(drawable, point);
 }
 
-rendering_engine::ui_element_data rendering_engine::ui::panel::capture()
+rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
 {
     if (m_dirty)
     {

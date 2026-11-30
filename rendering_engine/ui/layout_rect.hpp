@@ -15,6 +15,7 @@
 #pragma once
 
 #include <core/math/vec2.hpp>
+#include <rendering_engine/ui_clip.hpp>
 
 namespace rendering_engine::ui
 {
@@ -110,6 +111,14 @@ namespace rendering_engine::ui
 
         /** @brief The element's rect inside @p parent, before @ref rotation. */
         rect resolve(const rect& parent) const;
+
+        /**
+         * @brief The rect as a clip of a top-level element (one whose parent
+         *        is the drawable): what @ref resolve gives against the
+         *        drawable, kept affine in its size. @ref rotation is ignored,
+         *        since a clip is an axis-aligned scissor.
+         */
+        ui_clip as_clip() const;
 
         /**
          * @brief Hit test: whether @p point (pixels, in @p parent's space)
