@@ -254,7 +254,7 @@ namespace assets
         {
             std::string decoded = uri;
             decoded.resize(cgltf_decode_uri(decoded.data()));
-            return base_dir / std::filesystem::path{decoded};
+            return base_dir / core::os::utf8_path(decoded);
         }
 
         // Unpacks @p accessor into floats, converting normalized integer
@@ -541,7 +541,7 @@ namespace assets
         std::string primitive_label(std::size_t mesh, std::size_t primitive, const std::filesystem::path& path)
         {
             return "mesh " + std::to_string(mesh) + " primitive " + std::to_string(primitive) + " of '" +
-                   path.string() + "'";
+                   core::os::path_to_utf8(path) + "'";
         }
 
         // Whether @p primitive is one the importer turns into geometry:
@@ -621,7 +621,7 @@ namespace assets
                             source.uri != nullptr ? source.uri : "none");
                     return std::nullopt;
                 }
-                return image{resolve_file_uri(ctx.base_dir, source.uri).string()};
+                return image{core::os::path_to_utf8(resolve_file_uri(ctx.base_dir, source.uri))};
             }
             catch (const std::runtime_error&)
             {
@@ -1020,7 +1020,7 @@ namespace assets
                 // Absent inverse bind matrices are identity, which is what
                 // the spec defaults them to.
                 std::vector<float> matrices;
-                const std::string label = "skin '" + skin.name + "' of '" + document.path.string() + "'";
+                const std::string label = "skin '" + skin.name + "' of '" + core::os::path_to_utf8(document.path) + "'";
                 if (source.inverse_bind_matrices != nullptr &&
                     unpack_floats(*source.inverse_bind_matrices, 16, matrices, "inverseBindMatrices", label))
                 {
@@ -1093,7 +1093,7 @@ namespace assets
             {
                 const cgltf_animation& animation = ctx.data.animations[a];
                 const std::string name = animation.name != nullptr ? animation.name : "animation " + std::to_string(a);
-                const std::string label = "animation '" + name + "' of '" + document.path.string() + "'";
+                const std::string label = "animation '" + name + "' of '" + core::os::path_to_utf8(document.path) + "'";
 
                 std::vector<gltf_node_track> tracks;
                 std::vector<std::size_t> track_of(document.nodes.size(), gltf_npos);
@@ -1185,7 +1185,7 @@ namespace assets
         // Generic separators: cgltf derives the buffers' directory from this
         // string, and the VFS reads the result whether it is mount-relative
         // or native.
-        const std::string path_string = path.generic_string();
+        const std::string path_string = core::os::generic_path_to_utf8(path);
 
         cgltf_options parse_options{};
         parse_options.file.read = &vfs_file_read;
@@ -1220,7 +1220,7 @@ namespace assets
         gltf_document document;
         document.path = path;
         document.identity = file_identity(path);
-        import_context ctx{*data, path.parent_path(), path.string(), options, document};
+        import_context ctx{*data, path.parent_path(), core::os::path_to_utf8(path), options, document};
 
         std::vector<std::vector<std::size_t>> primitives_by_mesh;
         import_primitives(ctx, primitives_by_mesh);

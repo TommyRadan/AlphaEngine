@@ -6,10 +6,15 @@
 #include <atomic>
 #include <cctype>
 #include <csignal>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <fstream>
 #include <system_error>
+
+#if defined(_WIN32)
+#include <share.h>
+#endif
 
 namespace core::os
 {
@@ -90,6 +95,26 @@ namespace core::os
     {
         const std::u8string text = path.u8string();
         return std::string(text.begin(), text.end());
+    }
+
+    std::string generic_path_to_utf8(const std::filesystem::path& path)
+    {
+        const std::u8string text = path.generic_u8string();
+        return std::string(text.begin(), text.end());
+    }
+
+    std::FILE* open_file(const std::filesystem::path& path, const char* mode)
+    {
+#if defined(_WIN32)
+        // The mode is plain ASCII, so widening it byte by byte is exact.
+        const std::string_view narrow{mode};
+        const std::wstring wide_mode(narrow.begin(), narrow.end());
+        // Shared like std::fopen's file, so another program can read a log
+        // while it is written (_wfopen_s would deny that).
+        return _wfsopen(path.c_str(), wide_mode.c_str(), _SH_DENYNO);
+#else
+        return std::fopen(path.c_str(), mode);
+#endif
     }
 
     bool case_insensitive_paths()

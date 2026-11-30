@@ -23,7 +23,7 @@ namespace core
     std::optional<std::string> vfs::mount_relative(const std::filesystem::path& path)
     {
         const std::filesystem::path normal = path.lexically_normal();
-        std::string text = normal.generic_string();
+        std::string text = os::generic_path_to_utf8(normal);
         if (text.empty() || text == "." || text == ".." || text.starts_with("../"))
         {
             return std::nullopt;
@@ -190,7 +190,7 @@ namespace core
         {
             canonical = native;
         }
-        std::string key = canonical.lexically_normal().generic_string();
+        std::string key = os::generic_path_to_utf8(canonical.lexically_normal());
         if (os::case_insensitive_paths())
         {
             key = os::fold_path_case(std::move(key));

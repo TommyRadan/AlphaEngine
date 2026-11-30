@@ -6,6 +6,8 @@
 #include <system_error>
 #include <utility>
 
+#include <core/os/os.hpp>
+
 namespace core::os
 {
     directory_watcher::directory_watcher(std::filesystem::path root, bool recursive)
@@ -54,7 +56,7 @@ namespace core::os
             {
                 return;
             }
-            result.emplace(entry.path().generic_string(), stamp);
+            result.emplace(generic_path_to_utf8(entry.path()), stamp);
         };
 
         constexpr auto k_options = std::filesystem::directory_options::skip_permission_denied;
@@ -87,18 +89,18 @@ namespace core::os
             const auto previous = m_last.find(path);
             if (previous == m_last.end())
             {
-                changes.push_back(file_change{file_change::kind::added, std::filesystem::path{path}});
+                changes.push_back(file_change{file_change::kind::added, utf8_path(path)});
             }
             else if (previous->second.modified != stamp.modified || previous->second.size != stamp.size)
             {
-                changes.push_back(file_change{file_change::kind::modified, std::filesystem::path{path}});
+                changes.push_back(file_change{file_change::kind::modified, utf8_path(path)});
             }
         }
         for (const auto& [path, stamp] : m_last)
         {
             if (current.find(path) == current.end())
             {
-                changes.push_back(file_change{file_change::kind::removed, std::filesystem::path{path}});
+                changes.push_back(file_change{file_change::kind::removed, utf8_path(path)});
             }
         }
 

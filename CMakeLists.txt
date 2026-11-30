@@ -171,6 +171,21 @@ foreach(target IN ITEMS
     alpha_target_settings(${target})
 endforeach()
 
+# Embeds platform/windows/alpha_engine.manifest, which makes UTF-8 the
+# process's active code page, in an executable an MSVC build links: the
+# linker merges a .manifest source into the manifest it generates. A path
+# the engine converts itself goes through core::os's UTF-8 helpers on every
+# toolchain; the manifest covers the narrow-string file access left to the
+# C runtime and the third-party libraries.
+function(alpha_windows_manifest target)
+    if(MSVC)
+        target_sources(${target} PRIVATE ${CMAKE_SOURCE_DIR}/platform/windows/alpha_engine.manifest)
+    endif()
+endfunction()
+
+alpha_windows_manifest(AlphaEngine)
+alpha_windows_manifest(alpha_tests)
+
 add_subdirectory(core)
 add_subdirectory(platform)
 add_subdirectory(assets)
