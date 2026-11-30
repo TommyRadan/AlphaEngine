@@ -767,3 +767,7 @@ alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nloh
 
 # Every module's sources and links are in place: add the include checks.
 alpha_add_module_include_checks()
+
+# The install rules and the zip package of the stock executable (see
+# cmake/packaging.cmake), after every dependency's own CPack setup.
+include(packaging)
