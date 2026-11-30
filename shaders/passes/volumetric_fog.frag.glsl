@@ -196,13 +196,12 @@ vec3 in_scattered_light(vec3 p, vec3 rayDir, float g)
         LocalLight source = point_light(i);
         vec3 toLight = source.position.xyz - p;
         float dist = length(toLight);
-        vec4 attenuation = source.attenuation;
-        if (attenuation.x > 0.0 && dist > attenuation.x)
+        float atten = local_light_falloff(source, dist);
+        if (atten <= 0.0)
         {
             continue;
         }
         vec3 L = toLight / max(dist, 0.0001);
-        float atten = 1.0 / (attenuation.y + attenuation.z * dist + attenuation.w * dist * dist);
         float phase = henyey_greenstein(dot(L, rayDir), g);
         light += source.color.rgb * atten * phase * volume_point_shadow(p, i);
     }

@@ -15,12 +15,16 @@ namespace rendering_engine
     {
         point_light();
 
-        // Distance past which the light contributes nothing. 0 means no
-        // hard cutoff (falloff still applies).
+        // Distance at which the light fades to nothing: its falloff is
+        // multiplied by a window, (1 - (d / range)^4)^2, that eases it to
+        // zero there (shaders/include/lights.glsl). 0 means no range: the
+        // falloff alone, never windowed.
         float range{0.0f};
 
-        // Classic constant / linear / quadratic attenuation
-        // coefficients: 1 / (constant + linear*d + quadratic*d*d).
+        // Constant / linear / quadratic attenuation coefficients:
+        // 1 / (constant + linear*d + quadratic*d*d), times the range
+        // window. The defaults are the inverse-square law, kept finite at
+        // the light by the constant.
         float constant_attenuation{1.0f};
         float linear_attenuation{0.0f};
         float quadratic_attenuation{1.0f};

@@ -16,12 +16,13 @@ namespace rendering_engine
     {
         spot_light();
 
-        // Distance past which the light contributes nothing. 0 means no
-        // hard cutoff (falloff still applies), matching point_light::range.
+        // Distance at which the light fades to nothing, through the same
+        // window as point_light::range. 0 means no range.
         float range{0.0f};
 
-        // Classic constant / linear / quadratic attenuation coefficients,
-        // matching point_light: 1 / (constant + linear*d + quadratic*d*d).
+        // Constant / linear / quadratic attenuation coefficients, matching
+        // point_light: 1 / (constant + linear*d + quadratic*d*d), times
+        // the range window.
         float constant_attenuation{1.0f};
         float linear_attenuation{0.0f};
         float quadratic_attenuation{1.0f};

@@ -54,21 +54,51 @@ LocalLight spot_light(int i)
     return local_lights[u_lights.counts.y + i];
 }
 
-// Cone + range attenuation for a spot light, shared by every lit material
-// so phong and standard agree on the falloff. @p L is the normalized
-// fragment-to-light direction (as built by the point-light loop). Range
-// attenuation matches the point lights; the cone term smoothsteps between
-// the outer and inner half-angles, so the light is full strength inside
-// the inner cone, fades to zero at the outer cone, and is zero beyond it.
-float spot_attenuation(LocalLight light, vec3 L, float dist)
+// The window that takes a light of range `range` smoothly to zero at that
+// distance: (1 - (d / r)^4)^2, clamped to [0, 1] (Karis, "Real Shading in
+// Unreal Engine 4", 2013). It stays close to 1 over most of the range, so
+// the falloff it multiplies keeps its shape, and reaches zero with a zero
+// slope at the range, so the light ends without a ring. A light without a
+// range (0) is never windowed.
+float range_window(float dist, float range)
+{
+    if (range <= 0.0)
+    {
+        return 1.0;
+    }
+    float ratio = dist / range;
+    float ratio2 = ratio * ratio;
+    float window = clamp(1.0 - ratio2 * ratio2, 0.0, 1.0);
+    return window * window;
+}
+
+// How much of a point or spot light's radiance reaches distance `dist`:
+// the inverse of its constant / linear / quadratic attenuation polynomial,
+// times the range window above. With the default coefficients (constant 1,
+// linear 0, quadratic 1) the polynomial is the inverse-square law d^2 with
+// the constant keeping it finite at the light; zero at and past the range,
+// which is where the light clusters stop listing the light.
+float local_light_falloff(LocalLight light, float dist)
 {
     vec4 attenuation = light.attenuation;
-    float range = attenuation.x;
-    if (range > 0.0 && dist > range)
+    float window = range_window(dist, attenuation.x);
+    return window / (attenuation.y + attenuation.z * dist + attenuation.w * dist * dist);
+}
+
+// Cone + distance attenuation for a spot light, shared by every lit
+// material so phong and standard agree on the falloff. @p L is the
+// normalized fragment-to-light direction (as built by the point-light
+// loop). The distance falloff matches the point lights
+// (local_light_falloff); the cone term smoothsteps between the outer and
+// inner half-angles, so the light is full strength inside the inner cone,
+// fades to zero at the outer cone, and is zero beyond it.
+float spot_attenuation(LocalLight light, vec3 L, float dist)
+{
+    float rangeAtten = local_light_falloff(light, dist);
+    if (rangeAtten <= 0.0)
     {
         return 0.0;
     }
-    float rangeAtten = 1.0 / (attenuation.y + attenuation.z * dist + attenuation.w * dist * dist);
 
     vec3 spotDir = normalize(light.direction.xyz);
     float cosAngle = dot(-L, spotDir);
