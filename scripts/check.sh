@@ -3,9 +3,10 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 # Runs, on Linux, the checks CI runs on a pull request and prints a
-# pass / fail summary: the SPDX lines, clang-format, the build, clang-tidy
-# (naming), the unit tests when the tree has them, and the headless smoke
-# run on lavapipe with validation and with synchronization validation.
+# pass / fail summary: the SPDX lines, clang-format, the build (with
+# compiler warnings as errors), clang-tidy (naming), the unit tests when
+# the tree has them, and the headless smoke run on lavapipe with
+# validation and with synchronization validation.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
 # that differ from the merge base with origin/master (committed, staged,
@@ -155,7 +156,7 @@ if [ "$run_build" = 1 ]; then
     section "configure and build ($preset)"
     targets=(AlphaEngine)
     [ "$demos" = 1 ] && targets+=(alpha_demos)
-    if cmake --preset "$preset" "${launcher_args[@]}" > "$log_dir/configure-$preset.log" 2>&1; then
+    if cmake --preset "$preset" "${launcher_args[@]}" -DALPHAENGINE_WARNINGS_AS_ERRORS=ON > "$log_dir/configure-$preset.log" 2>&1; then
         # grep reads the whole list: with pipefail, an early exit (grep -q) would fail ninja on a closed pipe.
         if ninja -C "$build_dir" -t targets all 2> /dev/null | grep '^alpha_tests:' > /dev/null && [ "$run_tests" = 1 ]; then
             targets+=(alpha_tests)

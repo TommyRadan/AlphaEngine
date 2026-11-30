@@ -157,16 +157,15 @@ target_link_libraries(AlphaEngine PRIVATE alpha_game)
 target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app)
 
 # Compiler settings every first-party target shares: libc++ under Clang,
-# and format-string checking. core::logging::message carries a
-# printf-format attribute on GCC / Clang (ALPHAENGINE_PRINTF_FORMAT in
-# core/log.hpp), so -Wformat validates every LOG_* call site's
-# conversions against its arguments. MSVC has no equivalent outside
-# /analyze.
-# Compiler warnings for the first-party targets: -Wall -Wextra and a few
-# more on GCC / Clang, /W4 on MSVC. The fetched dependencies are not
-# configured through alpha_target_settings and keep their own flags.
-# ALPHAENGINE_WARNINGS_AS_ERRORS turns every warning into an error
-# (-Werror, /WX); CI builds with it on, so a new warning fails the job.
+# and the compiler warnings: -Wall -Wextra and a few more on GCC / Clang,
+# /W4 on MSVC. -Wformat=2 checks every LOG_* call site's conversions
+# against its arguments through the printf-format attribute
+# core::logging::message carries on GCC / Clang (ALPHAENGINE_PRINTF_FORMAT
+# in core/log.hpp); MSVC has no equivalent outside /analyze. The fetched
+# dependencies are not configured through alpha_target_settings and keep
+# their own flags. ALPHAENGINE_WARNINGS_AS_ERRORS turns every warning
+# into an error (-Werror, /WX); CI builds with it on, so a new warning
+# fails the job.
 option(ALPHAENGINE_WARNINGS_AS_ERRORS "Treat compiler warnings in first-party targets as errors" OFF)
 
 function(alpha_target_settings target)
@@ -175,7 +174,13 @@ function(alpha_target_settings target)
         target_link_options(${target} PRIVATE -stdlib=libc++)
     endif()
     if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-        target_compile_options(${target} PRIVATE /W4)
+        # /external:W0 silences the system (/external:I) headers of the
+        # fetched libraries. C4244 / C4267 are the narrowing-conversion
+        # warnings, which GCC and Clang leave off here (no -Wconversion).
+        # _CRT_SECURE_NO_WARNINGS drops C4996 for the portable C library
+        # calls (std::getenv, std::fopen) the code uses on every platform.
+        target_compile_options(${target} PRIVATE /W4 /external:W0 /wd4244 /wd4267)
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
         if(ALPHAENGINE_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
         endif()
