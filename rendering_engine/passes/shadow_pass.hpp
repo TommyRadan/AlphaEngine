@@ -55,8 +55,9 @@ namespace rendering_engine
      * wiring; only the depth-only pipeline (vertex stage only, rasteriser
      * depth bias against acne) and the light-space matrices differ.
      * Instanced batches cast through the instanced twin of that pipeline,
-     * which reads their per-instance transform stream (see
-     * @ref shadow_caster_dispatch). A draw also needs
+     * which reads their per-instance transform stream, and skinned casters
+     * through its skinned twin, which poses them by their joint palette
+     * (see @ref shadow_caster_dispatch). A draw also needs
      * @ref mesh_draw::casts_shadow and a @ref mesh_draw::layer_mask that
      * overlaps @ref caster_mask to reach the map; both default to "every
      * mesh casts".
@@ -138,6 +139,9 @@ namespace rendering_engine
         // The instanced twin of @ref m_pipeline for instanced casters;
         // shares the light layout and the fixed-function state.
         instanced_shadow_pipeline m_instanced{};
+
+        // The skinned twin of @ref m_pipeline for skinned casters.
+        skinned_shadow_pipeline m_skinned{};
 
         // Per-cascade light bind groups (slot 0): each cascade's
         // light-space view-projection at binding 0. The per-draw model

@@ -115,6 +115,16 @@ namespace rendering_engine
         return device.create_buffer(descriptor);
     }
 
+    gpu::bind_group_layout_descriptor skinned_per_draw_layout_descriptor()
+    {
+        gpu::bind_group_layout_descriptor descriptor{};
+        gpu::bind_group_layout_entry joints_entry{gpu::shader_bindings::per_draw_joints,
+                                                  gpu::binding_kind::storage_buffer};
+        joints_entry.stages = gpu::shader_stages_vertex;
+        descriptor.entries.push_back(joints_entry);
+        return descriptor;
+    }
+
     gpu::bind_group
     create_skinned_per_draw_bind_group(gpu::device& device, gpu::bind_group_layout layout, gpu::buffer joints)
     {

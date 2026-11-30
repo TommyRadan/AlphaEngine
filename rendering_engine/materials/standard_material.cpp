@@ -14,6 +14,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/renderables/per_draw_ubo.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 
 namespace
@@ -98,10 +99,7 @@ namespace rendering_engine
         descriptor.skin_attributes.push_back(
             {weights_location, 4, gpu::scalar_type::float32, static_cast<uint32_t>(offsetof(skin_vertex, weights))});
         descriptor.skinned_vertex_format = assets::vertex_format::position_uv_normal_tangent_skin;
-        gpu::bind_group_layout_entry joints_entry{gpu::shader_bindings::per_draw_joints,
-                                                  gpu::binding_kind::storage_buffer};
-        joints_entry.stages = gpu::shader_stages_vertex;
-        descriptor.skinned_draw_layout.entries.push_back(joints_entry);
+        descriptor.skinned_draw_layout = skinned_per_draw_layout_descriptor();
 
         // Per-material layout (slot 2): the params UBO plus the PBR
         // samplers, all owned by each instance. The layout is the same

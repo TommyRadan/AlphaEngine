@@ -145,12 +145,16 @@ namespace rendering_engine
         // Instanced casters rasterize with the same state through the
         // pipeline that reads their per-instance transform stream.
         m_instanced = create_instanced_shadow_pipeline(*m_device, m_light_layout, depth, blend, rasterizer, depth_bias);
+        // Skinned casters through the pipeline that poses them by their
+        // joint palette.
+        m_skinned = create_skinned_shadow_pipeline(*m_device, m_light_layout, depth, blend, rasterizer, depth_bias);
     }
 
     spot_shadow_pass::~spot_shadow_pass()
     {
         auto& gpu = *m_device;
         destroy_instanced_shadow_pipeline(*m_device, m_instanced);
+        destroy_skinned_shadow_pipeline(*m_device, m_skinned);
         if (m_pipeline.valid())
         {
             gpu.destroy(m_pipeline);
@@ -314,7 +318,8 @@ namespace rendering_engine
             return;
         }
 
-        shadow_caster_dispatch dispatch(*pass_encoder, m_pipeline, m_instanced.pipeline, m_light_bind_group);
+        shadow_caster_dispatch dispatch(
+            *pass_encoder, m_pipeline, m_instanced.pipeline, m_skinned.pipeline, m_light_bind_group);
         for (const auto& item : m_items)
         {
             dispatch.draw(item);

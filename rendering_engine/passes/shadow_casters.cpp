@@ -3,13 +3,17 @@
 
 #include <rendering_engine/passes/shadow_casters.hpp>
 
+#include <cstddef>
 #include <string>
+
+#include <assets/vertex.hpp>
 
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/materials/instanced_material.hpp>
+#include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace
@@ -20,6 +24,16 @@ namespace
     // the depth-only stage never reads it.
     constexpr uint32_t position_location = 0;
     constexpr uint32_t model_column0_location = 1;
+
+    // Vertex attribute locations shared with shaders/passes/shadow_skinned.vert.glsl
+    // and the standard material's skinning variant: the joint indices and
+    // the weights of the skinned record.
+    constexpr uint32_t joints_location = 4;
+    constexpr uint32_t weights_location = 5;
+
+    // The slot a skinned caster's per-draw group binds at (set 1 in the
+    // skinned shadow stage).
+    constexpr uint32_t skin_slot = 1;
 } // namespace
 
 namespace rendering_engine
@@ -86,12 +100,76 @@ namespace rendering_engine
         }
     }
 
+    skinned_shadow_pipeline create_skinned_shadow_pipeline(gpu::device& device,
+                                                           gpu::bind_group_layout light_layout,
+                                                           const gpu::depth_state& depth,
+                                                           const gpu::blend_state& blend,
+                                                           const gpu::rasterizer_state& rasterizer,
+                                                           const gpu::depth_bias_state& depth_bias)
+    {
+        skinned_shadow_pipeline skinned{};
+
+        skinned.vertex_shader =
+            gpu::create_library_shader_module(device, "passes/shadow_skinned.vert.glsl", gpu::shader_stage::vertex);
+        skinned.skin_layout = device.create_bind_group_layout(skinned_per_draw_layout_descriptor());
+
+        // Slot 0: the skinned record's position, joint indices (four
+        // uint16 values read as a uvec4) and weights; the stride comes with
+        // each draw.
+        using skin_vertex = assets::vertex_position_uv_normal_tangent_skin;
+        gpu::vertex_buffer_layout geometry_layout{};
+        geometry_layout.stride = 0;
+        geometry_layout.step_mode = gpu::vertex_step_mode::vertex;
+        geometry_layout.attributes.push_back({position_location, 3, gpu::scalar_type::float32, 0});
+        gpu::vertex_attribute joints_attribute{
+            joints_location, 4, gpu::scalar_type::uint16, static_cast<uint32_t>(offsetof(skin_vertex, joints))};
+        joints_attribute.normalized = false;
+        geometry_layout.attributes.push_back(joints_attribute);
+        geometry_layout.attributes.push_back(
+            {weights_location, 4, gpu::scalar_type::float32, static_cast<uint32_t>(offsetof(skin_vertex, weights))});
+
+        gpu::pipeline_descriptor pipeline_descriptor{};
+        pipeline_descriptor.vertex_shader = skinned.vertex_shader;
+        pipeline_descriptor.vertex_buffers.push_back(geometry_layout);
+        pipeline_descriptor.depth = depth;
+        pipeline_descriptor.blend = blend;
+        pipeline_descriptor.rasterizer = rasterizer;
+        pipeline_descriptor.depth_bias = depth_bias;
+        pipeline_descriptor.bind_group_layouts.push_back(light_layout);
+        pipeline_descriptor.bind_group_layouts.push_back(skinned.skin_layout);
+        // The caster pushes its PerDraw block, as a single draw does.
+        pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
+        skinned.pipeline = device.create_pipeline(pipeline_descriptor);
+
+        return skinned;
+    }
+
+    void destroy_skinned_shadow_pipeline(gpu::device& device, skinned_shadow_pipeline& skinned)
+    {
+        if (skinned.pipeline.valid())
+        {
+            device.destroy(skinned.pipeline);
+            skinned.pipeline = {};
+        }
+        if (skinned.skin_layout.valid())
+        {
+            device.destroy(skinned.skin_layout);
+            skinned.skin_layout = {};
+        }
+        if (skinned.vertex_shader.valid())
+        {
+            device.destroy(skinned.vertex_shader);
+            skinned.vertex_shader = {};
+        }
+    }
+
     shadow_caster_dispatch::shadow_caster_dispatch(gpu::render_pass_encoder& encoder,
                                                    gpu::pipeline single_pipeline,
                                                    gpu::pipeline instanced_pipeline,
+                                                   gpu::pipeline skinned_pipeline,
                                                    gpu::bind_group light_bind_group)
         : m_encoder(encoder), m_single_pipeline(single_pipeline), m_instanced_pipeline(instanced_pipeline),
-          m_light_bind_group(light_bind_group)
+          m_skinned_pipeline(skinned_pipeline), m_light_bind_group(light_bind_group)
     {
     }
 
@@ -112,9 +190,18 @@ namespace rendering_engine
             return;
         }
 
+        // A skinned caster is posed by the joint palette its per-draw group
+        // carries; without one there is no pose to cast.
+        const bool skinned = !instanced && item.mat != nullptr && item.mat->is_skinned();
+        if (skinned && !item.per_draw_bind_group.valid())
+        {
+            return;
+        }
+
         // Switch pipelines only when the item kind changes; the light group
-        // is re-bound with it since both pipelines take it at slot 0.
-        const gpu::pipeline wanted = instanced ? m_instanced_pipeline : m_single_pipeline;
+        // is re-bound with it since every pipeline takes it at slot 0.
+        const gpu::pipeline wanted =
+            instanced ? m_instanced_pipeline : (skinned ? m_skinned_pipeline : m_single_pipeline);
         if (wanted != m_bound_pipeline)
         {
             m_encoder.set_pipeline(wanted);
@@ -130,8 +217,13 @@ namespace rendering_engine
         }
         else
         {
-            // The same block the scene pass pushes.
+            // The same block the scene pass pushes, and for a skinned
+            // caster the same palette group it binds.
             push_per_draw(m_encoder, item);
+            if (skinned)
+            {
+                m_encoder.set_bind_group(skin_slot, item.per_draw_bind_group);
+            }
         }
 
         if (item.index_buffer.valid())

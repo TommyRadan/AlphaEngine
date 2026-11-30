@@ -52,6 +52,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/motion_blur.frag.glsl
     passes/shadow.vert.glsl
     passes/shadow_instanced.vert.glsl
+    passes/shadow_skinned.vert.glsl
     passes/skybox.frag.glsl
     passes/skybox.vert.glsl
     passes/taa_resolve.frag.glsl

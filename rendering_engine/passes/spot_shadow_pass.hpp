@@ -36,7 +36,8 @@ namespace rendering_engine
      * Like @ref shadow_pass and @ref point_shadow_pass it culls the
      * frame's mesh draws (@ref frame_context::scene_draws) and pushes the
      * PerDraw block each carries (or, for an instanced batch, reads its
-     * per-instance transform stream through the instanced pipeline twin),
+     * per-instance transform stream through the instanced pipeline twin, and
+     * poses a skinned one by its joint palette through the skinned twin),
      * so every mesh proxy casts with no per-proxy wiring; only the
      * depth-only pipeline (vertex stage only, rasteriser depth bias
      * against acne) and the light-space matrix differ. When no spot light
@@ -104,6 +105,9 @@ namespace rendering_engine
         // shares the fragment stage, the light layout and the
         // fixed-function state.
         instanced_shadow_pipeline m_instanced{};
+
+        // The skinned twin of @ref m_pipeline for skinned casters.
+        skinned_shadow_pipeline m_skinned{};
 
         // Per-light bind group (slot 0): the light-space view-projection
         // matrix at binding 0. The per-draw model matrix is each caster's

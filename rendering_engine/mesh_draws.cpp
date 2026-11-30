@@ -79,7 +79,7 @@ namespace rendering_engine
             draw.layer_mask = source.layer_mask;
             draw.bounds = proxy.world_bounds;
             draw.bounded = source.bounds.has_value();
-            draw.casts_shadow = source.casts_shadow && !skinned;
+            draw.casts_shadow = source.casts_shadow;
             if (skinned)
             {
                 // The bind-pose box does not hold a posed mesh: bound it by
