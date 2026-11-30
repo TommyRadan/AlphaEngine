@@ -11,8 +11,12 @@
 
 #include <core/event_engine.hpp>
 #include <core/math/vec3.hpp>
+#include <rendering_engine/debug_draw/debug_draw.hpp>
+#include <rendering_engine/debug_draw/draw_list.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_body.hpp>
+#include <runtime/physics/physics_debug_draw.hpp>
 #include <runtime/physics/physics_world.hpp>
 #include <runtime/scene.hpp>
 
@@ -178,4 +182,39 @@ TEST_CASE("physics: a body removed between steps leaves the other bodies in thei
     }
     REQUIRE(after[4].has_value());
     CHECK(fixture.world.body_count() == k_box_count + 1);
+}
+
+TEST_CASE("physics: the debug wireframe records every collider line on top, for one frame, in Debug builds")
+{
+    physics_fixture fixture{false};
+    fixture.step(30);
+
+    std::vector<core::math::vec3> positions;
+    std::vector<core::math::vec3> colors;
+    fixture.world.debug_lines(positions, colors);
+    REQUIRE(!positions.empty());
+    REQUIRE(positions.size() % 2 == 0);
+
+    rendering_engine::render_world target;
+    runtime::physics::draw_debug(fixture.world, target);
+    const rendering_engine::debug_draw::draw_list& list = target.debug_draw_list();
+    CHECK(list.lines(true).empty());
+    if constexpr (rendering_engine::debug_draw::enabled)
+    {
+        REQUIRE(list.lines(false).size() == positions.size() / 2);
+        for (std::size_t i = 0; i < list.lines(false).size(); ++i)
+        {
+            const rendering_engine::debug_draw::line_segment& line = list.lines(false)[i];
+            CHECK(line.from == positions[i * 2]);
+            CHECK(line.to == positions[i * 2 + 1]);
+            CHECK(line.color == colors[i * 2]);
+        }
+        // Drawn for the one frame: the next tick drops it.
+        target.debug_draw_list().advance(0.0f);
+        CHECK(target.debug_draw_list().lines(false).empty());
+    }
+    else
+    {
+        CHECK(list.lines(false).empty());
+    }
 }
