@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Many lights",
+    "content_root": "../../content",
+    "modules": ["camera", "exit", "many_lights_demo"]
+}
