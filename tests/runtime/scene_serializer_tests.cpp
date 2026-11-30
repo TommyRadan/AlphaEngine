@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <core/math/quat.hpp>
+#include <core/math/vec3.hpp>
+#include <rendering_engine/render_world.hpp>
+#include <runtime/components/light_component.hpp>
+#include <runtime/components/placeholder_component.hpp>
+#include <runtime/node.hpp>
+#include <runtime/reflection.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
+#include <runtime/scene_serializer.hpp>
+#include <tests/support/test_support.hpp>
+
+namespace
+{
+    enum class mood : std::uint8_t
+    {
+        calm,
+        curious,
+        cross,
+    };
+
+    // A component with a field of most kinds, registered below the way a game module registers its own.
+    struct tagged_component
+    {
+        float speed{1.0f};
+        int count{0};
+        bool enabled{true};
+        std::string label;
+        core::math::vec3 offset{0.0f, 0.0f, 0.0f};
+        mood feeling{mood::calm};
+    };
+
+    // A component no one registered: a save keeps it as a placeholder.
+    struct unnamed_component
+    {
+        int value{0};
+    };
+
+    // A scene of its own, quit when the test is done.
+    struct scene_fixture
+    {
+        scene_fixture()
+        {
+            scene.init();
+        }
+
+        ~scene_fixture()
+        {
+            scene.quit();
+        }
+
+        scene_fixture(const scene_fixture&) = delete;
+        scene_fixture& operator=(const scene_fixture&) = delete;
+
+        runtime::scene scene;
+    };
+
+    // Bit-for-bit equality of two rotations (core::math::quat has no operator==).
+    bool same_rotation(const core::math::quat& a, const core::math::quat& b)
+    {
+        return a.w == b.w && a.x == b.x && a.y == b.y && a.z == b.z;
+    }
+
+    // Instantiates the document @p text into a fresh scene and saves that scene again.
+    std::string resave(const std::string& text)
+    {
+        const std::optional<runtime::scene_document> document = runtime::scene_document::parse(text);
+        REQUIRE(document.has_value());
+        scene_fixture copy;
+        runtime::instantiate(*document, copy.scene.root);
+        return runtime::save_scene(copy.scene).to_string();
+    }
+
+    // A hand-written scene file with an engine component, the test component, a placeholder, an entry of an
+    // unknown type and a disabled node.
+    constexpr const char* k_written_scene = R"({
+    "format": "alphaengine.scene",
+    "version": 1,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "lamp",
+            "parent": null,
+            "active": true,
+            "transform": {"position": [0.5, -2, 3.25], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [
+                {"type": "light", "fields": {"kind": "point", "color": [1, 0.5, 0.25], "intensity": 2.5, "range": 12}},
+                {"type": "test_tagged", "fields": {"speed": 0.1, "count": -7, "enabled": false, "label": "shade",
+                                                   "offset": [0.1, 0.2, 0.3], "feeling": "curious"}}
+            ]
+        },
+        {
+            "id": 2,
+            "name": "bulb",
+            "parent": 1,
+            "active": false,
+            "transform": {"position": [0, 0, 1], "rotation": [0.70710677, 0, 0.70710677, 0], "scale": [2, 2, 2]},
+            "components": [
+                {"type": "mesh", "placeholder": "built in code"},
+                {"type": "does_not_exist", "fields": {"anything": [1, 2, 3]}}
+            ]
+        },
+        {
+            "id": 3,
+            "name": "",
+            "parent": null,
+            "active": true,
+            "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": []
+        }
+    ]
+}
+)";
+} // namespace
+
+REFLECT_TYPES()
+{
+    registry.register_component<tagged_component>("test_tagged")
+        .field("speed", &tagged_component::speed)
+        .field("count", &tagged_component::count)
+        .field("enabled", &tagged_component::enabled)
+        .field("label", &tagged_component::label)
+        .field("offset", &tagged_component::offset)
+        .field("feeling", &tagged_component::feeling)
+        .enumerators({{"calm", static_cast<int64_t>(mood::calm)},
+                      {"curious", static_cast<int64_t>(mood::curious)},
+                      {"cross", static_cast<int64_t>(mood::cross)}});
+}
+
+TEST_CASE("scene serializer: a scene built in code saves, loads and saves again byte for byte")
+{
+    scene_fixture original;
+    runtime::scene& scene = original.scene;
+    runtime::node& parent = scene.create_node(core::string_id{"parent"});
+    runtime::node& child = scene.create_node(core::string_id{"child"}, &parent);
+    runtime::node& sibling = scene.create_node(core::string_id{"sibling"});
+    parent.transform.set_position(core::math::vec3{0.1f, 1.0f / 3.0f, -1.0e-7f});
+    parent.transform.set_quaternion(core::math::quat{0.9f, 0.1f, -0.3f, 0.2f});
+    parent.transform.set_scale(core::math::vec3{1.5f, 1.5f, 0.25f});
+    child.transform.set_position(core::math::vec3{123456.789f, -0.0f, 2.0f});
+    child.add_component(
+        tagged_component{0.3f, 42, false, "quoted \"label\" with unicode \xc3\xa9", {1, 2, 3}, mood::cross});
+    sibling.add_component(unnamed_component{5});
+    sibling.set_active(false);
+
+    const runtime::scene_document saved = runtime::save_scene(scene);
+    CHECK(saved.node_count() == 3);
+    const std::string first = saved.to_string();
+
+    // The document is the format the header describes: parents before children, ids and parent links.
+    const nlohmann::json json = nlohmann::json::parse(first);
+    CHECK(json["format"] == "alphaengine.scene");
+    CHECK(json["version"] == 1);
+    REQUIRE(json["nodes"].size() == 3);
+    CHECK(json["nodes"][0]["name"] == "parent");
+    CHECK(json["nodes"][0]["parent"].is_null());
+    CHECK(json["nodes"][1]["name"] == "child");
+    CHECK(json["nodes"][1]["parent"] == json["nodes"][0]["id"]);
+    CHECK(json["nodes"][2]["name"] == "sibling");
+    CHECK(json["nodes"][2]["active"] == false);
+    CHECK(json["nodes"][2]["components"][0].contains("placeholder"));
+
+    const std::string second = resave(first);
+    CHECK(second == first);
+    CHECK(resave(second) == first);
+
+    // The text of a parsed document prints back unchanged.
+    const auto reparsed = runtime::scene_document::parse(first);
+    REQUIRE(reparsed.has_value());
+    CHECK(reparsed->to_string() == first);
+}
+
+TEST_CASE("scene serializer: loading restores the nodes, poses, fields and flags exactly")
+{
+    scene_fixture original;
+    runtime::node& source = original.scene.create_node(core::string_id{"source"});
+    source.transform.set_position(core::math::vec3{0.1f, 0.2f, 0.3f});
+    source.transform.set_quaternion(core::math::quat{0.5f, 0.5f, 0.5f, 0.5f});
+    source.transform.set_scale(core::math::vec3{3.0f, 0.5f, 1.0f / 7.0f});
+    source.add_component(tagged_component{0.7f, 9, false, "label", {0.5f, -0.5f, 1.0f / 3.0f}, mood::curious});
+    original.scene.create_node(core::string_id{"inner"}, &source).set_active(false);
+
+    const auto document = runtime::scene_document::parse(runtime::save_scene(original.scene).to_string());
+    REQUIRE(document.has_value());
+    scene_fixture loaded;
+    const std::vector<runtime::node*> roots = runtime::instantiate(*document, loaded.scene.root);
+    REQUIRE(roots.size() == 1);
+    runtime::node& copy = *roots.front();
+
+    CHECK(copy.name() == core::string_id{"source"});
+    CHECK(copy.parent() == &loaded.scene.root);
+    CHECK(copy.transform.get_position() == source.transform.get_position());
+    CHECK(same_rotation(copy.transform.get_quaternion(), source.transform.get_quaternion()));
+    CHECK(copy.transform.get_scale() == source.transform.get_scale());
+
+    const tagged_component* fields = copy.get_component<tagged_component>();
+    REQUIRE(fields != nullptr);
+    CHECK(fields->speed == 0.7f);
+    CHECK(fields->count == 9);
+    CHECK_FALSE(fields->enabled);
+    CHECK(fields->label == "label");
+    CHECK(fields->offset == core::math::vec3{0.5f, -0.5f, 1.0f / 3.0f});
+    CHECK(fields->feeling == mood::curious);
+
+    REQUIRE(copy.children().size() == 1);
+    CHECK(copy.children().front()->name() == core::string_id{"inner"});
+    CHECK_FALSE(copy.children().front()->is_active());
+}
+
+TEST_CASE("scene serializer: a hand-written file keeps its placeholders and unknown entries across a resave")
+{
+    const auto document = runtime::scene_document::parse(k_written_scene);
+    REQUIRE(document.has_value());
+    CHECK(document->node_count() == 3);
+
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+    runtime::scene& scene = scenes.persistent_scene();
+    const std::vector<runtime::node*> roots = runtime::instantiate(*document, scene.root);
+    REQUIRE(roots.size() == 2);
+
+    runtime::node* lamp = scene.find(core::string_id{"lamp"});
+    REQUIRE(lamp != nullptr);
+    const runtime::light_component* light = lamp->get_component<runtime::light_component>();
+    REQUIRE(light != nullptr);
+    REQUIRE(light->get() != nullptr);
+    CHECK(light->get()->intensity == 2.5f);
+    const tagged_component* tagged = lamp->get_component<tagged_component>();
+    REQUIRE(tagged != nullptr);
+    CHECK(tagged->count == -7);
+    CHECK(tagged->feeling == mood::curious);
+
+    runtime::node* bulb = scene.find(core::string_id{"bulb"});
+    REQUIRE(bulb != nullptr);
+    CHECK(bulb->parent() == lamp);
+    CHECK_FALSE(bulb->is_active());
+    const runtime::placeholder_component* parked = bulb->get_component<runtime::placeholder_component>();
+    REQUIRE(parked != nullptr);
+    CHECK(parked->entries.size() == 2);
+
+    const std::string first = runtime::save_scene(scene).to_string();
+    const nlohmann::json saved = nlohmann::json::parse(first);
+    const nlohmann::json written = nlohmann::json::parse(k_written_scene);
+    // Every entry comes back as it was written, the placeholders in their places.
+    CHECK(saved["nodes"][1]["components"] == written["nodes"][1]["components"]);
+    CHECK(saved["nodes"][0]["components"][0]["fields"]["kind"] == "point");
+    CHECK(saved["nodes"][0]["components"][1] == written["nodes"][0]["components"][1]);
+
+    CHECK(resave(first) == first);
+    scenes.quit();
+}
+
+TEST_CASE("scene serializer: a save leaves out nodes queued for destruction")
+{
+    scene_fixture fixture;
+    fixture.scene.create_node(core::string_id{"kept"});
+    runtime::node& doomed = fixture.scene.create_node(core::string_id{"doomed"});
+    fixture.scene.create_node(core::string_id{"doomed child"}, &doomed);
+    fixture.scene.destroy_node(doomed);
+
+    const runtime::scene_document saved = runtime::save_scene(fixture.scene);
+    CHECK(saved.node_count() == 1);
+    fixture.scene.apply_deferred();
+}
+
+TEST_CASE("scene serializer: a subtree saves as a prefab that instantiates as often as needed")
+{
+    scene_fixture fixture;
+    runtime::node& prefab_root = fixture.scene.create_node(core::string_id{"crate"});
+    prefab_root.transform.set_position(core::math::vec3{4.0f, 5.0f, 6.0f});
+    fixture.scene.create_node(core::string_id{"lid"}, &prefab_root)
+        .add_component(tagged_component{2.0f, 1, true, "lid", {}, mood::calm});
+    fixture.scene.create_node(core::string_id{"unrelated"});
+
+    const runtime::prefab_document prefab = runtime::save_subtree(prefab_root);
+    CHECK(prefab.node_count() == 2);
+
+    runtime::node& holder = fixture.scene.create_node(core::string_id{"holder"});
+    const std::vector<runtime::node*> first = runtime::instantiate(prefab, holder);
+    const std::vector<runtime::node*> second = runtime::instantiate(prefab, holder);
+    REQUIRE(first.size() == 1);
+    REQUIRE(second.size() == 1);
+    CHECK(first.front() != second.front());
+    CHECK(holder.children().size() == 2);
+    for (runtime::node* copy : {first.front(), second.front()})
+    {
+        CHECK(copy->name() == core::string_id{"crate"});
+        CHECK(copy->transform.get_position() == core::math::vec3{4.0f, 5.0f, 6.0f});
+        REQUIRE(copy->children().size() == 1);
+        const tagged_component* lid = copy->children().front()->get_component<tagged_component>();
+        REQUIRE(lid != nullptr);
+        CHECK(lid->label == "lid");
+    }
+}
+
+TEST_CASE("scene serializer: documents that are not scene documents are rejected with a reason")
+{
+    const char* const rejected[] = {
+        "",
+        "{ not json",
+        "[1, 2, 3]",
+        "\"alphaengine.scene\"",
+        R"({"version": 1, "nodes": []})",
+        R"({"format": "something.else", "version": 1, "nodes": []})",
+        R"({"format": "alphaengine.scene", "nodes": []})",
+        R"({"format": "alphaengine.scene", "version": "1", "nodes": []})",
+        R"({"format": "alphaengine.scene", "version": 2, "nodes": []})",
+        R"({"format": "alphaengine.scene", "version": 0, "nodes": []})",
+        R"({"format": "alphaengine.scene", "version": 1})",
+        R"({"format": "alphaengine.scene", "version": 1, "nodes": {}})",
+    };
+    for (const char* text : rejected)
+    {
+        CAPTURE(text);
+        std::string error;
+        CHECK_FALSE(runtime::scene_document::parse(text, &error).has_value());
+        CHECK_FALSE(error.empty());
+    }
+}
+
+TEST_CASE("scene serializer: malformed entries inside a valid document are skipped or kept, never fatal")
+{
+    const auto document = runtime::scene_document::parse(R"({
+        "format": "alphaengine.scene",
+        "version": 1,
+        "nodes": [
+            42,
+            "a string",
+            {"id": 1, "name": "first", "transform": "sideways", "components": "none"},
+            {"id": 2, "name": "orphan", "parent": 99,
+             "transform": {"position": [1, 2], "rotation": [0, 0, 0, 0], "scale": ["a", "b", "c"]},
+             "components": [7, {"type": 3}, {"no type": true},
+                            {"type": "test_tagged", "fields": {"count": "many", "speed": 0.5, "feeling": "angry",
+                                                               "unknown": 1}}]},
+            {"id": 1, "name": "duplicate id", "parent": "1",
+             "components": [{"type": "test_tagged", "fields": "not an object"}]},
+            {"id": 3, "name": "child of first", "parent": 1, "active": "no"},
+            {}
+        ]
+    })");
+    REQUIRE(document.has_value());
+
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    scene_fixture fixture;
+    const std::vector<runtime::node*> roots = runtime::instantiate(*document, fixture.scene.root);
+
+    // Every object entry makes a node; the two that are not objects do not.
+    CHECK(fixture.scene.node_count() == 5);
+    CHECK(roots.size() == 4);
+
+    runtime::node* orphan = fixture.scene.find(core::string_id{"orphan"});
+    REQUIRE(orphan != nullptr);
+    CHECK(orphan->parent() == &fixture.scene.root);
+    // A transform array of the wrong length or type is ignored, and a zero rotation normalises to none.
+    CHECK(orphan->transform.get_position() == core::math::vec3{0.0f, 0.0f, 0.0f});
+    CHECK(orphan->transform.get_scale() == core::math::vec3{1.0f, 1.0f, 1.0f});
+    CHECK(same_rotation(orphan->transform.get_quaternion(), core::math::quat{}));
+    const tagged_component* tagged = orphan->get_component<tagged_component>();
+    REQUIRE(tagged != nullptr);
+    // The fields that decoded were applied; the rest kept their defaults.
+    CHECK(tagged->speed == 0.5f);
+    CHECK(tagged->count == 0);
+    CHECK(tagged->feeling == mood::calm);
+    const runtime::placeholder_component* parked = orphan->get_component<runtime::placeholder_component>();
+    REQUIRE(parked != nullptr);
+    CHECK(parked->entries.size() == 3);
+
+    // An entry whose fields are not an object still attaches, with its defaults.
+    runtime::node* duplicate = fixture.scene.find(core::string_id{"duplicate id"});
+    REQUIRE(duplicate != nullptr);
+    CHECK(duplicate->parent() == &fixture.scene.root);
+    REQUIRE(duplicate->get_component<tagged_component>() != nullptr);
+    CHECK(duplicate->get_component<tagged_component>()->speed == 1.0f);
+
+    // Children name the first node that used an id.
+    runtime::node* child = fixture.scene.find(core::string_id{"child of first"});
+    REQUIRE(child != nullptr);
+    CHECK(child->parent() == fixture.scene.find(core::string_id{"first"}));
+    CHECK(child->is_active());
+
+    // What was loaded saves again without trouble.
+    const runtime::scene_document saved = runtime::save_scene(fixture.scene);
+    CHECK(saved.node_count() == 5);
+}
+
+TEST_CASE("scene serializer: instantiate refuses a parent outside any scene")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    const auto document = runtime::scene_document::parse(k_written_scene);
+    REQUIRE(document.has_value());
+    runtime::node loose;
+    CHECK(runtime::instantiate(*document, loose).empty());
+    CHECK(loose.children().empty());
+}
+
+TEST_CASE("scene serializer: load_scene reads a file into a scene named after it, and refuses a bad one")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path good = directory.write_file("forest.scene.json", k_written_scene);
+    const std::filesystem::path bad = directory.write_file("broken.scene.json", "{\"format\": \"alphaengine.scene\"");
+
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        CHECK(runtime::load_scene(scenes, bad) == nullptr);
+        CHECK(runtime::load_scene(scenes, directory.path() / "missing.scene.json") == nullptr);
+    }
+    CHECK(scenes.scene_count() == 1);
+
+    runtime::scene* loaded = runtime::load_scene(scenes, good, true);
+    REQUIRE(loaded != nullptr);
+    CHECK(scenes.scene_count() == 2);
+    CHECK(scenes.find(core::string_id{"forest"}) == loaded);
+    CHECK(loaded->world() == &world);
+    CHECK(loaded->node_count() == 3);
+    CHECK(loaded->find(core::string_id{"bulb"}) != nullptr);
+
+    // Saved through the file API and loaded again, it replaces the scene of the same name.
+    const std::filesystem::path resaved = directory.path() / "forest.json";
+    REQUIRE(runtime::save_scene(*loaded, resaved));
+    runtime::scene* replaced = runtime::load_scene(scenes, resaved, true);
+    REQUIRE(replaced != nullptr);
+    CHECK(scenes.scene_count() == 2);
+    CHECK(replaced->node_count() == 3);
+    CHECK(runtime::save_scene(*replaced).to_string() == tests::read_file(resaved));
+
+    scenes.quit();
+}

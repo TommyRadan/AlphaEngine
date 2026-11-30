@@ -18,30 +18,31 @@ AlphaEngine is a C++20, single-executable real-time 3D engine. `runtime::engine`
   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
   cmake --build build --target AlphaEngine -j2
   ```
-  Clang builds the same way with `-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++`; CI builds both. The default build builds `AlphaEngine` alone; `cmake --build build --target alpha_demos` builds the showcase executables (see `external/CLAUDE.md`), and CI builds both.
-- **Output:** `Binaries/AlphaEngine.exe` (Ninja) or `Binaries/<Configuration>/AlphaEngine.exe` (the Visual Studio generator) on Windows; `Binaries/AlphaEngine` on Linux; the showcases as `alpha_demo_<name>` beside it.
+  Clang builds the same way with `-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++`; CI builds both. The default build builds `AlphaEngine` alone; `cmake --build build --target alpha_demos` builds the showcase executables (see `external/CLAUDE.md`) and `cmake --build build --target alpha_tests` the unit tests, and CI builds all three.
+- **Unit tests:** `cmake --build build --target alpha_tests && ./Binaries/alpha_tests` builds and runs them (doctest; `--test-case=<pattern>` runs a subset, `--help` lists the options). They need no window, GPU, audio device or network; see `tests/CLAUDE.md`.
+- **Output:** `Binaries/AlphaEngine.exe` (Ninja) or `Binaries/<Configuration>/AlphaEngine.exe` (the Visual Studio generator) on Windows; `Binaries/AlphaEngine` on Linux; the showcases as `alpha_demo_<name>` and the unit tests as `alpha_tests` beside it.
 - **The Vulkan SDK is a required build dependency on every platform**: `find_package(Vulkan REQUIRED)` runs unconditionally, and the Vulkan backend at `rendering_engine/gpu/backend/vulkan/` is the only GPU backend (`rendering_engine::graphics_settings::backend` — the engine's `settings->graphics.backend` — the `ALPHAENGINE_GRAPHICS_BACKEND` env var, or `--backend`, which accept `vulkan` and warn about any other value).
-- SDL3, GLM, nlohmann/json (backs `settings.json`), glslang (GLSL → SPIR-V for the Vulkan backend), the Vulkan Memory Allocator, Dear ImGui + ImGuizmo (Debug builds only), Jolt Physics, KTX-Software (KTX2 texture loading) and Lua + sol2 are all fetched from source by CMake via `FetchContent`; no system package is needed for any of them. stb and cgltf (vendored, header-only) round out the stack.
+- SDL3, GLM, nlohmann/json (backs `settings.json`), glslang (GLSL → SPIR-V for the Vulkan backend), the Vulkan Memory Allocator, Dear ImGui + ImGuizmo (Debug builds only), Jolt Physics, KTX-Software (KTX2 texture loading), Lua + sol2 and doctest (the unit tests) are all fetched from source by CMake via `FetchContent`; no system package is needed for any of them. stb and cgltf (vendored, header-only) round out the stack.
 - **Format and naming gates**, both run in CI on Linux with clang-format/clang-tidy 18:
-  - `./scripts/check-style.ps1` (`-Fix` to rewrite in place) runs clang-format over every `.cpp`/`.hpp`/`.h` under `runtime/`, `core/`, `platform/`, `assets/`, `rendering_engine/`, `editor/`, `external/`. See `.clang-format` (Allman braces, 4-space indent, 120 columns, pointer-left).
-  - `./scripts/check-naming.ps1` (`-Fix` to apply renames) configures a Ninja `build-tidy/` directory for `compile_commands.json`, then runs clang-tidy's `readability-identifier-naming` check over the same seven directories. See `.clang-tidy` (snake_case).
+  - `./scripts/check-style.ps1` (`-Fix` to rewrite in place) runs clang-format over every `.cpp`/`.hpp`/`.h` under `runtime/`, `core/`, `platform/`, `assets/`, `rendering_engine/`, `editor/`, `external/`, `tests/`. See `.clang-format` (Allman braces, 4-space indent, 120 columns, pointer-left).
+  - `./scripts/check-naming.ps1` (`-Fix` to apply renames) configures a Ninja `build-tidy/` directory for `compile_commands.json`, then runs clang-tidy's `readability-identifier-naming` check over the same eight directories. See `.clang-tidy` (snake_case).
   - The Linux equivalents (what CI actually runs):
     ```
-    find core platform runtime assets rendering_engine editor external -type f \( -name '*.cpp' -o -name '*.hpp' \) \
+    find core platform runtime assets rendering_engine editor external tests -type f \( -name '*.cpp' -o -name '*.hpp' \) \
       | xargs clang-format-18 --style=file --dry-run -Werror
     cmake -S . -B build-tidy -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
       -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-    run-clang-tidy-18 -p build-tidy -quiet "(runtime|core|platform|assets|rendering_engine|editor|external)/"
+    run-clang-tidy-18 -p build-tidy -quiet "(runtime|core|platform|assets|rendering_engine|editor|external|tests)/"
     ```
-  - Every source, shader, CMake, script and workflow file under `core/`, `platform/`, `runtime/`, `assets/`, `rendering_engine/`, `editor/`, `external/`, `shaders/`, `cmake/`, `scripts/`, the root `CMakeLists.txt` and `.github/workflows/` must start with the SPDX header (see Conventions below); CI checks this alongside clang-format.
+  - Every source, shader, CMake, script and workflow file under `core/`, `platform/`, `runtime/`, `assets/`, `rendering_engine/`, `editor/`, `external/`, `tests/`, `shaders/`, `cmake/`, `scripts/`, the root `CMakeLists.txt` and `.github/workflows/` must start with the SPDX header (see Conventions below); CI checks this alongside clang-format.
 - **Headless smoke run:** a Debug binary can run with no real display or GPU, on Mesa's lavapipe software Vulkan implementation with the Khronos validation layer, for a bounded number of frames:
   ```
   export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
     ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy
   xvfb-run -a ./Binaries/AlphaEngine --width 640 --height 360 --frames 300 --fail-on-error
   ```
-  `--fail-on-error` makes the run exit non-zero on any `[ERR]`/`[FTL]` log line, so a validation message fails it even without a crash. Add `VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT` to the environment for the synchronization-validation variant. There is no `docs/` directory and no unit or functional test suite; this smoke run is the runtime check.
-- **One command for the CI checks on Linux:** `scripts/check.sh` runs the SPDX, clang-format and clang-tidy (naming) checks on the files that differ from `origin/master` (`--all` for every file), builds the `debug` preset, runs the unit tests when the tree has them, and does both smoke runs; `--demos` adds every showcase, `--fix` reformats instead of failing, and `--help` lists the rest. Logs go to `build-logs/`. Besides the build packages it needs `clang-format-18`, `clang-tidy-18`, `libc++-18-dev`, `libc++abi-18-dev`, `xvfb`, `mesa-vulkan-drivers` and `vulkan-validationlayers`.
+  `--fail-on-error` makes the run exit non-zero on any `[ERR]`/`[FTL]` log line, so a validation message fails it even without a crash. Add `VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT` to the environment for the synchronization-validation variant. This smoke run checks the whole engine at run time; the unit tests check the logic that runs without a window or GPU.
+- **One command for the CI checks on Linux:** `scripts/check.sh` runs the SPDX, clang-format and clang-tidy (naming) checks on the files that differ from `origin/master` (`--all` for every file), builds the `debug` preset with the unit tests, runs them, and does both smoke runs; `--demos` adds every showcase, `--fix` reformats instead of failing, and `--help` lists the rest. Logs go to `build-logs/`. Besides the build packages it needs `clang-format-18`, `clang-tidy-18`, `libc++-18-dev`, `libc++abi-18-dev`, `xvfb`, `mesa-vulkan-drivers` and `vulkan-validationlayers`.
 - **Presets:** `CMakePresets.json` names the Linux configurations: `debug` (GCC, in `build/`), `debug-clang` (Clang + libc++), `tidy` (the clang-tidy database, in `build-tidy/`), `asan` (ASan + UBSan) and `release`; every preset but `debug` builds in `build-<preset>/`. All of them write executables to the same `Binaries/`, so the last build wins.
 
 ## Module map
@@ -57,6 +58,7 @@ Each module builds as a static library: `alpha_core` (`core/`), `alpha_platform`
 - **`editor`** (`alpha_editor`) — the Debug-only Dear ImGui overlay, its panels and gizmos. See `editor/CLAUDE.md`.
 - **`external`** — gameplay as self-registering game modules: the shared modules, the demos and the showcase executables. See `external/CLAUDE.md`.
 - **`shaders`** — the GLSL sources, embedded at build time. See `shaders/CLAUDE.md`.
+- **`tests`** (`alpha_tests`) — the unit tests: a doctest executable linking the engine libraries, one file per area under the directory of the module it tests, run with no window, GPU or audio device. See `tests/CLAUDE.md`.
 
 ### Dependency rules
 
@@ -90,7 +92,7 @@ The root `CMakeLists.txt` states these rules as the modules' links. A module's p
   (`#` in place of `//` for CMake, YAML and shell/PowerShell files), followed by one blank line.
 - Commits use Conventional-Commits-style prefixes (`feat:`, `fix:`, `refactor:`, `chore:`, `perf:`, `style:`, `docs:`, `ci:`, `cmake:`, `shaders:`, `scripts:`, `repo:`) with a lowercase imperative subject and, when the change needs explaining, a body wrapped at 72 columns that explains why rather than what. No attribution trailers. The repository is rebase-merged, so every commit must build on its own.
 - Branches use `type/short-kebab-description` (e.g. `fix/log-va-list-forwarding`, `feature/fps-counter-overlay`).
-- There is no `docs/` directory and no unit or functional test suite for now; the headless smoke run above is the runtime check, and this file is the architecture reference.
+- There is no `docs/` directory: this file is the architecture reference. The unit tests (`tests/`) and the headless smoke run above are the runtime checks; a change to engine logic that can run without a window or GPU should add or extend the unit tests that cover it.
 
 ## Workflow
 
@@ -102,15 +104,16 @@ The root `CMakeLists.txt` states these rules as the modules' links. A module's p
 ## How to
 
 - **Add a source file or directory:** append the file to its directory's `CMakeLists.txt` (`target_sources(alpha_<module> PRIVATE ...)`, the module the directory belongs to); for a new directory, give it its own `CMakeLists.txt` and add `add_subdirectory(...)` to the parent's.
+- **Add a test:** add a `<area>_tests.cpp` under the `tests/` directory of the module it tests (or add `TEST_CASE`s to the file that already covers the area), list it in `tests/CMakeLists.txt`, and build and run `alpha_tests`. `tests/CLAUDE.md` has the conventions and how a test reaches engine code without a window or GPU.
 - **Module-specific recipes** live with their modules: a render pass and a material in `rendering_engine/CLAUDE.md`; a component, a script and a system in `runtime/CLAUDE.md`; an editor panel in `editor/CLAUDE.md`; a game module in `external/CLAUDE.md`.
 
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and pull request to `master`:
 
-- **`format`** (Ubuntu) — clang-format 18 `--dry-run -Werror` over `core/`, `platform/`, `runtime/`, `assets/`, `rendering_engine/`, `editor/`, `external/`, plus the SPDX-header check over those directories and `shaders/`, `cmake/`, `scripts/`, `CMakeLists.txt` and `.github/workflows/`.
-- **`tidy`** (Ubuntu, Clang 18 + libc++) — configures the tree for `compile_commands.json`, then runs `run-clang-tidy` (the `readability-identifier-naming` check) over `core/`, `platform/`, `runtime/`, `assets/`, `rendering_engine/`, `editor/`, `external/`.
-- **`build-linux`** (matrix: GCC, Clang + libc++) — configures and builds the `AlphaEngine` and `alpha_demos` targets on both Linux toolchains; it does not run the binaries.
-- **`smoke`** (matrix: plain, ASan+UBSan) — builds a Debug binary and runs it headlessly under `xvfb-run` on Mesa lavapipe with the Khronos validation layer, twice (once with synchronization validation added), 300 frames each, failing on any `[ERR]`/`[FTL]`/validation-layer line.
-- **`build`** (Windows, matrix: Debug/Release) — installs the Vulkan SDK, builds `AlphaEngine` and then `alpha_demos` with MSVC, stages the Khronos validation layer next to a Debug binary, and uploads both configurations as workflow artifacts.
+- **`format`** (Ubuntu) — clang-format 18 `--dry-run -Werror` over `core/`, `platform/`, `runtime/`, `assets/`, `rendering_engine/`, `editor/`, `external/`, `tests/`, plus the SPDX-header check over those directories and `shaders/`, `cmake/`, `scripts/`, `CMakeLists.txt` and `.github/workflows/`.
+- **`tidy`** (Ubuntu, Clang 18 + libc++) — configures the tree for `compile_commands.json`, then runs `run-clang-tidy` (the `readability-identifier-naming` check) over `core/`, `platform/`, `runtime/`, `assets/`, `rendering_engine/`, `editor/`, `external/`, `tests/`.
+- **`build-linux`** (matrix: GCC, Clang + libc++) — configures and builds the `AlphaEngine`, `alpha_demos` and `alpha_tests` targets on both Linux toolchains and runs the unit tests; it does not run the engine binaries.
+- **`smoke`** (matrix: plain, ASan+UBSan) — builds a Debug binary and the unit tests, runs the unit tests (under the sanitizers in the second entry), then runs the binary headlessly under `xvfb-run` on Mesa lavapipe with the Khronos validation layer, twice (once with synchronization validation added), 300 frames each, failing on any `[ERR]`/`[FTL]`/validation-layer line.
+- **`build`** (Windows, matrix: Debug/Release) — installs the Vulkan SDK, builds `AlphaEngine`, then `alpha_demos` and `alpha_tests` with MSVC, runs the unit tests, stages the Khronos validation layer next to a Debug binary, and uploads both configurations as workflow artifacts.
 - **`comment-artifacts`** — posts, or updates, a sticky pull-request comment linking to the workflow run's uploaded artifacts.

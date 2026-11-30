@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# The unit tests: one file per area, under the directory of the module it
+# tests, plus the runner's entry point and the helpers the tests share
+# (support/). Every file builds into the one alpha_tests executable (see
+# the root CMakeLists.txt), which links the engine libraries and doctest.
+target_sources(alpha_tests PRIVATE
+    main.cpp
+    support/test_support.cpp
+    support/test_support.hpp
+    assets/gltf_importer_tests.cpp
+    assets/mesh_generators_tests.cpp
+    core/dense_pool_tests.cpp
+    core/event_bus_tests.cpp
+    core/input_tests.cpp
+    core/pool_tests.cpp
+    core/settings_tests.cpp
+    core/time_tests.cpp
+    runtime/scene_serializer_tests.cpp
+    runtime/scene_tests.cpp
+    runtime/scheduler_tests.cpp
+)
