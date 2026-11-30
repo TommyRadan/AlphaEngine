@@ -167,7 +167,7 @@ namespace editor
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
         m_live = false;
-        m_selected_node = nullptr;
+        m_selection.reset();
         LOG_INF("editor: ImGui overlay shut down");
     }
 
@@ -235,7 +235,6 @@ namespace editor
         m_profiler.frame_cursor = (m_profiler.frame_cursor + 1) % profiler_state::frame_history;
 
         const ImGuiID dockspace_id = setup_dockspace();
-        validate_selection();
         handle_gizmo_shortcuts();
 
         draw_fps_overlay();

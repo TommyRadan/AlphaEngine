@@ -23,6 +23,7 @@
 #include <ImGuizmo.h>
 
 #include <core/log.hpp>
+#include <runtime/node_handle.hpp>
 #include <runtime/overlay.hpp>
 
 namespace rendering_engine::gpu
@@ -83,7 +84,7 @@ namespace editor
     {
         // The node whose name name_buffer was filled from; the buffer is
         // refilled when the selection changes.
-        runtime::node* name_node{nullptr};
+        runtime::node_handle name_node;
         std::array<char, 128> name_buffer{};
     };
 
@@ -151,7 +152,6 @@ namespace editor
         void draw_fps_overlay();
 
         // hierarchy_panel.cpp
-        void validate_selection();
         void draw_node_row(runtime::node& node);
         void draw_hierarchy_window();
 
@@ -210,11 +210,10 @@ namespace editor
         panel_visibility m_show;
 
         // The scene-graph node currently selected in the Hierarchy panel
-        // and shown by the Inspector panel, or null. Validated once per
-        // frame (see validate_selection) against the live scene forest
-        // before the Inspector dereferences it, so a node destroyed since
-        // it was selected is never read.
-        runtime::node* m_selected_node{nullptr};
+        // and shown by the Inspector panel and the gizmo. Held by handle,
+        // so a node destroyed since it was selected reads as no selection,
+        // even when a later node reuses its slot or its address.
+        runtime::node_handle m_selection;
 
         gizmo_state m_gizmo;
         console_state m_console;
