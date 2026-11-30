@@ -9,7 +9,10 @@
 #include <vector>
 
 #include <assets/glyph_cache.hpp>
+#include <assets/sdf_font.hpp>
+#include <core/log.hpp>
 #include <core/math/vec2.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace
 {
@@ -188,4 +191,10 @@ TEST_CASE("glyph cache: a page that does not exist is an error")
 {
     const assets::glyph_cache cache{16, 1, 1};
     CHECK_THROWS_AS(static_cast<void>(cache.page_pixels(0)), std::out_of_range);
+}
+
+TEST_CASE("sdf font: a file that cannot be read is an error")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    CHECK_THROWS_AS(assets::sdf_font{"/nonexistent/alpha_engine_no_such_font.ttf"}, std::runtime_error);
 }

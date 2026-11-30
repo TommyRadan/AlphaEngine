@@ -16,25 +16,33 @@
 namespace rendering_engine
 {
     struct font_asset;
+    struct font_glyph;
     struct ui_material;
 } // namespace rendering_engine
 
 namespace rendering_engine::ui
 {
     /**
-     * @brief A block of text drawn from a font's glyph atlas in one draw call.
+     * @brief A block of text at any pixel size, drawn from a font's
+     *        distance-field glyph cache.
      *
      * The text is UTF-8; @c '\n' starts a new line (a @c '\r' is ignored).
-     * Each line sits on its own baseline, @c font.line_height() below the
-     * last, the first one @c font.ascent() below the top of the block;
-     * glyphs are placed on the baseline by their bearings and advanced
-     * with the face's kerning. A codepoint the atlas does not hold is
-     * skipped (logged once per label).
+     * Each line sits on its own baseline, a line height below the last, the
+     * first one an ascent below the top of the block; glyphs are placed on
+     * the baseline by their bearings and advanced with the face's kerning,
+     * every metric scaled from the face's base size to @ref get_font_size.
+     * A codepoint the face has no glyph for is skipped (logged once per
+     * label). Glyphs are rasterized into the font's cache the first time
+     * any text needs them, whatever script they belong to.
      *
-     * Every glyph is a quad on the label's own @ref sprite_batch over the
-     * one atlas texture, so the whole label is a single draw. The layout
-     * is redone only when the text changes, and the quads only when the
-     * text, colour or placement does; where the block lands is resolved
+     * Every glyph is a quad on the label's own @ref sprite_batch, sampling
+     * the cache page its field was packed into, so a label is one draw per
+     * page it uses — one for any text whose glyphs share a page. It draws
+     * with the distance-field ui material (@c renderer::get_ui_text_material),
+     * which turns the field into a smooth edge one screen pixel wide at any
+     * size. The layout is redone only when the text or the size changes,
+     * and the quads only when the layout, colour or placement does; where
+     * the block lands is resolved
      * in the vertex shader from its anchor and the live drawable size.
      * The placement is a @ref layout_rect whose size is the laid-out
      * block (@ref get_size): the pivot is a fraction of the block, so a
@@ -44,9 +52,11 @@ namespace rendering_engine::ui
      */
     struct label : public element
     {
-        // @p font supplies the atlas and metrics and is held for the
-        // label's lifetime; @p mat is the ui material (not owned).
-        label(std::shared_ptr<font_asset> font, ui_material* mat, const std::string& text = {});
+        // @p font supplies the glyphs and metrics and is held for the
+        // label's lifetime; @p mat is the distance-field ui material (not
+        // owned); @p font_size is the text's pixel height (ascent minus
+        // descent).
+        label(std::shared_ptr<font_asset> font, ui_material* mat, float font_size, const std::string& text = {});
         ~label() override;
 
         label(const label&) = delete;
@@ -55,7 +65,11 @@ namespace rendering_engine::ui
         void set_text(const std::string& text);
         const std::string& get_text() const;
 
-        /** @brief The text colour: the atlas coverage becomes its alpha. */
+        /** @brief The text's pixel height, ascent minus descent; positive. */
+        void set_font_size(float font_size);
+        float get_font_size() const;
+
+        /** @brief The text colour; the glyphs' coverage becomes its alpha. */
         void set_color(const assets::color& color);
         const assets::color& get_color() const;
 
@@ -83,28 +97,29 @@ namespace rendering_engine::ui
         ui_element_data capture_quads() override;
 
     private:
-        // One glyph's quad and atlas rect, in pixels from the block's
-        // top-left corner.
+        // One glyph's quad, in pixels from the block's top-left corner,
+        // and the cached glyph it samples.
         struct glyph_quad
         {
+            // The glyph's field and where it sits in the font's cache.
+            const font_glyph* glyph{nullptr};
             core::math::vec2 min;
             core::math::vec2 max;
-            core::math::vec2 uv_min;
-            core::math::vec2 uv_max;
         };
 
-        // Lays m_text out into m_glyphs and m_rect.size.
+        // Lays m_text out at m_font_size into m_glyphs and m_rect.size.
         void layout();
 
         std::shared_ptr<font_asset> m_font;
         sprite_batch m_batch;
         std::string m_text;
+        float m_font_size{16.0f};
         layout_rect m_rect;
         assets::color m_color{255, 255, 255, 255};
         std::vector<glyph_quad> m_glyphs;
         // Whether the batch's quads are out of date.
         bool m_dirty{true};
-        // The first codepoint the atlas lacks is logged once per label
+        // The first codepoint the face lacks is logged once per label
         // rather than on every layout.
         bool m_warned_missing_glyph{false};
     };

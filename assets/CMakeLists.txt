@@ -9,8 +9,6 @@
 target_sources(alpha_assets PRIVATE
     cache_key.hpp
     color.hpp
-    font.cpp
-    font.hpp
     gltf_importer.cpp
     gltf_importer.hpp
     glyph_cache.cpp
@@ -23,6 +21,8 @@ target_sources(alpha_assets PRIVATE
     mesh_generators.hpp
     png_encode.cpp
     png_encode.hpp
+    sdf_font.cpp
+    sdf_font.hpp
     skin_bounds.cpp
     skin_bounds.hpp
     tangent.cpp

@@ -3,43 +3,151 @@
 
 #include <rendering_engine/resources/font_asset.hpp>
 
+#include <algorithm>
 #include <cstddef>
+#include <optional>
 
-#include <assets/color.hpp>
+#include <core/log.hpp>
 #include <rendering_engine/gpu/device.hpp>
 
 namespace rendering_engine
 {
-    font_asset::font_asset(gpu::device& device, const std::string& filename, float size)
-        : font{filename, size}, m_device{&device}
-    {
-        const assets::image& pixels = font.atlas();
-
-        gpu::texture_descriptor descriptor{};
-        descriptor.dimension = gpu::texture_dimension::d2;
-        descriptor.format = gpu::texture_format::rgba8_unorm;
-        descriptor.width = pixels.get_width();
-        descriptor.height = pixels.get_height();
-        descriptor.mipmaps = false;
-        descriptor.min_filter = gpu::filter_mode::linear;
-        descriptor.mag_filter = gpu::filter_mode::linear;
-        descriptor.address_u = gpu::address_mode::clamp_edge;
-        descriptor.address_v = gpu::address_mode::clamp_edge;
-        descriptor.address_w = gpu::address_mode::clamp_edge;
-
-        atlas = m_device->create_texture(descriptor);
-        const std::size_t pixel_bytes = static_cast<std::size_t>(pixels.get_width()) *
-                                        static_cast<std::size_t>(pixels.get_height()) * sizeof(assets::color);
-        m_device->write_texture(atlas, pixels.get_pixels(), pixel_bytes);
-    }
+    font_asset::font_asset(gpu::device& device, const std::string& filename) : m_device{&device}, m_face{filename} {}
 
     font_asset::~font_asset()
     {
-        // The engine releases every asset handle (the cache and the
-        // renderables holding these handles) before it destroys the device.
-        if (atlas.valid())
+        // The engine releases every asset handle (the cache and the text
+        // holding these handles) before it destroys the device.
+        for (const gpu::texture page : m_pages)
         {
-            m_device->destroy(atlas);
+            if (page.valid())
+            {
+                m_device->destroy(page);
+            }
+        }
+    }
+
+    const font_glyph* font_asset::glyph(char32_t codepoint)
+    {
+        if (const auto it = m_glyphs.find(codepoint); it != m_glyphs.end())
+        {
+            return &it->second;
+        }
+        if (m_missing.contains(codepoint))
+        {
+            return nullptr;
+        }
+
+        const std::optional<assets::sdf_glyph> field = m_face.rasterize(codepoint);
+        if (!field)
+        {
+            m_missing.insert(codepoint);
+            return nullptr;
+        }
+        const assets::glyph_cache_entry* entry =
+            m_cache.insert(codepoint, field->width, field->height, field->distances.data());
+        if (entry == nullptr)
+        {
+            if (!m_reported_full)
+            {
+                LOG_WRN("font '%s': no room left in its %zu glyph pages for U+%04X; such glyphs are not drawn",
+                        m_face.filename().c_str(),
+                        m_cache.page_count(),
+                        static_cast<unsigned>(codepoint));
+                m_reported_full = true;
+            }
+            m_missing.insert(codepoint);
+            return nullptr;
+        }
+
+        font_glyph result{};
+        result.metrics = field->metrics;
+        result.uv_min = entry->uv_min;
+        result.uv_max = entry->uv_max;
+        if (entry->width != 0 && entry->height != 0)
+        {
+            // The page's texture is created by the next upload(); its handle
+            // is filled in then.
+            result.texture = entry->page < m_pages.size() ? m_pages[entry->page] : gpu::texture{};
+        }
+        return &m_glyphs.emplace(codepoint, result).first->second;
+    }
+
+    float font_asset::kerning(char32_t left, char32_t right)
+    {
+        const std::uint64_t key = (static_cast<std::uint64_t>(left) << 32) | static_cast<std::uint64_t>(right);
+        if (const auto it = m_kerning.find(key); it != m_kerning.end())
+        {
+            return it->second;
+        }
+        const float advance = m_face.kerning(left, right);
+        m_kerning.emplace(key, advance);
+        return advance;
+    }
+
+    void font_asset::upload()
+    {
+        const std::uint32_t extent = m_cache.page_extent();
+        const std::size_t first_new_page = m_pages.size();
+        bool created = false;
+        while (m_pages.size() < m_cache.page_count())
+        {
+            gpu::texture_descriptor descriptor{};
+            descriptor.dimension = gpu::texture_dimension::d2;
+            descriptor.format = gpu::texture_format::r8_unorm;
+            descriptor.width = extent;
+            descriptor.height = extent;
+            descriptor.mipmaps = false;
+            descriptor.min_filter = gpu::filter_mode::linear;
+            descriptor.mag_filter = gpu::filter_mode::linear;
+            descriptor.address_u = gpu::address_mode::clamp_edge;
+            descriptor.address_v = gpu::address_mode::clamp_edge;
+            descriptor.address_w = gpu::address_mode::clamp_edge;
+            const gpu::texture page = m_device->create_texture(descriptor);
+            // A texture is written whole before it is first sampled.
+            const std::vector<std::uint8_t>& pixels = m_cache.page_pixels(m_pages.size());
+            m_device->write_texture(page, pixels.data(), pixels.size());
+            m_pages.push_back(page);
+            created = true;
+        }
+        if (created)
+        {
+            // Glyphs packed into a page before its texture existed get its handle.
+            for (auto& [codepoint, glyph] : m_glyphs)
+            {
+                const assets::glyph_cache_entry* entry = m_cache.find(codepoint);
+                if (entry != nullptr && entry->width != 0 && entry->height != 0 && !glyph.texture.valid())
+                {
+                    glyph.texture = m_pages[entry->page];
+                }
+            }
+        }
+
+        std::vector<std::uint8_t> rows;
+        for (const assets::glyph_cache_region& region : m_cache.take_dirty())
+        {
+            if (region.page >= first_new_page)
+            {
+                // Created above, and written whole there.
+                continue;
+            }
+            const std::vector<std::uint8_t>& pixels = m_cache.page_pixels(region.page);
+            rows.resize(static_cast<std::size_t>(region.width) * region.height);
+            for (std::uint32_t row = 0; row < region.height; ++row)
+            {
+                const std::uint8_t* source =
+                    pixels.data() + static_cast<std::size_t>(region.y + row) * extent + region.x;
+                std::copy(source, source + region.width, rows.data() + static_cast<std::size_t>(row) * region.width);
+            }
+            gpu::texture_write_region target{};
+            target.x = region.x;
+            target.y = region.y;
+            target.width = region.width;
+            target.height = region.height;
+            if (!m_device->write_texture_region(m_pages[region.page], target, rows.data(), rows.size()))
+            {
+                LOG_ERR("font '%s': could not upload glyphs to page %u", m_face.filename().c_str(), region.page);
+            }
         }
     }
 } // namespace rendering_engine

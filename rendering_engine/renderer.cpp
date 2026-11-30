@@ -904,6 +904,11 @@ rendering_engine::ui_material& rendering_engine::renderer::get_ui_material()
     return m_materials.get_ui_material();
 }
 
+rendering_engine::ui_material& rendering_engine::renderer::get_ui_text_material()
+{
+    return m_materials.get_ui_text_material();
+}
+
 void rendering_engine::renderer::set_post_settings(const post_settings& settings)
 {
     m_post_settings = settings;

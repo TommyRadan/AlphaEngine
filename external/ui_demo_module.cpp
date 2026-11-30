@@ -136,7 +136,7 @@ GAME_MODULE()
     try
     {
         auto caption = std::make_unique<rendering_engine::ui::label>(
-            services.assets->load_font(font_path, 18.0f), &material, "Esc");
+            services.assets->load_font(font_path), &services.renderer->get_ui_text_material(), 18.0f, "Esc");
         // Centred on the button: same anchor, pivot at the text's centre.
         caption->set_anchor(rendering_engine::ui::anchor::bottom_right);
         caption->set_pivot(rendering_engine::ui::anchor::center);

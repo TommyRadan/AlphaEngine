@@ -50,8 +50,10 @@ void rendering_engine::material_library::init(gpu::device& device,
     // Analytic infinite-grid material; shares the scene per-frame layout.
     m_grid_material = std::make_unique<grid_material>(grid_material::create_template(device, scene_frame_layout));
     m_ui_material = std::make_unique<ui_material>(ui_material::create_template(device, ui_frame_layout));
+    m_ui_text_material = std::make_unique<ui_material>(
+        ui_material::create_template(device, ui_frame_layout, ui_shading::distance_field));
     LOG_INF("Rendering Engine: basic_material, instanced_material, phong_material, standard_material, points_material, "
-            "line_material and ui_material constructed");
+            "line_material and the ui materials constructed");
 }
 
 void rendering_engine::material_library::quit()
@@ -59,6 +61,7 @@ void rendering_engine::material_library::quit()
     // The instances own pipelines that reference the device; release them
     // before the device tears its pools down.
     m_ui_material.reset();
+    m_ui_text_material.reset();
     m_grid_material.reset();
     m_debug_line_material.reset();
     m_line_material.reset();
@@ -194,4 +197,9 @@ rendering_engine::material_library::create_grid_material(float fade_distance)
 rendering_engine::ui_material& rendering_engine::material_library::get_ui_material()
 {
     return *m_ui_material;
+}
+
+rendering_engine::ui_material& rendering_engine::material_library::get_ui_text_material()
+{
+    return *m_ui_text_material;
 }

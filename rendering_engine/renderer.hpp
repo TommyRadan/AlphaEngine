@@ -301,6 +301,9 @@ namespace rendering_engine
         /** @brief @ref material_library::get_ui_material. Valid between @ref init and @ref quit. */
         ui_material& get_ui_material();
 
+        /** @brief @ref material_library::get_ui_text_material. Valid between @ref init and @ref quit. */
+        ui_material& get_ui_text_material();
+
         /**
          * @brief The editor's ground grid, created in @ref init for Debug
          *        builds and shown or hidden from the editor's Helpers panel;

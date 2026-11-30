@@ -13,7 +13,6 @@
 #include <system_error>
 #include <utility>
 
-#include <assets/cache_key.hpp>
 #include <assets/color.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
@@ -797,10 +796,9 @@ namespace rendering_engine
         return asset;
     }
 
-    std::shared_ptr<font_asset> asset_cache::load_font(const std::filesystem::path& path, float size)
+    std::shared_ptr<font_asset> asset_cache::load_font(const std::filesystem::path& path)
     {
-        // Glyph rasterization is size-specific, so the size is part of the key.
-        const std::string key = path_key(path) + '|' + assets::cache_key_number(size);
+        const std::string key = path_key(path);
         {
             std::shared_lock lock{m_mutex};
             if (auto existing = find_live(m_fonts, key))
@@ -809,7 +807,7 @@ namespace rendering_engine
             }
         }
 
-        auto asset = std::make_shared<font_asset>(device(), core::os::path_to_utf8(path), size);
+        auto asset = std::make_shared<font_asset>(device(), core::os::path_to_utf8(path));
         std::unique_lock lock{m_mutex};
         m_fonts[key] = asset;
         return asset;
