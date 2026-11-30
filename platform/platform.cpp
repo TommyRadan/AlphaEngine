@@ -173,13 +173,11 @@ namespace platform
         return SDL_setenv_unsafe(name, value, 1) == 0;
     }
 
-    void install_log_sinks()
+    void install_log_sinks(const std::filesystem::path& log_directory)
     {
-        const std::filesystem::path directory = base_path();
-        if (!directory.empty())
+        if (!log_directory.empty())
         {
-            const std::string path = core::os::path_to_utf8(directory / "engine.log");
-            if (std::FILE* file = std::fopen(path.c_str(), "w"); file != nullptr)
+            if (std::FILE* file = core::os::open_file(log_directory / "engine.log", "w"); file != nullptr)
             {
                 core::logging::add_sink(std::make_unique<file_sink>(file));
             }
