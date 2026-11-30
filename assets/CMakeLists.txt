@@ -2,9 +2,10 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 # The CPU asset module: decoders and importers that turn files into plain
-# data (images, font atlases, KTX2 levels, glTF documents, vertex records)
-# and the procedural mesh generators, with no dependency on the renderer,
-# the GPU device or the runtime.
+# data (images, distance-field glyphs and the cache they are packed into,
+# KTX2 levels, glTF documents, vertex records) and the procedural mesh
+# generators, with no dependency on the renderer, the GPU device or the
+# runtime.
 target_sources(alpha_assets PRIVATE
     cache_key.hpp
     color.hpp
@@ -12,6 +13,8 @@ target_sources(alpha_assets PRIVATE
     font.hpp
     gltf_importer.cpp
     gltf_importer.hpp
+    glyph_cache.cpp
+    glyph_cache.hpp
     image.cpp
     image.hpp
     mesh_data.cpp
