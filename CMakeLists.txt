@@ -393,7 +393,11 @@ endif()
 target_link_libraries(alpha_tests PRIVATE SDL3::SDL3-static)
 
 # GLM — header-only, fetched from upstream and pinned to 1.0.1. Only
-# core/math includes it.
+# core/math includes it, through core/math/detail/glm.hpp, which the math
+# headers include for their inline bodies; its headers are therefore a
+# public usage requirement of alpha_core (as system headers, see
+# alpha_system_includes below), while code outside core/math names no
+# glm:: type or function.
 FetchContent_Declare(
     glm
     GIT_REPOSITORY https://github.com/g-truc/glm.git
@@ -401,7 +405,7 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(glm)
-target_link_libraries(alpha_core PRIVATE glm::glm)
+target_link_libraries(alpha_core PUBLIC glm::glm-header-only)
 
 # nlohmann/json — header-only, fetched from upstream and pinned to v3.11.3.
 # Backs the settings.json loader in core/settings_parse, and core's

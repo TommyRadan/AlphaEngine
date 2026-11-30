@@ -30,24 +30,153 @@ namespace core::math
         }
     };
 
-    vec4 operator+(const vec4& a, const vec4& b) noexcept;
-    vec4 operator-(const vec4& a, const vec4& b) noexcept;
-    vec4 operator*(const vec4& a, const vec4& b) noexcept;
-    vec4 operator/(const vec4& a, const vec4& b) noexcept;
-    vec4 operator*(const vec4& v, float s) noexcept;
-    vec4 operator*(float s, const vec4& v) noexcept;
-    vec4 operator/(const vec4& v, float s) noexcept;
-    vec4 operator-(const vec4& v) noexcept;
-    bool operator==(const vec4& a, const vec4& b) noexcept;
-    bool operator!=(const vec4& a, const vec4& b) noexcept;
-    vec4& operator+=(vec4& a, const vec4& b) noexcept;
-    vec4& operator-=(vec4& a, const vec4& b) noexcept;
-    vec4& operator*=(vec4& a, float s) noexcept;
-    vec4& operator/=(vec4& a, float s) noexcept;
+    inline vec4 operator+(const vec4& a, const vec4& b) noexcept;
+    inline vec4 operator-(const vec4& a, const vec4& b) noexcept;
+    inline vec4 operator*(const vec4& a, const vec4& b) noexcept;
+    inline vec4 operator/(const vec4& a, const vec4& b) noexcept;
+    inline vec4 operator*(const vec4& v, float s) noexcept;
+    inline vec4 operator*(float s, const vec4& v) noexcept;
+    inline vec4 operator/(const vec4& v, float s) noexcept;
+    inline vec4 operator-(const vec4& v) noexcept;
+    inline bool operator==(const vec4& a, const vec4& b) noexcept;
+    inline bool operator!=(const vec4& a, const vec4& b) noexcept;
+    inline vec4& operator+=(vec4& a, const vec4& b) noexcept;
+    inline vec4& operator-=(vec4& a, const vec4& b) noexcept;
+    inline vec4& operator*=(vec4& a, float s) noexcept;
+    inline vec4& operator/=(vec4& a, float s) noexcept;
 
-    float dot(const vec4& a, const vec4& b) noexcept;
-    vec4 normalize(const vec4& v) noexcept;
-    float length(const vec4& v) noexcept;
-    float distance(const vec4& a, const vec4& b) noexcept;
-    vec4 lerp(const vec4& a, const vec4& b, float t) noexcept;
+    inline float dot(const vec4& a, const vec4& b) noexcept;
+    inline vec4 normalize(const vec4& v) noexcept;
+    inline float length(const vec4& v) noexcept;
+    inline float distance(const vec4& a, const vec4& b) noexcept;
+    inline vec4 lerp(const vec4& a, const vec4& b, float t) noexcept;
+} // namespace core::math
+
+#include <core/math/detail/glm.hpp>
+
+namespace core::math
+{
+    namespace detail
+    {
+        inline glm::vec4 to_glm(const vec4& v) noexcept
+        {
+            return glm::vec4{v.x, v.y, v.z, v.w};
+        }
+        inline vec4 from_glm(const glm::vec4& v) noexcept
+        {
+            return vec4{v.x, v.y, v.z, v.w};
+        }
+    } // namespace detail
+
+    inline vec4 operator+(const vec4& a, const vec4& b) noexcept
+    {
+        glm::vec4 result = glm::vec4{a.x, a.y, a.z, a.w} + glm::vec4{b.x, b.y, b.z, b.w};
+        return vec4{result.x, result.y, result.z, result.w};
+    }
+    inline vec4 operator-(const vec4& a, const vec4& b) noexcept
+    {
+        glm::vec4 result = glm::vec4{a.x, a.y, a.z, a.w} - glm::vec4{b.x, b.y, b.z, b.w};
+        return vec4{result.x, result.y, result.z, result.w};
+    }
+    inline vec4 operator*(const vec4& a, const vec4& b) noexcept
+    {
+        glm::vec4 result = glm::vec4{a.x, a.y, a.z, a.w} * glm::vec4{b.x, b.y, b.z, b.w};
+        return vec4{result.x, result.y, result.z, result.w};
+    }
+    inline vec4 operator/(const vec4& a, const vec4& b) noexcept
+    {
+        glm::vec4 result = glm::vec4{a.x, a.y, a.z, a.w} / glm::vec4{b.x, b.y, b.z, b.w};
+        return vec4{result.x, result.y, result.z, result.w};
+    }
+    inline vec4 operator*(const vec4& v, float s) noexcept
+    {
+        glm::vec4 result = glm::vec4{v.x, v.y, v.z, v.w} * s;
+        return vec4{result.x, result.y, result.z, result.w};
+    }
+    inline vec4 operator*(float s, const vec4& v) noexcept
+    {
+        glm::vec4 result = s * glm::vec4{v.x, v.y, v.z, v.w};
+        return vec4{result.x, result.y, result.z, result.w};
+    }
+    inline vec4 operator/(const vec4& v, float s) noexcept
+    {
+        glm::vec4 result = glm::vec4{v.x, v.y, v.z, v.w} / s;
+        return vec4{result.x, result.y, result.z, result.w};
+    }
+    inline vec4 operator-(const vec4& v) noexcept
+    {
+        glm::vec4 result = -glm::vec4{v.x, v.y, v.z, v.w};
+        return vec4{result.x, result.y, result.z, result.w};
+    }
+    inline bool operator==(const vec4& a, const vec4& b) noexcept
+    {
+        return glm::vec4{a.x, a.y, a.z, a.w} == glm::vec4{b.x, b.y, b.z, b.w};
+    }
+    inline bool operator!=(const vec4& a, const vec4& b) noexcept
+    {
+        return glm::vec4{a.x, a.y, a.z, a.w} != glm::vec4{b.x, b.y, b.z, b.w};
+    }
+    inline vec4& operator+=(vec4& a, const vec4& b) noexcept
+    {
+        glm::vec4 result = glm::vec4{a.x, a.y, a.z, a.w} + glm::vec4{b.x, b.y, b.z, b.w};
+        a.x = result.x;
+        a.y = result.y;
+        a.z = result.z;
+        a.w = result.w;
+        return a;
+    }
+    inline vec4& operator-=(vec4& a, const vec4& b) noexcept
+    {
+        glm::vec4 result = glm::vec4{a.x, a.y, a.z, a.w} - glm::vec4{b.x, b.y, b.z, b.w};
+        a.x = result.x;
+        a.y = result.y;
+        a.z = result.z;
+        a.w = result.w;
+        return a;
+    }
+    inline vec4& operator*=(vec4& a, float s) noexcept
+    {
+        glm::vec4 result = glm::vec4{a.x, a.y, a.z, a.w} * s;
+        a.x = result.x;
+        a.y = result.y;
+        a.z = result.z;
+        a.w = result.w;
+        return a;
+    }
+    inline vec4& operator/=(vec4& a, float s) noexcept
+    {
+        glm::vec4 result = glm::vec4{a.x, a.y, a.z, a.w} / s;
+        a.x = result.x;
+        a.y = result.y;
+        a.z = result.z;
+        a.w = result.w;
+        return a;
+    }
+
+    inline float dot(const vec4& a, const vec4& b) noexcept
+    {
+        return glm::dot(glm::vec4{a.x, a.y, a.z, a.w}, glm::vec4{b.x, b.y, b.z, b.w});
+    }
+
+    inline vec4 normalize(const vec4& v) noexcept
+    {
+        glm::vec4 result = glm::normalize(glm::vec4{v.x, v.y, v.z, v.w});
+        return vec4{result.x, result.y, result.z, result.w};
+    }
+
+    inline float length(const vec4& v) noexcept
+    {
+        return glm::length(glm::vec4{v.x, v.y, v.z, v.w});
+    }
+
+    inline float distance(const vec4& a, const vec4& b) noexcept
+    {
+        return glm::distance(glm::vec4{a.x, a.y, a.z, a.w}, glm::vec4{b.x, b.y, b.z, b.w});
+    }
+
+    inline vec4 lerp(const vec4& a, const vec4& b, float t) noexcept
+    {
+        glm::vec4 result = glm::mix(glm::vec4{a.x, a.y, a.z, a.w}, glm::vec4{b.x, b.y, b.z, b.w}, t);
+        return vec4{result.x, result.y, result.z, result.w};
+    }
 } // namespace core::math
