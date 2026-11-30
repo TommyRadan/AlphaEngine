@@ -323,6 +323,22 @@ namespace platform
     {
         SDL_Event event{};
 
+        // Consecutive motion events are merged into one mouse_move: their
+        // deltas summed, the last position kept. A high-polling-rate mouse
+        // reports hundreds of them per frame, and every listener only
+        // accumulates them. Any other event emits the merged motion first,
+        // so motion and clicks still reach the bus in the order they
+        // happened.
+        std::optional<core::mouse_move> motion;
+        const auto emit_motion = [&bus, &motion]
+        {
+            if (motion.has_value())
+            {
+                bus.emit<core::mouse_move>(*motion);
+                motion.reset();
+            }
+        };
+
         SDL_PumpEvents();
         while (SDL_PollEvent(&event))
         {
@@ -330,6 +346,11 @@ namespace platform
             // class (a focused debug panel, say), the same click / keystroke
             // does not also drive the camera or game modules.
             const input_capture capture = m_event_filter ? m_event_filter(&event) : input_capture{};
+
+            if (event.type != SDL_EVENT_MOUSE_MOTION)
+            {
+                emit_motion();
+            }
 
             switch (event.type)
             {
@@ -416,12 +437,14 @@ namespace platform
                 // SDL3 reports motion as floats; keep the fraction so slow
                 // drags on high-polling-rate or scaled mice are not
                 // truncated to zero.
-                core::mouse_move mouse_move{};
-                mouse_move.m_delta_x = event.motion.xrel;
-                mouse_move.m_delta_y = event.motion.yrel;
-                mouse_move.m_x = event.motion.x;
-                mouse_move.m_y = event.motion.y;
-                bus.emit<core::mouse_move>(mouse_move);
+                if (!motion.has_value())
+                {
+                    motion = core::mouse_move{};
+                }
+                motion->m_delta_x += event.motion.xrel;
+                motion->m_delta_y += event.motion.yrel;
+                motion->m_x = event.motion.x;
+                motion->m_y = event.motion.y;
                 break;
             }
 
@@ -472,6 +495,7 @@ namespace platform
                 break;
             }
         }
+        emit_motion();
     }
 
     namespace

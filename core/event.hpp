@@ -301,6 +301,9 @@ namespace core
      * slow drags on high-resolution or scaled mice are not truncated away;
      * in relative mouse mode the position stays where the cursor was
      * locked. All values are in window coordinates (logical points).
+     * The window merges the OS's consecutive motion reports into one
+     * event (deltas summed, the last position kept), so there is at most
+     * one between any two other input events.
      */
     struct mouse_move
     {
