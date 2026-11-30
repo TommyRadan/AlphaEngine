@@ -126,6 +126,8 @@ namespace rendering_engine
 
         // The instanced twin of @ref m_pipeline for instanced casters.
         instanced_shadow_pipeline m_instanced{};
+        // Built on the first alpha-tested caster (see shadow_casters.hpp).
+        alpha_tested_shadow_pipeline m_alpha_tested{};
 
         // The skinned twin of @ref m_pipeline for skinned casters.
         skinned_shadow_pipeline m_skinned{};

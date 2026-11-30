@@ -402,6 +402,7 @@ namespace rendering_engine
         // Skinned casters through the pipeline that poses them by their
         // joint palette.
         m_skinned = create_skinned_shadow_pipeline(*m_device, m_light_layout, depth, blend, rasterizer, depth_bias);
+        m_alpha_tested = make_alpha_tested_shadow_pipeline(m_light_layout, depth, blend, rasterizer, depth_bias);
     }
 
     shadow_pass::~shadow_pass()
@@ -409,6 +410,7 @@ namespace rendering_engine
         auto& gpu = *m_device;
         destroy_instanced_shadow_pipeline(*m_device, m_instanced);
         destroy_skinned_shadow_pipeline(*m_device, m_skinned);
+        destroy_alpha_tested_shadow_pipeline(*m_device, m_alpha_tested);
         if (m_pipeline.valid())
         {
             gpu.destroy(m_pipeline);
@@ -588,6 +590,7 @@ namespace rendering_engine
                 if (draw.drawable)
                 {
                     m_items.push_back(draw.item);
+                    prepare_alpha_tested_shadow_pipeline(*m_device, m_alpha_tested, draw.item);
                 }
                 range.count = m_items.size() - range.first;
                 if (range.count != 0)
@@ -658,8 +661,12 @@ namespace rendering_engine
             // depth-only pipelines read only position so the differing
             // vertex strides are absorbed by the per-draw stride override.
             const uint32_t bit = 1u << static_cast<uint32_t>(cascade);
-            shadow_caster_dispatch dispatch(
-                *pass_encoder, m_pipeline, m_instanced.pipeline, m_skinned.pipeline, m_light_bind_groups[cascade]);
+            shadow_caster_dispatch dispatch(*pass_encoder,
+                                            m_pipeline,
+                                            m_instanced.pipeline,
+                                            m_skinned.pipeline,
+                                            m_light_bind_groups[cascade],
+                                            &m_alpha_tested);
             for (const auto& range : m_casters)
             {
                 if ((range.cascades & bit) == 0)

@@ -105,6 +105,8 @@ namespace rendering_engine
         // shares the fragment stage, the light layout and the
         // fixed-function state.
         instanced_shadow_pipeline m_instanced{};
+        // Built on the first alpha-tested caster (see shadow_casters.hpp).
+        alpha_tested_shadow_pipeline m_alpha_tested{};
 
         // The skinned twin of @ref m_pipeline for skinned casters.
         skinned_shadow_pipeline m_skinned{};
