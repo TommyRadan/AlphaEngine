@@ -64,7 +64,8 @@ namespace rendering_engine
         const uint64_t queue_bits = uint64_t{static_cast<uint8_t>(queue)} << 56;
         if (queue == render_queue::transparent)
         {
-            return queue_bits | (uint64_t{~depth_bits} << 24) | (pipeline_id & 0xFFFFFFu);
+            const uint32_t inverted_depth_bits = ~depth_bits;
+            return queue_bits | (uint64_t{inverted_depth_bits} << 24) | (pipeline_id & 0xFFFFFFu);
         }
         const uint64_t rank = std::min(material_rank, max_material_rank);
         return queue_bits | ((pipeline_id & 0xFFFFFFu) << 32) | (rank << 16) | (depth_bits >> 16);
