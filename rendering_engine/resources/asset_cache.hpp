@@ -18,6 +18,7 @@
 #include <optional>
 #include <shared_mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -413,13 +414,31 @@ namespace rendering_engine
         // owns, never the device or the indices; `done` is then set under
         // `m_pending_mutex`. pump() runs `complete` on the main thread for
         // each finished job, and quit() runs `abandon` instead for every
-        // job still queued.
+        // job still queued; either then releases both closures, which hold
+        // the asset, so the asset never dies with the job. The worker's
+        // dispatch closure holds the job too and may be the last to let go
+        // of it, after pump() is done with it: were the closures still set,
+        // an asset the game had dropped would be destroyed, and its GPU
+        // resource released, on that worker. A Debug build asserts that a
+        // job holding either closure dies on the thread that queued it.
         struct pending_job
         {
+            pending_job() = default;
+            ~pending_job();
+            pending_job(const pending_job&) = delete;
+            pending_job& operator=(const pending_job&) = delete;
+            pending_job(pending_job&&) = delete;
+            pending_job& operator=(pending_job&&) = delete;
+
+            // Drops `complete` and `abandon` (and what they hold) on the
+            // calling thread; pump() and quit() call it on the main thread.
+            void release_closures();
+
             std::function<void()> run;
             std::function<void()> complete;
             std::function<void()> abandon;
             bool done{false};
+            std::thread::id owner{std::this_thread::get_id()};
         };
 
         // Queues @p job and hands its `run` to the worker pool.
