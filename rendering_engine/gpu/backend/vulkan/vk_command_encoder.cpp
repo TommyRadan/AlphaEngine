@@ -19,6 +19,10 @@
 
 namespace rendering_engine::gpu::backend::vulkan
 {
+    using gpu::buffer_read_states;
+    using gpu::resource_state;
+    using gpu::single_subresource;
+
     namespace
     {
         // True when @p region lies inside @p record and @p size bytes
@@ -121,14 +125,14 @@ namespace rendering_engine::gpu::backend::vulkan
 
     std::unique_ptr<render_pass_encoder> vk_command_encoder::begin_render_pass(const render_pass_descriptor& descriptor)
     {
-        auto pass = std::make_unique<vk_render_pass_encoder>(m_device, m_cmd, descriptor);
+        auto pass = std::make_unique<vk_render_pass_encoder>(m_device, m_cmd, descriptor, m_states);
         m_uses_swapchain_image = m_uses_swapchain_image || pass->renders_swapchain_image();
         return pass;
     }
 
     std::unique_ptr<compute_pass_encoder> vk_command_encoder::begin_compute_pass()
     {
-        return std::make_unique<vk_compute_pass_encoder>(m_device, m_cmd);
+        return std::make_unique<vk_compute_pass_encoder>(m_device, m_cmd, m_states);
     }
 
     void
@@ -150,6 +154,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // the device carries host writes across the copies, not what
         // the GPU wrote (see vk_buffer::region_count).
         m_device.ensure_host_region_current(*src_buf);
+        m_states.use_buffer(src.id, buffer_read_states, buffer_read_states, resource_state::copy_src);
+        m_states.use_buffer(dst.id, buffer_read_states, buffer_read_states, resource_state::copy_dst);
+        m_device.record_transitions(m_cmd, m_states);
         VkBufferCopy region{};
         region.srcOffset = m_device.host_region_offset(*src_buf) + src_offset;
         region.dstOffset = m_device.host_region_offset(*dst_buf) + dst_offset;
@@ -169,6 +176,8 @@ namespace rendering_engine::gpu::backend::vulkan
             return;
         }
         // See copy_buffer_to_buffer on a multi-buffered destination.
+        m_states.use_buffer(buffer_handle.id, buffer_read_states, buffer_read_states, resource_state::copy_dst);
+        m_device.record_transitions(m_cmd, m_states);
         vkCmdFillBuffer(m_cmd, buf->object, m_device.host_region_offset(*buf) + offset, size, value);
     }
 
@@ -181,25 +190,23 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        // Translate the caller's stage/access intent into precise Vulkan masks
-        // instead of a blanket ALL_COMMANDS full barrier. An empty stage mask
-        // is illegal, so an unspecified source waits from the top of the pipe
-        // and an unspecified destination blocks at the bottom.
-        VkPipelineStageFlags src = to_vk_pipeline_stage(src_stage);
-        VkPipelineStageFlags dst = to_vk_pipeline_stage(dst_stage);
-        if (src == 0u)
-        {
-            src = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-        }
-        if (dst == 0u)
-        {
-            dst = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-        }
-        VkMemoryBarrier mb{};
-        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        mb.srcAccessMask = to_vk_access(src_access);
-        mb.dstAccessMask = to_vk_access(dst_access);
-        vkCmdPipelineBarrier(m_cmd, src, dst, 0, 1, &mb, 0, nullptr, 0, nullptr);
+        // A global memory dependency on top of the tracked states, for
+        // what the tracker does not see (memory a shader writes through
+        // a resource it only declared for reading). The engine's stage
+        // and access bits translate to the legacy Vulkan bits, which
+        // synchronization2 keeps at the same values; an unspecified
+        // stage waits for or blocks nothing.
+        VkMemoryBarrier2KHR mb{};
+        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2_KHR;
+        mb.srcStageMask = to_vk_pipeline_stage(src_stage);
+        mb.dstStageMask = to_vk_pipeline_stage(dst_stage);
+        mb.srcAccessMask = mb.srcStageMask != 0u ? to_vk_access(src_access) : 0u;
+        mb.dstAccessMask = mb.dstStageMask != 0u ? to_vk_access(dst_access) : 0u;
+        VkDependencyInfoKHR dependency{};
+        dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO_KHR;
+        dependency.memoryBarrierCount = 1;
+        dependency.pMemoryBarriers = &mb;
+        m_device.cmd_pipeline_barrier2()(m_cmd, &dependency);
     }
 
     void vk_command_encoder::copy_buffer_to_texture(buffer src,
@@ -228,32 +235,20 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        // The buffer's writes (a host write, or an earlier copy in this
-        // stream) must be visible to the transfer; the image moves to
-        // the transfer layout for the copy and back to its resting
-        // layout, in stream order with the passes around it.
-        VkMemoryBarrier mb{};
-        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
-        mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-        vkCmdPipelineBarrier(m_cmd,
-                             VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
-                             VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             0,
-                             1,
-                             &mb,
-                             0,
-                             nullptr,
-                             0,
-                             nullptr);
-        const VkImageLayout rest = dst_tex->layout;
-        m_device.record_layout_transition(m_cmd, *dst_tex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        // The buffer is read by the transfer and the copied level and
+        // layer of the image written; the barriers order both against
+        // their previous uses in the command buffer (host writes before
+        // the submission are visible to it without one).
         m_device.ensure_host_region_current(*src_buf);
+        m_states.use_buffer(src.id, buffer_read_states, buffer_read_states, resource_state::copy_src);
+        m_states.use_texture(dst.id,
+                             vk_device::track_desc(*dst_tex),
+                             single_subresource(region.mip_level, region.layer),
+                             resource_state::copy_dst);
+        m_device.record_transitions(m_cmd, m_states);
         const VkBufferImageCopy copy =
             make_buffer_image_copy(*dst_tex, region, m_device.host_region_offset(*src_buf) + src_offset);
         vkCmdCopyBufferToImage(m_cmd, src_buf->object, dst_tex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-        m_device.record_layout_transition(
-            m_cmd, *dst_tex, rest == VK_IMAGE_LAYOUT_UNDEFINED ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : rest);
     }
 
     void vk_command_encoder::copy_texture_to_buffer(texture src,
@@ -282,30 +277,20 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        const VkImageLayout rest = src_tex->layout;
-        m_device.record_layout_transition(m_cmd, *src_tex, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        // A host read of the destination (a mapped readback buffer)
+        // follows once the queue has finished: the buffer returns to its
+        // resting read states, host reads included, before the command
+        // buffer ends.
+        m_states.use_texture(src.id,
+                             vk_device::track_desc(*src_tex),
+                             single_subresource(region.mip_level, region.layer),
+                             resource_state::copy_src);
+        m_states.use_buffer(dst.id, buffer_read_states, buffer_read_states, resource_state::copy_dst);
+        m_device.record_transitions(m_cmd, m_states);
         // See copy_buffer_to_buffer on a multi-buffered destination.
         const VkBufferImageCopy copy =
             make_buffer_image_copy(*src_tex, region, m_device.host_region_offset(*dst_buf) + dst_offset);
         vkCmdCopyImageToBuffer(m_cmd, src_tex->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst_buf->object, 1, &copy);
-        m_device.record_layout_transition(
-            m_cmd, *src_tex, rest == VK_IMAGE_LAYOUT_UNDEFINED ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : rest);
-        // Make the transferred bytes visible to a host read (a mapped
-        // readback buffer) and to whatever consumes the buffer next.
-        VkMemoryBarrier mb{};
-        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT | VK_ACCESS_MEMORY_READ_BIT;
-        vkCmdPipelineBarrier(m_cmd,
-                             VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                             0,
-                             1,
-                             &mb,
-                             0,
-                             nullptr,
-                             0,
-                             nullptr);
     }
 
     void vk_command_encoder::push_debug_group(const char* name)
@@ -374,6 +359,16 @@ namespace rendering_engine::gpu::backend::vulkan
         // before it has executed, which is what a per-pass interval
         // wants.
         vkCmdWriteTimestamp(m_cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, record->pool, index);
+    }
+
+    void vk_command_encoder::finish()
+    {
+        if (m_cmd == VK_NULL_HANDLE)
+        {
+            return;
+        }
+        m_states.rest_all();
+        m_device.record_transitions(m_cmd, m_states);
     }
 
     VkCommandBuffer vk_command_encoder::release_command_buffer() noexcept

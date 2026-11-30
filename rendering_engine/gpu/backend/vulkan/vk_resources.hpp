@@ -20,6 +20,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
+#include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -114,7 +115,12 @@ namespace rendering_engine::gpu::backend::vulkan
         // caller need not author a separate sampler resource.
         VkSampler default_sampler{VK_NULL_HANDLE};
 
-        VkImageLayout layout{VK_IMAGE_LAYOUT_UNDEFINED};
+        // The state the image is in between command buffers (see
+        // gpu/resource_state.hpp): sampled for every texture that can be
+        // sampled, otherwise the state of its other use. create_texture
+        // moves the new image into it and every command buffer that uses
+        // the texture returns it there before it ends.
+        gpu::resource_state resting{gpu::resource_state::shader_read};
         texture_format format{texture_format::rgba8_unorm};
         // The VkFormat actually backing the image. For depth formats
         // this is what the device's fallback chain resolved at init

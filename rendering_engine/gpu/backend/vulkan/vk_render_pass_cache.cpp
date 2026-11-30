@@ -108,12 +108,12 @@ namespace rendering_engine::gpu::backend::vulkan
             attachment.storeOp = key.color_store[i];
             attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
             attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-            attachment.initialLayout =
-                key.color_load[i] == VK_ATTACHMENT_LOAD_OP_LOAD
-                    ? (target.is_swapchain ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-                    : VK_IMAGE_LAYOUT_UNDEFINED;
-            attachment.finalLayout =
-                target.is_swapchain ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            // The resource-state tracker moves the attachment into the
+            // attachment layout before the pass begins and out of it
+            // when its next use asks for another, so the pass itself
+            // transitions nothing.
+            attachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             color_refs[i].attachment = attachment_count;
             color_refs[i].layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             ++attachment_count;
@@ -135,25 +135,16 @@ namespace rendering_engine::gpu::backend::vulkan
             {
                 attachment.format = VK_FORMAT_D32_SFLOAT;
             }
-            // Off-screen depth is sampled by later post passes (the velocity
-            // pass reads sceneDepth, the lit materials the shadow maps), so
-            // it leaves the pass in the shader-read layout the
-            // combined-image-sampler descriptor expects, mirroring the
-            // off-screen colour attachment above. A LOAD therefore resumes
-            // from that same layout. The swapchain depth is never sampled,
-            // so it stays in the attachment layout. A stencil plane, when
-            // the format has one, loads and stores with depth.
-            const VkImageLayout depth_rest_layout = target.is_swapchain
-                                                        ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
-                                                        : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            // As for the colour attachments, the tracker owns the layout
+            // on either side of the pass. A stencil plane, when the
+            // format has one, loads and stores with depth.
             attachment.samples = samples;
             attachment.loadOp = key.depth_load;
             attachment.storeOp = key.depth_store;
             attachment.stencilLoadOp = target.has_stencil ? key.depth_load : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
             attachment.stencilStoreOp = target.has_stencil ? key.depth_store : VK_ATTACHMENT_STORE_OP_DONT_CARE;
-            attachment.initialLayout =
-                key.depth_load == VK_ATTACHMENT_LOAD_OP_LOAD ? depth_rest_layout : VK_IMAGE_LAYOUT_UNDEFINED;
-            attachment.finalLayout = depth_rest_layout;
+            attachment.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            attachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
             depth_ref.attachment = attachment_count;
             depth_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
             ++attachment_count;
@@ -165,55 +156,19 @@ namespace rendering_engine::gpu::backend::vulkan
         subpass.pColorAttachments = color_refs.data();
         subpass.pDepthStencilAttachment = variant_uses_depth ? &depth_ref : nullptr;
 
-        // Two subpass dependencies. The EXTERNAL → 0 incoming dep
-        // synchronises this pass's writes, and any LOAD it performs,
-        // against a previous render pass's color/depth writes to the
-        // same attachment — needed when consecutive passes target the
-        // same off-screen or swapchain image. It covers both write
-        // stages (late fragment tests for depth, since a depth write
-        // only completes there) and both directions a LOAD can hazard
-        // against a prior write: the automatic layout transition on
-        // entry is itself a read of the old contents, and blending
-        // reads the loaded color. Without this, syncval reports
-        // READ_AFTER_WRITE against the layout transition whenever a
-        // pass loads an attachment a previous pass wrote (skybox and
-        // bloom's composite loading the HDR target, the UI and debug
-        // passes loading the swapchain image). The 0 → EXTERNAL
-        // outgoing dep releases color writes from this pass for
-        // FRAGMENT_SHADER reads in a subsequent pass — without it
-        // tonemap's fragment shader can sample the scene HDR target
-        // before scene_pass's color writes are visible, and the
-        // sample silently returns undefined data (typically zeros).
-        std::array<VkSubpassDependency, 2> deps{};
-        deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
-        deps[0].dstSubpass = 0;
-        deps[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                               VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        deps[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        deps[0].dstStageMask = deps[0].srcStageMask;
-        deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        deps[1].srcSubpass = 0;
-        deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
-        // Release both colour and depth writes for a subsequent pass's
-        // fragment-shader reads: tonemap samples the HDR colour and the
-        // velocity pass samples the scene depth, so the depth write
-        // (completed at late fragment tests) must be made visible too.
-        deps[1].srcStageMask =
-            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        deps[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-        deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        deps[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
+        // No subpass dependency: with no layout transition inside the
+        // pass, the barrier the tracker records before the pass begins
+        // orders its attachment accesses (load ops included) against
+        // their previous use, and the one recorded at the attachment's
+        // next use orders that use against this pass's writes.
         VkRenderPassCreateInfo rpi{};
         rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
         rpi.attachmentCount = attachment_count;
         rpi.pAttachments = attachments.data();
         rpi.subpassCount = 1;
         rpi.pSubpasses = &subpass;
-        rpi.dependencyCount = static_cast<uint32_t>(deps.size());
-        rpi.pDependencies = deps.data();
+        rpi.dependencyCount = 0;
+        rpi.pDependencies = nullptr;
 
         VkRenderPass new_render_pass = VK_NULL_HANDLE;
         const VkResult rp_result = vkCreateRenderPass(m_device.handle(), &rpi, nullptr, &new_render_pass);

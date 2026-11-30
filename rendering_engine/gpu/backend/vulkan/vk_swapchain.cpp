@@ -285,6 +285,8 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         // Fresh images: no frame has drawn into any of them yet.
         m_image_last_slot.assign(actual, k_no_slot);
+        m_image_used.assign(actual, 0);
+        m_depth_used.fill(false);
 
         ++m_swapchain_generation;
         LOG_INF("Vulkan swapchain: %ux%u images=%u generation=%llu",
@@ -317,6 +319,8 @@ namespace rendering_engine::gpu::backend::vulkan
             }
         }
         m_image_last_slot.clear();
+        m_image_used.clear();
+        m_depth_used.fill(false);
         for (auto v : m_swapchain_image_views)
         {
             if (v != VK_NULL_HANDLE)
@@ -533,5 +537,52 @@ namespace rendering_engine::gpu::backend::vulkan
     VkSemaphore vk_swapchain::render_finished() const noexcept
     {
         return m_render_finished[m_current_image_index];
+    }
+
+    gpu::texture_track_desc vk_swapchain::image_track_desc(uint32_t index) const noexcept
+    {
+        const bool used = index < m_image_used.size() && m_image_used[index] != 0;
+        return {
+            1, 1, used ? gpu::resource_state::present : gpu::resource_state::undefined, gpu::resource_state::present};
+    }
+
+    gpu::texture_track_desc vk_swapchain::depth_track_desc(uint32_t slot) const noexcept
+    {
+        const bool used = slot < m_depth_used.size() && m_depth_used[slot];
+        return {1,
+                1,
+                used ? gpu::resource_state::depth_write : gpu::resource_state::undefined,
+                gpu::resource_state::depth_write};
+    }
+
+    void vk_swapchain::note_image_used(uint32_t index) noexcept
+    {
+        if (index < m_image_used.size())
+        {
+            m_image_used[index] = 1;
+        }
+    }
+
+    void vk_swapchain::note_depth_used(uint32_t slot) noexcept
+    {
+        if (slot < m_depth_used.size())
+        {
+            m_depth_used[slot] = true;
+        }
+    }
+
+    VkImage vk_swapchain::image(uint32_t index) const noexcept
+    {
+        return index < m_swapchain_images.size() ? m_swapchain_images[index] : VK_NULL_HANDLE;
+    }
+
+    VkImage vk_swapchain::depth_image(uint32_t slot) const noexcept
+    {
+        return slot < m_swapchain_depth_images.size() ? m_swapchain_depth_images[slot] : VK_NULL_HANDLE;
+    }
+
+    VkImageAspectFlags vk_swapchain::depth_aspect() const noexcept
+    {
+        return aspect_for_vk_format(m_physical_device.vk_format_for(m_swapchain_depth_format));
     }
 } // namespace rendering_engine::gpu::backend::vulkan

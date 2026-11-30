@@ -267,8 +267,8 @@ namespace rendering_engine::gpu::backend::vulkan
         si.pCommandBufferInfos = &buffer;
         si.signalSemaphoreInfoCount = signal_count;
         si.pSignalSemaphoreInfos = signals.data();
-        return m_device.check_queue_result(
-            m_device.queue_submit2()(m_device.graphics_queue(), 1, &si, VK_NULL_HANDLE), "vkQueueSubmit2");
+        return m_device.check_queue_result(m_device.queue_submit2()(m_device.graphics_queue(), 1, &si, VK_NULL_HANDLE),
+                                           "vkQueueSubmit2");
     }
 
     void vk_frame::submit(VkCommandBuffer cmd, bool uses_image)
@@ -290,19 +290,27 @@ namespace rendering_engine::gpu::backend::vulkan
             }
             return;
         }
-        if (m_held != VK_NULL_HANDLE)
-        {
-            // Not the frame's last command buffer any more: queued with
-            // no signal. When it is the frame's first to render into the
-            // acquired image, it waits the image's semaphore.
-            const bool wait_image = m_held_uses_image && m_image_wait_pending;
-            if (queue_submit(m_held, wait_image, VK_NULL_HANDLE, 0) && wait_image)
-            {
-                m_image_wait_pending = false;
-            }
-        }
+        submit_held();
         m_held = cmd;
         m_held_uses_image = uses_image;
+    }
+
+    void vk_frame::submit_held()
+    {
+        if (!m_in_frame || m_held == VK_NULL_HANDLE)
+        {
+            return;
+        }
+        // Not the frame's last command buffer any more: queued with no
+        // signal. When it is the frame's first to render into the
+        // acquired image, it waits the image's semaphore.
+        const bool wait_image = m_held_uses_image && m_image_wait_pending;
+        if (queue_submit(m_held, wait_image, VK_NULL_HANDLE, 0) && wait_image)
+        {
+            m_image_wait_pending = false;
+        }
+        m_held = VK_NULL_HANDLE;
+        m_held_uses_image = false;
     }
 
     bool vk_frame::end_frame_submissions(VkSemaphore render_finished)

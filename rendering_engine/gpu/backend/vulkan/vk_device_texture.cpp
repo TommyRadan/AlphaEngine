@@ -97,74 +97,6 @@ namespace rendering_engine::gpu::backend::vulkan
             return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
         }
 
-        // The pipeline stage + access mask that characterise an image while it
-        // sits in a given layout, used to scope a layout-transition barrier to
-        // exactly the work it must order rather than ALL_COMMANDS. Used for
-        // both sides of the barrier (old layout -> src, new layout -> dst).
-        struct layout_sync
-        {
-            VkPipelineStageFlags stage;
-            VkAccessFlags access;
-        };
-
-        layout_sync sync_for_layout(VkImageLayout layout)
-        {
-            switch (layout)
-            {
-            case VK_IMAGE_LAYOUT_UNDEFINED:
-                // Nothing to wait for / flush when discarding prior contents.
-                return {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0};
-            case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
-                return {VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT};
-            case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
-                return {VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT};
-            case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
-                return {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
-            case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
-                return {VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
-            case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-                // Sampled from either the fragment or a compute shader.
-                return {VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                        VK_ACCESS_SHADER_READ_BIT};
-            case VK_IMAGE_LAYOUT_GENERAL:
-                // Storage-image read/write from compute (the IBL convolution).
-                return {VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
-            case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
-                return {VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0};
-            default:
-                // Unknown layout: fall back to the conservative full barrier.
-                return {VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
-            }
-        }
-
-        void transition_image(VkCommandBuffer cmd,
-                              VkImage image,
-                              VkImageAspectFlags aspect,
-                              VkImageLayout old_layout,
-                              VkImageLayout new_layout,
-                              uint32_t mip_levels,
-                              uint32_t layer_count)
-        {
-            const layout_sync src = sync_for_layout(old_layout);
-            const layout_sync dst = sync_for_layout(new_layout);
-
-            VkImageMemoryBarrier b{};
-            b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            b.oldLayout = old_layout;
-            b.newLayout = new_layout;
-            b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            b.image = image;
-            b.subresourceRange.aspectMask = aspect;
-            b.subresourceRange.levelCount = mip_levels;
-            b.subresourceRange.layerCount = layer_count;
-            b.srcAccessMask = src.access;
-            b.dstAccessMask = dst.access;
-            vkCmdPipelineBarrier(cmd, src.stage, dst.stage, 0, 0, nullptr, 0, nullptr, 1, &b);
-        }
-
         // The single aspect a buffer <-> image copy or a sampled view
         // of @p tex addresses: colour, or the depth plane of a depth /
         // depth-stencil image (a copy or descriptor names one aspect).
@@ -393,15 +325,31 @@ namespace rendering_engine::gpu::backend::vulkan
             record.default_sampler = VK_NULL_HANDLE;
         }
 
-        // The move out of UNDEFINED is recorded into the open transfer
-        // batch, which runs ahead of the first command buffer that can
-        // attach or sample the image; the record carries the layout it
-        // will be in from then on. Every off-screen attachment — depth
-        // included — rests in the sampled layout between render passes
-        // (see acquire_render_pass), so that is where a texture starts:
-        // a pass that loads it, a copy and a readback all find the
-        // layout the record says.
-        record.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        // Between command buffers a texture rests in the state of the
+        // use it is made for: sampled wherever it can be sampled, which
+        // is every texture the engine creates, otherwise the state of its
+        // other use.
+        if ((image_usage & texture_usage_sampled) != 0u)
+        {
+            record.resting = gpu::resource_state::shader_read;
+        }
+        else if (record.storage)
+        {
+            record.resting = gpu::resource_state::storage;
+        }
+        else if ((image_usage & texture_usage_render_attachment) != 0u)
+        {
+            record.resting = record.is_depth ? gpu::resource_state::depth_write : gpu::resource_state::render_target;
+        }
+        else
+        {
+            record.resting = gpu::resource_state::copy_dst;
+        }
+
+        // The move out of UNDEFINED into the resting state is recorded
+        // into the open transfer batch, which runs ahead of the first
+        // command buffer that can attach or sample the image, so every
+        // command buffer finds the texture in its resting state.
         VkCommandBuffer cmd = m_transfer.transfer_command_buffer();
         if (cmd == VK_NULL_HANDLE)
         {
@@ -409,18 +357,13 @@ namespace rendering_engine::gpu::backend::vulkan
             release();
             return {};
         }
-        const VkImageLayout target = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        transition_image(cmd,
-                         record.image,
-                         record.aspect,
-                         VK_IMAGE_LAYOUT_UNDEFINED,
-                         target,
-                         record.mip_levels,
-                         record.array_layers);
-        record.layout = target;
-
         texture h{};
         h.id = m_textures.insert(record);
+        gpu::texture_track_desc desc = track_desc(record);
+        desc.initial = gpu::resource_state::undefined;
+        gpu::resource_state_tracker states;
+        states.use_texture(h.id, desc, {}, record.resting, true);
+        record_transitions(cmd, states);
         return h;
     }
 
@@ -478,7 +421,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // Stage @p size bytes of @p data and record their copy into
         // level @p mip_level, layer @p base_layer of @p record at
         // @p offset, of @p extent texels, into the open transfer batch.
-        void upload_region(vk_transfer& transfer,
+        void upload_region(vk_device& device,
+                           vk_transfer& transfer,
+                           texture handle,
                            vk_texture& record,
                            uint32_t mip_level,
                            uint32_t base_layer,
@@ -530,24 +475,23 @@ namespace rendering_engine::gpu::backend::vulkan
             }
 
             // The bytes go into the staging ring and the copy into the
-            // open transfer batch; both transitions bracket it there,
-            // in batch order, so record.layout is what the image is in
-            // once the batch has run. Nothing waits: the batch is
-            // submitted ahead of the first frame that samples the
-            // texture and its ring bytes are released by its fence.
+            // open transfer batch, between the barriers that move the
+            // written level and layer to the copy destination and back to
+            // rest. Nothing waits: the batch is submitted ahead of the
+            // first frame that samples the texture and its ring bytes are
+            // released by its fence.
             vk_transfer::staged_upload staged{};
             if (!transfer.stage_upload(source, source_size, staged))
             {
                 LOG_ERR("vk_device: texture upload of %zu bytes skipped (staging failed)", source_size);
                 return;
             }
-            transition_image(staged.cmd,
-                             record.image,
-                             record.aspect,
-                             record.layout,
-                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                             record.mip_levels,
-                             record.array_layers);
+            gpu::resource_state_tracker states;
+            states.use_texture(handle.id,
+                               vk_device::track_desc(record),
+                               gpu::single_subresource(mip_level, base_layer),
+                               gpu::resource_state::copy_dst);
+            device.record_transitions(staged.cmd, states);
 
             VkBufferImageCopy region{};
             region.bufferOffset = staged.offset;
@@ -560,14 +504,8 @@ namespace rendering_engine::gpu::backend::vulkan
             vkCmdCopyBufferToImage(
                 staged.cmd, staged.buffer, record.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-            transition_image(staged.cmd,
-                             record.image,
-                             record.aspect,
-                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                             record.mip_levels,
-                             record.array_layers);
-            record.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            states.rest_all();
+            device.record_transitions(staged.cmd, states);
         }
     } // namespace
 
@@ -579,7 +517,8 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        upload_region(m_transfer, *record, 0, 0, {0, 0, 0}, {record->width, record->height, 1}, data, size);
+        upload_region(
+            *this, m_transfer, handle, *record, 0, 0, {0, 0, 0}, {record->width, record->height, 1}, data, size);
     }
 
     bool
@@ -628,7 +567,9 @@ namespace rendering_engine::gpu::backend::vulkan
             LOG_WRN("write_texture_region: %zu bytes supplied, %zu needed", size, required);
             return false;
         }
-        upload_region(m_transfer,
+        upload_region(*this,
+                      m_transfer,
+                      handle,
                       *record,
                       region.mip_level,
                       region.layer,
@@ -646,7 +587,16 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        upload_region(m_transfer, *record, 0, 0, {0, 0, 0}, {record->width, record->height, record->depth}, data, size);
+        upload_region(*this,
+                      m_transfer,
+                      handle,
+                      *record,
+                      0,
+                      0,
+                      {0, 0, 0},
+                      {record->width, record->height, record->depth},
+                      data,
+                      size);
     }
 
     void vk_device::write_cube_face(texture handle, cube_face face, const void* data, size_t size)
@@ -656,7 +606,9 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        upload_region(m_transfer,
+        upload_region(*this,
+                      m_transfer,
+                      handle,
                       *record,
                       0,
                       static_cast<uint32_t>(face),
@@ -758,8 +710,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 break;
             }
             // Order the copy behind everything the queue is still
-            // executing, then move the image to the transfer layout
-            // and back to where the record says it rests.
+            // executing, then move the read level and layer to the copy
+            // source and back to rest.
             VkMemoryBarrier mb{};
             mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
             mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
@@ -774,8 +726,12 @@ namespace rendering_engine::gpu::backend::vulkan
                                  nullptr,
                                  0,
                                  nullptr);
-            const VkImageLayout rest = record->layout;
-            record_layout_transition(cmd, *record, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            gpu::resource_state_tracker states;
+            states.use_texture(handle.id,
+                               track_desc(*record),
+                               gpu::single_subresource(region.mip_level, region.layer),
+                               gpu::resource_state::copy_src);
+            record_transitions(cmd, states);
             VkBufferImageCopy copy{};
             copy.bufferOffset = 0;
             copy.imageSubresource.aspectMask = single_aspect(*record);
@@ -786,7 +742,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 static_cast<int32_t>(region.x), static_cast<int32_t>(region.y), static_cast<int32_t>(region.z)};
             copy.imageExtent = {region.width, region.height, region.depth};
             vkCmdCopyImageToBuffer(cmd, record->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback, 1, &copy);
-            record_layout_transition(cmd, *record, rest);
+            states.rest_all();
+            record_transitions(cmd, states);
             if (!vk_check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer (readback)"))
             {
                 break;
@@ -847,49 +804,22 @@ namespace rendering_engine::gpu::backend::vulkan
             return;
         }
 
-        // The upload path leaves every level in SHADER_READ_ONLY with only
-        // level 0 populated. Move the whole chain to TRANSFER_DST so the
-        // canonical blit-down loop starts from a known layout (contents of
-        // level 0 are preserved — only an UNDEFINED old layout discards).
-        transition_image(cmd,
-                         record->image,
-                         VK_IMAGE_ASPECT_COLOR_BIT,
-                         record->layout,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                         record->mip_levels,
-                         layers);
-
-        VkImageMemoryBarrier barrier{};
-        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        barrier.image = record->image;
-        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        barrier.subresourceRange.baseArrayLayer = 0;
-        barrier.subresourceRange.layerCount = layers;
-        barrier.subresourceRange.levelCount = 1;
-
+        // Down the chain one level at a time: the level above is the
+        // blit source and this one the destination, whose contents the
+        // blit replaces whole. The tracker orders each level's read
+        // after the blit that wrote it, and the chain returns to rest
+        // at the end.
+        gpu::resource_state_tracker states;
+        const gpu::texture_track_desc desc = track_desc(*record);
         int32_t mip_w = static_cast<int32_t>(record->width);
         int32_t mip_h = static_cast<int32_t>(record->height);
-
         for (uint32_t level = 1; level < record->mip_levels; ++level)
         {
-            // The finer (level - 1) image becomes the blit source.
-            barrier.subresourceRange.baseMipLevel = level - 1;
-            barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            vkCmdPipelineBarrier(cmd,
-                                 VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 0,
-                                 0,
-                                 nullptr,
-                                 0,
-                                 nullptr,
-                                 1,
-                                 &barrier);
+            states.use_texture(
+                handle.id, desc, gpu::subresource_range{level - 1, 1, 0, layers}, gpu::resource_state::copy_src);
+            states.use_texture(
+                handle.id, desc, gpu::subresource_range{level, 1, 0, layers}, gpu::resource_state::copy_dst, true);
+            record_transitions(cmd, states);
 
             const int32_t dst_w = mip_w > 1 ? mip_w / 2 : 1;
             const int32_t dst_h = mip_h > 1 ? mip_h / 2 : 1;
@@ -914,45 +844,11 @@ namespace rendering_engine::gpu::backend::vulkan
                            &blit,
                            VK_FILTER_LINEAR);
 
-            // The source level is done; hand it to the samplers.
-            barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-            vkCmdPipelineBarrier(cmd,
-                                 VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                                 0,
-                                 0,
-                                 nullptr,
-                                 0,
-                                 nullptr,
-                                 1,
-                                 &barrier);
-
             mip_w = dst_w;
             mip_h = dst_h;
         }
-
-        // The coarsest level was only ever a blit destination; transition
-        // it to the sampled layout alongside the rest of the chain.
-        barrier.subresourceRange.baseMipLevel = record->mip_levels - 1;
-        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(cmd,
-                             VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                             0,
-                             0,
-                             nullptr,
-                             0,
-                             nullptr,
-                             1,
-                             &barrier);
-
-        record->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        states.rest_all();
+        record_transitions(cmd, states);
     }
 
     void vk_device::set_texture_anisotropy(float level)
@@ -1032,38 +928,5 @@ namespace rendering_engine::gpu::backend::vulkan
             tex.storage_views[level] = VK_NULL_HANDLE;
         }
         return tex.storage_views[level];
-    }
-
-    void vk_device::record_layout_transition(VkCommandBuffer cmd, vk_texture& tex, VkImageLayout new_layout)
-    {
-        if (cmd == VK_NULL_HANDLE || tex.image == VK_NULL_HANDLE || tex.layout == new_layout)
-        {
-            return;
-        }
-        transition_image(cmd, tex.image, tex.aspect, tex.layout, new_layout, tex.mip_levels, tex.array_layers);
-        tex.layout = new_layout;
-    }
-
-    bool vk_device::transition_storage_image(VkCommandBuffer cmd, texture handle, bool to_general)
-    {
-        auto* record = m_textures.lookup(handle.id);
-        if (record == nullptr || record->image == VK_NULL_HANDLE)
-        {
-            return false;
-        }
-        const VkImageLayout target = to_general ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        if (record->layout == target)
-        {
-            return false;
-        }
-        transition_image(cmd,
-                         record->image,
-                         VK_IMAGE_ASPECT_COLOR_BIT,
-                         record->layout,
-                         target,
-                         record->mip_levels,
-                         record->array_layers);
-        record->layout = target;
-        return true;
     }
 } // namespace rendering_engine::gpu::backend::vulkan

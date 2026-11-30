@@ -19,11 +19,10 @@
  * sees the uploads. Nothing here waits the queue idle: the ring space
  * and the dedicated staging buffers of a batch are reclaimed when its
  * fence signals (begin_frame, or a ring-full wait for the oldest
- * batch). The CPU-side image layout each vk_texture records is its
- * layout in batch order; a compute pass moves a storage image to
- * GENERAL inside the frame's command buffer and back before it ends,
- * so no upload may target a texture bound by a compute pass that is
- * still open.
+ * batch). An image upload moves the written level to the copy
+ * destination and back to its resting state (see
+ * gpu/resource_state.hpp), the state every command buffer leaves it
+ * in, so an upload may run ahead of a frame recorded before it.
  */
 
 #pragma once
