@@ -26,6 +26,7 @@
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
@@ -502,7 +503,7 @@ namespace runtime
             }
             if (type.lossy_reason)
             {
-                const std::string lossy = type.lossy_reason(object);
+                const std::string lossy = type.lossy_reason(object, services_of(owner));
                 if (!lossy.empty())
                 {
                     note(state, owner, type.name + ": " + lossy);
@@ -664,6 +665,9 @@ namespace runtime
         struct load_state
         {
             const type_registry& registry;
+            // The services of the scene being loaded into, for the setters
+            // and factories that need its engine; null when it has none.
+            const engine_services* services{nullptr};
             std::size_t kept{0};
         };
 
@@ -711,7 +715,7 @@ namespace runtime
                     LOG_WRN("%s: field '%s' %s; ignored", where.c_str(), field.name.c_str(), problem.c_str());
                     return;
                 }
-                if (!field.set(object, *decoded))
+                if (!field.set(object, *decoded, state.services))
                 {
                     LOG_WRN("%s: field '%s' could not be applied", where.c_str(), field.name.c_str());
                     applied = false;
@@ -806,7 +810,8 @@ namespace runtime
             {
                 // Behaviours add up: each entry joins the node's behaviours,
                 // after those restored before it.
-                std::unique_ptr<behavior> logic = type->create_behavior ? type->create_behavior() : nullptr;
+                std::unique_ptr<behavior> logic =
+                    type->create_behavior ? type->create_behavior(state.services) : nullptr;
                 if (logic != nullptr && configure(dynamic_cast<void*>(logic.get())))
                 {
                     if (behavior_component* holder = owner.get_component<behavior_component>())
@@ -1047,7 +1052,7 @@ namespace runtime
         }
 
         load_session session;
-        load_state state{default_type_registry()};
+        load_state state{.registry = default_type_registry(), .services = scene->services()};
         std::unordered_map<int64_t, node*> by_id;
 
         const json& contents = scene_io::contents_of(document);

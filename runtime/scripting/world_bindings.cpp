@@ -38,7 +38,6 @@
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
-#include <runtime/engine.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
@@ -482,11 +481,6 @@ namespace
         };
     }
 
-    core::input& engine_input()
-    {
-        return *runtime::current_engine().input;
-    }
-
     // A local player index as a script holds it: input.player(n) hands one of these back rather than n itself,
     // so :action(name) and friends read naturally. Plain data — every player slot is always valid to query
     // (core::input::is_action_down and friends answer false/0 for one out of range), so unlike node_ref / scene_ref
@@ -496,69 +490,64 @@ namespace
         int index{core::input::k_default_player};
     };
 
-    void bind_input(sol::state& lua, sol::table& types)
+    void bind_input(sol::state& lua, sol::table& types, core::input* source)
     {
         sol::usertype<player_ref> player_type = types.new_usertype<player_ref>("input_player", sol::no_constructor);
         player_type["index"] = sol::readonly_property([](const player_ref& self) { return self.index; });
-        player_type["action"] = [](const player_ref& self, const std::string& name)
-        { return engine_input().is_action_down(self.index, name); };
-        player_type["pressed"] = [](const player_ref& self, const std::string& name)
-        { return engine_input().was_action_pressed(self.index, name); };
-        player_type["released"] = [](const player_ref& self, const std::string& name)
-        { return engine_input().was_action_released(self.index, name); };
-        player_type["axis"] = [](const player_ref& self, const std::string& name)
-        { return engine_input().get_axis(self.index, name); };
-        player_type["assign_gamepad"] = [](const player_ref& self, std::uint32_t gamepad_id)
-        { return engine_input().assign_gamepad(gamepad_id, self.index); };
-        player_type["unassign_gamepad"] = [](const player_ref& self)
+        player_type["action"] = [source](const player_ref& self, const std::string& name)
+        { return source->is_action_down(self.index, name); };
+        player_type["pressed"] = [source](const player_ref& self, const std::string& name)
+        { return source->was_action_pressed(self.index, name); };
+        player_type["released"] = [source](const player_ref& self, const std::string& name)
+        { return source->was_action_released(self.index, name); };
+        player_type["axis"] = [source](const player_ref& self, const std::string& name)
+        { return source->get_axis(self.index, name); };
+        player_type["assign_gamepad"] = [source](const player_ref& self, std::uint32_t gamepad_id)
+        { return source->assign_gamepad(gamepad_id, self.index); };
+        player_type["unassign_gamepad"] = [source](const player_ref& self)
         {
-            core::input& in = engine_input();
+            core::input& in = *source;
             if (const auto gamepad_id = in.player_gamepad(self.index))
             {
                 in.unassign_gamepad(*gamepad_id);
             }
         };
-        player_type["gamepad_id"] = [](const player_ref& self) -> sol::optional<std::uint32_t>
+        player_type["gamepad_id"] = [source](const player_ref& self) -> sol::optional<std::uint32_t>
         {
-            const auto gamepad_id = engine_input().player_gamepad(self.index);
+            const auto gamepad_id = source->player_gamepad(self.index);
             return gamepad_id ? sol::optional<std::uint32_t>{*gamepad_id} : sol::nullopt;
         };
         // The capture runs synchronously inside the native raw-input handler that satisfies it (see
         // core::input::listen_for_next_input), long after this call — and possibly this script's own
         // lua_State — may be gone, so this takes no Lua callback; poll listening() instead.
-        player_type["listen"] = [](const player_ref& self, const std::string& name, bool is_axis)
-        { engine_input().listen_for_next_input(self.index, name, is_axis); };
-        player_type["listening"] = [](const player_ref&) { return engine_input().is_listening(); };
-        player_type["cancel_listen"] = [](const player_ref&) { engine_input().cancel_listen(); };
+        player_type["listen"] = [source](const player_ref& self, const std::string& name, bool is_axis)
+        { source->listen_for_next_input(self.index, name, is_axis); };
+        player_type["listening"] = [source](const player_ref&) { return source->is_listening(); };
+        player_type["cancel_listen"] = [source](const player_ref&) { source->cancel_listen(); };
 
         sol::table input = lua.create_named_table("input");
-        input["is_action_down"] = [](const std::string& name) { return engine_input().is_action_down(name); };
-        input["was_action_pressed"] = [](const std::string& name) { return engine_input().was_action_pressed(name); };
-        input["was_action_released"] = [](const std::string& name) { return engine_input().was_action_released(name); };
-        input["get_axis"] = [](const std::string& name) { return engine_input().get_axis(name); };
-        input["mouse_position"] = [] { return engine_input().mouse_position(); };
-        input["mouse_delta"] = [] { return engine_input().mouse_delta(); };
-        input["mouse_wheel_delta"] = [] { return engine_input().mouse_wheel_delta(); };
+        input["is_action_down"] = [source](const std::string& name) { return source->is_action_down(name); };
+        input["was_action_pressed"] = [source](const std::string& name) { return source->was_action_pressed(name); };
+        input["was_action_released"] = [source](const std::string& name) { return source->was_action_released(name); };
+        input["get_axis"] = [source](const std::string& name) { return source->get_axis(name); };
+        input["mouse_position"] = [source] { return source->mouse_position(); };
+        input["mouse_delta"] = [source] { return source->mouse_delta(); };
+        input["mouse_wheel_delta"] = [source] { return source->mouse_wheel_delta(); };
 
-        input["max_players"] = [] { return engine_input().max_players(); };
-        input["player"] = [](int index) -> player_ref
+        input["max_players"] = [source] { return source->max_players(); };
+        input["player"] = [source](int index) -> player_ref
         {
-            if (index < 0 || index >= engine_input().max_players())
+            if (index < 0 || index >= source->max_players())
             {
                 raise("input.player: " + std::to_string(index) + " is out of range (max_players() is " +
-                      std::to_string(engine_input().max_players()) + ")");
+                      std::to_string(source->max_players()) + ")");
             }
             return player_ref{index};
         };
-        input["assign_keyboard"] = [](int player) { engine_input().assign_keyboard(player); };
-        input["assign_mouse"] = [](int player) { engine_input().assign_mouse(player); };
-        input["keyboard_player"] = [] { return engine_input().keyboard_player(); };
-        input["mouse_player"] = [] { return engine_input().mouse_player(); };
-    }
-
-    core::time& engine_time()
-    {
-        return *runtime::current_engine().time;
+        input["assign_keyboard"] = [source](int player) { source->assign_keyboard(player); };
+        input["assign_mouse"] = [source](int player) { source->assign_mouse(player); };
+        input["keyboard_player"] = [source] { return source->keyboard_player(); };
+        input["mouse_player"] = [source] { return source->mouse_player(); };
     }
 
     // The type of the one "time" value: a handle to the engine clock that
@@ -567,18 +556,18 @@ namespace
     {
     };
 
-    void bind_time(sol::state& lua, sol::table& types)
+    void bind_time(sol::state& lua, sol::table& types, core::time* clock)
     {
         sol::usertype<time_ref> type = types.new_usertype<time_ref>("time", sol::no_constructor);
-        type["delta"] = sol::readonly_property([](const time_ref&) { return engine_time().delta_time(); });
+        type["delta"] = sol::readonly_property([clock](const time_ref&) { return clock->delta_time(); });
         type["unscaled_delta"] =
-            sol::readonly_property([](const time_ref&) { return engine_time().unscaled_delta_time(); });
-        type["fixed_delta"] = sol::readonly_property([](const time_ref&) { return engine_time().fixed_delta_time(); });
-        type["total"] = sol::readonly_property([](const time_ref&) { return engine_time().total_time(); });
-        type["scale"] = sol::property([](const time_ref&) { return engine_time().time_scale(); },
-                                      [](const time_ref&, double scale) { engine_time().set_time_scale(scale); });
-        type["paused"] = sol::property([](const time_ref&) { return engine_time().is_paused(); },
-                                       [](const time_ref&, bool paused) { engine_time().set_paused(paused); });
+            sol::readonly_property([clock](const time_ref&) { return clock->unscaled_delta_time(); });
+        type["fixed_delta"] = sol::readonly_property([clock](const time_ref&) { return clock->fixed_delta_time(); });
+        type["total"] = sol::readonly_property([clock](const time_ref&) { return clock->total_time(); });
+        type["scale"] = sol::property([clock](const time_ref&) { return clock->time_scale(); },
+                                      [clock](const time_ref&, double scale) { clock->set_time_scale(scale); });
+        type["paused"] = sol::property([clock](const time_ref&) { return clock->is_paused(); },
+                                       [clock](const time_ref&, bool paused) { clock->set_paused(paused); });
         lua["time"] = time_ref{};
     }
 
@@ -671,7 +660,7 @@ runtime::scene& runtime::scripting::scene_ref::resolve() const
     return *scene;
 }
 
-void runtime::scripting::bind_world(sol::state& lua)
+void runtime::scripting::bind_world(sol::state& lua, core::input& input, core::time& clock)
 {
     // The handle types are not globals (a script cannot make one); their
     // tables are kept in the registry, beside the metatables sol2 puts there.
@@ -682,8 +671,8 @@ void runtime::scripting::bind_world(sol::state& lua)
     bind_camera(types);
     bind_rigidbody(types);
     bind_audio_source(types);
-    bind_input(lua, types);
-    bind_time(lua, types);
+    bind_input(lua, types, &input);
+    bind_time(lua, types, &clock);
     lua.registry()["alphaengine.script_types"] = types;
 
     bind_log(lua);

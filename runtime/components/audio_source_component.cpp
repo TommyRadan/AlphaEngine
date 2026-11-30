@@ -7,7 +7,7 @@
 
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
-#include <runtime/engine.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 
 runtime::audio_source_component::audio_source_component(config cfg) : m_config{std::move(cfg)} {}
@@ -19,6 +19,8 @@ runtime::audio_source_component runtime::audio_source_component::clone() const
 
 void runtime::audio_source_component::on_attach(node& owner)
 {
+    const engine_services* services = services_of(owner);
+    m_audio = services != nullptr ? services->audio : nullptr;
     m_position = owner.world_position();
     if (m_config.play_on_attach)
     {
@@ -31,7 +33,7 @@ void runtime::audio_source_component::sync(node& owner)
     m_position = owner.world_position();
     if (m_config.spatial && m_voice.valid())
     {
-        if (core::audio* audio = runtime::current_engine().audio.get())
+        if (core::audio* audio = m_audio)
         {
             audio->set_position(m_voice, m_position);
         }
@@ -50,7 +52,7 @@ void runtime::audio_source_component::on_active_changed(node& owner, bool active
     {
         return;
     }
-    if (core::audio* audio = runtime::current_engine().audio.get())
+    if (core::audio* audio = m_audio)
     {
         audio->set_paused(m_voice, !active);
     }
@@ -62,7 +64,7 @@ void runtime::audio_source_component::play()
     {
         return;
     }
-    core::audio* audio = runtime::current_engine().audio.get();
+    core::audio* audio = m_audio;
     if (audio == nullptr)
     {
         return;
@@ -95,7 +97,7 @@ void runtime::audio_source_component::stop()
     {
         return;
     }
-    if (core::audio* audio = runtime::current_engine().audio.get())
+    if (core::audio* audio = m_audio)
     {
         audio->stop(m_voice);
     }
@@ -108,7 +110,7 @@ bool runtime::audio_source_component::is_playing() const
     {
         return false;
     }
-    core::audio* audio = runtime::current_engine().audio.get();
+    core::audio* audio = m_audio;
     return audio != nullptr && audio->is_playing(m_voice);
 }
 
@@ -117,7 +119,7 @@ void runtime::audio_source_component::set_gain(float gain)
     m_config.gain = gain;
     if (m_voice.valid())
     {
-        if (core::audio* audio = runtime::current_engine().audio.get())
+        if (core::audio* audio = m_audio)
         {
             audio->set_gain(m_voice, gain);
         }
@@ -129,7 +131,7 @@ void runtime::audio_source_component::set_pitch(float pitch)
     m_config.pitch = pitch;
     if (m_voice.valid())
     {
-        if (core::audio* audio = runtime::current_engine().audio.get())
+        if (core::audio* audio = m_audio)
         {
             audio->set_pitch(m_voice, pitch);
         }
@@ -141,7 +143,7 @@ void runtime::audio_source_component::set_pan(float pan)
     m_config.pan = pan;
     if (m_voice.valid())
     {
-        if (core::audio* audio = runtime::current_engine().audio.get())
+        if (core::audio* audio = m_audio)
         {
             audio->set_pan(m_voice, pan);
         }
@@ -155,7 +157,7 @@ void runtime::audio_source_component::set_attenuation(float min_distance, float 
     m_config.rolloff = rolloff;
     if (m_voice.valid())
     {
-        if (core::audio* audio = runtime::current_engine().audio.get())
+        if (core::audio* audio = m_audio)
         {
             audio->set_attenuation(m_voice, min_distance, max_distance, rolloff);
         }

@@ -38,6 +38,7 @@
 
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
+#include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/os/os.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
@@ -62,7 +63,7 @@
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
-#include <runtime/engine.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene_assets.hpp>
@@ -138,16 +139,21 @@ namespace
         return component.get() != nullptr;
     }
 
-    // A camera of @p kind with the engine's configured field of view; the
-    // world it attaches to keeps its aspect in step with the drawable.
-    std::unique_ptr<rendering_engine::camera> make_camera(projection kind)
+    // A camera of @p kind with the configured field of view of the engine
+    // with @p services (the compiled defaults without one); the world it
+    // attaches to keeps its aspect in step with the drawable.
+    std::unique_ptr<rendering_engine::camera> make_camera(projection kind, const runtime::engine_services* services)
     {
         switch (kind)
         {
         case projection::perspective:
         {
-            const runtime::engine_settings& settings = *runtime::current_engine().settings;
-            const float reported = runtime::current_engine().renderer->world().drawable_aspect();
+            static const runtime::engine_settings defaults{};
+            const bool has_engine = services != nullptr && services->settings != nullptr;
+            const runtime::engine_settings& settings = has_engine ? *services->settings : defaults;
+            const float reported = services != nullptr && services->renderer != nullptr
+                                       ? services->renderer->world().drawable_aspect()
+                                       : 0.0f;
             return std::make_unique<rendering_engine::perspective_camera>(
                 settings.camera.field_of_view, reported > 0.0f ? reported : settings.window.aspect_ratio());
         }
@@ -159,7 +165,7 @@ namespace
         return nullptr;
     }
 
-    bool set_projection(camera_component& component, projection kind)
+    bool set_projection(camera_component& component, projection kind, const runtime::engine_services* services)
     {
         if (kind != projection::none && kind != projection::perspective && kind != projection::orthographic)
         {
@@ -167,7 +173,7 @@ namespace
         }
         if (kind != projection_of(component) || (kind == projection::none && component.get() != nullptr))
         {
-            component = camera_component{make_camera(kind)};
+            component = camera_component{make_camera(kind, services)};
         }
         return true;
     }
@@ -397,9 +403,16 @@ namespace
         return std::shared_ptr<rendering_engine::material>{std::shared_ptr<rendering_engine::material>{}, material};
     }
 
-    rendering_engine::material* builtin_material_for(const std::string& template_name)
+    // The renderer's built-in material of @p template_name, or null when it
+    // has none, or there is no renderer.
+    rendering_engine::material* builtin_material_for(const std::string& template_name,
+                                                     const runtime::engine_services* services)
     {
-        rendering_engine::renderer& renderer = *runtime::current_engine().renderer;
+        if (services == nullptr || services->renderer == nullptr)
+        {
+            return nullptr;
+        }
+        rendering_engine::renderer& renderer = *services->renderer;
         if (template_name == "phong")
         {
             return &renderer.get_phong_material();
@@ -445,18 +458,24 @@ namespace
         return unknown;
     }
 
-    std::shared_ptr<rendering_engine::material> build_material(const runtime::object_value& value)
+    std::shared_ptr<rendering_engine::material> build_material(const runtime::object_value& value,
+                                                               const runtime::engine_services* services)
     {
+        if (services == nullptr || services->renderer == nullptr)
+        {
+            LOG_WRN("runtime::mesh_component: no renderer to build a '%s' material with", value.type.c_str());
+            return nullptr;
+        }
         if (value.type == "standard")
         {
             standard_material_description description;
-            if (!material_type("standard")->apply(&description, value))
+            if (!material_type("standard")->apply(&description, value, services))
             {
                 return nullptr;
             }
-            return runtime::acquire_standard_material(description);
+            return runtime::acquire_standard_material(*services->renderer, description);
         }
-        return borrowed(builtin_material_for(value.type));
+        return borrowed(builtin_material_for(value.type, services));
     }
 
     // The material @p component draws with, as a handle to rebuild it with.
@@ -465,12 +484,19 @@ namespace
         return component.owned_material() != nullptr ? component.owned_material() : borrowed(component.material());
     }
 
-    bool set_mesh_reference(mesh_component& component, const std::string& reference)
+    bool set_mesh_reference(mesh_component& component,
+                            const std::string& reference,
+                            const runtime::engine_services* services)
     {
         std::shared_ptr<rendering_engine::mesh_asset> mesh;
         if (!reference.empty())
         {
-            mesh = runtime::resolve_mesh_reference(reference);
+            if (services == nullptr || services->assets == nullptr)
+            {
+                LOG_WRN("runtime::mesh_component: no asset cache to resolve mesh '%s' with", reference.c_str());
+                return false;
+            }
+            mesh = runtime::resolve_mesh_reference(*services->assets, reference);
             if (mesh == nullptr)
             {
                 return false;
@@ -480,12 +506,14 @@ namespace
         return true;
     }
 
-    bool set_material(mesh_component& component, const runtime::object_value& value)
+    bool set_material(mesh_component& component,
+                      const runtime::object_value& value,
+                      const runtime::engine_services* services)
     {
         std::shared_ptr<rendering_engine::material> material;
         if (!value.empty())
         {
-            material = build_material(value);
+            material = build_material(value, services);
             if (material == nullptr)
             {
                 return false;
@@ -514,7 +542,7 @@ namespace
         return {};
     }
 
-    std::string mesh_lossy_reason(const mesh_component& component)
+    std::string mesh_lossy_reason(const mesh_component& component, const runtime::engine_services* services)
     {
         const rendering_engine::material* material = component.material();
         if (material == nullptr || runtime::find_material_description(*material) != nullptr)
@@ -527,7 +555,7 @@ namespace
             return "its material was not built from a description: only its params and vertex-layout flags are "
                    "saved, and its colours, scalars and maps load as the standard defaults";
         }
-        if (material != builtin_material_for(template_name))
+        if (material != builtin_material_for(template_name, services))
         {
             return "its " + template_name + " material is saved by template name and loads as the built-in one";
         }
@@ -617,8 +645,10 @@ namespace
     void register_camera(runtime::type_registry& registry)
     {
         registry
-            .register_component<camera_component>("camera",
-                                                  [] { return camera_component{make_camera(projection::perspective)}; })
+            .register_component<camera_component>(
+                "camera",
+                [](const runtime::engine_services* services)
+                { return camera_component{make_camera(projection::perspective, services)}; })
             .field("projection", projection_of, set_projection)
             .enumerators({{"none", static_cast<int64_t>(projection::none)},
                           {"perspective", static_cast<int64_t>(projection::perspective)},
@@ -866,15 +896,21 @@ namespace
         return clip != nullptr && !clip->key.empty() ? runtime::file_reference(clip->key) : std::string{};
     }
 
-    bool set_clip_reference(audio_source_component& source, const std::string& reference)
+    bool set_clip_reference(audio_source_component& source,
+                            const std::string& reference,
+                            const runtime::engine_services* services)
     {
         if (reference.empty())
         {
             source.set_clip(nullptr);
             return true;
         }
-        std::shared_ptr<core::audio_clip> clip =
-            runtime::current_engine().audio->load_clip(core::os::utf8_path(reference));
+        if (services == nullptr || services->audio == nullptr)
+        {
+            LOG_WRN("runtime::audio_source_component: no audio mixer to load clip '%s' with", reference.c_str());
+            return false;
+        }
+        std::shared_ptr<core::audio_clip> clip = services->audio->load_clip(core::os::utf8_path(reference));
         if (clip == nullptr)
         {
             return false;

@@ -19,8 +19,10 @@
 
 namespace rendering_engine
 {
+    struct asset_cache;
     struct material;
     struct mesh_asset;
+    struct renderer;
 } // namespace rendering_engine
 
 namespace runtime
@@ -54,10 +56,11 @@ namespace runtime
      * load, see @c keep_alive_while_loading, so its other meshes resolve from
      * the same import) and any other reference goes to the resolver
      * registered for the longest matching prefix
-     * (@ref register_mesh_resolver). Main-thread-only; needs a running
-     * engine.
+     * (@ref register_mesh_resolver). Looks in, and imports into, @p cache.
+     * Main-thread-only; needs the cache's device to be up.
      */
-    std::shared_ptr<rendering_engine::mesh_asset> resolve_mesh_reference(const std::string& reference);
+    std::shared_ptr<rendering_engine::mesh_asset> resolve_mesh_reference(rendering_engine::asset_cache& cache,
+                                                                         const std::string& reference);
 
     /** @brief Rebuilds the mesh a reference names; returns @c nullptr when it cannot. */
     using mesh_resolver = std::function<std::shared_ptr<rendering_engine::mesh_asset>(const std::string& reference)>;
@@ -106,11 +109,12 @@ namespace runtime
      *        built (a map that fails to load is warned about and left
      *        unbound). Freed when the last holder lets go.
      *
-     * Needs a running renderer. A shared material is one object: changing it
-     * at runtime changes it for every holder, as with any shared asset.
+     * A new one is made by @p renderer, which must be up. A shared material
+     * is one object: changing it at runtime changes it for every holder, as
+     * with any shared asset.
      */
     std::shared_ptr<rendering_engine::material>
-    acquire_standard_material(const standard_material_description& description);
+    acquire_standard_material(rendering_engine::renderer& renderer, const standard_material_description& description);
 
     /**
      * @brief The description @p material was built from by

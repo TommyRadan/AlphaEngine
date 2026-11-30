@@ -56,7 +56,6 @@
 #include <core/math/math.hpp>
 #include <core/profiler.hpp>
 #include <runtime/components/drawn_bounds.hpp>
-#include <runtime/engine.hpp>
 #include <runtime/node.hpp>
 
 namespace runtime::physics
@@ -1827,11 +1826,6 @@ namespace runtime::physics
     world::~world()
     {
         quit();
-    }
-
-    void world::init(core::job_pool& jobs)
-    {
-        init(runtime::current_engine().events.get(), jobs);
     }
 
     void world::init(core::event_bus* events, core::job_pool& jobs)

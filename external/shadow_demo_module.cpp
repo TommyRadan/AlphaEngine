@@ -210,7 +210,7 @@ GAME_MODULE()
         }
     }
     // The first pillar's logic is a Lua script (runtime/scripting).
-    runtime::add_behavior<runtime::lua_behavior>(*scripted_pillar, "scripts/bob.lua");
+    runtime::add_behavior<runtime::lua_behavior>(*scripted_pillar, *services.scripts, "scripts/bob.lua");
 
     // The sun: a shadow-casting directional light on a node that
     // orbiting_sun turns.

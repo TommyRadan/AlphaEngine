@@ -8,7 +8,7 @@
 #include <utility>
 
 #include <core/log.hpp>
-#include <runtime/engine.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/physics/physics_world.hpp>
 
 namespace runtime
@@ -110,7 +110,8 @@ namespace runtime
 
     void collider_component::on_attach(node& owner)
     {
-        physics::world* world = runtime::current_engine().physics.get();
+        const engine_services* services = services_of(owner);
+        physics::world* world = services != nullptr ? services->physics : nullptr;
         if (world == nullptr)
         {
             LOG_WRN("runtime::collider_component: the engine has no physics world; the shape does not collide");

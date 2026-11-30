@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <core/math/vec3.hpp>
+#include <core/time.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/behavior.hpp>
@@ -884,4 +885,49 @@ TEST_CASE("scene: a behaviour reaches the services of its node's scene")
     CHECK(&probe->services() == &services);
 
     scenes.quit();
+}
+
+TEST_CASE("scene: a behaviour steps by the clock of its scene's engine, and by zero without one")
+{
+    // Records the deltas its hooks receive.
+    struct delta_probe final : runtime::behavior
+    {
+        explicit delta_probe(std::vector<double>* out) : seen{out} {}
+
+        std::vector<double>* seen;
+
+        void on_fixed_update(double delta_time) override
+        {
+            seen->push_back(delta_time);
+        }
+
+        void on_update(double delta_time) override
+        {
+            seen->push_back(delta_time);
+        }
+    };
+
+    core::time clock{0.125};
+    runtime::engine_services services;
+    services.time = &clock;
+
+    rendering_engine::render_world world;
+    runtime::scene_manager with_engine{world, &services};
+    with_engine.init();
+    std::vector<double> seen;
+    runtime::add_behavior<delta_probe>(with_engine.persistent_scene().create_node(core::string_id{"timed"}), &seen);
+    with_engine.fixed_update();
+    with_engine.update();
+    // A clock that never ticked has a zero frame delta.
+    CHECK(seen == std::vector<double>{0.125, 0.0});
+    with_engine.quit();
+
+    runtime::scene_manager without_engine{world};
+    without_engine.init();
+    seen.clear();
+    runtime::add_behavior<delta_probe>(without_engine.persistent_scene().create_node(core::string_id{"loose"}), &seen);
+    without_engine.fixed_update();
+    without_engine.update();
+    CHECK(seen == std::vector<double>{0.0, 0.0});
+    without_engine.quit();
 }

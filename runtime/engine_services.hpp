@@ -38,6 +38,7 @@ namespace rendering_engine
 namespace runtime
 {
     struct engine_settings;
+    struct node;
     struct scene_manager;
     struct scheduler;
     struct script_host;
@@ -95,4 +96,14 @@ namespace runtime
         /** @brief Every scene: the persistent one plus whatever is loaded. */
         scene_manager* scenes{nullptr};
     };
+
+    /**
+     * @brief The services of the scene @p target belongs to, or @c nullptr
+     *        when it belongs to none or its scene has none (a scene no
+     *        engine created).
+     *
+     * What an engine component reaches its subsystems through from its
+     * hooks (@c on_attach, @c on_destroy, ...), which are handed the node.
+     */
+    const engine_services* services_of(const node& target) noexcept;
 } // namespace runtime

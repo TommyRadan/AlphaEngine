@@ -15,8 +15,9 @@
 
 namespace core
 {
+    struct audio;
     struct audio_clip;
-}
+} // namespace core
 
 namespace runtime
 {
@@ -91,7 +92,10 @@ namespace runtime
          */
         audio_source_component clone() const;
 
-        /** @brief Starts (or restarts) playback of @ref config::clip. No-op if it has none or none is set. */
+        /**
+         * @brief Starts (or restarts) playback of @ref config::clip. No-op if it has none, or before the
+         *        component is attached to a node of a scene with an audio mixer (see @ref on_attach).
+         */
         void play();
 
         /** @brief Stops playback. No-op if nothing is playing. */
@@ -155,6 +159,9 @@ namespace runtime
 
     private:
         config m_config;
+        // The mixer of the engine whose scene the owner belongs to, taken in
+        // on_attach; null before that, or without one.
+        core::audio* m_audio{nullptr};
         core::audio_voice_id m_voice;
         core::math::vec3 m_position;
     };

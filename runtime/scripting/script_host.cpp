@@ -601,7 +601,7 @@ runtime::script_host::~script_host()
     }
 }
 
-void runtime::script_host::init(scheduler& systems)
+void runtime::script_host::init(scheduler& systems, core::input& input, core::time& clock)
 {
     LOG_INF("Init Script Host (%s)", LUA_RELEASE);
     m_state = std::make_unique<state>();
@@ -617,7 +617,7 @@ void runtime::script_host::init(scheduler& systems)
     lua["load"] = sol::lua_nil;
 
     scripting::bind_math(lua);
-    scripting::bind_world(lua);
+    scripting::bind_world(lua, input, clock);
 
     if constexpr (k_hot_reload)
     {

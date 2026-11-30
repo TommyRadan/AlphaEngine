@@ -349,11 +349,11 @@ namespace runtime
 #endif
         // Jolt runs its jobs on the engine's worker pool rather than on
         // threads of its own.
-        physics->init(*jobs);
+        physics->init(events.get(), *jobs);
         // Before the scenes, so the game modules' bootstraps and scene files
         // can attach scripted behaviours; scripts read through the VFS
         // mounted above.
-        scripts->init(*systems);
+        scripts->init(*systems, *input, *time);
         scenes->init();
 
         // Every subsystem the frame runs is up: schedule it.

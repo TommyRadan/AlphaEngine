@@ -122,7 +122,7 @@ runtime::object_value runtime::type_info::snapshot(const void* object) const
     return value;
 }
 
-bool runtime::type_info::apply(void* object, const object_value& value) const
+bool runtime::type_info::apply(void* object, const object_value& value, const engine_services* services) const
 {
     bool applied = true;
     auto write = [&](const field_info& field)
@@ -132,7 +132,7 @@ bool runtime::type_info::apply(void* object, const object_value& value) const
         {
             return;
         }
-        if (!field.set(object, *incoming))
+        if (!field.set(object, *incoming, services))
         {
             applied = false;
         }

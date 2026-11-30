@@ -28,6 +28,12 @@
 
 #include <runtime/scheduler.hpp>
 
+namespace core
+{
+    struct input;
+    struct time;
+} // namespace core
+
 namespace runtime
 {
     /**
@@ -59,10 +65,12 @@ namespace runtime
 
         /**
          * @brief Creates the Lua state, opens its libraries, binds the engine
-         *        API and, in Debug builds, adds the system that polls for
-         *        script changes to @p systems.
+         *        API — its @c input over @p input and its @c time over
+         *        @p clock, which must outlive @ref quit — and, in Debug
+         *        builds, adds the system that polls for script changes to
+         *        @p systems.
          */
-        void init(scheduler& systems);
+        void init(scheduler& systems, core::input& input, core::time& clock);
 
         /**
          * @brief Detaches every scripted behaviour still alive from its
