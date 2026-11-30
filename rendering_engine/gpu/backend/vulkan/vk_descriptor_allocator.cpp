@@ -8,6 +8,7 @@
 
 #include <rendering_engine/gpu/backend/vulkan/vk_descriptor_allocator.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -48,6 +49,7 @@ namespace rendering_engine::gpu::backend::vulkan
             return false;
         }
         m_descriptor_pools.push_back(pool);
+        m_occupancy.add_pool();
         LOG_INF("Vulkan descriptor pool %u: %u sets (%u uniform buffers, %u dynamic uniform buffers, "
                 "%u combined image samplers, %u storage buffers, %u storage images)",
                 index,
@@ -60,6 +62,26 @@ namespace rendering_engine::gpu::backend::vulkan
         return true;
     }
 
+    VkResult
+    vk_descriptor_allocator::try_allocate(uint32_t index, VkDescriptorSetLayout layout, VkDescriptorSet& out_set)
+    {
+        VkDescriptorSetAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        ai.descriptorPool = m_descriptor_pools[index];
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &layout;
+        const VkResult r = vkAllocateDescriptorSets(m_device.handle(), &ai, &out_set);
+        if (r == VK_SUCCESS)
+        {
+            m_occupancy.on_allocated(index);
+        }
+        else
+        {
+            out_set = VK_NULL_HANDLE;
+        }
+        return r;
+    }
+
     bool vk_descriptor_allocator::allocate_descriptor_set(VkDescriptorSetLayout layout,
                                                           VkDescriptorSet& out_set,
                                                           VkDescriptorPool& out_pool)
@@ -70,36 +92,66 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return false;
         }
-        for (int attempt = 0; attempt < 2; ++attempt)
+        // Newest (largest) pool first, then the older ones in turn.
+        // Out-of-pool-memory and fragmentation are the two "this pool is
+        // full" answers: the pool is skipped until a set is freed to it.
+        // Anything else is a real failure.
+        for (uint32_t index = pool_count(); index-- > 0;)
         {
-            VkDescriptorSetAllocateInfo ai{};
-            ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-            ai.descriptorPool = m_descriptor_pools.back();
-            ai.descriptorSetCount = 1;
-            ai.pSetLayouts = &layout;
-            const VkResult r = vkAllocateDescriptorSets(m_device.handle(), &ai, &out_set);
+            if (!m_occupancy.may_allocate(index))
+            {
+                continue;
+            }
+            const VkResult r = try_allocate(index, layout, out_set);
             if (r == VK_SUCCESS)
             {
-                out_pool = m_descriptor_pools.back();
+                out_pool = m_descriptor_pools[index];
                 return true;
             }
-            out_set = VK_NULL_HANDLE;
-            // Out-of-pool-memory and fragmentation are the two "this
-            // pool is full" answers; anything else is a real failure.
-            // The fresh pool is larger than the one that ran out, so a
-            // second refusal from it is not retried.
-            const bool exhausted = r == VK_ERROR_OUT_OF_POOL_MEMORY || r == VK_ERROR_FRAGMENTED_POOL;
-            if (!exhausted || attempt == 1)
+            if (r != VK_ERROR_OUT_OF_POOL_MEMORY && r != VK_ERROR_FRAGMENTED_POOL)
             {
                 vk_check(r, "vkAllocateDescriptorSets");
                 return false;
             }
-            if (!create_descriptor_pool())
-            {
-                return false;
-            }
+            m_occupancy.on_refused(index);
         }
-        return false;
+        // Every pool is full: grow the chain. The fresh pool is larger
+        // than any before it, so a refusal from it is not retried.
+        if (!create_descriptor_pool())
+        {
+            return false;
+        }
+        const uint32_t fresh = pool_count() - 1;
+        const VkResult r = try_allocate(fresh, layout, out_set);
+        if (r != VK_SUCCESS)
+        {
+            vk_check(r, "vkAllocateDescriptorSets");
+            m_occupancy.on_refused(fresh);
+            return false;
+        }
+        out_pool = m_descriptor_pools[fresh];
+        return true;
+    }
+
+    void vk_descriptor_allocator::free_descriptor_set(VkDescriptorSet set, VkDescriptorPool pool)
+    {
+        if (set == VK_NULL_HANDLE || pool == VK_NULL_HANDLE)
+        {
+            return;
+        }
+        vk_check(vkFreeDescriptorSets(m_device.handle(), pool, 1, &set), "vkFreeDescriptorSets");
+        const auto it = std::find(m_descriptor_pools.begin(), m_descriptor_pools.end(), pool);
+        if (it == m_descriptor_pools.end())
+        {
+            return;
+        }
+        const uint32_t index = static_cast<uint32_t>(it - m_descriptor_pools.begin());
+        if (m_occupancy.on_freed(index))
+        {
+            // Every set of the pool is back, so a reset frees nothing
+            // live and returns the pool to one unfragmented block.
+            vk_check(vkResetDescriptorPool(m_device.handle(), pool, 0), "vkResetDescriptorPool");
+        }
     }
 
     void vk_descriptor_allocator::destroy()
@@ -112,5 +164,6 @@ namespace rendering_engine::gpu::backend::vulkan
             }
         }
         m_descriptor_pools.clear();
+        m_occupancy.clear();
     }
 } // namespace rendering_engine::gpu::backend::vulkan

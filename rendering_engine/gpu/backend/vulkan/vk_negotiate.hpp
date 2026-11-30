@@ -4,15 +4,15 @@
 /**
  * @file vk_negotiate.hpp
  * @brief Device-free decisions the Vulkan backend makes: the
- *        depth-format fallback chains, the swapchain's surface format
- *        and the descriptor-pool budget of each pool in the
- *        grow-on-demand chain.
+ *        depth-format fallback chains, the swapchain's surface format,
+ *        the descriptor-pool budget of each pool in the grow-on-demand
+ *        chain and the pool an allocation tries first.
  *
  * Everything here is a pure function over Vulkan's header constants
  * — no @c VkDevice, no loader call — so the backend can resolve its
  * tables once at init (@c vk_physical_device the depth formats,
  * @c vk_swapchain the surface format, @c vk_descriptor_allocator the
- * pool budgets). The caller supplies what the
+ * pool budgets and its pool bookkeeping). The caller supplies what the
  * device answers: the format-support query, backed by
  * @c vkGetPhysicalDeviceFormatProperties, and the surface formats from
  * @c vkGetPhysicalDeviceSurfaceFormatsKHR.
@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <vector>
 
 #include <vulkan/vulkan.h>
 
@@ -94,4 +95,56 @@ namespace rendering_engine::gpu::backend::vulkan
     // the growth cap, so a scene that outgrows the first pool settles
     // into a few large pools instead of a long chain of small ones.
     descriptor_pool_budget descriptor_pool_budget_for(uint32_t pool_index);
+
+    // The bookkeeping of the descriptor-pool chain, by pool index: how
+    // many sets each pool holds and whether it has refused an
+    // allocation since a set was last freed to it. It decides which
+    // pools an allocation tries, so sets freed into an older pool are
+    // reused before the chain grows: under churn (resizes rebuilding
+    // their bind groups, streaming) the chain settles at the size of
+    // the peak live-set count instead of growing without bound.
+    class descriptor_pool_occupancy
+    {
+    public:
+        // Record a pool appended to the chain; returns its index.
+        uint32_t add_pool();
+
+        uint32_t pool_count() const noexcept
+        {
+            return static_cast<uint32_t>(m_pools.size());
+        }
+
+        // Whether pool @p index is worth trying: it has not refused an
+        // allocation since a set was last freed to it. A pool that
+        // refused is full (or too fragmented) until something is freed.
+        bool may_allocate(uint32_t index) const;
+
+        // A set was allocated from pool @p index.
+        void on_allocated(uint32_t index);
+
+        // Pool @p index refused an allocation (out of pool memory or
+        // fragmented).
+        void on_refused(uint32_t index);
+
+        // A set was freed to pool @p index. Returns true when the pool
+        // now holds no set, so it may be reset to undo fragmentation.
+        bool on_freed(uint32_t index);
+
+        // The sets pool @p index holds.
+        uint32_t live_sets(uint32_t index) const;
+
+        // Forget every pool (the chain was destroyed).
+        void clear() noexcept
+        {
+            m_pools.clear();
+        }
+
+    private:
+        struct pool_state
+        {
+            uint32_t live_sets{0};
+            bool refused{false};
+        };
+        std::vector<pool_state> m_pools;
+    };
 } // namespace rendering_engine::gpu::backend::vulkan
