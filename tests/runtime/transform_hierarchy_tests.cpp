@@ -3,16 +3,20 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
+#include <core/math/vec3.hpp>
 #include <core/string_id.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
-// The parent / child structure and the name index of a scene: detaching a child and dropping a node from the name
-// index cost O(1), and neither changes the order the rest keep.
+// The transform hierarchy of a scene: world matrices composed and cached by the nodes, recomputed only when an input
+// changed, and the parent / child structure and name index, where detaching a child and dropping a node from the
+// name index cost O(1) and neither changes the order the rest keep.
 
 namespace
 {
@@ -38,6 +42,12 @@ namespace
 
         runtime::scene scene;
     };
+
+    core::math::vec3 position_of(const runtime::node& target)
+    {
+        const core::math::mat4 world = target.world_matrix();
+        return core::math::vec3{world.m[12], world.m[13], world.m[14]};
+    }
 
     std::vector<std::string> names_of(const std::vector<runtime::node*>& nodes)
     {
@@ -173,4 +183,118 @@ TEST_CASE("hierarchy: find returns the node that has held a name longest, as nod
     fixture.scene.destroy_node(second);
     fixture.scene.apply_deferred();
     CHECK(fixture.scene.find(name) == nullptr);
+}
+
+TEST_CASE("hierarchy: a world matrix composes the parent chain and follows every change to it")
+{
+    scene_fixture fixture;
+    runtime::node& top = fixture.node("top");
+    runtime::node& middle = fixture.node("middle", &top);
+    runtime::node& leaf = fixture.node("leaf", &middle);
+    top.transform.set_position(core::math::vec3{1.0f, 0.0f, 0.0f});
+    middle.transform.set_position(core::math::vec3{0.0f, 2.0f, 0.0f});
+    leaf.transform.set_position(core::math::vec3{0.0f, 0.0f, 3.0f});
+    CHECK(position_of(leaf) == core::math::vec3{1.0f, 2.0f, 3.0f});
+
+    // A move of an ancestor reaches the leaf without any pass in between.
+    top.transform.set_position(core::math::vec3{10.0f, 0.0f, 0.0f});
+    CHECK(position_of(leaf) == core::math::vec3{10.0f, 2.0f, 3.0f});
+    top.transform.set_scale(core::math::vec3{2.0f, 2.0f, 2.0f});
+    CHECK(position_of(leaf) == core::math::vec3{10.0f, 4.0f, 6.0f});
+
+    // A reparent takes the new parent's frame; a detach returns to world space.
+    runtime::node& other = fixture.node("other");
+    other.transform.set_position(core::math::vec3{0.0f, 0.0f, -5.0f});
+    other.add(leaf);
+    CHECK(position_of(leaf) == core::math::vec3{0.0f, 0.0f, -2.0f});
+    other.remove(leaf);
+    CHECK(position_of(leaf) == core::math::vec3{0.0f, 0.0f, 3.0f});
+
+    // A caller-owned node whose parent is destroyed is orphaned back to world space (a scene-owned one would go
+    // with its parent).
+    runtime::node orphan;
+    orphan.transform.set_position(core::math::vec3{0.0f, 0.0f, 3.0f});
+    middle.add(orphan);
+    CHECK(position_of(orphan) == core::math::vec3{10.0f, 4.0f, 6.0f});
+    fixture.scene.destroy_node(middle);
+    fixture.scene.apply_deferred();
+    CHECK(orphan.parent() == nullptr);
+    CHECK(position_of(orphan) == core::math::vec3{0.0f, 0.0f, 3.0f});
+}
+
+TEST_CASE("hierarchy: a world matrix is recomputed only when its own pose, its parent or an ancestor changed")
+{
+    scene_fixture fixture;
+    runtime::node& top = fixture.node("top");
+    runtime::node& left = fixture.node("left", &top);
+    runtime::node& right = fixture.node("right", &top);
+    runtime::node& leaf = fixture.node("leaf", &left);
+
+    const uint64_t top_version = top.world_version();
+    const uint64_t left_version = left.world_version();
+    const uint64_t right_version = right.world_version();
+    const uint64_t leaf_version = leaf.world_version();
+    CHECK(top_version != 0);
+    CHECK(leaf.world_version() == leaf_version);
+    fixture.scene.propagate_transforms();
+    CHECK(leaf.world_version() == leaf_version);
+
+    // A sibling's move, and a change to a node outside the scene, leave the others' matrices alone.
+    right.transform.set_position(core::math::vec3{1.0f, 0.0f, 0.0f});
+    runtime::node loose;
+    loose.transform.set_position(core::math::vec3{2.0f, 0.0f, 0.0f});
+    fixture.scene.propagate_transforms();
+    CHECK(right.world_version() != right_version);
+    CHECK(top.world_version() == top_version);
+    CHECK(left.world_version() == left_version);
+    CHECK(leaf.world_version() == leaf_version);
+
+    // A move pushes down the subtree below the moved node only.
+    const uint64_t right_moved = right.world_version();
+    left.transform.set_position(core::math::vec3{0.0f, 1.0f, 0.0f});
+    CHECK(leaf.world_version() != leaf_version);
+    CHECK(left.world_version() != left_version);
+    CHECK(top.world_version() == top_version);
+    CHECK(right.world_version() == right_moved);
+
+    // Each recompute takes a fresh stamp, never one another matrix holds.
+    CHECK(left.world_version() != leaf.world_version());
+    CHECK(right.world_version() != leaf.world_version());
+
+    // Setting a pose to the value it already has still counts as a change.
+    const uint64_t leaf_settled = leaf.world_version();
+    leaf.transform.set_position(leaf.transform.get_position());
+    CHECK(leaf.world_version() != leaf_settled);
+}
+
+TEST_CASE("hierarchy: propagation settles a deep chain, and reads after it agree with the chain")
+{
+    scene_fixture fixture;
+    std::vector<runtime::node*> chain;
+    runtime::node* link = nullptr;
+    for (int i = 0; i < 2000; ++i)
+    {
+        link = &fixture.scene.create_node(core::string_id{"link"}, link);
+        link->transform.set_position(core::math::vec3{1.0f, 0.0f, 0.0f});
+        chain.push_back(link);
+    }
+
+    fixture.scene.propagate_transforms();
+    CHECK(position_of(*chain.back()).x == doctest::Approx(2000.0f));
+
+    // A move of the top reaches the whole chain through one pass, and no node is recomputed twice for it.
+    chain.front()->transform.set_position(core::math::vec3{0.0f, 0.0f, 0.0f});
+    fixture.scene.propagate_transforms();
+    std::vector<uint64_t> versions;
+    for (const runtime::node* each : chain)
+    {
+        versions.push_back(each->world_version());
+    }
+    for (std::size_t i = 0; i < chain.size(); ++i)
+    {
+        CHECK(position_of(*chain[i]).x == doctest::Approx(static_cast<float>(i)));
+        CHECK(chain[i]->world_version() == versions[i]);
+    }
+    // Parents before children: every stamp in the chain is newer than its parent's.
+    CHECK(std::is_sorted(versions.begin(), versions.end()));
 }

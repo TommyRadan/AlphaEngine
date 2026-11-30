@@ -125,9 +125,9 @@ namespace runtime
         rendering_engine::render_world* m_world{nullptr};
         rendering_engine::camera_proxy_handle m_proxy{};
 
-        // The world-matrix stamps of the node and the offset the proxy's
-        // view was last derived from, and the drawable-aspect report the
-        // camera last took.
+        // The world-matrix stamp of the node and the pose stamp of the offset
+        // the proxy's view was last derived from, and the drawable-aspect
+        // report the camera last took.
         uint64_t m_node_version{0};
         uint64_t m_offset_version{0};
         uint64_t m_aspect_revision{0};

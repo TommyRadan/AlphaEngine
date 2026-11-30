@@ -111,10 +111,10 @@ void runtime::mesh_component::extract(const node& owner)
         m_written_joints_revision = m_joints_revision;
     }
 
-    const uint64_t version = owner.transform.get_world_version();
+    const uint64_t version = owner.world_version();
     if (version != m_placed_version)
     {
-        m_world->set_mesh_world(m_proxy, owner.transform.get_world_matrix());
+        m_world->set_mesh_world(m_proxy, owner.world_matrix());
         m_placed_version = version;
     }
 }
@@ -135,8 +135,8 @@ void runtime::mesh_component::create_proxy(const node& owner)
     }
     description.name = "mesh_component";
 
-    m_proxy = m_world->create_mesh(description, owner.transform.get_world_matrix());
-    m_placed_version = owner.transform.get_world_version();
+    m_proxy = m_world->create_mesh(description, owner.world_matrix());
+    m_placed_version = owner.world_version();
     // The first extraction hands a new proxy the current palette.
     m_written_joints_revision = 0;
 }

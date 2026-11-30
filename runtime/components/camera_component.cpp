@@ -15,7 +15,7 @@ runtime::camera_component::camera_component(std::unique_ptr<rendering_engine::ca
 
 core::math::mat4 runtime::camera_component::world_matrix(const node& owner) const
 {
-    return owner.transform.get_world_matrix() * m_offset.get_transform_matrix();
+    return owner.world_matrix() * m_offset.get_transform_matrix();
 }
 
 void runtime::camera_component::on_attach(node& owner)
@@ -101,8 +101,8 @@ void runtime::camera_component::extract(const node& owner)
     proxy->main = m_camera->is_main();
     proxy->enabled = m_camera->is_enabled();
 
-    const uint64_t node_version = owner.transform.get_world_version();
-    const uint64_t offset_version = m_offset.get_world_version();
+    const uint64_t node_version = owner.world_version();
+    const uint64_t offset_version = m_offset.get_version();
     const bool moved = node_version != m_node_version || offset_version != m_offset_version;
     if (moved)
     {
