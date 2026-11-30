@@ -54,6 +54,11 @@ namespace rendering_engine::gpu::backend::vulkan
         // vkCmdBindVertexBuffers2EXT resolved.
         bool extended_dynamic_state_enabled() const noexcept;
         PFN_vkCmdBindVertexBuffers2EXT cmd_bind_vertex_buffers2() const noexcept;
+        // vkCmdPipelineBarrier2 and vkQueueSubmit2 of
+        // VK_KHR_synchronization2, which every device the backend picks
+        // has; resolved at create_logical_device.
+        PFN_vkCmdPipelineBarrier2KHR cmd_pipeline_barrier2() const noexcept;
+        PFN_vkQueueSubmit2KHR queue_submit2() const noexcept;
 
         // True once a queue operation reported VK_ERROR_DEVICE_LOST.
         bool device_lost() const noexcept;
@@ -81,6 +86,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // vk_device::extended_dynamic_state_enabled for the rationale.
         bool m_extended_dynamic_state_enabled{false};
         PFN_vkCmdBindVertexBuffers2EXT m_cmd_bind_vertex_buffers2{nullptr};
+        PFN_vkCmdPipelineBarrier2KHR m_cmd_pipeline_barrier2{nullptr};
+        PFN_vkQueueSubmit2KHR m_queue_submit2{nullptr};
         bool m_device_lost{false};
     };
 } // namespace rendering_engine::gpu::backend::vulkan

@@ -121,7 +121,9 @@ namespace rendering_engine::gpu::backend::vulkan
         features.textureCompressionBC = supported.textureCompressionBC;
         features.textureCompressionASTC_LDR = supported.textureCompressionASTC_LDR;
 
-        std::vector<const char*> device_extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        // pick_physical_device took only a GPU with both.
+        std::vector<const char*> device_extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+                                                   VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME};
         if (m_extended_dynamic_state_enabled)
         {
             device_extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
@@ -138,10 +140,20 @@ namespace rendering_engine::gpu::backend::vulkan
         VkPhysicalDeviceExtendedDynamicStateFeaturesEXT eds_feature{};
         eds_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT;
         eds_feature.extendedDynamicState = VK_TRUE;
+        // The frames in flight are tracked on a timeline semaphore, and
+        // every barrier and submission goes through synchronization2.
+        VkPhysicalDeviceSynchronization2FeaturesKHR sync2_feature{};
+        sync2_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
+        sync2_feature.synchronization2 = VK_TRUE;
+        VkPhysicalDeviceVulkan12Features vulkan12_feature{};
+        vulkan12_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+        vulkan12_feature.timelineSemaphore = VK_TRUE;
+        vulkan12_feature.pNext = &sync2_feature;
         VkPhysicalDeviceFeatures2 features2{};
         features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
         features2.features = features;
-        void** features2_pnext = &features2.pNext;
+        features2.pNext = &vulkan12_feature;
+        void** features2_pnext = &sync2_feature.pNext;
         if (m_extended_dynamic_state_enabled)
         {
             *features2_pnext = &eds_feature;
@@ -163,6 +175,20 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         vkGetDeviceQueue(m_device, m_physical_device.graphics_queue_family(), 0, &m_graphics_queue);
         vkGetDeviceQueue(m_device, m_physical_device.present_queue_family(), 0, &m_present_queue);
+
+        // Device-level entry points of the extension, which the loader
+        // does not export for a 1.2 instance.
+        m_cmd_pipeline_barrier2 = reinterpret_cast<PFN_vkCmdPipelineBarrier2KHR>(
+            vkGetDeviceProcAddr(m_device, "vkCmdPipelineBarrier2KHR"));
+        m_queue_submit2 =
+            reinterpret_cast<PFN_vkQueueSubmit2KHR>(vkGetDeviceProcAddr(m_device, "vkQueueSubmit2KHR"));
+        if (m_cmd_pipeline_barrier2 == nullptr || m_queue_submit2 == nullptr)
+        {
+            vkDestroyDevice(m_device, nullptr);
+            m_device = VK_NULL_HANDLE;
+            LOG_FTL("vkGetDeviceProcAddr returned null for a VK_KHR_synchronization2 entry point");
+            throw std::runtime_error{"VK_KHR_synchronization2 entry points missing"};
+        }
 
         if (m_extended_dynamic_state_enabled)
         {
@@ -300,6 +326,14 @@ namespace rendering_engine::gpu::backend::vulkan
     PFN_vkCmdBindVertexBuffers2EXT vk_logical_device::cmd_bind_vertex_buffers2() const noexcept
     {
         return m_cmd_bind_vertex_buffers2;
+    }
+    PFN_vkCmdPipelineBarrier2KHR vk_logical_device::cmd_pipeline_barrier2() const noexcept
+    {
+        return m_cmd_pipeline_barrier2;
+    }
+    PFN_vkQueueSubmit2KHR vk_logical_device::queue_submit2() const noexcept
+    {
+        return m_queue_submit2;
     }
     bool vk_logical_device::device_lost() const noexcept
     {

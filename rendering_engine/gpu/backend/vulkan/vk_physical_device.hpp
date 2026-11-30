@@ -30,10 +30,11 @@ namespace rendering_engine::gpu::backend::vulkan
     class vk_physical_device
     {
     public:
-        // Choose the GPU: API 1.1 or newer, a graphics queue family and
-        // a family that presents to the instance's surface, and
-        // VK_KHR_swapchain; a discrete GPU wins over any other. Throws
-        // when none qualifies.
+        // Choose the GPU: API 1.2 or newer with timeline semaphores, a
+        // graphics queue family and a family that presents to the
+        // instance's surface, VK_KHR_swapchain and
+        // VK_KHR_synchronization2; a discrete GPU wins over any other.
+        // Throws when none qualifies.
         void pick_physical_device(const vk_instance& instance);
         // Resolve the three engine depth formats against
         // vkGetPhysicalDeviceFormatProperties through the fallback
