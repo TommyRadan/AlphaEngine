@@ -126,8 +126,8 @@
  *   outside — through the editor's time controls, say.
  *
  * **Lifetime.** A script never holds a pointer into the engine. A node
- * reaches it as a handle over the node's lifetime cell
- * (@ref node::lifetime_cell), a scene as one over its root's, and a
+ * reaches it as a handle over the node's @ref node_handle
+ * (@ref node::handle), a scene as one over its root's, and a
  * component as a handle over its node that looks the component up on every
  * use. A destroyed node reports @c valid() false, and any other use of it —
  * or of a component its node no longer has — raises an error in the script

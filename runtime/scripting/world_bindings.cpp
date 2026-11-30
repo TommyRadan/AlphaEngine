@@ -7,7 +7,7 @@
  *        Lua values (runtime/scripting/lua_behavior.hpp lists the API).
  *
  * Nothing here hands Lua a pointer. A node is a @ref node_ref over its
- * lifetime cell, a scene a @ref scene_ref over its root's, and a component
+ * @ref runtime::node_handle, a scene a @ref scene_ref over its root's, and a component
  * a handle over its node that looks the component up on every use, so a
  * script can keep any of them past the object's life and only ever gets an
  * error for it. Structural changes a script asks for from inside a scene
@@ -418,7 +418,7 @@ namespace
             {
                 return sol::nullopt;
             }
-            return scene_ref{scene->root.lifetime_cell()};
+            return scene_ref{scene->root.handle()};
         };
 
         type["light"] = [](const node_ref& self) { return component_ref<runtime::light_component, light_ref>(self); };
@@ -436,7 +436,7 @@ namespace
             return logic != nullptr ? runtime::script_host::state::self_of(*logic) : sol::object{};
         };
 
-        type[sol::meta_function::equal_to] = [](const node_ref& a, const node_ref& b) { return a.cell == b.cell; };
+        type[sol::meta_function::equal_to] = [](const node_ref& a, const node_ref& b) { return a.handle == b.handle; };
         type[sol::meta_function::to_string] = [](const node_ref& self)
         {
             const runtime::node* target = self.get();
@@ -449,7 +449,7 @@ namespace
         sol::usertype<scene_ref> type = types.new_usertype<scene_ref>("scene", sol::no_constructor);
         type["valid"] = [](const scene_ref& self)
         {
-            const runtime::node* root = self.root ? *self.root : nullptr;
+            const runtime::node* root = self.root.get();
             return root != nullptr && root->scene() != nullptr;
         };
         type["root"] = sol::readonly_property([](const scene_ref& self) { return make_node_ref(self.resolve().root); });
@@ -477,7 +477,7 @@ namespace
         type[sol::meta_function::equal_to] = [](const scene_ref& a, const scene_ref& b) { return a.root == b.root; };
         type[sol::meta_function::to_string] = [](const scene_ref& self)
         {
-            const runtime::node* root = self.root ? *self.root : nullptr;
+            const runtime::node* root = self.root.get();
             return std::string{root != nullptr && root->scene() != nullptr ? "scene" : "scene <unloaded>"};
         };
     }
@@ -657,12 +657,12 @@ runtime::node& runtime::scripting::node_ref::resolve() const
 
 runtime::scripting::node_ref runtime::scripting::make_node_ref(node& target)
 {
-    return node_ref{target.lifetime_cell()};
+    return node_ref{target.handle()};
 }
 
 runtime::scene& runtime::scripting::scene_ref::resolve() const
 {
-    node* root_node = root ? *root : nullptr;
+    node* root_node = root.get();
     runtime::scene* scene = root_node != nullptr ? root_node->scene() : nullptr;
     if (scene == nullptr)
     {
