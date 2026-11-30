@@ -236,9 +236,9 @@ namespace rendering_engine::gpu::backend::vulkan
                 rs.polygonMode = VK_POLYGON_MODE_FILL;
             }
             rs.cullMode = to_vk_cull_mode(descriptor.rasterizer.cull);
-            // Dynamic (VK_DYNAMIC_STATE_FRONT_FACE): the encoder sets it
-            // after each bind, reversed for a target rendered through a
-            // positive-height viewport (see vk_pipeline::front_face).
+            // The winding is meant in the y-up NDC every target renders
+            // through (gpu/coordinate_convention.hpp), which the encoder's
+            // negative-height viewport keeps intact in framebuffer space.
             rs.frontFace = to_vk_front_face(descriptor.rasterizer.front);
             rs.lineWidth = 1.0f;
             // Depth bias in the rasteriser: the constant is in
@@ -314,13 +314,11 @@ namespace rendering_engine::gpu::backend::vulkan
             // the stride is dynamic (core 1.3) and the encoder supplies
             // it through @c vkCmdBindVertexBuffers2. The stencil
             // reference is dynamic on every pipeline so one pipeline
-            // serves any mask value, and so is the front face, so one
-            // pipeline serves targets of either orientation.
-            const std::array<VkDynamicState, 5> dyn_states{VK_DYNAMIC_STATE_VIEWPORT,
+            // serves any mask value.
+            const std::array<VkDynamicState, 4> dyn_states{VK_DYNAMIC_STATE_VIEWPORT,
                                                            VK_DYNAMIC_STATE_SCISSOR,
                                                            VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-                                                           VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE,
-                                                           VK_DYNAMIC_STATE_FRONT_FACE};
+                                                           VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE};
             VkPipelineDynamicStateCreateInfo dyn{};
             dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
             dyn.dynamicStateCount = static_cast<uint32_t>(dyn_states.size());
@@ -379,7 +377,6 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return {};
         }
-        record.front_face = to_vk_front_face(descriptor.rasterizer.front);
         record.graphics_variants = std::make_shared<vk_graphics_variant_table>();
         record.build_inputs = make_build_inputs(record);
 

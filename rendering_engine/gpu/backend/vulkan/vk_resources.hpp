@@ -226,12 +226,6 @@ namespace rendering_engine::gpu::backend::vulkan
         std::shared_ptr<vk_graphics_variant_table> graphics_variants;
         std::shared_ptr<const vk_graphics_build_inputs> build_inputs;
 
-        // The front face the descriptor asks for in the engine's Y-up
-        // convention; the encoder supplies it (or its reverse, for a
-        // target rendered through a positive-height viewport) as dynamic
-        // state after each bind.
-        VkFrontFace front_face{VK_FRONT_FACE_COUNTER_CLOCKWISE};
-
         // The descriptor the pipeline was created from: the vertex
         // strides and push-constant ranges the encoder checks against.
         // Empty for compute pipelines.

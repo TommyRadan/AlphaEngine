@@ -34,12 +34,12 @@ namespace
     }
 } // namespace
 
-TEST_CASE("ui clip: a whole-pixel clip becomes a scissor measured from the bottom-left corner")
+TEST_CASE("ui clip: a whole-pixel clip becomes a scissor measured from the top-left corner")
 {
-    // Rows 10 .. 29 from the top of a 100-row target are rows 70 .. 89
-    // from its bottom.
+    // Rows 10 .. 29 from the top of a 100-row target, counted from the
+    // top as both UI space and the scissor are.
     const ui_scissor result = resolve_scissor(pixel_clip({20.0f, 10.0f}, {60.0f, 30.0f}), 200, 100);
-    CHECK(result == scissor(20, 70, 40, 20));
+    CHECK(result == scissor(20, 10, 40, 20));
     CHECK_FALSE(result.empty());
 }
 
@@ -55,7 +55,7 @@ TEST_CASE("ui clip: a fractional edge keeps the pixels whose centres lie inside"
 TEST_CASE("ui clip: a clip is clamped to the target")
 {
     CHECK(resolve_scissor(pixel_clip({-50.0f, -5.0f}, {50.0f, 300.0f}), 200, 100) == scissor(0, 0, 50, 100));
-    CHECK(resolve_scissor(pixel_clip({150.0f, 90.0f}, {400.0f, 400.0f}), 200, 100) == scissor(150, 0, 50, 10));
+    CHECK(resolve_scissor(pixel_clip({150.0f, 90.0f}, {400.0f, 400.0f}), 200, 100) == scissor(150, 90, 50, 10));
 }
 
 TEST_CASE("ui clip: a clip off the target, inverted or thinner than a pixel centre is empty")
@@ -75,8 +75,8 @@ TEST_CASE("ui clip: an anchored clip follows the drawable's size")
     clip.offset_min = math::vec2{-110.0f, -60.0f};
     clip.offset_max = math::vec2{-10.0f, -10.0f};
 
-    CHECK(resolve_scissor(clip, 640, 360) == scissor(530, 10, 100, 50));
-    CHECK(resolve_scissor(clip, 1280, 720) == scissor(1170, 10, 100, 50));
+    CHECK(resolve_scissor(clip, 640, 360) == scissor(530, 300, 100, 50));
+    CHECK(resolve_scissor(clip, 1280, 720) == scissor(1170, 660, 100, 50));
 }
 
 TEST_CASE("ui clip: the full scissor covers the target")

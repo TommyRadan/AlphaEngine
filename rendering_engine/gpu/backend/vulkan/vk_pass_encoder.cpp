@@ -15,6 +15,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_translate.hpp>
+#include <rendering_engine/gpu/coordinate_convention.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
@@ -22,59 +23,35 @@ namespace rendering_engine::gpu::backend::vulkan
 
     namespace
     {
-        // Vulkan rasterises with Y down by default; the engine's
-        // projection matrices put NDC +Y up. For the swapchain path we
-        // use a negative-height viewport so the Y-up clip space lands
-        // the right way round on screen. Off-screen targets keep
-        // Vulkan's natural Y-down so that a downstream sampler
-        // (tonemap) sees image row 0 == "world Z down" — the
-        // bottom-left texCoord origin the fullscreen shaders assume.
-        // The matching front face is dynamic state set_pipeline
-        // supplies, keyed off the same y_flipped flag.
-        //
-        // @p x / @p y / @p width / @p height are the rectangle in the
-        // window convention the abstract encoder uses (bottom-left
-        // origin). A flipped viewport covers framebuffer rows
-        // [vp.y - height, vp.y] with NDC +Y at the top row, so the
-        // bottom-left @p y maps to vp.y = target_height - y: the
-        // rectangle keeps its distance from the target's bottom edge,
-        // and a full-target rectangle is unchanged
-        // (vp.y = target_height, height = -height).
-        VkViewport
-        make_viewport(int32_t x, int32_t y, int32_t width, int32_t height, uint32_t target_height, bool y_flipped)
+        // Every target renders y-up (gpu/coordinate_convention.hpp):
+        // Vulkan's framebuffer y points down, so the viewport's height is
+        // negative and its origin on the rectangle's bottom edge, which
+        // maps NDC +y to the rectangle's top row. @p x / @p y / @p width /
+        // @p height are the rectangle in window coordinates, from the
+        // target's top-left corner.
+        VkViewport make_viewport(int32_t x, int32_t y, int32_t width, int32_t height)
         {
+            const gpu::viewport_transform transform = gpu::y_up_viewport(x, y, width, height);
             VkViewport vp{};
-            vp.x = static_cast<float>(x);
+            vp.x = transform.x;
+            vp.y = transform.y;
+            vp.width = transform.width;
+            vp.height = transform.height;
             vp.minDepth = 0.0f;
             vp.maxDepth = 1.0f;
-            if (y_flipped)
-            {
-                vp.y = static_cast<float>(static_cast<int32_t>(target_height) - y);
-                vp.width = static_cast<float>(width);
-                vp.height = -static_cast<float>(height);
-            }
-            else
-            {
-                vp.y = static_cast<float>(y);
-                vp.width = static_cast<float>(width);
-                vp.height = static_cast<float>(height);
-            }
             return vp;
         }
 
-        // The scissor is a framebuffer-space rectangle that a negative
-        // viewport height does not flip, so it is flipped alongside the
-        // viewport: the bottom-left @p y becomes the top-left row
-        // target_height - (y + height). Negative extents are clamped
-        // away, since VkRect2D's extent is unsigned.
-        VkRect2D
-        make_scissor(int32_t x, int32_t y, int32_t width, int32_t height, uint32_t target_height, bool y_flipped)
+        // The scissor is the same window rectangle; a negative extent
+        // is clamped away, since VkRect2D's extent is unsigned.
+        VkRect2D make_scissor(int32_t x, int32_t y, int32_t width, int32_t height)
         {
+            const gpu::window_rect rect = gpu::scissor_rect(x, y, width, height);
             VkRect2D scissor{};
-            scissor.offset.x = x;
-            scissor.offset.y = y_flipped ? static_cast<int32_t>(target_height) - (y + height) : y;
-            scissor.extent.width = static_cast<uint32_t>(std::max(width, 0));
-            scissor.extent.height = static_cast<uint32_t>(std::max(height, 0));
+            scissor.offset.x = rect.x;
+            scissor.offset.y = rect.y;
+            scissor.extent.width = rect.width;
+            scissor.extent.height = rect.height;
             return scissor;
         }
 
@@ -212,7 +189,6 @@ namespace rendering_engine::gpu::backend::vulkan
         m_formats = device.rendering_formats(*target, use_depth);
         m_target_width = target->width;
         m_target_height = target->height;
-        m_y_flipped = target->is_swapchain;
         m_is_swapchain = target->is_swapchain;
         m_secondary_contents = descriptor.parallel;
         device.note_render_pass_opened(target->is_swapchain, use_depth);
@@ -270,20 +246,12 @@ namespace rendering_engine::gpu::backend::vulkan
             return;
         }
 
-        const VkViewport vp = make_viewport(0,
-                                            0,
-                                            static_cast<int32_t>(target->width),
-                                            static_cast<int32_t>(target->height),
-                                            target->height,
-                                            m_y_flipped);
+        const VkViewport vp =
+            make_viewport(0, 0, static_cast<int32_t>(target->width), static_cast<int32_t>(target->height));
         vkCmdSetViewport(m_cmd, 0, 1, &vp);
 
-        const VkRect2D scissor = make_scissor(0,
-                                              0,
-                                              static_cast<int32_t>(target->width),
-                                              static_cast<int32_t>(target->height),
-                                              target->height,
-                                              m_y_flipped);
+        const VkRect2D scissor =
+            make_scissor(0, 0, static_cast<int32_t>(target->width), static_cast<int32_t>(target->height));
         vkCmdSetScissor(m_cmd, 0, 1, &scissor);
     }
 
@@ -296,7 +264,6 @@ namespace rendering_engine::gpu::backend::vulkan
         m_formats = primary.m_formats;
         m_target_width = primary.m_target_width;
         m_target_height = primary.m_target_height;
-        m_y_flipped = primary.m_y_flipped;
         m_is_swapchain = primary.m_is_swapchain;
         m_secondary = true;
         if (cmd == VK_NULL_HANDLE)
@@ -332,19 +299,11 @@ namespace rendering_engine::gpu::backend::vulkan
         // Dynamic state does not carry over from the primary: the
         // viewport and scissor start at the target's extent, as in a
         // freshly begun pass.
-        const VkViewport vp = make_viewport(0,
-                                            0,
-                                            static_cast<int32_t>(m_target_width),
-                                            static_cast<int32_t>(m_target_height),
-                                            m_target_height,
-                                            m_y_flipped);
+        const VkViewport vp =
+            make_viewport(0, 0, static_cast<int32_t>(m_target_width), static_cast<int32_t>(m_target_height));
         vkCmdSetViewport(m_cmd, 0, 1, &vp);
-        const VkRect2D scissor = make_scissor(0,
-                                              0,
-                                              static_cast<int32_t>(m_target_width),
-                                              static_cast<int32_t>(m_target_height),
-                                              m_target_height,
-                                              m_y_flipped);
+        const VkRect2D scissor =
+            make_scissor(0, 0, static_cast<int32_t>(m_target_width), static_cast<int32_t>(m_target_height));
         vkCmdSetScissor(m_cmd, 0, 1, &scissor);
     }
 
@@ -489,20 +448,6 @@ namespace rendering_engine::gpu::backend::vulkan
         // Every graphics pipeline declares the stencil reference
         // dynamic, so it is supplied after each bind.
         vkCmdSetStencilReference(m_cmd, VK_STENCIL_FACE_FRONT_AND_BACK, m_stencil_reference);
-        // And the front face. The descriptor's winding is meant in the
-        // engine's Y-up NDC: a swapchain pass renders through a
-        // negative-height viewport, which keeps that winding intact in
-        // framebuffer space, so it applies as is; an off-screen pass
-        // renders through Vulkan's default viewport, whose framebuffer Y
-        // points the other way, and that one reflection flips every
-        // triangle's screen-space winding, so it takes the reverse.
-        VkFrontFace front_face = pipe->front_face;
-        if (!m_y_flipped)
-        {
-            front_face =
-                front_face == VK_FRONT_FACE_CLOCKWISE ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
-        }
-        vkCmdSetFrontFace(m_cmd, front_face);
     }
 
     void vk_render_pass_encoder::set_vertex_buffer(uint32_t slot,
@@ -651,9 +596,9 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        const VkViewport vp = make_viewport(x, y, width, height, m_target_height, m_y_flipped);
+        const VkViewport vp = make_viewport(x, y, width, height);
         vkCmdSetViewport(m_cmd, 0, 1, &vp);
-        const VkRect2D scissor = make_scissor(x, y, width, height, m_target_height, m_y_flipped);
+        const VkRect2D scissor = make_scissor(x, y, width, height);
         vkCmdSetScissor(m_cmd, 0, 1, &scissor);
     }
 
@@ -663,7 +608,7 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        const VkRect2D scissor = make_scissor(x, y, width, height, m_target_height, m_y_flipped);
+        const VkRect2D scissor = make_scissor(x, y, width, height);
         vkCmdSetScissor(m_cmd, 0, 1, &scissor);
     }
 

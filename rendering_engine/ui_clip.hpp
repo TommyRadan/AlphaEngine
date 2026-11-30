@@ -45,8 +45,8 @@ namespace rendering_engine
     /**
      * @brief A scissor rectangle in whole pixels, in the terms
      *        @c gpu::render_pass_encoder::set_scissor takes: @ref x and
-     *        @ref y are its bottom-left corner, measured from the target's
-     *        bottom-left corner.
+     *        @ref y are its top-left corner, measured from the target's
+     *        top-left corner (see @c gpu::scissor_rect).
      */
     struct ui_scissor
     {

@@ -81,12 +81,13 @@ namespace rendering_engine::gpu
         // Override the pass-default viewport. Most callers can leave
         // this alone — @c command_encoder::begin_render_pass sets the
         // viewport to the target's full extent automatically. @p x /
-        // @p y are the rectangle's bottom-left corner, measured from the
-        // target's bottom-left corner. Also resets the scissor rectangle
+        // @p y are the rectangle's top-left corner, in pixels from the
+        // target's top-left corner; NDC maps onto it y-up (see
+        // coordinate_convention.hpp). Also resets the scissor rectangle
         // to the same extent.
         virtual void set_viewport(int x, int y, int width, int height) = 0;
 
-        // Restrict rasterisation to the given rectangle (bottom-left
+        // Restrict rasterisation to the given rectangle (top-left
         // origin, like @ref set_viewport). The pass begins with the
         // scissor covering the whole target; a rectangle of zero
         // width or height discards every fragment.

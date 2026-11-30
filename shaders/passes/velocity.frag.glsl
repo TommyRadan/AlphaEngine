@@ -23,6 +23,8 @@
 // matrix, so a panning or rotating camera still produces correct motion
 // for the skybox.
 
+#include "include/coordinates.glsl"
+
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
@@ -43,14 +45,14 @@ void main()
     // Current pixel in NDC, with the raster jitter undone (clip space
     // before the divide is the same point scaled by w, which cancels in
     // the divide below).
-    vec2 ndc_xy = texCoord * 2.0 - 1.0 - u_reproj.jitter.xy;
+    vec2 ndc_xy = uv_to_ndc(texCoord) - u_reproj.jitter.xy;
     vec3 ndc = vec3(ndc_xy, depth);
 
     vec4 prev_clip = u_reproj.reprojection * vec4(ndc, 1.0);
     vec2 prev_ndc = prev_clip.xy / prev_clip.w;
 
-    vec2 current_uv = ndc_xy * 0.5 + 0.5;
-    vec2 prev_uv = prev_ndc * 0.5 + 0.5;
+    vec2 current_uv = ndc_to_uv(ndc_xy);
+    vec2 prev_uv = ndc_to_uv(prev_ndc);
 
     fragColor = vec4(current_uv - prev_uv, 0.0, 0.0);
 }

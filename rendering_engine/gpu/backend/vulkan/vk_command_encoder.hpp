@@ -58,12 +58,11 @@ namespace rendering_engine::gpu::backend::vulkan
         // same stages (the validation layer's rule, checked here so a
         // bad push is reported once instead of failing validation).
         void push_constants(shader_stages stages, uint32_t offset, uint32_t size, const void* data) override;
-        // @p x / @p y are the rectangle's bottom-left corner, measured
-        // from the target's bottom-left corner (see
-        // render_pass_encoder::set_viewport). A swapchain pass renders
-        // through a negative-height viewport, so both the viewport and
-        // the scissor are flipped into Vulkan's top-left framebuffer
-        // space here; off-screen passes keep Vulkan's orientation.
+        // @p x / @p y are the rectangle's top-left corner, measured
+        // from the target's top-left corner (see
+        // render_pass_encoder::set_viewport), which is Vulkan's
+        // framebuffer space; the viewport has a negative height, so
+        // every pass renders y-up (gpu/coordinate_convention.hpp).
         void set_viewport(int x, int y, int width, int height) override;
         void set_scissor(int x, int y, int width, int height) override;
         void set_stencil_reference(uint32_t reference) override;
@@ -138,13 +137,6 @@ namespace rendering_engine::gpu::backend::vulkan
         pipeline m_pipeline_handle{};
         VkPipelineLayout m_current_pipeline_layout{VK_NULL_HANDLE};
         bool m_in_pass{false};
-        // True only when the active render pass writes to the
-        // swapchain. The encoder applies a negative-height viewport
-        // and the descriptor's front face in this mode;
-        // off-screen targets render in Vulkan-natural orientation
-        // so a downstream sampler (tonemap) sees its texels at the
-        // bottom-left texCoord origin the fullscreen shaders expect.
-        bool m_y_flipped{false};
         // The target is the swapchain.
         bool m_is_swapchain{false};
         // The dynamic stencil reference: every graphics pipeline

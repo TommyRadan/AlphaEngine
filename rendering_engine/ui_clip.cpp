@@ -79,8 +79,8 @@ namespace rendering_engine
 
         ui_scissor scissor{};
         scissor.x = left;
-        // The scissor's origin is the bottom-left corner.
-        scissor.y = target_height - bottom;
+        // The scissor's origin is the top-left corner, as UI space's is.
+        scissor.y = top;
         scissor.width = right - left;
         scissor.height = bottom - top;
         return scissor;
