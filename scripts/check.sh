@@ -19,7 +19,11 @@
 #   --fix            reformat with clang-format instead of failing on a diff
 #   --preset <name>  configure / build preset from CMakePresets.json (default: debug)
 #   --frames <n>     smoke-run length in frames (default: 300, as in CI)
-#   --demos          also smoke-run every project under projects/ besides the default one
+#   --demos          also smoke-run every project under projects/ besides the default one,
+#                    with validation and with synchronization validation, for 120 frames as in CI
+#   --release        also build the release preset and smoke-run the default project without
+#                    the validation layer, as CI's release smoke job does; Binaries/ then holds
+#                    the Release AlphaEngine
 #   --capture <dir>  also write a reproducible capture into <dir>: a screenshot and the
 #                    per-frame statistics of each project run (AlphaEngine.* for the default,
 #                    <project>.* for the rest), at a fixed 1/60 s frame time; compare two with
@@ -45,6 +49,8 @@ fix=0
 preset=debug
 frames=300
 demos=0
+demo_frames=120
+release=0
 capture_dir=""
 run_tidy=1
 run_tests=1
@@ -59,6 +65,7 @@ while [ $# -gt 0 ]; do
         --preset) preset=$2; shift ;;
         --frames) frames=$2; shift ;;
         --demos) demos=1 ;;
+        --release) release=1 ;;
         --capture) capture_dir=$2; shift ;;
         --no-tidy) run_tidy=0 ;;
         --no-tests) run_tests=0 ;;
@@ -236,16 +243,16 @@ if [ "$demos" = 1 ]; then
         [ "$name" = showcase ] || [ ! -f "$dir/project.json" ] || demo_projects+=("$name")
     done
 fi
-smoke() { # name log [project] -- [extra env...]
-    local name=$1 log=$2 project_args=()
-    shift 2
+smoke() { # name log frames [project] -- [extra env...]
+    local name=$1 log=$2 run_frames=$3 project_args=()
+    shift 3
     if [ "${1:-}" != -- ]; then project_args=(--project "projects/$1"); shift; fi
     shift
-    if env "$@" VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
+    if env VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation "$@" VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
         ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
-        xvfb-run -a ./Binaries/AlphaEngine "${project_args[@]}" --width 640 --height 360 --frames "$frames" \
+        xvfb-run -a ./Binaries/AlphaEngine "${project_args[@]}" --width 640 --height 360 --frames "$run_frames" \
         --fail-on-error > "$log" 2>&1; then
-        record "$name" pass "$frames frames"
+        record "$name" pass "$run_frames frames"
     else
         grep -E '\[ERR\]|\[FTL\]|Validation' "$log" | head -20
         record "$name" FAIL "see ${log#"$repo_root"/}"
@@ -253,11 +260,13 @@ smoke() { # name log [project] -- [extra env...]
 }
 if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     section "smoke runs"
-    smoke "smoke" "$log_dir/smoke.log" --
-    smoke "smoke (sync validation)" "$log_dir/smoke-sync.log" -- \
+    smoke "smoke" "$log_dir/smoke.log" "$frames" --
+    smoke "smoke (sync validation)" "$log_dir/smoke-sync.log" "$frames" -- \
         VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
     for project in "${demo_projects[@]}"; do
-        smoke "smoke $project" "$log_dir/smoke-$project.log" "$project" --
+        smoke "smoke $project" "$log_dir/smoke-$project.log" "$demo_frames" "$project" --
+        smoke "smoke $project (sync)" "$log_dir/smoke-$project-sync.log" "$demo_frames" "$project" -- \
+            VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
     done
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"
@@ -286,6 +295,27 @@ if [ -n "$capture_dir" ] && [ "$built" = 1 ]; then
     done
 elif [ -n "$capture_dir" ]; then
     record "capture" skip "nothing built"
+fi
+
+# ---- release smoke run --------------------------------------------------
+# Every preset writes its static libraries to the same Binaries/, and Ninja
+# would take another preset's newer archive for its own, so they are removed
+# before the Release build and after it.
+if [ "$release" = 1 ] && [ "$run_build" = 1 ]; then
+    section "configure and build (release)"
+    rm -f Binaries/*.a
+    if cmake --preset release "${launcher_args[@]}" -DALPHAENGINE_WARNINGS_AS_ERRORS=ON > "$log_dir/configure-release.log" 2>&1 \
+        && cmake --build build-release --target AlphaEngine > "$log_dir/build-release.log" 2>&1; then
+        record "build (release)" pass "AlphaEngine"
+        if [ "$run_smoke" = 1 ]; then
+            section "release smoke run"
+            smoke "smoke (release)" "$log_dir/smoke-release.log" "$frames" -- VK_INSTANCE_LAYERS=
+        fi
+    else
+        grep -E 'error|FAILED' "$log_dir/build-release.log" "$log_dir/configure-release.log" | head -20
+        record "build (release)" FAIL "see build-logs/build-release.log"
+    fi
+    rm -f Binaries/*.a
 fi
 
 # ---- summary ------------------------------------------------------------

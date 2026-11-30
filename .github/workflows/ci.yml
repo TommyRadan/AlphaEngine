@@ -290,8 +290,8 @@ jobs:
   # layer's default checks, once with synchronization validation added,
   # which catches a different class of hazard (a missing barrier) the
   # default checks miss. Every other project under projects/ then runs
-  # once, for fewer frames, with the default checks: each installs game
-  # modules the default project does not.
+  # the same two ways, for fewer frames: each installs game modules, and
+  # so render paths, the default project does not.
   #
   # The unit tests (alpha_tests) run first, in the same Debug build, so the
   # sanitizer entry below runs them under the sanitizers too.
@@ -407,9 +407,10 @@ jobs:
             2>&1 | tee smoke-sync-validation.log
 
       - name: Smoke run (demo projects)
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           set -euo pipefail
+          sync_validation=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
           for project in projects/*/; do
             name=$(basename "${project}")
             if [ "${name}" = showcase ]; then
@@ -417,8 +418,13 @@ jobs:
             fi
             echo "::group::${name}"
             xvfb-run -a ./Binaries/AlphaEngine --project "${project}" \
-              --width 640 --height 360 --frames 60 --fail-on-error \
+              --width 640 --height 360 --frames 120 --fail-on-error \
               2>&1 | tee "smoke-project-${name}.log"
+            echo "::endgroup::"
+            echo "::group::${name} (synchronization validation)"
+            VK_LAYER_ENABLES=${sync_validation} xvfb-run -a ./Binaries/AlphaEngine --project "${project}" \
+              --width 640 --height 360 --frames 120 --fail-on-error \
+              2>&1 | tee "smoke-project-${name}-sync.log"
             echo "::endgroup::"
           done
 
@@ -447,6 +453,82 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-logs-${{ matrix.name }}
+          path: smoke-*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # smoke-release: builds AlphaEngine in Release, where asserts are compiled
+  # out and the optimiser can expose undefined behaviour the Debug build
+  # hides, and runs the default project headlessly on lavapipe for the
+  # same frame count as the Debug smoke run. The validation layer stays
+  # off, as in a shipped build; a non-zero exit or any [ERR] / [FTL] line
+  # (--fail-on-error) fails the step.
+  # ---------------------------------------------------------------------------
+  smoke-release:
+    name: smoke (linux vulkan release)
+    runs-on: ubuntu-24.04
+    env:
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      ALPHAENGINE_GRAPHICS_BACKEND: vulkan
+      SDL_AUDIO_DRIVER: dummy
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and dev headers
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} ccache g++ \
+            mesa-vulkan-drivers xvfb
+          g++ --version
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+            build/_deps/*-subbuild
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-smoke-release-${{ github.sha }}
+          restore-keys: ccache-linux-smoke-release-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
+
+      - name: Build engine
+        run: cmake --build build --target AlphaEngine
+
+      - name: Smoke run (release)
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          xvfb-run -a ./Binaries/AlphaEngine \
+            --width 640 --height 360 --frames 300 --fail-on-error \
+            2>&1 | tee smoke-release.log
+
+      - name: Upload smoke log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs-release
           path: smoke-*.log
           if-no-files-found: ignore
           retention-days: 14
