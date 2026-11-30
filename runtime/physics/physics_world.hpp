@@ -27,6 +27,7 @@
 namespace core
 {
     struct event_bus;
+    struct job_pool;
 } // namespace core
 
 namespace runtime
@@ -97,9 +98,10 @@ namespace runtime::physics
      * main thread once it returns, then emitted on the event bus and handed
      * to the per-component listeners (see physics_events.hpp).
      *
-     * **Threads.** The simulation runs on a small pool of physics worker
-     * threads (half the hardware threads, between one and four) plus the
-     * calling thread; every member function is main-thread only.
+     * **Threads.** The library starts no threads of its own: its jobs run
+     * on the engine's worker pool (the @c core::job_pool handed to
+     * @ref init), and the calling thread runs them too while it waits for
+     * a step to finish; every member function is main-thread only.
      *
      * **Debug draw.** @ref debug_lines describes every collider — green
      * dynamic (dim when asleep), blue kinematic, grey static, yellow
@@ -123,16 +125,21 @@ namespace runtime::physics
          * @brief Brings the physics library and the simulation up.
          *
          * Needs the event bus to be up already.
+         * @param jobs The worker pool the simulation's jobs run on; must
+         *             outlive @ref quit.
          */
-        void init();
+        void init(core::job_pool& jobs);
 
         /**
          * @brief Brings the world up against @p events, which receives the
-         *        contact events (none are emitted when it is null). @ref init
-         *        passes the engine's bus; a world built outside the engine,
-         *        such as a unit test's, passes its own.
+         *        contact events (none are emitted when it is null), running
+         *        its jobs on @p jobs. @ref init passes the engine's bus and
+         *        pool; a world built outside the engine, such as a unit
+         *        test's, passes its own.
+         * @param jobs The worker pool the simulation's jobs run on; must
+         *             outlive @ref quit.
          */
-        void init(core::event_bus* events);
+        void init(core::event_bus* events, core::job_pool& jobs);
 
         /**
          * @brief Destroys every body and shuts the simulation down.

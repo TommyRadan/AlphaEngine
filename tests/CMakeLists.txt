@@ -17,6 +17,7 @@ target_sources(alpha_tests PRIVATE
     core/dense_pool_tests.cpp
     core/event_bus_tests.cpp
     core/input_tests.cpp
+    core/job_pool_tests.cpp
     core/os_tests.cpp
     core/pool_tests.cpp
     core/profiler_tests.cpp

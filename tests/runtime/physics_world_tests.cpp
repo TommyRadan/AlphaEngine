@@ -6,10 +6,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <optional>
 #include <vector>
 
 #include <core/event_engine.hpp>
+#include <core/job_pool.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/debug_draw/debug_draw.hpp>
 #include <rendering_engine/debug_draw/draw_list.hpp>
@@ -47,7 +49,7 @@ namespace
                 nodes.push_back(reverse_nodes ? created[created.size() - 1 - i] : created[i]);
             }
 
-            world.init(&events);
+            world.init(&events, jobs);
 
             runtime::node& ground = *nodes[0];
             ground.transform.set_position(core::math::vec3{0.0f, 0.0f, -0.5f});
@@ -109,6 +111,7 @@ namespace
         }
 
         core::event_bus events;
+        core::job_pool jobs;
         runtime::scene scene;
         // The component state the world points at; deques keep its addresses stable while it grows.
         std::deque<runtime::physics::rigidbody_state> rigidbodies;
@@ -218,3 +221,51 @@ TEST_CASE("physics: the debug wireframe records every collider line on top, for 
         CHECK(list.lines(false).empty());
     }
 }
+
+#if defined(__linux__)
+namespace
+{
+    // The threads of this process, as the kernel lists them.
+    std::size_t thread_count()
+    {
+        std::size_t count = 0;
+        for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator{"/proc/self/task"})
+        {
+            ++count;
+        }
+        return count;
+    }
+} // namespace
+
+TEST_CASE("physics: a world steps on the job pool it is given and starts no threads of its own")
+{
+    core::event_bus events;
+    core::job_pool jobs;
+    runtime::scene scene;
+    scene.init();
+    const std::size_t before = thread_count();
+
+    {
+        runtime::physics::world world;
+        world.init(&events, jobs);
+        std::deque<runtime::physics::rigidbody_state> bodies;
+        std::deque<runtime::physics::collider_state> shapes;
+        for (int i = 0; i < 64; ++i)
+        {
+            runtime::node& box = scene.create_node();
+            box.transform.set_position(core::math::vec3{static_cast<float>(i % 8), static_cast<float>(i / 8), 1.0f});
+            world.attach(box, bodies.emplace_back());
+            world.attach(box, shapes.emplace_back());
+        }
+        for (int step = 0; step < 30; ++step)
+        {
+            world.step(k_step_seconds);
+            CHECK(thread_count() == before);
+        }
+        world.quit();
+    }
+
+    CHECK(thread_count() == before);
+    scene.quit();
+}
+#endif

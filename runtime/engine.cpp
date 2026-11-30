@@ -329,7 +329,9 @@ namespace runtime
         // changes on disk (polled from assets->pump()).
         assets->enable_hot_reload(content_root);
 #endif
-        physics->init();
+        // Jolt runs its jobs on the engine's worker pool rather than on
+        // threads of its own.
+        physics->init(*jobs);
         // Before the scenes, so the game modules' bootstraps and scene files
         // can attach scripted behaviours; scripts read through the VFS
         // mounted above.
