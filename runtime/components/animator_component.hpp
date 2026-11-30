@@ -77,9 +77,9 @@ namespace runtime
      * @ref runtime::instantiate_gltf sets all of this up for an imported
      * model.
      *
-     * Bound nodes are held by raw pointer and must outlive the component
-     * (or the component must be removed first) — the same contract the
-     * nodes @ref runtime::instantiate_gltf returns already carry. The
+     * Bound nodes are held by @ref node_handle, so a bound node destroyed
+     * before the animator is skipped from then on, even when a later node
+     * takes its slot or its address. The
      * playback state lives on the heap behind a stable address, so the
      * component may be relocated within its pool. Main-thread only.
      */

@@ -3,11 +3,21 @@
 
 #include <doctest/doctest.h>
 
+#include <memory>
 #include <vector>
 
+#include <assets/gltf_importer.hpp>
+#include <core/math/math.hpp>
+#include <core/time.hpp>
+#include <rendering_engine/resources/gltf_model.hpp>
+#include <runtime/animation/animation_clip.hpp>
+#include <runtime/animation/skeleton.hpp>
+#include <runtime/components/animator_component.hpp>
+#include <runtime/gltf_instantiate.hpp>
 #include <runtime/node.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/scheduler.hpp>
 
 // A node_handle names a slot of the process-wide node registry and the slot's generation; destroying the node
 // bumps the generation, so the handle reads as empty even once the slot, or the node's address in its scene's
@@ -61,6 +71,37 @@ namespace
             *resolved_in_destroy = self.is_valid();
         }
     };
+
+    // One joint, and a clip holding it at @p offset.
+    runtime::animator_component make_animator(const core::math::vec3& offset)
+    {
+        auto skeleton = std::make_shared<const runtime::animation::skeleton>(
+            std::vector<runtime::animation::skeleton_joint>{{.name = "bone"}});
+        runtime::animation::joint_track track;
+        track.joint = 0;
+        track.translation.keys = {{.time = 0.0f, .value = offset}, {.time = 1.0f, .value = offset}};
+        auto clip = std::make_shared<const runtime::animation::animation_clip>(
+            "hold", std::vector<runtime::animation::joint_track>{track});
+        return runtime::animator_component{std::move(skeleton), {std::move(clip)}};
+    }
+
+    // Starts the animator's clip again and writes its pose, as the animation systems do once per step and frame.
+    void pose(runtime::animator_component& animator)
+    {
+        animator.play(0);
+        animator.advance(1.0 / 64.0);
+        animator.apply(1.0);
+    }
+
+    // A loaded model of one node with nothing to draw, so it instantiates without a GPU.
+    std::shared_ptr<const rendering_engine::gltf_asset> make_loaded_model()
+    {
+        auto asset = std::make_shared<rendering_engine::gltf_asset>();
+        asset->model.document.nodes.push_back(assets::gltf_node{.name = "spawned"});
+        asset->model.document.root_nodes.push_back(0);
+        asset->state = rendering_engine::gltf_asset::load_state::ready;
+        return asset;
+    }
 } // namespace
 
 TEST_CASE("node_handle: a default handle refers to nothing")
@@ -160,4 +201,71 @@ TEST_CASE("node_handle: an unloaded scene's nodes read as empty")
         CHECK(handle.is_valid());
     }
     CHECK_FALSE(handle.is_valid());
+}
+
+TEST_CASE(
+    "node_handle: an animator leaves a destroyed bound node alone, and does not drive the node that takes its slot")
+{
+    scene_fixture fixture;
+    const core::math::vec3 offset{1.0f, 2.0f, 3.0f};
+    runtime::animator_component animator = make_animator(offset);
+    runtime::node& kept = fixture.node("kept");
+    runtime::node& victim = fixture.node("victim");
+    runtime::node* const address = &victim;
+    animator.bind_node(0, kept);
+    animator.bind_node(0, victim);
+
+    pose(animator);
+    CHECK(kept.transform.get_position() == offset);
+    CHECK(victim.transform.get_position() == offset);
+
+    fixture.destroy(victim);
+    runtime::node& successor = fixture.node("successor");
+    REQUIRE(&successor == address);
+    kept.transform.set_position({});
+
+    pose(animator);
+    CHECK(kept.transform.get_position() == offset);
+    CHECK(successor.transform.get_position() == core::math::vec3{});
+}
+
+TEST_CASE("node_handle: a pending glTF spawn whose parent was destroyed spawns nothing, even under the node that "
+          "takes its slot")
+{
+    scene_fixture fixture;
+    core::time clock{0.25, 8};
+    runtime::scheduler systems{clock};
+    runtime::node& parent = fixture.node("parent");
+    runtime::node* const address = &parent;
+    int spawns = 0;
+    const runtime::system_registration pending = runtime::instantiate_gltf_when_ready(
+        systems, make_loaded_model(), parent, [&spawns](const std::vector<runtime::node*>&) { ++spawns; });
+
+    fixture.destroy(parent);
+    runtime::node& successor = fixture.node("successor");
+    REQUIRE(&successor == address);
+
+    systems.run_frame();
+    CHECK(spawns == 0);
+    CHECK(successor.children().empty());
+    CHECK(fixture.scene.find(core::string_id{"spawned"}) == nullptr);
+}
+
+TEST_CASE("node_handle: a pending glTF spawn whose parent lives spawns under it")
+{
+    scene_fixture fixture;
+    core::time clock{0.25, 8};
+    runtime::scheduler systems{clock};
+    runtime::node& parent = fixture.node("parent");
+    std::vector<runtime::node*> roots;
+    const runtime::system_registration pending =
+        runtime::instantiate_gltf_when_ready(systems,
+                                             make_loaded_model(),
+                                             parent,
+                                             [&roots](const std::vector<runtime::node*>& spawned) { roots = spawned; });
+
+    systems.run_frame();
+    REQUIRE(roots.size() == 1);
+    CHECK(roots.front()->parent() == &parent);
+    CHECK(roots.front()->name() == core::string_id{"spawned"});
 }
