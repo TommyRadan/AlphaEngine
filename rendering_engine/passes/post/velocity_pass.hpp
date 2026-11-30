@@ -7,6 +7,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/transient_pool.hpp>
 
 namespace rendering_engine
 {
@@ -84,14 +85,14 @@ namespace rendering_engine
         void declare_io(pass_io_builder& io) const override
         {
             io.read(frame_resources::scene_depth, gpu::resource_state::shader_read);
-            io.write(frame_resources::velocity, gpu::resource_state::render_target);
+            // A full-resolution rgba16f transient: two-channel signed
+            // motion needs a float target, and the engine has no RG
+            // format, so the vector rides in xy and zw stay 0. It lives
+            // until the last pass that samples the motion vectors.
+            io.create(frame_resources::velocity,
+                      {gpu::texture_format::rgba16_float, 0, false},
+                      gpu::resource_state::render_target);
         }
-
-        // Recreates the velocity target at the new drawable size. The new
-        // target is created before the old one is released so the handle
-        // published as frame_resources::velocity changes and the TAA
-        // resolve and motion blur rebind. No-op while the pass is disabled.
-        void resize(uint32_t width, uint32_t height) override;
 
     private:
         // The device this pass creates its resources on and releases them
@@ -101,10 +102,6 @@ namespace rendering_engine
         // Rebuild the input bind group against @p scene_depth and the
         // reprojection UBO, remembering the handle in @ref m_bound_depth.
         void rebuild_bind_group(gpu::texture scene_depth);
-
-        // Allocates the rgba16f velocity target at @p width x @p height
-        // and points @ref m_velocity_target / @ref m_velocity_texture at it.
-        void create_target(uint32_t width, uint32_t height);
 
         gpu::shader_module m_vertex_shader{};
         gpu::shader_module m_fragment_shader{};
@@ -117,8 +114,8 @@ namespace rendering_engine
         gpu::bind_group_layout m_layout{};
         gpu::pipeline m_pipeline{};
 
-        gpu::render_target m_velocity_target{};
-        gpu::texture m_velocity_texture{};
+        // A target over the frame graph's velocity transient.
+        transient_target m_velocity{};
         gpu::bind_group m_bind_group{};
 
         // The scene depth texture @ref m_bind_group was built against;
