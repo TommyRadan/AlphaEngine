@@ -44,13 +44,21 @@ namespace rendering_engine
         return descriptor;
     }
 
-    std::shared_ptr<material_template> ui_material::create_template(gpu::device& device,
-                                                                    gpu::bind_group_layout frame_layout)
+    std::shared_ptr<material_template>
+    ui_material::create_template(gpu::device& device, gpu::bind_group_layout frame_layout, ui_shading shading)
     {
         material_template_descriptor descriptor{};
-        descriptor.name = "ui";
         descriptor.vertex_shader = gpu::shader_variant{"materials/ui.vert.glsl"};
-        descriptor.fragment_shader = gpu::shader_variant{"materials/ui.frag.glsl"};
+        if (shading == ui_shading::distance_field)
+        {
+            descriptor.name = "ui_distance_field";
+            descriptor.fragment_shader = gpu::shader_variant{"materials/ui.frag.glsl", {{"UI_DISTANCE_FIELD", ""}}};
+        }
+        else
+        {
+            descriptor.name = "ui";
+            descriptor.fragment_shader = gpu::shader_variant{"materials/ui.frag.glsl"};
+        }
 
         gpu::vertex_buffer_layout vertex_layout{};
         vertex_layout.stride = sizeof(ui_vertex);

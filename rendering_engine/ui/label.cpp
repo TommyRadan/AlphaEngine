@@ -17,8 +17,8 @@ namespace
 
     // Decodes the UTF-8 sequence starting at text[index] and advances
     // @p index past it. A malformed, truncated, overlong or surrogate
-    // sequence decodes to U+FFFD (which no atlas holds, so it is skipped)
-    // and consumes only its lead byte, so decoding resynchronises on the
+    // sequence decodes to U+FFFD, the replacement character (drawn when the
+    // face has it, skipped otherwise), and consumes only its lead byte, so decoding resynchronises on the
     // next one.
     char32_t next_codepoint(const std::string& text, std::size_t& index)
     {
@@ -81,15 +81,51 @@ namespace
     }
 } // namespace
 
-rendering_engine::ui::label::label(std::shared_ptr<font_asset> font, ui_material* mat, const std::string& text)
+rendering_engine::ui::label::label(std::shared_ptr<font_asset> font,
+                                   ui_material* mat,
+                                   float font_size,
+                                   const std::string& text)
     : m_font{std::move(font)}, m_batch{mat}, m_text{text},
       m_rect{layout_rect::anchored(
           anchor::top_left, anchor::top_left, core::math::vec2{0.0f, 0.0f}, core::math::vec2{0.0f, 0.0f})}
 {
+    if (font_size > 0.0f)
+    {
+        m_font_size = font_size;
+    }
+    else
+    {
+        LOG_WRN("label: invalid font size %g; drawing at %g px",
+                static_cast<double>(font_size),
+                static_cast<double>(m_font_size));
+    }
     layout();
 }
 
 rendering_engine::ui::label::~label() = default;
+
+void rendering_engine::ui::label::set_font_size(float font_size)
+{
+    // Negated, so a NaN is refused too.
+    if (!(font_size > 0.0f))
+    {
+        LOG_WRN("label: invalid font size %g; keeping %g px",
+                static_cast<double>(font_size),
+                static_cast<double>(m_font_size));
+        return;
+    }
+    if (font_size == m_font_size)
+    {
+        return;
+    }
+    m_font_size = font_size;
+    layout();
+}
+
+float rendering_engine::ui::label::get_font_size() const
+{
+    return m_font_size;
+}
 
 void rendering_engine::ui::label::set_text(const std::string& text)
 {
@@ -178,7 +214,14 @@ void rendering_engine::ui::label::layout()
         return;
     }
 
-    const assets::font& font = m_font->font;
+    // The face's metrics are at its base size; everything is scaled to
+    // the label's.
+    const assets::sdf_font& face = m_font->face();
+    const float scale = m_font_size / face.base_size();
+    const float ascent = face.ascent() * scale;
+    const float descent = face.descent() * scale;
+    const float line_height = face.line_height() * scale;
+
     float widest = 0.0f;
     float pen = 0.0f;
     std::size_t line = 0;
@@ -199,7 +242,7 @@ void rendering_engine::ui::label::layout()
             continue;
         }
 
-        const assets::glyph_metrics* glyph = font.glyph(codepoint);
+        const font_glyph* glyph = m_font->glyph(codepoint);
         if (glyph == nullptr)
         {
             if (!m_warned_missing_glyph)
@@ -215,29 +258,32 @@ void rendering_engine::ui::label::layout()
 
         if (previous != 0)
         {
-            pen += font.kerning(previous, codepoint);
+            pen += m_font->kerning(previous, codepoint) * scale;
         }
-        if (glyph->size.x > 0.0f && glyph->size.y > 0.0f)
+        const assets::sdf_glyph_metrics& metrics = glyph->metrics;
+        if (metrics.size.x > 0.0f && metrics.size.y > 0.0f)
         {
-            // The bearings are whole pixels, so snapping the pen and the
-            // baseline keeps every glyph texel-aligned with the atlas.
-            const float baseline = std::round(font.ascent() + static_cast<float>(line) * font.line_height());
+            // The baseline sits on a whole pixel, so every line's text
+            // lands the same way on the pixel grid.
+            const float baseline = std::round(ascent + static_cast<float>(line) * line_height);
             glyph_quad quad{};
-            quad.min = core::math::vec2{std::round(pen) + glyph->bearing.x, baseline + glyph->bearing.y};
-            quad.max = quad.min + glyph->size;
-            quad.uv_min = glyph->uv_min;
-            quad.uv_max = glyph->uv_max;
+            quad.glyph = glyph;
+            quad.min = core::math::vec2{pen + metrics.bearing.x * scale, baseline + metrics.bearing.y * scale};
+            quad.max = quad.min + metrics.size * scale;
             m_glyphs.push_back(quad);
         }
-        pen += glyph->advance;
+        pen += metrics.advance * scale;
         previous = codepoint;
     }
     widest = std::max(widest, pen);
 
+    // Glyphs rasterized for this text reach their page textures before
+    // the quads are captured.
+    m_font->upload();
+
     // Every line is one line height below the last; the block spans the
     // first line's ascent to the last line's descent.
-    const float height =
-        m_text.empty() ? 0.0f : static_cast<float>(line) * font.line_height() + font.ascent() - font.descent();
+    const float height = m_text.empty() ? 0.0f : static_cast<float>(line) * line_height + ascent - descent;
     m_rect.size = core::math::vec2{std::ceil(widest), std::ceil(height)};
 }
 
@@ -250,8 +296,8 @@ rendering_engine::ui_element_data rendering_engine::ui::label::capture_quads()
     if (m_dirty)
     {
         m_batch.clear();
-        // The pivot's place in the block, snapped so the glyphs keep
-        // their whole-pixel offsets from the (shader-snapped) pivot.
+        // The pivot's place in the block, snapped so the baseline keeps
+        // its whole-pixel offset from the (shader-snapped) pivot.
         const core::math::vec2 origin{std::round(m_rect.pivot.x * m_rect.size.x),
                                       std::round(m_rect.pivot.y * m_rect.size.y)};
         for (const glyph_quad& glyph : m_glyphs)
@@ -262,10 +308,10 @@ rendering_engine::ui_element_data rendering_engine::ui::label::capture_quads()
             quad.corner_min_offset = glyph.min - origin;
             quad.corner_max_offset = glyph.max - origin;
             quad.rotation = m_rect.rotation;
-            quad.uv_min = glyph.uv_min;
-            quad.uv_max = glyph.uv_max;
+            quad.uv_min = glyph.glyph->uv_min;
+            quad.uv_max = glyph.glyph->uv_max;
             quad.color = m_color;
-            m_batch.add(m_font->atlas, quad);
+            m_batch.add(glyph.glyph->texture, quad);
         }
         m_dirty = false;
     }

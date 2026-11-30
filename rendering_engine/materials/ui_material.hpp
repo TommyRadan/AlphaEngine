@@ -44,13 +44,25 @@ namespace rendering_engine
 
     static_assert(sizeof(ui_vertex) == 52, "ui_vertex must be six packed vec2s and one RGBA8 colour");
 
+    // What a ui material does with the texture it samples.
+    enum class ui_shading
+    {
+        // texture x vertex colour: an image, tinted, or the white texel
+        // for a flat colour.
+        color,
+        // The texture is a page of single-channel signed distance fields
+        // (a font's glyph cache): the vertex colour, with the coverage of
+        // the field's 0.5 outline, smoothed over one screen pixel, as alpha.
+        distance_field,
+    };
+
     // Built-in 2D overlay material. Reads the @ref ui_vertex stream,
     // transforms it with the ui pass's per-frame block (the pixel-space
     // orthographic projection and the drawable size) at slot 0, and
-    // writes texture x vertex colour, straight alpha, depth off. The
-    // per-draw bind group at slot 1 carries the one sampled texture:
-    // an image, a font atlas (white, coverage in alpha, so the vertex
-    // colour tints the text) or @ref white_texture for a flat colour.
+    // writes the shaded texture (see @ref ui_shading) times the vertex
+    // colour, straight alpha, depth off. The per-draw bind group at slot
+    // 1 carries the one sampled texture: an image or @ref white_texture
+    // for a flat colour, or a glyph cache page for distance-field text.
     struct ui_material : public material
     {
         // Binding of the UiFrame block in the ui pass's per-frame group (set 0).
@@ -67,11 +79,13 @@ namespace rendering_engine
         // one uniform buffer at @ref frame_binding.
         static gpu::bind_group_layout_descriptor frame_layout_descriptor();
 
-        // The template every ui_material shares, over the ui pass's
-        // per-frame layout @p frame_layout (built from
-        // @ref frame_layout_descriptor).
+        // The template the ui materials of one @p shading share, over the
+        // ui pass's per-frame layout @p frame_layout (built from
+        // @ref frame_layout_descriptor): the same vertex stream and
+        // layouts for every shading, a fragment shader of its own.
         static std::shared_ptr<material_template> create_template(gpu::device& device,
-                                                                  gpu::bind_group_layout frame_layout);
+                                                                  gpu::bind_group_layout frame_layout,
+                                                                  ui_shading shading = ui_shading::color);
 
         // A 1x1 opaque white texture owned by the material: what an
         // untextured quad samples so texture x colour is the colour.

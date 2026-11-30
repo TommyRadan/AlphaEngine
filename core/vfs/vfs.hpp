@@ -84,7 +84,7 @@ namespace core
      * @brief The engine's virtual filesystem: an ordered set of mount points
      *        that a relative asset path is looked up in.
      *
-     * Every asset loader (`assets::image`, `assets::font`,
+     * Every asset loader (`assets::image`, `assets::sdf_font`,
      * the asset cache and the glTF importer) reads its files through here, so
      * where the assets come from is decided once — the engine mounts the content root
      * (`settings.content.root`: the project's, by default) at start-up,

@@ -187,8 +187,15 @@ namespace rendering_engine
          */
         std::unique_ptr<grid_material> create_grid_material(float fade_distance);
 
-        /** @brief Built-in 2D overlay material. */
+        /** @brief Built-in 2D overlay material (@ref ui_shading::color). */
         ui_material& get_ui_material();
+
+        /**
+         * @brief Built-in 2D overlay material for distance-field text
+         *        (@ref ui_shading::distance_field), what a @c ui::label
+         *        draws with.
+         */
+        ui_material& get_ui_text_material();
 
     private:
         // The standard material's shared template: shaders, layouts and
@@ -218,5 +225,6 @@ namespace rendering_engine
         // create_grid_material, on a template made like this one's.
         std::unique_ptr<grid_material> m_grid_material;
         std::unique_ptr<ui_material> m_ui_material;
+        std::unique_ptr<ui_material> m_ui_text_material;
     };
 } // namespace rendering_engine

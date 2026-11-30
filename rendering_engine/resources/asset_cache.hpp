@@ -175,8 +175,8 @@ namespace rendering_engine
          * uploads @c rgba8_srgb so the GPU decodes to linear on sample;
          * @c linear uploads @c rgba8_unorm for data maps (normals, metalness,
          * roughness, AO) whose bytes are already linear. The colour space is
-         * part of the cache key — like a font's size — so the same file
-         * requested in both spaces is two assets, never one mis-decoded one.
+         * part of the cache key, so the same file requested in both spaces
+         * is two assets, never one mis-decoded one.
          * Throws @c std::runtime_error if the file cannot be decoded
          * (propagated from @c assets::image or @c assets::decode_ktx2) or
          * the device refuses the upload. A request for a key whose
@@ -320,12 +320,13 @@ namespace rendering_engine
                                                            assets::color_space space = assets::color_space::srgb);
 
         /**
-         * @brief Returns the font for @p path at @p size, loading it on a miss.
+         * @brief Returns the font for @p path, loading it on a miss.
          *
-         * Keyed on the pair @c (path, size): the same face at two sizes is two
-         * assets, since glyph rasterization is size-specific.
+         * Keyed on the path alone: its glyphs are distance fields, which
+         * draw at any size, so every label set in the face shares one
+         * glyph cache whatever size it draws at.
          */
-        std::shared_ptr<font_asset> load_font(const std::filesystem::path& path, float size);
+        std::shared_ptr<font_asset> load_font(const std::filesystem::path& path);
 
         /**
          * @brief Returns the mesh named by @p key, building it on a miss.
