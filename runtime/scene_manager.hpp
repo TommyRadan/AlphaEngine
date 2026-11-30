@@ -21,6 +21,7 @@ namespace rendering_engine
 
 namespace runtime
 {
+    struct engine_services;
     struct scene;
 
     /** @brief How @ref scene_manager::load treats the scenes already loaded. */
@@ -83,8 +84,14 @@ namespace runtime
          * every scene feeds the same world; a future editor preview or
          * render-to-texture scene would construct its own render_world and
          * scene_manager pair instead.
+         *
+         * @p services, when given, is handed to every scene this manager
+         * creates the same way (@c scene::services()), so the behaviours on
+         * their nodes reach their engine; it must outlive the manager. The
+         * engine passes its own; a manager without one (a unit test's) makes
+         * scenes without services.
          */
-        explicit scene_manager(rendering_engine::render_world& world);
+        explicit scene_manager(rendering_engine::render_world& world, const engine_services* services = nullptr);
         ~scene_manager();
 
         scene_manager(const scene_manager&) = delete;
@@ -215,5 +222,7 @@ namespace runtime
 
         // The render_world every scene this manager creates is wired to feed.
         rendering_engine::render_world* m_world;
+        // The services every scene this manager creates is handed, or null.
+        const engine_services* m_services;
     };
 } // namespace runtime

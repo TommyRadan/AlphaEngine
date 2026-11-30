@@ -84,6 +84,7 @@ namespace runtime
 {
     struct node;
     struct behavior_component;
+    struct engine_services;
 
     /**
      * @brief Game logic attached to a node: the owning node, plus virtual
@@ -119,6 +120,19 @@ namespace runtime
             assert(m_owner != nullptr && "runtime::behavior::owner: not attached to a node");
             return *m_owner;
         }
+
+        /**
+         * @brief The services of the engine this behaviour runs in: its
+         *        renderer, input, event bus, asset cache, scenes, ...
+         *
+         * Reached through the owner's scene (@c scene::services()), so valid
+         * wherever @ref owner is — in every hook — for a node of a scene an
+         * engine's scene manager created. Logs a fatal error and throws
+         * @c std::logic_error when the node's scene has no services (a scene
+         * no engine created). A constructor runs before the behaviour is
+         * attached, so what it needs from the engine is passed to it.
+         */
+        const engine_services& services() const;
 
         /** @brief True between @ref on_enable and @ref on_disable. */
         bool is_enabled() const noexcept

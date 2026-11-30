@@ -110,7 +110,7 @@ namespace app
             runtime::scene& persistent = engine.scenes->persistent_scene();
             for (const std::string& name : value.modules)
             {
-                runtime::install_game_module(name, persistent);
+                runtime::install_game_module(name, persistent, engine.services());
             }
         }
 

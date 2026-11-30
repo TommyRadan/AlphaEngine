@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include <runtime/engine_services.hpp>
 #include <runtime/game_module.hpp>
 #include <runtime/scene.hpp>
 
@@ -19,18 +20,28 @@ namespace
         return log;
     }
 
-    void first_bootstrap(runtime::scene&)
+    // The services the last bootstrap below was handed.
+    const runtime::engine_services*& seen_services()
     {
+        static const runtime::engine_services* last = nullptr;
+        return last;
+    }
+
+    void first_bootstrap(runtime::scene&, const runtime::engine_services& services)
+    {
+        seen_services() = &services;
         installed().emplace_back("first");
     }
 
-    void second_bootstrap(runtime::scene&)
+    void second_bootstrap(runtime::scene&, const runtime::engine_services& services)
     {
+        seen_services() = &services;
         installed().emplace_back("second");
     }
 
-    void impostor_bootstrap(runtime::scene&)
+    void impostor_bootstrap(runtime::scene&, const runtime::engine_services& services)
     {
+        seen_services() = &services;
         installed().emplace_back("impostor");
     }
 
@@ -63,12 +74,23 @@ TEST_CASE("game_module: a module goes by its file name without the directory, th
 
 TEST_CASE("game_module: install runs the named module's bootstrap, the first registered under the name")
 {
-    // The bootstraps here never touch the scene, so it needs no init.
+    // The bootstraps here never touch the scene or the services, so neither needs anything behind it.
     runtime::scene scene;
+    const runtime::engine_services services;
     installed().clear();
 
-    CHECK(runtime::install_game_module("tests_second", scene));
-    CHECK(runtime::install_game_module("tests_first", scene));
-    CHECK_FALSE(runtime::install_game_module("tests_missing", scene));
+    CHECK(runtime::install_game_module("tests_second", scene, services));
+    CHECK(runtime::install_game_module("tests_first", scene, services));
+    CHECK_FALSE(runtime::install_game_module("tests_missing", scene, services));
     CHECK(installed() == std::vector<std::string>{"second", "first"});
+}
+
+TEST_CASE("game_module: install hands the bootstrap the services it is given")
+{
+    runtime::scene scene;
+    const runtime::engine_services services;
+    seen_services() = nullptr;
+
+    REQUIRE(runtime::install_game_module("tests_first", scene, services));
+    CHECK(seen_services() == &services);
 }

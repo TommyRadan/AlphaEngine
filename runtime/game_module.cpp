@@ -87,7 +87,7 @@ bool runtime::has_game_module(std::string_view name)
     return find(name) != nullptr;
 }
 
-bool runtime::install_game_module(std::string_view name, scene& scene)
+bool runtime::install_game_module(std::string_view name, scene& scene, const engine_services& services)
 {
     // Copied out, so the entry stays valid even if the bootstrap were to
     // register another module.
@@ -98,6 +98,6 @@ bool runtime::install_game_module(std::string_view name, scene& scene)
     }
     const registration entry = *found;
     LOG_INF("Installing game module: %.*s", static_cast<int>(entry.name.size()), entry.name.data());
-    entry.bootstrap(scene);
+    entry.bootstrap(scene, services);
     return true;
 }

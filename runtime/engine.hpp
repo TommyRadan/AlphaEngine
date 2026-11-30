@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <core/subscription.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/scheduler.hpp>
 
 // Forward declarations keep this header lightweight. Subsystem headers
@@ -143,6 +144,18 @@ namespace runtime
         bool is_quit_requested() const noexcept;
 
         /**
+         * @brief The engine's subsystems as game code reaches them: what a
+         *        game module's bootstrap is handed and what every scene this
+         *        engine creates hands its behaviours
+         *        (runtime/engine_services.hpp). Filled at construction; stable
+         *        for the engine's lifetime.
+         */
+        const engine_services& services() const noexcept
+        {
+            return m_services;
+        }
+
+        /**
          * @brief Installs @p value, the tool layer drawn over every
          *        rendered frame (the debug editor), replacing any previous
          *        one; null installs none. Call before @ref init. The engine
@@ -182,6 +195,10 @@ namespace runtime
     private:
         // Adds the engine's own systems (see tick) to the scheduler.
         void add_engine_systems();
+
+        // The services view of the subsystems above (see services); filled
+        // in the constructor, before the scene manager that hands it out.
+        engine_services m_services;
 
         bool m_quit_requested{false};
         // Owns the bus listener that sets m_quit_requested; dropped before the

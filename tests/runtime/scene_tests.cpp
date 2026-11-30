@@ -14,6 +14,7 @@
 #include <rendering_engine/render_world.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
@@ -693,4 +694,60 @@ TEST_CASE("scene: a component a hook adds to its own node during update_subtree 
     fixture.log.clear();
     owner.update_subtree();
     CHECK(fixture.log == event_log{"update:owner", "second:owner"});
+}
+
+TEST_CASE("scene: a scene manager hands its services to every scene it creates")
+{
+    rendering_engine::render_world world;
+    const runtime::engine_services services;
+    runtime::scene_manager scenes{world, &services};
+    scenes.init();
+
+    CHECK(scenes.persistent_scene().services() == &services);
+    runtime::scene& level = scenes.load(core::string_id{"level"}, runtime::load_mode::additive);
+    CHECK(level.services() == &services);
+
+    scenes.quit();
+}
+
+TEST_CASE("scene: a scene no engine created has no services")
+{
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+    CHECK(scenes.persistent_scene().services() == nullptr);
+    scenes.quit();
+
+    runtime::scene loose;
+    CHECK(loose.services() == nullptr);
+}
+
+TEST_CASE("scene: a behaviour reaches the services of its node's scene")
+{
+    // Reads its services from on_enable, which runs as it is attached to an active node.
+    struct services_probe final : runtime::behavior
+    {
+        explicit services_probe(const runtime::engine_services** out) : seen{out} {}
+
+        const runtime::engine_services** seen;
+
+        void on_enable() override
+        {
+            *seen = &services();
+        }
+    };
+
+    rendering_engine::render_world world;
+    const runtime::engine_services services;
+    runtime::scene_manager scenes{world, &services};
+    scenes.init();
+
+    const runtime::engine_services* seen = nullptr;
+    runtime::node& holder = scenes.persistent_scene().create_node(core::string_id{"holder"});
+    services_probe* probe = runtime::add_behavior<services_probe>(holder, &seen);
+    REQUIRE(probe != nullptr);
+    CHECK(seen == &services);
+    CHECK(&probe->services() == &services);
+
+    scenes.quit();
 }

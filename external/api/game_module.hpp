@@ -39,13 +39,16 @@
  * @endcode
  *
  * The body receives @c scene, the persistent scene, which outlives every
- * scene loaded later; the project's startup scene, when it has one, is
- * already loaded and is the active scene. A module may load scenes of its
- * own through @c runtime::current_engine().scenes. A game-wide concern that
- * belongs to no object may still subscribe to the event bus from its
- * bootstrap; logic that runs every frame or every fixed step in a place of
- * its own in the frame is a system, added to one of the frame's stages
- * through @c runtime::current_engine().systems (runtime/scheduler.hpp) by a
+ * scene loaded later, and @c services, the engine's subsystems
+ * (runtime/engine_services.hpp); the project's startup scene, when it has
+ * one, is already loaded and is the active scene. A module may load scenes
+ * of its own through @c services.scenes. A behaviour reaches the same
+ * services from its hooks through @c services() (its node's scene), and is
+ * handed what its constructor needs, since it is not attached yet there. A
+ * game-wide concern that belongs to no object may still subscribe to the
+ * event bus from its bootstrap; logic that runs every frame or every fixed
+ * step in a place of its own in the frame is a system, added to one of the
+ * frame's stages through @c services().systems (runtime/scheduler.hpp) by a
  * behaviour that keeps the returned registration, so the system goes with
  * it.
  *
@@ -70,6 +73,7 @@
 #pragma once
 
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/game_module.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
@@ -77,7 +81,8 @@
 
 /**
  * @brief Opens the definition of this translation unit's bootstrap — a
- *        function of @c runtime::scene& @c scene — and registers it through
+ *        function of @c runtime::scene& @c scene and
+ *        @c const @c runtime::engine_services& @c services — and registers it through
  *        @ref runtime::register_game_module. Use it once per module.
  *
  * The registration is a static initialiser, so the module must be a source
@@ -86,7 +91,8 @@
  * with it.
  */
 #define GAME_MODULE()                                                                                                  \
-    static void game_module_bootstrap(runtime::scene& scene);                                                          \
+    static void game_module_bootstrap(runtime::scene& scene, const runtime::engine_services& services);                \
     [[maybe_unused]] static const bool game_module_registered =                                                        \
         runtime::register_game_module(__FILE__, &game_module_bootstrap);                                               \
-    static void game_module_bootstrap([[maybe_unused]] runtime::scene& scene)
+    static void game_module_bootstrap([[maybe_unused]] runtime::scene& scene,                                          \
+                                      [[maybe_unused]] const runtime::engine_services& services)
