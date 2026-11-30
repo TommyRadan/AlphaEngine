@@ -88,7 +88,9 @@ namespace core
          *         borderless" or "a supported graphics backend (vulkan)". `choice` only. */
         std::string choice_phrase;
 
-        // `count` / `number` only: the inclusive range every layer clamps to.
+        // `count` / `number` only: the inclusive range every layer accepts. A value outside it is rejected, not
+        // clamped: the layer logs a warning naming the setting, the value and the range, and the field keeps the
+        // value it had before that layer.
         unsigned int count_min{0};
         unsigned int count_max{0};
         float number_min{0.0f};
@@ -234,7 +236,7 @@ namespace core
         /**
          * @brief Applies every registered field's environment variable (@ref settings_field::env_name) on top
          *        of its section's instance. An unset or blank variable leaves its field unchanged; an
-         *        unparsable one is warned about and skipped.
+         *        unparsable or out-of-range one is warned about and skipped, keeping the field's earlier value.
          */
         void apply_environment(const environment_getter& get) const;
 
@@ -242,8 +244,9 @@ namespace core
          * @brief Parses @p args (without the program name) into a @ref settings_command_line_result: `--help` /
          *        `-h` sets @c help_requested; `--settings` and `--log-level` are captured for the caller;
          *        every other recognised, valid `--flag` / `--flag=value` is recorded for @ref apply_command_line.
-         *        An unknown option, a missing value or an unparsable value is warned about (`LOG_WRN`) and
-         *        skipped, so parsing never fails; when an option repeats, the last valid occurrence wins.
+         *        An unknown option, a missing value or an unparsable or out-of-range value is warned about
+         *        (`LOG_WRN`) and skipped, so parsing never fails; when an option repeats, the last valid occurrence
+         * wins.
          */
         settings_command_line_result parse_command_line(std::span<const char* const> args) const;
 
@@ -285,7 +288,8 @@ namespace core
             return m_section->add_field(std::move(field));
         }
 
-        /** @brief Registers an @c unsigned @c int field bound to @p member, clamped to `[min, max]`. */
+        /** @brief Registers an @c unsigned @c int field bound to @p member, accepting values in `[min, max]`; every
+         *         layer rejects a value outside that range with a warning and keeps the earlier one. */
         settings_field& add_count(std::string key, unsigned int S::*member, unsigned int min, unsigned int max)
         {
             settings_field field{.key = std::move(key), .kind = settings_value_kind::count};
@@ -295,7 +299,8 @@ namespace core
             return m_section->add_field(std::move(field));
         }
 
-        /** @brief Registers a @c float field bound to @p member, clamped to `[min, max]`. */
+        /** @brief Registers a @c float field bound to @p member, accepting finite values in `[min, max]`; every
+         *         layer rejects a value outside that range with a warning and keeps the earlier one. */
         settings_field& add_number(std::string key, float S::*member, float min, float max)
         {
             settings_field field{.key = std::move(key), .kind = settings_value_kind::number};

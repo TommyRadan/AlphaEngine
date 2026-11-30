@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <limits>
 
 #include <core/log.hpp>
 #include <core/settings_parse.hpp>
@@ -122,10 +124,36 @@ namespace core
 
         // -- Text (environment / command line) ----------------------------------
 
-        // Pure: parses `text` for `field`, warning under `source` (an environment variable or command-line
-        // flag name) when it does not parse. Never touches any settings instance.
-        std::optional<std::string>
-        validate_field_text(const settings_field& field, const char* source, std::string_view text)
+        // What a rejected environment / command-line value leaves the field at, for the warning: "keeping <value>"
+        // when the field's instance is known (the environment), "ignoring it" otherwise (the command line, which
+        // is validated before the earlier layers have run).
+        std::string kept_phrase(const settings_field& field, void* instance)
+        {
+            if (instance == nullptr)
+            {
+                return "ignoring it";
+            }
+            char buffer[64]{};
+            if (field.kind == settings_value_kind::count)
+            {
+                std::snprintf(buffer, sizeof(buffer), "keeping %u", field.count_ref(instance));
+            }
+            else
+            {
+                std::snprintf(buffer, sizeof(buffer), "keeping %g", static_cast<double>(field.number_ref(instance)));
+            }
+            return buffer;
+        }
+
+        // Parses `text` for `field` (the setting `key`, e.g. "window.width"), warning under `source` (an
+        // environment variable or command-line flag name) when it does not parse or lies outside the field's
+        // range. `instance` is the section's instance when the field's current value is known (the environment)
+        // and null otherwise; it is only read, to name the kept value in the warning.
+        std::optional<std::string> validate_field_text(const std::string& key,
+                                                       const settings_field& field,
+                                                       const char* source,
+                                                       std::string_view text,
+                                                       void* instance)
         {
             switch (field.kind)
             {
@@ -142,26 +170,42 @@ namespace core
             }
             case settings_value_kind::count:
             {
+                if (!parse_unsigned(text, 0, std::numeric_limits<unsigned int>::max()).has_value())
+                {
+                    LOG_WRN(
+                        "settings: %s='%s' is not an unsigned integer; ignoring it", source, std::string{text}.c_str());
+                    return std::nullopt;
+                }
                 if (!parse_unsigned(text, field.count_min, field.count_max).has_value())
                 {
-                    LOG_WRN("settings: %s='%s' is not an integer in [%u, %u]; ignoring it",
+                    LOG_WRN("settings: %s='%s' (%s) is outside [%u, %u]; %s",
                             source,
-                            std::string{text}.c_str(),
+                            std::string{trim(text)}.c_str(),
+                            key.c_str(),
                             field.count_min,
-                            field.count_max);
+                            field.count_max,
+                            kept_phrase(field, instance).c_str());
                     return std::nullopt;
                 }
                 return std::string{trim(text)};
             }
             case settings_value_kind::number:
             {
+                constexpr float k_infinity = std::numeric_limits<float>::infinity();
+                if (!parse_float(text, -k_infinity, k_infinity).has_value())
+                {
+                    LOG_WRN("settings: %s='%s' is not a number; ignoring it", source, std::string{text}.c_str());
+                    return std::nullopt;
+                }
                 if (!parse_float(text, field.number_min, field.number_max).has_value())
                 {
-                    LOG_WRN("settings: %s='%s' is not a number in [%g, %g]; ignoring it",
+                    LOG_WRN("settings: %s='%s' (%s) is outside [%g, %g]; %s",
                             source,
-                            std::string{text}.c_str(),
+                            std::string{trim(text)}.c_str(),
+                            key.c_str(),
                             static_cast<double>(field.number_min),
-                            static_cast<double>(field.number_max));
+                            static_cast<double>(field.number_max),
+                            kept_phrase(field, instance).c_str());
                     return std::nullopt;
                 }
                 return std::string{trim(text)};
@@ -364,7 +408,8 @@ namespace core
                 {
                     continue;
                 }
-                if (const auto validated = validate_field_text(field, field.env_name->c_str(), *text))
+                if (const auto validated = validate_field_text(
+                        dotted(*section, field), field, field.env_name->c_str(), *text, section->instance))
                 {
                     assign_field_text(field, section->instance, *validated);
                 }
@@ -468,7 +513,8 @@ namespace core
                 LOG_WRN("settings: %s needs a value; ignoring it", name.c_str());
                 continue;
             }
-            if (const auto validated = validate_field_text(field, name.c_str(), *value))
+            if (const auto validated = validate_field_text(
+                    dotted(*m_sections[match->section_index], field), field, name.c_str(), *value, nullptr))
             {
                 record_resolved_value(out.values, match->section_index, match->field_index, *validated);
             }

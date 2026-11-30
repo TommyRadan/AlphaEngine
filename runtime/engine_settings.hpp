@@ -101,11 +101,12 @@ namespace runtime
     {
         /**
          * @brief The game time scale the engine starts at: 1 (the default) is real time, below 1 slows the game
-         *        down, above 1 speeds it up and 0 starts it paused, clamped to [0, @c core::time::max_time_scale].
-         *        Physics, animation, behaviours, scripts and audio run at it; the frame loop, the editor and the UI
-         *        do not. Changed at run time through @c core::time::set_time_scale (the editor's Profiler panel,
-         *        Lua's @c time.scale). Set from @c time.scale in settings.json, @c ALPHAENGINE_TIME_SCALE or
-         *        @c --time-scale.
+         *        down, above 1 speeds it up and 0 starts it paused. Physics, animation, behaviours, scripts and
+         *        audio run at it; the frame loop, the editor and the UI do not. Changed at run time through
+         *        @c core::time::set_time_scale (the editor's Profiler panel, Lua's @c time.scale), which clamps it
+         *        to [0, @c core::time::max_time_scale]. Set from @c time.scale in settings.json,
+         *        @c ALPHAENGINE_TIME_SCALE or @c --time-scale, each of which rejects a value outside that range
+         *        and keeps the earlier one.
          */
         float scale{1.0f};
 
