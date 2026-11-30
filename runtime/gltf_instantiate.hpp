@@ -82,14 +82,26 @@ namespace runtime
      * receives the spawned roots. A load that failed spawns nothing (the
      * cache logged why). Either way it happens once.
      *
-     * The returned registration is the pending spawn: keep it alive where it
-     * cannot outlive @p parent — in a behaviour on @p parent or one of its
-     * ancestors — and destroy it to cancel. It holds @p asset until then;
+     * @p parent is held by @ref node_handle: if it is destroyed before the
+     * model has loaded, nothing is spawned (with a warning), even when a
+     * later node takes its slot or its address. The returned registration is
+     * the pending spawn: keep it alive as long as the spawn is wanted, and
+     * destroy it to cancel. It holds @p asset until then;
      * as with @ref instantiate_gltf, the model must outlive the nodes
      * spawned from it.
      */
     system_registration
     instantiate_gltf_when_ready(std::shared_ptr<const rendering_engine::gltf_asset> asset,
+                                node& parent,
+                                std::function<void(const std::vector<node*>& roots)> on_spawned = {});
+
+    /**
+     * @brief @ref instantiate_gltf_when_ready on @p systems rather than the
+     *        running engine's scheduler.
+     */
+    system_registration
+    instantiate_gltf_when_ready(scheduler& systems,
+                                std::shared_ptr<const rendering_engine::gltf_asset> asset,
                                 node& parent,
                                 std::function<void(const std::vector<node*>& roots)> on_spawned = {});
 } // namespace runtime

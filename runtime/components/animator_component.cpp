@@ -53,7 +53,7 @@ namespace runtime
         struct node_binding
         {
             std::size_t joint{no_joint};
-            node* target{nullptr};
+            node_handle target;
             math::quat pre_rotation{};
         };
 
@@ -61,7 +61,7 @@ namespace runtime
         {
             std::size_t skin{0};
             std::size_t mesh_joint{no_joint};
-            node* mesh_node{nullptr};
+            node_handle mesh_node;
         };
 
         struct machine_state
@@ -364,14 +364,15 @@ namespace runtime
 
             for (const node_binding& binding : node_bindings)
             {
-                if (binding.target == nullptr || binding.joint >= animated.size() || !animated[binding.joint])
+                node* target = binding.target.get();
+                if (target == nullptr || binding.joint >= animated.size() || !animated[binding.joint])
                 {
                     continue;
                 }
                 math::trs local = pose[binding.joint];
                 local.translation = binding.pre_rotation * local.translation;
                 local.rotation = binding.pre_rotation * local.rotation;
-                binding.target->transform.set_trs(local);
+                target->transform.set_trs(local);
             }
 
             if (!skin_bindings.empty())
@@ -379,11 +380,12 @@ namespace runtime
                 skeleton->model_matrices(pose, model);
                 for (const skin_binding& binding : skin_bindings)
                 {
-                    if (binding.mesh_node == nullptr)
+                    node* mesh_node = binding.mesh_node.get();
+                    if (mesh_node == nullptr)
                     {
                         continue;
                     }
-                    mesh_component* mesh = binding.mesh_node->get_component<mesh_component>();
+                    mesh_component* mesh = mesh_node->get_component<mesh_component>();
                     if (mesh == nullptr || mesh->is_empty())
                     {
                         continue;
@@ -457,13 +459,13 @@ namespace runtime
 
     void animator_component::bind_node(std::size_t joint, node& target, const core::math::quat& pre_rotation)
     {
-        m_impl->node_bindings.push_back(node_binding{joint, &target, pre_rotation});
+        m_impl->node_bindings.push_back(node_binding{joint, target.handle(), pre_rotation});
         m_impl->needs_apply = true;
     }
 
     void animator_component::bind_skin(std::size_t skin, std::size_t mesh_joint, node& mesh_node)
     {
-        m_impl->skin_bindings.push_back(skin_binding{skin, mesh_joint, &mesh_node});
+        m_impl->skin_bindings.push_back(skin_binding{skin, mesh_joint, mesh_node.handle()});
         m_impl->needs_apply = true;
     }
 

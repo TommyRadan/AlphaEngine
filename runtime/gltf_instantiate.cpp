@@ -292,13 +292,21 @@ namespace runtime
                                                     node& parent,
                                                     std::function<void(const std::vector<node*>& roots)> on_spawned)
     {
+        return instantiate_gltf_when_ready(*current_engine().systems, std::move(asset), parent, std::move(on_spawned));
+    }
+
+    system_registration instantiate_gltf_when_ready(scheduler& systems,
+                                                    std::shared_ptr<const rendering_engine::gltf_asset> asset,
+                                                    node& parent,
+                                                    std::function<void(const std::vector<node*>& roots)> on_spawned)
+    {
         if (asset == nullptr)
         {
             return {};
         }
-        node* target = &parent;
+        const node_handle target = parent.handle();
         bool handled = false;
-        return current_engine().systems->add(
+        return systems.add(
             stage::update,
             "gltf_spawn",
             [asset = std::move(asset), target, on_spawned = std::move(on_spawned), handled](const frame_time&) mutable
@@ -313,7 +321,13 @@ namespace runtime
                     LOG_WRN("gltf: the model did not load (%s); nothing instantiated", asset->error.c_str());
                     return;
                 }
-                const std::vector<node*> roots = instantiate_gltf(asset->model, *target);
+                node* spawn_parent = target.get();
+                if (spawn_parent == nullptr)
+                {
+                    LOG_WRN("gltf: the parent node was destroyed before the model loaded; nothing instantiated");
+                    return;
+                }
+                const std::vector<node*> roots = instantiate_gltf(asset->model, *spawn_parent);
                 if (on_spawned)
                 {
                     on_spawned(roots);
