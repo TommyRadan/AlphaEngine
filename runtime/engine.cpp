@@ -616,7 +616,10 @@ namespace runtime
         }
 
         // The frame's log lines reach the sinks together.
-        core::logging::flush();
+        {
+            PROFILE_SCOPE("log flush");
+            core::logging::flush();
+        }
     }
 
     void engine::broadcast_engine_start()

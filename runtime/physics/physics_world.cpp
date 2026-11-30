@@ -54,6 +54,7 @@
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
+#include <core/profiler.hpp>
 #include <runtime/components/drawn_bounds.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/node.hpp>
@@ -229,6 +230,7 @@ namespace runtime::physics
                 m_pool.dispatch(
                     [this, job]
                     {
+                        PROFILE_SCOPE("jolt job");
                         job->Execute();
                         job->Release();
                         m_queued.fetch_sub(1, std::memory_order_release);
