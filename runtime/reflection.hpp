@@ -12,7 +12,9 @@
  * panel — goes through this registry instead. Each registered type has a
  * stable name, a factory and an ordered list of fields; each field has a
  * name, a @ref field_kind and a getter / setter pair over a type-erased
- * object, so a tool can read and write it without knowing the C++ type.
+ * object, so a tool can read and write it without knowing the C++ type,
+ * and a native copy, so @c scene::clone copies it without going through
+ * its data form (a mesh is shared, not looked up again by name).
  *
  * Registration is explicit per type. A translation unit opens a block with
  * @ref REFLECT_TYPES and registers what it owns through the builder:
@@ -58,6 +60,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -95,6 +98,8 @@ namespace runtime
         enumeration, /**< An enum, carried as @c int64_t and written by the names in @ref field_info::enumerators. */
         asset_ref, /**< A string naming an asset: a VFS path or an asset-cache key (see @ref field_info::asset_type). */
         object,    /**< A registered object type held by value (see @ref object_value). */
+        vec3_list, /**< A @c std::vector of @c core::math::vec3 (a convex hull's points, say). */
+        handle,    /**< State with no data form (an imported skeleton): copied by a clone, never saved or shown. */
     };
 
     /** @brief The lower-case name of @p kind, for logs and tools. */
@@ -127,7 +132,9 @@ namespace runtime
      * @c bool for @ref field_kind::boolean; @c int64_t for integer and
      * enumeration fields; @c float for numbers; the math types for vectors,
      * quaternions and colours; @c std::string for strings, string ids and
-     * asset references; @ref object_value for objects.
+     * asset references; @ref object_value for objects; a vector of @c vec3
+     * for @ref field_kind::vec3_list. A @ref field_kind::handle field has
+     * no value.
      */
     using field_value = std::variant<bool,
                                      int64_t,
@@ -137,7 +144,8 @@ namespace runtime
                                      core::math::vec4,
                                      core::math::quat,
                                      std::string,
-                                     object_value>;
+                                     object_value,
+                                     std::vector<core::math::vec3>>;
 
     /** @brief One named value of an @ref object_value. */
     struct field_entry
@@ -163,7 +171,8 @@ namespace runtime
      * component, the behaviour (its most-derived object) or the data object
      * — and convert through @ref field_value, so a caller never names the
      * C++ type. They may only be called on an object the field
-     * @ref applies_to.
+     * @ref applies_to. A @ref field_kind::handle field has no @ref get or
+     * @ref set, only @ref copy.
      */
     struct field_info
     {
@@ -185,6 +194,20 @@ namespace runtime
          * through.
          */
         std::function<bool(void* object, const field_value& value, const engine_services* services)> set;
+
+        /**
+         * @brief Copies the field of @p from into @p to, both of the field's
+         *        type, at its C++ type: what @c scene::clone uses. A field
+         *        held as a shared resource (a mesh, a material, an audio
+         *        clip) shares it rather than resolving its data form again.
+         *        Null for a field built by hand (a scripted behaviour's
+         *        property), which @ref type_info::copy copies through
+         *        @ref get and @ref set. False when the setter refused.
+         *        @p services are those of the scene @p to is made for, or
+         *        null for none; they go to a setter that takes them, as
+         *        @ref set's do.
+         */
+        std::function<bool(const void* from, void* to, const engine_services* services)> copy;
 
         /**
          * @brief Whether the field means anything for @p object; null for a
@@ -214,6 +237,12 @@ namespace runtime
         bool applies_to(const void* object) const
         {
             return !applies || applies(object);
+        }
+
+        /** @brief Whether the field has a value a file or a tool can read: false for a @ref field_kind::handle. */
+        bool has_value() const noexcept
+        {
+            return kind != field_kind::handle;
         }
 
         /** @brief The enumerator named @p name, or @c nullptr. */
@@ -293,6 +322,14 @@ namespace runtime
          */
         std::function<std::string(const void* object, const engine_services* services)> lossy_reason;
 
+        /**
+         * @brief Components: why @p object cannot be copied — what it draws
+         *        was built in code, say — or an empty string when it can.
+         *        Null for a type that can always be copied. @c scene::clone
+         *        leaves such a component off the copy, with a warning.
+         */
+        std::function<std::string(const void* object)> uncopyable_reason;
+
         /** @brief The field named @p field_name, or @c nullptr. */
         const field_info* find_field(std::string_view field_name) const noexcept;
 
@@ -317,6 +354,17 @@ namespace runtime
          *        @ref field_info::set).
          */
         bool apply(void* object, const object_value& value, const engine_services* services) const;
+
+        /**
+         * @brief Copies every field of @p from that applies into @p to (both
+         *        of this type), in field order, through each field's
+         *        @ref field_info::copy, then the @ref extra_fields @p to has
+         *        once its own are in, from @p from's of the same name. False
+         *        when a setter refused. @p services are those of the scene
+         *        @p to is made for, or null for none (see
+         *        @ref field_info::copy).
+         */
+        bool copy(const void* from, void* to, const engine_services* services) const;
     };
 
     namespace reflection_detail
@@ -372,6 +420,10 @@ namespace runtime
             else if constexpr (std::is_same_v<V, object_value>)
             {
                 return field_kind::object;
+            }
+            else if constexpr (std::is_same_v<V, std::vector<core::math::vec3>>)
+            {
+                return field_kind::vec3_list;
             }
             else
             {
@@ -524,6 +576,11 @@ namespace runtime
             { return reflection_detail::to_value<V>(static_cast<const T*>(object)->*member); };
             added.set = [member](void* object, const field_value& value, const engine_services*)
             { return reflection_detail::from_value<V>(value, static_cast<T*>(object)->*member); };
+            added.copy = [member](const void* from, void* to, const engine_services*)
+            {
+                static_cast<T*>(to)->*member = static_cast<const T*>(from)->*member;
+                return true;
+            };
             return *this;
         }
 
@@ -552,32 +609,78 @@ namespace runtime
                 {
                     return false;
                 }
-                T& target = *static_cast<T*>(object);
-                if constexpr (std::invocable<Set&, T&, value_type, const engine_services*>)
+                return assign<value_type>(set, *static_cast<T*>(object), std::move(converted), services);
+            };
+            added.copy = native_copy<value_type>(get, set);
+            return *this;
+        }
+
+        /**
+         * @brief A field held at a C++ type with no field kind of its own — a
+         *        shared resource such as a mesh — that a file and a tool see
+         *        through its data form.
+         *
+         * @p get — @c N(const T&) — reads the held value and @p set —
+         * @c void(T&, N) or @c bool(T&, N) — writes one; @p to_data — @c V(const N&),
+         * @c V a type with a field kind — gives its data form (a mesh's
+         * asset key), and @p from_data — @c std::optional<N>(const V&), or
+         * @c std::optional<N>(const V&, @c const @c engine_services*) for one
+         * that needs the engine — resolves one, @c std::nullopt refusing it.
+         * @p set may take the services too, as for the accessor form. A clone
+         * copies the held value itself, so it never resolves the data form
+         * again.
+         */
+        template<typename Get, typename Set, typename ToData, typename FromData>
+            requires std::invocable<Get&, const T&>
+        type_builder& field(std::string name, Get get, Set set, ToData to_data, FromData from_data)
+        {
+            using native_type = std::remove_cvref_t<std::invoke_result_t<Get&, const T&>>;
+            using value_type = std::remove_cvref_t<std::invoke_result_t<ToData&, const native_type&>>;
+            field_info& added = add(std::move(name), reflection_detail::kind_of<value_type>());
+            added.get = [get, to_data](const void* object)
+            {
+                return reflection_detail::to_value<value_type>(
+                    std::invoke(to_data, std::invoke(get, *static_cast<const T*>(object))));
+            };
+            added.set = [set, from_data](void* object, const field_value& value, const engine_services* services)
+            {
+                value_type converted{};
+                if (!reflection_detail::from_value<value_type>(value, converted))
                 {
-                    if constexpr (std::is_same_v<std::invoke_result_t<Set&, T&, value_type, const engine_services*>,
-                                                 bool>)
-                    {
-                        return std::invoke(set, target, std::move(converted), services);
-                    }
-                    else
-                    {
-                        std::invoke(set, target, std::move(converted), services);
-                        return true;
-                    }
+                    return false;
                 }
-                else if constexpr (std::is_same_v<std::invoke_result_t<Set&, T&, value_type>, bool>)
+                std::optional<native_type> resolved;
+                if constexpr (std::invocable<const FromData&, const value_type&, const engine_services*>)
                 {
-                    (void)services;
-                    return std::invoke(set, target, std::move(converted));
+                    resolved = std::invoke(from_data, converted, services);
                 }
                 else
                 {
-                    (void)services;
-                    std::invoke(set, target, std::move(converted));
-                    return true;
+                    resolved = std::invoke(from_data, converted);
                 }
+                if (!resolved.has_value())
+                {
+                    return false;
+                }
+                return assign<native_type>(set, *static_cast<T*>(object), std::move(*resolved), services);
             };
+            added.copy = native_copy<native_type>(get, set);
+            return *this;
+        }
+
+        /**
+         * @brief A @ref field_kind::handle field: state read by @p get —
+         *        @c N(const T&) — and written by @p set — @c void(T&, N) or
+         *        @c bool(T&, N) — that has no data form, so a clone copies it
+         *        and a file or a tool never sees it.
+         */
+        template<typename Get, typename Set>
+            requires std::invocable<Get&, const T&>
+        type_builder& handle(std::string name, Get get, Set set)
+        {
+            using native_type = std::remove_cvref_t<std::invoke_result_t<Get&, const T&>>;
+            field_info& added = add(std::move(name), field_kind::handle);
+            added.copy = native_copy<native_type>(get, set);
             return *this;
         }
 
@@ -670,6 +773,15 @@ namespace runtime
             return *this;
         }
 
+        /** @brief Sets the type's @ref type_info::uncopyable_reason from @p reason — @c std::string(const T&). */
+        template<typename Reason>
+        type_builder& uncopyable_reason(Reason reason)
+        {
+            m_info->uncopyable_reason = [reason](const void* object) -> std::string
+            { return reason(*static_cast<const T*>(object)); };
+            return *this;
+        }
+
         /** @brief The entry being built. */
         const type_info& info() const noexcept
         {
@@ -677,6 +789,47 @@ namespace runtime
         }
 
     private:
+        // Calls @p set — void(T&, V) or bool(T&, V), either optionally
+        // taking the services third — and says whether it took the value.
+        template<typename V, typename Set>
+        static bool assign(const Set& set, T& target, V value, const engine_services* services)
+        {
+            if constexpr (std::invocable<const Set&, T&, V, const engine_services*>)
+            {
+                if constexpr (std::is_same_v<std::invoke_result_t<const Set&, T&, V, const engine_services*>, bool>)
+                {
+                    return std::invoke(set, target, std::move(value), services);
+                }
+                else
+                {
+                    std::invoke(set, target, std::move(value), services);
+                    return true;
+                }
+            }
+            else if constexpr (std::is_same_v<std::invoke_result_t<const Set&, T&, V>, bool>)
+            {
+                (void)services;
+                return std::invoke(set, target, std::move(value));
+            }
+            else
+            {
+                (void)services;
+                std::invoke(set, target, std::move(value));
+                return true;
+            }
+        }
+
+        // A field_info::copy that hands @p set what @p get reads, at their own type V.
+        template<typename V, typename Get, typename Set>
+        static std::function<bool(const void*, void*, const engine_services*)> native_copy(Get get, Set set)
+        {
+            return [get, set](const void* from, void* to, const engine_services* services)
+            {
+                V value = std::invoke(get, *static_cast<const T*>(from));
+                return assign<V>(set, *static_cast<T*>(to), std::move(value), services);
+            };
+        }
+
         field_info& add(std::string name, field_kind kind)
         {
             field_info added;

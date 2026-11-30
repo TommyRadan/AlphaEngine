@@ -3,6 +3,8 @@
 
 #include <runtime/reflection.hpp>
 
+#include <algorithm>
+
 #include <core/log.hpp>
 #include <runtime/components/component_types.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
@@ -37,6 +39,10 @@ const char* runtime::field_kind_name(field_kind kind) noexcept
         return "asset_ref";
     case field_kind::object:
         return "object";
+    case field_kind::vec3_list:
+        return "vec3_list";
+    case field_kind::handle:
+        return "handle";
     }
     return "unknown";
 }
@@ -106,7 +112,7 @@ runtime::object_value runtime::type_info::snapshot(const void* object) const
     value.type = name;
     auto read = [&](const field_info& field)
     {
-        if (field.applies_to(object))
+        if (field.has_value() && field.applies_to(object))
         {
             value.fields.push_back(field_entry{field.name, field.get(object)});
         }
@@ -127,7 +133,7 @@ bool runtime::type_info::apply(void* object, const object_value& value, const en
     bool applied = true;
     auto write = [&](const field_info& field)
     {
-        const field_value* incoming = runtime::find_field(value, field.name);
+        const field_value* incoming = field.has_value() ? runtime::find_field(value, field.name) : nullptr;
         if (incoming == nullptr || !field.applies_to(object))
         {
             return;
@@ -147,6 +153,39 @@ bool runtime::type_info::apply(void* object, const object_value& value, const en
         write(field);
     }
     return applied;
+}
+
+bool runtime::type_info::copy(const void* from, void* to, const engine_services* services) const
+{
+    bool copied = true;
+    for (const field_info& field : fields)
+    {
+        // Checked on both: a field copied before (a light's kind, a
+        // camera's projection) decides what the copy carries.
+        if (!field.applies_to(from) || !field.applies_to(to))
+        {
+            continue;
+        }
+        const bool taken =
+            field.copy ? field.copy(from, to, services) : field.has_value() && field.set(to, field.get(from), services);
+        copied = copied && taken;
+    }
+    // Asked only now, of the copy too: its own fields (a script path) decide
+    // what it carries beyond them.
+    const std::vector<field_info> source_extra = extra_fields(from);
+    for (const field_info& field : extra_fields(to))
+    {
+        const auto source = std::find_if(source_extra.begin(),
+                                         source_extra.end(),
+                                         [&](const field_info& candidate) { return candidate.name == field.name; });
+        if (source == source_extra.end() || !source->has_value() || !field.has_value() || !source->applies_to(from) ||
+            !field.applies_to(to))
+        {
+            continue;
+        }
+        copied = field.set(to, source->get(from), services) && copied;
+    }
+    return copied;
 }
 
 const runtime::type_info* runtime::type_registry::find(std::string_view name) const noexcept
