@@ -103,6 +103,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_transfer.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/sampler_cache.hpp>
+#include <rendering_engine/gpu/upload_ring.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
@@ -156,6 +157,8 @@ namespace rendering_engine::gpu::backend::vulkan
         void set_debug_name(render_target handle, const char* name) override;
 
         void write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset) override;
+        upload_allocation allocate_upload(size_t size) override;
+        buffer upload_buffer() const noexcept override;
         void write_texture(texture texture_handle, const void* data, size_t size) override;
         bool write_texture_region(texture texture_handle,
                                   const texture_write_region& region,
@@ -457,6 +460,10 @@ namespace rendering_engine::gpu::backend::vulkan
 
     private:
         void create_default_textures();
+        // The per-frame upload buffer and its ring (init), and their
+        // release (quit, before the resource tables go).
+        void create_upload_buffer();
+        void destroy_upload_buffer();
         // Release every resource still in a table, then empty the
         // tables (quit, with the device idle and the deferred destroys
         // drained). The query sets are vk_query_pool's.
@@ -567,6 +574,19 @@ namespace rendering_engine::gpu::backend::vulkan
 
         // An entry of m_sampler_cache.
         VkSampler m_fallback_sampler{VK_NULL_HANDLE};
+
+        // The per-frame upload allocator (device::allocate_upload): one
+        // host-visible stream_data buffer, never replicated per frame
+        // slot, partitioned by m_upload_ring. begin_frame retires the
+        // slices of the frame that last used the slot and end_frame
+        // closes the frame's. m_upload_mutex serialises allocations from
+        // secondary recording lanes.
+        buffer m_upload_buffer{};
+        std::byte* m_upload_mapped{nullptr};
+        size_t m_upload_alignment{256};
+        gpu::upload_ring m_upload_ring;
+        std::mutex m_upload_mutex;
+        bool m_upload_full_reported{false};
 
         // The level set_texture_anisotropy was given, before the
         // feature and limit clamp create_texture applies.

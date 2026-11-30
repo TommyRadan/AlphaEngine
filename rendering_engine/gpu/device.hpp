@@ -133,6 +133,41 @@ namespace rendering_engine::gpu
     // the backend makes safe from the job pool's workers while the main
     // thread waits on the fork; nothing else may touch the device in the
     // meantime.
+    /**
+     * @brief A slice of the device's per-frame upload buffer, from
+     *        @ref device::allocate_upload.
+     *
+     * @c data points at @c size mapped, write-only bytes at @c offset in
+     * @c buffer_handle: write them (sequentially; the memory may be
+     * uncached, so never read it back) before the frame is submitted, and
+     * bind them through a uniform-buffer slot with
+     * @ref bind_group_layout_entry::has_dynamic_offset over
+     * @ref device::upload_buffer, passing @c offset as the slot's dynamic
+     * offset. The slice is valid for the frame it was allocated in only.
+     */
+    struct upload_allocation
+    {
+        buffer buffer_handle{};
+        size_t offset{0};
+        size_t size{0};
+        void* data{nullptr};
+
+        /// @brief Whether the allocation succeeded.
+        bool valid() const noexcept
+        {
+            return data != nullptr;
+        }
+
+        /// @brief @c offset as the dynamic offset @c set_bind_group takes.
+        uint32_t dynamic_offset() const noexcept
+        {
+            return static_cast<uint32_t>(offset);
+        }
+    };
+
+    /// @brief Bytes in the per-frame upload buffer, shared by every frame in flight.
+    constexpr size_t upload_buffer_size = size_t{4} << 20;
+
     struct device
     {
         // Out-of-line virtual destructor: pins this class's vtable
@@ -261,6 +296,31 @@ namespace rendering_engine::gpu
         // frame; a @c stream_data buffer is written in place (see
         // @c buffer_usage_hint).
         virtual void write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset = 0) = 0;
+
+        // -- Per-frame uploads --------------------------------------------
+
+        // The per-frame upload allocator: a linear ring over one
+        // host-visible buffer of @ref upload_buffer_size bytes (see
+        // gpu/upload_ring.hpp), for the constants a frame writes once and
+        // reads during that frame: the per-view block, the lights, a
+        // pass's parameters. It replaces a @c dynamic_data buffer per
+        // block, which the backend replicates per frame slot and keeps
+        // coherent by copying unwritten bytes between the copies; a slice
+        // is written once and bound by offset instead.
+        //
+        // @ref allocate_upload reserves @p size bytes, aligned for a
+        // uniform or storage binding, valid until the frame it was
+        // allocated in has retired; call it between @ref begin_frame and
+        // the frame's submits. It returns an invalid allocation (and
+        // logs, once) when the ring is full: every frame in flight
+        // together allocated more than the buffer holds. Thread-safe, so
+        // a secondary recording lane may allocate too.
+        virtual upload_allocation allocate_upload(size_t size) = 0;
+
+        // The buffer every @ref allocate_upload slice lives in, fixed for
+        // the device's lifetime: bind groups over it are built once and
+        // rebound with each frame's offsets.
+        virtual buffer upload_buffer() const noexcept = 0;
 
         // Upload pixel data for a 2D texture. @p data is expected to
         // match the @c format the texture was created with: tightly
@@ -490,4 +550,11 @@ namespace rendering_engine::gpu
     // returned device is in a not-yet-initialised state — the caller
     // must invoke @c init() with the live window's surface.
     std::unique_ptr<device> create_device(backend_type type);
+
+    /**
+     * @brief Allocates a per-frame upload slice of @p size bytes on
+     *        @p gpu and copies @p data into it.
+     * @return The slice, or an invalid allocation when the ring is full.
+     */
+    upload_allocation upload(device& gpu, const void* data, size_t size);
 } // namespace rendering_engine::gpu

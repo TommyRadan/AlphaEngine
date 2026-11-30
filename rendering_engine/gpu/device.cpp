@@ -15,6 +15,8 @@
 
 #include <rendering_engine/gpu/device.hpp>
 
+#include <cstring>
+
 namespace rendering_engine::gpu
 {
     device::~device() = default;
@@ -45,4 +47,14 @@ namespace rendering_engine::gpu
         return false;
     }
 #endif
+
+    upload_allocation upload(device& gpu, const void* data, size_t size)
+    {
+        upload_allocation allocation = gpu.allocate_upload(size);
+        if (allocation.valid())
+        {
+            std::memcpy(allocation.data, data, size);
+        }
+        return allocation;
+    }
 } // namespace rendering_engine::gpu

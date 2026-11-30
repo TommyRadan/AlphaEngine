@@ -10,7 +10,10 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
+#include <optional>
+#include <stdexcept>
 
 #include <core/log.hpp>
 
@@ -332,5 +335,76 @@ namespace rendering_engine::gpu::backend::vulkan
                 ensure_host_region_current(*record);
             }
         }
+    }
+
+    void vk_device::create_upload_buffer()
+    {
+        // Every slice starts where a uniform or storage descriptor may
+        // point; the buffer size is a multiple of that alignment, so the
+        // ring's aligned positions are aligned offsets too.
+        m_upload_alignment =
+            std::max<size_t>({m_limits.uniform_buffer_offset_alignment, m_limits.storage_buffer_offset_alignment, 16});
+        const auto size = static_cast<size_t>(align_up(upload_buffer_size, m_upload_alignment));
+
+        buffer_descriptor descriptor{};
+        descriptor.size = size;
+        descriptor.usage = buffer_usage_uniform | buffer_usage_storage;
+        descriptor.hint = buffer_usage_hint::stream_data;
+        m_upload_buffer = create_buffer(descriptor);
+        const vk_buffer* record = m_buffers.lookup(m_upload_buffer.id);
+        if (record == nullptr || record->mapped == nullptr)
+        {
+            throw std::runtime_error{"vk_device::init: upload buffer allocation failed"};
+        }
+        set_debug_name(m_upload_buffer, "upload ring");
+        m_upload_mapped = static_cast<std::byte*>(record->mapped);
+        m_upload_ring = gpu::upload_ring{size, m_frame.frames_in_flight()};
+    }
+
+    void vk_device::destroy_upload_buffer()
+    {
+        if (m_upload_buffer.valid())
+        {
+            LOG_DBG("Vulkan upload ring: at most %zu of %zu bytes in use",
+                    m_upload_ring.high_water(),
+                    m_upload_ring.capacity());
+            destroy(m_upload_buffer);
+            m_upload_buffer = {};
+        }
+        m_upload_mapped = nullptr;
+    }
+
+    upload_allocation vk_device::allocate_upload(size_t size)
+    {
+        if (m_upload_mapped == nullptr)
+        {
+            return {};
+        }
+        const std::lock_guard lock{m_upload_mutex};
+        const std::optional<size_t> offset = m_upload_ring.allocate(size, m_upload_alignment);
+        if (!offset)
+        {
+            if (!m_upload_full_reported)
+            {
+                m_upload_full_reported = true;
+                LOG_ERR("vk_device::allocate_upload: %zu bytes do not fit the %zu-byte upload ring (%zu in use by "
+                        "the frames in flight)",
+                        size,
+                        m_upload_ring.capacity(),
+                        m_upload_ring.used());
+            }
+            return {};
+        }
+        upload_allocation allocation{};
+        allocation.buffer_handle = m_upload_buffer;
+        allocation.offset = *offset;
+        allocation.size = size;
+        allocation.data = m_upload_mapped + *offset;
+        return allocation;
+    }
+
+    buffer vk_device::upload_buffer() const noexcept
+    {
+        return m_upload_buffer;
     }
 } // namespace rendering_engine::gpu::backend::vulkan
