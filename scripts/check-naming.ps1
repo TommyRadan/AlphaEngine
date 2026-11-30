@@ -101,7 +101,8 @@ if (-not $files) { throw "No source files found." }
 Write-Ok "$($files.Count) file(s) under $($sourceDirs -join ', ')"
 
 # --- Run clang-tidy ---
-$tidyArgs = @('-p', $tidyBuildDir, '--quiet')
+# Only the naming check: .clang-tidy enables more, and -Fix must apply renames alone.
+$tidyArgs = @('-p', $tidyBuildDir, '--quiet', '--checks=-*,readability-identifier-naming', '--warnings-as-errors=')
 if ($Fix) { $tidyArgs += '--fix' }
 
 # Lower $ErrorActionPreference so clang-tidy stderr doesn't terminate the script.

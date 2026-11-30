@@ -107,7 +107,8 @@ jobs:
           echo "SPDX licence check passed"
 
   # ---------------------------------------------------------------------------
-  # clang-tidy: static analysis. Runs on Linux where clang-tidy + libc++ come
+  # clang-tidy: static analysis with the checks .clang-tidy enables, every
+  # finding an error. Runs on Linux where clang-tidy + libc++ come
   # from the distro with working include paths. Every dependency is fetched
   # from source by CMake via FetchContent during configure, so no system
   # SDL / GLM package is required.

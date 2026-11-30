@@ -1,9 +1,35 @@
----
-# Only the identifier-naming check is enabled. Other checks should be added
-# deliberately — many LLVM/cppcore checks produce high-noise diagnostics that
-# are unrelated to the naming convention we're enforcing here.
-Checks: '-*,readability-identifier-naming'
-WarningsAsErrors: ''
+# The checks every first-party source passes: the identifier naming
+# convention, and the bug-finding, performance and static-analyzer
+# groups. WarningsAsErrors makes any finding fail run-clang-tidy, and so
+# the CI job. A check left out of an enabled group is listed with the
+# reason it is off:
+#   bugprone-easily-swappable-parameters    flags most multi-parameter signatures; changing them is API design
+#   bugprone-exception-escape               flags destructors and noexcept functions calling code it cannot prove nothrow
+#   bugprone-implicit-widening-of-multiplication-result
+#                                           mesh and buffer size arithmetic on 32-bit counts far below overflow
+#   bugprone-narrowing-conversions          the compilers' -Wconversion family, which the build also leaves off
+#   bugprone-unchecked-optional-access      cannot see accesses guarded by a class invariant or a test's REQUIRE
+#   performance-enum-size                   an enum's underlying type is chosen for its interfaces, not its size
+#   clang-analyzer-deadcode.DeadStores      flags the last link of a Vulkan pNext chain and defensive initial values
+#   clang-analyzer-optin.cplusplus.VirtualCall
+#                                           flags a destructor that calls its own class's override on purpose
+# A finding that is wrong at one site is silenced there with
+# NOLINT(<check>) and the reason.
+Checks: >-
+  -*,
+  readability-identifier-naming,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-narrowing-conversions,
+  -bugprone-unchecked-optional-access,
+  performance-*,
+  -performance-enum-size,
+  clang-analyzer-*,
+  -clang-analyzer-deadcode.DeadStores,
+  -clang-analyzer-optin.cplusplus.VirtualCall
+WarningsAsErrors: '*'
 # Only lint first-party subsystem headers. Vendored code (stb, cgltf)
 # and system/toolchain headers use their own naming conventions and would
 # otherwise flood diagnostics.

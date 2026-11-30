@@ -4,7 +4,7 @@
 
 # Runs, on Linux, the checks CI runs on a pull request and prints a
 # pass / fail summary: the SPDX lines, clang-format, the build (with
-# compiler warnings as errors), clang-tidy (naming), the unit tests when
+# compiler warnings as errors), clang-tidy, the unit tests when
 # the tree has them, and the headless smoke run on lavapipe with
 # validation and with synchronization validation.
 #
@@ -178,7 +178,7 @@ fi
 
 # ---- clang-tidy ---------------------------------------------------------
 if [ "$run_tidy" = 1 ]; then
-    section "clang-tidy (naming)"
+    section "clang-tidy"
     tidy_sources=()
     for f in "${files[@]}"; do
         in_dirs "$f" "${source_dirs[@]}" || continue
