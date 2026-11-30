@@ -22,6 +22,7 @@
 #include <assets/vertex.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 
 // cgltf is a single-header library; this is its one implementation unit
@@ -1182,6 +1183,7 @@ namespace assets
 
     gltf_document import_gltf(const std::filesystem::path& path, const gltf_import_options& options)
     {
+        PROFILE_SCOPE("asset import gltf");
         // Generic separators: cgltf derives the buffers' directory from this
         // string, and the VFS reads the result whether it is mount-relative
         // or native.

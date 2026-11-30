@@ -51,7 +51,10 @@ namespace runtime
                          const core::time& clock,
                          double render_ms);
 
-        /** @brief Flushes and closes the statistics file. Safe to call more than once. */
+        /**
+         * @brief Flushes and closes the statistics file and writes the CPU profiler's trace, if one is asked for.
+         *        Safe to call more than once.
+         */
         void quit();
 
     private:
@@ -61,5 +64,6 @@ namespace runtime
         unsigned int m_screenshot_frame{0};
         std::ofstream m_stats;
         std::string m_stats_path;
+        std::string m_trace_path;
     };
 } // namespace runtime

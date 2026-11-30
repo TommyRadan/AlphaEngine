@@ -18,6 +18,7 @@
 #include <assets/color.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 
 namespace assets
@@ -216,6 +217,7 @@ namespace assets
     decoded_texture
     decode_texture_file(const std::filesystem::path& path, color_space space, const compressed_format_support& support)
     {
+        PROFILE_SCOPE("asset decode texture");
         const std::string label = core::os::path_to_utf8(path);
         if (!is_ktx2_path(path))
         {
