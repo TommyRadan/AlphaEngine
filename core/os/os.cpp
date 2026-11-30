@@ -3,12 +3,9 @@
 
 #include <core/os/os.hpp>
 
-#include <atomic>
 #include <cctype>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <fstream>
 #include <system_error>
 
@@ -18,58 +15,6 @@
 
 namespace core::os
 {
-    namespace
-    {
-        // The installed crash handler, read from inside a signal handler, so it
-        // is an atomic rather than a guarded object.
-        std::atomic<crash_handler> g_crash_handler{nullptr};
-        std::terminate_handler g_previous_terminate = nullptr;
-
-        const char* signal_name(int signal)
-        {
-            switch (signal)
-            {
-            case SIGSEGV:
-                return "SIGSEGV";
-            case SIGABRT:
-                return "SIGABRT";
-            case SIGFPE:
-                return "SIGFPE";
-            case SIGILL:
-                return "SIGILL";
-            default:
-                return "signal";
-            }
-        }
-
-        void on_fatal_signal(int signal)
-        {
-            if (const crash_handler handler = g_crash_handler.load(std::memory_order_relaxed); handler != nullptr)
-            {
-                handler(signal_name(signal));
-            }
-            // Hand the signal back to the OS so it produces its own report /
-            // core dump instead of the process silently continuing.
-            std::signal(signal, SIG_DFL);
-            std::raise(signal);
-        }
-
-        void on_terminate()
-        {
-            if (const crash_handler handler = g_crash_handler.load(std::memory_order_relaxed); handler != nullptr)
-            {
-                handler("std::terminate");
-            }
-            if (g_previous_terminate != nullptr)
-            {
-                g_previous_terminate();
-            }
-            std::abort();
-        }
-
-        constexpr int k_fatal_signals[] = {SIGSEGV, SIGABRT, SIGFPE, SIGILL};
-    } // namespace
-
     bool local_time(std::time_t when, std::tm& out)
     {
 #if defined(_WIN32)
@@ -246,39 +191,5 @@ namespace core::os
             return std::nullopt;
         }
         return time;
-    }
-
-    void install_crash_handler(crash_handler handler)
-    {
-        static bool installed = false;
-        g_crash_handler.store(handler, std::memory_order_relaxed);
-        if (handler != nullptr)
-        {
-            for (const int signal : k_fatal_signals)
-            {
-                std::signal(signal, &on_fatal_signal);
-            }
-            if (!installed)
-            {
-                // Chain to whatever terminate handler was in place, once: a
-                // second install must not record our own handler as the
-                // previous one and recurse.
-                g_previous_terminate = std::set_terminate(&on_terminate);
-                installed = true;
-            }
-        }
-        else
-        {
-            for (const int signal : k_fatal_signals)
-            {
-                std::signal(signal, SIG_DFL);
-            }
-            if (installed && g_previous_terminate != nullptr)
-            {
-                std::set_terminate(g_previous_terminate);
-            }
-            g_previous_terminate = nullptr;
-            installed = false;
-        }
     }
 } // namespace core::os

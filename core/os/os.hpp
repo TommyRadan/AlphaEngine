@@ -5,14 +5,14 @@
  * @file os.hpp
  * @brief The operating-system services core itself relies on, written
  *        against the C++ standard library alone: local time, file I/O,
- *        UTF-8 paths, the environment and the crash handler.
+ *        UTF-8 paths and the environment.
  *
  * `core` never includes an OS library: `core/log`, `core/settings` and the
  * VFS reach files, paths and the environment through here. The services
  * that need one — the executable and preference directories, the content
- * root, the window, audio devices, dynamic libraries — belong to the
- * top-level platform module (platform/platform.hpp), which the engine
- * hands to core where core needs them. Directory watching has a header of
+ * root, the window, audio devices, dynamic libraries, the crash handler —
+ * belong to the top-level platform module (platform/platform.hpp), which
+ * the engine hands to core where core needs them. Directory watching has a header of
  * its own (directory_watcher.hpp).
  */
 
@@ -117,23 +117,4 @@ namespace core::os
 
     /** @brief The last modification time of @p path, or @c std::nullopt when it cannot be read. Never throws. */
     std::optional<std::filesystem::file_time_type> last_write_time(const std::filesystem::path& path);
-
-    // -- Crash handler -------------------------------------------------------
-
-    /**
-     * @brief Called from the crash path with a short reason (@c "SIGSEGV",
-     *        @c "std::terminate", ...). It runs inside a signal handler, so
-     *        it must not allocate, lock or log through the engine logger —
-     *        a @c fputs to stderr is the safe extent of it.
-     */
-    using crash_handler = void (*)(const char* reason);
-
-    /**
-     * @brief Installs @p handler for the fatal signals (@c SIGSEGV, @c SIGABRT,
-     *        @c SIGFPE, @c SIGILL) and for @c std::terminate. After the handler
-     *        returns the default disposition is restored and the signal
-     *        re-raised, so the OS still produces its crash report / core dump.
-     *        A null handler uninstalls.
-     */
-    void install_crash_handler(crash_handler handler);
 } // namespace core::os
