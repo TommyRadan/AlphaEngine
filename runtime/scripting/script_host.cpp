@@ -9,12 +9,14 @@
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 
 namespace
@@ -196,6 +198,29 @@ namespace
                   [](const scripting::script_property& a, const scripting::script_property& b)
                   { return a.name < b.name; });
         return properties;
+    }
+
+    // The profiler zone of a call to the script hook @p hook: one fixed name per lifecycle hook, so a zone
+    // costs no string building, and one shared name for any other.
+    [[maybe_unused]] const char* hook_zone_name(const char* hook) noexcept
+    {
+        constexpr std::pair<std::string_view, const char*> k_zones[] = {
+            {"on_start", "lua on_start"},
+            {"on_enable", "lua on_enable"},
+            {"on_fixed_update", "lua on_fixed_update"},
+            {"on_update", "lua on_update"},
+            {"on_disable", "lua on_disable"},
+            {"on_destroy", "lua on_destroy"},
+        };
+        const std::string_view name{hook};
+        for (const auto& [known, zone] : k_zones)
+        {
+            if (name == known)
+            {
+                return zone;
+            }
+        }
+        return "lua hook";
     }
 } // namespace
 
@@ -393,6 +418,7 @@ runtime::scripting::script_class& runtime::script_host::state::acquire(const std
 
 bool runtime::script_host::state::load(scripting::script_class& script)
 {
+    PROFILE_SCOPE("lua load script");
     std::string text;
     std::string error;
     if (!core::default_vfs().read_text_file(core::os::utf8_path(script.path), text, &error))
@@ -482,6 +508,7 @@ bool runtime::script_host::state::call(const sol::table& self,
                                        const double* delta_time,
                                        std::string& error)
 {
+    PROFILE_SCOPE(hook_zone_name(hook));
     lua_State* raw = lua.lua_state();
     const int top = lua_gettop(raw);
     lua_pushcfunction(raw, &message_handler);

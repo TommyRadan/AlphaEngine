@@ -8,6 +8,7 @@
 #include <assets/png_encode.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/time.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/texture.hpp>
@@ -43,6 +44,16 @@ void runtime::frame_capture::init(const diagnostics_settings& settings)
             m_stats_path.clear();
         }
     }
+
+    m_trace_path = settings.trace_path;
+#if !defined(ALPHAENGINE_PROFILING)
+    if (!m_trace_path.empty())
+    {
+        LOG_WRN("--trace-out needs a build with the CPU profiler's zones (ALPHAENGINE_PROFILER); none will be "
+                "written");
+        m_trace_path.clear();
+    }
+#endif
 }
 
 void runtime::frame_capture::after_frame(unsigned int frame_number,
@@ -166,4 +177,23 @@ void runtime::frame_capture::quit()
         m_stats.flush();
         m_stats.close();
     }
+#if defined(ALPHAENGINE_PROFILING)
+    if (!m_trace_path.empty())
+    {
+        const core::profiler::capture recorded = core::profiler::snapshot();
+        if (core::profiler::write_chrome_trace(recorded, core::os::utf8_path(m_trace_path)))
+        {
+            std::size_t zones = 0;
+            for (const core::profiler::thread_capture& thread : recorded.threads)
+            {
+                zones += thread.zones.size();
+            }
+            LOG_INF("Wrote %zu profiler zones on %zu threads to '%s'",
+                    zones,
+                    recorded.threads.size(),
+                    m_trace_path.c_str());
+        }
+        m_trace_path.clear();
+    }
+#endif
 }

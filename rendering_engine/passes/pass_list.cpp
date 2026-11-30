@@ -8,6 +8,8 @@
 #include <utility>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
+#include <core/string_id.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
 
 namespace rendering_engine
@@ -118,6 +120,7 @@ namespace rendering_engine
         }
 
         p->declare_io(added.declared);
+        added.zone_name = core::string_id{p->name()}.c_str();
         added.instance = std::move(p);
         pass* result = added.instance.get();
         m_entries.insert(m_entries.begin() + static_cast<std::ptrdiff_t>(position), std::move(added));
@@ -258,6 +261,7 @@ namespace rendering_engine
             {
                 continue;
             }
+            PROFILE_SCOPE(e.zone_name);
             const declared_access_scope access{ctx.resources, e.instance->name(), e.declared};
             e.instance->prepare(ctx);
         }
@@ -289,6 +293,7 @@ namespace rendering_engine
                 hooks->before_pass(encoder, i, name);
             }
             {
+                PROFILE_SCOPE(e.zone_name);
                 const declared_access_scope access{ctx.resources, name, e.declared};
                 p.record(encoder, ctx);
             }

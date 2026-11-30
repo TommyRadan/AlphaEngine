@@ -91,6 +91,15 @@ namespace runtime
          *        @c --stats-out.
          */
         std::string stats_path;
+
+        /**
+         * @brief Where to write, at exit, a Chrome trace (@c chrome://tracing, Perfetto) of the CPU profiler's
+         *        zones: what its per-thread rings still hold of the run's last frames. Needs a build with the
+         *        profiler's zones (the @c ALPHAENGINE_PROFILER CMake option; Debug builds by default). Empty (the
+         *        default) writes none. Set from @c diagnostics.trace_out in settings.json,
+         *        @c ALPHAENGINE_TRACE_OUT or @c --trace-out.
+         */
+        std::string trace_path;
     };
 
     /**

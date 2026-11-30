@@ -4,9 +4,11 @@
 #include <core/job_pool.hpp>
 
 #include <exception>
+#include <string>
 #include <utility>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
 
 namespace
 {
@@ -54,7 +56,7 @@ core::job_pool::job_pool()
     m_workers.reserve(count);
     for (unsigned int i = 0; i < count; ++i)
     {
-        m_workers.emplace_back([this] { worker_main(); });
+        m_workers.emplace_back([this, i] { worker_main(i); });
     }
 
     LOG_INF("job_pool: worker pool started with %u worker thread(s)", count);
@@ -118,7 +120,10 @@ bool core::job_pool::try_pop_locked(priority floor, job_fn& out)
 
 void core::job_pool::execute(job_fn& body)
 {
-    invoke_logged(body);
+    {
+        PROFILE_SCOPE("job");
+        invoke_logged(body);
+    }
     // The decrement carries the release so wait_idle's acquire load sees every
     // write the job made. The last one to reach zero wakes any idle waiter.
     if (m_in_flight.fetch_sub(1, std::memory_order_acq_rel) == 1)
@@ -142,8 +147,13 @@ bool core::job_pool::run_one_pending(priority floor)
     return true;
 }
 
-void core::job_pool::worker_main()
+void core::job_pool::worker_main(unsigned int index)
 {
+#if defined(ALPHAENGINE_PROFILING)
+    PROFILE_THREAD("worker " + std::to_string(index + 1));
+#else
+    static_cast<void>(index);
+#endif
     for (;;)
     {
         job_fn body;
@@ -173,6 +183,7 @@ void core::job_pool::parallel_for(std::size_t count, const std::function<void(st
     // workers, or the whole range fits in a single chunk.
     if (m_workers.empty() || count <= chunk)
     {
+        PROFILE_SCOPE("parallel_for inline");
         invoke_logged(
             [&]
             {
@@ -200,6 +211,7 @@ void core::job_pool::parallel_for(std::size_t count, const std::function<void(st
         enqueue(
             [&body, &state, begin, end]
             {
+                PROFILE_SCOPE("parallel_for chunk");
                 invoke_logged(
                     [&]
                     {

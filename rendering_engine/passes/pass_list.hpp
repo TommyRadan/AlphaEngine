@@ -226,6 +226,9 @@ namespace rendering_engine
             std::string placed_after;
             // The pass's declarations, collected when it was added.
             pass_io_builder declared;
+            // The pass's name, interned when it was added, for the CPU
+            // profiler's zones, which outlive the pass.
+            const char* zone_name{nullptr};
             bool enabled{true};
         };
 

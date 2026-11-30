@@ -13,6 +13,7 @@
 #include <assets/vertex.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
@@ -170,6 +171,7 @@ namespace rendering_engine
 
     gltf_model upload_gltf(assets::gltf_document document, asset_cache& cache, renderer& renderer)
     {
+        PROFILE_SCOPE("asset upload gltf");
         gltf_model model;
 
         // Every primitive through the cache. The builder only runs on a

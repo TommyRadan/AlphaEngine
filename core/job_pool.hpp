@@ -150,8 +150,9 @@ namespace core
         void wait_idle();
 
     private:
-        // Worker thread entry point: blocks for queued work and runs it.
-        void worker_main();
+        // Worker thread entry point: names the thread's profiler timeline after
+        // @p index, then blocks for queued work and runs it.
+        void worker_main(unsigned int index);
         // Pops and runs one queued job whose priority is at least @p floor,
         // returning false if none was ready.
         bool run_one_pending(priority floor);

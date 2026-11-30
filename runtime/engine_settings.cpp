@@ -57,17 +57,22 @@ namespace runtime
                 .with_cli("--stats-out")
                 .with_help("  --stats-out <file>       write each frame's passes, draw statistics and timings "
                            "as JSON Lines\n");
+            diagnostics_section.add_text("trace_out", &diagnostics_settings::trace_path)
+                .with_env("ALPHAENGINE_TRACE_OUT")
+                .with_cli("--trace-out")
+                .with_help("  --trace-out <file>       write the CPU profiler's zones as a Chrome trace at exit\n");
             diagnostics_section.set_log_resolved(
                 [](const diagnostics_settings& s)
                 {
                     LOG_INF("Diagnostics settings: frames=%u%s fail_on_error=%s screenshot='%s' (frame %u) "
-                            "stats_out='%s'",
+                            "stats_out='%s' trace_out='%s'",
                             s.frame_limit,
                             s.frame_limit == 0 ? " (run forever)" : "",
                             core::on_off(s.fail_on_error),
                             s.screenshot_path.c_str(),
                             s.screenshot_frame,
-                            s.stats_path.c_str());
+                            s.stats_path.c_str(),
+                            s.trace_path.c_str());
                 });
         }
 

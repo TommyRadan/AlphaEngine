@@ -16,6 +16,7 @@
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/time.hpp>
 #include <core/vfs/vfs.hpp>
 #include <platform/audio_device.hpp>
@@ -170,6 +171,9 @@ namespace runtime
             throw std::logic_error{"engine: another instance is already live"};
         }
         g_current_engine = this;
+        // Before the workers start, so the main thread's timeline is the
+        // profiler's first.
+        PROFILE_THREAD("main");
 
         // Construction order mirrors the declaration order in the header.
         // The settings arrive resolved (defaults, file, environment, command
@@ -555,6 +559,10 @@ namespace runtime
 
     void engine::tick()
     {
+        // A frame of the CPU profiler's timeline begins here, and its zone
+        // spans the whole tick.
+        PROFILE_FRAME();
+        PROFILE_SCOPE("frame");
         // Advance the clock first so its deltas describe the frame about to
         // be processed — the time since the previous tick — rather than the
         // one before it. The first tick reports a zero delta (see

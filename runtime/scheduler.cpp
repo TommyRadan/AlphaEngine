@@ -9,6 +9,8 @@
 #include <utility>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
+#include <core/string_id.hpp>
 #include <core/time.hpp>
 
 namespace
@@ -65,6 +67,8 @@ namespace runtime
         std::uint64_t id{0};
         stage where{stage::input};
         std::string name;
+        // The name, interned for the profiler, which keeps the pointer past this entry's lifetime.
+        const char* zone_name{nullptr};
         system_function run;
         system_options options;
         bool removed{false};
@@ -148,6 +152,7 @@ namespace runtime
         created->id = m_next_id++;
         created->where = where;
         created->name = std::move(name);
+        created->zone_name = core::string_id{created->name}.c_str();
         created->run = std::move(run);
         created->options = options;
         const std::uint64_t id = created->id;
@@ -264,6 +269,7 @@ namespace runtime
 
     void scheduler::run_stage(stage where, const frame_time& time)
     {
+        PROFILE_SCOPE(stage_name(where));
         const steady::time_point stage_start = steady::now();
         const bool paused = m_frame_scale <= 0.0;
         {
@@ -278,6 +284,7 @@ namespace runtime
                 {
                     continue;
                 }
+                PROFILE_SCOPE(system.zone_name);
                 const steady::time_point start = steady::now();
                 system.run(time);
                 system.frame_milliseconds += milliseconds_since(start);

@@ -6,6 +6,7 @@
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/time.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/debug_draw/axes_helper.hpp>
@@ -430,6 +431,7 @@ void rendering_engine::renderer::quit()
 
 void rendering_engine::renderer::render()
 {
+    PROFILE_SCOPE("render");
     auto& gpu = *m_services.device;
 
 #if _DEBUG
@@ -464,7 +466,10 @@ void rendering_engine::renderer::render()
     // walk land in this slot's copy of each buffer (see
     // buffer_usage_hint::dynamic_data), so they never race a frame still
     // in flight.
-    gpu.begin_frame();
+    {
+        PROFILE_SCOPE("gpu begin_frame");
+        gpu.begin_frame();
+    }
     m_in_frame = true;
     // The passes hold pointers into the world's proxies until render()
     // returns, however it returns.
@@ -560,15 +565,24 @@ void rendering_engine::renderer::render()
     // on this thread, before anything is recorded — so the record walk
     // below only encodes from finished state and the scene pass may hand
     // its chunks to the job pool's workers.
-    m_passes.prepare(ctx);
+    {
+        PROFILE_SCOPE("passes prepare");
+        m_passes.prepare(ctx);
+    }
 
     // One encoder records the pass list in order — each pass in a debug
     // group and between the profiler's timestamps — then submits.
     auto encoder = gpu.create_command_encoder();
     m_gpu_profiler.begin_frame(*encoder);
-    m_passes.record(*encoder, ctx, &m_gpu_profiler);
+    {
+        PROFILE_SCOPE("passes record");
+        m_passes.record(*encoder, ctx, &m_gpu_profiler);
+    }
     m_gpu_profiler.end_frame(*encoder);
-    gpu.submit(std::move(encoder));
+    {
+        PROFILE_SCOPE("gpu submit");
+        gpu.submit(std::move(encoder));
+    }
 
     // Carry this frame's camera state over for the next frame's
     // reprojection: the unjittered view-projection (the scene pass applies
@@ -589,7 +603,10 @@ void rendering_engine::renderer::render()
 
     // Close the frame: the device presents the swapchain image it
     // acquired for this frame.
-    gpu.end_frame();
+    {
+        PROFILE_SCOPE("gpu end_frame");
+        gpu.end_frame();
+    }
     m_in_frame = false;
 }
 

@@ -21,6 +21,7 @@
 #include <core/log.hpp>
 #include <core/os/directory_watcher.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
@@ -128,6 +129,7 @@ namespace rendering_engine
         // produce identical textures.
         uploaded_texture upload_image(gpu::device& gpu, const assets::image& image, assets::color_space space)
         {
+            PROFILE_SCOPE("asset upload texture");
             gpu::texture_descriptor descriptor{};
             descriptor.dimension = gpu::texture_dimension::d2;
             descriptor.format = rgba8_format(space);
@@ -164,6 +166,7 @@ namespace rendering_engine
                 return upload_image(gpu, decoded.image, space);
             }
 
+            PROFILE_SCOPE("asset upload texture");
             gpu::texture_descriptor descriptor{};
             descriptor.dimension = gpu::texture_dimension::d2;
             descriptor.format = texture_format_for(decoded.format, space);
@@ -562,6 +565,7 @@ namespace rendering_engine
 
     std::size_t asset_cache::pump()
     {
+        PROFILE_SCOPE("asset pump");
         std::vector<std::shared_ptr<pending_job>> completed;
         {
             std::lock_guard<std::mutex> lock{m_pending_mutex};
