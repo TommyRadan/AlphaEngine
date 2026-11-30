@@ -11,13 +11,17 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <core/job_pool.hpp>
 #include <core/log.hpp>
+#include <rendering_engine/gpu/backend/vulkan/vk_negotiate.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_translate.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
@@ -126,22 +130,24 @@ namespace rendering_engine::gpu::backend::vulkan
         }
 
         // Build a graphics VkPipeline for dynamic rendering into
-        // attachments of @p formats. The caller (vk_device::
-        // graphics_pipeline_for) holds the pipeline_descriptor and
-        // pipeline layout — this function is the per-format
-        // instantiation.
-        VkPipeline build_graphics_pipeline(vk_device& device,
-                                           const pipeline_descriptor& descriptor,
-                                           VkPipelineLayout layout,
+        // attachments of @p formats from @p inputs, the descriptor,
+        // layout and shader modules resolved on the main thread. Reads no
+        // device table, so a compile job runs it on any thread; the
+        // pipeline cache is internally synchronised.
+        VkPipeline build_graphics_pipeline(VkDevice dev,
+                                           VkPipelineCache cache,
+                                           const device_features& features,
+                                           const vk_graphics_build_inputs& inputs,
                                            const vk_rendering_formats& formats)
         {
+            const pipeline_descriptor& descriptor = inputs.descriptor;
+            const VkPipelineLayout layout = inputs.layout;
             const uint32_t color_count = formats.color_count;
             const VkSampleCountFlagBits samples = formats.samples;
             // A stage whose feature the device did not grant cannot be
             // part of a pipeline (vkCreateGraphicsPipelines would be
             // rejected outright); the gap itself was logged once at
             // device creation.
-            const device_features& features = device.features();
             if (descriptor.geometry_shader.valid() && !features.geometry_shader)
             {
                 LOG_ERR("vk_device: pipeline attaches a geometry shader but the device has no geometryShader "
@@ -157,29 +163,24 @@ namespace rendering_engine::gpu::backend::vulkan
             }
 
             std::vector<VkPipelineShaderStageCreateInfo> stages;
-            const auto attach = [&](shader_module module, VkShaderStageFlagBits stage_bit)
+            constexpr std::array<VkShaderStageFlagBits, 5> stage_bits{VK_SHADER_STAGE_VERTEX_BIT,
+                                                                      VK_SHADER_STAGE_FRAGMENT_BIT,
+                                                                      VK_SHADER_STAGE_GEOMETRY_BIT,
+                                                                      VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
+                                                                      VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT};
+            for (size_t i = 0; i < stage_bits.size(); ++i)
             {
-                if (!module.valid())
+                if (inputs.modules[i] == VK_NULL_HANDLE)
                 {
-                    return;
-                }
-                auto* sm = device.lookup_shader_module(module);
-                if (sm == nullptr || sm->object == VK_NULL_HANDLE)
-                {
-                    return;
+                    continue;
                 }
                 VkPipelineShaderStageCreateInfo si{};
                 si.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-                si.stage = stage_bit;
-                si.module = sm->object;
+                si.stage = stage_bits[i];
+                si.module = inputs.modules[i];
                 si.pName = "main";
                 stages.push_back(si);
-            };
-            attach(descriptor.vertex_shader, VK_SHADER_STAGE_VERTEX_BIT);
-            attach(descriptor.fragment_shader, VK_SHADER_STAGE_FRAGMENT_BIT);
-            attach(descriptor.geometry_shader, VK_SHADER_STAGE_GEOMETRY_BIT);
-            attach(descriptor.tessellation_control_shader, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT);
-            attach(descriptor.tessellation_evaluation_shader, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
+            }
 
             std::vector<VkVertexInputBindingDescription> vk_bindings;
             std::vector<VkVertexInputAttributeDescription> vk_attributes;
@@ -292,10 +293,9 @@ namespace rendering_engine::gpu::backend::vulkan
             }
             if (independent && !features.independent_blend)
             {
-                static bool warned = false;
-                if (!warned)
+                static std::atomic<bool> warned{false};
+                if (!warned.exchange(true))
                 {
-                    warned = true;
                     LOG_WRN("vk_device: per-attachment blend states differ but the device has no independentBlend "
                             "feature; every attachment blends like attachment 0");
                 }
@@ -353,8 +353,7 @@ namespace rendering_engine::gpu::backend::vulkan
             gpi.renderPass = VK_NULL_HANDLE;
 
             VkPipeline result = VK_NULL_HANDLE;
-            const VkResult r =
-                vkCreateGraphicsPipelines(device.vk_handle(), device.pipeline_cache(), 1, &gpi, nullptr, &result);
+            const VkResult r = vkCreateGraphicsPipelines(dev, cache, 1, &gpi, nullptr, &result);
             if (r != VK_SUCCESS)
             {
                 LOG_ERR("vkCreateGraphicsPipelines failed: %s (stages=%u)",
@@ -380,46 +379,304 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return {};
         }
-
         record.front_face = to_vk_front_face(descriptor.rasterizer.front);
+        record.graphics_variants = std::make_shared<vk_graphics_variant_table>();
+        record.build_inputs = make_build_inputs(record);
 
-        // Defer VkPipeline creation to the first pass that binds it; the
-        // attachment formats it will draw into are not known yet.
-        // graphics_pipeline_for builds and caches a variant on demand.
         pipeline h{};
         h.id = m_pipelines.insert(record);
+        // Compile the variants the pipeline will draw with now, on the
+        // job pool, for the formats it names or the pre-warm list.
+        if (vk_pipeline* inserted = m_pipelines.lookup(h.id))
+        {
+            schedule_ahead_compiles(*inserted);
+        }
         return h;
+    }
+
+    std::shared_ptr<const vk_graphics_build_inputs> vk_device::make_build_inputs(const vk_pipeline& record)
+    {
+        auto inputs = std::make_shared<vk_graphics_build_inputs>();
+        inputs->descriptor = record.descriptor;
+        inputs->layout = record.layout;
+        const std::array<shader_module, 5> modules{record.descriptor.vertex_shader,
+                                                   record.descriptor.fragment_shader,
+                                                   record.descriptor.geometry_shader,
+                                                   record.descriptor.tessellation_control_shader,
+                                                   record.descriptor.tessellation_evaluation_shader};
+        for (size_t i = 0; i < modules.size(); ++i)
+        {
+            if (!modules[i].valid())
+            {
+                continue;
+            }
+            if (const vk_shader_module* module = m_shader_modules.lookup(modules[i].id))
+            {
+                inputs->modules[i] = module->object;
+            }
+        }
+        return inputs;
+    }
+
+    bool vk_device::resolve_rendering_formats(const attachment_formats& formats, vk_rendering_formats& out) const
+    {
+        out = {};
+        out.samples = to_vk_sample_count(formats.sample_count);
+        if (formats.swapchain)
+        {
+            out.color[0] = m_swapchain.surface_format();
+            out.color_count = 1;
+            if (formats.has_depth)
+            {
+                out.depth = m_physical_device.vk_format_for(m_swapchain.depth_format());
+                const VkImageAspectFlags aspect = aspect_for_vk_format(out.depth);
+                out.stencil = (aspect & VK_IMAGE_ASPECT_STENCIL_BIT) != 0u ? out.depth : VK_FORMAT_UNDEFINED;
+            }
+            return out.color[0] != VK_FORMAT_UNDEFINED;
+        }
+        out.color_count = formats.color_count < max_color_attachments ? formats.color_count : max_color_attachments;
+        for (uint32_t i = 0; i < out.color_count; ++i)
+        {
+            if (is_depth_texture_format(formats.color[i]))
+            {
+                return false;
+            }
+            out.color[i] = m_physical_device.vk_format_for(formats.color[i]);
+        }
+        if (formats.has_depth)
+        {
+            if (!is_depth_texture_format(formats.depth))
+            {
+                return false;
+            }
+            out.depth = m_physical_device.vk_format_for(formats.depth);
+            const VkImageAspectFlags aspect = aspect_for_vk_format(out.depth);
+            out.stencil = (aspect & VK_IMAGE_ASPECT_STENCIL_BIT) != 0u ? out.depth : VK_FORMAT_UNDEFINED;
+        }
+        return out.color_count > 0 || formats.has_depth;
+    }
+
+    bool vk_device::compile_variant(vk_graphics_variant& variant, const vk_graphics_build_inputs& inputs)
+    {
+        // Whoever holds the lock compiles; whoever comes second finds the
+        // variant ready and returns, so a pass that binds a variant a job
+        // has not reached yet compiles it itself rather than wait for the
+        // job pool, and the job then finds nothing to do.
+        const std::lock_guard<std::mutex> lock(variant.build_mutex);
+        if (variant.ready.load(std::memory_order_acquire))
+        {
+            return false;
+        }
+        const VkPipeline object =
+            build_graphics_pipeline(m_device.handle(), m_pipeline_cache.handle(), m_features, inputs, variant.formats);
+        if (object == VK_NULL_HANDLE)
+        {
+            LOG_ERR("vk_device: vkCreateGraphicsPipelines failed for a pipeline variant (%u colour attachments)",
+                    variant.formats.color_count);
+        }
+        variant.object.store(object, std::memory_order_relaxed);
+        variant.ready.store(true, std::memory_order_release);
+        return true;
+    }
+
+    void vk_device::schedule_compile(vk_pipeline& record, const attachment_formats& formats)
+    {
+        vk_rendering_formats resolved{};
+        if (!resolve_rendering_formats(formats, resolved))
+        {
+            LOG_ERR("vk_device: attachment formats named for a pipeline are not renderable; nothing is compiled "
+                    "ahead for them");
+            return;
+        }
+        bool added = false;
+        vk_graphics_variant* variant = record.graphics_variants->find_or_add(resolved, added);
+        if (variant == nullptr)
+        {
+            LOG_ERR("vk_device: a pipeline has more than %u attachment-format variants; no more are compiled",
+                    vk_graphics_variant_table::capacity);
+            return;
+        }
+        if (!added)
+        {
+            return;
+        }
+        // The job owns what it reads: the variant table (the variant
+        // lives in it) and the build inputs, so neither the pipeline's
+        // destruction nor a hot reload pulls them from under it. Both
+        // retire the variant first (cancel_compiles, finish_pending_
+        // compiles), after which the job finds it ready and returns.
+        auto job = [this, table = record.graphics_variants, inputs = record.build_inputs, variant]
+        {
+            static_cast<void>(table);
+            if (compile_variant(*variant, *inputs))
+            {
+                m_compiled_ahead.fetch_add(1, std::memory_order_relaxed);
+            }
+        };
+        if (m_compile_jobs != nullptr)
+        {
+            m_compile_jobs->dispatch(std::move(job));
+        }
+        else
+        {
+            job();
+        }
+    }
+
+    void vk_device::schedule_ahead_compiles(vk_pipeline& record)
+    {
+        if (record.is_compute || record.graphics_variants == nullptr)
+        {
+            return;
+        }
+        if (!record.descriptor.attachments.empty())
+        {
+            for (const attachment_formats& formats : record.descriptor.attachments)
+            {
+                schedule_compile(record, formats);
+            }
+            return;
+        }
+        for (const attachment_formats& formats : m_prewarm_formats)
+        {
+            if (pipeline_prewarms_for(record.descriptor, formats))
+            {
+                schedule_compile(record, formats);
+            }
+        }
+    }
+
+    void vk_device::prewarm_attachment_formats(const attachment_formats& formats)
+    {
+        for (const attachment_formats& known : m_prewarm_formats)
+        {
+            if (same_attachment_formats(known, formats))
+            {
+                return;
+            }
+        }
+        m_prewarm_formats.push_back(formats);
+        m_pipelines.for_each(
+            [&](vk_pipeline& record)
+            {
+                if (!record.is_compute && pipeline_prewarms_for(record.descriptor, formats))
+                {
+                    schedule_compile(record, formats);
+                }
+            });
+    }
+
+    void vk_device::set_pipeline_compile_jobs(core::job_pool* jobs)
+    {
+        if (jobs == m_compile_jobs)
+        {
+            return;
+        }
+        // The jobs handed to the previous pool may not have run; compile
+        // what they would have, here, and let the pool run them out (each
+        // then finds its variant ready), so that pool may go.
+        finish_pending_compiles();
+        if (m_compile_jobs != nullptr)
+        {
+            m_compile_jobs->wait_idle();
+        }
+        m_compile_jobs = jobs;
+    }
+
+    pipeline_compile_stats vk_device::compile_stats() const
+    {
+        pipeline_compile_stats stats{};
+        stats.compiled_ahead = m_compiled_ahead.load(std::memory_order_relaxed);
+        stats.compiled_while_recording = m_compiled_while_recording.load(std::memory_order_relaxed);
+        stats.compiled_while_recording_this_frame = m_compiled_this_frame.load(std::memory_order_relaxed);
+        return stats;
+    }
+
+    void vk_device::finish_pending_compiles()
+    {
+        m_pipelines.for_each(
+            [&](vk_pipeline& record)
+            {
+                if (record.is_compute || record.graphics_variants == nullptr)
+                {
+                    return;
+                }
+                vk_graphics_variant_table& table = *record.graphics_variants;
+                const uint32_t n = table.count.load(std::memory_order_acquire);
+                for (uint32_t i = 0; i < n; ++i)
+                {
+                    if (compile_variant(*table.slots[i], *record.build_inputs))
+                    {
+                        m_compiled_ahead.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }
+            });
+    }
+
+    std::vector<VkPipeline> vk_device::cancel_compiles(vk_pipeline& record)
+    {
+        std::vector<VkPipeline> objects;
+        if (record.graphics_variants == nullptr)
+        {
+            return objects;
+        }
+        vk_graphics_variant_table& table = *record.graphics_variants;
+        const uint32_t n = table.count.load(std::memory_order_acquire);
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            // Waits out a compile in progress; a job that has not started
+            // finds the variant ready and returns without compiling.
+            vk_graphics_variant& variant = *table.slots[i];
+            const std::lock_guard<std::mutex> lock(variant.build_mutex);
+            const VkPipeline object = variant.object.exchange(VK_NULL_HANDLE, std::memory_order_relaxed);
+            if (object != VK_NULL_HANDLE)
+            {
+                objects.push_back(object);
+            }
+            variant.ready.store(true, std::memory_order_release);
+        }
+        return objects;
     }
 
     VkPipeline vk_device::graphics_pipeline_for(pipeline handle, const vk_rendering_formats& formats)
     {
         auto* record = m_pipelines.lookup(handle.id);
-        if (record == nullptr || record->is_compute)
+        if (record == nullptr || record->is_compute || record->graphics_variants == nullptr)
         {
             return VK_NULL_HANDLE;
         }
-        // The secondary encoders of a parallel render pass bind from
-        // several threads at once, and the first bind of a pipeline
-        // into new formats appends to its variant cache, so the lookup
-        // and the build are serialised here. The cache is otherwise
-        // touched (rebuilt, destroyed) on the main thread alone, outside
-        // any fork.
-        const std::lock_guard<std::mutex> lock(m_pipeline_variant_mutex);
-        for (const auto& v : record->graphics_variants)
+        // The secondaries of a parallel render pass bind from several
+        // threads at once. A variant compiled ahead is read without a
+        // lock; one still pending, or one nothing named, is compiled here
+        // under that variant's own lock, which is what warm-up leaves to
+        // the passes and what the counters report.
+        vk_graphics_variant_table& table = *record->graphics_variants;
+        vk_graphics_variant* variant = table.find(formats);
+        if (variant != nullptr && variant->ready.load(std::memory_order_acquire))
         {
-            if (v.formats == formats && v.object != VK_NULL_HANDLE)
+            return variant->object.load(std::memory_order_relaxed);
+        }
+        if (variant == nullptr)
+        {
+            bool added = false;
+            variant = table.find_or_add(formats, added);
+            if (variant == nullptr)
             {
-                return v.object;
+                LOG_ERR("vk_device::graphics_pipeline_for: the pipeline has more than %u attachment-format variants",
+                        vk_graphics_variant_table::capacity);
+                return VK_NULL_HANDLE;
             }
         }
-        VkPipeline pipe = build_graphics_pipeline(*this, record->descriptor, record->layout, formats);
-        if (pipe == VK_NULL_HANDLE)
+        if (compile_variant(*variant, *record->build_inputs))
         {
-            LOG_ERR("vk_device::graphics_pipeline_for: vkCreateGraphicsPipelines failed");
-            return VK_NULL_HANDLE;
+            m_compiled_while_recording.fetch_add(1, std::memory_order_relaxed);
+            m_compiled_this_frame.fetch_add(1, std::memory_order_relaxed);
+            LOG_DBG("vk_device: pipeline %llu compiled while recording for %u colour attachment(s)%s",
+                    static_cast<unsigned long long>(handle.id),
+                    formats.color_count,
+                    formats.depth != VK_FORMAT_UNDEFINED ? " and depth" : "");
         }
-        record->graphics_variants.push_back({formats, pipe});
-        return pipe;
+        return variant->object.load(std::memory_order_relaxed);
     }
 
     pipeline vk_device::create_compute_pipeline(const compute_pipeline_descriptor& descriptor)
@@ -482,15 +739,7 @@ namespace rendering_engine::gpu::backend::vulkan
             return;
         }
         VkDevice dev = m_device.handle();
-        std::vector<VkPipeline> graphics_objects;
-        graphics_objects.reserve(record->graphics_variants.size());
-        for (auto& v : record->graphics_variants)
-        {
-            if (v.object != VK_NULL_HANDLE)
-            {
-                graphics_objects.push_back(v.object);
-            }
-        }
+        std::vector<VkPipeline> graphics_objects = cancel_compiles(*record);
         VkPipeline compute_object = record->compute_object;
         VkPipelineLayout layout = record->layout;
         // The pipeline objects might still be bound by an in-flight
@@ -512,7 +761,8 @@ namespace rendering_engine::gpu::backend::vulkan
                     vkDestroyPipelineLayout(dev, layout, nullptr);
                 }
             });
-        record->graphics_variants.clear();
+        record->graphics_variants.reset();
+        record->build_inputs.reset();
         record->compute_object = VK_NULL_HANDLE;
         record->layout = VK_NULL_HANDLE;
         m_pipelines.remove(handle.id);
@@ -593,7 +843,10 @@ namespace rendering_engine::gpu::backend::vulkan
 
         // 2. Swap the new objects in, so every pipeline build below
         //    resolves the replaced handles to the new code; undone if
-        //    any build fails.
+        //    any build fails. Every variant compile still pending runs
+        //    first, with the modules it was scheduled with, so the
+        //    rebuild below sees every variant ready.
+        finish_pending_compiles();
         for (staged_module& module : staged)
         {
             vk_shader_module* record = m_shader_modules.lookup(module.handle.id);
@@ -613,6 +866,7 @@ namespace rendering_engine::gpu::backend::vulkan
         struct rebuilt_graphics
         {
             vk_pipeline* record{nullptr};
+            std::shared_ptr<const vk_graphics_build_inputs> inputs;
             std::vector<VkPipeline> objects;
         };
         struct rebuilt_compute
@@ -649,11 +903,16 @@ namespace rendering_engine::gpu::backend::vulkan
                 {
                     return;
                 }
-                rebuilt_graphics rebuilt{&record, {}};
-                for (const auto& variant : record.graphics_variants)
+                rebuilt_graphics rebuilt{&record, make_build_inputs(record), {}};
+                const vk_graphics_variant_table& table = *record.graphics_variants;
+                const uint32_t variant_total = table.count.load(std::memory_order_acquire);
+                for (uint32_t i = 0; i < variant_total; ++i)
                 {
-                    const VkPipeline object =
-                        build_graphics_pipeline(*this, record.descriptor, record.layout, variant.formats);
+                    const VkPipeline object = build_graphics_pipeline(m_device.handle(),
+                                                                      m_pipeline_cache.handle(),
+                                                                      m_features,
+                                                                      *rebuilt.inputs,
+                                                                      table.slots[i]->formats);
                     if (object == VK_NULL_HANDLE)
                     {
                         failed = true;
@@ -703,16 +962,19 @@ namespace rendering_engine::gpu::backend::vulkan
         size_t variant_count = 0;
         for (rebuilt_graphics& rebuilt : graphics)
         {
-            auto& variants = rebuilt.record->graphics_variants;
-            for (size_t i = 0; i < variants.size(); ++i)
+            // Outside any recording, so no bind reads the variants while
+            // they change.
+            vk_graphics_variant_table& table = *rebuilt.record->graphics_variants;
+            for (size_t i = 0; i < rebuilt.objects.size(); ++i)
             {
-                if (variants[i].object != VK_NULL_HANDLE)
+                const VkPipeline previous = table.slots[i]->object.exchange(rebuilt.objects[i]);
+                if (previous != VK_NULL_HANDLE)
                 {
-                    retired_pipelines.push_back(variants[i].object);
+                    retired_pipelines.push_back(previous);
                 }
-                variants[i].object = rebuilt.objects[i];
                 ++variant_count;
             }
+            rebuilt.record->build_inputs = rebuilt.inputs;
         }
         for (const rebuilt_compute& rebuilt : computes)
         {

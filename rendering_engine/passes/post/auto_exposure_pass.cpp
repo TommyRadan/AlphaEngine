@@ -111,6 +111,8 @@ namespace rendering_engine
             descriptor.blend = blend;
             descriptor.rasterizer = rasterizer;
             descriptor.bind_group_layouts.push_back(layout);
+            // Every reduction step writes an rgba16f target, without depth.
+            descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba16_float)};
             return gpu.create_pipeline(descriptor);
         };
         m_luminance_pipeline = make_pipeline(m_luminance_shader, m_texture_layout);

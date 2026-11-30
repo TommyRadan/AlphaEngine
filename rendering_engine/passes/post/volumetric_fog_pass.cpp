@@ -178,6 +178,10 @@ namespace rendering_engine
             descriptor.blend = blend;
             descriptor.rasterizer = rasterizer;
             descriptor.bind_group_layouts.assign(layouts.begin(), layouts.end());
+            // The march, the upsample and the composite all write an rgba16f
+            // image without depth: the pass's own targets or the HDR scene
+            // colour.
+            descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba16_float)};
             return gpu.create_pipeline(descriptor);
         };
 

@@ -102,6 +102,8 @@ namespace rendering_engine
         // Only the light group: the model matrices come from the vertex
         // stream, so there is no per-draw set.
         pipeline_descriptor.bind_group_layouts.push_back(light_layout);
+        // Every shadow pass renders a depth32f shadow map alone.
+        pipeline_descriptor.attachments = {gpu::attachment_formats::depth_only(gpu::texture_format::depth32_float)};
         instanced.pipeline = device.create_pipeline(pipeline_descriptor);
 
         return instanced;
@@ -160,6 +162,8 @@ namespace rendering_engine
         pipeline_descriptor.bind_group_layouts.push_back(skinned.skin_layout);
         // The caster pushes its PerDraw block, as a single draw does.
         pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
+        // Every shadow pass renders a depth32f shadow map alone.
+        pipeline_descriptor.attachments = {gpu::attachment_formats::depth_only(gpu::texture_format::depth32_float)};
         skinned.pipeline = device.create_pipeline(pipeline_descriptor);
 
         return skinned;

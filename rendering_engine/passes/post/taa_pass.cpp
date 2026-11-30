@@ -108,6 +108,8 @@ namespace rendering_engine
         pipeline_descriptor.blend = blend;
         pipeline_descriptor.rasterizer = rasterizer;
         pipeline_descriptor.bind_group_layouts.push_back(m_resolve_layout);
+        // It resolves into its rgba8 history targets, without depth.
+        pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba8_unorm)};
         m_resolve_pipeline = gpu.create_pipeline(pipeline_descriptor);
 
         // The resolve bind groups sample the LDR image and the motion

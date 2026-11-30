@@ -11,11 +11,13 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <vulkan/vulkan.h>
 
 #include <rendering_engine/gpu/backend/vulkan/vk_allocator.hpp>
+#include <rendering_engine/gpu/backend/vulkan/vk_pipeline_variants.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
@@ -173,25 +175,18 @@ namespace rendering_engine::gpu::backend::vulkan
         VkDescriptorSetLayout object{VK_NULL_HANDLE};
     };
 
-    // The attachment formats of a dynamic-rendering instance: what a
-    // graphics pipeline is compiled against
-    // (VkPipelineRenderingCreateInfo) and what a secondary command buffer
-    // inherits (VkCommandBufferInheritanceRenderingInfo). Two passes
-    // whose attachments agree on these share every pipeline variant,
-    // whatever their extent, load / store ops, mip, layer or image, so
-    // every cascade, cube face and mip of a chain draws with one
-    // VkPipeline and a resize keeps them all. Entries of @c color past
-    // @c color_count are VK_FORMAT_UNDEFINED; @c stencil is the depth
-    // format when it carries a stencil plane, otherwise undefined.
-    struct vk_rendering_formats
+    // What compiling a graphics pipeline variant needs besides the
+    // formats, resolved on the main thread so a compile job reads no
+    // device table: the descriptor, the layout and the shader modules of
+    // the vertex, fragment, geometry, tessellation control and
+    // tessellation evaluation stages (null where the stage is unused).
+    // Shared by the pipeline record and its in-flight compile jobs, and
+    // replaced, not changed, when a hot reload swaps a module.
+    struct vk_graphics_build_inputs
     {
-        std::array<VkFormat, max_color_attachments> color{};
-        uint32_t color_count{0};
-        VkFormat depth{VK_FORMAT_UNDEFINED};
-        VkFormat stencil{VK_FORMAT_UNDEFINED};
-        VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
-
-        bool operator==(const vk_rendering_formats&) const = default;
+        pipeline_descriptor descriptor;
+        VkPipelineLayout layout{VK_NULL_HANDLE};
+        std::array<VkShaderModule, 5> modules{};
     };
 
     struct vk_pipeline
@@ -208,18 +203,16 @@ namespace rendering_engine::gpu::backend::vulkan
 
         // A graphics pipeline_descriptor materialises as one VkPipeline
         // per set of attachment formats it is drawn into (the HDR scene
-        // target, a depth-only shadow map, the window backbuffer...),
-        // built by @c vk_device::graphics_pipeline_for and cached here.
+        // target, a depth-only shadow map, the window backbuffer...).
         // The formats are the whole key: front face is dynamic state the
         // encoder sets per target orientation, so nothing about a
         // particular target, its extent or its images reaches the
         // pipeline, and a variant stays valid for the pipeline's life.
-        struct variant
-        {
-            vk_rendering_formats formats{};
-            VkPipeline object{VK_NULL_HANDLE};
-        };
-        std::vector<variant> graphics_variants;
+        // Variants are compiled ahead of the draw on the job pool (see
+        // vk_device::schedule_ahead_compiles) or, for formats nothing
+        // named, by the first bind (vk_device::graphics_pipeline_for).
+        std::shared_ptr<vk_graphics_variant_table> graphics_variants;
+        std::shared_ptr<const vk_graphics_build_inputs> build_inputs;
 
         // The front face the descriptor asks for in the engine's Y-up
         // convention; the encoder supplies it (or its reverse, for a
@@ -227,8 +220,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // state after each bind.
         VkFrontFace front_face{VK_FRONT_FACE_COUNTER_CLOCKWISE};
 
-        // Stored descriptor used to lazy-build the graphics
-        // variants. Empty for compute pipelines.
+        // The descriptor the pipeline was created from: the vertex
+        // strides and push-constant ranges the encoder checks against.
+        // Empty for compute pipelines.
         pipeline_descriptor descriptor;
     };
 

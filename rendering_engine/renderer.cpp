@@ -51,6 +51,13 @@
 
 namespace
 {
+    // The HDR scene target's attachments: what the scene, skybox and
+    // depth pre-passes render into and the material pipelines are
+    // compiled ahead for.
+    constexpr rendering_engine::gpu::texture_format scene_color_format =
+        rendering_engine::gpu::texture_format::rgba16_float;
+    constexpr rendering_engine::gpu::texture_format scene_depth_format = rendering_engine::gpu::texture_format::depth24;
+
     // Brackets the frame the renderer records on its world (see
     // render_world::begin_frame).
     class world_frame_scope
@@ -185,6 +192,18 @@ void rendering_engine::renderer::init(const render_services& services)
     // Allocate the off-screen HDR scene-colour target and the LDR target
     // at the current backbuffer size (on_resize recreates them later).
     create_color_targets(width, height);
+
+    // The attachment formats the passes that draw material pipelines
+    // render into: the scene and skybox passes the HDR scene target, the
+    // depth pre-pass its depth alone, the UI and debug passes the
+    // backbuffer without depth. Every material pipeline is compiled for
+    // the ones it fits as it is created, ahead of its first draw, and none
+    // of them depends on the drawable's size, so a resize compiles
+    // nothing.
+    services.device->prewarm_attachment_formats(
+        gpu::attachment_formats::single_color(scene_color_format, true, scene_depth_format));
+    services.device->prewarm_attachment_formats(gpu::attachment_formats::depth_only(scene_depth_format));
+    services.device->prewarm_attachment_formats(gpu::attachment_formats::backbuffer(false));
 
     // Temporal AA is decided once, up front: it decides whether the TAA
     // pass is registered, which gates the projection jitter the scene pass
@@ -693,11 +712,11 @@ void rendering_engine::renderer::create_color_targets(uint32_t width, uint32_t h
     // instead of straight to the swapchain so tonemap, bloom and any
     // other post effect can sample real HDR luminance.
     gpu::render_target_descriptor scene_color_descriptor{};
-    scene_color_descriptor.color = {{gpu::texture_format::rgba16_float}};
+    scene_color_descriptor.color = {{scene_color_format}};
     scene_color_descriptor.width = width;
     scene_color_descriptor.height = height;
     scene_color_descriptor.with_depth = true;
-    scene_color_descriptor.depth.format = gpu::texture_format::depth24;
+    scene_color_descriptor.depth.format = scene_depth_format;
     m_scene_color_target = gpu.create_render_target(scene_color_descriptor);
     m_scene_color_texture = gpu.render_target_color_texture(m_scene_color_target);
 

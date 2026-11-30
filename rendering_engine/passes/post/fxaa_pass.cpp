@@ -101,6 +101,8 @@ namespace rendering_engine
         pipeline_descriptor.rasterizer = rasterizer;
         pipeline_descriptor.bind_group_layouts.push_back(m_input_layout);
 
+        // It writes the backbuffer, without depth.
+        pipeline_descriptor.attachments = {gpu::attachment_formats::backbuffer(false)};
         m_pipeline = gpu.create_pipeline(pipeline_descriptor);
     }
 

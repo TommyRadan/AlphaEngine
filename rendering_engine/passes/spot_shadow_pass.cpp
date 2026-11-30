@@ -140,6 +140,8 @@ namespace rendering_engine
         pipeline_descriptor.bind_group_layouts.push_back(m_light_layout);
         // The casters push their PerDraw block; there is no per-draw set.
         pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
+        // It renders the depth32f shadow map alone.
+        pipeline_descriptor.attachments = {gpu::attachment_formats::depth_only(gpu::texture_format::depth32_float)};
         m_pipeline = gpu.create_pipeline(pipeline_descriptor);
 
         // Instanced casters rasterize with the same state through the

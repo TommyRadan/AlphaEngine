@@ -55,10 +55,12 @@
  * buffer: a command pool per lane and frame slot, reset with the
  * frame's primary pool), which the job pool's workers record at once
  * while the main thread waits, and the primary then executes in order.
- * The two device paths a worker can reach — the lazy per-format
- * VkPipeline build (graphics_pipeline_for) and the multi-buffered
- * region sync a bind performs (ensure_host_region_current) — are
- * serialised by a mutex each; every other lookup is a read of state
+ * The two device paths a worker can reach that change state — the
+ * per-format VkPipeline variants (graphics_pipeline_for, read without a
+ * lock once compiled, compiled under a lock per variant otherwise) and
+ * the multi-buffered region sync a bind performs
+ * (ensure_host_region_current, under a mutex) — synchronise
+ * themselves; every other lookup is a read of state
  * the main thread leaves alone for the duration of the fork. Device
  * memory comes from the
  * Vulkan Memory Allocator (vk_allocator.hpp): every buffer and image is
@@ -76,6 +78,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -130,6 +133,9 @@ namespace rendering_engine::gpu::backend::vulkan
         bind_group_layout create_bind_group_layout(const bind_group_layout_descriptor& descriptor) override;
         pipeline create_pipeline(const pipeline_descriptor& descriptor) override;
         pipeline create_compute_pipeline(const compute_pipeline_descriptor& descriptor) override;
+        void prewarm_attachment_formats(const attachment_formats& formats) override;
+        void set_pipeline_compile_jobs(core::job_pool* jobs) override;
+        pipeline_compile_stats compile_stats() const override;
         bind_group create_bind_group(const bind_group_descriptor& descriptor) override;
         query_set create_query_set(const query_set_descriptor& descriptor) override;
 
@@ -311,16 +317,26 @@ namespace rendering_engine::gpu::backend::vulkan
         // the view cannot be created.
         VkImageView attachment_image_view(vk_texture& tex, uint32_t mip, uint32_t layer);
 
-        // Look up — or lazily build — the @c VkPipeline for @p handle
-        // compiled against the attachment formats @p formats. The
-        // engine creates pipelines once but binds them in passes with
-        // different attachments (the HDR scene target, a shadow map,
-        // the swapchain), so each pipeline_descriptor materialises into
-        // one VkPipeline per set of formats it draws into. The cache is
-        // owned by the pipeline record and torn down with it; nothing
-        // about a target but its formats is in the key, so a variant is
-        // never stale.
+        // The @c VkPipeline for @p handle compiled against the
+        // attachment formats @p formats. The engine creates pipelines
+        // once but binds them in passes with different attachments (the
+        // HDR scene target, a shadow map, the swapchain), so each
+        // pipeline_descriptor materialises into one VkPipeline per set
+        // of formats it draws into. The variants are owned by the
+        // pipeline record and torn down with it; nothing about a target
+        // but its formats is in the key, so a variant is never stale.
+        // One compiled ahead is returned without a lock; one still
+        // pending, or one no pipeline or pre-warm entry named, is
+        // compiled here, on the recording thread, and counted in
+        // compile_stats.
         VkPipeline graphics_pipeline_for(pipeline handle, const vk_rendering_formats& formats);
+
+        // Compile every pipeline variant whose compile job has not run
+        // yet, on this thread (the main thread, outside any recording):
+        // before a hot reload swaps modules, before the job pool goes,
+        // and before a shader module a pending compile reads is
+        // destroyed.
+        void finish_pending_compiles();
 
         // -- Resource states ------------------------------------------------
         //
@@ -451,6 +467,31 @@ namespace rendering_engine::gpu::backend::vulkan
         // A compute VkPipeline over @p module and @p layout, through the
         // pipeline cache; VK_NULL_HANDLE (logged) on failure.
         VkPipeline build_compute_pipeline(VkShaderModule module, VkPipelineLayout layout);
+
+        // -- Ahead-of-draw graphics pipeline compiles
+        //    (vk_device_pipeline.cpp) ---------------------------------
+
+        // The descriptor, layout and resolved shader modules of
+        // @p record, for its compile jobs.
+        std::shared_ptr<const vk_graphics_build_inputs> make_build_inputs(const vk_pipeline& record);
+        // The VkFormats @p formats names on this device (the swapchain's
+        // own for the backbuffer); false when they cannot be rendered
+        // into (a colour format for depth or the reverse, or nothing).
+        bool resolve_rendering_formats(const attachment_formats& formats, vk_rendering_formats& out) const;
+        // Compile @p variant from @p inputs under its lock unless it is
+        // ready; true when this call compiled it. Any thread.
+        bool compile_variant(vk_graphics_variant& variant, const vk_graphics_build_inputs& inputs);
+        // Add the variant for @p formats to @p record and hand its
+        // compile to the job pool (or run it here without one); nothing
+        // when the variant exists.
+        void schedule_compile(vk_pipeline& record, const attachment_formats& formats);
+        // schedule_compile for every set @p record names, or, when it
+        // names none, every pre-warm entry it fits.
+        void schedule_ahead_compiles(vk_pipeline& record);
+        // Retire every variant of @p record: wait out a compile in
+        // progress, keep pending jobs from compiling, and hand back the
+        // VkPipelines built so far for the caller to destroy.
+        std::vector<VkPipeline> cancel_compiles(vk_pipeline& record);
         // The sampler substituted for a texture whose own sampler
         // failed to create, so a null sampler never reaches a
         // combined-image-sampler descriptor.
@@ -492,14 +533,23 @@ namespace rendering_engine::gpu::backend::vulkan
         vk_swapchain m_swapchain{
             m_instance, m_physical_device, m_device, m_frame, [this] { return recreate_swapchain(); }};
 
-        // Serialise the two device paths the secondary encoders of a
-        // parallel render pass reach from several threads at once (see
-        // the file comment): the lazy VkPipeline variant build and cache
-        // (graphics_pipeline_for) and the multi-buffered region sync a
-        // bind performs (ensure_host_region_current). Uncontended on
-        // the serial path.
-        std::mutex m_pipeline_variant_mutex;
+        // Serialises the multi-buffered region sync a bind performs
+        // (ensure_host_region_current), which the secondary encoders of
+        // a parallel render pass reach from several threads at once (see
+        // the file comment). Uncontended on the serial path. The
+        // pipeline variants synchronise per variant
+        // (vk_graphics_variant_table).
         std::mutex m_host_region_mutex;
+
+        // The pre-warm list (prewarm_attachment_formats), the job pool
+        // ahead-of-draw compiles run on, and what they have compiled
+        // (compile_stats); the counters are bumped from compile jobs and
+        // recording threads.
+        std::vector<attachment_formats> m_prewarm_formats;
+        core::job_pool* m_compile_jobs{nullptr};
+        std::atomic<uint64_t> m_compiled_ahead{0};
+        std::atomic<uint64_t> m_compiled_while_recording{0};
+        std::atomic<uint32_t> m_compiled_this_frame{0};
 
         VkSampler m_fallback_sampler{VK_NULL_HANDLE};
 
