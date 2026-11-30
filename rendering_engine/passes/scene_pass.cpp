@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <functional>
 #include <memory>
 
 #include <core/job_pool.hpp>
@@ -497,20 +496,24 @@ namespace rendering_engine
         // Every survivor's item gets a sort key from @ref make_sort_key
         // right after it is collected: the queue from the item's material
         // (opaque or transparent), the view-space depth to the draw's world
-        // bounds centre (0 for a draw with no bounds), and the item's own
-        // pipeline id. The single per-frame list is then sorted by that
-        // key ascending, which — by construction of the key — sorts
-        // opaque items front-to-back for early-Z rejection and transparent
-        // ones back-to-front so blending composites correctly, with the
-        // pipeline id as a further tie-break within equal depth; the
-        // material instance breaks any remaining tie so a run of identical
-        // keys still shares one bind-group rebind. The sort is stable, so
-        // within equal keys submission order still applies.
+        // bounds centre (0 for a draw with no bounds), the item's own
+        // pipeline id and its material's rank — the order in which this
+        // walk first met the instance, so the order follows the proxies and
+        // not heap addresses. The items are then sorted by that key through
+        // small index entries (@ref sort_draw_entries) and gathered in that
+        // order, which by construction of the key groups the opaque queue
+        // by pipeline, then material, then front-to-back depth bucket, so
+        // each state is bound once, and draws the transparent queue
+        // back-to-front so blending composites correctly. Equal keys keep
+        // their material ranks together, then submission order.
         const core::math::frustum& view_frustum = ctx.active_camera->frustum;
         const core::math::mat4& view_matrix = ctx.active_camera->view;
         const uint32_t camera_mask = ctx.active_camera->culling_mask;
         uint32_t submitted = 0;
         uint32_t culled = 0;
+        m_collected.clear();
+        m_sort_entries.clear();
+        m_material_ranks.clear();
         for (const mesh_draw& draw : ctx.scene_draws)
         {
             if ((draw.layer_mask & camera_mask) == 0)
@@ -526,10 +529,10 @@ namespace rendering_engine
                 continue;
             }
             ++submitted;
-            const std::size_t first_item = m_items.size();
+            const std::size_t first_item = m_collected.size();
             if (draw.drawable)
             {
-                m_items.push_back(draw.item);
+                m_collected.push_back(draw.item);
             }
 
             float view_depth = 0.0f;
@@ -542,24 +545,24 @@ namespace rendering_engine
                 // fit its cascades.
                 view_depth = -(view_matrix * core::math::vec4{centre, 1.0f}).z;
             }
-            for (std::size_t i = first_item; i < m_items.size(); ++i)
+            for (std::size_t i = first_item; i < m_collected.size(); ++i)
             {
-                draw_item& item = m_items[i];
+                draw_item& item = m_collected[i];
                 const render_queue queue =
                     item.mat->params().transparent ? render_queue::transparent : render_queue::opaque;
-                item.sort_key = make_sort_key(queue, view_depth, item.mat->pipeline(item.mirrored).id);
+                const uint32_t rank =
+                    m_material_ranks.try_emplace(item.mat, static_cast<uint32_t>(m_material_ranks.size()))
+                        .first->second;
+                item.sort_key = make_sort_key(queue, view_depth, item.mat->pipeline(item.mirrored).id, rank);
+                m_sort_entries.push_back({item.sort_key, rank, static_cast<uint32_t>(i)});
             }
         }
-        std::stable_sort(m_items.begin(),
-                         m_items.end(),
-                         [](const draw_item& a, const draw_item& b)
-                         {
-                             if (a.sort_key != b.sort_key)
-                             {
-                                 return a.sort_key < b.sort_key;
-                             }
-                             return std::less<const material*>{}(a.mat, b.mat);
-                         });
+        sort_draw_entries(m_sort_entries);
+        m_items.reserve(m_collected.size());
+        for (const draw_sort_entry& entry : m_sort_entries)
+        {
+            m_items.push_back(m_collected[entry.index]);
+        }
 
         // Resolve, in list order, the pipeline each item binds in each
         // dispatch, so the dispatches — which may run on worker threads

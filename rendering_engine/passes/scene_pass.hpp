@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
@@ -27,7 +28,8 @@ namespace rendering_engine
      *        layer-filters and frustum-culls the frame's mesh draws
      *        (@ref frame_context::scene_draws, one per mesh proxy) against
      *        the camera, collects the survivors' draw items, sorts them by
-     *        render queue / depth / pipeline via @ref draw_item::sort_key,
+     *        @ref draw_item::sort_key (opaque by pipeline, material and
+     *        depth bucket; transparent back-to-front),
      *        and dispatches them. Every draw reaches the pass as a mesh
      *        proxy's @ref draw_item; @ref record runs no event listener.
      *
@@ -70,9 +72,10 @@ namespace rendering_engine
      * @ref render_stats::submitted / @ref render_stats::culled. Each
      * survivor's item is then keyed by @ref make_sort_key from the item's
      * material queue (opaque or transparent), the view-space depth to the
-     * draw's bounds centre, and the item's pipeline, so the final sort
-     * draws opaque geometry front-to-back and transparent geometry
-     * back-to-front.
+     * draw's bounds centre, the item's pipeline and its material's rank,
+     * so the final sort draws opaque geometry grouped by state — each
+     * pipeline and material bound once, front-to-back within a group —
+     * and transparent geometry back-to-front.
      *
      * Owns the per-frame bind-group layout (the @ref view_globals block at
      * binding 0 and the packed lights block at binding 2, both in slot 0;
@@ -298,6 +301,13 @@ namespace rendering_engine
         std::vector<draw_item> m_items;
         std::vector<item_pipelines> m_pipelines;
         size_t m_depth_item_end{0};
+
+        // Scratch for @ref prepare's sort, reused across frames: the items
+        // as collected, their sort entries, and the rank of each material
+        // instance, in the order the frame first met it.
+        std::vector<draw_item> m_collected;
+        std::vector<draw_sort_entry> m_sort_entries;
+        std::unordered_map<const material*, uint32_t> m_material_ranks;
 
         // Draw count above which a dispatch is recorded in parallel and
         // the fewest draws per chunk (0: never); fixed at construction.

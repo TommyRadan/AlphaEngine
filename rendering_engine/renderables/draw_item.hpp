@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <span>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -27,39 +29,92 @@ namespace rendering_engine
         transparent = 1,
     };
 
+    // The largest material rank @ref make_sort_key keeps apart: a rank
+    // above it shares the last value, which only costs batching.
+    inline constexpr uint32_t max_material_rank = 0xFFFFu;
+
     // Packs @p queue, the item's @p view_depth (view-space depth — camera-
     // forward positive — to its world bounds centre, or 0 for a draw with
-    // no bounds) and @p pipeline_id into the 64-bit key a
-    // pass sorts draw_item by: [63:56] the queue, [55:24] a monotonic
-    // 32-bit encoding of the depth, [23:0] the pipeline id. A negative
-    // depth (behind the camera) is clamped to 0 first, so the encoding —
-    // the depth float's raw bit pattern, which orders the same as the
-    // float for every non-negative value — stays order-preserving. The
-    // transparent queue's depth bits are then bitwise complemented, so a
-    // plain ascending sort over the whole key still gives each queue the
-    // order it wants: opaque's bits rise with depth (nearest first),
-    // transparent's complemented bits fall with depth (farthest first).
-    inline uint64_t make_sort_key(render_queue queue, float view_depth, uint64_t pipeline_id) noexcept
+    // no bounds), its @p pipeline_id and its @p material_rank (the
+    // material instance's place in the frame, see @ref draw_sort_entry)
+    // into the 64-bit key a pass sorts draw items by. A negative depth
+    // (behind the camera) is clamped to 0 first; the depth float's raw bit
+    // pattern then orders the same as the float, so a plain ascending sort
+    // over the whole key gives each queue the order it wants:
+    //
+    // - opaque: [63:56] the queue, [55:32] the pipeline id (24 bits),
+    //   [31:16] the material rank, [15:0] a coarse depth bucket (the top
+    //   16 bits of the depth float: its exponent and 7 mantissa bits, a
+    //   bucket under 1% of the depth wide). State comes first, so draws
+    //   sharing a pipeline and a material run together and the pass binds
+    //   each once; within a run they go front-to-back by bucket, which
+    //   keeps most of the early-Z rejection.
+    // - transparent: [63:56] the queue, [55:24] the full depth bits,
+    //   complemented so they fall with depth, [23:0] the pipeline id.
+    //   Depth comes first and draws go back-to-front, the order blending
+    //   needs; the material rank does not reach the key and only breaks
+    //   ties (see @ref sort_draw_entries).
+    //
+    // The opaque queue sorts before the transparent one whatever the rest.
+    inline uint64_t
+    make_sort_key(render_queue queue, float view_depth, uint64_t pipeline_id, uint32_t material_rank) noexcept
     {
         const float clamped_depth = view_depth > 0.0f ? view_depth : 0.0f;
-        uint32_t depth_bits = std::bit_cast<uint32_t>(clamped_depth);
+        const uint32_t depth_bits = std::bit_cast<uint32_t>(clamped_depth);
+        const uint64_t queue_bits = uint64_t{static_cast<uint8_t>(queue)} << 56;
         if (queue == render_queue::transparent)
         {
-            depth_bits = ~depth_bits;
+            return queue_bits | (uint64_t{~depth_bits} << 24) | (pipeline_id & 0xFFFFFFu);
         }
-        return (uint64_t{static_cast<uint8_t>(queue)} << 56) | (uint64_t{depth_bits} << 24) | (pipeline_id & 0xFFFFFFu);
+        const uint64_t rank = std::min(material_rank, max_material_rank);
+        return queue_bits | ((pipeline_id & 0xFFFFFFu) << 32) | (rank << 16) | (depth_bits >> 16);
+    }
+
+    // One item of a list a pass sorts: the item's @ref make_sort_key key,
+    // the rank of its material instance (the order in which the pass first
+    // met each instance this frame, so it follows the submission order and
+    // not heap addresses) and the item's index in the unsorted list. A pass
+    // sorts these small entries instead of whole @ref draw_item records,
+    // then gathers the items in the sorted order.
+    struct draw_sort_entry
+    {
+        uint64_t key{0};
+        uint32_t material_rank{0};
+        uint32_t index{0};
+    };
+
+    // Sorts @p entries by key, then material rank, then index. The order is
+    // total, so the result does not depend on the sort's stability or on
+    // where anything lives in memory: equal keys draw the same material's
+    // items together, in submission order.
+    inline void sort_draw_entries(std::span<draw_sort_entry> entries)
+    {
+        std::sort(entries.begin(),
+                  entries.end(),
+                  [](const draw_sort_entry& a, const draw_sort_entry& b)
+                  {
+                      if (a.key != b.key)
+                      {
+                          return a.key < b.key;
+                      }
+                      if (a.material_rank != b.material_rank)
+                      {
+                          return a.material_rank < b.material_rank;
+                      }
+                      return a.index < b.index;
+                  });
     }
 
     // One draw the pass can dispatch. The renderer fills this struct from a
     // mesh proxy (@ref mesh_draw_builder) or a UI proxy's quad group
-    // (@ref ui_draw_builder); a pass that cares about draw
-    // order (the scene pass) fills @ref sort_key from it afterwards and
-    // sorts the collected items by that key, falling back to the material
-    // instance on a tie, then walks them, issuing @c set_pipeline only
-    // when the pipeline changes and rebinding the per-material group only
-    // when the instance changes; a pass that does not build a sort key
-    // (the ui and debug passes) sorts by (pipeline id, material instance)
-    // directly instead. An invalid @ref index_buffer means non-indexed
+    // (@ref ui_draw_builder); a pass that cares about draw order (the
+    // scene pass) fills @ref sort_key from it afterwards, sorts the
+    // collected items by that key (see @ref sort_draw_entries), then walks
+    // them, issuing @c set_pipeline only when the pipeline changes and
+    // rebinding the per-material group only when the instance changes
+    // (see @ref draw_state_tracker); the ui pass walks its items in paint
+    // order without sorting, and the debug pass sorts by pipeline and
+    // material instance directly. An invalid @ref index_buffer means non-indexed
     // draw — the pass calls @c draw(vertex_count) instead of
     // @c draw_indexed(index_count).
     //
@@ -128,12 +183,10 @@ namespace rendering_engine
         bool mirrored{false};
 
         // Sort key a pass computes for this item with @ref make_sort_key
-        // once every field above is filled: the render queue, a depth term
-        // and the pipeline id packed into one 64-bit word so a single
-        // ascending @c std::stable_sort orders a frame's items. Zero — the
-        // opaque queue at zero depth — until such a pass fills it; the ui
-        // and debug passes leave it at that and sort by pipeline and
-        // material instance directly instead.
+        // once every field above is filled: the render queue, the pipeline
+        // id, the material rank and a depth term packed into one 64-bit
+        // word, so one ascending sort orders a frame's items. Zero until
+        // such a pass fills it; the ui and debug passes leave it at that.
         uint64_t sort_key{0};
     };
 } // namespace rendering_engine
