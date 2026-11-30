@@ -7,6 +7,8 @@ target_sources(alpha_render PRIVATE
     frame_graph.cpp
     frame_graph.hpp
     frame_resources.hpp
+    light_cluster_pass.cpp
+    light_cluster_pass.hpp
     pass.hpp
     pass_list.cpp
     pass_list.hpp

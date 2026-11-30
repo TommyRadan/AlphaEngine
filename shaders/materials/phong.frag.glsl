@@ -4,7 +4,8 @@
 #version 450
 
 // Blinn-Phong lit surface: ambient + per-light diffuse and specular for
-// the packed directional, point and spot lights, the directional / spot
+// the packed directional lights and the point and spot lights of the
+// fragment's light cluster, the directional / spot
 // casters' shadows, and distance fog. The per-frame, lights, shadow and
 // fog code is shared with standard_material through the includes.
 //
@@ -14,6 +15,7 @@
 #include "include/bindings.glsl"
 #include "include/per_frame.glsl"
 #include "include/lights.glsl"
+#include "include/light_clusters.glsl"
 #include "include/shadows.glsl"
 #include "include/fog.glsl"
 
@@ -67,52 +69,56 @@ void main()
         }
     }
 
-    for (int i = 0; i < u_lights.counts.y; ++i)
+    // The point and spot lights of this fragment's cluster, in packed
+    // order: its point lights first, then its spot lights.
+    uvec2 cluster = light_cluster(worldPosition);
+    for (uint k = 0u; k < cluster.y; ++k)
     {
-        LocalLight light = point_light(i);
+        int index = int(light_cluster_indices[cluster.x + k]);
+        LocalLight light = local_lights[index];
         vec3 toLight = light.position.xyz - worldPosition;
         float dist = length(toLight);
-        float range = light.attenuation.x;
-        if (range > 0.0 && dist > range)
+        if (index < u_lights.counts.y)
         {
-            continue;
+            float range = light.attenuation.x;
+            if (range > 0.0 && dist > range)
+            {
+                continue;
+            }
+            vec3 L = toLight / max(dist, 0.0001);
+            float constant = light.attenuation.y;
+            float linear = light.attenuation.z;
+            float quadratic = light.attenuation.w;
+            float atten = 1.0 / (constant + linear * dist + quadratic * dist * dist);
+            vec3 radiance = light.color.rgb * atten;
+            float nDotL = max(dot(N, L), 0.0);
+            result += nDotL * radiance * diffuseAlbedo;
+            if (nDotL > 0.0)
+            {
+                vec3 H = normalize(L + V);
+                float nDotH = max(dot(N, H), 0.0);
+                result += pow(nDotH, shininess) * radiance * specularColor;
+            }
         }
-        vec3 L = toLight / max(dist, 0.0001);
-        float constant = light.attenuation.y;
-        float linear = light.attenuation.z;
-        float quadratic = light.attenuation.w;
-        float atten = 1.0 / (constant + linear * dist + quadratic * dist * dist);
-        vec3 radiance = light.color.rgb * atten;
-        float nDotL = max(dot(N, L), 0.0);
-        result += nDotL * radiance * diffuseAlbedo;
-        if (nDotL > 0.0)
+        else
         {
-            vec3 H = normalize(L + V);
-            float nDotH = max(dot(N, H), 0.0);
-            result += pow(nDotH, shininess) * radiance * specularColor;
-        }
-    }
-
-    for (int i = 0; i < u_lights.counts.z; ++i)
-    {
-        LocalLight light = spot_light(i);
-        vec3 toLight = light.position.xyz - worldPosition;
-        float dist = length(toLight);
-        vec3 L = toLight / max(dist, 0.0001);
-        float atten = spot_attenuation(light, L, dist);
-        if (atten <= 0.0)
-        {
-            continue;
-        }
-        vec3 radiance = light.color.rgb * atten;
-        float shadow = spot_shadow(worldPosition, i, N, L);
-        float nDotL = max(dot(N, L), 0.0);
-        result += shadow * nDotL * radiance * diffuseAlbedo;
-        if (nDotL > 0.0)
-        {
-            vec3 H = normalize(L + V);
-            float nDotH = max(dot(N, H), 0.0);
-            result += shadow * pow(nDotH, shininess) * radiance * specularColor;
+            int i = index - u_lights.counts.y;
+            vec3 L = toLight / max(dist, 0.0001);
+            float atten = spot_attenuation(light, L, dist);
+            if (atten <= 0.0)
+            {
+                continue;
+            }
+            vec3 radiance = light.color.rgb * atten;
+            float shadow = spot_shadow(worldPosition, i, N, L);
+            float nDotL = max(dot(N, L), 0.0);
+            result += shadow * nDotL * radiance * diffuseAlbedo;
+            if (nDotL > 0.0)
+            {
+                vec3 H = normalize(L + V);
+                float nDotH = max(dot(N, H), 0.0);
+                result += shadow * pow(nDotH, shininess) * radiance * specularColor;
+            }
         }
     }
 

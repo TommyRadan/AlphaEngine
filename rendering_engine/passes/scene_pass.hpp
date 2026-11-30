@@ -81,8 +81,9 @@ namespace rendering_engine
      * and transparent geometry back-to-front.
      *
      * Owns the per-frame bind-group layout (the @ref view_globals block at
-     * binding 0, the packed lights block at binding 2 and the local-light
-     * storage buffer, all in slot 0;
+     * binding 0, the packed lights block at binding 2, the local-light
+     * storage buffer and the light cluster pass's grid and lists, all in
+     * slot 0;
      * plus the directional cascade block and its depth array with the
      * comparison sampler, and the omni and spot shadow blocks and maps, at
      * the numbers in gpu/shader_bindings.hpp).
@@ -157,6 +158,9 @@ namespace rendering_engine
             io.read_optional(frame_resources::directional_shadow);
             io.read_optional(frame_resources::point_shadow);
             io.read_optional(frame_resources::spot_shadow);
+            // The lit materials shade each fragment with its cluster's
+            // lights, so the clusters must be assigned first.
+            io.read(frame_resources::light_clusters);
             // Loaded rather than cleared on frames the depth pre-pass ran.
             io.read_optional(frame_resources::depth_prepass);
             io.read_optional(frame_resources::scene_depth);
@@ -220,9 +224,11 @@ namespace rendering_engine
         };
 
         // (Re)builds @ref m_frame_bind_group when it does not exist yet or
-        // a shadow map differs from the one it was built with; a null
-        // shadow binds nothing for that kind. Called by @ref prepare.
-        void update_frame_bind_groups(const directional_shadow_data* shadow,
+        // a shadow map or a light cluster buffer differs from the one it
+        // was built with; a null shadow binds nothing for that kind.
+        // Called by @ref prepare.
+        void update_frame_bind_groups(const light_cluster_data& clusters,
+                                      const directional_shadow_data* shadow,
                                       const point_shadow_data* point_shadow,
                                       const spot_shadow_data* spot_shadow);
 
@@ -294,6 +300,9 @@ namespace rendering_engine
         gpu::sampler m_bound_shadow_sampler{};
         gpu::texture m_bound_point_shadow_map{};
         gpu::texture m_bound_spot_shadow_map{};
+
+        // The light cluster pass's buffers the group above binds.
+        light_cluster_data m_bound_clusters{};
 
         // Non-owning; filled each prepare() with this frame's draw stats.
         // Owned by the renderer, which outlives the pass. Null

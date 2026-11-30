@@ -23,6 +23,7 @@
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/passes/depth_prepass.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
+#include <rendering_engine/passes/light_cluster_pass.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/point_shadow_pass.hpp>
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
@@ -324,6 +325,10 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::move(shadow), pass_placement::in(render_stage::shadow));
     add_pass(std::move(point_shadow), pass_placement::in(render_stage::shadow));
     add_pass(std::move(spot_shadow), pass_placement::in(render_stage::shadow));
+    // The light clusters head the scene stage: every lit material the
+    // scene pass draws walks its fragment's cluster.
+    add_pass(std::make_unique<light_cluster_pass>(device, m_local_light_budget),
+             pass_placement::in(render_stage::scene));
     add_pass(std::move(depth_pre), pass_placement::in(render_stage::scene));
     add_pass(std::move(scene), pass_placement::in(render_stage::scene));
     add_pass(std::move(skybox), pass_placement::in(render_stage::scene));
