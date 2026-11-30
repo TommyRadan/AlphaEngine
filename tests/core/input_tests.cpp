@@ -544,6 +544,88 @@ TEST_CASE("input: per-player rebinds survive a save and load of the user binding
     CHECK(nlohmann::json::parse(tests::read_file(again)) == saved);
 }
 
+TEST_CASE("input: a rebind's dead zone, scale and threshold survive a save and load of the user bindings file")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.path() / "input.json";
+
+    {
+        input_fixture fixture{1};
+        core::input& input = fixture.input;
+        input.bind_action("fire", {core::action_binding::from_key(core::key_code::space)});
+        input.bind_axis("look_x", {core::axis_binding::from_key_pair(core::key_code::a, core::key_code::d)});
+        input.rebind_action(0,
+                            "fire",
+                            {core::action_binding::from_gamepad_axis(
+                                 core::gamepad_axis_code::right_trigger, core::axis_sign::positive, 0.75f),
+                             core::action_binding::from_gamepad_axis(core::gamepad_axis_code::left_trigger,
+                                                                     core::axis_sign::positive)});
+        input.rebind_axis(0,
+                          "look_x",
+                          {core::axis_binding::from_gamepad_axis(core::gamepad_axis_code::right_x, 0.25f, 2.0f),
+                           core::axis_binding::from_key_pair(core::key_code::left, core::key_code::right)});
+        REQUIRE(input.save_user_bindings(file));
+    }
+
+    // A tuned binding is written as an object; one with the default tuning stays a bare string.
+    const nlohmann::json saved = nlohmann::json::parse(tests::read_file(file));
+    CHECK(saved["players"]["0"]["actions"]["fire"] ==
+          nlohmann::json::parse(R"([{"binding": "gamepad_axis:right_trigger+", "threshold": 0.75},
+                                    "gamepad_axis:left_trigger+"])"));
+    CHECK(saved["players"]["0"]["axes"]["look_x"] ==
+          nlohmann::json::parse(R"([{"binding": "gamepad_axis:right_x", "dead_zone": 0.25, "scale": 2.0},
+                                    "key_pair:left,right"])"));
+
+    input_fixture fixture{1};
+    core::input& input = fixture.input;
+    REQUIRE(input.load_user_bindings(file));
+    input.bind_action("fire", {core::action_binding::from_key(core::key_code::space)});
+    input.bind_axis("look_x", {core::axis_binding::from_key_pair(core::key_code::a, core::key_code::d)});
+    fixture.connect(3);
+
+    // The default threshold of 0.5 would already fire at 0.6; the saved 0.75 does not.
+    fixture.axis(3, core::gamepad_axis_code::right_trigger, 0.6f);
+    CHECK_FALSE(input.is_action_down("fire"));
+    fixture.axis(3, core::gamepad_axis_code::right_trigger, 0.8f);
+    CHECK(input.is_action_down("fire"));
+    fixture.axis(3, core::gamepad_axis_code::right_trigger, 0.0f);
+    fixture.axis(3, core::gamepad_axis_code::left_trigger, 0.6f);
+    CHECK(input.is_action_down("fire"));
+    fixture.axis(3, core::gamepad_axis_code::left_trigger, 0.0f);
+
+    // Dead zone 0.25 (inside the default 0.15's live range) and scale 2: 0.625 is halfway from 0.25 to 1.
+    fixture.axis(3, core::gamepad_axis_code::right_x, 0.2f);
+    CHECK(input.get_axis("look_x") == 0.0f);
+    fixture.axis(3, core::gamepad_axis_code::right_x, 0.625f);
+    CHECK(input.get_axis("look_x") == doctest::Approx(1.0f));
+
+    // Saving again writes the same document.
+    const std::filesystem::path again = directory.path() / "again.json";
+    REQUIRE(input.save_user_bindings(again));
+    CHECK(nlohmann::json::parse(tests::read_file(again)) == saved);
+}
+
+TEST_CASE("input: a user bindings file of bare binding strings loads with the default tuning")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.write_file("input.json", R"({"players": {"0": {
+        "actions": {"fire": ["gamepad_axis:right_trigger+", 7]},
+        "axes": {"look_x": ["gamepad_axis:right_x"]}}}})");
+
+    input_fixture fixture{1};
+    core::input& input = fixture.input;
+    REQUIRE(input.load_user_bindings(file));
+    input.bind_action("fire", {core::action_binding::from_key(core::key_code::space)});
+    input.bind_axis("look_x", {core::axis_binding::from_key_pair(core::key_code::a, core::key_code::d)});
+    fixture.connect(3);
+
+    fixture.axis(3, core::gamepad_axis_code::right_trigger, 0.6f);
+    CHECK(input.is_action_down("fire"));
+    // The default dead zone of 0.15 and scale of 1: 0.575 is halfway from 0.15 to 1.
+    fixture.axis(3, core::gamepad_axis_code::right_x, 0.575f);
+    CHECK(input.get_axis("look_x") == doctest::Approx(0.5f));
+}
+
 TEST_CASE("input: a missing or malformed user bindings file is refused")
 {
     tests::temporary_directory directory;
