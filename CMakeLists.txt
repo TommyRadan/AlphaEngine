@@ -186,6 +186,25 @@ endfunction()
 alpha_windows_manifest(AlphaEngine)
 alpha_windows_manifest(alpha_tests)
 
+# The CPU profiler's zone macros (core/profiler.hpp). "auto" defines
+# ALPHAENGINE_PROFILING for Debug configurations only (a generator
+# expression, so multi-config generators agree), "on" for every
+# configuration and "off" for none; without the definition PROFILE_SCOPE,
+# PROFILE_FRAME and PROFILE_THREAD compile to nothing. The definition is
+# public on alpha_core, so every module that includes the header sees the
+# same value.
+set(ALPHAENGINE_PROFILER "auto" CACHE STRING
+    "CPU profiler zones: auto (Debug configurations), on (every configuration) or off")
+set_property(CACHE ALPHAENGINE_PROFILER PROPERTY STRINGS auto on off)
+string(TOLOWER "${ALPHAENGINE_PROFILER}" ALPHAENGINE_PROFILER_MODE)
+if(ALPHAENGINE_PROFILER_MODE STREQUAL "auto")
+    target_compile_definitions(alpha_core PUBLIC $<$<CONFIG:Debug>:ALPHAENGINE_PROFILING>)
+elseif(ALPHAENGINE_PROFILER_MODE STREQUAL "on")
+    target_compile_definitions(alpha_core PUBLIC ALPHAENGINE_PROFILING)
+elseif(NOT ALPHAENGINE_PROFILER_MODE STREQUAL "off")
+    message(FATAL_ERROR "ALPHAENGINE_PROFILER must be auto, on or off (got '${ALPHAENGINE_PROFILER}')")
+endif()
+
 add_subdirectory(core)
 add_subdirectory(platform)
 add_subdirectory(assets)

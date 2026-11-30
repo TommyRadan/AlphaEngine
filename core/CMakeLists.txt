@@ -14,6 +14,8 @@ target_sources(alpha_core PRIVATE
     log.cpp
     log.hpp
     pool.hpp
+    profiler.cpp
+    profiler.hpp
     settings.cpp
     settings.hpp
     settings_parse.cpp
