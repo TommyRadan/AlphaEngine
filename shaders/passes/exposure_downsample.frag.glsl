@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // Auto exposure (auto_exposure_pass), stage 2: one step of the metering
 // reduction, a quarter of the source size in each axis. The output texel's
 // centre sits on the middle corner of its 4 x 4 source block, so four
@@ -14,7 +16,9 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 0, binding = 0) uniform texture2D source_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler source_sampler;
+#define source sampler2D(source_texture, source_sampler)
 
 void main()
 {

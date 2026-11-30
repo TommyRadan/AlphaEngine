@@ -39,7 +39,10 @@ namespace rendering_engine::gpu::backend::vulkan
         // has_dynamic_offset) let one group over one buffer serve many
         // draws, so a small budget covers them.
         constexpr uint32_t k_base_dynamic_uniform_buffers = 64;
-        constexpr uint32_t k_base_combined_image_samplers = 2048;
+        // Every texture slot is a sampled image plus a sampler
+        // descriptor (see bind_group.hpp), so the two budgets match.
+        constexpr uint32_t k_base_sampled_images = 2048;
+        constexpr uint32_t k_base_samplers = 2048;
         constexpr uint32_t k_base_storage_buffers = 64;
         constexpr uint32_t k_base_storage_images = 64;
         constexpr uint32_t k_max_growth_shift = 4;
@@ -152,7 +155,8 @@ namespace rendering_engine::gpu::backend::vulkan
         budget.max_sets = k_base_sets * scale;
         budget.uniform_buffers = k_base_uniform_buffers * scale;
         budget.dynamic_uniform_buffers = k_base_dynamic_uniform_buffers * scale;
-        budget.combined_image_samplers = k_base_combined_image_samplers * scale;
+        budget.sampled_images = k_base_sampled_images * scale;
+        budget.samplers = k_base_samplers * scale;
         budget.storage_buffers = k_base_storage_buffers * scale;
         budget.storage_images = k_base_storage_images * scale;
         return budget;

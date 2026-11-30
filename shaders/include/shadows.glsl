@@ -38,7 +38,9 @@ layout(set = 0, binding = BINDING_SHADOW, std140) uniform Shadow
 // The cascades, one layer each, read through a depth-comparison sampler:
 // every lookup compares the reference depth against the four nearest
 // texels in hardware and returns the bilinearly weighted lit fraction.
-layout(set = 0, binding = BINDING_SHADOW_MAP) uniform sampler2DArrayShadow shadowMap;
+layout(set = 0, binding = BINDING_SHADOW_MAP) uniform texture2DArray shadowMap_texture;
+layout(set = 0, binding = BINDING_SHADOW_MAP + BINDING_SAMPLER_OFFSET) uniform samplerShadow shadowMap_sampler;
+#define shadowMap sampler2DArrayShadow(shadowMap_texture, shadowMap_sampler)
 
 // Omni (point-light) shadow data, also owned by the scene pass: the six
 // face view-projections the point shadow pass rendered with, the
@@ -56,7 +58,9 @@ layout(set = 0, binding = BINDING_POINT_SHADOW, std140) uniform PointShadow
     vec4 params;
 } u_point_shadow;
 
-layout(set = 0, binding = BINDING_POINT_SHADOW_MAP) uniform samplerCube pointShadowMap;
+layout(set = 0, binding = BINDING_POINT_SHADOW_MAP) uniform textureCube pointShadowMap_texture;
+layout(set = 0, binding = BINDING_POINT_SHADOW_MAP + BINDING_SAMPLER_OFFSET) uniform sampler pointShadowMap_sampler;
+#define pointShadowMap samplerCube(pointShadowMap_texture, pointShadowMap_sampler)
 
 // Spot-light shadow data, also owned by the scene pass: a single
 // perspective map for the first shadow-casting spot light. params:
@@ -67,7 +71,9 @@ layout(set = 0, binding = BINDING_SPOT_SHADOW, std140) uniform SpotShadow
     vec4 params;
 } u_spot_shadow;
 
-layout(set = 0, binding = BINDING_SPOT_SHADOW_MAP) uniform sampler2D spotShadowMap;
+layout(set = 0, binding = BINDING_SPOT_SHADOW_MAP) uniform texture2D spotShadowMap_texture;
+layout(set = 0, binding = BINDING_SPOT_SHADOW_MAP + BINDING_SAMPLER_OFFSET) uniform sampler spotShadowMap_sampler;
+#define spotShadowMap sampler2D(spotShadowMap_texture, spotShadowMap_sampler)
 
 // The shadow term of one cascade for the fragment at worldPosition, with
 // slope = 1 - dot(N, L) scaling the cascade's receiver bias. The kernel

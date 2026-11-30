@@ -58,7 +58,9 @@ layout(set = 1, binding = BINDING_VOLUMETRIC_FOG_PARAMS, std140) uniform Volumet
     mat4 inverseProjection;
 } u_fog;
 
-layout(set = 1, binding = BINDING_VOLUMETRIC_FOG_DEPTH) uniform sampler2D sceneDepth;
+layout(set = 1, binding = BINDING_VOLUMETRIC_FOG_DEPTH) uniform texture2D sceneDepth_texture;
+layout(set = 1, binding = BINDING_VOLUMETRIC_FOG_DEPTH + BINDING_SAMPLER_OFFSET) uniform sampler sceneDepth_sampler;
+#define sceneDepth sampler2D(sceneDepth_texture, sceneDepth_sampler)
 
 // Bounds that keep a pixel's cost fixed however many lights the scene
 // has: only the first few point and spot lights scatter into the fog.

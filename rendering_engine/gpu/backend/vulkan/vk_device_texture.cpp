@@ -259,8 +259,8 @@ namespace rendering_engine::gpu::backend::vulkan
         };
 
         // The sampling view names one aspect: the depth plane of a
-        // depth-stencil image, since a combined-image-sampler
-        // descriptor cannot reference both.
+        // depth-stencil image, since a sampled-image descriptor cannot
+        // reference both.
         VkImageViewCreateInfo vi{};
         vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vi.image = record.image;

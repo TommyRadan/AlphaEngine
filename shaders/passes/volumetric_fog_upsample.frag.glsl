@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // Volumetric fog, stage 2 of 3 (volumetric_fog_pass): the depth-aware
 // upsample of the half-resolution march into a full-resolution rgba16f
 // target (in-scattered light in rgb, transmittance in a). Plain bilinear
@@ -20,8 +22,12 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D marchedFog;
-layout(set = 0, binding = 1) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 0) uniform texture2D marchedFog_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler marchedFog_sampler;
+#define marchedFog sampler2D(marchedFog_texture, marchedFog_sampler)
+layout(set = 0, binding = 1) uniform texture2D sceneDepth_texture;
+layout(set = 0, binding = 1 + BINDING_SAMPLER_OFFSET) uniform sampler sceneDepth_sampler;
+#define sceneDepth sampler2D(sceneDepth_texture, sceneDepth_sampler)
 
 // The volumetric_fog_pass params block, the same std140 layout the march
 // declares (see volumetric_fog.frag.glsl); only the inverse projection

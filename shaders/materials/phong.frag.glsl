@@ -33,7 +33,9 @@ layout(set = 2, binding = BINDING_MATERIAL_PARAMS, std140) uniform Material
     vec4 misc;     // x useTexture
 } u_material;
 
-layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP) uniform sampler2D diffuseMap;
+layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP) uniform texture2D diffuseMap_texture;
+layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP + BINDING_SAMPLER_OFFSET) uniform sampler diffuseMap_sampler;
+#define diffuseMap sampler2D(diffuseMap_texture, diffuseMap_sampler)
 
 void main()
 {

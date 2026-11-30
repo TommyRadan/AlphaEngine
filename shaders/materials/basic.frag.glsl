@@ -18,7 +18,9 @@ layout(set = 2, binding = BINDING_MATERIAL_PARAMS, std140) uniform Material
     float useTexture;
 } u_material;
 
-layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP) uniform sampler2D albedoTexture;
+layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP) uniform texture2D albedoTexture_texture;
+layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP + BINDING_SAMPLER_OFFSET) uniform sampler albedoTexture_sampler;
+#define albedoTexture sampler2D(albedoTexture_texture, albedoTexture_sampler)
 
 void main()
 {

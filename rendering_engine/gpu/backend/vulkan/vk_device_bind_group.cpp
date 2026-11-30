@@ -8,37 +8,43 @@
  *
  * The shader sources arrive as Vulkan-style GLSL with explicit
  * @c layout(set, binding) annotations and are cross-compiled to
- * SPIR-V upstream. The bind-group kinds map directly:
+ * SPIR-V upstream. The bind-group kinds map directly (the portable
+ * model and its rules are in gpu/bind_group.hpp):
  *
  *   uniform_buffer  -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
  *                      (VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC when
  *                       the layout entry sets has_dynamic_offset)
  *   storage_buffer  -> VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
  *   storage_texture -> VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
- *   texture         -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
- *                      (sampler taken from the standalone sampler
- *                       entry at the same binding when the bind group
- *                       has one, else from the texture's built-in
- *                       VkSampler, so a texture carries its own
- *                       sampler state and a sampler entry on the same
- *                       binding overrides it)
- *   sampler         -> no descriptor binding of its own: folded into
- *                      the combined image sampler of the texture at
- *                      the same binding number.
+ *   texture         -> VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE at the slot's
+ *                      binding, plus VK_DESCRIPTOR_TYPE_SAMPLER at
+ *                      sampler_binding(binding). The sampler written
+ *                      there is the standalone sampler entry at the
+ *                      same binding when the bind group has one, else
+ *                      the texture's own; both are sampler-cache
+ *                      entries shared across the device.
+ *   sampler         -> no layout binding of its own (the texture slot
+ *                      at its binding declares the sampler binding);
+ *                      in a bind group it fills that texture's sampler.
  */
 
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
 
 #include <array>
 #include <cstdint>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_translate.hpp>
+#include <rendering_engine/gpu/shader_bindings.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
+    static_assert(shader_bindings::sampler_offset == sampler_binding_offset,
+                  "the shaders' BINDING_SAMPLER_OFFSET must match gpu::sampler_binding_offset");
+
     namespace
     {
         VkDescriptorType to_descriptor_type(binding_kind kind, bool dynamic_offset)
@@ -52,7 +58,7 @@ namespace rendering_engine::gpu::backend::vulkan
             case binding_kind::storage_texture:
                 return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             case binding_kind::texture:
-                return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
             case binding_kind::sampler:
                 return VK_DESCRIPTOR_TYPE_SAMPLER;
             }
@@ -69,10 +75,16 @@ namespace rendering_engine::gpu::backend::vulkan
         bindings.reserve(descriptor.entries.size());
         for (const auto& entry : descriptor.entries)
         {
-            // Standalone sampler entries don't materialise as their
-            // own descriptor binding — textures already carry a
-            // built-in sampler. Keeping them in the layout is a
-            // forward-compat hook for explicit binding backends.
+            if (entry.binding >= max_binding_number)
+            {
+                LOG_ERR("vk_device::create_bind_group_layout: binding %u is not below %u, where the sampler "
+                        "bindings start",
+                        entry.binding,
+                        max_binding_number);
+                throw std::runtime_error{"bind group layout binding out of range"};
+            }
+            // A sampler entry declares nothing of its own: the texture
+            // slot at its binding already declares the sampler binding.
             if (entry.kind == binding_kind::sampler)
             {
                 continue;
@@ -83,6 +95,13 @@ namespace rendering_engine::gpu::backend::vulkan
             b.descriptorCount = 1;
             b.stageFlags = to_vk_stage_flags(entry.stages);
             bindings.push_back(b);
+            if (entry.kind == binding_kind::texture)
+            {
+                VkDescriptorSetLayoutBinding sampler_slot = b;
+                sampler_slot.binding = sampler_binding(entry.binding);
+                sampler_slot.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+                bindings.push_back(sampler_slot);
+            }
         }
 
         VkDescriptorSetLayoutCreateInfo info{};
@@ -200,14 +219,14 @@ namespace rendering_engine::gpu::backend::vulkan
         std::vector<VkWriteDescriptorSet> writes;
         const size_t write_capacity = descriptor.entries.size() * record.set_count;
         buffer_infos.reserve(write_capacity);
-        image_infos.reserve(write_capacity);
-        writes.reserve(write_capacity);
+        // A texture slot writes two descriptors (image and sampler).
+        image_infos.reserve(write_capacity * 2);
+        writes.reserve(write_capacity * 2);
 
         // A standalone sampler entry pairs with the texture entry at
-        // the same binding number: the texture's combined image
-        // sampler then carries that sampler (its full descriptor —
-        // comparison mode, anisotropy, LOD, border) instead of the
-        // state baked onto the texture.
+        // the same binding number: the texture's sampler binding then
+        // carries that sampler (its full descriptor — comparison mode,
+        // anisotropy, LOD, border) instead of the texture's own.
         const auto standalone_sampler = [&](uint32_t binding) -> VkSampler
         {
             for (const auto& candidate : descriptor.entries)
@@ -313,10 +332,9 @@ namespace rendering_engine::gpu::backend::vulkan
                     if (sampler == VK_NULL_HANDLE)
                     {
                         // The texture's own sampler failed to create (logged
-                        // then). A combined-image-sampler descriptor must
-                        // name a valid sampler, so the device's fallback
-                        // stands in rather than a null handle reaching
-                        // vkUpdateDescriptorSets.
+                        // then). A sampler descriptor must name a valid
+                        // sampler, so the device's fallback stands in rather
+                        // than a null handle reaching vkUpdateDescriptorSets.
                         if (report)
                         {
                             LOG_ERR("vk_device::create_bind_group: texture %llu bound at %u has no sampler; "
@@ -329,11 +347,19 @@ namespace rendering_engine::gpu::backend::vulkan
                     VkDescriptorImageInfo ii{};
                     ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
                     ii.imageView = tex->view;
-                    ii.sampler = sampler;
                     image_infos.push_back(ii);
-                    w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
                     w.pImageInfo = &image_infos.back();
                     writes.push_back(w);
+
+                    VkDescriptorImageInfo si{};
+                    si.sampler = sampler;
+                    image_infos.push_back(si);
+                    VkWriteDescriptorSet sw = w;
+                    sw.dstBinding = sampler_binding(entry.binding);
+                    sw.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+                    sw.pImageInfo = &image_infos.back();
+                    writes.push_back(sw);
                     break;
                 }
                 case binding_kind::storage_texture:
@@ -361,9 +387,8 @@ namespace rendering_engine::gpu::backend::vulkan
                     break;
                 }
                 case binding_kind::sampler:
-                    // Folded into the combined image sampler of the texture
-                    // bound at the same binding (standalone_sampler above);
-                    // see the comment at the top of the file.
+                    // Written with the texture bound at the same binding
+                    // (standalone_sampler above); see the file comment.
                     break;
                 }
             }
