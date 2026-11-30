@@ -214,6 +214,8 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(SDL3)
 target_link_libraries(alpha_platform PRIVATE SDL3::SDL3-static)
+# The unit tests call platform's pure SDL translations, whose headers name SDL types.
+target_link_libraries(alpha_tests PRIVATE SDL3::SDL3-static)
 
 # GLM — header-only, fetched from upstream and pinned to 1.0.1. Only
 # core/math includes it.

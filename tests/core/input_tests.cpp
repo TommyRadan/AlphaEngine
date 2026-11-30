@@ -44,14 +44,19 @@ namespace
             bus.emit<core::key_down>(key);
         }
 
+        void repeat(core::key_code key)
+        {
+            bus.emit<core::key_down>(key, key, true);
+        }
+
         void release(core::key_code key)
         {
             bus.emit<core::key_up>(key);
         }
 
-        void connect(std::uint32_t id)
+        void connect(std::uint32_t id, std::string device_key = {})
         {
-            bus.emit<core::gamepad_connected>(id);
+            bus.emit<core::gamepad_connected>(id, std::move(device_key));
         }
 
         void disconnect(std::uint32_t id)
@@ -112,6 +117,73 @@ TEST_CASE("input: a bound key drives the action's held state live and its edges 
     CHECK_FALSE(input.was_action_pressed("jump"));
     input.begin_step();
     CHECK_FALSE(input.was_action_released("jump"));
+}
+
+TEST_CASE("input: a held key reports one press however often the OS repeats it")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+
+    fixture.press(core::key_code::space);
+    input.begin_step();
+    REQUIRE(input.was_action_pressed("jump"));
+
+    // OS repeats, and a second down with no up in between, are no new press.
+    fixture.repeat(core::key_code::space);
+    fixture.repeat(core::key_code::space);
+    fixture.press(core::key_code::space);
+    input.begin_step();
+    CHECK_FALSE(input.was_action_pressed("jump"));
+    CHECK(input.is_action_down("jump"));
+
+    fixture.release(core::key_code::space);
+    input.begin_step();
+    CHECK(input.was_action_released("jump"));
+}
+
+TEST_CASE("input: a release of a key never seen pressed reports no edge")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+
+    // What platform::window sends when the key went down while the keyboard was captured.
+    fixture.release(core::key_code::space);
+    input.begin_step();
+    CHECK_FALSE(input.was_action_released("jump"));
+    CHECK_FALSE(input.is_action_down("jump"));
+}
+
+TEST_CASE("input: mouse buttons and gamepad buttons report an edge only on a change of state")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.bind_action("fire",
+                      {core::action_binding::from_mouse_button(core::mouse_key_code::left),
+                       core::action_binding::from_gamepad_button(core::gamepad_button_code::south)});
+    fixture.connect(1);
+
+    fixture.bus.emit<core::mouse_key_down>(core::mouse_key_code::left, 0.0f, 0.0f);
+    input.begin_step();
+    REQUIRE(input.was_action_pressed("fire"));
+    fixture.bus.emit<core::mouse_key_down>(core::mouse_key_code::left, 0.0f, 0.0f);
+    fixture.button(1, core::gamepad_button_code::south, false);
+    input.begin_step();
+    CHECK_FALSE(input.was_action_pressed("fire"));
+    CHECK_FALSE(input.was_action_released("fire"));
+
+    fixture.bus.emit<core::mouse_key_up>(core::mouse_key_code::left, 0.0f, 0.0f);
+    fixture.bus.emit<core::mouse_key_up>(core::mouse_key_code::left, 0.0f, 0.0f);
+    input.begin_step();
+    CHECK(input.was_action_released("fire"));
+    input.begin_step();
+    CHECK_FALSE(input.was_action_released("fire"));
+
+    fixture.button(1, core::gamepad_button_code::south, true);
+    fixture.button(1, core::gamepad_button_code::south, true);
+    input.begin_step();
+    CHECK(input.was_action_pressed("fire"));
 }
 
 TEST_CASE("input: a tap within one step reports both edges for that step")
@@ -204,23 +276,107 @@ TEST_CASE("input: connected gamepads go to the lowest free player, and a reconne
 
     CHECK(changes == std::vector<assignment>{{10, -1, 0}, {11, -1, 1}});
 
-    // A disconnect frees the player but remembers the pairing.
+    // A disconnect frees the player.
     changes.clear();
     fixture.disconnect(11);
     CHECK(input.gamepad_player(11) == core::input::k_no_player);
     CHECK_FALSE(input.player_gamepad(1).has_value());
     CHECK(changes == std::vector<assignment>{{11, 1, -1}});
+}
 
-    fixture.connect(11);
-    CHECK(input.gamepad_player(11) == 1);
+TEST_CASE("input: a reconnected gamepad returns to its player by device key, under a new instance id")
+{
+    input_fixture fixture{3};
+    core::input& input = fixture.input;
 
-    // An explicit unassign forgets the pairing: the next connect of that id goes to the lowest free player.
-    input.unassign_gamepad(10);
-    CHECK_FALSE(input.player_gamepad(0).has_value());
-    fixture.disconnect(10);
-    fixture.disconnect(11);
-    fixture.connect(10);
+    fixture.connect(1, "pad-a");
+    fixture.connect(2, "pad-b");
+    fixture.connect(3, "pad-c");
+    REQUIRE(input.gamepad_player(2) == 1);
+
+    // Both of the first two players lose their pads; pad b comes back first, under a new id, and goes to
+    // player 1 although player 0 is free and lower.
+    fixture.disconnect(1);
+    fixture.disconnect(2);
+    fixture.connect(20, "pad-b");
+    CHECK(input.gamepad_player(20) == 1);
+    fixture.connect(10, "pad-a");
     CHECK(input.gamepad_player(10) == 0);
+}
+
+TEST_CASE("input: two gamepads sharing a device key each return to one of their players")
+{
+    input_fixture fixture{3};
+    core::input& input = fixture.input;
+
+    fixture.connect(1, "other");
+    fixture.connect(2, "same-model");
+    fixture.connect(3, "same-model");
+    fixture.disconnect(2);
+    fixture.disconnect(3);
+    fixture.disconnect(1);
+
+    // An unknown pad takes the player that last lost one, which leaves the same-model players to their pads.
+    fixture.connect(4, "new");
+    CHECK(input.gamepad_player(4) == 0);
+    fixture.connect(5, "same-model");
+    fixture.connect(6, "same-model");
+    CHECK(input.gamepad_player(5) == 1);
+    CHECK(input.gamepad_player(6) == 2);
+}
+
+TEST_CASE("input: a gamepad with no device key falls back to the player that most recently lost one")
+{
+    input_fixture fixture{3};
+    core::input& input = fixture.input;
+
+    fixture.connect(1);
+    fixture.connect(2);
+    fixture.connect(3);
+    fixture.disconnect(1);
+    fixture.disconnect(3);
+
+    // Player 0 is the lowest free one, but player 2 lost its pad last.
+    fixture.connect(4);
+    CHECK(input.gamepad_player(4) == 2);
+    // The fallback is spent once that player has a pad again: the next goes to the lowest free player.
+    fixture.connect(5);
+    CHECK(input.gamepad_player(5) == 0);
+}
+
+TEST_CASE("input: a gamepad moved with assign_gamepad returns to its new player after a reconnect")
+{
+    input_fixture fixture{3};
+    core::input& input = fixture.input;
+
+    fixture.connect(1, "pad-a");
+    REQUIRE(input.gamepad_player(1) == 0);
+    input.unassign_gamepad(1);
+    REQUIRE(input.assign_gamepad(1, 2));
+
+    fixture.disconnect(1);
+    fixture.connect(2, "pad-a");
+    CHECK(input.gamepad_player(2) == 2);
+}
+
+TEST_CASE("input: unassign_gamepad forgets the pairing, so a reconnect goes to the lowest free player")
+{
+    input_fixture fixture{3};
+    core::input& input = fixture.input;
+
+    fixture.connect(1, "pad-a");
+    fixture.connect(2, "pad-b");
+    fixture.connect(3, "pad-c");
+    REQUIRE(input.gamepad_player(3) == 2);
+
+    input.unassign_gamepad(1);
+    input.unassign_gamepad(3);
+    CHECK_FALSE(input.player_gamepad(2).has_value());
+    fixture.disconnect(3);
+
+    // Neither the device nor a disconnect steers pad c back to player 2.
+    fixture.connect(4, "pad-c");
+    CHECK(input.gamepad_player(4) == 0);
 }
 
 TEST_CASE("input: assign_gamepad refuses an unknown pad, an out-of-range player and a player that has one")

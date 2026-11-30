@@ -4,8 +4,10 @@
 #include <platform/window.hpp>
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <SDL3/SDL.h>
@@ -45,6 +47,7 @@ namespace platform
         // window state they touch handed in.
         void dispatch_window_event(const SDL_Event& event, core::event_bus& bus, const window& self, bool& minimized);
         void dispatch_gamepad_event(const SDL_Event& event, core::event_bus& bus, gamepad_map& gamepads);
+        std::string gamepad_device_key(SDL_Gamepad* gamepad);
     } // namespace
 
     void sdl_window_deleter::operator()(SDL_Window* w) const noexcept
@@ -333,23 +336,34 @@ namespace platform
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP:
             {
-                if (capture.keyboard)
+                // A release always reaches the game, even while the filter
+                // captures the keyboard: a key held while an editor panel
+                // takes focus would otherwise stay down in core::input.
+                const bool is_down = event.type == SDL_EVENT_KEY_DOWN;
+                if (capture.keyboard && is_down)
                 {
                     break;
                 }
-                // Keys the engine has no name for arrive as key_code::unknown
-                // rather than as a raw keycode cast into the enum.
-                const core::key_code code = sdl_input::to_key_code(event.key.key);
-                if (event.type == SDL_EVENT_KEY_DOWN)
+                // The key code follows the physical position (the scancode),
+                // so gameplay bindings stay put under any layout; the layout
+                // key code follows the keycode, for text and UI. Keys the
+                // engine has no name for arrive as key_code::unknown rather
+                // than as a raw value cast into the enum.
+                const core::key_code code = sdl_input::scancode_to_key_code(event.key.scancode);
+                const core::key_code layout_code = sdl_input::keycode_to_key_code(event.key.key);
+                if (is_down)
                 {
                     core::key_down key_down{};
                     key_down.m_key_code = code;
+                    key_down.m_layout_key_code = layout_code;
+                    key_down.m_repeat = event.key.repeat;
                     bus.emit<core::key_down>(key_down);
                 }
                 else
                 {
                     core::key_up key_up{};
                     key_up.m_key_code = code;
+                    key_up.m_layout_key_code = layout_code;
                     bus.emit<core::key_up>(key_up);
                 }
                 break;
@@ -358,7 +372,10 @@ namespace platform
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
             case SDL_EVENT_MOUSE_BUTTON_UP:
             {
-                if (capture.mouse)
+                // As with keys, a release is forwarded even while the mouse
+                // is captured, so a button let go over an editor panel does
+                // not stay down.
+                if (capture.mouse && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
                 {
                     break;
                 }
@@ -519,6 +536,28 @@ namespace platform
             }
         }
 
+        // The identity core::input remembers a gamepad's player by across a reconnect, where SDL hands out a
+        // new instance id: the device GUID (vendor, product, version, bus), plus the serial number when the
+        // device reports one, which tells two pads of the same model apart.
+        std::string gamepad_device_key(SDL_Gamepad* gamepad)
+        {
+            SDL_Joystick* joystick = SDL_GetGamepadJoystick(gamepad);
+            if (joystick == nullptr)
+            {
+                return {};
+            }
+            std::array<char, 33> guid{};
+            SDL_GUIDToString(SDL_GetJoystickGUID(joystick), guid.data(), static_cast<int>(guid.size()));
+            std::string key{guid.data()};
+            const char* serial = SDL_GetGamepadSerial(gamepad);
+            if (serial != nullptr && *serial != '\0')
+            {
+                key += '/';
+                key += serial;
+            }
+            return key;
+        }
+
         void dispatch_gamepad_event(const SDL_Event& event, core::event_bus& bus, gamepad_map& gamepads)
         {
             switch (event.type)
@@ -537,9 +576,10 @@ namespace platform
                 }
                 const char* name = SDL_GetGamepadName(gamepad.get());
                 LOG_INF("Gamepad connected: id=%u name='%s'", id, name != nullptr ? name : "unknown");
-                gamepads[id] = std::move(gamepad);
                 core::gamepad_connected connected{};
                 connected.m_id = id;
+                connected.m_device_key = gamepad_device_key(gamepad.get());
+                gamepads[id] = std::move(gamepad);
                 bus.emit<core::gamepad_connected>(connected);
                 break;
             }

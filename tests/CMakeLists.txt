@@ -18,6 +18,7 @@ target_sources(alpha_tests PRIVATE
     core/pool_tests.cpp
     core/settings_tests.cpp
     core/time_tests.cpp
+    platform/sdl_input_tests.cpp
     runtime/physics_world_tests.cpp
     runtime/scene_serializer_tests.cpp
     runtime/scene_tests.cpp
