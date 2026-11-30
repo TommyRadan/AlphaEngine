@@ -48,6 +48,17 @@
  * so the number of native samplers follows the number of distinct
  * sampling states, not the number of textures.
  *
+ * @subsection binding_model_constants Per-frame constants
+ *
+ * Constants a frame writes once and reads in that frame (a view block,
+ * the lights, a pass's parameters) live in slices of the device's upload
+ * buffer (@c device::allocate_upload, gpu/upload_ring.hpp), not in a
+ * buffer of their own: the slot is a dynamic uniform buffer over
+ * @c device::upload_buffer with the block's size, and every
+ * @c set_bind_group passes the slice's offset. One bind group then serves
+ * every frame, and every draw or pass that binds a different block of
+ * the same shape (a shadow cascade, a cube face).
+ *
  * @subsection binding_model_backends Backend mapping
  *
  *   - **Vulkan.** A bind group is a descriptor set and its layout a

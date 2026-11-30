@@ -106,6 +106,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_swapchain_target.id = m_render_targets.insert(swap);
 
         create_default_textures();
+        create_upload_buffer();
 
         LOG_INF("Vulkan frames in flight: %u", m_frame.frames_in_flight());
         m_initialised = true;
@@ -162,6 +163,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_frame.abandon_frame();
         m_frame.note_device_drained();
 
+        destroy_upload_buffer();
         if (m_default_texture_2d.valid())
         {
             destroy(m_default_texture_2d);
@@ -597,6 +599,11 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
+        // That frame's upload slices are free again.
+        {
+            const std::lock_guard lock{m_upload_mutex};
+            m_upload_ring.begin_frame(m_frame.frame_slot());
+        }
         // Every transfer batch submitted before that frame completed
         // ahead of its fence in queue order, so polling reclaims them
         // (ring bytes, dedicated staging buffers); one submitted since
@@ -661,6 +668,10 @@ namespace rendering_engine::gpu::backend::vulkan
             throw std::runtime_error{"Vulkan device lost"};
         }
 
+        {
+            const std::lock_guard lock{m_upload_mutex};
+            m_upload_ring.end_frame(m_frame.frame_slot());
+        }
         m_frame.end();
     }
 

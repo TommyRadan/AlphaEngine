@@ -29,6 +29,8 @@ target_sources(alpha_rhi PRIVATE
     surface.hpp
     texture.hpp
     types.hpp
+    upload_ring.cpp
+    upload_ring.hpp
 )
 
 add_subdirectory(backend)
