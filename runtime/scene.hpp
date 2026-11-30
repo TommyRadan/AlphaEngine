@@ -68,6 +68,9 @@ namespace runtime
      * @ref defer_set_active (or the raw @ref defer) and applied, in the order
      * queued, by @ref apply_deferred, which the engine's scheduler calls after
      * every fixed step and after the update (see runtime/scheduler.hpp).
+     * Creating a node and adding components need no deferral: a hook can
+     * spawn a node with its components and behaviour in one go (see
+     * @ref create_node); what it adds first runs on the next walk.
      */
     struct scene
     {
@@ -187,10 +190,11 @@ namespace runtime
          *
          * The node lives at a stable address until @ref destroy_node (or the
          * scene quits). It is scoped to this scene immediately, so it can
-         * reach the deferred queue and @ref find sees it; if @p parent's scene
-         * is mid-traversal the link itself is deferred to the next
-         * @ref apply_deferred (components still cannot be added until then
-         * either — see the class notes).
+         * reach the deferred queue and @ref find sees it, and it takes
+         * components and a behaviour at once, even from inside a hook. If
+         * @p parent's scene is mid-traversal the link itself is deferred to
+         * the next @ref apply_deferred, so the node is first walked — and its
+         * components first updated — on the walk after that.
          */
         node& create_node(core::string_id name = {}, node* parent = nullptr);
 

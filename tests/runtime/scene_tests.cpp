@@ -12,6 +12,8 @@
 
 #include <core/math/vec3.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <runtime/behavior.hpp>
+#include <runtime/components/behavior_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
@@ -83,6 +85,42 @@ namespace
         void on_active_changed(runtime::node&, bool active)
         {
             log->push_back(std::string{active ? "show:" : "hide:"} + tag);
+        }
+    };
+
+    // Logs a behaviour's lifecycle hooks. Only those that run without the engine are reached here: a behaviour's
+    // update hooks read the engine's clock.
+    struct logging_behavior : runtime::behavior
+    {
+        logging_behavior(std::string tag, event_log* log) : tag{std::move(tag)}, log{log} {}
+
+        void on_enable() override
+        {
+            log->push_back("enable:" + tag);
+        }
+
+        void on_disable() override
+        {
+            log->push_back("disable:" + tag);
+        }
+
+        void on_destroy() override
+        {
+            log->push_back("behavior_destroy:" + tag);
+        }
+
+        std::string tag;
+        event_log* log;
+    };
+
+    // Counts its fixed steps.
+    struct fixed_counter_component
+    {
+        int* steps{nullptr};
+
+        void on_fixed_update(runtime::node&)
+        {
+            ++*steps;
         }
     };
 
@@ -538,4 +576,121 @@ TEST_CASE("scene: a component stays at its address while many more of its type a
     }
     CHECK(first.get_component<numbered_component<0>>() == address);
     CHECK(address->value == 42);
+}
+
+TEST_CASE("scene: a node created in on_update takes components and a behaviour in the same call")
+{
+    scene_fixture fixture;
+    runtime::node& spawner = fixture.node("spawner");
+    runtime::node* spawned = nullptr;
+    hook_component* spawned_hook = nullptr;
+    lifetime_component* spawned_lifetime = nullptr;
+    logging_behavior* spawned_behavior = nullptr;
+    fixture.hook(spawner, "spawner")->frame = [&](runtime::node& owner)
+    {
+        if (spawned != nullptr)
+        {
+            return;
+        }
+        runtime::node& projectile = owner.scene()->create_node(core::string_id{"projectile"}, &owner);
+        spawned = &projectile;
+        spawned_hook = projectile.add_component(hook_component{"projectile", &fixture.log, {}, {}});
+        spawned_lifetime = projectile.add_component(lifetime_component{"projectile", &fixture.log});
+        spawned_behavior = runtime::add_behavior<logging_behavior>(projectile, "projectile", &fixture.log);
+    };
+
+    fixture.scene.update();
+    REQUIRE(spawned != nullptr);
+    // Everything was attached in the hook, at once, with nothing queued for it.
+    REQUIRE(spawned_hook != nullptr);
+    REQUIRE(spawned_lifetime != nullptr);
+    REQUIRE(spawned_behavior != nullptr);
+    CHECK(spawned->get_component<hook_component>() == spawned_hook);
+    CHECK(spawned->get_component<lifetime_component>() == spawned_lifetime);
+    CHECK(spawned_behavior->is_enabled());
+    CHECK(&spawned_behavior->owner() == spawned);
+    CHECK(fixture.log == event_log{"update:spawner", "attach:projectile", "enable:projectile"});
+
+    // The drain links the node; its components and behaviour are still the ones the hook added.
+    fixture.scene.apply_deferred();
+    CHECK(spawned->parent() == &spawner);
+    CHECK(spawned->get_component<hook_component>() == spawned_hook);
+    CHECK(spawned->get_component<lifetime_component>() == spawned_lifetime);
+    CHECK(spawned->get_component<runtime::behavior_component>()->get() == spawned_behavior);
+    CHECK(spawned_behavior->is_enabled());
+    CHECK_FALSE(spawned_behavior->is_started());
+
+    // Destroying it unwinds what the hook attached, once.
+    fixture.scene.destroy_node(*spawned);
+    fixture.scene.apply_deferred();
+    CHECK(count_of(fixture.log, "destroy:projectile") == 1);
+    CHECK(count_of(fixture.log, "disable:projectile") == 1);
+    CHECK(count_of(fixture.log, "behavior_destroy:projectile") == 1);
+}
+
+TEST_CASE("scene: what a hook adds during an update first runs on the next update")
+{
+    scene_fixture fixture;
+    runtime::node& spawner = fixture.node("spawner");
+    runtime::node& target = fixture.node("target");
+    fixture.hook(target, "target");
+    bool added = false;
+    fixture.hook(spawner, "spawner")->frame = [&](runtime::node& owner)
+    {
+        if (added)
+        {
+            return;
+        }
+        added = true;
+        // A type the scene has no pool for yet, on a node this walk already reached, and a node of its own.
+        target.add_component(second_hook_component{"target", &fixture.log});
+        runtime::node& spawned = owner.scene()->create_node(core::string_id{"spawned"});
+        spawned.add_component(hook_component{"spawned", &fixture.log, {}, {}});
+    };
+
+    fixture.scene.update();
+    CHECK(fixture.log == event_log{"update:spawner", "update:target"});
+
+    fixture.scene.apply_deferred();
+    fixture.log.clear();
+    fixture.scene.update();
+    CHECK(fixture.log == event_log{"update:spawner", "update:target", "update:spawned", "second:target"});
+}
+
+TEST_CASE("scene: a component a hook adds during a fixed step first runs on the next fixed step")
+{
+    scene_fixture fixture;
+    runtime::node& owner = fixture.node("owner");
+    int steps = 0;
+    fixture.hook(owner, "owner")->fixed = [&steps](runtime::node& self)
+    {
+        if (!self.has_component<fixed_counter_component>())
+        {
+            CHECK(self.add_component(fixed_counter_component{&steps}) != nullptr);
+        }
+    };
+
+    fixture.scene.fixed_update();
+    CHECK(steps == 0);
+    fixture.scene.fixed_update();
+    CHECK(steps == 1);
+}
+
+TEST_CASE("scene: a component a hook adds to its own node during update_subtree waits for the next call")
+{
+    scene_fixture fixture;
+    runtime::node& owner = fixture.node("owner");
+    fixture.hook(owner, "owner")->frame = [&fixture](runtime::node& self)
+    {
+        if (!self.has_component<second_hook_component>())
+        {
+            self.add_component(second_hook_component{"owner", &fixture.log});
+        }
+    };
+
+    owner.update_subtree();
+    CHECK(fixture.log == event_log{"update:owner"});
+    fixture.log.clear();
+    owner.update_subtree();
+    CHECK(fixture.log == event_log{"update:owner", "second:owner"});
 }

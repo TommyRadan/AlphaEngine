@@ -157,8 +157,13 @@ void runtime::node::update_subtree()
 
     if (m_store != nullptr)
     {
-        for (const uint32_t type : m_component_order)
+        // Indexed, and only over the components there before the walk: a
+        // hook may add a component to this node, which waits for the next
+        // walk (removals from a hook are deferred, so nothing shifts).
+        const std::size_t count = m_component_order.size();
+        for (std::size_t i = 0; i < count; ++i)
         {
+            const uint32_t type = m_component_order[i];
             m_store->update(type, component_handle_of(type), *this);
         }
     }
@@ -433,8 +438,12 @@ void runtime::node::refresh_active(bool parent_effective)
 
     if (m_store != nullptr)
     {
-        for (const uint32_t type : m_component_order)
+        // As update_subtree: a component a hook adds here already matches
+        // the new state (add_component hides it on an inactive node).
+        const std::size_t count = m_component_order.size();
+        for (std::size_t i = 0; i < count; ++i)
         {
+            const uint32_t type = m_component_order[i];
             m_store->set_active(type, component_handle_of(type), *this, effective);
         }
     }

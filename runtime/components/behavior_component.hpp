@@ -113,10 +113,13 @@ namespace runtime
     /**
      * @brief Constructs a @c B from @p args and attaches it to @p target in a
      *        new @ref behavior_component; returns it, or @c nullptr when the
-     *        node could not take the component yet (no store, or called
-     *        during a traversal — see @c node::add_component).
+     *        node could not take the component yet (no store, or replacing a
+     *        behaviour during a traversal — see @c node::add_component).
      *
-     * Replaces any behaviour @p target already has.
+     * Replaces any behaviour @p target already has. Callable from inside a
+     * hook, on a node the hook just created included: the behaviour is
+     * enabled at once (on an active node) and first updated on the next
+     * walk.
      */
     template<typename B, typename... Args>
     B* add_behavior(node& target, Args&&... args)
