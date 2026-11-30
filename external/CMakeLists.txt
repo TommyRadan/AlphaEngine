@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
-# The game modules. Each registers itself from a static initialiser
-# (GAME_MODULE), so each is compiled straight into the executable and never
-# into a static library (see the root CMakeLists.txt). AlphaEngine links
-# every one of them, and the project it runs (projects/) names the modules
-# to install, so choosing a game or a showcase needs no build change:
+# The game modules, and the game's entry point (modules.cpp), which offers
+# every one of them to the application by name (app::register_modules).
+# AlphaEngine links them all, and the project it runs (projects/) names the
+# modules to install, so choosing a game or a showcase needs no build
+# change:
 #
 #   camera        the player's fly camera, in every project
 #   exit          quits on Escape, in every project
@@ -37,6 +37,7 @@ target_sources(alpha_game PRIVATE
     gltf_demo_module.cpp
     instanced_demo_module.cpp
     line_demo_module.cpp
+    modules.cpp
     phong_demo_module.cpp
     physics_demo_module.cpp
     points_demo_module.cpp

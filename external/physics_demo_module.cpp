@@ -109,7 +109,7 @@ namespace
     };
 } // namespace
 
-GAME_MODULE()
+GAME_MODULE(physics_demo)
 {
     runtime::node& demo = scene.create_node("physics_demo");
     box_drop* dropper = runtime::add_behavior<box_drop>(demo);

@@ -212,7 +212,7 @@ namespace
     }
 } // namespace
 
-GAME_MODULE()
+GAME_MODULE(post_tint_demo)
 {
     auto& material = services.renderer->get_phong_material();
     auto& cache = *services.assets;

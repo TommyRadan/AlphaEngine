@@ -39,7 +39,7 @@ namespace
     };
 } // namespace
 
-GAME_MODULE()
+GAME_MODULE(line_demo)
 {
     auto& material = services.renderer->get_line_material();
     material.set_color(assets::color{255, 255, 255, 255});

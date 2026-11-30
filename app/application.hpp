@@ -6,17 +6,20 @@
  * @brief The engine as a process: the project it runs, the engine that runs
  *        it, the frame loop, and the start-up and shutdown around them.
  *
- * An executable's @c main is an application:
+ * An executable's @c main is an application that the game's modules are
+ * registered with:
  * @code
  * int main(int argc, char* argv[])
  * {
  *     app::application application{argc, argv};
+ *     app::register_modules(application);
  *     return application.run();
  * }
  * @endcode
  * The stock @c AlphaEngine executable is exactly that, and a game that
- * wants an executable of its own writes the same few lines and links the
- * engine libraries and its game modules.
+ * wants an executable of its own writes the same few lines, defines
+ * @ref app::register_modules and links the engine libraries and its game
+ * modules.
  */
 
 #pragma once
@@ -24,6 +27,7 @@
 #include <optional>
 
 #include <app/project.hpp>
+#include <runtime/game_module.hpp>
 
 namespace app
 {
@@ -71,6 +75,22 @@ namespace app
         void set_default_project(project value);
 
         /**
+         * @brief The game modules this executable offers; @ref run installs
+         *        the ones the project names. Filled before @ref run, by
+         *        @ref app::register_modules.
+         */
+        runtime::game_module_registry& modules() noexcept
+        {
+            return m_modules;
+        }
+
+        /** @copydoc modules() */
+        const runtime::game_module_registry& modules() const noexcept
+        {
+            return m_modules;
+        }
+
+        /**
          * @brief Runs the project from start-up to shutdown (see the class
          *        notes).
          * @return The process's exit code: success after a clean run or
@@ -84,5 +104,20 @@ namespace app
         int m_argc;
         char** m_argv;
         std::optional<project> m_default_project;
+        runtime::game_module_registry m_modules;
     };
+
+    /**
+     * @brief The game's entry point: offers the game's modules to
+     *        @p application (@c application.modules().add(...), which
+     *        @c GAME_MODULE(name)'s registration function does for one
+     *        module).
+     *
+     * Declared by the engine, defined by the game: the stock executable's is
+     * external/modules.cpp. An executable's @c main calls it before
+     * @ref application::run. A game built as a shared library would export
+     * the same entry point for the application to call once it has loaded
+     * the library.
+     */
+    void register_modules(application& application);
 } // namespace app

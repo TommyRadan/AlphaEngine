@@ -263,7 +263,7 @@ namespace
     };
 } // namespace
 
-GAME_MODULE()
+GAME_MODULE(gltf_demo)
 {
     const char* path = std::getenv("ALPHAENGINE_GLTF");
     if (path == nullptr || *path == '\0')

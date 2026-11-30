@@ -85,7 +85,7 @@ REFLECT_TYPES()
     registry.register_behavior<scroll_view>("ui_clip_demo_scroll_view");
 }
 
-GAME_MODULE()
+GAME_MODULE(ui_clip_demo)
 {
     rendering_engine::ui_material& material = services.renderer->get_ui_material();
 

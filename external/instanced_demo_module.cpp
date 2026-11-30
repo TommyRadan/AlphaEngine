@@ -123,7 +123,7 @@ namespace
     };
 } // namespace
 
-GAME_MODULE()
+GAME_MODULE(instanced_demo)
 {
     auto& material = services.renderer->get_instanced_material();
     material.set_color(assets::color{255, 255, 255, 255});

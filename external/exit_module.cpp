@@ -14,7 +14,7 @@
 
 #include <core/event_engine.hpp>
 
-GAME_MODULE()
+GAME_MODULE(exit)
 {
     core::event_bus& events = *services.events;
     events

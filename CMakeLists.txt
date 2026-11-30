@@ -162,10 +162,10 @@ include_directories(${CMAKE_SOURCE_DIR})
 #
 # AlphaEngine, the stock executable, is built from alpha_game, an object
 # library with the entry point (app/main.cpp), the game-module API and
-# every game module (external/); the project it runs names the modules to
-# install. A game module registers itself from a static initialiser, which
-# the linker would leave out of a static library, so the modules are
-# always compiled straight into an executable.
+# every game module (external/); the game's entry point
+# (app::register_modules, external/modules.cpp) offers each module to the
+# application by name, and the project it runs names the modules to
+# install.
 #
 # alpha_tests is the unit-test executable (tests/), built on doctest
 # against the engine libraries with no window, GPU device or audio

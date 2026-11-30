@@ -40,7 +40,7 @@ namespace
     };
 } // namespace
 
-GAME_MODULE()
+GAME_MODULE(points_demo)
 {
     auto& material = services.renderer->get_points_material();
     material.set_size(6.0f);

@@ -3,20 +3,25 @@
 
 /**
  * @file game_module.hpp
- * @brief The game-module entry point, @c GAME_MODULE().
+ * @brief The game-module entry point, @c GAME_MODULE(name).
  *
  * A game module is one translation unit under @c external/ that brings a
  * piece of the game into the world. It keeps no state of its own: its
- * @c GAME_MODULE() body is a bootstrap that runs once, when the engine has
+ * @c GAME_MODULE(name) body is a bootstrap that runs once, when the engine has
  * brought every subsystem up, and spawns nodes, gives them components and
  * attaches the @ref runtime::behavior objects that carry the logic from then
  * on. Everything it makes belongs to a scene, so the scenes tear it down —
  * before the renderer — however the engine shuts down.
  *
- * The module goes by its file's name without @c _module
- * (@c fog_demo_module.cpp is @c fog_demo), and it runs only in a project
- * that names it (app/project.hpp): the project's @c modules list picks the
- * modules to install and the order their bootstraps run in.
+ * The module goes by the name the macro is given, which is also the name of
+ * its registration function: @c GAME_MODULE(fog_demo) defines
+ * @c register_fog_demo_module(runtime::game_module_registry&), which offers
+ * the bootstrap as @c fog_demo. The game's entry point,
+ * @c app::register_modules (the stock executable's is external/modules.cpp),
+ * calls the registration function of every module the executable offers;
+ * nothing registers itself. A module runs only in a project that names it
+ * (app/project.hpp): the project's @c modules list picks the modules to
+ * install and the order their bootstraps run in.
  *
  * @code
  * struct spinner final : runtime::behavior
@@ -31,7 +36,7 @@
  *     float m_angle{0.0f};
  * };
  *
- * GAME_MODULE()
+ * GAME_MODULE(spinner_demo)
  * {
  *     runtime::node& prop = scene.create_node("prop");
  *     runtime::add_behavior<spinner>(prop);
@@ -80,19 +85,20 @@
 #include <runtime/scene.hpp>
 
 /**
- * @brief Opens the definition of this translation unit's bootstrap — a
- *        function of @c runtime::scene& @c scene and
- *        @c const @c runtime::engine_services& @c services — and registers it through
- *        @ref runtime::register_game_module. Use it once per module.
- *
- * The registration is a static initialiser, so the module must be a source
- * of the executable (see external/CMakeLists.txt): the linker leaves out an
- * object of a static library that nothing references, and the initialiser
- * with it.
+ * @brief Defines @c register_<name>_module, which offers this translation
+ *        unit's bootstrap to a @ref runtime::game_module_registry as the
+ *        module @p name, and opens the bootstrap's definition — a function of
+ *        @c runtime::scene& @c scene and
+ *        @c const @c runtime::engine_services& @c services. Use it once per
+ *        module, and call the registration function from the game's
+ *        @c app::register_modules.
  */
-#define GAME_MODULE()                                                                                                  \
+#define GAME_MODULE(name)                                                                                              \
     static void game_module_bootstrap(runtime::scene& scene, const runtime::engine_services& services);                \
-    [[maybe_unused]] static const bool game_module_registered =                                                        \
-        runtime::register_game_module(__FILE__, &game_module_bootstrap);                                               \
+    void register_##name##_module(runtime::game_module_registry& registry);                                            \
+    void register_##name##_module(runtime::game_module_registry& registry)                                             \
+    {                                                                                                                  \
+        registry.add(#name, &game_module_bootstrap);                                                                   \
+    }                                                                                                                  \
     static void game_module_bootstrap([[maybe_unused]] runtime::scene& scene,                                          \
                                       [[maybe_unused]] const runtime::engine_services& services)
