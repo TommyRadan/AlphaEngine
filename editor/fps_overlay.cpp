@@ -14,7 +14,10 @@
 #include <imgui.h>
 
 #include <core/time.hpp>
+#include <rendering_engine/gpu_profiler.hpp>
+#include <rendering_engine/renderer.hpp>
 #include <runtime/engine.hpp>
+#include <runtime/scheduler.hpp>
 
 namespace editor
 {
@@ -41,6 +44,15 @@ namespace editor
         {
             ImGui::Text("FPS: %.0f", static_cast<double>(time.current_fps()));
             ImGui::Text("Frame: %.2f ms", time.unscaled_delta_time() * 1000.0);
+            // Where the frame went: the CPU time of the scheduler's stages
+            // and, when the device has timestamp queries, the GPU time of
+            // the pass list, both from the latest complete frame.
+            ImGui::Text("CPU: %.2f ms", cpu_stage_milliseconds(*m_engine->systems));
+            const rendering_engine::gpu_profiler& gpu = m_engine->renderer->get_gpu_profiler();
+            if (gpu.enabled())
+            {
+                ImGui::Text("GPU: %.2f ms", static_cast<double>(gpu.frame_gpu_ms()));
+            }
             if (time.is_paused())
             {
                 ImGui::TextDisabled("paused");
@@ -54,6 +66,7 @@ namespace editor
                 ImGui::MenuItem("Hierarchy", nullptr, &m_show.hierarchy);
                 ImGui::MenuItem("Inspector", nullptr, &m_show.inspector);
                 ImGui::MenuItem("Profiler", nullptr, &m_show.profiler);
+                ImGui::MenuItem("CPU Timeline", nullptr, &m_show.timeline);
                 ImGui::MenuItem("Scene", nullptr, &m_show.scene);
                 ImGui::MenuItem("Settings", nullptr, &m_show.settings);
                 ImGui::MenuItem("Post", nullptr, &m_show.post);

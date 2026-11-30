@@ -56,6 +56,7 @@ namespace editor
         void draw_cpu_timings(const runtime::scheduler& systems)
         {
             ImGui::SeparatorText("CPU");
+            ImGui::Text("stages %.2f ms", cpu_stage_milliseconds(systems));
             const auto& stages = systems.stage_timings();
             const std::vector<runtime::system_timing>& timings = systems.system_timings();
             if (!ImGui::BeginTable("cpu_stages", 3, ImGuiTableFlags_SizingStretchProp))
@@ -97,6 +98,16 @@ namespace editor
             ImGui::EndTable();
         }
     } // namespace
+
+    double cpu_stage_milliseconds(const runtime::scheduler& systems)
+    {
+        double total = 0.0;
+        for (const runtime::stage_timing& timing : systems.stage_timings())
+        {
+            total += timing.milliseconds;
+        }
+        return total;
+    }
 
     // Frame-time profiler: the game's time controls, then the rolling
     // history with the min / max / average over the window so a hitch is

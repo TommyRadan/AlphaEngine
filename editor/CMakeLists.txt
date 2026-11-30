@@ -19,4 +19,5 @@ target_sources(alpha_editor PRIVATE
     render_targets_panel.cpp
     scene_panel.cpp
     settings_panel.cpp
+    timeline_panel.cpp
 )
