@@ -82,7 +82,7 @@ The root `CMakeLists.txt` states these rules as the modules' links. A module's p
 - `editor` depends on `core`, `platform`, `runtime` and `rendering_engine` (plus ImGui, ImGuizmo and, through ImGui's platform backend, SDL3); nothing in them includes `editor/`, and only the application (`app/`) creates it. It reaches the engine through the `runtime::engine&` its `init` is handed.
 - `app` depends on `runtime` (and through it everything below) and, privately, on `editor`, which it installs in tools builds; only an executable's entry point (and the unit tests) build on it.
 - `external` depends on `app` and reaches the engine only through its public API, the `<alpha/...>` headers under `app/include/alpha/`: the include check holds `alpha_game` to those headers and its own files (`alpha_module_include_only` in the root `CMakeLists.txt`). Nothing in the engine depends on `external`.
-- **GLM types and functions are named only inside `core/math/`.** Every other module reaches vectors, matrices and quaternions through `core::math`.
+- **GLM types and functions are named only inside `core/math/`.** Every other module reaches vectors, matrices and quaternions through `core::math`. The math headers define their functions inline and include GLM through `core/math/detail/glm.hpp`, so GLM's headers are a public (system) include of `alpha_core`; no file outside `core/math/` includes them or names `glm::`.
 
 ## Frame lifecycle
 

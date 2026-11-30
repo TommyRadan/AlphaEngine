@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <cmath>
+
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 
@@ -20,13 +22,13 @@ namespace core::math
         constexpr quat(float in_w, float in_x, float in_y, float in_z) noexcept : w{in_w}, x{in_x}, y{in_y}, z{in_z} {}
     };
 
-    quat normalize(const quat& q) noexcept;
-    quat inverse(const quat& q) noexcept;
+    inline quat normalize(const quat& q) noexcept;
+    inline quat inverse(const quat& q) noexcept;
 
     /** @brief Hamilton product: composes two rotations (@p a applied after @p b). */
-    quat operator*(const quat& a, const quat& b) noexcept;
+    inline quat operator*(const quat& a, const quat& b) noexcept;
     /** @brief Rotates @p v by the rotation @p q. */
-    vec3 operator*(const quat& q, const vec3& v) noexcept;
+    inline vec3 operator*(const quat& q, const vec3& v) noexcept;
 
     /**
      * @name Component-wise arithmetic
@@ -36,15 +38,15 @@ namespace core::math
      * rotation.
      * @{
      */
-    quat operator+(const quat& a, const quat& b) noexcept;
-    quat operator-(const quat& a, const quat& b) noexcept;
-    quat operator-(const quat& q) noexcept;
-    quat operator*(const quat& q, float s) noexcept;
-    quat operator*(float s, const quat& q) noexcept;
+    inline quat operator+(const quat& a, const quat& b) noexcept;
+    inline quat operator-(const quat& a, const quat& b) noexcept;
+    inline quat operator-(const quat& q) noexcept;
+    inline quat operator*(const quat& q, float s) noexcept;
+    inline quat operator*(float s, const quat& q) noexcept;
     /** @} */
 
     /** @brief Four-component dot product; the cosine of half the angle between two unit rotations. */
-    float dot(const quat& a, const quat& b) noexcept;
+    inline float dot(const quat& a, const quat& b) noexcept;
 
     /**
      * @brief Normalised linear interpolation from @p a (t = 0) to @p b (t = 1).
@@ -54,7 +56,7 @@ namespace core::math
      * same rotation. Cheaper than @ref slerp and commutative under blending,
      * but its angular speed is not constant across @p t.
      */
-    quat nlerp(const quat& a, const quat& b, float t) noexcept;
+    inline quat nlerp(const quat& a, const quat& b, float t) noexcept;
 
     /**
      * @brief Spherical linear interpolation from @p a (t = 0) to @p b (t = 1)
@@ -66,18 +68,18 @@ namespace core::math
      * and the result falls back to @ref nlerp, which is indistinguishable
      * there. Both inputs should be unit quaternions; the result is one.
      */
-    quat slerp(const quat& a, const quat& b, float t) noexcept;
+    inline quat slerp(const quat& a, const quat& b, float t) noexcept;
 
     /** @brief Builds a quaternion from intrinsic Tait-Bryan euler angles (radians). */
-    quat quat_from_euler(const vec3& euler_radians) noexcept;
+    inline quat quat_from_euler(const vec3& euler_radians) noexcept;
     /** @brief Extracts intrinsic Tait-Bryan euler angles (radians) from @p q. */
-    vec3 euler_from_quat(const quat& q) noexcept;
+    inline vec3 euler_from_quat(const quat& q) noexcept;
     /**
      * @brief Orientation that maps the local X, Y and Z axes onto @p x_axis,
      *        @p y_axis and @p z_axis, which must form a right-handed
      *        orthonormal basis.
      */
-    quat quat_from_basis(const vec3& x_axis, const vec3& y_axis, const vec3& z_axis) noexcept;
+    inline quat quat_from_basis(const vec3& x_axis, const vec3& y_axis, const vec3& z_axis) noexcept;
     /**
      * @brief Orientation whose forward (+X) axis points along @p direction
      *        and whose up (+Z) axis lies in the plane of @p direction and
@@ -87,7 +89,163 @@ namespace core::math
      * that cannot guarantee that pass their up through @ref reference_up
      * first. Neither argument needs to be unit length.
      */
-    quat quat_look_at(const vec3& direction, const vec3& up) noexcept;
+    inline quat quat_look_at(const vec3& direction, const vec3& up) noexcept;
     /** @brief Rotation matrix equivalent to @p q. */
-    mat4 to_mat4(const quat& q) noexcept;
+    inline mat4 to_mat4(const quat& q) noexcept;
+} // namespace core::math
+
+#include <core/math/detail/glm.hpp>
+
+namespace core::math
+{
+    namespace detail
+    {
+        inline glm::quat to_glm(const quat& q) noexcept
+        {
+            return glm::quat{q.w, q.x, q.y, q.z};
+        }
+        inline quat from_glm(const glm::quat& q) noexcept
+        {
+            return quat{q.w, q.x, q.y, q.z};
+        }
+    } // namespace detail
+
+    inline quat normalize(const quat& q) noexcept
+    {
+        return detail::from_glm(glm::normalize(detail::to_glm(q)));
+    }
+
+    inline quat inverse(const quat& q) noexcept
+    {
+        return detail::from_glm(glm::inverse(detail::to_glm(q)));
+    }
+
+    inline quat operator*(const quat& a, const quat& b) noexcept
+    {
+        return detail::from_glm(detail::to_glm(a) * detail::to_glm(b));
+    }
+
+    inline vec3 operator*(const quat& q, const vec3& v) noexcept
+    {
+        glm::vec3 result = detail::to_glm(q) * glm::vec3{v.x, v.y, v.z};
+        return vec3{result.x, result.y, result.z};
+    }
+
+    inline quat operator+(const quat& a, const quat& b) noexcept
+    {
+        return quat{a.w + b.w, a.x + b.x, a.y + b.y, a.z + b.z};
+    }
+
+    inline quat operator-(const quat& a, const quat& b) noexcept
+    {
+        return quat{a.w - b.w, a.x - b.x, a.y - b.y, a.z - b.z};
+    }
+
+    inline quat operator-(const quat& q) noexcept
+    {
+        return quat{-q.w, -q.x, -q.y, -q.z};
+    }
+
+    inline quat operator*(const quat& q, float s) noexcept
+    {
+        return quat{q.w * s, q.x * s, q.y * s, q.z * s};
+    }
+
+    inline quat operator*(float s, const quat& q) noexcept
+    {
+        return q * s;
+    }
+
+    inline float dot(const quat& a, const quat& b) noexcept
+    {
+        return glm::dot(detail::to_glm(a), detail::to_glm(b));
+    }
+
+    inline quat nlerp(const quat& a, const quat& b, float t) noexcept
+    {
+        // q and -q are the same rotation; pick the representative of b in
+        // a's hemisphere so the blend takes the short way round.
+        const quat target = dot(a, b) < 0.0f ? -b : b;
+        const quat blended = a * (1.0f - t) + target * t;
+        // Antipodal unit inputs cannot occur after the flip, so the blend
+        // only degenerates for non-unit (zero) inputs; keep a zero as the
+        // identity rather than dividing by it.
+        if (dot(blended, blended) <= 0.0f)
+        {
+            return quat{};
+        }
+        return normalize(blended);
+    }
+
+    inline quat slerp(const quat& a, const quat& b, float t) noexcept
+    {
+        // Above this cosine (about 1.8 degrees apart) sin(theta) is small
+        // enough that the slerp weights lose precision, while nlerp differs
+        // from the true arc by far less than a float can resolve.
+        constexpr float nearly_parallel = 0.9995f;
+
+        float cosine = dot(a, b);
+        quat target = b;
+        if (cosine < 0.0f)
+        {
+            target = -b;
+            cosine = -cosine;
+        }
+        if (cosine > nearly_parallel)
+        {
+            return nlerp(a, target, t);
+        }
+
+        const float theta = std::acos(cosine);
+        const float sine = std::sin(theta);
+        const float weight_a = std::sin((1.0f - t) * theta) / sine;
+        const float weight_b = std::sin(t * theta) / sine;
+        return normalize(a * weight_a + target * weight_b);
+    }
+
+    inline quat quat_from_euler(const vec3& euler_radians) noexcept
+    {
+        return detail::from_glm(glm::quat{glm::vec3{euler_radians.x, euler_radians.y, euler_radians.z}});
+    }
+
+    inline vec3 euler_from_quat(const quat& q) noexcept
+    {
+        glm::vec3 result = glm::eulerAngles(detail::to_glm(q));
+        return vec3{result.x, result.y, result.z};
+    }
+
+    inline quat quat_from_basis(const vec3& x_axis, const vec3& y_axis, const vec3& z_axis) noexcept
+    {
+        // glm::mat3's column constructor: each axis is where the matching
+        // local axis lands, which is exactly the rotation matrix wanted.
+        const glm::mat3 basis{glm::vec3{x_axis.x, x_axis.y, x_axis.z},
+                              glm::vec3{y_axis.x, y_axis.y, y_axis.z},
+                              glm::vec3{z_axis.x, z_axis.y, z_axis.z}};
+        return detail::from_glm(glm::normalize(glm::quat_cast(basis)));
+    }
+
+    inline quat quat_look_at(const vec3& direction, const vec3& up) noexcept
+    {
+        // Engine frame (see math.hpp): forward is +X, up is +Z, and the
+        // right-hand side is forward x up (= -Y at identity). The local +Y
+        // axis therefore maps onto the left, i.e. minus the right vector.
+        const glm::vec3 forward = glm::normalize(glm::vec3{direction.x, direction.y, direction.z});
+        const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3{up.x, up.y, up.z}));
+        const glm::vec3 true_up = glm::cross(right, forward);
+        return quat_from_basis(vec3{forward.x, forward.y, forward.z},
+                               vec3{-right.x, -right.y, -right.z},
+                               vec3{true_up.x, true_up.y, true_up.z});
+    }
+
+    inline mat4 to_mat4(const quat& q) noexcept
+    {
+        glm::mat4 result = glm::mat4_cast(detail::to_glm(q));
+        mat4 out;
+        const float* p = glm::value_ptr(result);
+        for (int i = 0; i < 16; ++i)
+        {
+            out.m[i] = p[i];
+        }
+        return out;
+    }
 } // namespace core::math

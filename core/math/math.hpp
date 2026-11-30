@@ -6,10 +6,12 @@
  * @brief Umbrella include for the engine-owned math types.
  *
  * Each vector, matrix, and quaternion type lives in its own header next to
- * this one. The implementations are in matching @c .cpp files, which are
- * the only translation units that include and name @c glm:: . Including
- * this header pulls every public math type into scope while keeping GLM
- * out of the consumer's preprocessor input.
+ * this one, with its operators and functions defined inline there, so a
+ * call compiles to the arithmetic itself rather than a call into another
+ * translation unit. The bodies do their arithmetic through GLM, which the
+ * headers reach through @c core/math/detail/glm.hpp; only the headers
+ * under @c core/math/ include it or name @c glm:: , and the code that
+ * includes them works in @c core::math types alone.
  *
  * Coordinate conventions
  * ----------------------
