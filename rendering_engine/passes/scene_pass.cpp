@@ -89,10 +89,18 @@ namespace rendering_engine
             LOG_INF("scene_pass: draws record in parallel above %u draws (and per chunk)", m_parallel_draw_threshold);
         }
 
+        // Every uniform block of the group is a slice of the device's
+        // upload buffer, uploaded each frame and bound by offset.
+        const auto frame_block = [](uint32_t binding)
+        {
+            gpu::bind_group_layout_entry entry{binding, gpu::binding_kind::uniform_buffer};
+            entry.has_dynamic_offset = true;
+            return entry;
+        };
         gpu::bind_group_layout_descriptor frame_layout_descriptor{};
-        frame_layout_descriptor.entries.push_back({view_globals_binding, gpu::binding_kind::uniform_buffer});
-        frame_layout_descriptor.entries.push_back({lights_binding, gpu::binding_kind::uniform_buffer});
-        frame_layout_descriptor.entries.push_back({shadow_binding, gpu::binding_kind::uniform_buffer});
+        frame_layout_descriptor.entries.push_back(frame_block(view_globals_binding));
+        frame_layout_descriptor.entries.push_back(frame_block(lights_binding));
+        frame_layout_descriptor.entries.push_back(frame_block(shadow_binding));
         // The directional cascades are one depth array read through a
         // comparison sampler (sampler2DArrayShadow in the shaders): the
         // texture entry says so, so a device that substitutes a
@@ -102,97 +110,25 @@ namespace rendering_engine
         gpu::bind_group_layout_entry shadow_map_entry{shadow_map_binding, gpu::binding_kind::texture};
         shadow_map_entry.dimension = gpu::texture_dimension::d2_array;
         frame_layout_descriptor.entries.push_back(shadow_map_entry);
-        frame_layout_descriptor.entries.push_back({point_shadow_binding, gpu::binding_kind::uniform_buffer});
+        frame_layout_descriptor.entries.push_back(frame_block(point_shadow_binding));
         // The omni shadow is a depth cube (samplerCube in the shaders), so
         // the layout says so and a device that substitutes a placeholder
         // for an unset slot picks a cube.
         gpu::bind_group_layout_entry point_shadow_map_entry{point_shadow_map_binding, gpu::binding_kind::texture};
         point_shadow_map_entry.dimension = gpu::texture_dimension::cube;
         frame_layout_descriptor.entries.push_back(point_shadow_map_entry);
-        frame_layout_descriptor.entries.push_back({spot_shadow_binding, gpu::binding_kind::uniform_buffer});
+        frame_layout_descriptor.entries.push_back(frame_block(spot_shadow_binding));
         frame_layout_descriptor.entries.push_back({spot_shadow_map_binding, gpu::binding_kind::texture});
         m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor);
-
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = sizeof(view_globals);
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_frame_ubo = gpu.create_buffer(ubo_descriptor);
-
-        // The unjittered view_globals twin only exists when jitter is
-        // active; it backs the overlay bind group built below.
-        if (m_taa_jitter)
-        {
-            m_overlay_frame_ubo = gpu.create_buffer(ubo_descriptor);
-        }
-
-        gpu::buffer_descriptor lights_descriptor{};
-        lights_descriptor.size = sizeof(gpu_lights);
-        lights_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        lights_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_lights_ubo = gpu.create_buffer(lights_descriptor);
-
-        gpu::buffer_descriptor shadow_descriptor{};
-        shadow_descriptor.size = shadow_ubo_size;
-        shadow_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        shadow_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_shadow_ubo = gpu.create_buffer(shadow_descriptor);
-
-        gpu::buffer_descriptor point_shadow_descriptor{};
-        point_shadow_descriptor.size = point_shadow_ubo_size;
-        point_shadow_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        point_shadow_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_point_shadow_ubo = gpu.create_buffer(point_shadow_descriptor);
-
-        gpu::buffer_descriptor spot_shadow_descriptor{};
-        spot_shadow_descriptor.size = spot_shadow_ubo_size;
-        spot_shadow_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        spot_shadow_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_spot_shadow_ubo = gpu.create_buffer(spot_shadow_descriptor);
     }
 
     scene_pass::~scene_pass()
     {
         auto& gpu = *m_device;
-        if (m_overlay_frame_bind_group.valid())
-        {
-            gpu.destroy(m_overlay_frame_bind_group);
-            m_overlay_frame_bind_group = {};
-        }
-        if (m_overlay_frame_ubo.valid())
-        {
-            gpu.destroy(m_overlay_frame_ubo);
-            m_overlay_frame_ubo = {};
-        }
         if (m_frame_bind_group.valid())
         {
             gpu.destroy(m_frame_bind_group);
             m_frame_bind_group = {};
-        }
-        if (m_spot_shadow_ubo.valid())
-        {
-            gpu.destroy(m_spot_shadow_ubo);
-            m_spot_shadow_ubo = {};
-        }
-        if (m_point_shadow_ubo.valid())
-        {
-            gpu.destroy(m_point_shadow_ubo);
-            m_point_shadow_ubo = {};
-        }
-        if (m_shadow_ubo.valid())
-        {
-            gpu.destroy(m_shadow_ubo);
-            m_shadow_ubo = {};
-        }
-        if (m_lights_ubo.valid())
-        {
-            gpu.destroy(m_lights_ubo);
-            m_lights_ubo = {};
-        }
-        if (m_frame_ubo.valid())
-        {
-            gpu.destroy(m_frame_ubo);
-            m_frame_ubo = {};
         }
         if (m_frame_layout.valid())
         {
@@ -213,9 +149,9 @@ namespace rendering_engine
         // The shadow maps (and the directional comparison sampler) this
         // pass binds are owned by the shadow passes and reach it through
         // the frame's store, like every other texture a pass samples but
-        // does not own. The groups are built on the first frame and
-        // rebuilt only if one of those handles changes; the uniform
-        // buffers behind them are this pass's own and never change.
+        // does not own. The group is built on the first frame and rebuilt
+        // only if one of those handles changes; its uniform blocks are
+        // slices of the device's upload buffer, which never changes.
         const gpu::texture shadow_map = shadow != nullptr ? shadow->map : gpu::texture{};
         const gpu::sampler shadow_sampler = shadow != nullptr ? shadow->sampler : gpu::sampler{};
         const gpu::texture point_shadow_map = point_shadow != nullptr ? point_shadow->map : gpu::texture{};
@@ -228,11 +164,6 @@ namespace rendering_engine
         }
 
         auto& gpu = *m_device;
-        if (m_overlay_frame_bind_group.valid())
-        {
-            gpu.destroy(m_overlay_frame_bind_group);
-            m_overlay_frame_bind_group = {};
-        }
         if (m_frame_bind_group.valid())
         {
             gpu.destroy(m_frame_bind_group);
@@ -245,19 +176,22 @@ namespace rendering_engine
         gpu::binding_value view_globals_slot{};
         view_globals_slot.binding = view_globals_binding;
         view_globals_slot.kind = gpu::binding_kind::uniform_buffer;
-        view_globals_slot.buffer_value = m_frame_ubo;
+        view_globals_slot.buffer_value = gpu.upload_buffer();
+        view_globals_slot.size = sizeof(view_globals);
         frame_bind_group_descriptor.entries.push_back(view_globals_slot);
 
         gpu::binding_value lights_slot{};
         lights_slot.binding = lights_binding;
         lights_slot.kind = gpu::binding_kind::uniform_buffer;
-        lights_slot.buffer_value = m_lights_ubo;
+        lights_slot.buffer_value = gpu.upload_buffer();
+        lights_slot.size = sizeof(gpu_lights);
         frame_bind_group_descriptor.entries.push_back(lights_slot);
 
         gpu::binding_value shadow_slot{};
         shadow_slot.binding = shadow_binding;
         shadow_slot.kind = gpu::binding_kind::uniform_buffer;
-        shadow_slot.buffer_value = m_shadow_ubo;
+        shadow_slot.buffer_value = gpu.upload_buffer();
+        shadow_slot.size = shadow_ubo_size;
         frame_bind_group_descriptor.entries.push_back(shadow_slot);
 
         // The cascade array and its comparison sampler are owned by the
@@ -278,7 +212,8 @@ namespace rendering_engine
         gpu::binding_value point_shadow_slot{};
         point_shadow_slot.binding = point_shadow_binding;
         point_shadow_slot.kind = gpu::binding_kind::uniform_buffer;
-        point_shadow_slot.buffer_value = m_point_shadow_ubo;
+        point_shadow_slot.buffer_value = gpu.upload_buffer();
+        point_shadow_slot.size = point_shadow_ubo_size;
         frame_bind_group_descriptor.entries.push_back(point_shadow_slot);
 
         // The omni depth cube is owned by the point shadow pass. An invalid
@@ -293,7 +228,8 @@ namespace rendering_engine
         gpu::binding_value spot_shadow_slot{};
         spot_shadow_slot.binding = spot_shadow_binding;
         spot_shadow_slot.kind = gpu::binding_kind::uniform_buffer;
-        spot_shadow_slot.buffer_value = m_spot_shadow_ubo;
+        spot_shadow_slot.buffer_value = gpu.upload_buffer();
+        spot_shadow_slot.size = spot_shadow_ubo_size;
         frame_bind_group_descriptor.entries.push_back(spot_shadow_slot);
 
         // The spot shadow map is owned by the spot shadow pass. An invalid
@@ -308,76 +244,18 @@ namespace rendering_engine
 
         m_frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
-        // The overlay twin shares every binding with the main group except
-        // the view_globals block (entries[0], pushed first above), which it
-        // points at the unjittered buffer so the debug pass projects without
-        // the sub-pixel jitter.
-        if (m_taa_jitter)
-        {
-            frame_bind_group_descriptor.entries[0].buffer_value = m_overlay_frame_ubo;
-            m_overlay_frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
-        }
-
         m_bound_shadow_map = shadow_map;
         m_bound_shadow_sampler = shadow_sampler;
         m_bound_point_shadow_map = point_shadow_map;
         m_bound_spot_shadow_map = spot_shadow_map;
     }
 
-    void scene_pass::prepare(const frame_context& ctx)
+    void scene_pass::upload_frame_blocks(const frame_context& ctx,
+                                         const directional_shadow_data* shadow,
+                                         const point_shadow_data* point_shadow,
+                                         const spot_shadow_data* spot_shadow)
     {
-        const resource_store& resources = *ctx.resources;
-
-        // The depth pre-pass, which prepares ahead of this pass, publishes
-        // its target on a frame it lays the depth down; a frame it skips
-        // clears the depth here again.
-        m_depth_prepassed = resources.find(frame_resources::depth_prepass) != nullptr;
-        m_target = resources.get(frame_resources::scene_color).target;
-        m_items.clear();
-        m_pipelines.clear();
-        m_depth_item_end = 0;
-
-        // The shadow passes prepared ahead of this one this frame; their
-        // maps, fits and culling tallies feed the groups, the uploads and
-        // the stats below.
-        const directional_shadow_data* shadow = resources.find(frame_resources::directional_shadow);
-        const point_shadow_data* point_shadow = resources.find(frame_resources::point_shadow);
-        const spot_shadow_data* spot_shadow = resources.find(frame_resources::spot_shadow);
-
-        // The per-frame groups exist from the first prepare on, camera or
-        // not: the depth pre-pass, this pass and the passes that bind them
-        // later in the frame all read them. The overlay twin falls back to
-        // the (already unjittered) main group when jitter is off, so its
-        // consumers need no special-casing.
-        update_frame_bind_groups(shadow, point_shadow, spot_shadow);
-        scene_view_data view{};
-        view.frame_layout = m_frame_layout;
-        view.frame_group = m_frame_bind_group;
-        view.overlay_frame_group = m_overlay_frame_bind_group.valid() ? m_overlay_frame_bind_group : m_frame_bind_group;
-        view.depth_prepass = this;
-        ctx.resources->publish(frame_resources::scene_view, view);
-
         auto& gpu = *m_device;
-
-        // Reset this frame's stats up front. The mesh proxy count is known
-        // regardless of whether a camera is attached; the draw totals stay
-        // zero on no-camera frames (nothing is collected below).
-        if (m_stats != nullptr)
-        {
-            *m_stats = render_stats{};
-            m_stats->scene_renderables = static_cast<uint32_t>(ctx.scene_draws.size());
-            // The shadow passes prepared ahead of this one this frame; carry
-            // their culling tallies over so the overlay reads one struct.
-            m_stats->shadow_culled = shadow != nullptr ? shadow->culled : 0u;
-            m_stats->point_shadow_culled = point_shadow != nullptr ? point_shadow->culled : 0u;
-            m_stats->spot_shadow_culled = spot_shadow != nullptr ? spot_shadow->culled : 0u;
-        }
-
-        // No camera, no scene: nothing to upload or collect.
-        if (ctx.active_camera == nullptr)
-        {
-            return;
-        }
 
         // Refill the view_globals block before any draw consults it: the
         // camera matrices and their inverses, the camera position, the
@@ -394,13 +272,17 @@ namespace rendering_engine
         // it again. The overlay group carries the same view unjittered so
         // the debug pass — which paints after the TAA resolve and so cannot
         // average the jitter away — draws steady gizmos.
-        if (m_overlay_frame_ubo.valid())
+        //
+        // Without a camera the last view stays in place.
+        if (ctx.active_camera != nullptr)
         {
-            const view_globals overlay_globals = make_view_globals(ctx, false);
-            gpu.write_buffer(m_overlay_frame_ubo, &overlay_globals, sizeof(view_globals), 0);
+            m_view_globals = make_view_globals(ctx, m_taa_jitter);
+            m_overlay_view_globals = m_taa_jitter ? make_view_globals(ctx, false) : m_view_globals;
         }
-        const view_globals globals = make_view_globals(ctx, m_taa_jitter);
-        gpu.write_buffer(m_frame_ubo, &globals, sizeof(view_globals), 0);
+        m_frame_offsets[0] = gpu::upload(gpu, &m_view_globals, sizeof(view_globals)).dynamic_offset();
+        m_overlay_frame_offsets[0] =
+            m_taa_jitter ? gpu::upload(gpu, &m_overlay_view_globals, sizeof(view_globals)).dynamic_offset()
+                         : m_frame_offsets[0];
 
         // Pack every live light into the std140 lights block and upload
         // it alongside the view_globals block. Lit materials read this
@@ -408,7 +290,7 @@ namespace rendering_engine
         // never touch the GPU directly.
         gpu_lights lights_payload{};
         pack_lights(ctx.lights, lights_payload);
-        gpu.write_buffer(m_lights_ubo, &lights_payload, sizeof(gpu_lights), 0);
+        m_frame_offsets[1] = gpu::upload(gpu, &lights_payload, sizeof(gpu_lights)).dynamic_offset();
 
         // Upload the directional shadow block: each cascade's light-space
         // matrix, split depth and receiver bias, then {enabled, cascade
@@ -439,7 +321,7 @@ namespace rendering_engine
             shadow_payload[params_offset + 3] = static_cast<float>(shadow->pcf_kernel);
             shadow_payload[blend_offset] = shadow->cascade_blend;
         }
-        gpu.write_buffer(m_shadow_ubo, shadow_payload.data(), shadow_ubo_size, 0);
+        m_frame_offsets[2] = gpu::upload(gpu, shadow_payload.data(), shadow_ubo_size).dynamic_offset();
 
         // Upload the omni shadow block: six face matrices, the light position
         // with the faces' near plane, and {enabled, bias, caster point index,
@@ -464,7 +346,7 @@ namespace rendering_engine
             point_shadow_payload[102] = static_cast<float>(point_shadow->light_index);
             point_shadow_payload[103] = point_shadow->far_plane;
         }
-        gpu.write_buffer(m_point_shadow_ubo, point_shadow_payload.data(), point_shadow_ubo_size, 0);
+        m_frame_offsets[3] = gpu::upload(gpu, point_shadow_payload.data(), point_shadow_ubo_size).dynamic_offset();
 
         // Upload the spot shadow block: the light-space matrix plus
         // {enabled, bias, caster spot index}. enabled stays 0 with no
@@ -478,7 +360,70 @@ namespace rendering_engine
             spot_shadow_payload[17] = spot_shadow->depth_bias;
             spot_shadow_payload[18] = static_cast<float>(spot_shadow->light_index);
         }
-        gpu.write_buffer(m_spot_shadow_ubo, spot_shadow_payload.data(), spot_shadow_ubo_size, 0);
+        m_frame_offsets[4] = gpu::upload(gpu, spot_shadow_payload.data(), spot_shadow_ubo_size).dynamic_offset();
+        for (size_t block = 1; block < scene_frame_block_count; ++block)
+        {
+            m_overlay_frame_offsets[block] = m_frame_offsets[block];
+        }
+    }
+
+    void scene_pass::prepare(const frame_context& ctx)
+    {
+        const resource_store& resources = *ctx.resources;
+
+        // The depth pre-pass, which prepares ahead of this pass, publishes
+        // its target on a frame it lays the depth down; a frame it skips
+        // clears the depth here again.
+        m_depth_prepassed = resources.find(frame_resources::depth_prepass) != nullptr;
+        m_target = resources.get(frame_resources::scene_color).target;
+        m_items.clear();
+        m_pipelines.clear();
+        m_depth_item_end = 0;
+
+        // The shadow passes prepared ahead of this one this frame; their
+        // maps, fits and culling tallies feed the groups, the uploads and
+        // the stats below.
+        const directional_shadow_data* shadow = resources.find(frame_resources::directional_shadow);
+        const point_shadow_data* point_shadow = resources.find(frame_resources::point_shadow);
+        const spot_shadow_data* spot_shadow = resources.find(frame_resources::spot_shadow);
+
+        // The per-frame group exists from the first prepare on, camera or
+        // not: the depth pre-pass, this pass and the passes that bind it
+        // later in the frame all read it.
+        update_frame_bind_groups(shadow, point_shadow, spot_shadow);
+
+        // Reset this frame's stats up front. The mesh proxy count is known
+        // regardless of whether a camera is attached; the draw totals stay
+        // zero on no-camera frames (nothing is collected below).
+        if (m_stats != nullptr)
+        {
+            *m_stats = render_stats{};
+            m_stats->scene_renderables = static_cast<uint32_t>(ctx.scene_draws.size());
+            // The shadow passes prepared ahead of this one this frame; carry
+            // their culling tallies over so the overlay reads one struct.
+            m_stats->shadow_culled = shadow != nullptr ? shadow->culled : 0u;
+            m_stats->point_shadow_culled = point_shadow != nullptr ? point_shadow->culled : 0u;
+            m_stats->spot_shadow_culled = spot_shadow != nullptr ? spot_shadow->culled : 0u;
+        }
+
+        // Upload this frame's blocks and publish the group with their
+        // offsets. The blocks are uploaded every frame, camera or not, so a
+        // pass that binds the group always finds this frame's slices; a
+        // frame without a camera repeats the last view it had.
+        upload_frame_blocks(ctx, shadow, point_shadow, spot_shadow);
+        scene_view_data view{};
+        view.frame_layout = m_frame_layout;
+        view.frame_group = m_frame_bind_group;
+        view.frame_offsets = m_frame_offsets;
+        view.overlay_frame_offsets = m_overlay_frame_offsets;
+        view.depth_prepass = this;
+        ctx.resources->publish(frame_resources::scene_view, view);
+
+        // No camera, no scene: nothing to collect.
+        if (ctx.active_camera == nullptr)
+        {
+            return;
+        }
 
         // Layer-filter, frustum-cull, then collect. A mesh draw whose
         // layer_mask shares no bit with the camera's culling mask is
@@ -781,7 +726,7 @@ namespace rendering_engine
                 // secondary.
                 if (first_iter)
                 {
-                    pass_encoder.set_bind_group(0, m_frame_bind_group);
+                    pass_encoder.set_bind_group(0, m_frame_bind_group, m_frame_offsets);
                     first_iter = false;
                 }
             }

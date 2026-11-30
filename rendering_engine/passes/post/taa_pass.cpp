@@ -57,26 +57,20 @@ namespace rendering_engine
         vb_descriptor.initial_data = fullscreen_triangle_vertices.data();
         m_vertex_buffer = gpu.create_buffer(vb_descriptor);
 
-        // -- Resolve params UBO: texel step + history feedback --------
-        // The feedback starts at 0 so the first frame ignores the still
-        // undefined history; record() bumps it to frame_context::post's
-        // taa.feedback once a frame of the same camera has been resolved.
+        // -- Resolve params: texel step + history feedback -------------
+        // Uploaded every frame by prepare(). The feedback starts at 0 so
+        // the first frame ignores the still undefined history.
         m_inv_width = 1.0f / static_cast<float>(width);
         m_inv_height = 1.0f / static_cast<float>(height);
-        const std::array<float, 4> initial_params = {m_inv_width, m_inv_height, 0.0f, 0.0f};
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = taa_ubo_size;
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        ubo_descriptor.initial_data = initial_params.data();
-        m_resolve_ubo = gpu.create_buffer(ubo_descriptor);
 
         // -- Bind-group layout ----------------------------------------
         gpu::bind_group_layout_descriptor resolve_layout{};
         resolve_layout.entries.push_back({0, gpu::binding_kind::texture});
         resolve_layout.entries.push_back({1, gpu::binding_kind::texture});
         resolve_layout.entries.push_back({2, gpu::binding_kind::texture});
-        resolve_layout.entries.push_back({3, gpu::binding_kind::uniform_buffer});
+        gpu::bind_group_layout_entry params_entry{3, gpu::binding_kind::uniform_buffer};
+        params_entry.has_dynamic_offset = true;
+        resolve_layout.entries.push_back(params_entry);
         m_resolve_layout = gpu.create_bind_group_layout(resolve_layout);
 
         // -- Targets --------------------------------------------------
@@ -185,7 +179,8 @@ namespace rendering_engine
             gpu::binding_value params_slot{};
             params_slot.binding = 3;
             params_slot.kind = gpu::binding_kind::uniform_buffer;
-            params_slot.buffer_value = m_resolve_ubo;
+            params_slot.buffer_value = gpu.upload_buffer();
+            params_slot.size = taa_ubo_size;
             resolve_bind_group_descriptor.entries.push_back(params_slot);
 
             m_targets[index].resolve_bind_group = gpu.create_bind_group(resolve_bind_group_descriptor);
@@ -200,8 +195,7 @@ namespace rendering_engine
         // Rewrite the whole vec4 so the texel step (xy) travels with the
         // feedback weight (z).
         const std::array<float, 4> params = {m_inv_width, m_inv_height, feedback, 0.0f};
-        gpu.write_buffer(m_resolve_ubo, params.data(), taa_ubo_size, 0);
-        m_uploaded_feedback = feedback;
+        m_params_offset = gpu::upload(gpu, params.data(), taa_ubo_size).dynamic_offset();
     }
 
     void taa_pass::resize(uint32_t width, uint32_t height)
@@ -239,14 +233,11 @@ namespace rendering_engine
         // projected frame: drop it. Pin the feedback to 0 again so the
         // first frame at the new size resolves from the current image
         // alone, exactly like the first frame after construction. The
-        // params UBO is not touched here: it is host-mapped on a
-        // deferred-execution backend and the previous frame may still be
-        // reading it, so the next record() rewrites it (with the new
-        // texel step) once begin_frame has waited for that frame.
+        // params block is uploaded by the next prepare() with the new
+        // texel step.
         m_inv_width = 1.0f / static_cast<float>(width);
         m_inv_height = 1.0f / static_cast<float>(height);
         m_first_frame = true;
-        m_uploaded_feedback = -1.0f;
     }
 
     taa_pass::~taa_pass()
@@ -274,11 +265,6 @@ namespace rendering_engine
         {
             gpu.destroy(m_resolve_layout);
             m_resolve_layout = {};
-        }
-        if (m_resolve_ubo.valid())
-        {
-            gpu.destroy(m_resolve_ubo);
-            m_resolve_ubo = {};
         }
         if (m_vertex_buffer.valid())
         {
@@ -332,15 +318,8 @@ namespace rendering_engine
         // While the history is unusable the feedback is pinned to 0
         // (current frame only); every later frame accumulates with the
         // runtime-tunable steady-state weight from frame_context::post.
-        // Written here, before the draw and after begin_frame waited for
-        // the previous frame, so the value the GPU reads for this frame is
-        // the one this frame needs — a mismatch also covers the texel step
-        // a resize changed and a live change to the feedback weight.
-        const float feedback = m_first_frame ? 0.0f : ctx.post.taa.feedback;
-        if (feedback != m_uploaded_feedback)
-        {
-            write_params(feedback);
-        }
+        // Uploaded every frame, inside the frame bracket.
+        write_params(m_first_frame ? 0.0f : ctx.post.taa.feedback);
 
         // This frame's half will hold a real frame of this camera once
         // record() draws it: swap the roles so the next frame reads it as
@@ -369,7 +348,7 @@ namespace rendering_engine
 
         auto pass_encoder = encoder.begin_render_pass(descriptor);
         pass_encoder->set_pipeline(m_resolve_pipeline);
-        pass_encoder->set_bind_group(0, write.resolve_bind_group);
+        pass_encoder->set_bind_group(0, write.resolve_bind_group, {&m_params_offset, 1});
         pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
         pass_encoder->draw(3);
         pass_encoder->end();

@@ -271,9 +271,11 @@ namespace rendering_engine
                                                    gpu::pipeline instanced_pipeline,
                                                    gpu::pipeline skinned_pipeline,
                                                    gpu::bind_group light_bind_group,
+                                                   uint32_t light_offset,
                                                    const alpha_tested_shadow_pipeline* alpha)
         : m_encoder(encoder), m_single_pipeline(single_pipeline), m_instanced_pipeline(instanced_pipeline),
-          m_skinned_pipeline(skinned_pipeline), m_light_bind_group(light_bind_group), m_alpha(alpha)
+          m_skinned_pipeline(skinned_pipeline), m_light_bind_group(light_bind_group), m_light_offset(light_offset),
+          m_alpha(alpha)
     {
     }
 
@@ -325,7 +327,7 @@ namespace rendering_engine
         if (wanted != m_bound_pipeline)
         {
             m_encoder.set_pipeline(wanted);
-            m_encoder.set_bind_group(0, m_light_bind_group);
+            m_encoder.set_bind_group(0, m_light_bind_group, {&m_light_offset, 1});
             m_bound_pipeline = wanted;
             m_bound_material_group = {};
         }

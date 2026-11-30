@@ -484,9 +484,10 @@ void rendering_engine::renderer::render()
     // memory. The device blocks here until the frame that last recorded
     // into this frame's slot has finished and then frees the resources
     // whose destruction it deferred while a command buffer could still
-    // reference them; the per-frame UBO writes the passes make during the
-    // walk land in this slot's copy of each buffer (see
-    // buffer_usage_hint::dynamic_data), so they never race a frame still
+    // reference them, and releases the upload-buffer slices of that
+    // frame. Neither the per-frame constants the passes upload during the
+    // walk (gpu::device::allocate_upload) nor their writes to dynamic_data
+    // buffers, which land in this slot's copy, can then race a frame still
     // in flight.
     {
         PROFILE_SCOPE("gpu begin_frame");

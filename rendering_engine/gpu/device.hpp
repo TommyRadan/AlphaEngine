@@ -166,7 +166,7 @@ namespace rendering_engine::gpu
     };
 
     /// @brief Bytes in the per-frame upload buffer, shared by every frame in flight.
-    constexpr size_t upload_buffer_size = size_t{4} << 20;
+    constexpr size_t upload_buffer_size = size_t{1} << 20;
 
     struct device
     {

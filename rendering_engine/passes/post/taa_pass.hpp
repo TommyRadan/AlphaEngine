@@ -105,8 +105,8 @@ namespace rendering_engine
         }
 
         // Recreates both accumulation targets at the new drawable size,
-        // notes the new texel step for the resolve params UBO (the next
-        // record() rewrites it, inside the frame bracket) and drops the
+        // notes the new texel step for the resolve params (the next
+        // prepare() uploads them, inside the frame bracket) and drops the
         // history (the next frame resolves from the current image alone,
         // exactly like the first frame after construction). The new
         // targets are created before the old ones are released so the
@@ -134,7 +134,8 @@ namespace rendering_engine
         gpu::shader_module m_resolve_shader{};
 
         gpu::buffer m_vertex_buffer{};
-        gpu::buffer m_resolve_ubo{};
+        // This frame's resolve params block in the device's upload buffer.
+        uint32_t m_params_offset{0};
 
         gpu::bind_group_layout m_resolve_layout{};
         gpu::pipeline m_resolve_pipeline{};
@@ -170,30 +171,20 @@ namespace rendering_engine
         // Releases both resolve bind groups (no-op for invalid handles).
         void destroy_resolve_bind_groups();
 
-        // Writes {1/width, 1/height, feedback, 0} to the resolve params UBO
-        // and remembers the feedback in @ref m_uploaded_feedback. Only
-        // called from prepare(), inside the frame bracket: the buffer is
-        // host-mapped on a deferred-execution backend and the previous
-        // frame may still be reading it until begin_frame waits.
+        // Uploads {1/width, 1/height, feedback, 0} as this frame's resolve
+        // params block (@ref m_params_offset). Called from prepare(),
+        // inside the frame bracket.
         void write_params(float feedback);
 
         // Per-texel step (1/width, 1/height) baked at construction and
-        // rewritten by resize(). Kept so prepare() can rewrite the resolve
-        // params UBO — bumping only the feedback weight — without losing
-        // the step in xy.
+        // rewritten by resize(), for the params block prepare() uploads.
         float m_inv_width{0.0f};
         float m_inv_height{0.0f};
-
-        // The feedback weight the params UBO currently holds, or negative
-        // when the UBO must be rewritten whatever the weight (the texel
-        // step changed: construction, resize). prepare() compares the
-        // weight the frame needs against it and rewrites on mismatch.
-        float m_uploaded_feedback{-1.0f};
 
         // True while the history is unusable: before the first frame,
         // after a resize, and whenever the camera changed or went away.
         // While set, the resolve uses the current frame only; the frame
-        // after switches the params UBO to the steady-state feedback.
+        // after switches the params to the steady-state feedback.
         bool m_first_frame{true};
 
         // False when the backbuffer dimensions are degenerate (no settings,

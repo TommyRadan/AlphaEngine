@@ -328,31 +328,25 @@ namespace rendering_engine
         // depth the lit materials sample.
         m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/shadow.vert.glsl", gpu::shader_stage::vertex);
 
-        // Light-frame layout (slot 0): the view-projection UBO.
+        // Light-frame layout (slot 0): the view-projection block. Each
+        // cascade uploads its own matrix every frame, and one bind group
+        // over the device's upload buffer serves them all, bound with the
+        // cascade's offset.
+        gpu::bind_group_layout_entry light_entry{light_frame_binding, gpu::binding_kind::uniform_buffer};
+        light_entry.has_dynamic_offset = true;
         gpu::bind_group_layout_descriptor light_layout{};
-        light_layout.entries.push_back({light_frame_binding, gpu::binding_kind::uniform_buffer});
+        light_layout.entries.push_back(light_entry);
         m_light_layout = gpu.create_bind_group_layout(light_layout);
 
-        // One view-projection UBO and bind group per cascade, so each
-        // cascade's pass binds its own matrix without rewriting a buffer
-        // an earlier pass in the same frame still reads.
-        for (int cascade = 0; cascade < m_cascade_count; ++cascade)
-        {
-            gpu::buffer_descriptor ubo_descriptor{};
-            ubo_descriptor.size = sizeof(math::mat4);
-            ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-            ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-            m_light_ubos[cascade] = gpu.create_buffer(ubo_descriptor);
-
-            gpu::bind_group_descriptor light_bind_group_descriptor{};
-            light_bind_group_descriptor.layout = m_light_layout;
-            gpu::binding_value light_slot{};
-            light_slot.binding = light_frame_binding;
-            light_slot.kind = gpu::binding_kind::uniform_buffer;
-            light_slot.buffer_value = m_light_ubos[cascade];
-            light_bind_group_descriptor.entries.push_back(light_slot);
-            m_light_bind_groups[cascade] = gpu.create_bind_group(light_bind_group_descriptor);
-        }
+        gpu::bind_group_descriptor light_bind_group_descriptor{};
+        light_bind_group_descriptor.layout = m_light_layout;
+        gpu::binding_value light_slot{};
+        light_slot.binding = light_frame_binding;
+        light_slot.kind = gpu::binding_kind::uniform_buffer;
+        light_slot.buffer_value = gpu.upload_buffer();
+        light_slot.size = sizeof(math::mat4);
+        light_bind_group_descriptor.entries.push_back(light_slot);
+        m_light_bind_group = gpu.create_bind_group(light_bind_group_descriptor);
 
         // Depth-only opaque draw: position-only vertex stream (offset 0
         // of every mesh's vertex record), depth tested and
@@ -418,21 +412,10 @@ namespace rendering_engine
             gpu.destroy(m_pipeline);
             m_pipeline = {};
         }
-        for (auto& bind_group : m_light_bind_groups)
+        if (m_light_bind_group.valid())
         {
-            if (bind_group.valid())
-            {
-                gpu.destroy(bind_group);
-                bind_group = {};
-            }
-        }
-        for (auto& ubo : m_light_ubos)
-        {
-            if (ubo.valid())
-            {
-                gpu.destroy(ubo);
-                ubo = {};
-            }
+            gpu.destroy(m_light_bind_group);
+            m_light_bind_group = {};
         }
         if (m_light_layout.valid())
         {
@@ -604,15 +587,15 @@ namespace rendering_engine
             // The boxes are final: build each cascade's matrix, and scale
             // the receiver bias so it stays the same share of the
             // cascade's radius however far the box now reaches back. Each
-            // active cascade's matrix goes to its own UBO now, so record()
-            // only binds.
+            // active cascade's matrix is uploaded now, so record() only
+            // binds.
             for (int cascade = 0; cascade < m_active_cascades; ++cascade)
             {
                 const cascade_box& box = boxes[cascade];
                 m_light_view_projections[cascade] = box_view_projection(box, light_rotation);
                 m_depth_biases[cascade] = m_bias * (caster_depth_scale + 1.0f) * box.radius / (box.reach + box.radius);
-                gpu.write_buffer(
-                    m_light_ubos[cascade], m_light_view_projections[cascade].data(), sizeof(math::mat4), 0);
+                m_light_offsets[cascade] =
+                    gpu::upload(gpu, m_light_view_projections[cascade].data(), sizeof(math::mat4)).dynamic_offset();
             }
         }
 
@@ -667,7 +650,8 @@ namespace rendering_engine
                                             m_pipeline,
                                             m_instanced.pipeline,
                                             m_skinned.pipeline,
-                                            m_light_bind_groups[cascade],
+                                            m_light_bind_group,
+                                            m_light_offsets[cascade],
                                             &m_alpha_tested);
             for (const auto& range : m_casters)
             {

@@ -16,6 +16,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include <core/math/mat4.hpp>
@@ -74,20 +75,30 @@ namespace rendering_engine
      * @brief The view the scene pass rendered this frame, for the passes
      *        that draw with the same camera, lights and shadows.
      */
+    /// @brief The uniform blocks of the scene's per-frame group, each a dynamic slot.
+    constexpr size_t scene_frame_block_count = 5;
+
     struct scene_view_data
     {
         // The per-frame layout the lit materials reserve slot 0 for.
         gpu::bind_group_layout frame_layout{};
 
-        // The per-frame group at slot 0: the view_globals block with the
-        // temporal-AA jitter the scene was rasterised with, the lights and
-        // the shadow blocks and maps.
+        // The per-frame group at slot 0: the view_globals block, the
+        // lights and the shadow blocks and maps. Its five uniform blocks
+        // are this frame's slices of the device's upload buffer, so every
+        // bind passes one of the offset sets below.
         gpu::bind_group frame_group{};
 
-        // The same group with the view unjittered, for passes that draw
-        // after the TAA resolve (the debug pass); the same handle as
-        // @ref frame_group while temporal AA is off.
-        gpu::bind_group overlay_frame_group{};
+        // The dynamic offsets that bind @ref frame_group to this frame's
+        // blocks, in binding order (view_globals, lights, directional,
+        // omni and spot shadow): the view with the temporal-AA jitter the
+        // scene was rasterised with.
+        std::array<uint32_t, scene_frame_block_count> frame_offsets{};
+
+        // The same offsets with the view unjittered, for passes that draw
+        // after the TAA resolve (the debug pass); equal to
+        // @ref frame_offsets while temporal AA is off.
+        std::array<uint32_t, scene_frame_block_count> overlay_frame_offsets{};
 
         // The scene pass's draw list, as the depth pre-pass records it.
         // Filled once the scene pass prepared, so the pre-pass, which

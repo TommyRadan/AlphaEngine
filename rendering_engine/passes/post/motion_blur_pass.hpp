@@ -49,7 +49,7 @@ namespace rendering_engine
      * bind group is rebuilt whenever either handle differs from the one it
      * was built against; @ref resize recreates an allocated output target
      * (new before old, so the published handle changes for its consumers).
-     * The params UBO is rewritten every frame the pass draws, inside the
+     * The params block is uploaded every frame the pass draws, inside the
      * frame bracket. A degenerate backbuffer leaves the pass disabled.
      */
     struct motion_blur_pass : pass
@@ -106,13 +106,14 @@ namespace rendering_engine
         void rebuild_bind_group(gpu::texture scene_color, gpu::texture velocity);
 
         // Packs this frame's params block (the settings, the noise frame
-        // and the target size) into @ref m_params_ubo.
+        // and the target size) into an upload slice, @ref m_params_offset.
         void upload_params(const frame_context& ctx);
 
         gpu::shader_module m_vertex_shader{};
         gpu::shader_module m_fragment_shader{};
         gpu::buffer m_vertex_buffer{};
-        gpu::buffer m_params_ubo{};
+        // This frame's params block in the device's upload buffer.
+        uint32_t m_params_offset{0};
 
         // {scene colour @0, velocity @1, params @2}.
         gpu::bind_group_layout m_layout{};

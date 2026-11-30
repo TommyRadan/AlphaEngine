@@ -145,12 +145,13 @@ namespace rendering_engine
         // The skinned twin of @ref m_pipeline for skinned casters.
         skinned_shadow_pipeline m_skinned{};
 
-        // Per-cascade light bind groups (slot 0): each cascade's
-        // light-space view-projection at binding 0. The per-draw model
-        // matrix is each caster's pushed PerDraw block.
+        // The light bind group (slot 0): a cascade's light-space
+        // view-projection at binding 0, read from the device's upload
+        // buffer at that cascade's offset in m_light_offsets. The per-draw
+        // model matrix is each caster's pushed PerDraw block.
         gpu::bind_group_layout m_light_layout{};
-        std::array<gpu::buffer, max_shadow_cascades> m_light_ubos{};
-        std::array<gpu::bind_group, max_shadow_cascades> m_light_bind_groups{};
+        gpu::bind_group m_light_bind_group{};
+        std::array<uint32_t, max_shadow_cascades> m_light_offsets{};
 
         // Reused across frames so the allocations persist. Collected
         // once per frame by prepare(), ahead of the cascades.

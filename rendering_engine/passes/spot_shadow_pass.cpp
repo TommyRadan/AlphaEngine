@@ -80,23 +80,21 @@ namespace rendering_engine
         // depth the lit materials sample.
         m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/shadow.vert.glsl", gpu::shader_stage::vertex);
 
-        // Light-frame layout (slot 0): the view-projection UBO.
+        // Light-frame layout (slot 0): the view-projection block, uploaded
+        // every frame with a caster and bound by offset.
+        gpu::bind_group_layout_entry light_entry{light_frame_binding, gpu::binding_kind::uniform_buffer};
+        light_entry.has_dynamic_offset = true;
         gpu::bind_group_layout_descriptor light_layout{};
-        light_layout.entries.push_back({light_frame_binding, gpu::binding_kind::uniform_buffer});
+        light_layout.entries.push_back(light_entry);
         m_light_layout = gpu.create_bind_group_layout(light_layout);
-
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = sizeof(math::mat4);
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_light_ubo = gpu.create_buffer(ubo_descriptor);
 
         gpu::bind_group_descriptor light_bind_group_descriptor{};
         light_bind_group_descriptor.layout = m_light_layout;
         gpu::binding_value light_slot{};
         light_slot.binding = light_frame_binding;
         light_slot.kind = gpu::binding_kind::uniform_buffer;
-        light_slot.buffer_value = m_light_ubo;
+        light_slot.buffer_value = gpu.upload_buffer();
+        light_slot.size = sizeof(math::mat4);
         light_bind_group_descriptor.entries.push_back(light_slot);
         m_light_bind_group = gpu.create_bind_group(light_bind_group_descriptor);
 
@@ -168,11 +166,6 @@ namespace rendering_engine
         {
             gpu.destroy(m_light_bind_group);
             m_light_bind_group = {};
-        }
-        if (m_light_ubo.valid())
-        {
-            gpu.destroy(m_light_ubo);
-            m_light_ubo = {};
         }
         if (m_light_layout.valid())
         {
@@ -258,7 +251,7 @@ namespace rendering_engine
         const math::mat4 projection = math::perspective(outer * 2.0f, 1.0f, light_near, far_plane(*caster));
         m_light_view_projection = projection * view;
 
-        gpu.write_buffer(m_light_ubo, m_light_view_projection.data(), sizeof(math::mat4), 0);
+        m_light_offset = gpu::upload(gpu, m_light_view_projection.data(), sizeof(math::mat4)).dynamic_offset();
 
         // Every mesh draw casts. Reuse the PerDraw block each carries (or,
         // for an instanced batch, its per-instance transform stream); the
@@ -323,8 +316,13 @@ namespace rendering_engine
             return;
         }
 
-        shadow_caster_dispatch dispatch(
-            *pass_encoder, m_pipeline, m_instanced.pipeline, m_skinned.pipeline, m_light_bind_group, &m_alpha_tested);
+        shadow_caster_dispatch dispatch(*pass_encoder,
+                                        m_pipeline,
+                                        m_instanced.pipeline,
+                                        m_skinned.pipeline,
+                                        m_light_bind_group,
+                                        m_light_offset,
+                                        &m_alpha_tested);
         for (const auto& item : m_items)
         {
             dispatch.draw(item);

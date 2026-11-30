@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #include <rendering_engine/gpu/handle.hpp>
@@ -124,10 +125,10 @@ namespace rendering_engine
         void release_bind_groups();
 
         // Packs this frame's params block (the volumetric settings, the
-        // noise frame and the camera's inverse projection) and writes it
-        // to @ref m_params_ubo. The only place that buffer is written;
-        // prepare() calls it once per drawn frame, before the stages that
-        // read it are recorded.
+        // noise frame and the camera's inverse projection) and uploads it,
+        // keeping its offset in @ref m_params_offset. prepare() calls it
+        // once per drawn frame, before the stages that read it are
+        // recorded.
         void upload_params(const frame_context& ctx);
 
         // Builds the march, upsample and composite bind groups against
@@ -141,9 +142,10 @@ namespace rendering_engine
         gpu::shader_module m_composite_shader{};
         gpu::buffer m_vertex_buffer{};
 
-        // The params block the march and the upsample share, rewritten
-        // every drawn frame by @ref upload_params.
-        gpu::buffer m_params_ubo{};
+        // This frame's params block in the device's upload buffer, which
+        // the march and the upsample share; uploaded every drawn frame by
+        // @ref upload_params.
+        uint32_t m_params_offset{0};
 
         // March slot 1: {params @ volumetric_fog_params, scene depth @
         // volumetric_fog_depth}, numbered from the shader binding table
@@ -175,6 +177,8 @@ namespace rendering_engine
         // slot 0 and the scene colour target the composite blends into,
         // looked up by prepare() on a drawn frame.
         gpu::bind_group m_frame_group{};
+        // The offsets that bind m_frame_group to this frame's blocks.
+        std::array<uint32_t, scene_frame_block_count> m_frame_offsets{};
         gpu::render_target m_target{};
 
         // False when the backbuffer dimensions are degenerate (no

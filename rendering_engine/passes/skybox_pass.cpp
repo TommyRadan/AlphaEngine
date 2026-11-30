@@ -45,14 +45,11 @@ namespace rendering_engine
         vb_descriptor.initial_data = fullscreen_triangle_vertices.data();
         m_vertex_buffer = gpu.create_buffer(vb_descriptor);
 
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = sky_ubo_size;
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_sky_ubo = gpu.create_buffer(ubo_descriptor);
-
+        // The sky block is a per-frame upload slice, bound by offset.
         gpu::bind_group_layout_descriptor input_layout{};
-        input_layout.entries.push_back({0, gpu::binding_kind::uniform_buffer});
+        gpu::bind_group_layout_entry sky_entry{0, gpu::binding_kind::uniform_buffer};
+        sky_entry.has_dynamic_offset = true;
+        input_layout.entries.push_back(sky_entry);
         input_layout.entries.push_back({1, gpu::binding_kind::texture});
         m_input_layout = gpu.create_bind_group_layout(input_layout);
 
@@ -109,11 +106,6 @@ namespace rendering_engine
             gpu.destroy(m_input_layout);
             m_input_layout = {};
         }
-        if (m_sky_ubo.valid())
-        {
-            gpu.destroy(m_sky_ubo);
-            m_sky_ubo = {};
-        }
         if (m_vertex_buffer.valid())
         {
             gpu.destroy(m_vertex_buffer);
@@ -146,7 +138,8 @@ namespace rendering_engine
         gpu::binding_value sky_slot{};
         sky_slot.binding = 0;
         sky_slot.kind = gpu::binding_kind::uniform_buffer;
-        sky_slot.buffer_value = m_sky_ubo;
+        sky_slot.buffer_value = gpu.upload_buffer();
+        sky_slot.size = sky_ubo_size;
         descriptor.entries.push_back(sky_slot);
 
         gpu::binding_value cube_slot{};
@@ -196,7 +189,7 @@ namespace rendering_engine
         view.data()[14] = 0.0f;
         const core::math::mat4 projection = jitter_projection(ctx.active_camera->projection, ctx.jitter);
         const core::math::mat4 inv_view_proj = core::math::inverse(projection * view);
-        gpu.write_buffer(m_sky_ubo, inv_view_proj.data(), sky_ubo_size, 0);
+        m_sky_offset = gpu::upload(gpu, inv_view_proj.data(), sky_ubo_size).dynamic_offset();
     }
 
     void skybox_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
@@ -216,7 +209,7 @@ namespace rendering_engine
 
         auto pass_encoder = encoder.begin_render_pass(descriptor);
         pass_encoder->set_pipeline(m_pipeline);
-        pass_encoder->set_bind_group(0, m_input_bind_group);
+        pass_encoder->set_bind_group(0, m_input_bind_group, {&m_sky_offset, 1});
         pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
         pass_encoder->draw(3);
         pass_encoder->end();

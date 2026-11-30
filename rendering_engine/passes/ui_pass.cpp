@@ -36,18 +36,13 @@ namespace rendering_engine
         auto& gpu = *m_device;
         m_frame_layout = gpu.create_bind_group_layout(ui_material::frame_layout_descriptor());
 
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = sizeof(ui_frame_block);
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_frame_ubo = gpu.create_buffer(ubo_descriptor);
-
         gpu::bind_group_descriptor bind_group_descriptor{};
         bind_group_descriptor.layout = m_frame_layout;
         gpu::binding_value frame_slot{};
         frame_slot.binding = ui_material::frame_binding;
         frame_slot.kind = gpu::binding_kind::uniform_buffer;
-        frame_slot.buffer_value = m_frame_ubo;
+        frame_slot.buffer_value = gpu.upload_buffer();
+        frame_slot.size = sizeof(ui_frame_block);
         bind_group_descriptor.entries.push_back(frame_slot);
         m_frame_bind_group = gpu.create_bind_group(bind_group_descriptor);
     }
@@ -58,10 +53,6 @@ namespace rendering_engine
         if (m_frame_bind_group.valid())
         {
             gpu.destroy(m_frame_bind_group);
-        }
-        if (m_frame_ubo.valid())
-        {
-            gpu.destroy(m_frame_ubo);
         }
         if (m_frame_layout.valid())
         {
@@ -76,12 +67,10 @@ namespace rendering_engine
 
     void ui_pass::resize(uint32_t width, uint32_t height)
     {
-        // Runs between frames, while the previous frame may still be
-        // reading the block on a deferred-execution backend, so only note
-        // the size; record() rewrites the buffer after begin_frame waited.
+        // The block is uploaded afresh every frame, so the new size only
+        // needs noting.
         m_width = width;
         m_height = height;
-        m_frame_dirty = true;
     }
 
     void ui_pass::write_frame_block()
@@ -100,18 +89,14 @@ namespace rendering_engine
         block.viewport[1] = height;
         block.viewport[2] = 1.0f / width;
         block.viewport[3] = 1.0f / height;
-        m_device->write_buffer(m_frame_ubo, &block, sizeof(block), 0);
+        m_frame_offset = gpu::upload(*m_device, &block, sizeof(block)).dynamic_offset();
     }
 
     void ui_pass::prepare(const frame_context& ctx)
     {
-        // Inside the frame bracket: the frame that last read the block has
-        // retired, so a resize's new projection can be written now.
-        if (m_frame_dirty)
-        {
-            write_frame_block();
-            m_frame_dirty = false;
-        }
+        // Inside the frame bracket, where the upload allocator hands out
+        // this frame's slices.
+        write_frame_block();
 
         m_target = ctx.resources->get(frame_resources::swapchain);
         // Kept in paint order, unsorted: an element created later paints
@@ -148,7 +133,7 @@ namespace rendering_engine
                 // per-frame layout gets nothing bound there by this pass.
                 if (item.mat->get_template().descriptor().frame_layout == m_frame_layout)
                 {
-                    pass_encoder->set_bind_group(0, m_frame_bind_group);
+                    pass_encoder->set_bind_group(0, m_frame_bind_group, {&m_frame_offset, 1});
                 }
             }
             if (change.material && item.mat->per_material_bind_group().valid())
