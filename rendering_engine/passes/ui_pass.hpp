@@ -74,18 +74,17 @@ namespace rendering_engine
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
 
-        // Rewrites the UiFrame block for m_width x m_height.
+        // Uploads this frame's UiFrame block for m_width x m_height.
         void write_frame_block();
 
         gpu::bind_group_layout m_frame_layout{};
-        gpu::buffer m_frame_ubo{};
+        // Over the device's upload buffer; bound with m_frame_offset.
         gpu::bind_group m_frame_bind_group{};
+        uint32_t m_frame_offset{0};
 
-        // The drawable size the block is (or, while dirty, is about to
-        // be) built for, and whether prepare still has to write it.
+        // The drawable size the block is built for.
         uint32_t m_width{0};
         uint32_t m_height{0};
-        bool m_frame_dirty{true};
 
         // Reused across frames so the underlying allocation persists.
         // Copied by prepare(), drawn by record().

@@ -18,7 +18,11 @@ namespace rendering_engine::debug_draw
         // The scene pass's unjittered camera group (see the header note),
         // or nothing without a scene view.
         const scene_view_data* view = ctx.resources->find(frame_resources::scene_view);
-        m_frame_group = view != nullptr ? view->overlay_frame_group : gpu::bind_group{};
+        m_frame_group = view != nullptr ? view->frame_group : gpu::bind_group{};
+        if (view != nullptr)
+        {
+            m_frame_offsets = view->overlay_frame_offsets;
+        }
         m_target = ctx.resources->get(frame_resources::swapchain);
 
         // Every overlay draw, in proxy order: the overlay is never culled.
@@ -75,7 +79,7 @@ namespace rendering_engine::debug_draw
                 // Skipped when absent (no scene pass / camera).
                 if (first_iter && m_frame_group.valid())
                 {
-                    pass_encoder->set_bind_group(0, m_frame_group);
+                    pass_encoder->set_bind_group(0, m_frame_group, m_frame_offsets);
                     first_iter = false;
                 }
                 last_pipeline_id = pid;

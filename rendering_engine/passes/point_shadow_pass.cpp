@@ -119,27 +119,25 @@ namespace rendering_engine
         // the rasteriser writes the depth the lit materials sample.
         m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/shadow.vert.glsl", gpu::shader_stage::vertex);
 
+        // Light-frame layout (slot 0): a face's view-projection block.
+        // Each face uploads its own matrix every frame, and one bind group
+        // over the device's upload buffer serves all six, bound with the
+        // face's offset.
+        gpu::bind_group_layout_entry light_entry{light_frame_binding, gpu::binding_kind::uniform_buffer};
+        light_entry.has_dynamic_offset = true;
         gpu::bind_group_layout_descriptor light_layout{};
-        light_layout.entries.push_back({light_frame_binding, gpu::binding_kind::uniform_buffer});
+        light_layout.entries.push_back(light_entry);
         m_light_layout = gpu.create_bind_group_layout(light_layout);
 
-        for (int face = 0; face < point_shadow_face_count; ++face)
-        {
-            gpu::buffer_descriptor ubo_descriptor{};
-            ubo_descriptor.size = sizeof(math::mat4);
-            ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-            ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-            m_light_ubos[face] = gpu.create_buffer(ubo_descriptor);
-
-            gpu::bind_group_descriptor light_bind_group_descriptor{};
-            light_bind_group_descriptor.layout = m_light_layout;
-            gpu::binding_value light_slot{};
-            light_slot.binding = light_frame_binding;
-            light_slot.kind = gpu::binding_kind::uniform_buffer;
-            light_slot.buffer_value = m_light_ubos[face];
-            light_bind_group_descriptor.entries.push_back(light_slot);
-            m_light_bind_groups[face] = gpu.create_bind_group(light_bind_group_descriptor);
-        }
+        gpu::bind_group_descriptor light_bind_group_descriptor{};
+        light_bind_group_descriptor.layout = m_light_layout;
+        gpu::binding_value light_slot{};
+        light_slot.binding = light_frame_binding;
+        light_slot.kind = gpu::binding_kind::uniform_buffer;
+        light_slot.buffer_value = gpu.upload_buffer();
+        light_slot.size = sizeof(math::mat4);
+        light_bind_group_descriptor.entries.push_back(light_slot);
+        m_light_bind_group = gpu.create_bind_group(light_bind_group_descriptor);
 
         gpu::vertex_buffer_layout vertex_layout{};
         vertex_layout.stride = 0;
@@ -203,21 +201,10 @@ namespace rendering_engine
             gpu.destroy(m_pipeline);
             m_pipeline = {};
         }
-        for (auto& bind_group : m_light_bind_groups)
+        if (m_light_bind_group.valid())
         {
-            if (bind_group.valid())
-            {
-                gpu.destroy(bind_group);
-                bind_group = {};
-            }
-        }
-        for (auto& ubo : m_light_ubos)
-        {
-            if (ubo.valid())
-            {
-                gpu.destroy(ubo);
-                ubo = {};
-            }
+            gpu.destroy(m_light_bind_group);
+            m_light_bind_group = {};
         }
         if (m_light_layout.valid())
         {
@@ -346,7 +333,8 @@ namespace rendering_engine
             const math::vec3 eye = m_light_position;
             const math::mat4 view = math::look_at(eye, eye + face_bases[face].dir, face_bases[face].up);
             m_light_view_projections[face] = projection * view;
-            gpu.write_buffer(m_light_ubos[face], m_light_view_projections[face].data(), sizeof(math::mat4), 0);
+            m_light_offsets[face] =
+                gpu::upload(gpu, m_light_view_projections[face].data(), sizeof(math::mat4)).dynamic_offset();
 
             const uint32_t bit = 1u << static_cast<uint32_t>(face);
             const math::frustum face_frustum = math::frustum::from_view_projection(m_light_view_projections[face]);
@@ -409,7 +397,8 @@ namespace rendering_engine
                                             m_pipeline,
                                             m_instanced.pipeline,
                                             m_skinned.pipeline,
-                                            m_light_bind_groups[face],
+                                            m_light_bind_group,
+                                            m_light_offsets[face],
                                             &m_alpha_tested);
             for (const auto& caster : m_casters)
             {

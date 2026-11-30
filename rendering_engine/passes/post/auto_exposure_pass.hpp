@@ -114,7 +114,7 @@ namespace rendering_engine
         gpu::bind_group create_texture_bind_group(gpu::texture texture) const;
 
         // Packs this frame's adaptation params (the settings, whether to
-        // snap, the frame delta) into @ref m_params_ubo.
+        // snap, the frame delta) into an upload slice, @ref m_params_offset.
         void upload_params(const frame_context& ctx, bool reset);
 
         gpu::shader_module m_vertex_shader{};
@@ -123,7 +123,8 @@ namespace rendering_engine
         gpu::shader_module m_adapt_shader{};
         gpu::shader_module m_store_shader{};
         gpu::buffer m_vertex_buffer{};
-        gpu::buffer m_params_ubo{};
+        // This frame's params block in the device's upload buffer.
+        uint32_t m_params_offset{0};
 
         // {texture @0} for the luminance, reduction and store stages;
         // {luminance @0, history @1, params @2} for the adaptation.

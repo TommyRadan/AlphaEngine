@@ -115,8 +115,10 @@ namespace rendering_engine
         // matrix at binding 0. The per-draw model matrix is each caster's
         // pushed PerDraw block.
         gpu::bind_group_layout m_light_layout{};
-        gpu::buffer m_light_ubo{};
+        // Over the device's upload buffer, bound with this frame's
+        // view-projection block at m_light_offset.
         gpu::bind_group m_light_bind_group{};
+        uint32_t m_light_offset{0};
 
         // Reused across frames so the allocation persists. Collected by
         // prepare(), drawn by record().

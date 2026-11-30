@@ -155,7 +155,8 @@ namespace rendering_engine
      * Picks the single-draw, the instanced or the skinned pipeline per item
      * (an item with a per-instance stream is an instanced batch, one whose
      * material skins a skinned caster), binding the light
-     * bind group at slot 0 again whenever the pipeline changes, and issues
+     * bind group at slot 0, with the light block's dynamic offset, again
+     * whenever the pipeline changes, and issues
      * the matching draw — indexed-indirect when the item carries an
      * indirect command, else with the item's own counts and geometry
      * offsets. A single draw pushes its PerDraw block (@ref push_per_draw),
@@ -176,6 +177,7 @@ namespace rendering_engine
                                gpu::pipeline instanced_pipeline,
                                gpu::pipeline skinned_pipeline,
                                gpu::bind_group light_bind_group,
+                               uint32_t light_offset,
                                const alpha_tested_shadow_pipeline* alpha = nullptr);
 
         void draw(const draw_item& item);
@@ -190,6 +192,10 @@ namespace rendering_engine
         gpu::pipeline m_instanced_pipeline{};
         gpu::pipeline m_skinned_pipeline{};
         gpu::bind_group m_light_bind_group{};
+        // The light block's offset in the device's upload buffer, the
+        // light group's dynamic offset.
+        uint32_t m_light_offset{0};
+
         const alpha_tested_shadow_pipeline* m_alpha{nullptr};
 
         // The per-material group bound at slot 1 under the alpha-tested

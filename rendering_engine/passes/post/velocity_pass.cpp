@@ -57,17 +57,13 @@ namespace rendering_engine
         vb_descriptor.initial_data = fullscreen_triangle_vertices.data();
         m_vertex_buffer = gpu.create_buffer(vb_descriptor);
 
-        // The reprojection matrix is rewritten every frame from the live
-        // camera, so the buffer is dynamic and copy-dst.
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = reproj_ubo_size;
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_reproj_ubo = gpu.create_buffer(ubo_descriptor);
-
         gpu::bind_group_layout_descriptor layout{};
         layout.entries.push_back({0, gpu::binding_kind::texture});
-        layout.entries.push_back({1, gpu::binding_kind::uniform_buffer});
+        // The reprojection block is uploaded every frame from the live
+        // camera and bound by offset.
+        gpu::bind_group_layout_entry reproj_entry{1, gpu::binding_kind::uniform_buffer};
+        reproj_entry.has_dynamic_offset = true;
+        layout.entries.push_back(reproj_entry);
         m_layout = gpu.create_bind_group_layout(layout);
 
         create_target(width, height);
@@ -131,11 +127,6 @@ namespace rendering_engine
         {
             gpu.destroy(m_layout);
             m_layout = {};
-        }
-        if (m_reproj_ubo.valid())
-        {
-            gpu.destroy(m_reproj_ubo);
-            m_reproj_ubo = {};
         }
         if (m_vertex_buffer.valid())
         {
@@ -218,7 +209,8 @@ namespace rendering_engine
         gpu::binding_value reproj_slot{};
         reproj_slot.binding = 1;
         reproj_slot.kind = gpu::binding_kind::uniform_buffer;
-        reproj_slot.buffer_value = m_reproj_ubo;
+        reproj_slot.buffer_value = gpu.upload_buffer();
+        reproj_slot.size = reproj_ubo_size;
         bind_group_descriptor.entries.push_back(reproj_slot);
 
         m_bind_group = gpu.create_bind_group(bind_group_descriptor);
@@ -274,7 +266,7 @@ namespace rendering_engine
         std::memcpy(reproj_payload.data(), reprojection.data(), sizeof(core::math::mat4));
         reproj_payload[16] = ctx.jitter.x;
         reproj_payload[17] = ctx.jitter.y;
-        gpu.write_buffer(m_reproj_ubo, reproj_payload.data(), reproj_ubo_size, 0);
+        m_reproj_offset = gpu::upload(gpu, reproj_payload.data(), reproj_ubo_size).dynamic_offset();
 
         // Bind this frame's scene depth. The handle is stable today, but a
         // resized scene target swaps its attachment, so compare against the
@@ -304,7 +296,7 @@ namespace rendering_engine
         if (m_action == frame_action::draw)
         {
             pass_encoder->set_pipeline(m_pipeline);
-            pass_encoder->set_bind_group(0, m_bind_group);
+            pass_encoder->set_bind_group(0, m_bind_group, {&m_reproj_offset, 1});
             pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
             pass_encoder->draw(3);
         }

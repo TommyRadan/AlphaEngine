@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
+#include <span>
 #include <string>
 
 #include <rendering_engine/gpu/bind_group.hpp>
@@ -64,14 +66,6 @@ namespace rendering_engine
         vb_descriptor.initial_data = fullscreen_triangle_vertices.data();
         m_vertex_buffer = gpu.create_buffer(vb_descriptor);
 
-        // Rewritten every metered frame (the frame delta changes), so
-        // host-visible: the device keeps one copy per frame in flight.
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = params_ubo_size;
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_params_ubo = gpu.create_buffer(ubo_descriptor);
-
         // -- Layouts --------------------------------------------------
         gpu::bind_group_layout_descriptor texture_layout{};
         texture_layout.entries.push_back({0, gpu::binding_kind::texture});
@@ -80,7 +74,11 @@ namespace rendering_engine
         gpu::bind_group_layout_descriptor adapt_layout{};
         adapt_layout.entries.push_back({0, gpu::binding_kind::texture});
         adapt_layout.entries.push_back({1, gpu::binding_kind::texture});
-        adapt_layout.entries.push_back({2, gpu::binding_kind::uniform_buffer});
+        // The params block is uploaded every metered frame (the frame
+        // delta changes) and bound by offset.
+        gpu::bind_group_layout_entry params_entry{2, gpu::binding_kind::uniform_buffer};
+        params_entry.has_dynamic_offset = true;
+        adapt_layout.entries.push_back(params_entry);
         m_adapt_layout = gpu.create_bind_group_layout(adapt_layout);
 
         // -- Pipelines ------------------------------------------------
@@ -156,7 +154,8 @@ namespace rendering_engine
         gpu::binding_value params_slot{};
         params_slot.binding = 2;
         params_slot.kind = gpu::binding_kind::uniform_buffer;
-        params_slot.buffer_value = m_params_ubo;
+        params_slot.buffer_value = gpu.upload_buffer();
+        params_slot.size = params_ubo_size;
         adapt_group.entries.push_back(params_slot);
         m_adapt_bind_group = gpu.create_bind_group(adapt_group);
 
@@ -219,13 +218,10 @@ namespace rendering_engine
                 *layout = {};
             }
         }
-        for (gpu::buffer* buffer : {&m_params_ubo, &m_vertex_buffer})
+        if (m_vertex_buffer.valid())
         {
-            if (buffer->valid())
-            {
-                gpu.destroy(*buffer);
-                *buffer = {};
-            }
+            gpu.destroy(m_vertex_buffer);
+            m_vertex_buffer = {};
         }
         for (gpu::shader_module* shader :
              {&m_store_shader, &m_adapt_shader, &m_downsample_shader, &m_luminance_shader, &m_vertex_shader})
@@ -279,7 +275,7 @@ namespace rendering_engine
             std::max(ctx.delta_seconds, 0.0f),
             0.0f,
         };
-        gpu.write_buffer(m_params_ubo, params.data(), params_ubo_size, 0);
+        m_params_offset = gpu::upload(gpu, params.data(), params_ubo_size).dynamic_offset();
     }
 
     void auto_exposure_pass::prepare(const frame_context& ctx)
@@ -307,8 +303,8 @@ namespace rendering_engine
             return;
         }
 
-        // Written here, after begin_frame waited for the frame that last
-        // read this frame slot's copy of the buffer.
+        // Inside the frame bracket, where the upload allocator hands out
+        // this frame's slices.
         upload_params(ctx, !m_has_history);
 
         // Meter the HDR image tonemap will map this frame. Its handle only
@@ -346,7 +342,10 @@ namespace rendering_engine
 
         // Draws a fullscreen triangle into @p target; begin_render_pass
         // defaults the viewport to the target's own extent.
-        const auto draw_stage = [&](gpu::render_target target, gpu::pipeline pipeline, gpu::bind_group group)
+        const auto draw_stage = [&](gpu::render_target target,
+                                    gpu::pipeline pipeline,
+                                    gpu::bind_group group,
+                                    std::span<const uint32_t> dynamic_offsets = {})
         {
             gpu::render_pass_descriptor descriptor{};
             descriptor.target = target;
@@ -356,7 +355,7 @@ namespace rendering_engine
 
             auto pass_encoder = encoder.begin_render_pass(descriptor);
             pass_encoder->set_pipeline(pipeline);
-            pass_encoder->set_bind_group(0, group);
+            pass_encoder->set_bind_group(0, group, dynamic_offsets);
             pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
             pass_encoder->draw(3);
             pass_encoder->end();
@@ -370,7 +369,7 @@ namespace rendering_engine
         }
 
         // 3. Adapt toward this frame's metered brightness (or snap to it).
-        draw_stage(m_adapted_target, m_adapt_pipeline, m_adapt_bind_group);
+        draw_stage(m_adapted_target, m_adapt_pipeline, m_adapt_bind_group, {&m_params_offset, 1});
 
         // 4. Keep the result as next frame's history.
         draw_stage(m_history_target, m_store_pipeline, m_store_bind_group);

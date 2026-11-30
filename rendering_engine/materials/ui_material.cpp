@@ -36,7 +36,11 @@ namespace rendering_engine
     gpu::bind_group_layout_descriptor ui_material::frame_layout_descriptor()
     {
         gpu::bind_group_layout_descriptor descriptor{};
-        descriptor.entries.push_back({frame_binding, gpu::binding_kind::uniform_buffer});
+        // The ui pass writes the block into the device's upload buffer
+        // every frame and binds it by offset.
+        gpu::bind_group_layout_entry frame_entry{frame_binding, gpu::binding_kind::uniform_buffer};
+        frame_entry.has_dynamic_offset = true;
+        descriptor.entries.push_back(frame_entry);
         return descriptor;
     }
 

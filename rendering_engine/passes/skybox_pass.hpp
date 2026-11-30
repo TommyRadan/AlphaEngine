@@ -87,7 +87,8 @@ namespace rendering_engine
         gpu::shader_module m_vertex_shader{};
         gpu::shader_module m_fragment_shader{};
         gpu::buffer m_vertex_buffer{};
-        gpu::buffer m_sky_ubo{};
+        // This frame's sky block in the device's upload buffer.
+        uint32_t m_sky_offset{0};
         gpu::bind_group_layout m_input_layout{};
         gpu::bind_group m_input_bind_group{};
         gpu::pipeline m_pipeline{};

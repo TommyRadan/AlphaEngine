@@ -110,7 +110,8 @@ namespace rendering_engine
         gpu::shader_module m_fragment_shader{};
 
         gpu::buffer m_vertex_buffer{};
-        gpu::buffer m_reproj_ubo{};
+        // This frame's reprojection block in the device's upload buffer.
+        uint32_t m_reproj_offset{0};
 
         // {sceneDepth @0, reprojection @1}.
         gpu::bind_group_layout m_layout{};

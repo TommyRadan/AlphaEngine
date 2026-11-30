@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
@@ -12,6 +13,7 @@
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/view_globals.hpp>
 #include <rendering_engine/render_stats.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 
@@ -85,10 +87,11 @@ namespace rendering_engine
      * The matching lit materials read the layout via
      * @ref frame_bind_group_layout so the pipeline and the runtime bind
      * group agree on slot shape. Every frame the pass publishes the layout
-     * and its groups as @ref frame_resources::scene_view, for the passes
-     * that draw with the scene's camera, lights and shadows later in the
-     * frame (the volumetric fog, the debug pass) and for the depth
-     * pre-pass, which records this pass's list through it.
+     * and its group, with the offsets of the frame's uniform blocks, as
+     * @ref frame_resources::scene_view, for the passes that draw with the
+     * scene's camera, lights and shadows later in the frame (the
+     * volumetric fog, the debug pass) and for the depth pre-pass, which
+     * records this pass's list through it.
      *
      * Draws into @ref frame_resources::scene_color and its depth; skipped
      * when no camera is attached.
@@ -108,8 +111,8 @@ namespace rendering_engine
         // overlay. May be null to disable stats collection.
         // @p taa_jitter says whether the renderer will publish a temporal-AA
         // jitter through @ref frame_context::jitter: the pass then applies
-        // it to the projection it uploads and builds the unjittered overlay
-        // twin of its per-frame bind group (see @ref overlay_frame_bind_group).
+        // it to the projection it uploads and uploads an unjittered twin of
+        // the view block for the overlay (see @ref m_overlay_frame_offsets).
         // @p parallel_draw_threshold is the draw count above which a frame
         // is recorded in parallel, and the fewest draws per chunk (see the
         // class comment); 0 keeps every frame serial. The chunks record on
@@ -211,13 +214,21 @@ namespace rendering_engine
             gpu::pipeline depth{};
         };
 
-        // (Re)builds @ref m_frame_bind_group and its overlay twin when they
-        // do not exist yet or a shadow map differs from the one they were
-        // built with; a null shadow binds nothing for that kind. Called by
-        // @ref prepare.
+        // (Re)builds @ref m_frame_bind_group when it does not exist yet or
+        // a shadow map differs from the one it was built with; a null
+        // shadow binds nothing for that kind. Called by @ref prepare.
         void update_frame_bind_groups(const directional_shadow_data* shadow,
                                       const point_shadow_data* point_shadow,
                                       const spot_shadow_data* spot_shadow);
+
+        // Uploads this frame's view_globals (and its unjittered overlay
+        // twin), lights and shadow blocks into the device's upload buffer
+        // and records their offsets. Called by @ref prepare every frame;
+        // without a camera it repeats the last view.
+        void upload_frame_blocks(const frame_context& ctx,
+                                 const directional_shadow_data* shadow,
+                                 const point_shadow_data* point_shadow,
+                                 const spot_shadow_data* spot_shadow);
 
         // The chunks a dispatch of @p draw_count items is cut into: 1 (a
         // serial walk on the primary) at or below the threshold, with the
@@ -241,35 +252,35 @@ namespace rendering_engine
         // chunks run on several threads at once.
         void dispatch(gpu::render_pass_encoder& pass_encoder, draw_phase phase, size_t first, size_t last) const;
 
-        // Per-frame state — owned by the pass; the layout and buffers are
-        // created at construction, the groups by the first prepare(), and
-        // the buffers refilled every prepare(). Released in the destructor before
-        // the device tears its pools down. The frame UBO carries the
-        // @ref view_globals block (camera matrices, viewport, clock,
-        // jitter and fog) at binding 0; the lights UBO carries the
-        // packed @ref gpu_lights block at binding 2. Both live in the
-        // single per-frame bind group bound at slot 0.
+        // Per-frame state — owned by the pass; the layout is created at
+        // construction and the group by the first prepare(). Released in
+        // the destructor before the device tears its pools down. The
+        // group's five uniform blocks are slices of the device's upload
+        // buffer that prepare() uploads every frame: the @ref view_globals
+        // block (camera matrices, viewport, clock, jitter and fog) at
+        // binding 0, the packed @ref gpu_lights block at binding 2, and the
+        // directional, omni and spot shadow blocks. The group is bound at
+        // slot 0 with @ref m_frame_offsets.
         gpu::bind_group_layout m_frame_layout{};
-        gpu::buffer m_frame_ubo{};
-        gpu::buffer m_lights_ubo{};
-        gpu::buffer m_shadow_ubo{};
-        gpu::buffer m_point_shadow_ubo{};
-        gpu::buffer m_spot_shadow_ubo{};
         gpu::bind_group m_frame_bind_group{};
 
-        // Unjittered twin of @ref m_frame_bind_group for passes that draw
-        // after the TAA resolve (the debug pass), which would otherwise
-        // show the projection jitter as an un-averaged sub-pixel wobble.
-        // Only created when temporal-AA jitter is active; otherwise the
-        // published @ref scene_view_data::overlay_frame_group is the main
-        // group (the matrices are identical).
-        // Shares every other binding with the main group — only its
-        // view_globals block differs, describing the view without the
-        // sub-pixel offset.
-        gpu::buffer m_overlay_frame_ubo{};
-        gpu::bind_group m_overlay_frame_bind_group{};
+        // This frame's block offsets, in binding order (view_globals,
+        // lights, directional, omni and spot shadow).
+        std::array<uint32_t, scene_frame_block_count> m_frame_offsets{};
 
-        // The shadow maps and sampler the groups above were built with, as
+        // The same offsets with the view block unjittered, for passes that
+        // draw after the TAA resolve (the debug pass), which would
+        // otherwise show the projection jitter as an un-averaged sub-pixel
+        // wobble. Equal to @ref m_frame_offsets when temporal-AA jitter is
+        // off.
+        std::array<uint32_t, scene_frame_block_count> m_overlay_frame_offsets{};
+
+        // The last view blocks built from a camera, uploaded again on a
+        // frame without one.
+        view_globals m_view_globals{};
+        view_globals m_overlay_view_globals{};
+
+        // The shadow maps and sampler the group above was built with, as
         // the shadow passes published them (invalid for a shadow that is not
         // published); @ref update_frame_bind_groups rebuilds when they
         // differ.

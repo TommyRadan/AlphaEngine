@@ -132,9 +132,11 @@ namespace rendering_engine
         // The skinned twin of @ref m_pipeline for skinned casters.
         skinned_shadow_pipeline m_skinned{};
 
+        // The light bind group (slot 0) over the device's upload buffer,
+        // and each face's offset of its view-projection block there.
         gpu::bind_group_layout m_light_layout{};
-        std::array<gpu::buffer, point_shadow_face_count> m_light_ubos{};
-        std::array<gpu::bind_group, point_shadow_face_count> m_light_bind_groups{};
+        gpu::bind_group m_light_bind_group{};
+        std::array<uint32_t, point_shadow_face_count> m_light_offsets{};
 
         // Reused across frames so the allocations persist. Collected once
         // per frame by prepare(), ahead of the six faces.

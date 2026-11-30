@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
@@ -52,11 +54,11 @@ namespace rendering_engine::debug_draw
 
         // The debug lines draw through the line material, whose
         // pipeline reserves slot 0 for the camera, so the pass binds the
-        // scene pass's unjittered per-frame group there
-        // (@ref scene_view_data::overlay_frame_group): the world-space
+        // scene pass's per-frame group there with its unjittered offsets
+        // (@ref scene_view_data::overlay_frame_offsets): the world-space
         // gizmos project with the camera the scene used, without the
         // projection jitter the TAA resolve would otherwise leave on them.
-        // The scene pass prepares first and refills the backing UBO every
+        // The scene pass prepares first and uploads the blocks every
         // frame. With no scene view published nothing is bound (ImGui-only
         // debug content). The ImGui draw data is recorded inline into this
         // pass, which is why it never takes the parallel path.
@@ -84,5 +86,8 @@ namespace rendering_engine::debug_draw
         // prepare().
         gpu::render_target m_target{};
         gpu::bind_group m_frame_group{};
+        // The offsets that bind m_frame_group to this frame's blocks, with
+        // the view unjittered.
+        std::array<uint32_t, scene_frame_block_count> m_frame_offsets{};
     };
 } // namespace rendering_engine::debug_draw

@@ -60,19 +60,14 @@ namespace rendering_engine
         vb_descriptor.initial_data = fullscreen_triangle_vertices.data();
         m_vertex_buffer = gpu.create_buffer(vb_descriptor);
 
-        // Rewritten every drawn frame (the noise offset moves while
-        // temporal AA runs), so host-visible: the device keeps one copy
-        // per frame in flight.
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = params_ubo_size;
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_params_ubo = gpu.create_buffer(ubo_descriptor);
-
         gpu::bind_group_layout_descriptor layout{};
         layout.entries.push_back({0, gpu::binding_kind::texture});
         layout.entries.push_back({1, gpu::binding_kind::texture});
-        layout.entries.push_back({2, gpu::binding_kind::uniform_buffer});
+        // The params block is uploaded every drawn frame (the noise offset
+        // moves while temporal AA runs) and bound by offset.
+        gpu::bind_group_layout_entry params_entry{2, gpu::binding_kind::uniform_buffer};
+        params_entry.has_dynamic_offset = true;
+        layout.entries.push_back(params_entry);
         m_layout = gpu.create_bind_group_layout(layout);
 
         // The output target waits for prepare(): motion blur is off by
@@ -142,11 +137,6 @@ namespace rendering_engine
         {
             gpu.destroy(m_layout);
             m_layout = {};
-        }
-        if (m_params_ubo.valid())
-        {
-            gpu.destroy(m_params_ubo);
-            m_params_ubo = {};
         }
         if (m_vertex_buffer.valid())
         {
@@ -239,7 +229,8 @@ namespace rendering_engine
         gpu::binding_value params_slot{};
         params_slot.binding = 2;
         params_slot.kind = gpu::binding_kind::uniform_buffer;
-        params_slot.buffer_value = m_params_ubo;
+        params_slot.buffer_value = gpu.upload_buffer();
+        params_slot.size = params_ubo_size;
         descriptor.entries.push_back(params_slot);
 
         m_bind_group = gpu.create_bind_group(descriptor);
@@ -268,7 +259,7 @@ namespace rendering_engine
             1.0f / width,
             1.0f / height,
         };
-        gpu.write_buffer(m_params_ubo, params.data(), params_ubo_size, 0);
+        m_params_offset = gpu::upload(gpu, params.data(), params_ubo_size).dynamic_offset();
     }
 
     void motion_blur_pass::prepare(const frame_context& ctx)
@@ -291,8 +282,8 @@ namespace rendering_engine
             return;
         }
 
-        // Written here, after begin_frame waited for the frame that last
-        // read this frame slot's copy of the buffer.
+        // Inside the frame bracket, where the upload allocator hands out
+        // this frame's slices.
         upload_params(ctx);
 
         // Bind this frame's scene colour and motion vectors. Both handles
@@ -325,7 +316,7 @@ namespace rendering_engine
 
         auto pass_encoder = encoder.begin_render_pass(descriptor);
         pass_encoder->set_pipeline(m_pipeline);
-        pass_encoder->set_bind_group(0, m_bind_group);
+        pass_encoder->set_bind_group(0, m_bind_group, {&m_params_offset, 1});
         pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
         pass_encoder->draw(3);
         pass_encoder->end();

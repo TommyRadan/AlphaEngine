@@ -108,28 +108,25 @@ namespace rendering_engine
         vb_descriptor.initial_data = fullscreen_triangle_vertices.data();
         m_vertex_buffer = gpu.create_buffer(vb_descriptor);
 
-        // The params follow the live settings, frame and camera, so the
-        // buffer is rewritten every drawn frame: dynamic and copy-dst.
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = params_ubo_size;
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_params_ubo = gpu.create_buffer(ubo_descriptor);
-
         // -- Layouts --------------------------------------------------
         // The march's slot 1 sits beside the scene's per-frame set, so its
         // bindings come from the shared table and stay unique across both
-        // sets.
+        // sets. The params follow the live settings, frame and camera, so
+        // they are uploaded every drawn frame and bound by offset.
+        gpu::bind_group_layout_entry march_params_entry{gpu::shader_bindings::volumetric_fog_params,
+                                                        gpu::binding_kind::uniform_buffer};
+        march_params_entry.has_dynamic_offset = true;
         gpu::bind_group_layout_descriptor march_layout{};
-        march_layout.entries.push_back(
-            {gpu::shader_bindings::volumetric_fog_params, gpu::binding_kind::uniform_buffer});
+        march_layout.entries.push_back(march_params_entry);
         march_layout.entries.push_back({gpu::shader_bindings::volumetric_fog_depth, gpu::binding_kind::texture});
         m_march_layout = gpu.create_bind_group_layout(march_layout);
 
         gpu::bind_group_layout_descriptor upsample_layout{};
         upsample_layout.entries.push_back({0, gpu::binding_kind::texture});
         upsample_layout.entries.push_back({1, gpu::binding_kind::texture});
-        upsample_layout.entries.push_back({2, gpu::binding_kind::uniform_buffer});
+        gpu::bind_group_layout_entry upsample_params_entry{2, gpu::binding_kind::uniform_buffer};
+        upsample_params_entry.has_dynamic_offset = true;
+        upsample_layout.entries.push_back(upsample_params_entry);
         m_upsample_layout = gpu.create_bind_group_layout(upsample_layout);
 
         gpu::bind_group_layout_descriptor composite_layout{};
@@ -248,11 +245,6 @@ namespace rendering_engine
             gpu.destroy(m_march_layout);
             m_march_layout = {};
         }
-        if (m_params_ubo.valid())
-        {
-            gpu.destroy(m_params_ubo);
-            m_params_ubo = {};
-        }
         if (m_vertex_buffer.valid())
         {
             gpu.destroy(m_vertex_buffer);
@@ -360,18 +352,19 @@ namespace rendering_engine
             value.texture_value = texture_handle;
             return value;
         };
-        auto buffer_entry = [](uint32_t binding, gpu::buffer buffer_handle)
+        auto params_entry = [&gpu](uint32_t binding)
         {
             gpu::binding_value value{};
             value.binding = binding;
             value.kind = gpu::binding_kind::uniform_buffer;
-            value.buffer_value = buffer_handle;
+            value.buffer_value = gpu.upload_buffer();
+            value.size = params_ubo_size;
             return value;
         };
 
         gpu::bind_group_descriptor march_descriptor{};
         march_descriptor.layout = m_march_layout;
-        march_descriptor.entries.push_back(buffer_entry(gpu::shader_bindings::volumetric_fog_params, m_params_ubo));
+        march_descriptor.entries.push_back(params_entry(gpu::shader_bindings::volumetric_fog_params));
         march_descriptor.entries.push_back(texture_entry(gpu::shader_bindings::volumetric_fog_depth, scene_depth));
         m_march_bind_group = gpu.create_bind_group(march_descriptor);
 
@@ -379,7 +372,7 @@ namespace rendering_engine
         upsample_descriptor.layout = m_upsample_layout;
         upsample_descriptor.entries.push_back(texture_entry(0, m_march_texture));
         upsample_descriptor.entries.push_back(texture_entry(1, scene_depth));
-        upsample_descriptor.entries.push_back(buffer_entry(2, m_params_ubo));
+        upsample_descriptor.entries.push_back(params_entry(2));
         m_upsample_bind_group = gpu.create_bind_group(upsample_descriptor);
 
         gpu::bind_group_descriptor composite_descriptor{};
@@ -403,7 +396,7 @@ namespace rendering_engine
         const core::math::mat4 inverse_projection = core::math::inverse(ctx.active_camera->projection);
         const std::array<float, params_floats> params =
             pack_params(ctx.post.volumetric, frame_offset, inverse_projection);
-        gpu.write_buffer(m_params_ubo, params.data(), params_ubo_size, 0);
+        m_params_offset = gpu::upload(gpu, params.data(), params_ubo_size).dynamic_offset();
     }
 
     void volumetric_fog_pass::prepare(const frame_context& ctx)
@@ -424,6 +417,7 @@ namespace rendering_engine
             return;
         }
         m_frame_group = view->frame_group;
+        m_frame_offsets = view->frame_offsets;
         m_target = ctx.resources->get(frame_resources::scene_color).target;
 
         upload_params(ctx);
@@ -461,8 +455,8 @@ namespace rendering_engine
 
             auto pass_encoder = encoder.begin_render_pass(descriptor);
             pass_encoder->set_pipeline(m_march_pipeline);
-            pass_encoder->set_bind_group(0, m_frame_group);
-            pass_encoder->set_bind_group(1, m_march_bind_group);
+            pass_encoder->set_bind_group(0, m_frame_group, m_frame_offsets);
+            pass_encoder->set_bind_group(1, m_march_bind_group, {&m_params_offset, 1});
             draw_fullscreen(*pass_encoder);
             pass_encoder->end();
         }
@@ -477,7 +471,7 @@ namespace rendering_engine
 
             auto pass_encoder = encoder.begin_render_pass(descriptor);
             pass_encoder->set_pipeline(m_upsample_pipeline);
-            pass_encoder->set_bind_group(0, m_upsample_bind_group);
+            pass_encoder->set_bind_group(0, m_upsample_bind_group, {&m_params_offset, 1});
             draw_fullscreen(*pass_encoder);
             pass_encoder->end();
         }
