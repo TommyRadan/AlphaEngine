@@ -10,8 +10,9 @@
  * surface), vk_physical_device and vk_logical_device (GPU selection,
  * feature and format negotiation, the queues, the memory allocator and
  * device loss), vk_pipeline_cache, vk_transfer (the transfer batches
- * and the staging ring), vk_frame (the frames in flight, their fences
- * and command pools, the deferred-destroy queue), vk_descriptor_allocator
+ * and the staging ring), vk_frame (the frames in flight, the timeline
+ * semaphore that tracks them, their command pools and submissions, the
+ * deferred-destroy queue), vk_descriptor_allocator
  * (the descriptor pool chain), vk_query_pool (timestamp queries),
  * vk_swapchain and vk_render_pass_cache. It owns them as members,
  * declared in bring-up order; init brings them up and quit shuts them
@@ -22,13 +23,14 @@
  * vk_device members, with a translation unit per resource family
  * (vk_device_buffer.cpp, vk_device_texture.cpp, vk_device_bind_group.cpp,
  * vk_device_pipeline.cpp, vk_device_shader.cpp,
- * vk_device_render_target.cpp) and one for the tables as a whole
- * (vk_device_resources.cpp).
+ * vk_device_render_target.cpp), one for the tables as a whole
+ * (vk_device_resources.cpp) and one for the resource states every
+ * barrier comes from (vk_device_states.cpp, over vk_barriers.hpp).
  *
  * The backend keeps up to k_max_frames_in_flight frames in flight
  * (rendering_engine::graphics_settings::frames_in_flight, 2 by default): each
- * frame records into its own slot — an image-available semaphore, an
- * in-flight fence, a command pool and a swapchain depth image — and
+ * frame records into its own slot — an image-available semaphore, a
+ * command pool and a swapchain depth image — and
  * begin_frame waits only for the frame that last used the slot, so the
  * CPU records frame N+1 while the GPU draws frame N. Everything the
  * host rewrites is kept apart per slot: a dynamic_data buffer holds one
@@ -36,7 +38,14 @@
  * slot (see vk_buffer::region_count), so no host write ever lands in
  * memory a frame in flight reads. Resources are destroyed through a
  * queue gated on the queue submission that could last have referenced
- * them (see enqueue_destroy). Shaders are runtime SPIR-V via
+ * them (see enqueue_destroy). Barriers come from a
+ * gpu::resource_state_tracker per command buffer: every texture and
+ * buffer rests in one state between command buffers (a sampled texture
+ * in the sampled layout, a swapchain image in the presentation layout),
+ * and a render pass, a compute binding, a copy or the end of the
+ * command buffer moves it on with the minimal barrier; the render
+ * passes themselves carry no layout transition and no subpass
+ * dependency. Shaders are runtime SPIR-V via
  * @ref gpu::compile_glsl_to_spirv.
  * Recording is single-threaded except inside a render pass begun with
  * render_pass_descriptor::parallel: its draws go into secondary
@@ -289,6 +298,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // labels).
         PFN_vkCmdBeginDebugUtilsLabelEXT cmd_begin_debug_label() const noexcept;
         PFN_vkCmdEndDebugUtilsLabelEXT cmd_end_debug_label() const noexcept;
+        // vkCmdPipelineBarrier2 (VK_KHR_synchronization2).
+        PFN_vkCmdPipelineBarrier2KHR cmd_pipeline_barrier2() const noexcept;
 
         // The render pass + framebuffers of @p target for @p key, or
         // for a single load op per attachment kind (see
@@ -324,12 +335,43 @@ namespace rendering_engine::gpu::backend::vulkan
                                          uint32_t color_count,
                                          VkSampleCountFlagBits samples);
 
-        // Record a whole-image layout transition of @p tex into
-        // @p cmd and update the tracked layout. No-op when the image
-        // is already in @p new_layout. Used by the encoder's copies,
-        // which need the transfer layouts around a copy and the
-        // resting layout back afterwards.
-        void record_layout_transition(VkCommandBuffer cmd, vk_texture& tex, VkImageLayout new_layout);
+        // -- Resource states ------------------------------------------------
+        //
+        // Every barrier on a texture or buffer comes from a
+        // gpu::resource_state_tracker (gpu/resource_state.hpp): a
+        // command encoder keeps one for its command buffer, an upload
+        // or a readback one for its copy. Textures are keyed by their
+        // handle id, buffers by theirs, and the swapchain's images and
+        // depth buffers, which have no handle, by the tagged keys below.
+
+        // The tracker's description of @p tex: its levels and layers,
+        // starting and resting in its resting state.
+        static gpu::texture_track_desc track_desc(const vk_texture& tex) noexcept;
+        static uint64_t swapchain_image_key(uint32_t index) noexcept;
+        static uint64_t swapchain_depth_key(uint32_t slot) noexcept;
+        // Issue the transitions @p states recorded since it was last
+        // taken into @p cmd, as synchronization2 barriers.
+        void record_transitions(VkCommandBuffer cmd, gpu::resource_state_tracker& states);
+        // Before a render pass opens on @p target: return everything
+        // @p states moved out of its resting state (the attachments of
+        // the previous pass, the images a compute pass wrote) to it,
+        // move the pass's attachments into their attachment states —
+        // discarding the contents of those the pass does not load — and
+        // issue the barriers. A swapchain target uses the acquired
+        // image and the current slot's depth buffer.
+        void transition_render_pass_attachments(VkCommandBuffer cmd,
+                                                gpu::resource_state_tracker& states,
+                                                const vk_render_target& target,
+                                                const render_pass_descriptor& descriptor,
+                                                bool use_depth);
+        // Before a dispatch reads @p group: move the textures and
+        // buffers it binds into the states a compute shader uses them
+        // in (a storage image's bound level to storage, a sampled
+        // texture to shader read, a storage buffer to storage) and
+        // issue the barriers.
+        void transition_compute_bindings(VkCommandBuffer cmd,
+                                         gpu::resource_state_tracker& states,
+                                         const vk_bind_group& group);
 
         // Acquire the next swapchain image for the current frame, once
         // per frame, when the first swapchain-targeted pass opens (see
@@ -359,8 +401,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // the buffer's latest contents. Called by the encoder for every
         // buffer it binds or copies from; a no-op for a single-region
         // buffer or a region that is up to date. Outside a frame the
-        // slot's fence is waited first, since the frame that last used
-        // the slot may still be reading the region.
+        // frame that last used the slot is waited for first, since it
+        // may still be reading the region.
         void ensure_host_region_current(vk_buffer& record);
 
         // ensure_host_region_current for every buffer @p group binds.
@@ -372,15 +414,6 @@ namespace rendering_engine::gpu::backend::vulkan
         // level selects the subresource. Returns VK_NULL_HANDLE if the
         // level is out of range or the view cannot be created.
         VkImageView storage_image_view(vk_texture& tex, uint32_t level);
-
-        // Record a layout transition for a storage-capable texture into
-        // @p cmd: to VK_IMAGE_LAYOUT_GENERAL for compute writes when
-        // @p to_general is true, otherwise back to the sampled layout.
-        // Updates the tracked layout and returns true only when a
-        // transition was actually recorded (the image was not already
-        // in the requested layout), so callers can de-duplicate the
-        // restore at compute-pass end.
-        bool transition_storage_image(VkCommandBuffer cmd, texture handle, bool to_general);
 
         // The frame's draw counters (see vk_frame::note_draw).
         void note_render_pass_opened(bool is_swapchain, bool use_depth);

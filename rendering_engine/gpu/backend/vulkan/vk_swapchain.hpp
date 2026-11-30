@@ -20,6 +20,7 @@
 
 #include <rendering_engine/gpu/backend/vulkan/vk_allocator.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_resources.hpp>
+#include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
@@ -116,6 +117,24 @@ namespace rendering_engine::gpu::backend::vulkan
         // The render-finished semaphore of the acquired image.
         VkSemaphore render_finished() const noexcept;
 
+        // The resource-state tracker's view of swapchain image
+        // @p index and of the depth buffer of frame slot @p slot. An
+        // image rests in the presentation layout and a depth buffer in
+        // the attachment layout once a command buffer has rendered into
+        // it; before that its contents are undefined. Recording a use
+        // marks it rendered (note_image_used / note_depth_used), and a
+        // rebuild forgets every mark with the images.
+        gpu::texture_track_desc image_track_desc(uint32_t index) const noexcept;
+        gpu::texture_track_desc depth_track_desc(uint32_t slot) const noexcept;
+        void note_image_used(uint32_t index) noexcept;
+        void note_depth_used(uint32_t slot) noexcept;
+        // The image of swapchain image @p index, and the depth image of
+        // frame slot @p slot with every aspect of its format; null when
+        // out of range.
+        VkImage image(uint32_t index) const noexcept;
+        VkImage depth_image(uint32_t slot) const noexcept;
+        VkImageAspectFlags depth_aspect() const noexcept;
+
     private:
         const vk_instance& m_instance;
         const vk_physical_device& m_physical_device;
@@ -159,6 +178,11 @@ namespace rendering_engine::gpu::backend::vulkan
         // render-finished semaphore is never re-signaled while pending.
         static constexpr uint32_t k_no_slot = UINT32_MAX;
         std::vector<uint32_t> m_image_last_slot;
+        // Per swapchain image and per depth buffer: a command buffer has
+        // rendered into it since the swapchain was built (see
+        // image_track_desc).
+        std::vector<uint8_t> m_image_used;
+        std::array<bool, k_max_frames_in_flight> m_depth_used{};
         uint32_t m_current_image_index{0};
         bool m_have_current_image{false};
         // Set by the first acquire_swapchain_image of a frame, whatever

@@ -178,10 +178,9 @@ namespace rendering_engine::gpu::backend::vulkan
 
         // Device-level entry points of the extension, which the loader
         // does not export for a 1.2 instance.
-        m_cmd_pipeline_barrier2 = reinterpret_cast<PFN_vkCmdPipelineBarrier2KHR>(
-            vkGetDeviceProcAddr(m_device, "vkCmdPipelineBarrier2KHR"));
-        m_queue_submit2 =
-            reinterpret_cast<PFN_vkQueueSubmit2KHR>(vkGetDeviceProcAddr(m_device, "vkQueueSubmit2KHR"));
+        m_cmd_pipeline_barrier2 =
+            reinterpret_cast<PFN_vkCmdPipelineBarrier2KHR>(vkGetDeviceProcAddr(m_device, "vkCmdPipelineBarrier2KHR"));
+        m_queue_submit2 = reinterpret_cast<PFN_vkQueueSubmit2KHR>(vkGetDeviceProcAddr(m_device, "vkQueueSubmit2KHR"));
         if (m_cmd_pipeline_barrier2 == nullptr || m_queue_submit2 == nullptr)
         {
             vkDestroyDevice(m_device, nullptr);

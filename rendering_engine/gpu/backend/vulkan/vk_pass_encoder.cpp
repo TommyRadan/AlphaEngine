@@ -132,7 +132,8 @@ namespace rendering_engine::gpu::backend::vulkan
 
     vk_render_pass_encoder::vk_render_pass_encoder(vk_device& device,
                                                    VkCommandBuffer cmd,
-                                                   const render_pass_descriptor& descriptor)
+                                                   const render_pass_descriptor& descriptor,
+                                                   gpu::resource_state_tracker& states)
         : m_device{device}, m_cmd{cmd}
     {
         auto* target = device.lookup_render_target(descriptor.target);
@@ -252,6 +253,12 @@ namespace rendering_engine::gpu::backend::vulkan
             clears[clear_count].depthStencil = {descriptor.depth.clear_depth, descriptor.depth.clear_stencil};
             ++clear_count;
         }
+
+        // The render pass moves no attachment between layouts and
+        // carries no dependency: the tracker's barrier puts every
+        // attachment in its attachment layout and orders it against its
+        // previous use, here, outside the pass.
+        device.transition_render_pass_attachments(m_cmd, states, *target, descriptor, use_depth);
 
         VkRenderPassBeginInfo bi{};
         bi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -763,8 +770,10 @@ namespace rendering_engine::gpu::backend::vulkan
 
     // -- vk_compute_pass_encoder -------------------------------------
 
-    vk_compute_pass_encoder::vk_compute_pass_encoder(vk_device& device, VkCommandBuffer cmd)
-        : m_device{device}, m_cmd{cmd}, m_active{cmd != VK_NULL_HANDLE}
+    vk_compute_pass_encoder::vk_compute_pass_encoder(vk_device& device,
+                                                     VkCommandBuffer cmd,
+                                                     gpu::resource_state_tracker& states)
+        : m_device{device}, m_cmd{cmd}, m_states{states}, m_active{cmd != VK_NULL_HANDLE}
     {
     }
 
@@ -810,19 +819,12 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        // The descriptors declare storage images as VK_IMAGE_LAYOUT_GENERAL,
-        // so move any bound storage texture there before the dispatch reads
-        // the set. transition_storage_image returns true only on the first
-        // move, so a texture bound across several mip dispatches is tracked
-        // (and later restored) exactly once.
-        for (const auto& entry : bg->entries)
-        {
-            if (entry.kind == binding_kind::storage_texture &&
-                m_device.transition_storage_image(m_cmd, entry.texture_value, true))
-            {
-                m_storage_textures.push_back(entry.texture_value);
-            }
-        }
+        // The descriptors declare storage images in the general layout
+        // and sampled ones in the shader-read layout; the tracker moves
+        // what the group binds there, ordered against its earlier uses
+        // (a level an earlier dispatch wrote and this one samples), before
+        // the dispatches that read the set.
+        m_device.transition_compute_bindings(m_cmd, m_states, *bg);
         // This frame slot's set; see vk_render_pass_encoder::set_bind_group.
         m_device.prepare_bind_group(*bg);
         const VkDescriptorSet set = bg->descriptor_set(m_device.frame_slot());
@@ -846,14 +848,10 @@ namespace rendering_engine::gpu::backend::vulkan
 
     void vk_compute_pass_encoder::end()
     {
-        // Hand the freshly-written storage images back to the sampled
-        // layout so the lighting passes that read them (irradiance,
-        // prefiltered, BRDF LUT) see a SHADER_READ_ONLY_OPTIMAL image.
-        for (texture handle : m_storage_textures)
-        {
-            m_device.transition_storage_image(m_cmd, handle, false);
-        }
-        m_storage_textures.clear();
+        // The storage images written here stay in the storage state
+        // until their next use asks for another — a render pass that
+        // samples them returns them to rest as it opens, and the end of
+        // the command buffer at the latest.
         m_active = false;
     }
 } // namespace rendering_engine::gpu::backend::vulkan

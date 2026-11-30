@@ -14,6 +14,7 @@
 #include <vulkan/vulkan.h>
 
 #include <rendering_engine/gpu/command_encoder.hpp>
+#include <rendering_engine/gpu/resource_state.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
@@ -33,7 +34,13 @@ namespace rendering_engine::gpu::backend::vulkan
     // counters. A secondary's end() ends its command buffer.
     struct vk_render_pass_encoder : public render_pass_encoder
     {
-        vk_render_pass_encoder(vk_device& device, VkCommandBuffer cmd, const render_pass_descriptor& descriptor);
+        // Moves the pass's attachments into their attachment states
+        // through @p states, the command buffer's tracker, before the
+        // pass opens.
+        vk_render_pass_encoder(vk_device& device,
+                               VkCommandBuffer cmd,
+                               const render_pass_descriptor& descriptor,
+                               gpu::resource_state_tracker& states);
         // A secondary of @p primary on @p cmd, a secondary command buffer
         // of the current frame slot; see begin_secondary.
         vk_render_pass_encoder(vk_device& device, VkCommandBuffer cmd, const vk_render_pass_encoder& primary);
@@ -184,7 +191,10 @@ namespace rendering_engine::gpu::backend::vulkan
 
     struct vk_compute_pass_encoder : public compute_pass_encoder
     {
-        vk_compute_pass_encoder(vk_device& device, VkCommandBuffer cmd);
+        // Moves what each bind group binds into the states the compute
+        // shader uses it in through @p states, the command buffer's
+        // tracker.
+        vk_compute_pass_encoder(vk_device& device, VkCommandBuffer cmd, gpu::resource_state_tracker& states);
         ~vk_compute_pass_encoder() override;
 
         void set_pipeline(pipeline pipeline_handle) override;
@@ -197,15 +207,9 @@ namespace rendering_engine::gpu::backend::vulkan
     private:
         vk_device& m_device;
         VkCommandBuffer m_cmd{VK_NULL_HANDLE};
+        gpu::resource_state_tracker& m_states;
         VkPipelineLayout m_current_pipeline_layout{VK_NULL_HANDLE};
         bool m_active{false};
-        // Storage-image textures moved to VK_IMAGE_LAYOUT_GENERAL while
-        // bound for compute writes. Restored to the sampled layout in
-        // end() so later passes read them as combined image samplers.
-        // Each image is tracked once (the device reports whether it
-        // actually transitioned), even when bound across several
-        // dispatches.
-        std::vector<texture> m_storage_textures;
         // See vk_render_pass_encoder::m_reported_bind_groups.
         std::vector<uint64_t> m_reported_bind_groups;
     };
@@ -232,6 +236,13 @@ namespace rendering_engine::gpu::backend::vulkan
         void reset_queries(query_set set, uint32_t first, uint32_t count) override;
         void write_timestamp(query_set set, uint32_t index) override;
 
+        // Return every resource the command buffer moved out of its
+        // resting state to it (see gpu/resource_state.hpp), so the next
+        // command buffer finds each in the state it expects whatever
+        // order the two are submitted in. vk_device::submit calls it
+        // right before it ends the buffer.
+        void finish();
+
         // Hand the recorded command buffer over to @c vk_device::submit.
         // Returns the buffer and clears the encoder's reference. The
         // buffer belongs to the device's frame command pool either way
@@ -251,6 +262,9 @@ namespace rendering_engine::gpu::backend::vulkan
         VkCommandBuffer m_cmd{VK_NULL_HANDLE};
         bool m_began{false};
         bool m_uses_swapchain_image{false};
+        // The state of every texture and buffer the command buffer uses;
+        // every barrier it records comes from here.
+        gpu::resource_state_tracker m_states;
         // Open debug labels, so a pop never underflows.
         uint32_t m_debug_label_depth{0};
     };

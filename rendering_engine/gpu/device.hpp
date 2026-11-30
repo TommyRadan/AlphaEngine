@@ -414,7 +414,9 @@ namespace rendering_engine::gpu
         // encoders; they execute in the order they were submitted, and
         // each may render into the swapchain image (the device waits
         // for the image before the first that does and presents after
-        // the last).
+        // the last). Every encoder leaves the resources it used in
+        // their resting states (see gpu/resource_state.hpp), so an
+        // encoder may also be recorded before one submitted ahead of it.
         virtual void submit(std::unique_ptr<command_encoder> encoder) = 0;
 
         // -- Overlay ------------------------------------------------------

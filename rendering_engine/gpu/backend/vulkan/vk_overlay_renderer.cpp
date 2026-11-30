@@ -96,13 +96,15 @@ namespace rendering_engine::gpu::backend::vulkan
 
             // ImGui::Image wants an ImTextureID, which on Vulkan is a
             // VkDescriptorSet registered through
-            // ImGui_ImplVulkan_AddTexture. Every off-screen texture in
+            // ImGui_ImplVulkan_AddTexture. Every sampleable texture in
             // this engine is transitioned to
             // VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL immediately on
-            // creation and rests there between render passes (see
-            // vk_device::create_texture), so that layout is always the
-            // right one to bake into the descriptor — including on the
-            // very first frame, before any pass has touched the texture.
+            // creation and rests there (see vk_device::create_texture);
+            // whatever an earlier pass of the frame left in another
+            // state returns to it as the overlay's pass opens, so that
+            // layout is always the right one to bake into the
+            // descriptor — including on the very first frame, before
+            // any pass has touched the texture.
             //
             // Cached per gpu::texture (keyed by its handle id) so a
             // texture drawn several frames in a row reuses one descriptor

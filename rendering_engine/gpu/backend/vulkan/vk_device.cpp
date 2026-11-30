@@ -497,6 +497,10 @@ namespace rendering_engine::gpu::backend::vulkan
         // The command buffer is owned by the frame pool, not the
         // encoder, so every early return below simply leaves it for the
         // pool reset at the next begin_frame.
+        // Everything the buffer moved out of its resting state goes back
+        // before it ends, so the next command buffer — of this frame or
+        // the next — starts from the resting states.
+        vk_enc->finish();
         const bool uses_image = vk_enc->uses_swapchain_image();
         VkCommandBuffer cmd = vk_enc->release_command_buffer();
         encoder.reset();
@@ -510,9 +514,11 @@ namespace rendering_engine::gpu::backend::vulkan
         }
 
         // Every upload recorded since the last flush goes first in
-        // queue order, with the batch's trailing barrier making the
+        // queue order, behind the frame's command buffers submitted
+        // before them and with the batch's trailing barrier making the
         // copies visible to this command buffer. A failed flush is
         // logged there; the frame still runs.
+        m_frame.submit_held();
         m_transfer.flush_transfer_batch();
         m_frame.submit(cmd, uses_image && m_swapchain.have_current_image());
     }
@@ -649,6 +655,10 @@ namespace rendering_engine::gpu::backend::vulkan
     PFN_vkCmdEndDebugUtilsLabelEXT vk_device::cmd_end_debug_label() const noexcept
     {
         return m_instance.cmd_end_debug_label();
+    }
+    PFN_vkCmdPipelineBarrier2KHR vk_device::cmd_pipeline_barrier2() const noexcept
+    {
+        return m_device.cmd_pipeline_barrier2();
     }
     VkInstance vk_device::instance() const noexcept
     {

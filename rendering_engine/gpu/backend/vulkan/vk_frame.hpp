@@ -101,6 +101,12 @@ namespace rendering_engine::gpu::backend::vulkan
         // submitted at once, signalling the timeline with a serial of
         // its own that the current slot's next begin waits for.
         void submit(VkCommandBuffer cmd, bool uses_image);
+        // Queue the frame's held command buffer, if any, as not the
+        // frame's last. vk_device::submit calls it before it flushes the
+        // transfer batch, so the uploads recorded since the held buffer
+        // was submitted land after it in queue order, as they would had
+        // it been queued at once.
+        void submit_held();
         // Submit the frame's held command buffer, signalling the
         // timeline with the frame's serial and, when @p render_finished
         // is not null, that semaphore (the acquired image's). A frame

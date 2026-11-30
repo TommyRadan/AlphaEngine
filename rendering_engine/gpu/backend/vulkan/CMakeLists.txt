@@ -4,6 +4,8 @@
 target_sources(alpha_rhi PRIVATE
     vk_allocator.cpp
     vk_allocator.hpp
+    vk_barriers.cpp
+    vk_barriers.hpp
     vk_check.cpp
     vk_check.hpp
     vk_command_encoder.cpp
@@ -18,6 +20,7 @@ target_sources(alpha_rhi PRIVATE
     vk_device_render_target.cpp
     vk_device_resources.cpp
     vk_device_shader.cpp
+    vk_device_states.cpp
     vk_device_texture.cpp
     vk_factory.cpp
     vk_frame.cpp
