@@ -200,7 +200,8 @@ namespace runtime
          * @brief Updates this node's components, then recurses into children.
          *
          * Calls each component's @c on_update(node&) (those that define one),
-         * node by node, depth-first. Skipped entirely — this node and its
+         * node by node, depth-first, and on each node by the types' declared
+         * update order (@ref update_order_of). Skipped entirely — this node and its
          * subtree — unless the node is effectively active. The scene's own
          * per-frame @ref runtime::scene::update does not come through here
          * (it dispatches each component type's pool as a unit); this is for

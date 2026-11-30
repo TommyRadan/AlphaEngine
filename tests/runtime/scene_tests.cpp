@@ -5,17 +5,21 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <string>
 #include <typeindex>
 #include <utility>
 #include <vector>
 
 #include <core/math/vec3.hpp>
+#include <rendering_engine/lighting/point_light.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/light_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_extraction.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <tests/support/test_support.hpp>
@@ -55,15 +59,61 @@ namespace
         }
     };
 
-    // A second hook type, to show the per-type dispatch order.
+    // A second hook type, to show the per-type dispatch order: it declares an order after the default.
     struct second_hook_component
     {
+        static constexpr int update_order = runtime::component_order::behaviors + 10;
+
         std::string tag;
         event_log* log{nullptr};
 
         void on_update(runtime::node&)
         {
             log->push_back("second:" + tag);
+        }
+    };
+
+    // Declares an order before the default, for both hooks.
+    struct early_hook_component
+    {
+        static constexpr int update_order = runtime::component_order::behaviors - 10;
+
+        std::string tag;
+        event_log* log{nullptr};
+
+        void on_fixed_update(runtime::node&)
+        {
+            log->push_back("early_fixed:" + tag);
+        }
+
+        void on_update(runtime::node&)
+        {
+            log->push_back("early:" + tag);
+        }
+    };
+
+    // Declares no order, like hook_component: the two run in an order fixed by their types.
+    struct peer_hook_component
+    {
+        std::string tag;
+        event_log* log{nullptr};
+
+        void on_update(runtime::node&)
+        {
+            log->push_back("peer:" + tag);
+        }
+    };
+
+    // Moves its node in on_update, at the behaviours' order, as a behaviour moving its node would.
+    struct mover_component
+    {
+        static constexpr int update_order = runtime::component_order::behaviors;
+
+        core::math::vec3 target{0.0f, 0.0f, 0.0f};
+
+        void on_update(runtime::node& owner)
+        {
+            owner.transform.set_position(target);
         }
     };
 
@@ -200,6 +250,90 @@ TEST_CASE("scene: hooks run one component type at a time, parents before childre
     fixture.log.clear();
     fixture.scene.fixed_update();
     CHECK(fixture.log == event_log{"fixed:a", "fixed:a1", "fixed:b"});
+}
+
+TEST_CASE("scene: component types run their hooks by declared order, whatever order they were added in")
+{
+    scene_fixture fixture;
+    runtime::node& a = fixture.node("a");
+    runtime::node& b = fixture.node("b");
+
+    // Node a gets its types latest-first, node b earliest-first.
+    a.add_component(second_hook_component{"a", &fixture.log});
+    fixture.hook(a, "a");
+    a.add_component(early_hook_component{"a", &fixture.log});
+    b.add_component(early_hook_component{"b", &fixture.log});
+    fixture.hook(b, "b");
+    b.add_component(second_hook_component{"b", &fixture.log});
+
+    fixture.scene.update();
+    CHECK(fixture.log == event_log{"early:a", "early:b", "update:a", "update:b", "second:a", "second:b"});
+
+    fixture.log.clear();
+    fixture.scene.fixed_update();
+    CHECK(fixture.log == event_log{"early_fixed:a", "early_fixed:b", "fixed:a", "fixed:b"});
+
+    // update_subtree, driving one node by hand, keeps the same type order.
+    fixture.log.clear();
+    a.update_subtree();
+    CHECK(fixture.log == event_log{"early:a", "update:a", "second:a"});
+}
+
+TEST_CASE("scene: types of equal order run in the same order in every scene, whatever order they were added in")
+{
+    scene_fixture first;
+    runtime::node& one = first.node("node");
+    first.hook(one, "x");
+    one.add_component(peer_hook_component{"x", &first.log});
+    first.scene.update();
+
+    scene_fixture second;
+    runtime::node& two = second.node("node");
+    two.add_component(peer_hook_component{"x", &second.log});
+    second.hook(two, "x");
+    second.scene.update();
+
+    REQUIRE(first.log.size() == 2);
+    CHECK(first.log == second.log);
+}
+
+TEST_CASE("scene: a light on a node moved in on_update follows it in the same frame, whatever order they were added")
+{
+    for (const bool light_first : {true, false})
+    {
+        CAPTURE(light_first);
+        rendering_engine::render_world world;
+        runtime::scene_manager scenes{world};
+        scenes.init();
+        runtime::node& lamp = scenes.persistent_scene().create_node(core::string_id{"lamp"});
+
+        const core::math::vec3 target{3.0f, -2.0f, 5.0f};
+        auto add_light = [&]
+        { lamp.add_component(runtime::light_component{std::make_unique<rendering_engine::point_light>()}); };
+        if (light_first)
+        {
+            add_light();
+        }
+        lamp.add_component(mover_component{target});
+        if (!light_first)
+        {
+            add_light();
+        }
+
+        // One frame, as the scheduler runs it: the update, the propagation, then the extraction.
+        scenes.update();
+        scenes.apply_deferred();
+        scenes.propagate_transforms();
+        runtime::extract_render_proxies(scenes);
+
+        REQUIRE(world.enabled_lights().size() == 1);
+        const rendering_engine::light_proxy* proxy = world.light(world.enabled_lights().front());
+        REQUIRE(proxy != nullptr);
+        CHECK(proxy->position.x == doctest::Approx(target.x));
+        CHECK(proxy->position.y == doctest::Approx(target.y));
+        CHECK(proxy->position.z == doctest::Approx(target.z));
+        scenes.quit();
+    }
 }
 
 TEST_CASE("scene: a node destroyed from on_update stays until the drain, then goes with its subtree")

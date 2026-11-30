@@ -48,6 +48,9 @@ namespace runtime
      */
     struct behavior_component
     {
+        /** @brief Where the behaviours' hooks run among the component types (see @ref update_order_of). */
+        static constexpr int update_order = component_order::behaviors;
+
         /** @brief Empty component — carries no behaviour. */
         behavior_component() = default;
 

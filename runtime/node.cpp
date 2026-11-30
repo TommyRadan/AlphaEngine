@@ -157,13 +157,15 @@ void runtime::node::update_subtree()
 
     if (m_store != nullptr)
     {
-        // Indexed, and only over the components there before the walk: a
-        // hook may add a component to this node, which waits for the next
-        // walk (removals from a hook are deferred, so nothing shifts).
-        const std::size_t count = m_component_order.size();
-        for (std::size_t i = 0; i < count; ++i)
+        // Over a copy of the components there before the walk (a hook may
+        // add one to this node, which waits for the next walk), in the
+        // store's per-type update order rather than the order they were
+        // added in.
+        std::vector<uint32_t> types = m_component_order;
+        const component_store& store = *m_store;
+        std::sort(types.begin(), types.end(), [&store](uint32_t a, uint32_t b) { return store.runs_before(a, b); });
+        for (const uint32_t type : types)
         {
-            const uint32_t type = m_component_order[i];
             m_store->update(type, component_handle_of(type), *this);
         }
     }
