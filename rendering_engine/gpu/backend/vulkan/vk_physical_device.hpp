@@ -30,10 +30,10 @@ namespace rendering_engine::gpu::backend::vulkan
     class vk_physical_device
     {
     public:
-        // Choose the GPU: API 1.2 or newer with timeline semaphores, a
-        // graphics queue family and a family that presents to the
-        // instance's surface, VK_KHR_swapchain and
-        // VK_KHR_synchronization2; a discrete GPU wins over any other.
+        // Choose the GPU: API 1.3 or newer with timeline semaphores,
+        // synchronization2 and dynamic rendering, a graphics queue family
+        // and a family that presents to the instance's surface, and
+        // VK_KHR_swapchain; a discrete GPU wins over any other.
         // Throws when none qualifies.
         void pick_physical_device(const vk_instance& instance);
         // Resolve the three engine depth formats against
@@ -50,9 +50,12 @@ namespace rendering_engine::gpu::backend::vulkan
         // timestampValidBits of the graphics queue family: 0 means the
         // queue writes no usable timestamps.
         uint32_t timestamp_valid_bits() const noexcept;
-        // The GPU lists VK_EXT_extended_dynamic_state; whether it also
-        // has the feature is create_logical_device's question.
-        bool has_extended_dynamic_state() const noexcept;
+        // The GPU lists VK_EXT_memory_budget, which reports the heap
+        // budgets the allocator then tracks.
+        bool has_memory_budget() const noexcept;
+        // The GPU lists VK_EXT_device_fault; whether it also has the
+        // feature is create_logical_device's question.
+        bool has_device_fault() const noexcept;
         // The GPU lists VK_KHR_portability_subset, which the spec then
         // requires the logical device to enable.
         bool has_portability_subset() const noexcept;
@@ -71,7 +74,8 @@ namespace rendering_engine::gpu::backend::vulkan
         uint32_t m_graphics_queue_family{0};
         uint32_t m_present_queue_family{0};
         uint32_t m_timestamp_valid_bits{0};
-        bool m_has_extended_dynamic_state{false};
+        bool m_has_memory_budget{false};
+        bool m_has_device_fault{false};
         bool m_has_portability_subset{false};
         VkDeviceSize m_copy_offset_alignment{16};
         // Resolved depth formats, indexed depth24 / depth32_float /

@@ -521,32 +521,26 @@ namespace rendering_engine::gpu::backend::vulkan
         m_device.ensure_host_region_current(*buf);
         VkBuffer obj = buf->object;
         VkDeviceSize off = m_device.host_region_offset(*buf) + offset;
-        // The pipeline declares VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING
-        // _STRIDE_EXT when the extension is available, in which case
-        // the spec requires the stride to be supplied via
-        // vkCmdBindVertexBuffers2EXT before any draw — calling the
-        // non-2 variant leaves it undefined. If the caller passed a
-        // stride_override (renderables that author pipelines with
-        // stride==0 do this), use it; otherwise fall back to the
-        // stride baked into the pipeline_descriptor we built it
-        // from. tonemap_pass et al. take the latter branch.
-        if (m_device.extended_dynamic_state_enabled())
+        // Every graphics pipeline declares
+        // VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE, so the spec
+        // requires the stride to be supplied via vkCmdBindVertexBuffers2
+        // before any draw — the non-2 variant leaves it undefined. If
+        // the caller passed a stride_override (renderables that author
+        // pipelines with stride==0 do this), use it; otherwise fall back
+        // to the stride of the pipeline_descriptor it was built from
+        // (tonemap_pass et al.).
+        VkDeviceSize stride = stride_override;
+        if (stride == 0)
         {
-            VkDeviceSize stride = stride_override;
-            if (stride == 0)
+            if (auto* pipe = m_device.lookup_pipeline(m_pipeline_handle))
             {
-                if (auto* pipe = m_device.lookup_pipeline(m_pipeline_handle))
+                if (slot < pipe->descriptor.vertex_buffers.size())
                 {
-                    if (slot < pipe->descriptor.vertex_buffers.size())
-                    {
-                        stride = pipe->descriptor.vertex_buffers[slot].stride;
-                    }
+                    stride = pipe->descriptor.vertex_buffers[slot].stride;
                 }
             }
-            m_device.cmd_bind_vertex_buffers2()(m_cmd, slot, 1, &obj, &off, nullptr, &stride);
-            return;
         }
-        vkCmdBindVertexBuffers(m_cmd, slot, 1, &obj, &off);
+        m_device.cmd_bind_vertex_buffers2()(m_cmd, slot, 1, &obj, &off, nullptr, &stride);
     }
 
     void vk_render_pass_encoder::set_index_buffer(buffer buffer_handle, index_format format)

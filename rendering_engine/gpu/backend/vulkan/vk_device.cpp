@@ -656,7 +656,7 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         return m_instance.cmd_end_debug_label();
     }
-    PFN_vkCmdPipelineBarrier2KHR vk_device::cmd_pipeline_barrier2() const noexcept
+    PFN_vkCmdPipelineBarrier2 vk_device::cmd_pipeline_barrier2() const noexcept
     {
         return m_device.cmd_pipeline_barrier2();
     }
@@ -724,11 +724,7 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         return m_frame.frame_slot();
     }
-    bool vk_device::extended_dynamic_state_enabled() const noexcept
-    {
-        return m_device.extended_dynamic_state_enabled();
-    }
-    PFN_vkCmdBindVertexBuffers2EXT vk_device::cmd_bind_vertex_buffers2() const noexcept
+    PFN_vkCmdBindVertexBuffers2 vk_device::cmd_bind_vertex_buffers2() const noexcept
     {
         return m_device.cmd_bind_vertex_buffers2();
     }

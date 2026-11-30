@@ -27,7 +27,7 @@ namespace rendering_engine::gpu::backend::vulkan
     {
     public:
         // Create the instance at the API version the loader and the
-        // backend agree on (1.1 at least, 1.2 at most), with the window
+        // backend agree on (1.3), with the window
         // system's extensions, the portability enumeration and
         // VK_EXT_debug_utils when they are exposed, and in Debug builds
         // the Khronos validation layer. Throws when the loader is too
@@ -74,7 +74,7 @@ namespace rendering_engine::gpu::backend::vulkan
         destroy_vulkan_surface_fn m_destroy_surface{nullptr};
         // The API version the instance was created with (what VMA is
         // told, capped by the physical device's own version).
-        uint32_t m_api_version{VK_API_VERSION_1_2};
+        uint32_t m_api_version{VK_API_VERSION_1_3};
         bool m_validation_enabled{false};
         // VK_EXT_debug_utils is enabled on the instance: labels and
         // object names reach validation messages and debuggers.

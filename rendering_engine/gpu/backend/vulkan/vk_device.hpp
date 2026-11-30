@@ -283,23 +283,18 @@ namespace rendering_engine::gpu::backend::vulkan
         // the current frame slot's depth image (one per slot, so two
         // frames in flight never share a depth buffer).
         uint32_t swapchain_framebuffer_index(uint32_t image_index) const noexcept;
-        // True when VK_EXT_extended_dynamic_state is enabled. Lets
-        // the encoder fall back to vkCmdBindVertexBuffers when the
-        // extension is missing; without dynamic stride, materials
-        // declared with @c vertex_layout.stride==0 (the engine's
-        // shorthand for "stride supplied per draw") would bake
-        // stride 0 into the pipeline and collapse the mesh to a
-        // single point. The encoder uses @c vkCmdBindVertexBuffers2EXT
-        // when the flag is on.
-        bool extended_dynamic_state_enabled() const noexcept;
-        PFN_vkCmdBindVertexBuffers2EXT cmd_bind_vertex_buffers2() const noexcept;
+        // vkCmdBindVertexBuffers2 (core 1.3): every graphics pipeline
+        // declares its vertex strides dynamic, so materials declared
+        // with @c vertex_layout.stride==0 (the engine's shorthand for
+        // "stride supplied per draw") get the real stride at bind time.
+        PFN_vkCmdBindVertexBuffers2 cmd_bind_vertex_buffers2() const noexcept;
         // The VK_EXT_debug_utils label entry points, null when the
         // extension was not enabled (the encoder then records no
         // labels).
         PFN_vkCmdBeginDebugUtilsLabelEXT cmd_begin_debug_label() const noexcept;
         PFN_vkCmdEndDebugUtilsLabelEXT cmd_end_debug_label() const noexcept;
-        // vkCmdPipelineBarrier2 (VK_KHR_synchronization2).
-        PFN_vkCmdPipelineBarrier2KHR cmd_pipeline_barrier2() const noexcept;
+        // vkCmdPipelineBarrier2 (synchronization2, core 1.3).
+        PFN_vkCmdPipelineBarrier2 cmd_pipeline_barrier2() const noexcept;
 
         // The render pass + framebuffers of @p target for @p key, or
         // for a single load op per attachment kind (see
