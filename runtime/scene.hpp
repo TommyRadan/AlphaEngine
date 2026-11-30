@@ -54,17 +54,21 @@ namespace runtime
      * constructed directly (a stack node, a test fixture) can still be
      * linked in; it stays owned by its caller.
      *
-     * **Walks.** @ref fixed_update, @ref update and @ref propagate_transforms
-     * each walk the tree once, depth-first, to settle every world matrix and
-     * stamp each effectively active node linked under the root with its place
-     * in the walk. @ref fixed_update then runs @c on_fixed_update and
-     * @ref update runs @c on_update, one component type at a time over that
-     * type's pool (see @ref component_store::update_visited): parents before
+     * **Walks.** The scene's walk goes through the tree depth-first and
+     * lists every effectively active node linked under the root, parents
+     * before children, stamping each with its place in the list. It depends
+     * only on the links and the active flags, so it is kept until one of
+     * them changes and taken again by the first call that needs it after
+     * that. @ref fixed_update runs @c on_fixed_update and @ref update runs
+     * @c on_update over it, one component type at a time over that type's
+     * pool (see @ref component_store::update_visited): parents before
      * children within a type, types by their declared update order
-     * (@ref update_order_of), whatever order they were added in.
-     * @ref each_visited visits one type in the same order, from the latest
-     * walk; @ref each and @ref view expose the per-type pools to systems in
-     * pool order.
+     * (@ref update_order_of), whatever order they were added in; with no
+     * component type that has the hook, either returns at once.
+     * @ref each_visited visits one type in the same order;
+     * @ref propagate_transforms settles every world matrix in one pass over
+     * the list. @ref each and @ref view expose the per-type pools to systems
+     * in pool order.
      *
      * **Deferred commands.** While a walk (or @ref each, or a @ref view) is
      * iterating, the node, child and component lists must not change. Any
@@ -159,9 +163,8 @@ namespace runtime
         void quit();
 
         /**
-         * @brief Advances the scene one fixed step: walks the tree (settling
-         *        the world transforms) and dispatches @c on_fixed_update per
-         *        component type.
+         * @brief Advances the scene one fixed step: dispatches
+         *        @c on_fixed_update per component type, over the walk.
          *
          * Run once per fixed step, through the scene manager, by the engine's
          * @c scripts_fixed stage. Only nodes linked under @ref root and
@@ -171,9 +174,8 @@ namespace runtime
         void fixed_update();
 
         /**
-         * @brief Advances the scene one frame: walks the tree (settling the
-         *        world transforms) and dispatches @c on_update per component
-         *        type.
+         * @brief Advances the scene one frame: dispatches @c on_update per
+         *        component type, over the walk.
          *
          * Run once per rendered frame, through the scene manager, by the
          * engine's @c update stage, after the fixed steps and before the
@@ -184,21 +186,25 @@ namespace runtime
         void update();
 
         /**
-         * @brief Walks the tree to settle every world matrix, stamping the
-         *        nodes it reaches for @ref each_visited, and dispatches no
+         * @brief Settles the world matrix of every node the walk reaches, in
+         *        one pass over it, parents before children, and dispatches no
          *        hook.
          *
          * Run once per frame by the engine's @c transform_propagation stage,
-         * so every pose moved by the update and the animation is final
-         * before the audio and the render extraction read it.
+         * so every pose moved by the update and the animation is settled
+         * before the audio and the render extraction read it, each read then
+         * O(1). A node recomputes only when its own pose changed or its
+         * parent took a new matrix; when no pose or link anywhere has changed
+         * since the previous pass, the pass is skipped. A world matrix read
+         * at any other time settles itself (@ref node::world_matrix), so the
+         * pass changes no result, only when the work is done.
          */
         void propagate_transforms();
 
         /**
          * @brief Invokes @p fn(node&, C&) on every @c C whose owner the
-         *        latest walk (@ref fixed_update, @ref update or
-         *        @ref propagate_transforms) reached, in walk order: parents
-         *        before children, siblings in the order they were added.
+         *        walk reaches, in walk order: parents before children,
+         *        siblings in the order they were added.
          *
          * So an engine system handles one component type the way the
          * per-type hook dispatches do, active nodes under the root only.
@@ -449,12 +455,17 @@ namespace runtime
         void index_name(node& target);
         void unindex_name(node& target);
 
-        // Walks the tree from the root: settles world matrices and stamps
-        // visit marks with a fresh stamp, which becomes m_walk_stamp.
+        // The stamp of the walk, after walking again if any link or active
+        // flag changed since the latest one.
+        uint64_t current_walk();
+
+        // Walks the tree from the root: lists the nodes it reaches in
+        // m_walk_nodes and stamps their visit marks with a fresh stamp,
+        // which becomes m_walk_stamp.
         void walk();
 
         // One node of the walk and its subtree.
-        void propagate(node& target, uint64_t stamp, uint32_t& order);
+        void visit(node& target, uint64_t stamp);
 
         // Unlinks @p target and frees the components of its subtree.
         void unlink_and_strip(node& target);
@@ -496,8 +507,17 @@ namespace runtime
         // The services of the engine that created the scene (see services).
         const engine_services* m_services{nullptr};
 
-        // The stamp of the latest walk, which each_visited visits.
+        // The latest walk: its stamp (0 before the first), the nodes it
+        // reached in walk order, and the node::structure_version it was
+        // taken at.
         uint64_t m_walk_stamp{0};
+        std::vector<node*> m_walk_nodes;
+        uint64_t m_walked_structure{0};
+
+        // The node::change_epoch and the walk of the latest
+        // propagate_transforms pass.
+        uint64_t m_settled_epoch{0};
+        uint64_t m_settled_walk{0};
     };
 
     /**
@@ -626,7 +646,7 @@ namespace runtime
     void scene::each_visited(Fn&& fn)
     {
         traversal_scope traversal{this};
-        components.each_visited<C>(m_walk_stamp, std::forward<Fn>(fn));
+        components.each_visited<C>(current_walk(), std::forward<Fn>(fn));
     }
 
     template<typename C, typename... Rest>
