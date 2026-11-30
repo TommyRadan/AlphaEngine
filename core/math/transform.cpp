@@ -19,8 +19,8 @@ namespace
 } // namespace
 
 core::transform::transform()
-    : m_is_transform_matrix_dirty{true}, m_position{0.0f, 0.0f, 0.0f}, m_rotation{0.0f, 0.0f, 0.0f}, m_quaternion{},
-      m_scale{1.0f, 1.0f, 1.0f}, m_version{take_version()}
+    : m_is_transform_matrix_dirty{true}, m_position{0.0f, 0.0f, 0.0f}, m_rotation{0.0f, 0.0f, 0.0f},
+      m_is_rotation_valid{true}, m_quaternion{}, m_scale{1.0f, 1.0f, 1.0f}, m_version{take_version()}
 {
 }
 
@@ -39,6 +39,7 @@ void core::transform::set_position(const core::math::vec3& position)
 void core::transform::set_rotation(const core::math::vec3& rotation)
 {
     m_rotation = rotation;
+    m_is_rotation_valid = true;
     m_quaternion = core::math::quat_from_euler(rotation);
     mark_local_dirty();
 }
@@ -46,7 +47,7 @@ void core::transform::set_rotation(const core::math::vec3& rotation)
 void core::transform::set_quaternion(const core::math::quat& rotation)
 {
     m_quaternion = core::math::normalize(rotation);
-    m_rotation = core::math::euler_from_quat(m_quaternion);
+    m_is_rotation_valid = false;
     mark_local_dirty();
 }
 
@@ -63,6 +64,11 @@ core::math::vec3 core::transform::get_position() const
 
 core::math::vec3 core::transform::get_rotation() const
 {
+    if (!m_is_rotation_valid)
+    {
+        m_rotation = core::math::euler_from_quat(m_quaternion);
+        m_is_rotation_valid = true;
+    }
     return m_rotation;
 }
 
@@ -85,7 +91,7 @@ void core::transform::set_trs(const core::math::trs& pose)
 {
     m_position = pose.translation;
     m_quaternion = core::math::normalize(pose.rotation);
-    m_rotation = core::math::euler_from_quat(m_quaternion);
+    m_is_rotation_valid = false;
     m_scale = pose.scale;
     mark_local_dirty();
 }
@@ -93,7 +99,7 @@ void core::transform::set_trs(const core::math::trs& pose)
 void core::transform::set_quaternion_exact(const core::math::quat& rotation)
 {
     m_quaternion = rotation;
-    m_rotation = core::math::euler_from_quat(m_quaternion);
+    m_is_rotation_valid = false;
     mark_local_dirty();
 }
 
@@ -108,7 +114,7 @@ void core::transform::look_at(const core::math::vec3& target, const core::math::
     // reference_up substitutes a usable up when the direction runs along
     // it, so the frame is always well-defined (never a NaN quaternion).
     m_quaternion = core::math::quat_look_at(direction, core::math::reference_up(direction, up));
-    m_rotation = core::math::euler_from_quat(m_quaternion);
+    m_is_rotation_valid = false;
     mark_local_dirty();
 }
 
