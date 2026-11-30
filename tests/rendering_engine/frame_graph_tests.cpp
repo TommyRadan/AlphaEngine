@@ -277,3 +277,31 @@ TEST_CASE("frame graph: a transient handed on under a name lives as long as that
     CHECK(graph.transients[0] == graph_transient{"color", full, 1, 3});
     CHECK(graph.transients[1] == graph_transient{"bloom_chain", full, 2, 2});
 }
+
+TEST_CASE("frame graph: the dump lists every pass, its entry transitions and every transient with its lifetime")
+{
+    using rendering_engine::format_frame_graph;
+    using rendering_engine::transient_placement;
+    using rendering_engine::transient_texture_desc;
+
+    test_list list;
+    list.add("scene").write("color", resource_state::render_target);
+    list.add("unused").write("velocity");
+    list.add("off", false).write("other");
+    auto& out = list.add("present");
+    out.read("color", resource_state::shader_read);
+    out.create("scratch", transient_texture_desc{});
+    out.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    const std::vector<std::string> names{"scene", "unused", "off", "present"};
+    const std::vector<transient_placement> placements{{"scratch", 640, 360, 0, 256, 4096}};
+    const std::string dump = format_frame_graph(graph, names, placements);
+    CHECK(dump.find("frame graph: 4 passes, 2 run, 1 culled, 1 disabled") != std::string::npos);
+    CHECK(dump.find("unused             culled") != std::string::npos);
+    CHECK(dump.find("off                disabled") != std::string::npos);
+    CHECK(dump.find("color: shader_read -> render_target") != std::string::npos);
+    CHECK(dump.find("color: render_target -> shader_read") != std::string::npos);
+    CHECK(dump.find("scratch                  present .. present, 640x360, heap 0 at 256, 4096 bytes") !=
+          std::string::npos);
+}

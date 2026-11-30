@@ -108,4 +108,26 @@ namespace rendering_engine
      *        into. See the file comment for the rules.
      */
     compiled_graph compile_frame_graph(std::span<const graph_pass> passes, std::span<const std::string> imported);
+
+    /// Where an allocated transient lives, for @ref format_frame_graph.
+    struct transient_placement
+    {
+        std::string_view name;
+        uint32_t width{0};
+        uint32_t height{0};
+        size_t heap{0};
+        uint64_t offset{0};
+        uint64_t size{0};
+    };
+
+    /**
+     * @brief A readable dump of @p graph: every pass of @p pass_names (index
+     *        for index with the graph) with whether it runs, is culled or
+     *        is disabled and the transitions it enters with, the transitions
+     *        that end the frame, then every transient with its lifetime and,
+     *        when @p placements names it, its extent and place in a heap.
+     */
+    std::string format_frame_graph(const compiled_graph& graph,
+                                   std::span<const std::string> pass_names,
+                                   std::span<const transient_placement> placements = {});
 } // namespace rendering_engine
