@@ -35,6 +35,7 @@ extern "C"
 #include <vector>
 
 #include <core/os/directory_watcher.hpp>
+#include <runtime/node_handle.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
 #include <runtime/scripting/script_host.hpp>
@@ -56,15 +57,15 @@ namespace runtime
          */
         [[noreturn]] void raise(const std::string& message);
 
-        /** @brief A node as a script holds it: the node's lifetime cell, never a raw pointer. */
+        /** @brief A node as a script holds it: the node's @ref node_handle, never a raw pointer. */
         struct node_ref
         {
-            std::shared_ptr<node* const> cell;
+            node_handle handle;
 
             /** @brief The node, or @c nullptr once it has been destroyed. */
             node* get() const noexcept
             {
-                return cell ? *cell : nullptr;
+                return handle.get();
             }
 
             /** @brief The node; @ref raise when it has been destroyed. */
@@ -75,12 +76,12 @@ namespace runtime
         node_ref make_node_ref(node& target);
 
         /**
-         * @brief A scene as a script holds it: the lifetime cell of the
-         *        scene's root, which lives exactly as long as the scene.
+         * @brief A scene as a script holds it: the handle of the scene's
+         *        root, which lives exactly as long as the scene.
          */
         struct scene_ref
         {
-            std::shared_ptr<node* const> root;
+            node_handle root;
 
             /** @brief The scene; @ref raise when it has been unloaded. */
             scene& resolve() const;

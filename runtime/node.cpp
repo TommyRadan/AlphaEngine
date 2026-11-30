@@ -31,12 +31,6 @@ runtime::node::~node()
     // Whoever holds a handle to this node now reads it as gone.
     node_registry::release(m_handle);
 
-    // Whoever holds this node's lifetime cell now reads it as gone.
-    if (m_lifetime)
-    {
-        *m_lifetime = nullptr;
-    }
-
     // Detach from the parent so its child list never references freed memory.
     detach_from_parent();
 
@@ -231,15 +225,6 @@ bool runtime::node::is_destroy_pending() const noexcept
 runtime::node_handle runtime::node::handle() const noexcept
 {
     return m_handle;
-}
-
-std::shared_ptr<runtime::node* const> runtime::node::lifetime_cell()
-{
-    if (!m_lifetime)
-    {
-        m_lifetime = std::make_shared<node*>(this);
-    }
-    return m_lifetime;
 }
 
 void runtime::node::remove_all_components()
