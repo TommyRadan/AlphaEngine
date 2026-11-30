@@ -5,8 +5,10 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -14,8 +16,10 @@
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <runtime/components/behavior_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
@@ -41,6 +45,23 @@ namespace
         std::string label;
         core::math::vec3 offset{0.0f, 0.0f, 0.0f};
         mood feeling{mood::calm};
+    };
+
+    // A component built and configured by a factory and a setter that take the loading scene's services; each
+    // records the services it was handed.
+    struct engine_bound_component
+    {
+        const runtime::engine_services* made_with{nullptr};
+        const runtime::engine_services* set_with{nullptr};
+        std::string label;
+    };
+
+    // A behaviour made by a factory that takes the loading scene's services.
+    struct engine_bound_behavior final : runtime::behavior
+    {
+        explicit engine_bound_behavior(const runtime::engine_services* services) : made_with{services} {}
+
+        const runtime::engine_services* made_with;
     };
 
     // A component no one registered: a save keeps it as a placeholder.
@@ -138,6 +159,22 @@ REFLECT_TYPES()
         .enumerators({{"calm", static_cast<int64_t>(mood::calm)},
                       {"curious", static_cast<int64_t>(mood::curious)},
                       {"cross", static_cast<int64_t>(mood::cross)}});
+
+    registry
+        .register_component<engine_bound_component>("test_engine_bound",
+                                                    [](const runtime::engine_services* services)
+                                                    { return engine_bound_component{.made_with = services}; })
+        .field(
+            "label",
+            [](const engine_bound_component& c) { return c.label; },
+            [](engine_bound_component& c, std::string value, const runtime::engine_services* services)
+            {
+                c.label = std::move(value);
+                c.set_with = services;
+            });
+    registry.register_behavior<engine_bound_behavior>("test_engine_bound_behavior",
+                                                      [](const runtime::engine_services* services)
+                                                      { return std::make_unique<engine_bound_behavior>(services); });
 }
 
 TEST_CASE("scene serializer: a scene built in code saves, loads and saves again byte for byte")
@@ -442,4 +479,77 @@ TEST_CASE("scene serializer: load_scene reads a file into a scene named after it
     CHECK(runtime::save_scene(*replaced).to_string() == tests::read_file(resaved));
 
     scenes.quit();
+}
+
+TEST_CASE("scene serializer: factories and setters that take services get those of the scene loaded into")
+{
+    constexpr const char* text = R"({
+    "format": "alphaengine.scene",
+    "version": 1,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "bound",
+            "parent": null,
+            "active": true,
+            "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [
+                {"type": "test_engine_bound", "fields": {"label": "wired"}},
+                {"type": "test_engine_bound_behavior", "fields": {}}
+            ]
+        }
+    ]
+})";
+    const auto document = runtime::scene_document::parse(text);
+    REQUIRE(document.has_value());
+
+    rendering_engine::render_world world;
+    const runtime::engine_services services;
+    runtime::scene_manager scenes{world, &services};
+    scenes.init();
+    runtime::scene& scene = scenes.persistent_scene();
+
+    const std::vector<runtime::node*> roots = runtime::instantiate(*document, scene.root);
+    REQUIRE(roots.size() == 1);
+    const auto* component = roots.front()->get_component<engine_bound_component>();
+    REQUIRE(component != nullptr);
+    CHECK(component->label == "wired");
+    CHECK(component->made_with == &services);
+    CHECK(component->set_with == &services);
+    const auto* holder = roots.front()->get_component<runtime::behavior_component>();
+    REQUIRE(holder != nullptr);
+    const auto* logic = holder->get_as<engine_bound_behavior>();
+    REQUIRE(logic != nullptr);
+    CHECK(logic->made_with == &services);
+
+    scenes.quit();
+}
+
+TEST_CASE("scene serializer: a scene no engine made hands its factories and setters no services")
+{
+    constexpr const char* text = R"({
+    "format": "alphaengine.scene",
+    "version": 1,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "bound",
+            "parent": null,
+            "active": true,
+            "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "test_engine_bound", "fields": {"label": "loose"}}]
+        }
+    ]
+})";
+    const auto document = runtime::scene_document::parse(text);
+    REQUIRE(document.has_value());
+
+    scene_fixture fixture;
+    const std::vector<runtime::node*> roots = runtime::instantiate(*document, fixture.scene.root);
+    REQUIRE(roots.size() == 1);
+    const auto* component = roots.front()->get_component<engine_bound_component>();
+    REQUIRE(component != nullptr);
+    CHECK(component->label == "loose");
+    CHECK(component->made_with == nullptr);
+    CHECK(component->set_with == nullptr);
 }

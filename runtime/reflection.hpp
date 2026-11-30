@@ -74,6 +74,7 @@
 #include <core/math/vec4.hpp>
 #include <core/string_id.hpp>
 #include <runtime/behavior.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 
 namespace runtime
@@ -176,8 +177,14 @@ namespace runtime
          * @brief Writes @p value into the field of @p object; false when the
          *        value has the wrong type or cannot be applied (an asset that
          *        does not resolve, say).
+         *
+         * @p services are those of the engine whose scene the object is
+         * being loaded into, or null when there is none (a scene no engine
+         * created): what a setter that resolves an asset or builds an engine
+         * object (a camera of the configured field of view, a script) works
+         * through.
          */
-        std::function<bool(void* object, const field_value& value)> set;
+        std::function<bool(void* object, const field_value& value, const engine_services* services)> set;
 
         /**
          * @brief Whether the field means anything for @p object; null for a
@@ -259,8 +266,11 @@ namespace runtime
          */
         std::function<bool(node& owner, const std::function<bool(void* component)>& configure)> attach;
 
-        /** @brief Behaviours: a new instance from the type's factory. */
-        std::function<std::unique_ptr<behavior>()> create_behavior;
+        /**
+         * @brief Behaviours: a new instance from the type's factory, for a
+         *        scene of the engine with @p services (null for none).
+         */
+        std::function<std::unique_ptr<behavior>(const engine_services* services)> create_behavior;
 
         /** @brief Objects: a new default instance. */
         std::function<std::shared_ptr<void>()> create;
@@ -277,9 +287,11 @@ namespace runtime
          * @brief What a save of @p object cannot capture exactly, or an empty
          *        string when it captures everything. Null for a type whose
          *        fields are the whole story. A scene save logs it as a
-         *        warning and writes the fields anyway.
+         *        warning and writes the fields anyway. @p services are those
+         *        of the engine whose scene the object is saved from, or null
+         *        for none.
          */
-        std::function<std::string(const void* object)> lossy_reason;
+        std::function<std::string(const void* object, const engine_services* services)> lossy_reason;
 
         /** @brief The field named @p field_name, or @c nullptr. */
         const field_info* find_field(std::string_view field_name) const noexcept;
@@ -301,9 +313,10 @@ namespace runtime
          * @brief Writes the fields @p value carries into @p object, in this
          *        type's field order and then its @ref extra_fields, skipping
          *        the ones @p object does not have or that do not apply. False
-         *        when a setter refused.
+         *        when a setter refused. @p services go to every setter (see
+         *        @ref field_info::set).
          */
-        bool apply(void* object, const object_value& value) const;
+        bool apply(void* object, const object_value& value, const engine_services* services) const;
     };
 
     namespace reflection_detail
@@ -509,7 +522,7 @@ namespace runtime
             field_info& added = add(std::move(name), reflection_detail::kind_of<V>());
             added.get = [member](const void* object)
             { return reflection_detail::to_value<V>(static_cast<const T*>(object)->*member); };
-            added.set = [member](void* object, const field_value& value)
+            added.set = [member](void* object, const field_value& value, const engine_services*)
             { return reflection_detail::from_value<V>(value, static_cast<T*>(object)->*member); };
             return *this;
         }
@@ -519,7 +532,10 @@ namespace runtime
          *        @p set — @c void(T&, V) or @c bool(T&, V), false refusing
          *        the value. Either may be a member function pointer
          *        (@c &rigidbody_component::mass,
-         *        @c &rigidbody_component::set_mass).
+         *        @c &rigidbody_component::set_mass). A setter that needs the
+         *        engine — to resolve an asset, say — takes the services as a
+         *        third parameter, @c bool(T&, V, @c const @c engine_services*)
+         *        (see @ref field_info::set).
          */
         template<typename Get, typename Set>
             requires std::invocable<Get&, const T&>
@@ -529,7 +545,7 @@ namespace runtime
             field_info& added = add(std::move(name), reflection_detail::kind_of<value_type>());
             added.get = [get](const void* object)
             { return reflection_detail::to_value<value_type>(std::invoke(get, *static_cast<const T*>(object))); };
-            added.set = [set](void* object, const field_value& value)
+            added.set = [set](void* object, const field_value& value, const engine_services* services)
             {
                 value_type converted{};
                 if (!reflection_detail::from_value<value_type>(value, converted))
@@ -537,12 +553,27 @@ namespace runtime
                     return false;
                 }
                 T& target = *static_cast<T*>(object);
-                if constexpr (std::is_same_v<std::invoke_result_t<Set&, T&, value_type>, bool>)
+                if constexpr (std::invocable<Set&, T&, value_type, const engine_services*>)
                 {
+                    if constexpr (std::is_same_v<std::invoke_result_t<Set&, T&, value_type, const engine_services*>,
+                                                 bool>)
+                    {
+                        return std::invoke(set, target, std::move(converted), services);
+                    }
+                    else
+                    {
+                        std::invoke(set, target, std::move(converted), services);
+                        return true;
+                    }
+                }
+                else if constexpr (std::is_same_v<std::invoke_result_t<Set&, T&, value_type>, bool>)
+                {
+                    (void)services;
                     return std::invoke(set, target, std::move(converted));
                 }
                 else
                 {
+                    (void)services;
                     std::invoke(set, target, std::move(converted));
                     return true;
                 }
@@ -615,12 +646,27 @@ namespace runtime
             return *this;
         }
 
-        /** @brief Sets the type's @ref type_info::lossy_reason from @p reason — @c std::string(const T&). */
+        /**
+         * @brief Sets the type's @ref type_info::lossy_reason from @p reason —
+         *        @c std::string(const T&), or
+         *        @c std::string(const T&, const @c engine_services*) for one
+         *        that needs the engine.
+         */
         template<typename Reason>
         type_builder& lossy_reason(Reason reason)
         {
-            m_info->lossy_reason = [reason](const void* object) -> std::string
-            { return reason(*static_cast<const T*>(object)); };
+            m_info->lossy_reason = [reason](const void* object, const engine_services* services) -> std::string
+            {
+                if constexpr (std::invocable<Reason&, const T&, const engine_services*>)
+                {
+                    return reason(*static_cast<const T*>(object), services);
+                }
+                else
+                {
+                    (void)services;
+                    return reason(*static_cast<const T*>(object));
+                }
+            };
             return *this;
         }
 
@@ -670,7 +716,11 @@ namespace runtime
             return register_component<C>(std::move(name), [] { return C{}; });
         }
 
-        /** @brief Registers component @c C, built by @p factory — @c C(). */
+        /**
+         * @brief Registers component @c C, built by @p factory — @c C(), or
+         *        @c C(const @c engine_services*) for one that needs the engine
+         *        of the scene it is made for (@ref services_of the owner).
+         */
         template<typename C, typename Factory>
         type_builder<C> register_component(std::string name, Factory factory)
         {
@@ -678,7 +728,7 @@ namespace runtime
             info.find = [](node& owner) -> void* { return owner.get_component<C>(); };
             info.attach = [factory](node& owner, const std::function<bool(void*)>& configure)
             {
-                C value = factory();
+                C value = make_component<C>(factory, owner);
                 if (configure && !configure(&value))
                 {
                     return false;
@@ -695,14 +745,31 @@ namespace runtime
             return register_behavior<B>(std::move(name), [] { return std::make_unique<B>(); });
         }
 
-        /** @brief Registers behaviour @c B, built by @p factory — @c std::unique_ptr<B>(). */
+        /**
+         * @brief Registers behaviour @c B, built by @p factory —
+         *        @c std::unique_ptr<B>(), or
+         *        @c std::unique_ptr<B>(const @c engine_services*) for one that
+         *        needs the engine of the scene it is made for (see
+         *        @ref type_info::create_behavior).
+         */
         template<typename B, typename Factory>
         type_builder<B> register_behavior(std::string name, Factory factory)
         {
             static_assert(std::is_base_of_v<behavior, B>,
                           "runtime::type_registry: B must derive from runtime::behavior");
             type_info& info = add(std::move(name), type_category::behavior, std::type_index{typeid(B)});
-            info.create_behavior = [factory]() -> std::unique_ptr<behavior> { return factory(); };
+            info.create_behavior = [factory](const engine_services* services) -> std::unique_ptr<behavior>
+            {
+                if constexpr (std::invocable<Factory&, const engine_services*>)
+                {
+                    return factory(services);
+                }
+                else
+                {
+                    (void)services;
+                    return factory();
+                }
+            };
             return finish<B>(info);
         }
 
@@ -726,6 +793,20 @@ namespace runtime
 
     private:
         type_info& add(std::string name, type_category category, std::type_index type);
+
+        template<typename C, typename Factory>
+        static C make_component(const Factory& factory, const node& owner)
+        {
+            if constexpr (std::invocable<const Factory&, const engine_services*>)
+            {
+                return factory(services_of(owner));
+            }
+            else
+            {
+                (void)owner;
+                return factory();
+            }
+        }
 
         template<typename T>
         type_builder<T> finish(type_info& info)

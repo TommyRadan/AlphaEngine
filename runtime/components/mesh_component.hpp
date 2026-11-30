@@ -26,6 +26,10 @@ namespace assets
 
 namespace rendering_engine
 {
+    namespace gpu
+    {
+        struct device;
+    }
     struct material;
     struct mesh_asset;
     struct render_world;
@@ -62,9 +66,11 @@ namespace runtime
 
         /**
          * @brief Draws @p mesh with @p material, uploading a private copy of
-         *        it right away on the engine's device.
+         *        it right away on @p device.
          */
-        mesh_component(rendering_engine::material* material, const assets::mesh_data& mesh);
+        mesh_component(rendering_engine::gpu::device& device,
+                       rendering_engine::material* material,
+                       const assets::mesh_data& mesh);
 
         /**
          * @brief Draws a cached @p mesh with @p material.

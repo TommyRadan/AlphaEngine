@@ -24,7 +24,6 @@
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
-#include <runtime/engine.hpp>
 #include <runtime/scene_serializer.hpp>
 
 namespace runtime
@@ -56,9 +55,9 @@ namespace runtime
             return true;
         }
 
-        std::shared_ptr<rendering_engine::mesh_asset> resolve_gltf(const std::string& file, const std::string& fragment)
+        std::shared_ptr<rendering_engine::mesh_asset>
+        resolve_gltf(rendering_engine::asset_cache& cache, const std::string& file, const std::string& fragment)
         {
-            rendering_engine::asset_cache& cache = *current_engine().assets;
             const std::filesystem::path path = core::os::utf8_path(file);
             const std::string key =
                 std::string{k_gltf_prefix} + core::default_vfs().canonical_key(path) + "#" + fragment;
@@ -210,11 +209,11 @@ namespace runtime
             }
         }
 
-        std::unique_ptr<rendering_engine::standard_material> build(const standard_material_description& description)
+        std::unique_ptr<rendering_engine::standard_material> build(rendering_engine::renderer& renderer,
+                                                                   const standard_material_description& description)
         {
             using assets::image;
-            std::unique_ptr<rendering_engine::standard_material> made =
-                current_engine().renderer->create_standard_material();
+            std::unique_ptr<rendering_engine::standard_material> made = renderer.create_standard_material();
             rendering_engine::standard_material& target = *made;
             target.set_params(description.params);
             target.set_base_color(to_color(description.base_color));
@@ -259,7 +258,8 @@ namespace runtime
         return std::string{k_gltf_prefix} + file_reference(file) + "#" + fragment;
     }
 
-    std::shared_ptr<rendering_engine::mesh_asset> resolve_mesh_reference(const std::string& reference)
+    std::shared_ptr<rendering_engine::mesh_asset> resolve_mesh_reference(rendering_engine::asset_cache& cache,
+                                                                         const std::string& reference)
     {
         if (reference.empty())
         {
@@ -270,7 +270,7 @@ namespace runtime
         std::string fragment;
         if (split_gltf(reference, file, fragment))
         {
-            std::shared_ptr<rendering_engine::mesh_asset> mesh = resolve_gltf(file, fragment);
+            std::shared_ptr<rendering_engine::mesh_asset> mesh = resolve_gltf(cache, file, fragment);
             if (mesh == nullptr)
             {
                 LOG_WRN("scene assets: mesh '%s' could not be found in its model", reference.c_str());
@@ -278,7 +278,7 @@ namespace runtime
             return mesh;
         }
 
-        if (auto live = current_engine().assets->find_mesh(reference))
+        if (auto live = cache.find_mesh(reference))
         {
             return live;
         }
@@ -309,7 +309,7 @@ namespace runtime
     }
 
     std::shared_ptr<rendering_engine::material>
-    acquire_standard_material(const standard_material_description& description)
+    acquire_standard_material(rendering_engine::renderer& renderer, const standard_material_description& description)
     {
         material_library& materials = library();
         const std::string key = description_key(description);
@@ -321,7 +321,7 @@ namespace runtime
             }
         }
 
-        rendering_engine::material* raw = build(description).release();
+        rendering_engine::material* raw = build(renderer, description).release();
         // The deleter forgets the description before the material goes, so
         // a later material at the same address is never mistaken for it.
         std::shared_ptr<rendering_engine::material> shared{raw,

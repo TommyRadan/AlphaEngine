@@ -11,7 +11,7 @@
  * that forwards each lifecycle hook to a script. The native path stays the
  * source of truth; the script is a thin attach point:
  * @code
- * runtime::add_behavior<runtime::lua_behavior>(prop, "scripts/bob.lua");
+ * runtime::add_behavior<runtime::lua_behavior>(prop, *services.scripts, "scripts/bob.lua");
  * @endcode
  *
  * **The script** is a file read through the VFS. It returns a table — the
@@ -158,7 +158,8 @@ namespace runtime
     /**
      * @brief A behaviour that runs a Lua script; see the file notes.
      *
-     * Needs a live engine with its script host up whenever it is given a
+     * Runs its scripts on the script host it is made with (the engine's,
+     * @c engine_services::scripts), which must be up whenever it is given a
      * script. Main-thread-only, like every behaviour.
      */
     struct lua_behavior final : behavior
@@ -166,11 +167,14 @@ namespace runtime
         /** @brief The per-behaviour Lua side, defined by the scripting implementation. */
         struct instance;
 
-        /** @brief A behaviour with no script yet (see @ref set_script); it does nothing. */
-        lua_behavior();
+        /**
+         * @brief A behaviour with no script yet (see @ref set_script); it does
+         *        nothing. Without a @p host it can load none.
+         */
+        explicit lua_behavior(script_host* host = nullptr);
 
-        /** @brief A behaviour running the script at the VFS path @p script (see @ref set_script). */
-        explicit lua_behavior(std::string script);
+        /** @brief A behaviour running the script at the VFS path @p script on @p host (see @ref set_script). */
+        lua_behavior(script_host& host, std::string script);
 
         ~lua_behavior() override;
 
@@ -185,7 +189,7 @@ namespace runtime
         /**
          * @brief Runs the script at the VFS path @p script from now on (an
          *        empty path runs none); false, with the error logged, when it
-         *        does not load.
+         *        does not load, or when the behaviour has no script host.
          *
          * Meant for before the behaviour attaches: its @c self starts over
          * from the script's property defaults. On an attached behaviour the
@@ -259,6 +263,8 @@ namespace runtime
         void release_script(bool end_hooks);
 
         std::string m_script;
+        // The host the scripts load on; null for a behaviour made without one.
+        script_host* m_host{nullptr};
         std::unique_ptr<instance> m_instance;
     };
 

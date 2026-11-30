@@ -8,7 +8,18 @@
 
 #include <core/log.hpp>
 #include <core/time.hpp>
-#include <runtime/engine.hpp>
+#include <runtime/engine_services.hpp>
+
+namespace
+{
+    // The clock of the engine whose scene @p owner belongs to, or null in a
+    // scene no engine created, whose behaviours then step by zero seconds.
+    const core::time* clock_of(const runtime::node& owner)
+    {
+        const runtime::engine_services* services = runtime::services_of(owner);
+        return services != nullptr ? services->time : nullptr;
+    }
+} // namespace
 
 runtime::behavior_component::behavior_component(std::unique_ptr<behavior> logic) noexcept
 {
@@ -120,7 +131,8 @@ void runtime::behavior_component::on_fixed_update(node& owner)
     {
         return;
     }
-    const double step = runtime::current_engine().time->fixed_delta_time();
+    const core::time* clock = clock_of(owner);
+    const double step = clock != nullptr ? clock->fixed_delta_time() : 0.0;
     update_each(owner, [step](behavior& logic) { logic.on_fixed_update(step); });
 }
 
@@ -131,7 +143,8 @@ void runtime::behavior_component::on_update(node& owner)
         return;
     }
     // The frame's game time: the real delta at the time scale.
-    const double delta = runtime::current_engine().time->delta_time();
+    const core::time* clock = clock_of(owner);
+    const double delta = clock != nullptr ? clock->delta_time() : 0.0;
     update_each(owner, [delta](behavior& logic) { logic.on_update(delta); });
 }
 

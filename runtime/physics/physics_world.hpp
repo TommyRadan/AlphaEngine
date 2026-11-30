@@ -122,20 +122,12 @@ namespace runtime::physics
         world& operator=(world&&) = delete;
 
         /**
-         * @brief Brings the physics library and the simulation up.
-         *
-         * Needs the event bus to be up already.
-         * @param jobs The worker pool the simulation's jobs run on; must
-         *             outlive @ref quit.
-         */
-        void init(core::job_pool& jobs);
-
-        /**
-         * @brief Brings the world up against @p events, which receives the
-         *        contact events (none are emitted when it is null), running
-         *        its jobs on @p jobs. @ref init passes the engine's bus and
-         *        pool; a world built outside the engine, such as a unit
-         *        test's, passes its own.
+         * @brief Brings the physics library and the simulation up against
+         *        @p events, which receives the contact events (none are
+         *        emitted when it is null) and must be up already, running its
+         *        jobs on @p jobs. The engine passes its bus and pool; a world
+         *        built outside the engine, such as a unit test's, passes its
+         *        own.
          * @param jobs The worker pool the simulation's jobs run on; must
          *             outlive @ref quit.
          */

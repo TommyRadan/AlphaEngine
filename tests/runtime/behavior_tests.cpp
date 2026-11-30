@@ -133,7 +133,7 @@ namespace
     {
         engine_fixture()
         {
-            engine.scripts->init(*engine.systems);
+            engine.scripts->init(*engine.systems, *engine.input, *engine.time);
             engine.scenes->init();
         }
 
@@ -295,7 +295,7 @@ TEST_CASE("behaviour: two behaviours on one node, native and Lua, both run")
     engine_fixture fixture;
     runtime::node& owner = fixture.scene().create_node(core::string_id{"owner"});
     auto* native = runtime::add_behavior<logging_behavior>(owner, "native", &fixture.log);
-    auto* scripted = runtime::add_behavior<runtime::lua_behavior>(owner, script);
+    auto* scripted = runtime::add_behavior<runtime::lua_behavior>(owner, *fixture.engine.scripts, script);
     REQUIRE(native != nullptr);
     REQUIRE(scripted != nullptr);
     CHECK(scripted->is_loaded());

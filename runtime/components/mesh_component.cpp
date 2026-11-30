@@ -11,14 +11,15 @@
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
-#include <runtime/engine.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
-runtime::mesh_component::mesh_component(rendering_engine::material* material, const assets::mesh_data& mesh)
+runtime::mesh_component::mesh_component(rendering_engine::gpu::device& device,
+                                        rendering_engine::material* material,
+                                        const assets::mesh_data& mesh)
     : m_material{material}, m_private{true}, m_drawn{true}
 {
-    m_private_mesh = rendering_engine::upload_mesh(*runtime::current_engine().gpu, mesh, mesh.format);
+    m_private_mesh = rendering_engine::upload_mesh(device, mesh, mesh.format);
     if (m_private_mesh == nullptr)
     {
         LOG_WRN("runtime::mesh_component: mesh has no vertices; nothing uploaded");

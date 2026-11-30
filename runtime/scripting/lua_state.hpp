@@ -132,8 +132,11 @@ namespace runtime
         /** @brief Registers the math types: vec2, vec3, vec4, quat, mat4. */
         void bind_math(sol::state& lua);
 
-        /** @brief Registers nodes, scenes, components, @c input and @c log (and @c print). */
-        void bind_world(sol::state& lua);
+        /**
+         * @brief Registers nodes, scenes, components, @c input (over @p input),
+         *        @c time (over @p clock) and @c log (and @c print).
+         */
+        void bind_world(sol::state& lua, core::input& input, core::time& clock);
     } // namespace scripting
 
     /** @brief One scripted behaviour's Lua side. */

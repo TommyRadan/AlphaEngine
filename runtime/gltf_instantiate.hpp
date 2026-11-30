@@ -73,7 +73,8 @@ namespace runtime
      *        @ref instantiate_gltf as soon as it has loaded (see
      *        @c asset_cache::load_gltf_async).
      *
-     * The check is a system of the engine's scheduler, in the @c update
+     * The check is a system of the scheduler of the engine whose scene
+     * @p parent belongs to (@c runtime::services_of), in the @c update
      * stage before the scenes update (@c engine_order::gltf_spawn), which
      * runs outside every scene traversal, so the nodes can be created there,
      * and keeps running while the game is paused: an asset that is already
@@ -85,7 +86,8 @@ namespace runtime
      * @p parent is held by @ref node_handle: if it is destroyed before the
      * model has loaded, nothing is spawned (with a warning), even when a
      * later node takes its slot or its address. The returned registration is
-     * the pending spawn: keep it alive as long as the spawn is wanted, and
+     * the pending spawn (empty, with a warning, when @p parent's scene has
+     * no engine): keep it alive as long as the spawn is wanted, and
      * destroy it to cancel. It holds @p asset until then;
      * as with @ref instantiate_gltf, the model must outlive the nodes
      * spawned from it.
@@ -97,7 +99,7 @@ namespace runtime
 
     /**
      * @brief @ref instantiate_gltf_when_ready on @p systems rather than the
-     *        running engine's scheduler.
+     *        scheduler of @p parent's engine.
      */
     system_registration
     instantiate_gltf_when_ready(scheduler& systems,

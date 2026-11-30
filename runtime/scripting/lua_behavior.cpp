@@ -12,16 +12,15 @@
 
 #include <core/log.hpp>
 #include <core/os/os.hpp>
-#include <runtime/engine.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scripting/lua_state.hpp>
 
 namespace
 {
-    // The Lua side of the engine's script host, or null when it is not up.
-    runtime::script_host::state* host_state()
+    // The Lua side of @p host, or null when there is none or it is not up.
+    runtime::script_host::state* host_state(runtime::script_host* host)
     {
-        runtime::script_host* host = runtime::current_engine().scripts.get();
         return host != nullptr ? host->get_state() : nullptr;
     }
 
@@ -37,9 +36,9 @@ namespace
     }
 } // namespace
 
-runtime::lua_behavior::lua_behavior() : m_instance{std::make_unique<instance>()} {}
+runtime::lua_behavior::lua_behavior(script_host* host) : m_host{host}, m_instance{std::make_unique<instance>()} {}
 
-runtime::lua_behavior::lua_behavior(std::string script) : lua_behavior()
+runtime::lua_behavior::lua_behavior(script_host& host, std::string script) : lua_behavior(&host)
 {
     set_script(std::move(script));
 }
@@ -80,7 +79,7 @@ bool runtime::lua_behavior::set_script(std::string script)
         return true;
     }
 
-    script_host::state* host = host_state();
+    script_host::state* host = host_state(m_host);
     if (host == nullptr)
     {
         LOG_ERR("lua_behavior: the script host is not running; '%s' is not loaded", m_script.c_str());
@@ -231,7 +230,7 @@ void runtime::lua_behavior::on_destroy()
 
 std::unique_ptr<runtime::behavior> runtime::lua_behavior::clone() const
 {
-    auto copy = std::make_unique<lua_behavior>();
+    auto copy = std::make_unique<lua_behavior>(m_host);
     copy->set_script(m_script);
     if (is_loaded() && copy->is_loaded())
     {
@@ -261,7 +260,7 @@ std::vector<runtime::field_info> runtime::lua_behavior::property_fields() const
         field.kind = property.kind;
         field.get = [name = property.name](const void* object)
         { return static_cast<const lua_behavior*>(object)->property(name).value_or(field_value{}); };
-        field.set = [name = property.name](void* object, const field_value& value)
+        field.set = [name = property.name](void* object, const field_value& value, const engine_services*)
         { return static_cast<lua_behavior*>(object)->set_property(name, value); };
         fields.push_back(std::move(field));
     }
@@ -377,7 +376,11 @@ sol::object runtime::script_host::state::self_of(const lua_behavior& behavior)
 
 void runtime::register_lua_behavior(type_registry& registry)
 {
-    registry.register_behavior<runtime::lua_behavior>("lua_behavior")
+    registry
+        .register_behavior<runtime::lua_behavior>(
+            "lua_behavior",
+            [](const engine_services* services)
+            { return std::make_unique<runtime::lua_behavior>(services != nullptr ? services->scripts : nullptr); })
         .field("script", &runtime::lua_behavior::script, &runtime::lua_behavior::set_script)
         .asset("script")
         .construct_only()

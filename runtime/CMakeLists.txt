@@ -8,6 +8,7 @@ target_sources(alpha_world PRIVATE
     component.hpp
     engine.cpp
     engine.hpp
+    engine_services.cpp
     engine_services.hpp
     engine_settings.cpp
     engine_settings.hpp

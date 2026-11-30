@@ -10,6 +10,11 @@
 
 #include <cstdint>
 
+namespace core
+{
+    struct audio;
+}
+
 namespace runtime
 {
     struct node;
@@ -28,8 +33,9 @@ namespace runtime
      * (@ref on_destroy / @ref on_active_changed) promotes whichever
      * candidate attached before it, with no bookkeeping of its own.
      *
-     * Holds only an opaque token (no heap payload), which stays valid across
-     * the component being relocated within its pool.
+     * Holds only an opaque token and the mixer it registered with, taken
+     * from its node's scene's services (no heap payload), which stay valid
+     * across the component being relocated within its pool.
      */
     struct audio_listener_component
     {
@@ -72,6 +78,9 @@ namespace runtime
         }
 
     private:
+        // The mixer of the engine whose scene the owner belongs to, taken in
+        // on_attach; null before that, or without one.
+        core::audio* m_audio{nullptr};
         std::uint32_t m_token{0}; // a core::audio::listener_token; 0 names none
     };
 } // namespace runtime

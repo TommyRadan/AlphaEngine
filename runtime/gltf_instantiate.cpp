@@ -18,7 +18,7 @@
 #include <runtime/animation/skeleton.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/mesh_component.hpp>
-#include <runtime/engine.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
@@ -292,7 +292,13 @@ namespace runtime
                                                     node& parent,
                                                     std::function<void(const std::vector<node*>& roots)> on_spawned)
     {
-        return instantiate_gltf_when_ready(*current_engine().systems, std::move(asset), parent, std::move(on_spawned));
+        const engine_services* services = services_of(parent);
+        if (services == nullptr || services->systems == nullptr)
+        {
+            LOG_WRN("runtime::instantiate_gltf_when_ready: the parent's scene has no engine to schedule the spawn on");
+            return {};
+        }
+        return instantiate_gltf_when_ready(*services->systems, std::move(asset), parent, std::move(on_spawned));
     }
 
     system_registration instantiate_gltf_when_ready(scheduler& systems,

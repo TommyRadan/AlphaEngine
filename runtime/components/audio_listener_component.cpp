@@ -5,7 +5,7 @@
 
 #include <core/audio/audio.hpp>
 #include <core/math/math.hpp>
-#include <runtime/engine.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 
 namespace
@@ -31,13 +31,14 @@ namespace
 
 void runtime::audio_listener_component::on_attach(node& owner)
 {
-    core::audio* audio = runtime::current_engine().audio.get();
-    if (audio == nullptr)
+    const engine_services* services = services_of(owner);
+    m_audio = services != nullptr ? services->audio : nullptr;
+    if (m_audio == nullptr)
     {
         return;
     }
-    m_token = audio->attach_listener();
-    audio->set_listener_transform(m_token, owner.world_position(), world_right_axis(owner.world_matrix()));
+    m_token = m_audio->attach_listener();
+    m_audio->set_listener_transform(m_token, owner.world_position(), world_right_axis(owner.world_matrix()));
 }
 
 void runtime::audio_listener_component::sync(node& owner)
@@ -46,7 +47,7 @@ void runtime::audio_listener_component::sync(node& owner)
     {
         return;
     }
-    if (core::audio* audio = runtime::current_engine().audio.get())
+    if (core::audio* audio = m_audio)
     {
         audio->set_listener_transform(m_token, owner.world_position(), world_right_axis(owner.world_matrix()));
     }
@@ -58,7 +59,7 @@ void runtime::audio_listener_component::on_destroy()
     {
         return;
     }
-    if (core::audio* audio = runtime::current_engine().audio.get())
+    if (core::audio* audio = m_audio)
     {
         audio->detach_listener(m_token);
     }
@@ -72,7 +73,7 @@ void runtime::audio_listener_component::on_active_changed(node& owner, bool acti
     {
         return;
     }
-    if (core::audio* audio = runtime::current_engine().audio.get())
+    if (core::audio* audio = m_audio)
     {
         audio->set_listener_enabled(m_token, active);
     }

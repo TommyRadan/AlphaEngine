@@ -52,7 +52,9 @@ namespace runtime
      * behaviour first. A behaviour added during a walk first runs on the
      * next walk, as a component added then does.
      *
-     * The updates need a live engine (for its clock). Move-only; cloned
+     * The deltas come from the clock of the engine whose scene the node
+     * belongs to (@c runtime::services_of); in a scene no engine created
+     * both are zero. Move-only; cloned
      * through @ref clone, which defers to @ref behavior::clone.
      */
     struct behavior_component
