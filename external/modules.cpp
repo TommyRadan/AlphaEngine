@@ -21,6 +21,7 @@ void register_fog_demo_module(runtime::game_module_registry& registry);
 void register_gltf_demo_module(runtime::game_module_registry& registry);
 void register_instanced_demo_module(runtime::game_module_registry& registry);
 void register_line_demo_module(runtime::game_module_registry& registry);
+void register_many_lights_demo_module(runtime::game_module_registry& registry);
 void register_phong_demo_module(runtime::game_module_registry& registry);
 void register_physics_demo_module(runtime::game_module_registry& registry);
 void register_points_demo_module(runtime::game_module_registry& registry);
@@ -40,6 +41,7 @@ void app::register_modules(application& application)
     register_gltf_demo_module(registry);
     register_instanced_demo_module(registry);
     register_line_demo_module(registry);
+    register_many_lights_demo_module(registry);
     register_phong_demo_module(registry);
     register_physics_demo_module(registry);
     register_points_demo_module(registry);
