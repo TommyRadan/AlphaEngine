@@ -70,6 +70,15 @@ Formatting and naming checks:
 ./scripts/check-naming.ps1
 ```
 
+On Linux, `scripts/check.sh` runs the checks CI runs on a pull request:
+SPDX lines, clang-format and clang-tidy on the changed files, the build,
+and a headless smoke run on Mesa's software Vulkan driver with the
+validation layer. Besides the packages above it needs `clang-format-18`,
+`clang-tidy-18`, `libc++-18-dev`, `libc++abi-18-dev`, `xvfb`,
+`mesa-vulkan-drivers` and `vulkan-validationlayers`. `scripts/check.sh
+--help` lists its options, and `CMakePresets.json` names the Linux build
+configurations (`cmake --preset debug`).
+
 ## License
 
 MIT. See [LICENSE](./LICENSE).

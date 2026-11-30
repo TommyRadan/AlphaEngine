@@ -1,0 +1,100 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 22,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "linux",
+            "hidden": true,
+            "generator": "Ninja",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "debug",
+            "inherits": "linux",
+            "displayName": "Debug, GCC (build/)",
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
+            }
+        },
+        {
+            "name": "debug-clang",
+            "inherits": "linux",
+            "displayName": "Debug, Clang + libc++ (build-debug-clang/)",
+            "binaryDir": "${sourceDir}/build-debug-clang",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++",
+                "CMAKE_CXX_FLAGS": "-stdlib=libc++"
+            }
+        },
+        {
+            "name": "tidy",
+            "inherits": "linux",
+            "displayName": "clang-tidy compilation database, as CI configures it (build-tidy/)",
+            "binaryDir": "${sourceDir}/build-tidy",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+            }
+        },
+        {
+            "name": "asan",
+            "inherits": "linux",
+            "displayName": "Debug, GCC, AddressSanitizer + UBSan (build-asan/)",
+            "binaryDir": "${sourceDir}/build-asan",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++",
+                "ALPHAENGINE_SANITIZE": "address,undefined"
+            }
+        },
+        {
+            "name": "release",
+            "inherits": "linux",
+            "displayName": "Release, GCC (build-release/)",
+            "binaryDir": "${sourceDir}/build-release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "debug",
+            "configurePreset": "debug",
+            "targets": ["AlphaEngine"]
+        },
+        {
+            "name": "debug-clang",
+            "configurePreset": "debug-clang",
+            "targets": ["AlphaEngine"]
+        },
+        {
+            "name": "asan",
+            "configurePreset": "asan",
+            "targets": ["AlphaEngine"]
+        },
+        {
+            "name": "release",
+            "configurePreset": "release",
+            "targets": ["AlphaEngine"]
+        }
+    ]
+}
