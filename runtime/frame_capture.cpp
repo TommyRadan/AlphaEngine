@@ -100,6 +100,14 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
         line["pipelines"] = {{"compiled_ahead", compiles.compiled_ahead},
                              {"compiled_while_recording", compiles.compiled_while_recording_this_frame}};
 
+        // The device memory the textures hold: render targets and other
+        // textures with memory of their own, and the heaps the frame
+        // graph's transients share.
+        const rendering_engine::gpu::memory_usage memory = renderer.device().memory_stats();
+        line["memory"] = {{"render_target_bytes", memory.render_target_bytes},
+                          {"texture_bytes", memory.texture_bytes},
+                          {"heap_bytes", memory.heap_bytes}};
+
         nlohmann::json stages = nlohmann::json::object();
         const auto& stage_timings = systems.stage_timings();
         for (std::size_t i = 0; i < stage_timings.size(); ++i)

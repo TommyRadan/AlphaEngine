@@ -67,6 +67,9 @@ namespace rendering_engine::gpu
     struct query_set_tag
     {
     };
+    struct memory_heap_tag
+    {
+    };
 
     using buffer = handle<buffer_tag>;
     using texture = handle<texture_tag>;
@@ -77,4 +80,5 @@ namespace rendering_engine::gpu
     using bind_group = handle<bind_group_tag>;
     using render_target = handle<render_target_tag>;
     using query_set = handle<query_set_tag>;
+    using memory_heap = handle<memory_heap_tag>;
 } // namespace rendering_engine::gpu

@@ -91,8 +91,12 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         VkImage image{VK_NULL_HANDLE};
         // Null for swapchain wrappers (@c external), which the device
-        // does not allocate.
+        // does not allocate, and for a texture placed in a memory heap.
         VmaAllocation allocation{VK_NULL_HANDLE};
+        // The bytes of the allocation above, counted in memory_stats under
+        // render targets when @c counted_as_target; zero for no allocation.
+        uint64_t memory_bytes{0};
+        bool counted_as_target{false};
         // The whole-chain sampling view: every level and layer, the
         // depth aspect only for a depth-stencil format (a sampled view
         // names one aspect).
@@ -304,6 +308,13 @@ namespace rendering_engine::gpu::backend::vulkan
     };
 
     // A pool of timestamp queries.
+    // A block of device memory textures are placed in (texture_descriptor::heap).
+    struct vk_memory_heap
+    {
+        VmaAllocation allocation{VK_NULL_HANDLE};
+        uint64_t size{0};
+    };
+
     struct vk_query_set
     {
         VkQueryPool pool{VK_NULL_HANDLE};

@@ -174,6 +174,35 @@ namespace rendering_engine::gpu
         }
     };
 
+    /// The memory a texture needs (see @ref device::texture_memory).
+    struct texture_memory_requirements
+    {
+        uint64_t size{0};
+        uint64_t alignment{1};
+        /// The memory types that can back it, one bit each.
+        uint32_t memory_type_bits{0};
+    };
+
+    /// A block of device memory to place textures in (see @ref device::create_memory_heap).
+    struct memory_heap_descriptor
+    {
+        uint64_t size{0};
+        uint64_t alignment{1};
+        /// The memory types to choose from, one bit each.
+        uint32_t memory_type_bits{0};
+    };
+
+    /// The device memory held by textures, as @ref device::memory_stats reports it.
+    struct memory_usage
+    {
+        /// Bytes of textures with memory of their own that can be attached to a render target.
+        uint64_t render_target_bytes{0};
+        /// Bytes of every other texture with memory of its own.
+        uint64_t texture_bytes{0};
+        /// Bytes of the memory heaps (@ref memory_heap), shared by the textures placed in them.
+        uint64_t heap_bytes{0};
+    };
+
     /// @brief Bytes in the per-frame upload buffer, shared by every frame in flight.
     constexpr size_t upload_buffer_size = size_t{1} << 20;
 
@@ -219,6 +248,20 @@ namespace rendering_engine::gpu
 
         virtual buffer create_buffer(const buffer_descriptor& descriptor) = 0;
         virtual texture create_texture(const texture_descriptor& descriptor) = 0;
+
+        // The memory a texture of @p descriptor needs: what a heap range
+        // has to hold for @c texture_descriptor::heap. A zero size when the
+        // descriptor cannot be created.
+        virtual texture_memory_requirements texture_memory(const texture_descriptor& descriptor) = 0;
+
+        // A block of device memory textures are placed in
+        // (@c texture_descriptor::heap), or an invalid handle when it
+        // cannot be allocated. Destroyed, like every resource, once the
+        // frames in flight that may use its textures have retired.
+        virtual memory_heap create_memory_heap(const memory_heap_descriptor& descriptor) = 0;
+
+        // The device memory held by the textures and heaps alive now.
+        virtual memory_usage memory_stats() const = 0;
 
         // The anisotropic-filtering level of the samplers baked onto
         // textures created with @c texture_descriptor::anisotropic, from
@@ -275,6 +318,7 @@ namespace rendering_engine::gpu
         virtual void destroy(pipeline handle) = 0;
         virtual void destroy(bind_group handle) = 0;
         virtual void destroy(query_set handle) = 0;
+        virtual void destroy(memory_heap handle) = 0;
 
         // -- Debug names --------------------------------------------------
 
