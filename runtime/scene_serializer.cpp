@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -201,6 +202,15 @@ namespace runtime
                     {
                         return json(alternative);
                     }
+                    else if constexpr (std::is_same_v<alternative_type, std::vector<core::math::vec3>>)
+                    {
+                        json out = json::array();
+                        for (const core::math::vec3& point : alternative)
+                        {
+                            out.push_back(number_array({point.x, point.y, point.z}));
+                        }
+                        return out;
+                    }
                     else
                     {
                         return encode_object(registry, alternative);
@@ -377,6 +387,30 @@ namespace runtime
                     return field_value{std::move(*object)};
                 }
                 return std::nullopt;
+            case field_kind::vec3_list:
+            {
+                if (!value.is_array())
+                {
+                    problem = "is not an array of arrays of 3 numbers";
+                    return std::nullopt;
+                }
+                std::vector<core::math::vec3> points;
+                points.reserve(value.size());
+                for (const json& point : value)
+                {
+                    const auto numbers = read_numbers(point, 3);
+                    if (!numbers.has_value())
+                    {
+                        problem = "is not an array of arrays of 3 numbers";
+                        return std::nullopt;
+                    }
+                    points.push_back(core::math::vec3{(*numbers)[0], (*numbers)[1], (*numbers)[2]});
+                }
+                return field_value{std::move(points)};
+            }
+            case field_kind::handle:
+                problem = "has no data form";
+                return std::nullopt;
             }
             problem = "has an unknown kind";
             return std::nullopt;
@@ -513,7 +547,7 @@ namespace runtime
             json fields = json::object();
             for (const field_info& field : type.fields)
             {
-                if (field.applies_to(object))
+                if (field.has_value() && field.applies_to(object))
                 {
                     fields[field.name] = encode_value(state.registry, field.get(object), &field);
                 }
@@ -522,7 +556,7 @@ namespace runtime
             // (a scripted behaviour's properties).
             for (const field_info& field : type.extra_fields(object))
             {
-                if (field.applies_to(object))
+                if (field.has_value() && field.applies_to(object))
                 {
                     fields[field.name] = encode_value(state.registry, field.get(object), &field);
                 }
