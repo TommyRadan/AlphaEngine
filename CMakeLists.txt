@@ -200,6 +200,23 @@ function(alpha_target_settings target)
     endif()
 endfunction()
 
+# Writes to <out_var> the compile options that put each of the given
+# directories on the include path as a system directory (-isystem,
+# /external:I), for a source file that receives a library's headers
+# through its own properties: a source property's INCLUDE_DIRECTORIES
+# has no system form.
+function(alpha_system_include_options out_var)
+    string(STRIP "${CMAKE_INCLUDE_SYSTEM_FLAG_CXX}" flag)
+    if(NOT flag)
+        set(flag -I)
+    endif()
+    set(options "")
+    foreach(directory IN LISTS ARGN)
+        list(APPEND options ${flag} ${directory})
+    endforeach()
+    set(${out_var} "${options}" PARENT_SCOPE)
+endfunction()
+
 foreach(target IN ITEMS
         alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
         AlphaEngine alpha_tests)
@@ -550,12 +567,14 @@ FetchContent_MakeAvailable(JoltPhysics)
 add_library(jolt_link_only INTERFACE)
 target_link_libraries(jolt_link_only INTERFACE $<LINK_ONLY:Jolt>)
 target_link_libraries(alpha_world PRIVATE jolt_link_only)
+# Jolt's include directory, the repository root, is passed as a system
+# directory, so the engine's warning flags skip Jolt's headers.
+alpha_system_include_options(ALPHAENGINE_JOLT_INCLUDE_OPTIONS ${joltphysics_SOURCE_DIR})
 set_source_files_properties(
     ${CMAKE_SOURCE_DIR}/runtime/physics/physics_world.cpp
     PROPERTIES
         COMPILE_DEFINITIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_DEFINITIONS>"
-        COMPILE_OPTIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_OPTIONS>"
-        INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:Jolt,INTERFACE_INCLUDE_DIRECTORIES>")
+        COMPILE_OPTIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_OPTIONS>;${ALPHAENGINE_JOLT_INCLUDE_OPTIONS}")
 
 # KTX-Software — libktx's read-only library (ktx_read), fetched and built
 # statically behind the KTX2 decoder of the CPU asset module
@@ -687,14 +706,13 @@ set(ALPHAENGINE_SCRIPTING_SOURCES
     ${CMAKE_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/script_host.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/world_bindings.cpp)
-set(ALPHAENGINE_SCRIPTING_OPTIONS "")
+alpha_system_include_options(ALPHAENGINE_SCRIPTING_OPTIONS ${sol2_SOURCE_DIR}/include ${lua_SOURCE_DIR})
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     list(APPEND ALPHAENGINE_SCRIPTING_OPTIONS /bigobj)
 endif()
 set_source_files_properties(
     ${ALPHAENGINE_SCRIPTING_SOURCES}
     PROPERTIES
-        INCLUDE_DIRECTORIES "${sol2_SOURCE_DIR}/include;${lua_SOURCE_DIR}"
         COMPILE_DEFINITIONS "SOL_ALL_SAFETIES_ON=1;SOL_PRINT_ERRORS=0"
         COMPILE_OPTIONS "${ALPHAENGINE_SCRIPTING_OPTIONS}")
 
