@@ -27,6 +27,7 @@ target_sources(alpha_tests PRIVATE
     core/profiler_tests.cpp
     core/settings_tests.cpp
     core/time_tests.cpp
+    core/transform_tests.cpp
     platform/crash_handler_tests.cpp
     platform/sdl_input_tests.cpp
     rendering_engine/bindless_tests.cpp

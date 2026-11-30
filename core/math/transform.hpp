@@ -14,11 +14,19 @@ namespace core
         transform();
 
         void set_position(const core::math::vec3& position);
+        // Sets the orientation from intrinsic Tait-Bryan euler angles
+        // (radians); @ref get_rotation then returns @p rotation as given.
         void set_rotation(const core::math::vec3& rotation);
         void set_quaternion(const core::math::quat& rotation);
         void set_scale(const core::math::vec3& scale);
 
         core::math::vec3 get_position() const;
+        // The orientation as euler angles (radians): the angles last given
+        // to @ref set_rotation, or, after any other orientation change, the
+        // ones @c core::math::euler_from_quat derives from the quaternion,
+        // computed on the first call after the change rather than on every
+        // write, since animation and physics write the quaternion each
+        // frame and next to nothing reads the angles back.
         core::math::vec3 get_rotation() const;
         core::math::quat get_quaternion() const;
         core::math::vec3 get_scale() const;
@@ -82,7 +90,10 @@ namespace core
         mutable bool m_is_transform_matrix_dirty;
 
         core::math::vec3 m_position;
-        core::math::vec3 m_rotation;
+        // The euler angles of @ref get_rotation, valid while
+        // @ref m_is_rotation_valid is set.
+        mutable core::math::vec3 m_rotation;
+        mutable bool m_is_rotation_valid;
         core::math::quat m_quaternion;
         core::math::vec3 m_scale;
 
