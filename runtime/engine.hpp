@@ -72,9 +72,8 @@ namespace runtime
 }
 namespace runtime::physics
 {
-    struct debug_draw;
     struct world;
-} // namespace runtime::physics
+}
 
 namespace runtime
 {
@@ -189,9 +188,6 @@ namespace runtime
         // Writes the screenshot and the per-frame statistics the diagnostics
         // settings ask for (see frame_capture).
         std::unique_ptr<runtime::frame_capture> m_capture;
-        // Debug builds: the line helper drawing the physics world's
-        // colliders, alive while both the world and the renderer are up.
-        std::unique_ptr<runtime::physics::debug_draw> m_physics_debug;
         // The tool layer drawn over every rendered frame, when the
         // executable installed one (see set_overlay).
         std::unique_ptr<runtime::overlay> m_overlay;
