@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <atomic>
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <core/audio/audio.hpp>
+#include <core/audio/audio_backend.hpp>
+#include <core/audio/audio_clip.hpp>
+#include <core/audio/audio_types.hpp>
+
+// core::audio is driven here through a stand-in playback device: the test pulls the mix itself, as the device's
+// thread would, so what reaches the mix and when is observable block by block.
+namespace
+{
+    constexpr std::size_t k_channels = core::audio::k_mixer_channels;
+    constexpr float k_left = 0.5f;
+    constexpr float k_right = 0.25f;
+
+    struct fake_output : core::audio_output
+    {
+        bool open(std::uint32_t, std::uint32_t, render_function render, std::string&) override
+        {
+            *m_render = std::move(render);
+            return true;
+        }
+
+        void close() override
+        {
+            *m_render = nullptr;
+        }
+
+        std::string name() const override
+        {
+            return "fake";
+        }
+
+        // The render function the mixer handed the device, reachable after the output moved into the mixer.
+        std::shared_ptr<render_function> m_render = std::make_shared<render_function>();
+    };
+
+    // A mixer over a fake device, and a way to pull blocks from it.
+    struct fixture
+    {
+        fixture()
+        {
+            auto output = std::make_unique<fake_output>();
+            render = output->m_render;
+            mixer = std::make_unique<core::audio>(std::move(output), nullptr);
+            mixer->init();
+        }
+
+        ~fixture()
+        {
+            mixer->quit();
+        }
+
+        fixture(const fixture&) = delete;
+        fixture& operator=(const fixture&) = delete;
+        fixture(fixture&&) = delete;
+        fixture& operator=(fixture&&) = delete;
+
+        // Renders @p frames frames, as the device would ask for them.
+        std::vector<float> pull(std::size_t frames) const
+        {
+            std::vector<float> block(frames * k_channels, -2.0f);
+            (*render)(block.data(), frames);
+            return block;
+        }
+
+        std::shared_ptr<core::audio_output::render_function> render;
+        std::unique_ptr<core::audio> mixer;
+    };
+
+    // A clip of @p frames frames holding k_left on the left channel and k_right on the right.
+    std::shared_ptr<core::audio_clip> make_clip(std::uint32_t frames)
+    {
+        auto clip = std::make_shared<core::audio_clip>();
+        clip->frame_count = frames;
+        clip->samples.resize(static_cast<std::size_t>(frames) * k_channels);
+        for (std::size_t i = 0; i < frames; ++i)
+        {
+            clip->samples[i * 2 + 0] = k_left;
+            clip->samples[i * 2 + 1] = k_right;
+        }
+        return clip;
+    }
+
+    core::audio_play_params params_for(std::shared_ptr<core::audio_clip> clip, bool loop = false)
+    {
+        core::audio_play_params params;
+        params.clip = std::move(clip);
+        params.loop = loop;
+        return params;
+    }
+
+    bool silent(const std::vector<float>& block)
+    {
+        for (const float sample : block)
+        {
+            if (sample != 0.0f)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+} // namespace
+
+TEST_CASE("audio: a voice is heard from the next block the device pulls")
+{
+    fixture audio;
+    REQUIRE(audio.mixer->is_available());
+    CHECK(silent(audio.pull(4)));
+
+    const core::audio_voice_id voice = audio.mixer->play(params_for(make_clip(64), true));
+    CHECK(audio.mixer->is_playing(voice));
+
+    const std::vector<float> block = audio.pull(4);
+    CHECK(block[0] == doctest::Approx(k_left));
+    CHECK(block[1] == doctest::Approx(k_right));
+    CHECK(block[6] == doctest::Approx(k_left));
+    CHECK(block[7] == doctest::Approx(k_right));
+}
+
+TEST_CASE("audio: changes reach the mix in the order they were made")
+{
+    fixture audio;
+    const core::audio_voice_id voice = audio.mixer->play(params_for(make_clip(64), true));
+    audio.mixer->set_gain(voice, 0.5f);
+    audio.mixer->set_gain(voice, 2.0f);
+    audio.mixer->set_pan(voice, 1.0f);
+
+    // Pan 1 silences the left channel; the right one plays at the last gain.
+    const std::vector<float> block = audio.pull(2);
+    CHECK(block[0] == doctest::Approx(0.0f));
+    CHECK(block[1] == doctest::Approx(k_right * 2.0f));
+}
+
+TEST_CASE("audio: a voice that plays to its end is no longer playing, and its slot is reused")
+{
+    fixture audio;
+    std::shared_ptr<core::audio_clip> clip = make_clip(8);
+    const std::weak_ptr<core::audio_clip> watched = clip;
+    const core::audio_voice_id first = audio.mixer->play(params_for(clip));
+    clip.reset();
+
+    const std::vector<float> block = audio.pull(16);
+    CHECK(block[7 * 2] == doctest::Approx(k_left));
+    CHECK(block[8 * 2] == doctest::Approx(0.0f));
+    CHECK_FALSE(audio.mixer->is_playing(first));
+
+    // The main thread's hand-over frees the slot and lets the clip go.
+    audio.mixer->update(0.0);
+    CHECK(watched.expired());
+
+    const core::audio_voice_id second = audio.mixer->play(params_for(make_clip(8)));
+    CHECK(second.index == first.index);
+    CHECK(second.generation != first.generation);
+    CHECK(audio.mixer->is_playing(second));
+    CHECK_FALSE(audio.mixer->is_playing(first));
+}
+
+TEST_CASE("audio: a stopped voice keeps its clip alive until the mix has applied the stop")
+{
+    fixture audio;
+    std::shared_ptr<core::audio_clip> clip = make_clip(64);
+    const std::weak_ptr<core::audio_clip> watched = clip;
+    const core::audio_voice_id voice = audio.mixer->play(params_for(clip, true));
+    clip.reset();
+    CHECK_FALSE(silent(audio.pull(4)));
+
+    audio.mixer->stop(voice);
+    CHECK_FALSE(audio.mixer->is_playing(voice));
+    audio.mixer->update(0.0);
+    CHECK_FALSE(watched.expired());
+
+    CHECK(silent(audio.pull(4)));
+    audio.mixer->update(0.0);
+    CHECK(watched.expired());
+}
+
+TEST_CASE("audio: at a time scale of 0 every voice holds its place in silence")
+{
+    fixture audio;
+    const core::audio_voice_id voice = audio.mixer->play(params_for(make_clip(8)));
+    audio.mixer->set_time_scale(0.0f);
+    CHECK(silent(audio.pull(64)));
+    CHECK(audio.mixer->is_playing(voice));
+
+    audio.mixer->set_time_scale(1.0f);
+    const std::vector<float> block = audio.pull(16);
+    CHECK(block[0] == doctest::Approx(k_left));
+    CHECK(block[8 * 2] == doctest::Approx(0.0f));
+    CHECK_FALSE(audio.mixer->is_playing(voice));
+}
+
+TEST_CASE("audio: changes made while the command queue is full are held back, not lost")
+{
+    fixture audio;
+    const core::audio_voice_id voice = audio.mixer->play(params_for(make_clip(64), true));
+    constexpr int k_changes = 10000;
+    for (int i = 0; i < k_changes; ++i)
+    {
+        audio.mixer->set_gain(voice, i == k_changes - 1 ? 0.25f : 0.0f);
+    }
+
+    // Each pull drains the queue; each hand-over refills it from what was held back.
+    for (int round = 0; round < 8; ++round)
+    {
+        audio.pull(1);
+        audio.mixer->update(0.0);
+    }
+    const std::vector<float> block = audio.pull(1);
+    CHECK(block[0] == doctest::Approx(k_left * 0.25f));
+}
+
+TEST_CASE("audio: without a device the hand-over advances the voices itself")
+{
+    core::audio mixer{nullptr, nullptr};
+    mixer.init();
+    CHECK_FALSE(mixer.is_available());
+
+    // A tenth of a second of audio, played in two frames of a twentieth each.
+    const core::audio_voice_id voice = mixer.play(params_for(make_clip(core::audio::k_mixer_sample_rate / 10)));
+    CHECK(mixer.is_playing(voice));
+    mixer.update(0.05);
+    CHECK(mixer.is_playing(voice));
+    mixer.update(0.06);
+    CHECK_FALSE(mixer.is_playing(voice));
+    mixer.quit();
+}
+
+TEST_CASE("audio: the mix runs on another thread while the main thread plays and stops voices")
+{
+    fixture audio;
+    std::atomic<bool> running{true};
+    std::atomic<std::size_t> blocks{0};
+    std::thread device{[&]
+                       {
+                           std::vector<float> block(256 * k_channels);
+                           while (running.load(std::memory_order_relaxed))
+                           {
+                               (*audio.render)(block.data(), 256);
+                               blocks.fetch_add(1, std::memory_order_relaxed);
+                           }
+                       }};
+
+    std::vector<core::audio_voice_id> voices;
+    for (int i = 0; i < 2000; ++i)
+    {
+        voices.push_back(audio.mixer->play(params_for(make_clip(512), i % 3 == 0)));
+        if (voices.size() > 8)
+        {
+            audio.mixer->stop(voices.front());
+            voices.erase(voices.begin());
+        }
+        audio.mixer->set_time_scale(i % 5 == 0 ? 0.5f : 1.0f);
+        audio.mixer->update(0.001);
+    }
+    running.store(false, std::memory_order_relaxed);
+    device.join();
+    audio.mixer->update(0.0);
+
+    CHECK(blocks.load() > 0);
+    for (const core::audio_voice_id voice : voices)
+    {
+        audio.mixer->stop(voice);
+    }
+}
