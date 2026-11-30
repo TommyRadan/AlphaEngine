@@ -394,6 +394,27 @@ namespace rendering_engine
         std::vector<std::string> pass_names() const;
 
         /**
+         * @brief The compiled frame graph of the pass list, index for index
+         *        with @ref pass_names: which passes run, the transitions
+         *        they enter with and the transients with their lifetimes.
+         */
+        const compiled_graph& frame_graph() const noexcept;
+
+        /// The frame graph's transient textures as allocated now, with where each lives.
+        const transient_pool& transients() const noexcept
+        {
+            return m_transients;
+        }
+
+        /**
+         * @brief A readable dump of the compiled frame graph with the
+         *        transients' placement (see @ref format_frame_graph).
+         *        Builds with the tools (Debug, Development) log it at debug
+         *        level whenever the graph or its transients change.
+         */
+        std::string frame_graph_dump() const;
+
+        /**
          * @brief Off-screen HDR scene-colour texture the scene pass renders
          *        into: post lighting, skybox, volumetric fog and bloom,
          *        pre-tonemap (while motion blur runs, bloom lands in the
