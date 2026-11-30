@@ -16,7 +16,6 @@
 #include <rendering_engine/renderables/points.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/components/renderable_component.hpp>
-#include <runtime/engine.hpp>
 
 namespace
 {
@@ -43,7 +42,7 @@ namespace
 
 GAME_MODULE()
 {
-    auto& material = runtime::current_engine().renderer->get_points_material();
+    auto& material = services.renderer->get_points_material();
     material.set_size(6.0f);
     material.set_size_attenuation(true);
     material.set_color(assets::color{255, 255, 255, 255});
@@ -67,7 +66,7 @@ GAME_MODULE()
         colors.push_back(math::vec3{0.5f + 0.5f * position.x, 0.5f + 0.5f * position.y, 0.5f + 0.5f * position.z});
     }
 
-    auto dots = std::make_unique<rendering_engine::points>(*runtime::current_engine().gpu, &material);
+    auto dots = std::make_unique<rendering_engine::points>(*services.gpu, &material);
     dots->set_positions(positions, colors);
 
     // The cloud turns with its node.

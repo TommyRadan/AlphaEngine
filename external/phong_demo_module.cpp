@@ -14,7 +14,6 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
-#include <runtime/engine.hpp>
 
 #include <memory>
 #include <utility>
@@ -55,8 +54,8 @@ namespace
 
 GAME_MODULE()
 {
-    auto& material = runtime::current_engine().renderer->get_phong_material();
-    auto& cache = *runtime::current_engine().assets;
+    auto& material = services.renderer->get_phong_material();
+    auto& cache = *services.assets;
     material.set_diffuse(assets::color{230, 126, 34, 255});
     material.set_specular(assets::color{255, 255, 255, 255});
     material.set_shininess(48.0f);

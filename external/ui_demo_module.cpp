@@ -14,7 +14,6 @@
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <runtime/components/ui_element_component.hpp>
-#include <runtime/engine.hpp>
 
 #include <cstdlib>
 #include <exception>
@@ -46,7 +45,7 @@ namespace
     {
         void on_enable() override
         {
-            core::event_bus& events = *runtime::current_engine().events;
+            core::event_bus& events = *services().events;
             m_mouse_move =
                 events.subscribe<core::mouse_move>([this](const core::mouse_move& event) { update_hover(event); });
             m_mouse_key_down =
@@ -75,7 +74,7 @@ namespace
             {
                 return false;
             }
-            const platform::window& window = *runtime::current_engine().window;
+            const platform::window& window = *services().window;
             const platform::window_extent logical = window.size();
             const platform::window_extent pixels = window.pixel_size();
             const math::vec2 window_size{static_cast<float>(logical.width), static_cast<float>(logical.height)};
@@ -99,7 +98,7 @@ namespace
         {
             if (event.m_key_code == core::mouse_key_code::left && is_over_button(event.m_x, event.m_y))
             {
-                runtime::current_engine().events->emit<core::quit_requested>();
+                services().events->emit<core::quit_requested>();
             }
         }
 
@@ -118,10 +117,9 @@ REFLECT_TYPES()
 
 GAME_MODULE()
 {
-    auto& eng = runtime::current_engine();
-    rendering_engine::ui_material& material = eng.renderer->get_ui_material();
+    rendering_engine::ui_material& material = services.renderer->get_ui_material();
 
-    auto face = std::make_unique<rendering_engine::ui::panel>(*eng.gpu, &material, button_size);
+    auto face = std::make_unique<rendering_engine::ui::panel>(*services.gpu, &material, button_size);
     face->set_anchor(rendering_engine::ui::anchor::bottom_right);
     face->set_pivot(rendering_engine::ui::anchor::bottom_right);
     face->set_position(-button_margin);
@@ -137,8 +135,8 @@ GAME_MODULE()
     }
     try
     {
-        auto caption =
-            std::make_unique<rendering_engine::ui::label>(eng.assets->load_font(font_path, 18.0f), &material, "Esc");
+        auto caption = std::make_unique<rendering_engine::ui::label>(
+            services.assets->load_font(font_path, 18.0f), &material, "Esc");
         // Centred on the button: same anchor, pivot at the text's centre.
         caption->set_anchor(rendering_engine::ui::anchor::bottom_right);
         caption->set_pivot(rendering_engine::ui::anchor::center);

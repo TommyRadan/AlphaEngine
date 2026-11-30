@@ -15,7 +15,6 @@
 #include <rendering_engine/renderables/line.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/components/renderable_component.hpp>
-#include <runtime/engine.hpp>
 
 namespace
 {
@@ -42,7 +41,7 @@ namespace
 
 GAME_MODULE()
 {
-    auto& material = runtime::current_engine().renderer->get_line_material();
+    auto& material = services.renderer->get_line_material();
     material.set_color(assets::color{255, 255, 255, 255});
 
     // Sample a vertical helix and colour each vertex along the way so the
@@ -62,7 +61,7 @@ GAME_MODULE()
         colors.push_back(math::vec3{0.5f + 0.5f * std::cos(angle), t, 0.5f + 0.5f * std::sin(angle)});
     }
 
-    auto strip = std::make_unique<rendering_engine::line>(*runtime::current_engine().gpu, &material);
+    auto strip = std::make_unique<rendering_engine::line>(*services.gpu, &material);
     strip->set_mode(rendering_engine::line_mode::strip);
     strip->set_positions(positions, colors);
 

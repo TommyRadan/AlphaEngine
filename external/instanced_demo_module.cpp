@@ -13,7 +13,6 @@
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/renderable_component.hpp>
-#include <runtime/engine.hpp>
 
 #include <cmath>
 #include <cstdint>
@@ -126,23 +125,22 @@ namespace
 
 GAME_MODULE()
 {
-    auto& material = runtime::current_engine().renderer->get_instanced_material();
+    auto& material = services.renderer->get_instanced_material();
     material.set_color(assets::color{255, 255, 255, 255});
 
     // Fetch the cube geometry through the asset cache so the upload is
     // shared and deduplicated by key rather than baked into this renderable.
-    auto cube = runtime::current_engine().assets->get_or_create_mesh(
-        "instanced_demo:unit_cube",
-        []
-        {
-            std::vector<assets::vertex_position_uv_normal> vertices;
-            std::vector<uint32_t> indices;
-            build_unit_cube(vertices, indices);
-            return assets::mesh_data::from_vertices(vertices, std::move(indices));
-        });
+    auto cube =
+        services.assets->get_or_create_mesh("instanced_demo:unit_cube",
+                                            []
+                                            {
+                                                std::vector<assets::vertex_position_uv_normal> vertices;
+                                                std::vector<uint32_t> indices;
+                                                build_unit_cube(vertices, indices);
+                                                return assets::mesh_data::from_vertices(vertices, std::move(indices));
+                                            });
 
-    auto cubes =
-        std::make_unique<rendering_engine::instanced_mesh>(*runtime::current_engine().gpu, &material, instance_count);
+    auto cubes = std::make_unique<rendering_engine::instanced_mesh>(*services.gpu, &material, instance_count);
     cubes->set_geometry(std::move(cube));
 
     std::vector<core::math::vec3> base_positions;

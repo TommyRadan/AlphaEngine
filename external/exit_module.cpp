@@ -13,18 +13,17 @@
 #include "api/game_module.hpp"
 
 #include <core/event_engine.hpp>
-#include <runtime/engine.hpp>
 
 GAME_MODULE()
 {
-    core::event_bus& events = *runtime::current_engine().events;
+    core::event_bus& events = *services.events;
     events
         .subscribe<core::key_down>(
-            [](const core::key_down& event)
+            [bus = &events](const core::key_down& event)
             {
                 if (event.m_key_code == core::key_code::escape)
                 {
-                    runtime::current_engine().events->emit<core::quit_requested>();
+                    bus->emit<core::quit_requested>();
                 }
             })
         .release();

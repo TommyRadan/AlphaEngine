@@ -12,7 +12,6 @@
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
-#include <runtime/engine.hpp>
 
 #include <array>
 #include <cstddef>
@@ -62,7 +61,7 @@ namespace
     {
         rendering_engine::standard_material* make_material(const assets::color& base)
         {
-            auto material = runtime::current_engine().renderer->create_standard_material();
+            auto material = services().renderer->create_standard_material();
             material->set_base_color(base);
             material->set_metalness(0.0f);
             material->set_roughness(0.6f);
@@ -118,7 +117,7 @@ GAME_MODULE()
     {
         return;
     }
-    auto& cache = *runtime::current_engine().assets;
+    auto& cache = *services.assets;
 
     rendering_engine::standard_material* pedestal_material = dropper->make_material(assets::color{150, 150, 160, 255});
     auto pedestal_box =
