@@ -20,7 +20,8 @@ namespace rendering_engine
      * @brief Spot-light shadow-map pass.
      *
      * Runs ahead of the @ref scene_pass and renders the scene's depth from
-     * the first shadow-casting @ref spot_light's point of view into a
+     * the view's most relevant shadow-casting @ref spot_light's point of
+     * view (@ref view_lights::shadow_casters) into a
      * single off-screen depth-only @c depth32_float target (a perspective
      * map, unlike the directional pass's auto-fitted orthographic
      * cascades), sized by @c rendering_engine::shadow_settings::resolution.

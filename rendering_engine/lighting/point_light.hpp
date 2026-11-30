@@ -27,7 +27,8 @@ namespace rendering_engine
 
         // When true this light renders an omni (six-face) shadow map from its
         // position and the lit materials sample it to occlude its contribution.
-        // Only the first shadow-casting point light is honoured; the rest
+        // Only one point light casts: the view's most relevant
+        // shadow-casting one (see rendering_engine::view_lights); the rest
         // light without casting.
         bool cast_shadow{false};
     };

@@ -64,7 +64,7 @@ layout(set = 0, binding = BINDING_POINT_SHADOW_MAP + BINDING_SAMPLER_OFFSET) uni
 #define pointShadowMap samplerCube(pointShadowMap_texture, pointShadowMap_sampler)
 
 // Spot-light shadow data, also owned by the scene pass: a single
-// perspective map for the first shadow-casting spot light. params:
+// perspective map for the view's most relevant shadow-casting spot light. params:
 // x enabled, y bias, z caster spot-light index.
 layout(set = 0, binding = BINDING_SPOT_SHADOW, std140) uniform SpotShadow
 {

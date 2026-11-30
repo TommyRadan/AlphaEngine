@@ -16,7 +16,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
-#include <rendering_engine/lighting/lights_ubo.hpp>
+#include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace
@@ -464,30 +464,16 @@ namespace rendering_engine
         auto& gpu = *m_device;
         m_culled = 0;
 
-        // Locate the first shadow-casting directional light, tracking
-        // its index within the packed directional array so the lit
-        // shader can match it. Lights past the UBO capacity never reach
-        // the shader, so they cannot cast.
+        // The view's first shadow-casting directional light, with its
+        // index among the packed directional lights so the lit shader can
+        // match it. Lights past the directional capacity never reach the
+        // shader, so they cannot cast.
         const light_proxy* caster = nullptr;
         m_shadow_light_index = -1;
-        int directional_index = 0;
-        for (const light_proxy* l : ctx.lights)
+        if (ctx.selected_lights != nullptr && ctx.selected_lights->directional_shadow_caster >= 0)
         {
-            if (l->type != light_type::directional)
-            {
-                continue;
-            }
-            if (directional_index >= static_cast<int>(max_directional_lights))
-            {
-                break;
-            }
-            if (l->cast_shadow)
-            {
-                caster = l;
-                m_shadow_light_index = directional_index;
-                break;
-            }
-            ++directional_index;
+            m_shadow_light_index = ctx.selected_lights->directional_shadow_caster;
+            caster = ctx.selected_lights->directional[static_cast<size_t>(m_shadow_light_index)];
         }
 
         m_has_shadow = caster != nullptr;

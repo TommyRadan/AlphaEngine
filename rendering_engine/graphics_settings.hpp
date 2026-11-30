@@ -88,6 +88,19 @@ namespace rendering_engine
          */
         unsigned int parallel_draw_threshold{512};
 
+        /** @brief Upper bound of @ref local_light_budget. */
+        static constexpr unsigned int max_local_light_budget = 65536;
+
+        /**
+         * @brief The most point and spot lights one view shades with, 1 to @ref max_local_light_budget.
+         *
+         * Each frame the renderer culls the local lights whose reach lies outside the camera frustum and, when
+         * more than this many remain, keeps the most relevant ones (by power and distance to the eye; see
+         * @c rendering_engine::light_relevance). The scene pass sizes its light storage buffer for it. Read once
+         * during rendering-engine init.
+         */
+        unsigned int local_light_budget{1024};
+
         /**
          * @brief Whether the renderer submits each frame as two command buffers instead of one.
          *

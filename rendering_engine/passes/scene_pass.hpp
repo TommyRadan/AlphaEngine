@@ -11,6 +11,7 @@
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
+#include <rendering_engine/lighting/packed_lights.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
@@ -80,7 +81,8 @@ namespace rendering_engine
      * and transparent geometry back-to-front.
      *
      * Owns the per-frame bind-group layout (the @ref view_globals block at
-     * binding 0 and the packed lights block at binding 2, both in slot 0;
+     * binding 0, the packed lights block at binding 2 and the local-light
+     * storage buffer, all in slot 0;
      * plus the directional cascade block and its depth array with the
      * comparison sampler, and the omni and spot shadow blocks and maps, at
      * the numbers in gpu/shader_bindings.hpp).
@@ -117,12 +119,15 @@ namespace rendering_engine
         // is recorded in parallel, and the fewest draws per chunk (see the
         // class comment); 0 keeps every frame serial. The chunks record on
         // @p jobs, whose workers set how many there are; null keeps every
-        // frame serial too.
+        // frame serial too. @p local_light_budget is the most point and
+        // spot lights a view packs (@ref frame_context::selected_lights
+        // holds no more), which sizes the local-light storage buffer.
         scene_pass(gpu::device& device,
                    core::job_pool* jobs,
                    render_stats* stats,
                    bool taa_jitter,
-                   uint32_t parallel_draw_threshold);
+                   uint32_t parallel_draw_threshold,
+                   uint32_t local_light_budget);
         ~scene_pass() override;
 
         scene_pass(const scene_pass&) = delete;
@@ -260,7 +265,8 @@ namespace rendering_engine
         // block (camera matrices, viewport, clock, jitter and fog) at
         // binding 0, the packed @ref gpu_lights block at binding 2, and the
         // directional, omni and spot shadow blocks. The group is bound at
-        // slot 0 with @ref m_frame_offsets.
+        // slot 0 with @ref m_frame_offsets. It also holds
+        // @ref m_local_lights_buffer.
         gpu::bind_group_layout m_frame_layout{};
         gpu::bind_group m_frame_bind_group{};
 
@@ -319,6 +325,15 @@ namespace rendering_engine
         std::vector<draw_item> m_collected;
         std::vector<draw_sort_entry> m_sort_entries;
         std::unordered_map<const material*, uint32_t> m_material_ranks;
+
+        // The view's point and spot lights (@ref gpu_local_light, the
+        // points first), rewritten by prepare() as far as this frame's
+        // lights reach; it holds @ref m_local_light_budget entries.
+        gpu::buffer m_local_lights_buffer{};
+        uint32_t m_local_light_budget{1};
+
+        // Scratch for packing the local lights, reused across frames.
+        std::vector<gpu_local_light> m_local_lights;
 
         // Draw count above which a dispatch is recorded in parallel and
         // the fewest draws per chunk (0: never); fixed at construction.

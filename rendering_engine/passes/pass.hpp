@@ -30,6 +30,7 @@ namespace rendering_engine
     }
 
     struct render_world;
+    struct view_lights;
 
     /**
      * @brief The names the built-in passes register under (@ref pass::name),
@@ -82,9 +83,16 @@ namespace rendering_engine
         const camera_proxy* active_camera{nullptr};
         camera_proxy_handle active_camera_handle{};
 
-        // The enabled light proxies, in the order the lights UBO packs
-        // them (render_world::enabled_lights), gathered once per frame.
+        // The enabled light proxies, in the order they were enabled
+        // (render_world::enabled_lights), gathered once per frame.
         std::span<const light_proxy* const> lights{};
+
+        // The lights the active camera's view shades with, selected once
+        // per frame from @ref lights (see @ref view_lights): culled against
+        // the camera frustum and held to the local light budget. The scene
+        // pass packs them, and the shadow passes pick their casters from
+        // them. Never null once the renderer is up.
+        const view_lights* selected_lights{nullptr};
 
         // One entry per mesh proxy, in the world's proxy order, built once
         // per frame (see @ref mesh_draw_builder): the draws the scene pass,

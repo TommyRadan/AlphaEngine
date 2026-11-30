@@ -193,9 +193,10 @@ vec3 in_scattered_light(vec3 p, vec3 rayDir, float g)
     int pointCount = min(u_lights.counts.y, FOG_MAX_POINT_LIGHTS);
     for (int i = 0; i < pointCount; ++i)
     {
-        vec3 toLight = u_lights.point[i].position.xyz - p;
+        LocalLight source = point_light(i);
+        vec3 toLight = source.position.xyz - p;
         float dist = length(toLight);
-        vec4 attenuation = u_lights.point[i].attenuation;
+        vec4 attenuation = source.attenuation;
         if (attenuation.x > 0.0 && dist > attenuation.x)
         {
             continue;
@@ -203,22 +204,23 @@ vec3 in_scattered_light(vec3 p, vec3 rayDir, float g)
         vec3 L = toLight / max(dist, 0.0001);
         float atten = 1.0 / (attenuation.y + attenuation.z * dist + attenuation.w * dist * dist);
         float phase = henyey_greenstein(dot(L, rayDir), g);
-        light += u_lights.point[i].color.rgb * atten * phase * volume_point_shadow(p, i);
+        light += source.color.rgb * atten * phase * volume_point_shadow(p, i);
     }
 
     int spotCount = min(u_lights.counts.z, FOG_MAX_SPOT_LIGHTS);
     for (int i = 0; i < spotCount; ++i)
     {
-        vec3 toLight = u_lights.spot[i].position.xyz - p;
+        LocalLight source = spot_light(i);
+        vec3 toLight = source.position.xyz - p;
         float dist = length(toLight);
         vec3 L = toLight / max(dist, 0.0001);
-        float atten = spot_attenuation(i, L, dist);
+        float atten = spot_attenuation(source, L, dist);
         if (atten <= 0.0)
         {
             continue;
         }
         float phase = henyey_greenstein(dot(L, rayDir), g);
-        light += u_lights.spot[i].color.rgb * atten * phase * volume_spot_shadow(p, i);
+        light += source.color.rgb * atten * phase * volume_spot_shadow(p, i);
     }
 
     return light;

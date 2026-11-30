@@ -42,9 +42,10 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t sampler_offset = 32;
 
     // Set 0, owned by the scene pass: the per-view view_globals block
-    // (camera matrices, viewport, clock, jitter and fog), the packed
-    // lights, the directional and omni shadow data and their depth maps
-    // (the omni map is one depth cube, sampled as a samplerCube).
+    // (camera matrices, viewport, clock, jitter and fog), the lights block
+    // (ambient, counts and directional lights), the directional and omni
+    // shadow data and their depth maps (the omni map is one depth cube,
+    // sampled as a samplerCube).
     constexpr uint32_t per_frame = 0;
     constexpr uint32_t lights = 2;
     constexpr uint32_t shadow_map = 9;
@@ -93,6 +94,11 @@ namespace rendering_engine::gpu::shader_bindings
     // palette above, so these resume at 25.
     constexpr uint32_t volumetric_fog_params = 25;
     constexpr uint32_t volumetric_fog_depth = 26;
+
+    // Set 0, owned by the scene pass: the storage buffer of the view's
+    // local (point and spot) lights, which the lights block counts. 25 and
+    // 26 are spent by the volumetric fog above, so this resumes at 27.
+    constexpr uint32_t local_lights = 27;
 
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to

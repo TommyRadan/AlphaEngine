@@ -15,7 +15,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
-#include <rendering_engine/lighting/lights_ubo.hpp>
+#include <rendering_engine/lighting/packed_lights.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
@@ -33,6 +33,7 @@ namespace rendering_engine
         // binding.
         constexpr uint32_t view_globals_binding = gpu::shader_bindings::per_frame;
         constexpr uint32_t lights_binding = gpu::shader_bindings::lights;
+        constexpr uint32_t local_lights_binding = gpu::shader_bindings::local_lights;
 
         // Directional shadow data shares the per-frame group.
         constexpr uint32_t shadow_map_binding = gpu::shader_bindings::shadow_map;
@@ -78,11 +79,21 @@ namespace rendering_engine
                            core::job_pool* jobs,
                            render_stats* stats,
                            bool taa_jitter,
-                           uint32_t parallel_draw_threshold)
+                           uint32_t parallel_draw_threshold,
+                           uint32_t local_light_budget)
         : m_device(&device), m_jobs(jobs), m_stats(stats), m_taa_jitter(taa_jitter),
-          m_parallel_draw_threshold(parallel_draw_threshold)
+          m_local_light_budget(std::max(local_light_budget, 1u)), m_parallel_draw_threshold(parallel_draw_threshold)
     {
         auto& gpu = *m_device;
+
+        // The view's point and spot lights, written each frame as far as
+        // they reach; sized for the budget, so it never grows.
+        gpu::buffer_descriptor local_lights_descriptor{};
+        local_lights_descriptor.size = static_cast<size_t>(m_local_light_budget) * sizeof(gpu_local_light);
+        local_lights_descriptor.usage = gpu::buffer_usage_storage;
+        local_lights_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
+        m_local_lights_buffer = gpu.create_buffer(local_lights_descriptor);
+        gpu.set_debug_name(m_local_lights_buffer, "scene local lights");
 
         if (m_parallel_draw_threshold != 0)
         {
@@ -100,6 +111,7 @@ namespace rendering_engine
         gpu::bind_group_layout_descriptor frame_layout_descriptor{};
         frame_layout_descriptor.entries.push_back(frame_block(view_globals_binding));
         frame_layout_descriptor.entries.push_back(frame_block(lights_binding));
+        frame_layout_descriptor.entries.push_back({local_lights_binding, gpu::binding_kind::storage_buffer});
         frame_layout_descriptor.entries.push_back(frame_block(shadow_binding));
         // The directional cascades are one depth array read through a
         // comparison sampler (sampler2DArrayShadow in the shaders): the
@@ -134,6 +146,11 @@ namespace rendering_engine
         {
             gpu.destroy(m_frame_layout);
             m_frame_layout = {};
+        }
+        if (m_local_lights_buffer.valid())
+        {
+            gpu.destroy(m_local_lights_buffer);
+            m_local_lights_buffer = {};
         }
     }
 
@@ -186,6 +203,12 @@ namespace rendering_engine
         lights_slot.buffer_value = gpu.upload_buffer();
         lights_slot.size = sizeof(gpu_lights);
         frame_bind_group_descriptor.entries.push_back(lights_slot);
+
+        gpu::binding_value local_lights_slot{};
+        local_lights_slot.binding = local_lights_binding;
+        local_lights_slot.kind = gpu::binding_kind::storage_buffer;
+        local_lights_slot.buffer_value = m_local_lights_buffer;
+        frame_bind_group_descriptor.entries.push_back(local_lights_slot);
 
         gpu::binding_value shadow_slot{};
         shadow_slot.binding = shadow_binding;
@@ -284,13 +307,21 @@ namespace rendering_engine
             m_taa_jitter ? gpu::upload(gpu, &m_overlay_view_globals, sizeof(view_globals)).dynamic_offset()
                          : m_frame_offsets[0];
 
-        // Pack every live light into the std140 lights block and upload
-        // it alongside the view_globals block. Lit materials read this
-        // from the per-frame group; the scene pass owns it so light objects
-        // never touch the GPU directly.
+        // Pack the lights the view selected: the ambient sum, the counts
+        // and the directional lights into the std140 lights block, uploaded
+        // alongside the view_globals block, and the point and spot lights
+        // into the local-light storage buffer, as far as they reach. Lit
+        // materials read both from the per-frame group; the scene pass owns
+        // them so light objects never touch the GPU directly.
         gpu_lights lights_payload{};
-        pack_lights(ctx.lights, lights_payload);
+        static const view_lights no_lights{};
+        pack_lights(ctx.selected_lights != nullptr ? *ctx.selected_lights : no_lights, lights_payload, m_local_lights);
         m_frame_offsets[1] = gpu::upload(gpu, &lights_payload, sizeof(gpu_lights)).dynamic_offset();
+        const size_t local_count = std::min<size_t>(m_local_lights.size(), m_local_light_budget);
+        if (local_count != 0)
+        {
+            gpu.write_buffer(m_local_lights_buffer, m_local_lights.data(), local_count * sizeof(gpu_local_light));
+        }
 
         // Upload the directional shadow block: each cascade's light-space
         // matrix, split depth and receiver bias, then {enabled, cascade

@@ -23,7 +23,8 @@ namespace rendering_engine
      * @brief Omni (point-light) shadow-map pass.
      *
      * Runs ahead of the @ref scene_pass and renders the scene's depth from the
-     * first shadow-casting @ref point_light into one depth cube map: six
+     * view's most relevant shadow-casting @ref point_light
+     * (@ref view_lights::shadow_casters) into one depth cube map: six
      * depth-only face targets over the one cube texture, each a 90-degree
      * perspective along ±X/±Y/±Z with the up vector the cube-map face
      * convention demands, so a @c samplerCube lookup along

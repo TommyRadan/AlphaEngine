@@ -38,8 +38,9 @@ namespace rendering_engine
 
         // When true this light renders a shadow map from its point of view
         // and the lit materials sample it to occlude its contribution. Only
-        // the first shadow-casting spot light is honoured; the rest
-        // light without casting.
+        // one spot light casts: the view's most relevant shadow-casting one
+        // (see rendering_engine::view_lights); the rest light without
+        // casting.
         bool cast_shadow{false};
     };
 } // namespace rendering_engine

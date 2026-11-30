@@ -219,9 +219,9 @@ namespace rendering_engine
         const light_proxy* light(light_proxy_handle light) const noexcept;
 
         /**
-         * @brief The enabled lights, in the order they were enabled; the
-         *        scene pass packs them into the lights UBO in this order and
-         *        the shadow passes take the first caster of each kind.
+         * @brief The enabled lights, in the order they were enabled, which
+         *        is the order a view packs the ones it selects in (see
+         *        @ref view_lights).
          */
         const std::vector<light_proxy_handle>& enabled_lights() const noexcept
         {

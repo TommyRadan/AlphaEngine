@@ -225,9 +225,9 @@ void rendering_engine::renderer::init(const render_services& services)
     //
     // The shadow passes cull the frame's mesh draws, like the scene pass,
     // and size their maps and biases from the shadow settings, fixed at
-    // startup: the directional cascades, the first shadow-casting point
-    // light's cube and the first shadow-casting spot light's map, which
-    // the scene pass samples the same frame.
+    // startup: the directional cascades, the view's most relevant
+    // shadow-casting point light's cube and spot light's map, which the
+    // scene pass samples the same frame.
     const shadow_settings shadow_config = services.shadows != nullptr ? *services.shadows : shadow_settings{};
     auto shadow = std::make_unique<shadow_pass>(device, shadow_config);
     auto point_shadow = std::make_unique<point_shadow_pass>(device, shadow_config);
@@ -235,8 +235,11 @@ void rendering_engine::renderer::init(const render_services& services)
     // Above the parallel draw threshold the scene pass records its draws
     // from the job pool's workers (Vulkan only); 0 keeps it serial.
     const uint32_t parallel_draw_threshold = graphics.parallel_draw_threshold;
-    auto scene =
-        std::make_unique<scene_pass>(device, services.jobs, &m_render_stats, taa_enabled, parallel_draw_threshold);
+    // The scene pass packs at most the budget's local lights, which the
+    // per-frame selection keeps to.
+    m_local_light_budget = std::max(graphics.local_light_budget, 1u);
+    auto scene = std::make_unique<scene_pass>(
+        device, services.jobs, &m_render_stats, taa_enabled, parallel_draw_threshold, m_local_light_budget);
     // The optional depth pre-pass lays the opaque depth down over the
     // scene pass's own draw list and per-frame group. It is always
     // registered and records nothing while disabled, so set_depth_prepass
@@ -406,6 +409,7 @@ void rendering_engine::renderer::quit()
     m_prev_camera = {};
     m_has_prev_view_projection = false;
     m_frame_lights.clear();
+    m_view_lights.clear();
 
     // The per-proxy buffers and bind groups the mesh and UI draws bind;
     // the skinned and UI groups were built against layouts the materials
@@ -528,6 +532,25 @@ void rendering_engine::renderer::render()
     ctx.active_camera = m_world.camera(ctx.active_camera_handle);
     m_world.collect_enabled_lights(m_frame_lights);
     ctx.lights = m_frame_lights;
+    // The lights the camera's view shades with: the local lights out of
+    // its frustum culled, the rest held to the budget by relevance from
+    // its eye. Without a camera nothing is culled.
+    if (ctx.active_camera != nullptr)
+    {
+        const core::math::mat4 camera_world = ctx.active_camera->world;
+        const float* eye = camera_world.data() + 12;
+        select_view_lights(m_frame_lights,
+                           &ctx.active_camera->frustum,
+                           core::math::vec3{eye[0], eye[1], eye[2]},
+                           m_local_light_budget,
+                           m_view_lights);
+    }
+    else
+    {
+        select_view_lights(
+            m_frame_lights, nullptr, core::math::vec3{0.0f, 0.0f, 0.0f}, m_local_light_budget, m_view_lights);
+    }
+    ctx.selected_lights = &m_view_lights;
     ctx.scene_draws = m_mesh_draws.scene_draws();
     ctx.overlay_draws = m_mesh_draws.overlay_draws();
     ctx.ui_draws = m_ui_draws.draws();

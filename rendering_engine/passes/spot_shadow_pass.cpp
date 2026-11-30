@@ -12,7 +12,7 @@
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
-#include <rendering_engine/lighting/lights_ubo.hpp>
+#include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace
@@ -207,28 +207,16 @@ namespace rendering_engine
         m_culled = 0;
         m_items.clear();
 
-        // Locate the first shadow-casting spot light, tracking its index
-        // within the packed spot array so the lit shader can match it.
+        // The view's most relevant shadow-casting spot light, with its
+        // index among the packed spot lights so the lit shader can match
+        // it.
         const light_proxy* caster = nullptr;
         m_shadow_spot_index = -1;
-        int spot_index = 0;
-        for (const light_proxy* l : ctx.lights)
+        if (const local_shadow_caster* first =
+                ctx.selected_lights != nullptr ? ctx.selected_lights->first_shadow_caster(light_type::spot) : nullptr)
         {
-            if (l->type != light_type::spot)
-            {
-                continue;
-            }
-            if (spot_index >= static_cast<int>(max_spot_lights))
-            {
-                break;
-            }
-            if (l->cast_shadow)
-            {
-                caster = l;
-                m_shadow_spot_index = spot_index;
-                break;
-            }
-            ++spot_index;
+            caster = first->light;
+            m_shadow_spot_index = static_cast<int>(first->index);
         }
 
         m_has_shadow = caster != nullptr;
