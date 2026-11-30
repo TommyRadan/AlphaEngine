@@ -294,6 +294,7 @@ namespace runtime
         }
         publish_bundled_layer_path();
         gpu->init(surface_for(*window, *settings), settings->graphics.frames_in_flight);
+        gpu->set_texture_anisotropy(static_cast<float>(settings->graphics.anisotropy));
         rendering_engine::render_services render{};
         render.device = gpu.get();
         const platform::window_extent drawable = window->pixel_size();

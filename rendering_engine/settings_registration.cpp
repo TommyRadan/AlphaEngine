@@ -126,6 +126,10 @@ namespace rendering_engine
         graphics_section.add_flag("temporal_aa", &graphics_settings::temporal_aa).with_env("ALPHAENGINE_TAA");
         graphics_section.add_flag("depth_prepass", &graphics_settings::depth_prepass)
             .with_env("ALPHAENGINE_DEPTH_PREPASS");
+        graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
+            .with_env("ALPHAENGINE_ANISOTROPY")
+            .with_cli("--anisotropy")
+            .with_help("  --anisotropy <n>         anisotropic filtering of surface textures, 1 (off) to 16\n");
         graphics_section
             .add_count(
                 "frames_in_flight", &graphics_settings::frames_in_flight, 1, graphics_settings::max_frames_in_flight)
@@ -145,11 +149,12 @@ namespace rendering_engine
         graphics_section.set_log_resolved(
             [](const graphics_settings& s)
             {
-                LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s depth_prepass=%s "
+                LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s depth_prepass=%s anisotropy=%u "
                         "frames_in_flight=%u parallel_draw_threshold=%u",
                         graphics_backend_name(s.backend),
                         core::on_off(s.temporal_aa),
                         core::on_off(s.depth_prepass),
+                        s.anisotropy,
                         s.frames_in_flight,
                         s.parallel_draw_threshold);
             });

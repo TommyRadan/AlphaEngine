@@ -49,6 +49,20 @@ namespace rendering_engine
          */
         bool depth_prepass{false};
 
+        /** @brief Upper bound of @ref anisotropy, the most samples any desktop GPU's anisotropic filter takes. */
+        static constexpr unsigned int max_anisotropy = 16;
+
+        /**
+         * @brief Anisotropic-filtering level of surface textures (material maps and image assets), 1 to
+         *        @ref max_anisotropy; 1 turns it off.
+         *
+         * The most samples the texture filter takes along the major axis of a texel footprint, which keeps floors,
+         * roads and walls seen at grazing angles sharp instead of blurring them into a lower mip. Clamped to the
+         * device's limit, and off on a device that does not grant the feature. Read once after
+         * @ref rendering_engine::gpu::device::init (see @c gpu::device::set_texture_anisotropy).
+         */
+        unsigned int anisotropy{8};
+
         /** @brief Upper bound of @ref frames_in_flight: the most frames the GPU device keeps in flight. */
         static constexpr unsigned int max_frames_in_flight = gpu::max_frames_in_flight;
 

@@ -239,6 +239,7 @@ namespace rendering_engine
         descriptor.min_filter = gpu::filter_mode::linear;
         descriptor.mag_filter = gpu::filter_mode::linear;
         descriptor.address_u = address;
+        descriptor.anisotropic = true;
         descriptor.address_v = address;
         descriptor.address_w = address;
         gpu::texture map = gpu.create_texture(descriptor);
