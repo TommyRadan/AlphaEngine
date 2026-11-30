@@ -500,7 +500,7 @@ namespace
             }
             file.write("\n");
         }
-        std::free(symbols);
+        std::free(symbols); // NOLINT(bugprone-multi-level-implicit-pointer-conversion): backtrace_symbols' block
     }
 
     using crash_context = bool;
