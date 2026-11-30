@@ -1,0 +1,479 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <clocale>
+#include <filesystem>
+#include <locale>
+#include <map>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <core/os/os.hpp>
+#include <core/settings.hpp>
+#include <core/settings_parse.hpp>
+#include <core/settings_registry.hpp>
+#include <tests/support/test_support.hpp>
+
+namespace
+{
+    enum class flavour
+    {
+        vanilla,
+        chocolate,
+        strawberry,
+    };
+
+    std::optional<flavour> parse_flavour(std::string_view text)
+    {
+        if (core::equals_ignoring_case(text, "vanilla"))
+        {
+            return flavour::vanilla;
+        }
+        if (core::equals_ignoring_case(text, "chocolate"))
+        {
+            return flavour::chocolate;
+        }
+        if (core::equals_ignoring_case(text, "strawberry"))
+        {
+            return flavour::strawberry;
+        }
+        return std::nullopt;
+    }
+
+    const char* flavour_name(flavour value)
+    {
+        switch (value)
+        {
+        case flavour::vanilla:
+            return "vanilla";
+        case flavour::chocolate:
+            return "chocolate";
+        case flavour::strawberry:
+            return "strawberry";
+        }
+        return "?";
+    }
+
+    // A module's own settings struct, as a module would define it, with one field of every kind.
+    struct sample_settings
+    {
+        bool enabled{false};
+        unsigned int count{2};
+        float scale{1.0f};
+        std::string label{"default"};
+        flavour taste{flavour::vanilla};
+        bool strict{false};
+    };
+
+    // Registers sample_settings the way a module's register_settings does, under the section "sample".
+    void register_sample(core::settings_registry& registry, sample_settings& out)
+    {
+        core::typed_section<sample_settings> section = core::add_typed_section(registry, "sample", out);
+        section.add_flag("enabled", &sample_settings::enabled)
+            .with_env("ALPHAENGINE_TEST_ENABLED")
+            .with_cli("--test-enabled");
+        section.add_count("count", &sample_settings::count, 1, 8)
+            .with_env("ALPHAENGINE_TEST_COUNT")
+            .with_cli("--test-count");
+        section.add_number("scale", &sample_settings::scale, 0.25f, 4.0f)
+            .with_env("ALPHAENGINE_TEST_SCALE")
+            .with_cli("--test-scale");
+        section.add_text("label", &sample_settings::label).with_env("ALPHAENGINE_TEST_LABEL").with_cli("--test-label");
+        section
+            .add_choice(
+                "taste",
+                [](std::string_view text) { return parse_flavour(text).has_value(); },
+                [](sample_settings& s, std::string_view text) { s.taste = *parse_flavour(text); },
+                [](const sample_settings& s) { return std::string{flavour_name(s.taste)}; },
+                "one of vanilla|chocolate|strawberry")
+            .with_env("ALPHAENGINE_TEST_TASTE")
+            .with_choice_flags(
+                {{"--vanilla", "vanilla"}, {"--chocolate", "chocolate"}, {"--strawberry", "strawberry"}});
+        section.add_flag("strict", &sample_settings::strict)
+            .with_cli("--test-strict", core::settings_cli_style::presence);
+    }
+
+    core::settings_command_line_result parse(const core::settings_registry& registry,
+                                             const std::vector<const char*>& args)
+    {
+        return registry.parse_command_line(args);
+    }
+
+    // Replaces the global C++ locale for its lifetime with one that writes and reads numbers with a decimal
+    // comma, and also switches the C numeric locale to a decimal-comma one when the system has one installed
+    // (many build machines have none, so the C++ locale is what every run can rely on).
+    struct decimal_comma_locale
+    {
+        struct comma_numpunct : std::numpunct<char>
+        {
+        protected:
+            char do_decimal_point() const override
+            {
+                return ',';
+            }
+
+            char do_thousands_sep() const override
+            {
+                return '.';
+            }
+
+            std::string do_grouping() const override
+            {
+                return "\3";
+            }
+        };
+
+        decimal_comma_locale()
+            : m_previous{std::locale::global(std::locale{std::locale::classic(), new comma_numpunct})},
+              m_previous_c{std::setlocale(LC_NUMERIC, nullptr)}
+        {
+            for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "fr_FR.utf8", "German_Germany.1252"})
+            {
+                if (std::setlocale(LC_NUMERIC, name) != nullptr)
+                {
+                    break;
+                }
+            }
+        }
+
+        ~decimal_comma_locale()
+        {
+            std::locale::global(m_previous);
+            std::setlocale(LC_NUMERIC, m_previous_c.c_str());
+        }
+
+        decimal_comma_locale(const decimal_comma_locale&) = delete;
+        decimal_comma_locale& operator=(const decimal_comma_locale&) = delete;
+
+    private:
+        std::locale m_previous;
+        std::string m_previous_c;
+    };
+} // namespace
+
+TEST_CASE("settings parse: booleans, unsigned integers and numbers")
+{
+    CHECK(core::parse_bool("true") == true);
+    CHECK(core::parse_bool(" YES ") == true);
+    CHECK(core::parse_bool("On") == true);
+    CHECK(core::parse_bool("1") == true);
+    CHECK(core::parse_bool("false") == false);
+    CHECK(core::parse_bool("no") == false);
+    CHECK(core::parse_bool("OFF") == false);
+    CHECK(core::parse_bool("0") == false);
+    CHECK_FALSE(core::parse_bool("maybe").has_value());
+    CHECK_FALSE(core::parse_bool("").has_value());
+
+    CHECK(core::parse_unsigned("5", 1, 8) == 5u);
+    CHECK(core::parse_unsigned(" 8 ", 1, 8) == 8u);
+    CHECK_FALSE(core::parse_unsigned("0", 1, 8).has_value());
+    CHECK_FALSE(core::parse_unsigned("9", 1, 8).has_value());
+    CHECK_FALSE(core::parse_unsigned("-3", 0, 8).has_value());
+    CHECK_FALSE(core::parse_unsigned("+3", 0, 8).has_value());
+    CHECK_FALSE(core::parse_unsigned("3x", 0, 8).has_value());
+    CHECK_FALSE(core::parse_unsigned("99999999999999999999", 0, 4000000000u).has_value());
+
+    CHECK(core::parse_float("0.5", 0.0f, 1.0f) == 0.5f);
+    CHECK(core::parse_float(" 2.25\t", 0.0f, 4.0f) == 2.25f);
+    CHECK(core::parse_float("-1", -2.0f, 0.0f) == -1.0f);
+    CHECK(core::parse_float("1e-1", 0.0f, 1.0f) == doctest::Approx(0.1f));
+    CHECK_FALSE(core::parse_float("0,5", 0.0f, 1.0f).has_value());
+    CHECK_FALSE(core::parse_float("0.5f", 0.0f, 1.0f).has_value());
+    CHECK_FALSE(core::parse_float("2", 0.0f, 1.0f).has_value());
+    CHECK_FALSE(core::parse_float("nan", 0.0f, 1.0f).has_value());
+    CHECK_FALSE(core::parse_float("inf", 0.0f, 1.0e9f).has_value());
+    CHECK_FALSE(core::parse_float("", 0.0f, 1.0f).has_value());
+}
+
+TEST_CASE("settings parse: numbers read the same under a decimal-comma locale")
+{
+    const decimal_comma_locale comma;
+
+    // The locale really is in effect for a stream that does not pin its own.
+    std::istringstream naive{"0.5"};
+    double naive_value = 0.0;
+    naive >> naive_value;
+    REQUIRE(naive_value != 0.5);
+
+    CHECK(core::parse_float("0.5", 0.0f, 1.0f) == 0.5f);
+    CHECK(core::parse_float("1234.75", 0.0f, 2000.0f) == 1234.75f);
+    CHECK_FALSE(core::parse_float("0,5", 0.0f, 1.0f).has_value());
+    CHECK_FALSE(core::parse_float("1.234,75", 0.0f, 2000.0f).has_value());
+
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+    CHECK(registry.apply_json(R"({"sample": {"scale": 2.5}})"));
+    CHECK(values.scale == 2.5f);
+
+    std::map<std::string, std::string> environment{{"ALPHAENGINE_TEST_SCALE", "0.75"}};
+    registry.apply_environment(
+        [&](const char* name) -> const char*
+        {
+            const auto it = environment.find(name);
+            return it != environment.end() ? it->second.c_str() : nullptr;
+        });
+    CHECK(values.scale == 0.75f);
+
+    const auto options = parse(registry, {"--test-scale=1.5"});
+    registry.apply_command_line(options);
+    CHECK(values.scale == 1.5f);
+}
+
+TEST_CASE("settings registry: settings.json applies the keys it holds and skips what it cannot use")
+{
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    SUBCASE("valid values of every kind")
+    {
+        CHECK(registry.apply_json(R"({"sample": {"enabled": true, "count": 5, "scale": 0.5,
+                                                 "label": "  spaced  ", "taste": "Chocolate"}})"));
+        CHECK(values.enabled);
+        CHECK(values.count == 5);
+        CHECK(values.scale == 0.5f);
+        CHECK(values.label == "  spaced  ");
+        CHECK(values.taste == flavour::chocolate);
+        // A key that is absent keeps its value.
+        CHECK_FALSE(values.strict);
+    }
+
+    SUBCASE("a value outside its field's range is rejected and the earlier value kept")
+    {
+        CHECK(registry.apply_json(R"({"sample": {"count": 0, "scale": 9.0}})"));
+        CHECK(values.count == 2);
+        CHECK(values.scale == 1.0f);
+        CHECK(registry.apply_json(R"({"sample": {"count": 9, "scale": 0.1}})"));
+        CHECK(values.count == 2);
+        CHECK(values.scale == 1.0f);
+        // The bounds themselves are inside the range.
+        CHECK(registry.apply_json(R"({"sample": {"count": 8, "scale": 0.25}})"));
+        CHECK(values.count == 8);
+        CHECK(values.scale == 0.25f);
+    }
+
+    SUBCASE("values of the wrong type, unknown keys and unknown sections are skipped")
+    {
+        CHECK(registry.apply_json(R"({"sample": {"enabled": "yes", "count": -1, "scale": "big", "label": 3,
+                                                 "taste": "mint", "unknown": 1},
+                                      "other": {"count": 7},
+                                      "loose": 4})"));
+        CHECK_FALSE(values.enabled);
+        CHECK(values.count == 2);
+        CHECK(values.scale == 1.0f);
+        CHECK(values.label == "default");
+        CHECK(values.taste == flavour::vanilla);
+    }
+
+    SUBCASE("a document that is not a JSON object is refused as a whole")
+    {
+        CHECK_FALSE(registry.apply_json("{ not json"));
+        CHECK_FALSE(registry.apply_json("[1, 2, 3]"));
+        CHECK_FALSE(registry.apply_json(""));
+        CHECK(values.count == 2);
+    }
+}
+
+TEST_CASE("settings registry: environment variables are parsed, trimmed and validated")
+{
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    std::map<std::string, std::string> environment;
+    const auto apply = [&]
+    {
+        registry.apply_environment(
+            [&](const char* name) -> const char*
+            {
+                const auto it = environment.find(name);
+                return it != environment.end() ? it->second.c_str() : nullptr;
+            });
+    };
+
+    environment = {{"ALPHAENGINE_TEST_ENABLED", "on"},
+                   {"ALPHAENGINE_TEST_COUNT", " 7 "},
+                   {"ALPHAENGINE_TEST_SCALE", "3"},
+                   {"ALPHAENGINE_TEST_LABEL", "  trimmed  "},
+                   {"ALPHAENGINE_TEST_TASTE", "STRAWBERRY"}};
+    apply();
+    CHECK(values.enabled);
+    CHECK(values.count == 7);
+    CHECK(values.scale == 3.0f);
+    CHECK(values.label == "trimmed");
+    CHECK(values.taste == flavour::strawberry);
+
+    // Unparsable, out-of-range and blank values leave every field as it was.
+    environment = {{"ALPHAENGINE_TEST_ENABLED", "perhaps"},
+                   {"ALPHAENGINE_TEST_COUNT", "12"},
+                   {"ALPHAENGINE_TEST_SCALE", "0.1"},
+                   {"ALPHAENGINE_TEST_LABEL", "   "},
+                   {"ALPHAENGINE_TEST_TASTE", "mint"}};
+    apply();
+    CHECK(values.enabled);
+    CHECK(values.count == 7);
+    CHECK(values.scale == 3.0f);
+    CHECK(values.label == "trimmed");
+    CHECK(values.taste == flavour::strawberry);
+}
+
+TEST_CASE("settings registry: command-line parsing")
+{
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    SUBCASE("both value forms, choice flags and presence flags")
+    {
+        const auto options = parse(
+            registry, {"--test-count", "4", "--test-scale=2", "--chocolate", "--test-strict", "--test-label", "x"});
+        CHECK_FALSE(options.help_requested);
+        registry.apply_command_line(options);
+        CHECK(values.count == 4);
+        CHECK(values.scale == 2.0f);
+        CHECK(values.taste == flavour::chocolate);
+        CHECK(values.strict);
+        CHECK(values.label == "x");
+    }
+
+    SUBCASE("the last valid occurrence wins and an invalid one is skipped")
+    {
+        const auto options = parse(registry, {"--test-count=3", "--test-count=6", "--test-count=99", "--strawberry"});
+        registry.apply_command_line(options);
+        CHECK(values.count == 6);
+        CHECK(values.taste == flavour::strawberry);
+    }
+
+    SUBCASE("unknown options, stray arguments and missing values are skipped")
+    {
+        const auto options =
+            parse(registry, {"stray", "--unknown", "3", "--test-count", "--test-scale", "--test-strict=1", "--"});
+        registry.apply_command_line(options);
+        CHECK(values.count == 2);
+        CHECK(values.scale == 1.0f);
+        CHECK_FALSE(values.strict);
+    }
+
+    SUBCASE("parsing does not touch the settings until the result is applied")
+    {
+        const auto options = parse(registry, {"--test-count", "5"});
+        CHECK(values.count == 2);
+        registry.apply_command_line(options);
+        CHECK(values.count == 5);
+    }
+
+    SUBCASE("the meta options are captured for the caller")
+    {
+        const auto options = parse(registry, {"--settings", "custom.json", "--log-level=warn", "-h"});
+        CHECK(options.help_requested);
+        REQUIRE(options.settings_path.has_value());
+        CHECK(*options.settings_path == "custom.json");
+        REQUIRE(options.log_level.has_value());
+        CHECK(*options.log_level == "warn");
+    }
+}
+
+TEST_CASE("load_settings: defaults, then settings.json, then the environment, then the command line")
+{
+    tests::temporary_directory directory;
+    directory.write_file(
+        "settings.json",
+        R"({"sample": {"enabled": true, "count": 3, "scale": 2.0, "label": "file", "taste": "chocolate"}})");
+
+    // The count comes from the file alone, the scale is overridden by the environment, and the label by the
+    // environment and then by the command line. The taste and the strict flag show the command line alone.
+    const tests::scoped_environment_variable scale{"ALPHAENGINE_TEST_SCALE", "3.0"};
+    const tests::scoped_environment_variable label{"ALPHAENGINE_TEST_LABEL", "environment"};
+    const tests::scoped_environment_variable count{"ALPHAENGINE_TEST_COUNT", std::nullopt};
+    const tests::scoped_environment_variable enabled{"ALPHAENGINE_TEST_ENABLED", std::nullopt};
+    const tests::scoped_environment_variable taste{"ALPHAENGINE_TEST_TASTE", std::nullopt};
+
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    const char* argv[] = {"alpha_tests", "--test-label", "command line", "--strawberry", nullptr};
+    bool asked_for_directory = false;
+    const core::settings_load_result result = core::load_settings(registry,
+                                                                  4,
+                                                                  const_cast<char* const*>(argv),
+                                                                  [&]
+                                                                  {
+                                                                      asked_for_directory = true;
+                                                                      return directory.path();
+                                                                  });
+
+    CHECK_FALSE(result.help_requested);
+    CHECK(asked_for_directory);
+    CHECK(values.enabled);
+    CHECK(values.count == 3);
+    CHECK(values.scale == 3.0f);
+    CHECK(values.label == "command line");
+    CHECK(values.taste == flavour::strawberry);
+    CHECK_FALSE(values.strict);
+}
+
+TEST_CASE("load_settings: --settings names the file to read instead of the preference directory's")
+{
+    tests::temporary_directory directory;
+    directory.write_file("settings.json", R"({"sample": {"count": 3}})");
+    const std::filesystem::path other = directory.write_file("other.json", R"({"sample": {"count": 6}})");
+    const tests::scoped_environment_variable count{"ALPHAENGINE_TEST_COUNT", std::nullopt};
+
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    const std::string other_text = core::os::path_to_utf8(other);
+    const char* argv[] = {"alpha_tests", "--settings", other_text.c_str(), nullptr};
+    bool asked_for_directory = false;
+    core::load_settings(registry,
+                        3,
+                        const_cast<char* const*>(argv),
+                        [&]
+                        {
+                            asked_for_directory = true;
+                            return directory.path();
+                        });
+    CHECK_FALSE(asked_for_directory);
+    CHECK(values.count == 6);
+}
+
+TEST_CASE("load_settings: a missing or malformed settings file leaves the defaults")
+{
+    tests::temporary_directory directory;
+    const tests::scoped_environment_variable count{"ALPHAENGINE_TEST_COUNT", std::nullopt};
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+    const char* argv[] = {"alpha_tests", nullptr};
+
+    core::load_settings(registry, 1, const_cast<char* const*>(argv), [&] { return directory.path(); });
+    CHECK(values.count == 2);
+
+    directory.write_file("settings.json", "{ \"sample\": { \"count\": ");
+    core::load_settings(registry, 1, const_cast<char* const*>(argv), [&] { return directory.path(); });
+    CHECK(values.count == 2);
+}
+
+TEST_CASE("load_settings: --help stops before any layer is applied")
+{
+    tests::temporary_directory directory;
+    directory.write_file("settings.json", R"({"sample": {"count": 3}})");
+    const tests::scoped_environment_variable count{"ALPHAENGINE_TEST_COUNT", "5"};
+
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+    const char* argv[] = {"alpha_tests", "--test-count", "7", "--help", nullptr};
+    const core::settings_load_result result =
+        core::load_settings(registry, 4, const_cast<char* const*>(argv), [&] { return directory.path(); });
+    CHECK(result.help_requested);
+    CHECK(values.count == 2);
+}

@@ -63,8 +63,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-source_dirs=(core platform runtime assets rendering_engine editor external)
-spdx_paths=(core platform runtime assets rendering_engine editor external shaders cmake scripts CMakeLists.txt .github/workflows)
+source_dirs=(core platform runtime assets rendering_engine editor external tests)
+spdx_paths=(core platform runtime assets rendering_engine editor external tests shaders cmake scripts CMakeLists.txt .github/workflows)
 log_dir="$repo_root/build-logs"
 mkdir -p "$log_dir"
 
@@ -180,7 +180,7 @@ if [ "$run_tidy" = 1 ]; then
         esac
     done
     if [ "$all" = 1 ]; then
-        tidy_pattern="$repo_root/(runtime|core|platform|assets|rendering_engine|editor|external)/"
+        tidy_pattern="$repo_root/(runtime|core|platform|assets|rendering_engine|editor|external|tests)/"
     elif [ ${#tidy_sources[@]} -gt 0 ]; then
         tidy_pattern=$(printf '%s\n' "${tidy_sources[@]}" | sort -u | sed 's/[.[\*^$()+?{|]/\\&/g' | paste -sd '|')
     else
@@ -193,7 +193,7 @@ if [ "$run_tidy" = 1 ]; then
     else
         run-clang-tidy-18 -p build-tidy -quiet "$tidy_pattern" > "$log_dir/tidy.log" 2>&1
         tidy_exit=$?
-        warnings=$(grep -E "^$repo_root/(runtime|core|platform|assets|rendering_engine|editor|external)/.*(warning|error):" "$log_dir/tidy.log" | sort -u)
+        warnings=$(grep -E "^$repo_root/(runtime|core|platform|assets|rendering_engine|editor|external|tests)/.*(warning|error):" "$log_dir/tidy.log" | sort -u)
         if [ "$tidy_exit" != 0 ] || [ -n "$warnings" ]; then
             echo "$warnings" | head -40
             record "clang-tidy" FAIL "see build-logs/tidy.log"

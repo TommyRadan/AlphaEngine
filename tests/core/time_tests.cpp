@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+#include <core/time.hpp>
+
+// Every step length below is a power of two, so the accumulator's sums and differences are exact and the step
+// counts cannot drift with rounding.
+
+namespace
+{
+    // Constructs a clock; a function call so the assertion macros see an expression, not a declaration.
+    core::time make_clock(double fixed_delta_time, int max_steps_per_frame = 5)
+    {
+        return core::time{fixed_delta_time, max_steps_per_frame};
+    }
+
+    int drain(core::time& clock)
+    {
+        int steps = 0;
+        while (clock.next_fixed_step())
+        {
+            ++steps;
+        }
+        return steps;
+    }
+} // namespace
+
+TEST_CASE("time: the constructor rejects a step that is not positive and a step cap below one")
+{
+    CHECK_THROWS_AS(make_clock(0.0), std::invalid_argument);
+    CHECK_THROWS_AS(make_clock(-1.0), std::invalid_argument);
+    CHECK_THROWS_AS(make_clock(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+    CHECK_THROWS_AS(make_clock(0.25, 0), std::invalid_argument);
+    CHECK_NOTHROW(make_clock(0.25, 1));
+}
+
+TEST_CASE("time: the first tick reports a zero delta and counts the frame")
+{
+    core::time clock;
+    CHECK(clock.frame_count() == 0);
+    clock.perform_tick();
+    CHECK(clock.frame_count() == 1);
+    CHECK(clock.delta_time() == 0.0);
+    CHECK(clock.unscaled_delta_time() == 0.0);
+    clock.perform_tick();
+    CHECK(clock.frame_count() == 2);
+    CHECK(clock.unscaled_delta_time() >= 0.0);
+    CHECK(clock.total_time() >= clock.unscaled_delta_time());
+}
+
+TEST_CASE("time: next_fixed_step drains whole steps and keeps the remainder")
+{
+    core::time clock{0.25, 8};
+    CHECK(clock.fixed_delta_time() == 0.25);
+    CHECK_FALSE(clock.next_fixed_step());
+
+    clock.accumulate(0.625);
+    CHECK(drain(clock) == 2);
+    CHECK(clock.interpolation_alpha() == doctest::Approx(0.5));
+
+    // The remainder carries into the next frame.
+    clock.accumulate(0.125);
+    CHECK(drain(clock) == 1);
+    CHECK(clock.interpolation_alpha() == 0.0);
+
+    // Less than a step runs nothing but advances the alpha.
+    clock.accumulate(0.0625);
+    CHECK(drain(clock) == 0);
+    CHECK(clock.interpolation_alpha() == doctest::Approx(0.25));
+}
+
+TEST_CASE("time: the accumulator is clamped to max_steps_per_frame steps")
+{
+    core::time clock{0.25, 3};
+    clock.accumulate(10.0);
+    CHECK(drain(clock) == 3);
+    CHECK(clock.interpolation_alpha() == 0.0);
+
+    // The clamp applies to the running total, not just to one frame's delta.
+    clock.accumulate(0.5);
+    clock.accumulate(0.5);
+    CHECK(drain(clock) == 3);
+}
+
+TEST_CASE("time: set_time_scale clamps to [0, max_time_scale] and ignores NaN")
+{
+    core::time clock;
+    CHECK(clock.time_scale() == 1.0);
+    CHECK_FALSE(clock.is_paused());
+
+    clock.set_time_scale(0.5);
+    CHECK(clock.time_scale() == 0.5);
+
+    clock.set_time_scale(-2.0);
+    CHECK(clock.time_scale() == 0.0);
+    CHECK(clock.is_paused());
+
+    clock.set_time_scale(1.0e6);
+    CHECK(clock.time_scale() == core::time::max_time_scale);
+
+    clock.set_time_scale(std::numeric_limits<double>::quiet_NaN());
+    CHECK(clock.time_scale() == core::time::max_time_scale);
+}
+
+TEST_CASE("time: pausing stops the scaled delta and resuming restores the last positive scale")
+{
+    core::time clock;
+    clock.set_time_scale(2.0);
+    clock.set_paused(true);
+    CHECK(clock.is_paused());
+    CHECK(clock.time_scale() == 0.0);
+
+    // A paused clock reports no game time, whatever the real time.
+    clock.perform_tick();
+    clock.perform_tick();
+    CHECK(clock.delta_time() == 0.0);
+
+    // Pausing twice changes nothing; resuming returns to the scale it ran at.
+    clock.set_paused(true);
+    clock.set_paused(false);
+    CHECK(clock.time_scale() == 2.0);
+    CHECK_FALSE(clock.is_paused());
+
+    // Resuming a running clock changes nothing either.
+    clock.set_time_scale(0.5);
+    clock.set_paused(false);
+    CHECK(clock.time_scale() == 0.5);
+
+    // A scale of 0 is a pause, and resuming from it returns to the last positive scale.
+    clock.set_time_scale(0.0);
+    CHECK(clock.is_paused());
+    clock.set_paused(false);
+    CHECK(clock.time_scale() == 0.5);
+}
+
+TEST_CASE("time: the scaled delta is the real delta times the scale in effect at the tick")
+{
+    core::time clock;
+    clock.perform_tick();
+    clock.set_time_scale(0.5);
+    clock.perform_tick();
+    CHECK(clock.delta_time() == doctest::Approx(clock.unscaled_delta_time() * 0.5));
+    clock.set_time_scale(4.0);
+    // The new scale applies from the next tick, not to the delta already measured.
+    CHECK(clock.delta_time() == doctest::Approx(clock.unscaled_delta_time() * 0.5));
+    clock.perform_tick();
+    CHECK(clock.delta_time() == doctest::Approx(clock.unscaled_delta_time() * 4.0));
+}

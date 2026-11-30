@@ -103,6 +103,11 @@ include_directories(${CMAKE_SOURCE_DIR})
 # game module registers itself from a static initialiser, which the
 # linker would leave out of a static library, so the modules are always
 # compiled straight into an executable.
+#
+# alpha_tests is the unit-test executable (tests/), built on doctest
+# against the engine libraries with no window, GPU device or audio
+# device. Like the showcase executables it is left out of the default
+# build: `cmake --build build --target alpha_tests` builds it.
 add_library(alpha_core STATIC)
 add_library(alpha_platform STATIC)
 add_library(alpha_rhi STATIC)
@@ -112,6 +117,7 @@ add_library(alpha_world STATIC)
 add_library(alpha_editor STATIC)
 add_library(alpha_game OBJECT)
 add_executable(AlphaEngine)
+add_executable(alpha_tests EXCLUDE_FROM_ALL)
 
 # The module dependencies. A module's public headers use the types of the
 # modules it links PUBLIC, so those reach its dependents as well: the
@@ -132,6 +138,7 @@ alpha_module_directories(alpha_render rendering_engine)
 alpha_module_directories(alpha_world runtime)
 alpha_module_directories(alpha_editor editor)
 alpha_module_directories(alpha_game external)
+alpha_module_directories(alpha_tests tests)
 target_link_libraries(alpha_platform PUBLIC alpha_core)
 target_link_libraries(alpha_rhi PUBLIC alpha_core)
 target_link_libraries(alpha_assets PUBLIC alpha_core)
@@ -140,6 +147,7 @@ target_link_libraries(alpha_world PUBLIC alpha_core alpha_platform alpha_assets 
 target_link_libraries(alpha_editor PUBLIC alpha_world)
 target_link_libraries(alpha_game PUBLIC alpha_world alpha_editor)
 target_link_libraries(AlphaEngine PRIVATE alpha_game)
+target_link_libraries(alpha_tests PRIVATE alpha_world)
 
 # Compiler settings every first-party target shares: libc++ under Clang,
 # and format-string checking. core::logging::message carries a
@@ -158,7 +166,8 @@ function(alpha_target_settings target)
 endfunction()
 
 foreach(target IN ITEMS
-        alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_game AlphaEngine)
+        alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_game AlphaEngine
+        alpha_tests)
     alpha_target_settings(${target})
 endforeach()
 
@@ -169,6 +178,7 @@ add_subdirectory(rendering_engine)
 add_subdirectory(runtime)
 add_subdirectory(editor)
 add_subdirectory(external)
+add_subdirectory(tests)
 
 # Shaders — the GLSL sources under shaders/ are embedded into the
 # shader_registry library at build time (see shaders/CMakeLists.txt) and
@@ -597,6 +607,24 @@ set_source_files_properties(
         INCLUDE_DIRECTORIES "${sol2_SOURCE_DIR}/include;${lua_SOURCE_DIR}"
         COMPILE_DEFINITIONS "SOL_ALL_SAFETIES_ON=1;SOL_PRINT_ERRORS=0"
         COMPILE_OPTIONS "${ALPHAENGINE_SCRIPTING_OPTIONS}")
+
+# doctest — header-only, fetched from upstream and pinned by release tag,
+# behind the unit tests (tests/). Only its interface target is used: the
+# tests, the examples, the prebuilt main (tests/main.cpp is the test
+# runner's entry point) and the install rules are switched off. The
+# FetchContent name is `doctest`, so an offline build points
+# FETCHCONTENT_SOURCE_DIR_DOCTEST at a checkout.
+set(DOCTEST_WITH_TESTS OFF CACHE BOOL "" FORCE)
+set(DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF CACHE BOOL "" FORCE)
+set(DOCTEST_NO_INSTALL ON CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    doctest
+    GIT_REPOSITORY https://github.com/doctest/doctest.git
+    GIT_TAG v2.4.12
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(doctest)
+target_link_libraries(alpha_tests PRIVATE doctest::doctest)
 
 if(APPLE)
     target_link_libraries(alpha_platform PRIVATE "-framework CoreFoundation -framework IOKit -framework CoreVideo")

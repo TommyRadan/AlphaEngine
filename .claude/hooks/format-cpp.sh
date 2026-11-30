@@ -29,7 +29,7 @@ root=${CLAUDE_PROJECT_DIR:-$(git -C "$(dirname "$file")" rev-parse --show-toplev
 [ -n "$root" ] || exit 0
 case "$file" in
     "$root"/core/* | "$root"/platform/* | "$root"/runtime/* | "$root"/assets/* | \
-        "$root"/rendering_engine/* | "$root"/editor/* | "$root"/external/*) ;;
+        "$root"/rendering_engine/* | "$root"/editor/* | "$root"/external/* | "$root"/tests/*) ;;
     *) exit 0 ;;
 esac
 

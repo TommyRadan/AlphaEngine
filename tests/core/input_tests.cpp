@@ -1,0 +1,417 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <core/event.hpp>
+#include <core/event_engine.hpp>
+#include <core/input.hpp>
+#include <core/subscription.hpp>
+#include <tests/support/test_support.hpp>
+
+// core::input reads nothing from the OS: it follows the raw input events platform::window emits on the bus, so
+// each test drives it by emitting those events itself.
+
+namespace
+{
+    // An input subsystem wired to its own event bus, quit again when the test is done.
+    struct input_fixture
+    {
+        explicit input_fixture(unsigned int players = 4, core::input_settings settings = {})
+        {
+            settings.max_players = players;
+            input.init(bus, settings);
+        }
+
+        ~input_fixture()
+        {
+            input.quit();
+        }
+
+        input_fixture(const input_fixture&) = delete;
+        input_fixture& operator=(const input_fixture&) = delete;
+
+        void press(core::key_code key)
+        {
+            bus.emit<core::key_down>(key);
+        }
+
+        void release(core::key_code key)
+        {
+            bus.emit<core::key_up>(key);
+        }
+
+        void connect(std::uint32_t id)
+        {
+            bus.emit<core::gamepad_connected>(id);
+        }
+
+        void disconnect(std::uint32_t id)
+        {
+            bus.emit<core::gamepad_disconnected>(id);
+        }
+
+        void button(std::uint32_t id, core::gamepad_button_code code, bool pressed)
+        {
+            bus.emit<core::gamepad_button>(id, code, pressed);
+        }
+
+        void axis(std::uint32_t id, core::gamepad_axis_code code, float value)
+        {
+            bus.emit<core::gamepad_axis>(id, code, value);
+        }
+
+        core::event_bus bus;
+        core::input input;
+    };
+
+    struct assignment
+    {
+        std::uint32_t id;
+        int previous;
+        int player;
+
+        bool operator==(const assignment&) const = default;
+    };
+} // namespace
+
+TEST_CASE("input: a bound key drives the action's held state live and its edges per fixed step")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+
+    CHECK_FALSE(input.is_action_down("jump"));
+
+    fixture.press(core::key_code::space);
+    // Held is live; the edge waits for the next fixed step to latch it.
+    CHECK(input.is_action_down("jump"));
+    CHECK_FALSE(input.was_action_pressed("jump"));
+
+    input.begin_step();
+    CHECK(input.was_action_pressed("jump"));
+    CHECK_FALSE(input.was_action_released("jump"));
+
+    // The edge answers for one step only.
+    input.begin_step();
+    CHECK_FALSE(input.was_action_pressed("jump"));
+    CHECK(input.is_action_down("jump"));
+
+    fixture.release(core::key_code::space);
+    CHECK_FALSE(input.is_action_down("jump"));
+    input.begin_step();
+    CHECK(input.was_action_released("jump"));
+    CHECK_FALSE(input.was_action_pressed("jump"));
+    input.begin_step();
+    CHECK_FALSE(input.was_action_released("jump"));
+}
+
+TEST_CASE("input: a tap within one step reports both edges for that step")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.bind_action("fire", {core::action_binding::from_key(core::key_code::f)});
+
+    fixture.press(core::key_code::f);
+    fixture.release(core::key_code::f);
+    CHECK_FALSE(input.is_action_down("fire"));
+    input.begin_step();
+    CHECK(input.was_action_pressed("fire"));
+    CHECK(input.was_action_released("fire"));
+}
+
+TEST_CASE("input: an action is down while any of its bindings is, and unrelated keys do nothing")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.bind_action(
+        "jump",
+        {core::action_binding::from_key(core::key_code::space), core::action_binding::from_key(core::key_code::w)});
+
+    fixture.press(core::key_code::q);
+    input.begin_step();
+    CHECK_FALSE(input.is_action_down("jump"));
+    CHECK_FALSE(input.was_action_pressed("jump"));
+
+    fixture.press(core::key_code::w);
+    fixture.press(core::key_code::space);
+    fixture.release(core::key_code::w);
+    CHECK(input.is_action_down("jump"));
+    fixture.release(core::key_code::space);
+    CHECK_FALSE(input.is_action_down("jump"));
+
+    // A name nothing was bound to, and an out-of-range player, read as inactive.
+    CHECK_FALSE(input.is_action_down("unbound"));
+    CHECK_FALSE(input.is_action_down(17, "jump"));
+    CHECK(input.get_axis(-1, "jump") == 0.0f);
+}
+
+TEST_CASE("input: a key-pair axis reads -1, 0 or +1 and a gamepad axis applies its dead zone")
+{
+    input_fixture fixture{1};
+    core::input& input = fixture.input;
+    input.bind_axis("move_x",
+                    {core::axis_binding::from_gamepad_axis(core::gamepad_axis_code::left_x, 0.2f),
+                     core::axis_binding::from_key_pair(core::key_code::a, core::key_code::d)});
+
+    CHECK(input.get_axis("move_x") == 0.0f);
+    fixture.press(core::key_code::d);
+    CHECK(input.get_axis("move_x") == 1.0f);
+    fixture.press(core::key_code::a);
+    CHECK(input.get_axis("move_x") == 0.0f);
+    fixture.release(core::key_code::d);
+    CHECK(input.get_axis("move_x") == -1.0f);
+    fixture.release(core::key_code::a);
+
+    fixture.connect(5);
+    fixture.axis(5, core::gamepad_axis_code::left_x, 0.1f);
+    CHECK(input.get_axis("move_x") == 0.0f);
+    // Outside the dead zone the rest of the range is rescaled to [0, 1]: 0.6 is halfway from 0.2 to 1.
+    fixture.axis(5, core::gamepad_axis_code::left_x, -0.6f);
+    CHECK(input.get_axis("move_x") == doctest::Approx(-0.5f));
+    fixture.axis(5, core::gamepad_axis_code::left_x, 1.0f);
+    CHECK(input.get_axis("move_x") == doctest::Approx(1.0f));
+}
+
+TEST_CASE("input: connected gamepads go to the lowest free player, and a reconnect to the player it had")
+{
+    input_fixture fixture{2};
+    core::input& input = fixture.input;
+    std::vector<assignment> changes;
+    const core::subscription watch = fixture.bus.subscribe<core::gamepad_assignment_changed>(
+        [&](const core::gamepad_assignment_changed& e)
+        { changes.push_back(assignment{e.m_id, e.m_previous_player, e.m_player}); });
+
+    CHECK(input.max_players() == 2);
+    fixture.connect(10);
+    fixture.connect(11);
+    CHECK(input.gamepad_player(10) == 0);
+    CHECK(input.gamepad_player(11) == 1);
+    CHECK(input.player_gamepad(0) == std::optional<std::uint32_t>{10});
+    CHECK(input.player_gamepad(1) == std::optional<std::uint32_t>{11});
+
+    // Every player already has one: the third drives nobody.
+    fixture.connect(12);
+    CHECK(input.gamepad_player(12) == core::input::k_no_player);
+
+    CHECK(changes == std::vector<assignment>{{10, -1, 0}, {11, -1, 1}});
+
+    // A disconnect frees the player but remembers the pairing.
+    changes.clear();
+    fixture.disconnect(11);
+    CHECK(input.gamepad_player(11) == core::input::k_no_player);
+    CHECK_FALSE(input.player_gamepad(1).has_value());
+    CHECK(changes == std::vector<assignment>{{11, 1, -1}});
+
+    fixture.connect(11);
+    CHECK(input.gamepad_player(11) == 1);
+
+    // An explicit unassign forgets the pairing: the next connect of that id goes to the lowest free player.
+    input.unassign_gamepad(10);
+    CHECK_FALSE(input.player_gamepad(0).has_value());
+    fixture.disconnect(10);
+    fixture.disconnect(11);
+    fixture.connect(10);
+    CHECK(input.gamepad_player(10) == 0);
+}
+
+TEST_CASE("input: assign_gamepad refuses an unknown pad, an out-of-range player and a player that has one")
+{
+    input_fixture fixture{2};
+    core::input& input = fixture.input;
+    fixture.connect(1);
+    fixture.connect(2);
+    fixture.connect(3);
+    REQUIRE(input.gamepad_player(3) == core::input::k_no_player);
+
+    CHECK_FALSE(input.assign_gamepad(99, 0));
+    CHECK_FALSE(input.assign_gamepad(3, 2));
+    CHECK_FALSE(input.assign_gamepad(3, -1));
+    CHECK_FALSE(input.assign_gamepad(3, 1));
+    CHECK(input.gamepad_player(3) == core::input::k_no_player);
+
+    // Re-assigning a pad to the player it already drives is a success that changes nothing.
+    CHECK(input.assign_gamepad(1, 0));
+
+    input.unassign_gamepad(2);
+    CHECK(input.assign_gamepad(3, 1));
+    CHECK(input.gamepad_player(3) == 1);
+    CHECK(input.player_gamepad(1) == std::optional<std::uint32_t>{3});
+}
+
+TEST_CASE("input: each player's actions read only the devices assigned to that player")
+{
+    input_fixture fixture{2};
+    core::input& input = fixture.input;
+    input.bind_action("jump",
+                      {core::action_binding::from_key(core::key_code::space),
+                       core::action_binding::from_gamepad_button(core::gamepad_button_code::south)});
+
+    fixture.connect(20);
+    fixture.connect(21);
+
+    fixture.button(21, core::gamepad_button_code::south, true);
+    CHECK_FALSE(input.is_action_down(0, "jump"));
+    CHECK(input.is_action_down(1, "jump"));
+    input.begin_step();
+    CHECK_FALSE(input.was_action_pressed(0, "jump"));
+    CHECK(input.was_action_pressed(1, "jump"));
+
+    // The keyboard starts on player 0.
+    CHECK(input.keyboard_player() == 0);
+    fixture.press(core::key_code::space);
+    CHECK(input.is_action_down(0, "jump"));
+
+    // Disconnecting a pad releases what it held for its player.
+    fixture.disconnect(21);
+    CHECK_FALSE(input.is_action_down(1, "jump"));
+    input.begin_step();
+    CHECK(input.was_action_released(1, "jump"));
+}
+
+TEST_CASE("input: moving the keyboard to another player releases what the previous one held")
+{
+    input_fixture fixture{2};
+    core::input& input = fixture.input;
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+
+    fixture.press(core::key_code::space);
+    input.begin_step();
+    REQUIRE(input.was_action_pressed(0, "jump"));
+
+    input.assign_keyboard(1);
+    CHECK(input.keyboard_player() == 1);
+    CHECK_FALSE(input.is_action_down(0, "jump"));
+    CHECK(input.is_action_down(1, "jump"));
+    input.begin_step();
+    CHECK(input.was_action_released(0, "jump"));
+
+    // An out-of-range player is refused.
+    input.assign_keyboard(5);
+    CHECK(input.keyboard_player() == 1);
+}
+
+TEST_CASE("input: rebind_action replaces one player's bindings and leaves the others")
+{
+    input_fixture fixture{2};
+    core::input& input = fixture.input;
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    input.rebind_action(1, "jump", {core::action_binding::from_key(core::key_code::j)});
+
+    fixture.press(core::key_code::j);
+    CHECK_FALSE(input.is_action_down(0, "jump"));
+    input.assign_keyboard(1);
+    CHECK(input.is_action_down(1, "jump"));
+    fixture.release(core::key_code::j);
+
+    fixture.press(core::key_code::space);
+    CHECK_FALSE(input.is_action_down(1, "jump"));
+}
+
+TEST_CASE("input: binding overrides from settings replace the compiled bindings for every player")
+{
+    core::input_settings settings;
+    settings.bindings["jump"] = {"key:k", "gamepad_button:north"};
+    settings.bindings["broken"] = {"key:not_a_key"};
+    input_fixture fixture{2, settings};
+    core::input& input = fixture.input;
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    input.bind_action("broken", {core::action_binding::from_key(core::key_code::b)});
+
+    fixture.press(core::key_code::space);
+    CHECK_FALSE(input.is_action_down("jump"));
+    fixture.press(core::key_code::k);
+    CHECK(input.is_action_down("jump"));
+
+    // An override with no usable entry keeps the compiled default.
+    fixture.press(core::key_code::b);
+    CHECK(input.is_action_down("broken"));
+}
+
+TEST_CASE("input: per-player rebinds survive a save and load of the user bindings file")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.path() / "bindings" / "input.json";
+
+    {
+        input_fixture fixture{2};
+        core::input& input = fixture.input;
+        input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+        input.bind_axis("move_x", {core::axis_binding::from_key_pair(core::key_code::a, core::key_code::d)});
+        input.rebind_action(1,
+                            "jump",
+                            {core::action_binding::from_key(core::key_code::j),
+                             core::action_binding::from_gamepad_axis(core::gamepad_axis_code::right_trigger,
+                                                                     core::axis_sign::positive)});
+        input.rebind_axis(
+            1, "move_x", {core::axis_binding::from_key_pair(core::key_code::left, core::key_code::right)});
+        REQUIRE(input.save_user_bindings(file));
+    }
+
+    // Only the rebinds are written, never the shared defaults.
+    const nlohmann::json saved = nlohmann::json::parse(tests::read_file(file));
+    CHECK(saved["players"].size() == 1);
+    CHECK(saved["players"]["1"]["actions"]["jump"] == nlohmann::json{"key:j", "gamepad_axis:right_trigger+"});
+    CHECK(saved["players"]["1"]["axes"]["move_x"] == nlohmann::json{"key_pair:left,right"});
+
+    input_fixture fixture{2};
+    core::input& input = fixture.input;
+    // Loaded before the game binds its actions, as the engine does it.
+    REQUIRE(input.load_user_bindings(file));
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    input.bind_axis("move_x", {core::axis_binding::from_key_pair(core::key_code::a, core::key_code::d)});
+
+    input.assign_keyboard(1);
+    fixture.press(core::key_code::space);
+    CHECK_FALSE(input.is_action_down(1, "jump"));
+    fixture.press(core::key_code::j);
+    CHECK(input.is_action_down(1, "jump"));
+    fixture.press(core::key_code::right);
+    CHECK(input.get_axis(1, "move_x") == 1.0f);
+
+    // Player 0 kept the defaults.
+    input.assign_keyboard(0);
+    CHECK(input.is_action_down(0, "jump"));
+    CHECK(input.get_axis(0, "move_x") == 0.0f);
+
+    // Saving again writes the same document.
+    const std::filesystem::path again = directory.path() / "again.json";
+    REQUIRE(input.save_user_bindings(again));
+    CHECK(nlohmann::json::parse(tests::read_file(again)) == saved);
+}
+
+TEST_CASE("input: a missing or malformed user bindings file is refused")
+{
+    tests::temporary_directory directory;
+    input_fixture fixture;
+    CHECK_FALSE(fixture.input.load_user_bindings(directory.path() / "missing.json"));
+    CHECK_FALSE(fixture.input.load_user_bindings(directory.write_file("broken.json", "{ \"players\": ")));
+    CHECK_FALSE(fixture.input.load_user_bindings(directory.write_file("shape.json", R"({"players": []})")));
+}
+
+TEST_CASE("input: an input context that blocks lower layers hides every action it does not list")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    input.bind_action("pause", {core::action_binding::from_key(core::key_code::escape)});
+    fixture.press(core::key_code::space);
+    fixture.press(core::key_code::escape);
+
+    input.push_context(core::input_context{"menu", {"pause"}, {}, true});
+    CHECK(input.top_context() == "menu");
+    CHECK_FALSE(input.is_action_down("jump"));
+    CHECK(input.is_action_down("pause"));
+
+    input.pop_context();
+    CHECK(input.top_context().empty());
+    CHECK(input.is_action_down("jump"));
+}

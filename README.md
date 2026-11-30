@@ -33,6 +33,7 @@ required for them:
 - KTX-Software (`v4.4.2`)
 - Lua (`v5.4.8`)
 - sol2 (`v3.5.0`)
+- doctest (`v2.4.12`, the unit tests only)
 
 Vendored under `vendor/`: stb and cgltf.
 
@@ -63,6 +64,13 @@ Visual Studio generator). Run it from the repository root:
 
 `--help` lists every setting.
 
+Unit tests (no window or GPU needed):
+
+```
+cmake --build build --target alpha_tests
+./Binaries/alpha_tests
+```
+
 Formatting and naming checks:
 
 ```
@@ -72,10 +80,10 @@ Formatting and naming checks:
 
 On Linux, `scripts/check.sh` runs the checks CI runs on a pull request:
 SPDX lines, clang-format and clang-tidy on the changed files, the build,
-and a headless smoke run on Mesa's software Vulkan driver with the
-validation layer. Besides the packages above it needs `clang-format-18`,
-`clang-tidy-18`, `libc++-18-dev`, `libc++abi-18-dev`, `xvfb`,
-`mesa-vulkan-drivers` and `vulkan-validationlayers`. `scripts/check.sh
+the unit tests, and a headless smoke run on Mesa's software Vulkan driver
+with the validation layer. Besides the packages above it needs
+`clang-format-18`, `clang-tidy-18`, `libc++-18-dev`, `libc++abi-18-dev`,
+`xvfb`, `mesa-vulkan-drivers` and `vulkan-validationlayers`. `scripts/check.sh
 --help` lists its options, and `CMakePresets.json` names the Linux build
 configurations (`cmake --preset debug`).
 
