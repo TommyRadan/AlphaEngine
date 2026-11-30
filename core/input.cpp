@@ -445,6 +445,62 @@ namespace core
             }
             return std::nullopt;
         }
+
+        // The saved form of one binding for save_user_bindings: the bare binding string while every tuning
+        // value is the default, so the file stays in the plain-string form, or an object carrying the string
+        // under "binding" and the tuning values its source reads beside it.
+        std::optional<nlohmann::json> action_binding_to_json(const action_binding& binding)
+        {
+            auto text = action_binding_to_string(binding);
+            if (!text.has_value())
+            {
+                return std::nullopt;
+            }
+            if (binding.source != action_source::gamepad_axis || binding.threshold == action_binding{}.threshold)
+            {
+                return nlohmann::json(std::move(*text));
+            }
+            return nlohmann::json{{"binding", std::move(*text)}, {"threshold", binding.threshold}};
+        }
+
+        std::optional<nlohmann::json> axis_binding_to_json(const axis_binding& binding)
+        {
+            auto text = axis_binding_to_string(binding);
+            if (!text.has_value())
+            {
+                return std::nullopt;
+            }
+            const axis_binding defaults;
+            const bool tuned_dead_zone =
+                binding.source == axis_source::gamepad_axis && binding.dead_zone != defaults.dead_zone;
+            const bool tuned_scale = binding.scale != defaults.scale;
+            if (!tuned_dead_zone && !tuned_scale)
+            {
+                return nlohmann::json(std::move(*text));
+            }
+            nlohmann::json entry = nlohmann::json::object({{"binding", std::move(*text)}});
+            if (tuned_dead_zone)
+            {
+                entry["dead_zone"] = binding.dead_zone;
+            }
+            if (tuned_scale)
+            {
+                entry["scale"] = binding.scale;
+            }
+            return entry;
+        }
+
+        // Reads the optional number @p key of a saved binding object, or nothing when it is absent or not a
+        // number.
+        std::optional<float> read_tuning_value(const nlohmann::json& entry, const char* key)
+        {
+            const auto it = entry.find(key);
+            if (it == entry.end() || !it->is_number())
+            {
+                return std::nullopt;
+            }
+            return it->get<float>();
+        }
     } // namespace
 
     action_binding action_binding::from_key(key_code code)
@@ -891,10 +947,14 @@ namespace core
                 continue;
             }
             std::vector<action_binding> parsed;
-            for (const std::string& token : it->second)
+            for (const pending_binding& entry : it->second)
             {
-                if (const auto binding = parse_action_binding(token))
+                if (auto binding = parse_action_binding(entry.token))
                 {
+                    if (entry.threshold.has_value())
+                    {
+                        binding->threshold = *entry.threshold;
+                    }
                     parsed.push_back(*binding);
                 }
                 else
@@ -902,7 +962,7 @@ namespace core
                     LOG_WRN("input: player %d action '%s' user binding '%s' is not recognised; ignoring it",
                             player,
                             name.c_str(),
-                            token.c_str());
+                            entry.token.c_str());
                 }
             }
             if (parsed.empty())
@@ -936,10 +996,18 @@ namespace core
                 continue;
             }
             std::vector<axis_binding> parsed;
-            for (const std::string& token : it->second)
+            for (const pending_binding& entry : it->second)
             {
-                if (const auto binding = parse_axis_binding(token))
+                if (auto binding = parse_axis_binding(entry.token))
                 {
+                    if (entry.dead_zone.has_value())
+                    {
+                        binding->dead_zone = *entry.dead_zone;
+                    }
+                    if (entry.scale.has_value())
+                    {
+                        binding->scale = *entry.scale;
+                    }
                     parsed.push_back(*binding);
                 }
                 else
@@ -947,7 +1015,7 @@ namespace core
                     LOG_WRN("input: player %d axis '%s' user binding '%s' is not recognised; ignoring it",
                             player,
                             name.c_str(),
-                            token.c_str());
+                            entry.token.c_str());
                 }
             }
             if (parsed.empty())
@@ -1405,15 +1473,32 @@ namespace core
                                 name.c_str());
                         continue;
                     }
-                    std::vector<std::string> tokens;
-                    for (const auto& token : list)
+                    std::vector<pending_binding> entries_read;
+                    for (const auto& item : list)
                     {
-                        if (token.is_string())
+                        // A bare binding string, or an object with the string under "binding" and its tuning
+                        // values beside it (see save_user_bindings).
+                        if (item.is_string())
                         {
-                            tokens.push_back(token.get<std::string>());
+                            entries_read.push_back(pending_binding{item.get<std::string>(), {}, {}, {}});
+                        }
+                        else if (item.is_object() && item.contains("binding") && item["binding"].is_string())
+                        {
+                            entries_read.push_back(pending_binding{item["binding"].get<std::string>(),
+                                                                   read_tuning_value(item, "threshold"),
+                                                                   read_tuning_value(item, "dead_zone"),
+                                                                   read_tuning_value(item, "scale")});
+                        }
+                        else
+                        {
+                            LOG_WRN("input: %s player %d's '%s' has an entry that is neither a binding string "
+                                    "nor a binding object; skipping it",
+                                    os::path_to_utf8(path).c_str(),
+                                    player,
+                                    name.c_str());
                         }
                     }
-                    target[name] = std::move(tokens);
+                    target[name] = std::move(entries_read);
                     ++entries;
                 }
             }
@@ -1444,9 +1529,9 @@ namespace core
                 nlohmann::json tokens = nlohmann::json::array();
                 for (const binding_slot& slot : it->second.bindings)
                 {
-                    if (const auto text = action_binding_to_string(slot.value))
+                    if (auto entry = action_binding_to_json(slot.value))
                     {
-                        tokens.push_back(*text);
+                        tokens.push_back(std::move(*entry));
                     }
                 }
                 if (!tokens.empty())
@@ -1467,9 +1552,9 @@ namespace core
                 nlohmann::json tokens = nlohmann::json::array();
                 for (const axis_binding& binding : it->second.bindings)
                 {
-                    if (const auto text = axis_binding_to_string(binding))
+                    if (auto entry = axis_binding_to_json(binding))
                     {
-                        tokens.push_back(*text);
+                        tokens.push_back(std::move(*entry));
                     }
                 }
                 if (!tokens.empty())

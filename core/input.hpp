@@ -374,8 +374,11 @@ namespace core
          *        through @ref listen_for_next_input or @ref load_user_bindings) have set, not the shared
          *        defaults @ref bind_action / @ref bind_axis registered — to @p path as JSON:
          *        `{"players": {"<index>": {"actions": {"<name>": ["<binding string>", ...]}, "axes": {...}}}}`,
-         *        the same binding-string grammar @ref input_settings::bindings uses. A binding
-         *        @ref load_user_bindings' inverse cannot spell (none in this version) is left out of its list.
+         *        the same binding-string grammar @ref input_settings::bindings uses. A binding whose tuning
+         *        differs from the defaults is written as an object instead of a bare string, the string under
+         *        `"binding"` and beside it `"threshold"` (a gamepad-axis action), `"dead_zone"` (a gamepad-axis
+         *        axis) and `"scale"` (any axis), so a load restores every field; @ref load_user_bindings reads
+         *        both forms. A binding the grammar cannot spell (none in this version) is left out of its list.
          * @return false, logged, when @p path cannot be written.
          */
         bool save_user_bindings(const std::filesystem::path& path) const;
@@ -447,13 +450,23 @@ namespace core
             std::optional<std::uint32_t> assigned_gamepad;
         };
 
+        // One saved binding read by load_user_bindings: its binding-string token and the tuning values the
+        // grammar has no field for, each present only when the file names it.
+        struct pending_binding
+        {
+            std::string token;
+            std::optional<float> threshold;
+            std::optional<float> dead_zone;
+            std::optional<float> scale;
+        };
+
         // A per-player rebind read by load_user_bindings, held as raw binding-string tokens (the grammar
         // parses against the engine's enums, not against JSON) until the matching bind_action / bind_axis call
         // applies it.
         struct pending_player_bindings
         {
-            std::unordered_map<std::string, std::vector<std::string>> actions;
-            std::unordered_map<std::string, std::vector<std::string>> axes;
+            std::unordered_map<std::string, std::vector<pending_binding>> actions;
+            std::unordered_map<std::string, std::vector<pending_binding>> axes;
         };
 
         struct listen_state
