@@ -867,6 +867,10 @@ jobs:
           key: ccache-macos-appleclang-${{ matrix.configuration }}-${{ github.sha }}
           restore-keys: ccache-macos-appleclang-${{ matrix.configuration }}-
 
+      # SDL3, glslang and Jolt build with precompiled headers, and ccache
+      # does not cache a compile that uses one, close to half of the
+      # build's compiles. Without them every compile is cacheable, so a
+      # warm cache serves the whole build.
       - name: Configure
         run: |
           cmake -S . -B build \
@@ -876,6 +880,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
 
       - name: Build engine, demos and unit tests
