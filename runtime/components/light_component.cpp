@@ -5,74 +5,11 @@
 
 #include <core/log.hpp>
 #include <core/math/math.hpp>
-#include <rendering_engine/lighting/ambient_light.hpp>
-#include <rendering_engine/lighting/directional_light.hpp>
-#include <rendering_engine/lighting/point_light.hpp>
-#include <rendering_engine/lighting/spot_light.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
 runtime::light_component::light_component(std::unique_ptr<rendering_engine::light> light) : m_light{std::move(light)} {}
-
-runtime::light_component runtime::light_component::clone() const
-{
-    if (!m_light)
-    {
-        return light_component{};
-    }
-
-    std::unique_ptr<rendering_engine::light> copy;
-    switch (m_light->type())
-    {
-    case rendering_engine::light_type::ambient:
-        copy = std::make_unique<rendering_engine::ambient_light>();
-        break;
-    case rendering_engine::light_type::directional:
-    {
-        const auto& source = static_cast<const rendering_engine::directional_light&>(*m_light);
-        auto directional = std::make_unique<rendering_engine::directional_light>();
-        directional->cast_shadow = source.cast_shadow;
-        copy = std::move(directional);
-        break;
-    }
-    case rendering_engine::light_type::point:
-    {
-        const auto& source = static_cast<const rendering_engine::point_light&>(*m_light);
-        auto point = std::make_unique<rendering_engine::point_light>();
-        point->range = source.range;
-        point->constant_attenuation = source.constant_attenuation;
-        point->linear_attenuation = source.linear_attenuation;
-        point->quadratic_attenuation = source.quadratic_attenuation;
-        point->cast_shadow = source.cast_shadow;
-        copy = std::move(point);
-        break;
-    }
-    case rendering_engine::light_type::spot:
-    {
-        const auto& source = static_cast<const rendering_engine::spot_light&>(*m_light);
-        auto spot = std::make_unique<rendering_engine::spot_light>();
-        spot->range = source.range;
-        spot->constant_attenuation = source.constant_attenuation;
-        spot->linear_attenuation = source.linear_attenuation;
-        spot->quadratic_attenuation = source.quadratic_attenuation;
-        spot->outer_angle = source.outer_angle;
-        spot->inner_angle = source.inner_angle;
-        spot->cast_shadow = source.cast_shadow;
-        copy = std::move(spot);
-        break;
-    }
-    }
-    if (!copy)
-    {
-        LOG_WRN("runtime::light_component::clone: unhandled light_type %d; the clone owns no light",
-                static_cast<int>(m_light->type()));
-        return light_component{};
-    }
-    copy->color = m_light->color;
-    copy->intensity = m_light->intensity;
-    return light_component{std::move(copy)};
-}
 
 void runtime::light_component::on_attach(node& owner)
 {

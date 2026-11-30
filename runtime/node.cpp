@@ -5,7 +5,13 @@
 
 #include <algorithm>
 #include <cassert>
+#include <optional>
+#include <string>
 
+#include <core/log.hpp>
+#include <runtime/components/behavior_component.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
 
 runtime::node::node()
@@ -272,8 +278,55 @@ void runtime::node::copy_components_from(node& source)
     {
         return;
     }
+    const type_registry& registry = default_type_registry();
+    // What a copy's factories and setters work through: the engine of the
+    // scene the copy is made in, as a scene load into it would use.
+    const engine_services* services = services_of(*this);
     for (const uint32_t type : source.m_component_order)
     {
+        if (type == component_type_id<behavior_component>())
+        {
+            const behavior_component* holder = source.get_component<behavior_component>();
+            std::optional<behavior_component> copy =
+                holder != nullptr ? holder->clone(services) : std::optional<behavior_component>{};
+            if (copy.has_value())
+            {
+                add_component(std::move(*copy));
+            }
+            continue;
+        }
+
+        // A registered component is copied field by field through the
+        // registry: built by its factory, given the source's fields, then
+        // attached as add_component attaches.
+        const type_info* registered = registry.find(component_type_info(type));
+        if (registered != nullptr && registered->category == type_category::component)
+        {
+            const void* original = registered->find(source);
+            const std::string refused =
+                registered->uncopyable_reason ? registered->uncopyable_reason(original) : std::string{};
+            if (!refused.empty())
+            {
+                LOG_WRN("runtime::node: %s left off the clone of '%s': %s",
+                        registered->name.c_str(),
+                        source.m_name.c_str(),
+                        refused.c_str());
+                continue;
+            }
+            registered->attach(*this,
+                               [&](void* copy)
+                               {
+                                   if (!registered->copy(original, copy, services))
+                                   {
+                                       LOG_WRN("runtime::node: a field of %s could not be copied to the clone of '%s'",
+                                               registered->name.c_str(),
+                                               source.m_name.c_str());
+                                   }
+                                   return true;
+                               });
+            continue;
+        }
+
         component_handle handle = source.m_store->clone_into(
             type, source.component_handle_of(type), *m_store, component_store::owner_record{this, &m_visit});
         if (!handle.valid())

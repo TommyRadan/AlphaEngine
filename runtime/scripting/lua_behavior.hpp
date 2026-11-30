@@ -239,12 +239,6 @@ namespace runtime
         void on_disable() override;
         void on_destroy() override;
 
-        /**
-         * @brief A behaviour running the same script, with this one's
-         *        property values (not the rest of its @c self).
-         */
-        std::unique_ptr<behavior> clone() const override;
-
     private:
         // The host re-binds a behaviour on a hot reload and detaches it on
         // shutdown.

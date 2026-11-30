@@ -261,6 +261,25 @@ TEST_CASE("behaviour: a clone copies every behaviour that can be copied, in orde
     CHECK_FALSE(fixture.scene.clone(lone).has_component<runtime::behavior_component>());
 }
 
+TEST_CASE("behaviour: a clone copies a behaviour of a registered type through its reflected fields")
+{
+    scene_fixture fixture;
+    runtime::node& original = fixture.scene.create_node(core::string_id{"original"});
+    auto* source = runtime::add_behavior<named_behavior>(original);
+    REQUIRE(source != nullptr);
+    source->label = "named";
+
+    runtime::node& copy = fixture.scene.clone(original);
+    const runtime::behavior_component* holder = copy.get_component<runtime::behavior_component>();
+    REQUIRE(holder != nullptr);
+    REQUIRE(holder->size() == 1);
+    auto* cloned = dynamic_cast<named_behavior*>(holder->at(0));
+    REQUIRE(cloned != nullptr);
+    CHECK(cloned != source);
+    CHECK(cloned->label == "named");
+    CHECK(&cloned->owner() == &copy);
+}
+
 TEST_CASE("behaviour: every behaviour on a node saves and loads, in order")
 {
     scene_fixture fixture;

@@ -432,29 +432,38 @@ namespace runtime
     animator_component::animator_component(animator_component&& other) noexcept = default;
     animator_component& animator_component::operator=(animator_component&& other) noexcept = default;
 
-    animator_component animator_component::clone() const
+    struct animator_component::playback_state
+    {
+        std::vector<layer> layers;
+        std::vector<machine_state> states;
+        std::vector<transition> transitions;
+        std::size_t current_state{no_clip};
+    };
+
+    std::shared_ptr<const animator_component::playback_state> animator_component::playback_snapshot() const
     {
         if (!m_impl)
         {
-            return animator_component{};
+            return nullptr;
         }
+        return std::make_shared<const playback_state>(
+            playback_state{m_impl->layers, m_impl->states, m_impl->transitions, m_impl->current_state});
+    }
 
-        animator_component copy{m_impl->skeleton, m_impl->clips};
-        copy.m_impl->states = m_impl->states;
-        copy.m_impl->transitions = m_impl->transitions;
-        copy.m_impl->current_state = m_impl->current_state;
-        // Same layers, so the copy samples the same pose the source does
-        // right now; apply() re-runs once a skin or node is bound to it.
-        copy.m_impl->layers = m_impl->layers;
-        copy.m_impl->needs_apply = true;
-
-        if (!m_impl->node_bindings.empty() || !m_impl->skin_bindings.empty())
+    void animator_component::restore_playback(const std::shared_ptr<const playback_state>& state)
+    {
+        if (!m_impl || state == nullptr)
         {
-            LOG_WRN("runtime::animator_component::clone: node and skin bindings are not copied "
-                    "(a binding cannot be told apart from one outside the cloned subtree); "
-                    "bind_node/bind_skin the clone again");
+            return;
         }
-        return copy;
+        m_impl->states = state->states;
+        m_impl->transitions = state->transitions;
+        m_impl->current_state = state->current_state;
+        // Same layers, so this animator samples the same pose the one the
+        // state was taken from does; apply() re-runs once a skin or node is
+        // bound to it.
+        m_impl->layers = state->layers;
+        m_impl->needs_apply = true;
     }
 
     void animator_component::bind_node(std::size_t joint, node& target, const core::math::quat& pre_rotation)

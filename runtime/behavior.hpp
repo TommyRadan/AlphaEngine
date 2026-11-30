@@ -98,12 +98,16 @@ namespace runtime
      * @ref runtime::behavior_component; on one node they run in the order
      * they were added. See the file notes for when each hook runs.
      *
-     * **Cloning.** @c scene::clone copies a behaviour only if its type
-     * opts in by overriding @ref clone; the default declines, and the copy
-     * of the node is left without that behaviour (with a warning). The usual
-     * implementation is @c std::make_unique<my_behavior>(*this): copying a
-     * behaviour copies the derived state only, and the copy gets its own
-     * owner, @ref on_enable and @ref on_start once it is attached.
+     * **Cloning.** @c scene::clone copies a behaviour of a registered type
+     * through the type registry (runtime/reflection.hpp): a new instance
+     * from the type's factory, given the source's reflected fields — the
+     * same state a scene file carries. A behaviour of a type with no
+     * registered name is copied only if its type opts in by overriding
+     * @ref clone; the default declines, and the copy of the node is left
+     * without that behaviour (with a warning). The usual implementation is
+     * @c std::make_unique<my_behavior>(*this): copying a behaviour copies
+     * the derived state only. Either way the copy gets its own owner,
+     * @ref on_enable and @ref on_start once it is attached.
      */
     struct behavior
     {
@@ -180,6 +184,8 @@ namespace runtime
         /**
          * @brief A fresh copy of this behaviour for @c scene::clone, or
          *        @c nullptr (the default) when the type cannot be cloned.
+         *        Asked only of a behaviour whose type has no registered name;
+         *        a registered one is copied through its reflected fields.
          */
         virtual std::unique_ptr<behavior> clone() const
         {

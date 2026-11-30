@@ -12,11 +12,6 @@
 
 runtime::audio_source_component::audio_source_component(config cfg) : m_config{std::move(cfg)} {}
 
-runtime::audio_source_component runtime::audio_source_component::clone() const
-{
-    return audio_source_component{m_config};
-}
-
 void runtime::audio_source_component::on_attach(node& owner)
 {
     const engine_services* services = services_of(owner);

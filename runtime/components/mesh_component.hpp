@@ -123,17 +123,6 @@ namespace runtime
         void extract(const node& owner);
 
         /**
-         * @brief A new component drawing the same cached mesh with the same
-         *        material, for @c scene::clone.
-         *
-         * Only a component built from a @ref rendering_engine::mesh_asset can
-         * be cloned — the copy shares the upload; one built from a private
-         * mesh upload has no source data left to copy, so its clone is empty
-         * (with a warning).
-         */
-        mesh_component clone() const;
-
-        /**
          * @brief Sets the joint palette a skinning material draws the mesh
          *        with: one matrix per joint the vertices' joint indices name,
          *        each mapping the mesh's bind-pose space onto that joint's

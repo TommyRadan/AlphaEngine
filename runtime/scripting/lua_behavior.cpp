@@ -228,24 +228,6 @@ void runtime::lua_behavior::on_destroy()
     call("on_destroy");
 }
 
-std::unique_ptr<runtime::behavior> runtime::lua_behavior::clone() const
-{
-    auto copy = std::make_unique<lua_behavior>(m_host);
-    copy->set_script(m_script);
-    if (is_loaded() && copy->is_loaded())
-    {
-        const instance& source = *m_instance;
-        instance& target = *copy->m_instance;
-        for (const scripting::script_property& property : source.script->properties)
-        {
-            target.self.raw_set(
-                property.name,
-                scripting::copy_value(source.host->lua, source.self.raw_get<sol::object>(property.name)));
-        }
-    }
-    return copy;
-}
-
 std::vector<runtime::field_info> runtime::lua_behavior::property_fields() const
 {
     std::vector<field_info> fields;

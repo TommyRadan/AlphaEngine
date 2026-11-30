@@ -84,15 +84,6 @@ namespace runtime
         void on_active_changed(node& owner, bool active);
 
         /**
-         * @brief A new component with the same @ref config, for @c scene::clone.
-         *
-         * The clone starts with nothing playing (its own @c on_attach applies
-         * @ref config::play_on_attach again) rather than sharing this
-         * source's live voice.
-         */
-        audio_source_component clone() const;
-
-        /**
          * @brief Starts (or restarts) playback of @ref config::clip. No-op if it has none, or before the
          *        component is attached to a node of a scene with an audio mixer (see @ref on_attach).
          */

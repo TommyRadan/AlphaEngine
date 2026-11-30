@@ -4,8 +4,6 @@
 #include <runtime/components/camera_component.hpp>
 
 #include <core/log.hpp>
-#include <rendering_engine/camera/orthographic_camera.hpp>
-#include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -13,45 +11,6 @@
 runtime::camera_component::camera_component(std::unique_ptr<rendering_engine::camera> camera)
     : m_camera{std::move(camera)}
 {
-}
-
-runtime::camera_component runtime::camera_component::clone() const
-{
-    if (!m_camera)
-    {
-        return camera_component{};
-    }
-
-    std::unique_ptr<rendering_engine::camera> copy;
-    if (const auto* perspective = dynamic_cast<const rendering_engine::perspective_camera*>(m_camera.get()))
-    {
-        copy = std::make_unique<rendering_engine::perspective_camera>(perspective->get_field_of_view(),
-                                                                      perspective->get_aspect_ratio(),
-                                                                      perspective->get_near_clip(),
-                                                                      perspective->get_far_clip());
-    }
-    else if (const auto* orthographic = dynamic_cast<const rendering_engine::orthographic_camera*>(m_camera.get()))
-    {
-        auto ortho = std::make_unique<rendering_engine::orthographic_camera>();
-        ortho->set_x_magnification(orthographic->get_x_magnification());
-        ortho->set_y_magnification(orthographic->get_y_magnification());
-        ortho->set_near_clip(orthographic->get_near_clip());
-        ortho->set_far_clip(orthographic->get_far_clip());
-        copy = std::move(ortho);
-    }
-    else
-    {
-        LOG_WRN("runtime::camera_component::clone: unknown camera type; the clone owns no camera");
-        return camera_component{};
-    }
-
-    copy->set_priority(m_camera->get_priority());
-    copy->set_main(m_camera->is_main());
-    camera_component cloned{std::move(copy)};
-    cloned.m_offset.set_position(m_offset.get_position());
-    cloned.m_offset.set_quaternion(m_offset.get_quaternion());
-    cloned.m_offset.set_scale(m_offset.get_scale());
-    return cloned;
 }
 
 core::math::mat4 runtime::camera_component::world_matrix(const node& owner) const
