@@ -74,7 +74,7 @@ namespace rendering_engine::gpu::backend::vulkan
         destroy_vulkan_surface_fn m_destroy_surface{nullptr};
         // The API version the instance was created with (what VMA is
         // told, capped by the physical device's own version).
-        uint32_t m_api_version{VK_API_VERSION_1_1};
+        uint32_t m_api_version{VK_API_VERSION_1_2};
         bool m_validation_enabled{false};
         // VK_EXT_debug_utils is enabled on the instance: labels and
         // object names reach validation messages and debuggers.

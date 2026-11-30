@@ -73,13 +73,12 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             VkPhysicalDeviceProperties props{};
             vkGetPhysicalDeviceProperties(gpu, &props);
-            // The device-level 1.1 functionality the backend relies on
-            // (vkGetPhysicalDeviceFeatures2 against this device) is
-            // gated by the physical device's own version, not the
-            // instance's.
-            if (props.apiVersion < VK_API_VERSION_1_1)
+            // The device-level 1.2 functionality the backend relies on
+            // (timeline semaphores) is gated by the physical device's
+            // own version, not the instance's.
+            if (props.apiVersion < VK_API_VERSION_1_2)
             {
-                LOG_WRN("Vulkan GPU %s skipped: api %u.%u, the backend needs 1.1",
+                LOG_WRN("Vulkan GPU %s skipped: api %u.%u, the backend needs 1.2",
                         props.deviceName,
                         VK_VERSION_MAJOR(props.apiVersion),
                         VK_VERSION_MINOR(props.apiVersion));
@@ -128,6 +127,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 continue;
             }
             bool has_swap = false;
+            bool has_synchronization2 = false;
             bool has_extended_dynamic_state = false;
             bool has_portability_subset = false;
             for (const auto& e : exts)
@@ -135,6 +135,10 @@ namespace rendering_engine::gpu::backend::vulkan
                 if (std::strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0)
                 {
                     has_swap = true;
+                }
+                else if (std::strcmp(e.extensionName, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME) == 0)
+                {
+                    has_synchronization2 = true;
                 }
                 else if (std::strcmp(e.extensionName, VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME) == 0)
                 {
@@ -147,6 +151,24 @@ namespace rendering_engine::gpu::backend::vulkan
             }
             if (!has_swap)
             {
+                continue;
+            }
+            // The frame model waits on a timeline semaphore and every
+            // barrier and submission goes through synchronization2.
+            VkPhysicalDeviceSynchronization2FeaturesKHR sync2_features{};
+            sync2_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
+            VkPhysicalDeviceVulkan12Features vulkan12_features{};
+            vulkan12_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+            vulkan12_features.pNext = has_synchronization2 ? &sync2_features : nullptr;
+            VkPhysicalDeviceFeatures2 features{};
+            features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+            features.pNext = &vulkan12_features;
+            vkGetPhysicalDeviceFeatures2(gpu, &features);
+            if (vulkan12_features.timelineSemaphore != VK_TRUE || sync2_features.synchronization2 != VK_TRUE)
+            {
+                LOG_WRN("Vulkan GPU %s skipped: the backend needs timeline semaphores and %s",
+                        props.deviceName,
+                        VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
                 continue;
             }
 
@@ -164,8 +186,8 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         if (best == VK_NULL_HANDLE)
         {
-            LOG_FTL("No suitable Vulkan GPU: needs api 1.1, a graphics queue that can present to the window, "
-                    "and VK_KHR_swapchain");
+            LOG_FTL("No suitable Vulkan GPU: needs api 1.2 with timeline semaphores, a graphics queue that can "
+                    "present to the window, VK_KHR_swapchain and VK_KHR_synchronization2");
             throw std::runtime_error{"no suitable Vulkan GPU"};
         }
 

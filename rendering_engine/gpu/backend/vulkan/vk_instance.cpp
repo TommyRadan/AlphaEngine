@@ -131,22 +131,22 @@ namespace rendering_engine::gpu::backend::vulkan
 
     void vk_instance::create_instance(const std::vector<const char*>& window_extensions)
     {
-        // The backend needs the 1.1 core feature queries
-        // (vkGetPhysicalDeviceFeatures2) and asks for up to 1.2, which
-        // is what it was written against; a newer loader is asked for
-        // 1.2 (it accepts any version it supports), an older one for
-        // exactly what it has, and a 1.0 loader is refused outright
-        // rather than failing later inside vkCreateInstance.
+        // The backend needs Vulkan 1.2 (timeline semaphores, which
+        // track the frames in flight, are core there) and asks for no
+        // more, which is what it was written against: a newer loader is
+        // asked for 1.2 (it accepts any version it supports), and an
+        // older one is refused outright rather than failing later
+        // inside vkCreateInstance or the device selection.
         const uint32_t instance_version = probe_instance_version();
-        if (instance_version < VK_API_VERSION_1_1)
+        if (instance_version < VK_API_VERSION_1_2)
         {
-            LOG_FTL("Vulkan loader supports API %u.%u only; the Vulkan backend needs 1.1 or newer "
+            LOG_FTL("Vulkan loader supports API %u.%u only; the Vulkan backend needs 1.2 or newer "
                     "(update the graphics driver / Vulkan runtime)",
                     VK_VERSION_MAJOR(instance_version),
                     VK_VERSION_MINOR(instance_version));
-            throw std::runtime_error{"Vulkan 1.1 or newer is required"};
+            throw std::runtime_error{"Vulkan 1.2 or newer is required"};
         }
-        const uint32_t api_version = std::min<uint32_t>(instance_version, VK_API_VERSION_1_2);
+        const uint32_t api_version = VK_API_VERSION_1_2;
 
         VkApplicationInfo app{};
         app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
