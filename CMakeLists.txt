@@ -161,8 +161,8 @@ include_directories(${CMAKE_SOURCE_DIR})
 #                   frame loop and the start-up and shutdown around them
 #
 # AlphaEngine, the stock executable, is built from alpha_game, an object
-# library with the entry point (app/main.cpp), the game-module API and
-# every game module (external/); the game's entry point
+# library with the entry point (app/main.cpp) and every game module
+# (external/); the game's entry point
 # (app::register_modules, external/modules.cpp) offers each module to the
 # application by name, and the project it runs names the modules to
 # install.
@@ -203,8 +203,9 @@ alpha_module_directories(alpha_world runtime)
 alpha_module_directories(alpha_editor editor)
 alpha_module_directories(alpha_app app)
 alpha_module_directories(alpha_game external)
-# The public API's include directory (app/include/alpha).
+# Game code includes the engine through its public API alone.
 alpha_include_root(app/include)
+alpha_module_include_only(alpha_game app/include/alpha external)
 alpha_module_directories(alpha_tests tests)
 target_link_libraries(alpha_platform PUBLIC alpha_core)
 target_link_libraries(alpha_rhi PUBLIC alpha_core)

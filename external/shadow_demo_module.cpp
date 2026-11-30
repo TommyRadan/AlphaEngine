@@ -1,20 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include "api/game_module.hpp"
-
-#include <assets/color.hpp>
-#include <assets/mesh_generators.hpp>
-#include <core/math/math.hpp>
-#include <core/math/transform.hpp>
-#include <rendering_engine/lighting/ambient_light.hpp>
-#include <rendering_engine/lighting/directional_light.hpp>
-#include <rendering_engine/materials/standard_material.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <rendering_engine/resources/asset_cache.hpp>
-#include <runtime/components/light_component.hpp>
-#include <runtime/components/mesh_component.hpp>
-#include <runtime/scripting/lua_behavior.hpp>
+#include <alpha/assets.hpp>
+#include <alpha/components.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/rendering.hpp>
+#include <alpha/scripting.hpp>
 
 #include <cmath>
 #include <memory>

@@ -34,21 +34,12 @@
  * dark when it passes behind its planet and drops an eclipse shadow onto it.
  */
 
-#include "api/game_module.hpp"
-
-#include <assets/color.hpp>
-#include <assets/tangent.hpp>
-#include <assets/vertex.hpp>
-#include <core/math/math.hpp>
-#include <rendering_engine/lighting/ambient_light.hpp>
-#include <rendering_engine/lighting/point_light.hpp>
-#include <rendering_engine/materials/standard_material.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <rendering_engine/resources/asset_cache.hpp>
-#include <runtime/components/light_component.hpp>
-#include <runtime/components/mesh_component.hpp>
-#include <runtime/scene_assets.hpp>
-#include <runtime/scene_manager.hpp>
+#include <alpha/assets.hpp>
+#include <alpha/components.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/rendering.hpp>
+#include <alpha/scene.hpp>
 
 #include <cmath>
 #include <cstdint>

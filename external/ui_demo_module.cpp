@@ -1,19 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include "api/game_module.hpp"
-
-#include <core/event_engine.hpp>
-#include <core/log.hpp>
-#include <core/math/vec2.hpp>
-#include <core/subscription.hpp>
-#include <platform/window.hpp>
-#include <rendering_engine/gpu/device.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <rendering_engine/resources/asset_cache.hpp>
-#include <rendering_engine/ui/label.hpp>
-#include <rendering_engine/ui/panel.hpp>
-#include <runtime/components/ui_element_component.hpp>
+#include <alpha/assets.hpp>
+#include <alpha/components.hpp>
+#include <alpha/input.hpp>
+#include <alpha/log.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/rendering.hpp>
+#include <alpha/ui.hpp>
 
 #include <cstdlib>
 #include <exception>

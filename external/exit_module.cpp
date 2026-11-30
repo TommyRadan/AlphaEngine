@@ -10,9 +10,8 @@
  * bus for the bus's lifetime.
  */
 
-#include "api/game_module.hpp"
-
-#include <core/event_engine.hpp>
+#include <alpha/input.hpp>
+#include <alpha/module.hpp>
 
 GAME_MODULE(exit)
 {

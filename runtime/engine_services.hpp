@@ -7,7 +7,7 @@
  *
  * Game code is handed its engine rather than looking one up: a game
  * module's bootstrap receives the @ref runtime::engine_services next to the
- * scene it fills (external/api/game_module.hpp), and a behaviour reaches the
+ * scene it fills (alpha/module.hpp), and a behaviour reaches the
  * same services through the scene its node belongs to
  * (@ref runtime::behavior::services, @ref runtime::scene::services).
  */

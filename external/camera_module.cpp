@@ -12,17 +12,15 @@
  * sink and clicking the left stick sprints.
  */
 
-#include "api/game_module.hpp"
+#include <alpha/components.hpp>
+#include <alpha/input.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/rendering.hpp>
+#include <alpha/scene.hpp>
 
 #include <cmath>
 #include <memory>
-
-#include <core/input.hpp>
-#include <core/math/math.hpp>
-#include <rendering_engine/camera/perspective_camera.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <runtime/components/camera_component.hpp>
-#include <runtime/engine_settings.hpp>
 
 namespace
 {

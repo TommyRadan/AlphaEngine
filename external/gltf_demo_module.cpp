@@ -22,29 +22,13 @@
  * at its centre; WASD / mouse-look take over from there.
  */
 
-#include "api/game_module.hpp"
-
-#include <assets/color.hpp>
-#include <assets/mesh_generators.hpp>
-#include <core/log.hpp>
-#include <core/math/math.hpp>
-#include <rendering_engine/lighting/ambient_light.hpp>
-#include <rendering_engine/lighting/directional_light.hpp>
-#include <rendering_engine/lighting/point_light.hpp>
-#include <rendering_engine/lighting/spot_light.hpp>
-#include <rendering_engine/materials/standard_material.hpp>
-#include <rendering_engine/render_world.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <rendering_engine/resources/asset_cache.hpp>
-#include <rendering_engine/resources/gltf_model.hpp>
-#include <rendering_engine/resources/mesh_asset.hpp>
-#include <runtime/components/camera_component.hpp>
-#include <runtime/components/light_component.hpp>
-#include <runtime/components/mesh_component.hpp>
-#include <runtime/gltf_instantiate.hpp>
-#include <runtime/scene.hpp>
-#include <runtime/scene_manager.hpp>
-#include <runtime/scheduler.hpp>
+#include <alpha/assets.hpp>
+#include <alpha/components.hpp>
+#include <alpha/log.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/rendering.hpp>
+#include <alpha/scene.hpp>
 
 #include <algorithm>
 #include <cstddef>
