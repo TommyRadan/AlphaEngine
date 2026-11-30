@@ -9,6 +9,7 @@ target_sources(alpha_tests PRIVATE
     main.cpp
     support/test_support.cpp
     support/test_support.hpp
+    app/project_tests.cpp
     assets/gltf_importer_tests.cpp
     assets/mesh_generators_tests.cpp
     assets/png_encode_tests.cpp
@@ -30,9 +31,13 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/resource_state_tests.cpp
     rendering_engine/ui_paint_order_tests.cpp
     rendering_engine/vulkan_negotiate_tests.cpp
+    runtime/game_module_tests.cpp
     runtime/node_handle_tests.cpp
     runtime/physics_world_tests.cpp
     runtime/scene_serializer_tests.cpp
     runtime/scene_tests.cpp
     runtime/scheduler_tests.cpp
 )
+
+# The repository root, where a test finds the project files under projects/.
+target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

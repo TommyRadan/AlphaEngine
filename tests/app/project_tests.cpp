@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <app/project.hpp>
+#include <core/os/os.hpp>
+#include <tests/support/test_support.hpp>
+
+namespace
+{
+    // Reads the project at @p path, failing the test with the reason when it cannot.
+    app::project read_valid(const std::filesystem::path& path)
+    {
+        std::string error;
+        std::optional<app::project> result = app::read_project(path, error);
+        INFO(error);
+        REQUIRE(result.has_value());
+        CHECK(error.empty());
+        return *result;
+    }
+
+    // The reason read_project gives for the project file holding @p text; empty when it reads.
+    std::string rejection(const tests::temporary_directory& directory, const char* text)
+    {
+        const std::filesystem::path file = directory.write_file("project.json", text);
+        std::string error;
+        const std::optional<app::project> result = app::read_project(file, error);
+        if (result.has_value())
+        {
+            return {};
+        }
+        CHECK_FALSE(error.empty());
+        return error;
+    }
+
+    // Runs split_project_option over @p arguments, which become argv in order.
+    app::project_command_line split(std::vector<std::string>& arguments)
+    {
+        std::vector<char*> argv;
+        for (std::string& argument : arguments)
+        {
+            argv.push_back(argument.data());
+        }
+        argv.push_back(nullptr);
+        return app::split_project_option(static_cast<int>(arguments.size()), argv.data());
+    }
+
+    std::vector<std::string> texts(const app::project_command_line& line)
+    {
+        std::vector<std::string> result;
+        for (const char* argument : line.arguments)
+        {
+            result.emplace_back(argument);
+        }
+        return result;
+    }
+} // namespace
+
+TEST_CASE("project: a full project file reads every field, with paths resolved against the file's directory")
+{
+    tests::temporary_directory directory;
+    std::filesystem::create_directories(directory.path() / "game" / "assets");
+    const std::filesystem::path file = directory.write_file("game/project.json", R"({
+        "format": "alphaengine.project",
+        "version": 1,
+        "name": "Fog",
+        "content_root": "assets",
+        "startup_scene": "scenes/start.scene.json",
+        "modules": ["camera", "exit", "fog_demo"],
+        "settings": {"window": {"title": "Fog"}}
+    })");
+
+    const app::project project = read_valid(file);
+    CHECK(project.name == "Fog");
+    CHECK(project.file == file.lexically_normal());
+    CHECK(project.content_root == (directory.path() / "game" / "assets").lexically_normal());
+    CHECK(project.startup_scene == "scenes/start.scene.json");
+    CHECK(project.modules == std::vector<std::string>{"camera", "exit", "fog_demo"});
+    REQUIRE_FALSE(project.settings.empty());
+    CHECK(nlohmann::json::parse(project.settings) == nlohmann::json::parse(R"({"window": {"title": "Fog"}})"));
+}
+
+TEST_CASE("project: a directory reads the project.json inside it")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file =
+        directory.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Dir"})");
+    const app::project project = read_valid(directory.path());
+    CHECK(project.name == "Dir");
+    CHECK(project.file == file.lexically_normal());
+}
+
+TEST_CASE("project: the optional fields default to content beside the file, no scene, no modules and no settings")
+{
+    tests::temporary_directory directory;
+    std::filesystem::create_directories(directory.path() / "content");
+    directory.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Bare"})");
+
+    const app::project project = read_valid(directory.path());
+    CHECK(project.content_root == (directory.path() / "content").lexically_normal());
+    CHECK(project.startup_scene.empty());
+    CHECK(project.modules.empty());
+    CHECK(project.settings.empty());
+}
+
+TEST_CASE("project: an absolute content root is kept as it is")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path root = directory.path() / "elsewhere";
+    std::filesystem::create_directories(root);
+    nlohmann::json document = {{"format", "alphaengine.project"}, {"version", 1}, {"name", "Absolute"}};
+    document["content_root"] = core::os::path_to_utf8(root);
+    directory.write_file("project.json", document.dump());
+
+    CHECK(read_valid(directory.path()).content_root == root.lexically_normal());
+}
+
+TEST_CASE("project: a module listed twice is installed once, in the place of its first mention")
+{
+    tests::temporary_directory directory;
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    directory.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Twice",
+        "modules": ["exit", "camera", "exit"]})");
+    CHECK(read_valid(directory.path()).modules == std::vector<std::string>{"exit", "camera"});
+}
+
+TEST_CASE("project: unknown keys and a missing content root are warned about, not refused")
+{
+    tests::temporary_directory directory;
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    directory.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Lenient",
+        "content_root": "does-not-exist", "author": "someone"})");
+    const app::project project = read_valid(directory.path());
+    CHECK(project.content_root == (directory.path() / "does-not-exist").lexically_normal());
+}
+
+TEST_CASE("project: a file that is not a version 1 project is refused with the reason")
+{
+    tests::temporary_directory directory;
+
+    CHECK(rejection(directory, "{ not json").find("not valid JSON") != std::string::npos);
+    CHECK(rejection(directory, "[1, 2]").find("not a JSON object") != std::string::npos);
+    CHECK(rejection(directory, R"({"version": 1, "name": "x"})").find("\"format\"") != std::string::npos);
+    CHECK(rejection(directory, R"({"format": "something.else", "version": 1, "name": "x"})").find("\"format\"") !=
+          std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "name": "x"})").find("\"version\"") !=
+          std::string::npos);
+    CHECK(
+        rejection(directory, R"({"format": "alphaengine.project", "version": "1", "name": "x"})").find("\"version\"") !=
+        std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 2, "name": "x"})").find("version 2") !=
+          std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 0, "name": "x"})").find("version 0") !=
+          std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1})").find("\"name\"") !=
+          std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": ""})").find("\"name\"") !=
+          std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": 3})").find("\"name\"") !=
+          std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": "x", "content_root": 1})")
+              .find("\"content_root\"") != std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": "x", "startup_scene": []})")
+              .find("\"startup_scene\"") != std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": "x", "modules": "camera"})")
+              .find("\"modules\"") != std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": "x", "modules": [""]})")
+              .find("\"modules\"") != std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": "x", "modules": [1]})")
+              .find("\"modules\"") != std::string::npos);
+    CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": "x", "settings": []})")
+              .find("\"settings\"") != std::string::npos);
+}
+
+TEST_CASE("project: a missing file is refused, naming the file")
+{
+    tests::temporary_directory directory;
+    std::string error;
+    CHECK_FALSE(app::read_project(directory.path() / "missing.json", error).has_value());
+    CHECK(error.find("missing.json") != std::string::npos);
+
+    // A directory with no project.json in it names the project.json it looked for.
+    error.clear();
+    CHECK_FALSE(app::read_project(directory.path(), error).has_value());
+    CHECK(error.find(app::k_project_file_name) != std::string::npos);
+}
+
+TEST_CASE("project: every project under projects/ reads, and names modules")
+{
+    // ALPHAENGINE_SOURCE_DIR is the repository root, which the test target defines.
+    const std::filesystem::path projects = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "projects";
+    REQUIRE(std::filesystem::is_directory(projects));
+    int count = 0;
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator{projects})
+    {
+        if (!entry.is_directory())
+        {
+            continue;
+        }
+        INFO(core::os::path_to_utf8(entry.path()));
+        const app::project project = read_valid(entry.path());
+        CHECK_FALSE(project.name.empty());
+        CHECK_FALSE(project.modules.empty());
+        CHECK(std::filesystem::is_directory(project.content_root));
+        ++count;
+    }
+    CHECK(count > 0);
+}
+
+TEST_CASE("project: --project is taken out of the command line, in both spellings, the last one winning")
+{
+    std::vector<std::string> arguments = {
+        "AlphaEngine", "--width", "640", "--project", "projects/fog", "--frames", "3", "--project=projects/line"};
+    const app::project_command_line line = split(arguments);
+    REQUIRE(line.project.has_value());
+    CHECK(*line.project == "projects/line");
+    CHECK(texts(line) == std::vector<std::string>{"AlphaEngine", "--width", "640", "--frames", "3"});
+}
+
+TEST_CASE("project: a command line without --project is kept whole")
+{
+    std::vector<std::string> arguments = {"AlphaEngine", "--projection", "ortho", "--project-root=x", "--help"};
+    const app::project_command_line line = split(arguments);
+    CHECK_FALSE(line.project.has_value());
+    CHECK(texts(line) == arguments);
+
+    // argv[0] is the program, whatever it reads.
+    std::vector<std::string> program_only = {"--project"};
+    const app::project_command_line program = split(program_only);
+    CHECK_FALSE(program.project.has_value());
+    CHECK(texts(program) == program_only);
+}
+
+TEST_CASE("project: --project with no value is dropped")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    std::vector<std::string> trailing = {"AlphaEngine", "--frames", "3", "--project"};
+    const app::project_command_line line = split(trailing);
+    CHECK_FALSE(line.project.has_value());
+    CHECK(texts(line) == std::vector<std::string>{"AlphaEngine", "--frames", "3"});
+
+    std::vector<std::string> empty = {"AlphaEngine", "--project="};
+    const app::project_command_line empty_line = split(empty);
+    CHECK_FALSE(empty_line.project.has_value());
+    CHECK(texts(empty_line) == std::vector<std::string>{"AlphaEngine"});
+}
+
+TEST_CASE("project: the settings layers are the content root, then the project's own settings")
+{
+    app::project project;
+    project.name = "Layers";
+    CHECK(app::project_settings_layers(project).empty());
+
+    tests::temporary_directory directory;
+    project.content_root = directory.path() / "content";
+    project.settings = R"({"window":{"title":"Layers"}})";
+    const std::vector<std::string> layers = app::project_settings_layers(project);
+    REQUIRE(layers.size() == 2);
+    const nlohmann::json content = nlohmann::json::parse(layers[0]);
+    CHECK(content["content"]["root"] == core::os::path_to_utf8(project.content_root));
+    CHECK(layers[1] == project.settings);
+
+    project.content_root.clear();
+    CHECK(app::project_settings_layers(project) == std::vector<std::string>{project.settings});
+}
