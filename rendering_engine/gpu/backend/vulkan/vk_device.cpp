@@ -359,16 +359,12 @@ namespace rendering_engine::gpu::backend::vulkan
         m_frame.note_device_idle();
         m_transfer.retire_transfer_batches();
 
-        // The swapchain target's framebuffers point at image views that
-        // are about to go, and its render passes at a format / sample
-        // count the new swapchain need not share; retire them (and the
-        // pipelines built against them) so the next acquire_render_pass
-        // rebuilds against the new images.
+        // Nothing is built against the old images: a render pass on the
+        // swapchain target looks the acquired image's view up when it
+        // begins, and a pipeline is keyed by formats alone, so one built
+        // for the old surface format stays valid for any later swapchain
+        // that shares it.
         auto* swap = m_render_targets.lookup(m_swapchain_target.id);
-        if (swap != nullptr)
-        {
-            m_render_passes.retire_render_pass_variants(*swap, /*device_idle=*/true);
-        }
 
         if (!m_swapchain.create_swapchain(caps, extent))
         {
@@ -438,7 +434,7 @@ namespace rendering_engine::gpu::backend::vulkan
 
     void vk_device::set_debug_name(pipeline handle, const char* name)
     {
-        // The VkPipeline objects are built lazily per render pass, so
+        // The VkPipeline objects are built lazily per attachment formats, so
         // the layout — shared by every variant — carries the name.
         if (const auto* record = m_pipelines.lookup(handle.id))
         {
@@ -627,21 +623,6 @@ namespace rendering_engine::gpu::backend::vulkan
         m_frame.end();
     }
 
-    // -- Render-pass cache ---------------------------------------------
-
-    VkRenderPass vk_device::acquire_render_pass(vk_render_target& target,
-                                                VkAttachmentLoadOp color_load,
-                                                VkAttachmentLoadOp depth_load,
-                                                bool use_depth)
-    {
-        return m_render_passes.acquire_render_pass(target, color_load, depth_load, use_depth);
-    }
-
-    VkRenderPass vk_device::acquire_render_pass(vk_render_target& target, const vk_render_pass_key& key)
-    {
-        return m_render_passes.acquire_render_pass(target, key);
-    }
-
     // -- Internal accessors --------------------------------------------
 
     vk_query_set* vk_device::lookup_query_set(query_set h)
@@ -712,9 +693,14 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         return m_swapchain.have_current_image();
     }
-    uint32_t vk_device::swapchain_framebuffer_index(uint32_t image_index) const noexcept
+    VkImageView vk_device::swapchain_image_view(uint32_t image_index) const noexcept
     {
-        return image_index * m_frame.frames_in_flight() + m_frame.frame_slot();
+        const auto& views = m_swapchain.image_views();
+        return image_index < views.size() ? views[image_index] : VK_NULL_HANDLE;
+    }
+    VkImageView vk_device::swapchain_depth_view() const noexcept
+    {
+        return m_swapchain.depth_view(m_frame.frame_slot());
     }
     uint32_t vk_device::frames_in_flight() const noexcept
     {

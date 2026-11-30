@@ -14,7 +14,7 @@
  * semaphore that tracks them, their command pools and submissions, the
  * deferred-destroy queue), vk_descriptor_allocator
  * (the descriptor pool chain), vk_query_pool (timestamp queries),
- * vk_swapchain and vk_render_pass_cache. It owns them as members,
+ * and vk_swapchain. It owns them as members,
  * declared in bring-up order; init brings them up and quit shuts them
  * down explicitly, step by step, and no component releases anything
  * in its destructor. vk_device.cpp holds that lifecycle and the frame
@@ -43,9 +43,11 @@
  * buffer rests in one state between command buffers (a sampled texture
  * in the sampled layout, a swapchain image in the presentation layout),
  * and a render pass, a compute binding, a copy or the end of the
- * command buffer moves it on with the minimal barrier; the render
- * passes themselves carry no layout transition and no subpass
- * dependency. Shaders are runtime SPIR-V via
+ * command buffer moves it on with the minimal barrier. Every render
+ * pass is a dynamic-rendering instance (vkCmdBeginRendering) over the
+ * target's attachment views: there is no VkRenderPass or VkFramebuffer,
+ * and a graphics pipeline is compiled against attachment formats
+ * alone. Shaders are runtime SPIR-V via
  * @ref gpu::compile_glsl_to_spirv.
  * Recording is single-threaded except inside a render pass begun with
  * render_pass_descriptor::parallel: its draws go into secondary
@@ -53,7 +55,7 @@
  * buffer: a command pool per lane and frame slot, reset with the
  * frame's primary pool), which the job pool's workers record at once
  * while the main thread waits, and the primary then executes in order.
- * The two device paths a worker can reach — the lazy per-render-pass
+ * The two device paths a worker can reach — the lazy per-format
  * VkPipeline build (graphics_pipeline_for) and the multi-buffered
  * region sync a bind performs (ensure_host_region_current) — are
  * serialised by a mutex each; every other lookup is a read of state
@@ -93,7 +95,6 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_physical_device.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_pipeline_cache.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_query_pool.hpp>
-#include <rendering_engine/gpu/backend/vulkan/vk_render_pass_cache.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_resources.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_swapchain.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_transfer.hpp>
@@ -278,11 +279,12 @@ namespace rendering_engine::gpu::backend::vulkan
         uint64_t swapchain_generation() const noexcept;
         uint32_t current_swapchain_image_index() const noexcept;
         bool have_current_swapchain_image() const noexcept;
-        // Index into a swapchain variant's framebuffers of the one
-        // that attaches swapchain image @p image_index together with
-        // the current frame slot's depth image (one per slot, so two
-        // frames in flight never share a depth buffer).
-        uint32_t swapchain_framebuffer_index(uint32_t image_index) const noexcept;
+        // The view of swapchain image @p image_index a render pass on
+        // the swapchain target renders into, and the current frame
+        // slot's depth view (one per slot, so two frames in flight never
+        // share a depth buffer).
+        VkImageView swapchain_image_view(uint32_t image_index) const noexcept;
+        VkImageView swapchain_depth_view() const noexcept;
         // vkCmdBindVertexBuffers2 (core 1.3): every graphics pipeline
         // declares its vertex strides dynamic, so materials declared
         // with @c vertex_layout.stride==0 (the engine's shorthand for
@@ -296,39 +298,29 @@ namespace rendering_engine::gpu::backend::vulkan
         // vkCmdPipelineBarrier2 (synchronization2, core 1.3).
         PFN_vkCmdPipelineBarrier2 cmd_pipeline_barrier2() const noexcept;
 
-        // The render pass + framebuffers of @p target for @p key, or
-        // for a single load op per attachment kind (see
-        // vk_render_pass_cache).
-        VkRenderPass acquire_render_pass(vk_render_target& target, const vk_render_pass_key& key);
-        VkRenderPass acquire_render_pass(vk_render_target& target,
-                                         VkAttachmentLoadOp color_load,
-                                         VkAttachmentLoadOp depth_load,
-                                         bool use_depth);
+        // The attachment formats a render pass on @p target renders
+        // into, with the depth attachment only when @p use_depth and the
+        // target has one: what a pipeline bound in the pass is compiled
+        // against and what its secondaries inherit.
+        vk_rendering_formats rendering_formats(const vk_render_target& target, bool use_depth) noexcept;
 
-        // Look up — or lazily build — the @c VkPipeline for
-        // @p handle that is compatible with @p render_pass. The
-        // engine creates pipelines once but binds them across
-        // render passes with different attachment formats (the
-        // off-screen scene target vs. the swapchain), so each
-        // pipeline_descriptor materialises into one VkPipeline per
-        // render pass it draws against. The cache is owned by the
-        // pipeline record and torn down with it; the entries built
-        // against a render pass are purged when that pass is retired
-        // (see vk_render_pass_cache::retire_render_pass_variants),
-        // which is why the key
-        // carries @p render_pass_generation and not the handle alone.
-        // @p y_flipped selects the front-face mapping: swapchain
-        // passes render through a negative-height viewport (CCW
-        // → CW), off-screen passes don't (CCW stays CCW).
-        // @p color_count and @p samples describe the pass's
-        // attachments, which the blend and multisample state must
-        // match.
-        VkPipeline graphics_pipeline_for(pipeline handle,
-                                         VkRenderPass render_pass,
-                                         uint64_t render_pass_generation,
-                                         bool y_flipped,
-                                         uint32_t color_count,
-                                         VkSampleCountFlagBits samples);
+        // Lazily create (and cache on the texture) the single-level,
+        // single-layer 2D view a render pass attaches @p tex through at
+        // @p mip / @p layer, carrying every aspect of the format.
+        // Returns VK_NULL_HANDLE when the subresource is out of range or
+        // the view cannot be created.
+        VkImageView attachment_image_view(vk_texture& tex, uint32_t mip, uint32_t layer);
+
+        // Look up — or lazily build — the @c VkPipeline for @p handle
+        // compiled against the attachment formats @p formats. The
+        // engine creates pipelines once but binds them in passes with
+        // different attachments (the HDR scene target, a shadow map,
+        // the swapchain), so each pipeline_descriptor materialises into
+        // one VkPipeline per set of formats it draws into. The cache is
+        // owned by the pipeline record and torn down with it; nothing
+        // about a target but its formats is in the key, so a variant is
+        // never stale.
+        VkPipeline graphics_pipeline_for(pipeline handle, const vk_rendering_formats& formats);
 
         // -- Resource states ------------------------------------------------
         //
@@ -371,8 +363,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // Acquire the next swapchain image for the current frame, once
         // per frame, when the first swapchain-targeted pass opens (see
         // vk_swapchain::acquire_swapchain_image). Because an
-        // out-of-date acquire rebuilds the swapchain and so retires the
-        // swapchain target's render-pass variants, callers read nothing
+        // out-of-date acquire rebuilds the swapchain and so replaces the
+        // swapchain target's images and extent, callers read nothing
         // from that target until this returns.
         void acquire_swapchain_image();
 
@@ -466,8 +458,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // Forced rebuild used by every recovery site: re-queries the
         // surface capabilities (never the cached window size — an
         // OS-driven out-of-date arrives without a resize), waits the
-        // device idle, retires the swapchain target's render-pass
-        // variants and builds a new swapchain at the surface's extent.
+        // device idle and builds a new swapchain at the surface's
+        // extent.
         // A 0x0 extent (minimised) or a failed build leaves the device
         // suspended instead of throwing; a later call resumes it.
         // Returns true when a new swapchain is live.
@@ -499,8 +491,6 @@ namespace rendering_engine::gpu::backend::vulkan
         vk_query_pool m_queries{m_device, m_frame};
         vk_swapchain m_swapchain{
             m_instance, m_physical_device, m_device, m_frame, [this] { return recreate_swapchain(); }};
-        vk_render_pass_cache m_render_passes{
-            m_physical_device, m_device, m_frame, m_swapchain, m_textures, m_pipelines};
 
         // Serialise the two device paths the secondary encoders of a
         // parallel render pass reach from several threads at once (see

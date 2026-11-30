@@ -66,8 +66,9 @@ namespace rendering_engine::gpu::backend::vulkan
                 VkDescriptorSet descriptor_set{VK_NULL_HANDLE};
             };
 
-            VkRenderPass acquire_ui_render_pass();
-            bool refresh_pipeline(VkRenderPass native_pass);
+            bool ui_rendering_formats(vk_rendering_formats& out) const;
+            void fill_pipeline_info(ImGui_ImplVulkan_PipelineInfo& info);
+            bool refresh_pipeline(const vk_rendering_formats* formats);
             void release_binding(texture_binding& binding);
             void defer_release_binding(texture_binding& binding);
             void clear_bindings();
@@ -83,16 +84,16 @@ namespace rendering_engine::gpu::backend::vulkan
             // was never built, or the same frame twice.
             bool m_frame_open{false};
 
-            // The VkRenderPass the ImGui Vulkan pipeline was last built
-            // for. The debug pass's own render pass can be retired and
-            // rebuilt independently of a swapchain change (any acquire
-            // through vk_device::acquire_render_pass may hand back a
-            // different object); render reads the pass it is actually
-            // recording into off the encoder and rebuilds the pipeline
-            // whenever that differs from this, rather than re-deriving
-            // the pass's load/store arguments and guessing they still
-            // match what the debug pass begins.
-            VkRenderPass m_render_pass{VK_NULL_HANDLE};
+            // The attachment formats the ImGui Vulkan pipeline was last
+            // built for (ImGui keeps a pointer to the colour formats, so
+            // they live here). render reads the formats of the pass it is
+            // actually recording into off the encoder and rebuilds the
+            // pipeline whenever they differ from these (a swapchain
+            // rebuilt with another surface format), rather than
+            // re-deriving them and guessing they still match what the
+            // debug pass begins.
+            vk_rendering_formats m_formats{};
+            bool m_have_formats{false};
 
             // ImGui::Image wants an ImTextureID, which on Vulkan is a
             // VkDescriptorSet registered through
@@ -115,25 +116,35 @@ namespace rendering_engine::gpu::backend::vulkan
             std::unordered_map<uint64_t, texture_binding> m_texture_bindings;
         };
 
-        // The render pass the debug pass draws into: swapchain target,
-        // colour loaded (the UI/scene already composited), no depth.
-        // ImGui builds its pipeline against this pass, so it must match
-        // what the debug pass begins. The debug pass leaves depth.load
-        // at its default (clear) and acquire_render_pass keys on it even
-        // when depth is unused, so the same value is passed here and
-        // the cache hands back the very VkRenderPass the pass records
-        // into. Null when the device has no swapchain target.
-        VkRenderPass vk_overlay_renderer::acquire_ui_render_pass()
+        // The attachment formats of the pass the debug pass draws into:
+        // the swapchain target, without depth. ImGui builds its pipeline
+        // for these, so they must match what the debug pass begins.
+        // False when the device has no swapchain target.
+        bool vk_overlay_renderer::ui_rendering_formats(vk_rendering_formats& out) const
         {
             const gpu::render_target swapchain = m_device.swapchain_target();
             auto* target = m_device.lookup_render_target(swapchain);
             if (target == nullptr)
             {
                 LOG_ERR("overlay: no swapchain render target for the ImGui Vulkan pipeline");
-                return VK_NULL_HANDLE;
+                return false;
             }
-            return m_device.acquire_render_pass(
-                *target, VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_CLEAR, /*use_depth=*/false);
+            out = m_device.rendering_formats(*target, /*use_depth=*/false);
+            return true;
+        }
+
+        // ImGui's main pipeline for dynamic rendering into m_formats.
+        void vk_overlay_renderer::fill_pipeline_info(ImGui_ImplVulkan_PipelineInfo& info)
+        {
+            info.RenderPass = VK_NULL_HANDLE;
+            info.Subpass = 0;
+            info.MSAASamples = m_formats.samples;
+            info.PipelineRenderingCreateInfo = {};
+            info.PipelineRenderingCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+            info.PipelineRenderingCreateInfo.colorAttachmentCount = m_formats.color_count;
+            info.PipelineRenderingCreateInfo.pColorAttachmentFormats = m_formats.color.data();
+            info.PipelineRenderingCreateInfo.depthAttachmentFormat = m_formats.depth;
+            info.PipelineRenderingCreateInfo.stencilAttachmentFormat = m_formats.stencil;
         }
 
         bool vk_overlay_renderer::init()
@@ -143,14 +154,11 @@ namespace rendering_engine::gpu::backend::vulkan
                 return true;
             }
 
-            // Acquire the same render pass the debug pass draws into
-            // (see acquire_ui_render_pass) and remember it, so a later
-            // rebuild is noticed before the first record against the new
-            // one.
-            VkRenderPass ui_render_pass = acquire_ui_render_pass();
-            if (ui_render_pass == VK_NULL_HANDLE)
+            // The formats of the pass the debug pass draws into (see
+            // ui_rendering_formats), remembered so a later change is
+            // noticed before the first record into the new ones.
+            if (!ui_rendering_formats(m_formats))
             {
-                LOG_ERR("overlay: acquire_render_pass returned null for ImGui Vulkan init");
                 return false;
             }
 
@@ -161,7 +169,7 @@ namespace rendering_engine::gpu::backend::vulkan
             // retired. The backend also requires at least two.
             const uint32_t image_count = std::max(m_device.swapchain_image_count(), m_device.frames_in_flight());
             ImGui_ImplVulkan_InitInfo init_info{};
-            init_info.ApiVersion = VK_API_VERSION_1_0;
+            init_info.ApiVersion = VK_API_VERSION_1_3;
             init_info.Instance = m_device.instance();
             init_info.PhysicalDevice = m_device.physical_device();
             init_info.Device = m_device.vk_handle();
@@ -180,10 +188,8 @@ namespace rendering_engine::gpu::backend::vulkan
             // its rebuild after every swapchain rebuild) is served from
             // and persisted with the engine's own.
             init_info.PipelineCache = m_device.pipeline_cache();
-            init_info.PipelineInfoMain.RenderPass = ui_render_pass;
-            init_info.PipelineInfoMain.Subpass = 0;
-            init_info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
-            init_info.UseDynamicRendering = false;
+            fill_pipeline_info(init_info.PipelineInfoMain);
+            init_info.UseDynamicRendering = true;
             init_info.Allocator = nullptr;
             init_info.CheckVkResultFn = check_vk_result;
             if (!ImGui_ImplVulkan_Init(&init_info))
@@ -192,7 +198,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 return false;
             }
 
-            m_render_pass = ui_render_pass;
+            m_have_formats = true;
             m_live = true;
             return true;
         }
@@ -217,7 +223,7 @@ namespace rendering_engine::gpu::backend::vulkan
             ImGui_ImplVulkan_Shutdown();
             m_live = false;
             m_frame_open = false;
-            m_render_pass = VK_NULL_HANDLE;
+            m_have_formats = false;
         }
 
         void vk_overlay_renderer::new_frame()
@@ -230,34 +236,33 @@ namespace rendering_engine::gpu::backend::vulkan
             m_frame_open = true;
         }
 
-        // Rebuild ImGui's main pipeline against @p native_pass, the render
-        // pass the encoder is actually recording into, if that differs
-        // from the one the pipeline was last built for. Called right
-        // before recording, inside the debug pass: the pass only changes
-        // when the swapchain was rebuilt, which waited the device idle, so
-        // no frame in flight still binds the old pipeline and this frame
-        // has not bound it yet, so ImGui may destroy it here. Only the
-        // pipeline is rebuilt — the font texture, vertex / index buffers
-        // and descriptor pool survive. Returns false when no pipeline
-        // could be built (the pass is not open this frame); the caller
-        // then skips this frame's overlay.
-        bool vk_overlay_renderer::refresh_pipeline(VkRenderPass native_pass)
+        // Rebuild ImGui's main pipeline for @p formats, the attachment
+        // formats of the pass the encoder is actually recording into, if
+        // they differ from the ones the pipeline was last built for.
+        // Called right before recording, inside the debug pass: the
+        // formats only change when the swapchain was rebuilt, which
+        // waited the device idle, so no frame in flight still binds the
+        // old pipeline and this frame has not bound it yet, so ImGui may
+        // destroy it here. Only the pipeline is rebuilt — the font
+        // texture, vertex / index buffers and descriptor pool survive.
+        // Returns false when no pipeline could be built (the pass is not
+        // open this frame); the caller then skips this frame's overlay.
+        bool vk_overlay_renderer::refresh_pipeline(const vk_rendering_formats* formats)
         {
-            if (native_pass == VK_NULL_HANDLE)
+            if (formats == nullptr)
             {
                 return false;
             }
-            if (native_pass == m_render_pass)
+            if (m_have_formats && *formats == m_formats)
             {
                 return true;
             }
+            m_formats = *formats;
+            m_have_formats = true;
             ImGui_ImplVulkan_PipelineInfo pipeline_info{};
-            pipeline_info.RenderPass = native_pass;
-            pipeline_info.Subpass = 0;
-            pipeline_info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+            fill_pipeline_info(pipeline_info);
             ImGui_ImplVulkan_CreateMainPipeline(&pipeline_info);
-            m_render_pass = native_pass;
-            LOG_INF("overlay: ImGui Vulkan pipeline rebuilt for a new debug-pass render pass");
+            LOG_INF("overlay: ImGui Vulkan pipeline rebuilt for new debug-pass attachment formats");
             return true;
         }
 
@@ -279,7 +284,7 @@ namespace rendering_engine::gpu::backend::vulkan
             // (minimised) — so nothing is recorded outside a render pass.
             const auto& vk_encoder = static_cast<const vk_render_pass_encoder&>(encoder);
             VkCommandBuffer cmd = vk_encoder.open_command_buffer();
-            if (cmd != VK_NULL_HANDLE && refresh_pipeline(vk_encoder.open_render_pass()))
+            if (cmd != VK_NULL_HANDLE && refresh_pipeline(vk_encoder.open_rendering_formats()))
             {
                 ImGui_ImplVulkan_RenderDrawData(draw_data, cmd);
             }

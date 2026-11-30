@@ -172,28 +172,6 @@ namespace rendering_engine::gpu::backend::vulkan
                 b.allocation = VK_NULL_HANDLE;
                 b.mapped = nullptr;
             });
-        m_render_targets.for_each(
-            [&](vk_render_target& rt)
-            {
-                for (auto& v : rt.variants)
-                {
-                    for (auto fb : v.framebuffers)
-                    {
-                        if (fb != VK_NULL_HANDLE)
-                        {
-                            vkDestroyFramebuffer(m_device.handle(), fb, nullptr);
-                        }
-                    }
-                    v.framebuffers.clear();
-                    if (v.render_pass != VK_NULL_HANDLE)
-                    {
-                        vkDestroyRenderPass(m_device.handle(), v.render_pass, nullptr);
-                        v.render_pass = VK_NULL_HANDLE;
-                    }
-                }
-                rt.variants.clear();
-            });
-
         m_pipelines.clear();
         m_shader_modules.clear();
         m_bind_group_layouts.clear();

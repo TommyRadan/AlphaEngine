@@ -103,9 +103,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // view). Released alongside the texture.
         std::vector<VkImageView> storage_views;
 
-        // Single-level, single-layer 2D views a framebuffer attaches
+        // Single-level, single-layer 2D views a render pass attaches
         // the texture through, indexed @c layer * mip_levels + mip and
-        // built lazily by @c vk_render_pass_cache::attachment_image_view. Every
+        // built lazily by @c vk_device::attachment_image_view. Every
         // aspect of the format, since an attachment writes them all.
         // Released alongside the texture.
         std::vector<VkImageView> attachment_views;
@@ -173,55 +173,59 @@ namespace rendering_engine::gpu::backend::vulkan
         VkDescriptorSetLayout object{VK_NULL_HANDLE};
     };
 
+    // The attachment formats of a dynamic-rendering instance: what a
+    // graphics pipeline is compiled against
+    // (VkPipelineRenderingCreateInfo) and what a secondary command buffer
+    // inherits (VkCommandBufferInheritanceRenderingInfo). Two passes
+    // whose attachments agree on these share every pipeline variant,
+    // whatever their extent, load / store ops, mip, layer or image, so
+    // every cascade, cube face and mip of a chain draws with one
+    // VkPipeline and a resize keeps them all. Entries of @c color past
+    // @c color_count are VK_FORMAT_UNDEFINED; @c stencil is the depth
+    // format when it carries a stencil plane, otherwise undefined.
+    struct vk_rendering_formats
+    {
+        std::array<VkFormat, max_color_attachments> color{};
+        uint32_t color_count{0};
+        VkFormat depth{VK_FORMAT_UNDEFINED};
+        VkFormat stencil{VK_FORMAT_UNDEFINED};
+        VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
+
+        bool operator==(const vk_rendering_formats&) const = default;
+    };
+
     struct vk_pipeline
     {
         VkPipelineLayout layout{VK_NULL_HANDLE};
         bool is_compute{false};
 
-        // Compute pipelines are render-pass independent and built
-        // up-front in @c create_compute_pipeline, from
-        // @c compute_shader (kept so the debug hot reload can rebuild
-        // the pipeline when that module's code is replaced).
+        // Compute pipelines are built up-front in
+        // @c create_compute_pipeline, from @c compute_shader (kept so the
+        // debug hot reload can rebuild the pipeline when that module's
+        // code is replaced).
         VkPipeline compute_object{VK_NULL_HANDLE};
         shader_module compute_shader{};
 
-        // Graphics pipelines are bound to a specific render pass at
-        // VkPipeline creation time. The engine renders into an
-        // off-screen scene target *and* the swapchain through
-        // different render passes, so a single pipeline_descriptor
-        // has to materialise as one VkPipeline per render pass it
-        // ends up drawing against. We lazy-build them in
-        // @c vk_device::graphics_pipeline_for and cache them here.
-        //
-        // A variant is keyed by the render pass's generation (see
-        // @c vk_render_target::variant) as well as its handle: the
-        // swapchain's render passes are retired on every rebuild
-        // and a driver is free to hand a new pass the same handle
-        // value, so a handle-only match could return a pipeline
-        // built against a freed pass. When a render pass is retired
-        // the device purges every variant carrying its generation
-        // (@c vk_render_pass_cache::retire_render_pass_variants), so nothing
-        // here ever outlives the pass it was built for.
+        // A graphics pipeline_descriptor materialises as one VkPipeline
+        // per set of attachment formats it is drawn into (the HDR scene
+        // target, a depth-only shadow map, the window backbuffer...),
+        // built by @c vk_device::graphics_pipeline_for and cached here.
+        // The formats are the whole key: front face is dynamic state the
+        // encoder sets per target orientation, so nothing about a
+        // particular target, its extent or its images reaches the
+        // pipeline, and a variant stays valid for the pipeline's life.
         struct variant
         {
-            VkRenderPass render_pass{VK_NULL_HANDLE};
-            uint64_t render_pass_generation{0};
+            vk_rendering_formats formats{};
             VkPipeline object{VK_NULL_HANDLE};
-            // Off-screen targets render in Vulkan-natural Y-down so
-            // that subsequent samplers see image row 0 == world-Z-down,
-            // which is the convention the engine's tonemap shader
-            // expects. Swapchain targets keep the engine's Y-up NDC
-            // convention via a negative-height viewport, so their
-            // pipelines need the matching front-face flip. The two
-            // variants are otherwise identical, so they're keyed by
-            // the @c y_flipped flag in addition to render_pass.
-            bool y_flipped{false};
-            // The pass attachments the variant was built for, so the
-            // debug hot reload can rebuild it for the same render pass.
-            uint32_t color_count{1};
-            VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
         };
         std::vector<variant> graphics_variants;
+
+        // The front face the descriptor asks for in the engine's Y-up
+        // convention; the encoder supplies it (or its reverse, for a
+        // target rendered through a positive-height viewport) as dynamic
+        // state after each bind.
+        VkFrontFace front_face{VK_FRONT_FACE_COUNTER_CLOCKWISE};
 
         // Stored descriptor used to lazy-build the graphics
         // variants. Empty for compute pipelines.
@@ -273,57 +277,14 @@ namespace rendering_engine::gpu::backend::vulkan
         uint32_t layer{0};
     };
 
-    // What distinguishes one VkRenderPass of a target from another:
-    // the load / store op of every attachment and whether the depth
-    // attachment takes part at all. Two passes over the same target
-    // with equal keys share the render pass and its framebuffers.
-    struct vk_render_pass_key
-    {
-        std::array<VkAttachmentLoadOp, max_color_attachments> color_load{};
-        std::array<VkAttachmentStoreOp, max_color_attachments> color_store{};
-        VkAttachmentLoadOp depth_load{VK_ATTACHMENT_LOAD_OP_DONT_CARE};
-        VkAttachmentStoreOp depth_store{VK_ATTACHMENT_STORE_OP_STORE};
-        bool use_depth{false};
-
-        bool operator==(const vk_render_pass_key&) const = default;
-    };
-
+    // A render target: the attachments a dynamic-rendering instance
+    // begun on it renders into. Off-screen attachments are reached
+    // through single-level, single-layer views their textures cache
+    // (@c vk_texture::attachment_views); the swapchain target's colour
+    // attachment is the acquired image and its depth the frame slot's
+    // depth image, both owned by @c vk_swapchain.
     struct vk_render_target
     {
-        // Render-pass variants keyed by their @ref vk_render_pass_key.
-        // The same target is used by passes that disagree on load-op
-        // (the swapchain hosts tonemap with LOAD_OP_CLEAR followed by
-        // ui with LOAD_OP_LOAD); each unique key gets its own
-        // VkRenderPass and its own set of framebuffers, and none are
-        // destroyed on a load-op switch. Variants with different
-        // use_depth are not render-pass compatible (different
-        // attachment counts), so the framebuffers live on the variant
-        // rather than being shared across variants.
-        //
-        // Variants are only ever retired wholesale — when the
-        // swapchain is rebuilt (its framebuffers point at the old
-        // images) or the target is destroyed — and retirement goes
-        // through @c vk_render_pass_cache::retire_render_pass_variants, which
-        // also purges every pipeline variant built against the
-        // retired passes. The pipeline cache keys on the generation
-        // stamped here, not on the VkRenderPass handle alone, so a
-        // recycled handle value can never resurrect a stale entry.
-        struct variant
-        {
-            vk_render_pass_key key{};
-            VkRenderPass render_pass{VK_NULL_HANDLE};
-            // Device-wide, monotonically increasing; assigned when
-            // the render pass is created and never reused.
-            uint64_t render_pass_generation{0};
-            // Colour attachments the pass writes: what a pipeline
-            // built against it needs a blend state for.
-            uint32_t color_count{0};
-            // Per-swapchain-image for swapchain targets; one entry
-            // for off-screen targets.
-            std::vector<VkFramebuffer> framebuffers;
-        };
-        std::vector<variant> variants;
-
         uint32_t width{0};
         uint32_t height{0};
         uint32_t samples{1};

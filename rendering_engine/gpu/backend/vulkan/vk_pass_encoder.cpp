@@ -29,8 +29,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // Vulkan's natural Y-down so that a downstream sampler
         // (tonemap) sees image row 0 == "world Z down" — the
         // bottom-left texCoord origin the fullscreen shaders assume.
-        // The matching front-face mapping happens at pipeline build
-        // time, keyed off the same y_flipped flag.
+        // The matching front face is dynamic state set_pipeline
+        // supplies, keyed off the same y_flipped flag.
         //
         // @p x / @p y / @p width / @p height are the rectangle in the
         // window convention the abstract encoder uses (bottom-left
@@ -150,9 +150,8 @@ namespace rendering_engine::gpu::backend::vulkan
             // in vk_device::begin_frame; this acquires the image lazily,
             // so a frame that never reaches the swapchain does not
             // acquire one — and it may rebuild the swapchain on the
-            // way, which retires every variant of this target (and the
-            // framebuffers built on the old images), so a variant read
-            // earlier would dangle. While the swapchain is suspended
+            // way, which replaces the image views and the extent read
+            // below. While the swapchain is suspended
             // (minimised) or the acquire failed, the pass records
             // nothing; the device has logged any real failure, and the
             // frame's other swapchain passes get the same answer.
@@ -163,71 +162,54 @@ namespace rendering_engine::gpu::backend::vulkan
             }
         }
 
-        // The render pass is keyed by every attachment's load / store
-        // op; the window backbuffer counts as one colour attachment.
-        const uint32_t color_count = target->is_swapchain ? 1u : static_cast<uint32_t>(target->color.size());
-        vk_render_pass_key key{};
-        for (uint32_t i = 0; i < color_count && i < max_color_attachments; ++i)
-        {
-            key.color_load[i] = to_vk_load_op(descriptor.color[i].load);
-            key.color_store[i] = to_vk_store_op(descriptor.color[i].store);
-        }
-        key.depth_load = to_vk_load_op(descriptor.depth.load);
-        key.depth_store = to_vk_store_op(descriptor.depth.store);
+        // The window backbuffer counts as one colour attachment.
+        const uint32_t color_count =
+            target->is_swapchain ? 1u
+                                 : static_cast<uint32_t>(std::min<size_t>(target->color.size(), max_color_attachments));
         const bool use_depth = descriptor.use_depth && target->has_depth;
-        key.use_depth = use_depth;
-        VkRenderPass render_pass = device.acquire_render_pass(*target, key);
-        if (render_pass == VK_NULL_HANDLE)
-        {
-            LOG_ERR("vk_render_pass_encoder: acquire_render_pass returned null");
-            return;
-        }
 
-        // Find the variant we just acquired so we can pick the
-        // matching framebuffer. Each variant carries its own
-        // framebuffer set since variants with different use_depth
-        // are not render-pass compatible.
-        const vk_render_target::variant* variant = nullptr;
-        for (const auto& v : target->variants)
-        {
-            if (v.render_pass == render_pass)
-            {
-                variant = &v;
-                break;
-            }
-        }
-        if (variant == nullptr)
-        {
-            LOG_ERR("vk_render_pass_encoder: no matching variant for acquired render pass");
-            return;
-        }
-
-        VkFramebuffer framebuffer = VK_NULL_HANDLE;
+        // The views the pass renders into: the acquired image and the
+        // frame slot's depth buffer for the swapchain, otherwise a
+        // single-level, single-layer view of each attachment's texture.
+        std::array<VkImageView, max_color_attachments> color_views{};
+        VkImageView depth_view = VK_NULL_HANDLE;
+        bool views_ok = true;
         if (target->is_swapchain)
         {
-            // The acquired image paired with this frame slot's depth
-            // buffer.
-            const uint32_t idx = device.swapchain_framebuffer_index(device.current_swapchain_image_index());
-            if (idx < variant->framebuffers.size())
+            color_views[0] = device.swapchain_image_view(device.current_swapchain_image_index());
+            views_ok = color_views[0] != VK_NULL_HANDLE;
+            if (use_depth)
             {
-                framebuffer = variant->framebuffers[idx];
+                depth_view = device.swapchain_depth_view();
+                views_ok = views_ok && depth_view != VK_NULL_HANDLE;
             }
         }
         else
         {
-            framebuffer = !variant->framebuffers.empty() ? variant->framebuffers.front() : VK_NULL_HANDLE;
+            const auto view_of = [&device](const vk_attachment& attachment)
+            {
+                vk_texture* tex = device.lookup_texture(attachment.tex);
+                return tex != nullptr ? device.attachment_image_view(*tex, attachment.mip_level, attachment.layer)
+                                      : VK_NULL_HANDLE;
+            };
+            for (uint32_t i = 0; i < color_count; ++i)
+            {
+                color_views[i] = view_of(target->color[i]);
+                views_ok = views_ok && color_views[i] != VK_NULL_HANDLE;
+            }
+            if (use_depth)
+            {
+                depth_view = view_of(target->depth);
+                views_ok = views_ok && depth_view != VK_NULL_HANDLE;
+            }
         }
-        if (framebuffer == VK_NULL_HANDLE)
+        if (!views_ok)
         {
-            LOG_ERR("vk_render_pass_encoder: framebuffer is null");
+            LOG_ERR("vk_render_pass_encoder: an attachment of the target has no image view");
             return;
         }
 
-        m_render_pass = render_pass;
-        m_framebuffer = framebuffer;
-        m_render_pass_generation = variant->render_pass_generation;
-        m_color_count = variant->color_count;
-        m_samples = to_vk_sample_count(target->samples);
+        m_formats = device.rendering_formats(*target, use_depth);
         m_target_width = target->width;
         m_target_height = target->height;
         m_y_flipped = target->is_swapchain;
@@ -235,46 +217,53 @@ namespace rendering_engine::gpu::backend::vulkan
         m_secondary_contents = descriptor.parallel;
         device.note_render_pass_opened(target->is_swapchain, use_depth);
 
-        // One clear value per attachment, in attachment order: the
-        // colour attachments then depth (+ stencil). Values for
-        // attachments that load or discard are ignored.
-        std::array<VkClearValue, max_color_attachments + 1> clears{};
-        uint32_t clear_count = 0;
-        for (uint32_t i = 0; i < color_count && i < max_color_attachments; ++i)
-        {
-            clears[clear_count].color = {{descriptor.color[i].clear_color[0],
-                                          descriptor.color[i].clear_color[1],
-                                          descriptor.color[i].clear_color[2],
-                                          descriptor.color[i].clear_color[3]}};
-            ++clear_count;
-        }
-        if (use_depth)
-        {
-            clears[clear_count].depthStencil = {descriptor.depth.clear_depth, descriptor.depth.clear_stencil};
-            ++clear_count;
-        }
-
-        // The render pass moves no attachment between layouts and
-        // carries no dependency: the tracker's barrier puts every
-        // attachment in its attachment layout and orders it against its
-        // previous use, here, outside the pass.
+        // The pass moves no attachment between layouts: the tracker's
+        // barrier puts every attachment in its attachment layout and
+        // orders it against its previous use, here, outside the pass,
+        // and the next use of each orders itself against the pass's
+        // writes the same way.
         device.transition_render_pass_attachments(m_cmd, states, *target, descriptor, use_depth);
 
-        VkRenderPassBeginInfo bi{};
-        bi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-        bi.renderPass = render_pass;
-        bi.framebuffer = framebuffer;
-        bi.renderArea.offset = {0, 0};
-        bi.renderArea.extent = {target->width, target->height};
-        bi.clearValueCount = clear_count;
-        bi.pClearValues = clears.data();
+        std::array<VkRenderingAttachmentInfo, max_color_attachments> color_attachments{};
+        for (uint32_t i = 0; i < color_count; ++i)
+        {
+            VkRenderingAttachmentInfo& attachment = color_attachments[i];
+            attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            attachment.imageView = color_views[i];
+            attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            attachment.loadOp = to_vk_load_op(descriptor.color[i].load);
+            attachment.storeOp = to_vk_store_op(descriptor.color[i].store);
+            attachment.clearValue.color = {{descriptor.color[i].clear_color[0],
+                                            descriptor.color[i].clear_color[1],
+                                            descriptor.color[i].clear_color[2],
+                                            descriptor.color[i].clear_color[3]}};
+        }
+        // A stencil plane, when the depth format has one, loads, stores
+        // and clears with depth, through the same view.
+        VkRenderingAttachmentInfo depth_attachment{};
+        depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        depth_attachment.imageView = depth_view;
+        depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depth_attachment.loadOp = to_vk_load_op(descriptor.depth.load);
+        depth_attachment.storeOp = to_vk_store_op(descriptor.depth.store);
+        depth_attachment.clearValue.depthStencil = {descriptor.depth.clear_depth, descriptor.depth.clear_stencil};
+
+        VkRenderingInfo rendering{};
+        rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
         // A pass that takes its draws from secondaries records nothing
         // but vkCmdExecuteCommands until it ends — not even the dynamic
         // state, which every secondary sets for itself.
-        vkCmdBeginRenderPass(m_cmd,
-                             &bi,
-                             m_secondary_contents ? VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS
-                                                  : VK_SUBPASS_CONTENTS_INLINE);
+        rendering.flags = m_secondary_contents
+                              ? static_cast<VkRenderingFlags>(VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT)
+                              : VkRenderingFlags{0};
+        rendering.renderArea.offset = {0, 0};
+        rendering.renderArea.extent = {target->width, target->height};
+        rendering.layerCount = 1;
+        rendering.colorAttachmentCount = color_count;
+        rendering.pColorAttachments = color_attachments.data();
+        rendering.pDepthAttachment = use_depth ? &depth_attachment : nullptr;
+        rendering.pStencilAttachment = use_depth && target->has_stencil ? &depth_attachment : nullptr;
+        vkCmdBeginRendering(m_cmd, &rendering);
         m_in_pass = true;
         if (m_secondary_contents)
         {
@@ -303,11 +292,8 @@ namespace rendering_engine::gpu::backend::vulkan
                                                    const vk_render_pass_encoder& primary)
         : m_device{device}, m_cmd{cmd}
     {
-        m_render_pass = primary.m_render_pass;
-        m_framebuffer = primary.m_framebuffer;
-        m_render_pass_generation = primary.m_render_pass_generation;
-        m_color_count = primary.m_color_count;
-        m_samples = primary.m_samples;
+        m_primary = &primary;
+        m_formats = primary.m_formats;
         m_target_width = primary.m_target_width;
         m_target_height = primary.m_target_height;
         m_y_flipped = primary.m_y_flipped;
@@ -318,15 +304,20 @@ namespace rendering_engine::gpu::backend::vulkan
             return;
         }
 
-        // The secondary continues the primary's render pass instance:
-        // it inherits the pass and framebuffer (so its pipelines match
-        // the pass's attachments, like a variant bound on the primary
+        // The secondary continues the primary's dynamic-rendering
+        // instance: it inherits the instance's attachment formats (so
+        // its pipelines match them, like a variant bound on the primary
         // would) and is executed exactly once by the primary.
+        VkCommandBufferInheritanceRenderingInfo inheritance_rendering{};
+        inheritance_rendering.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO;
+        inheritance_rendering.colorAttachmentCount = m_formats.color_count;
+        inheritance_rendering.pColorAttachmentFormats = m_formats.color.data();
+        inheritance_rendering.depthAttachmentFormat = m_formats.depth;
+        inheritance_rendering.stencilAttachmentFormat = m_formats.stencil;
+        inheritance_rendering.rasterizationSamples = m_formats.samples;
         VkCommandBufferInheritanceInfo inheritance{};
         inheritance.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
-        inheritance.renderPass = m_render_pass;
-        inheritance.subpass = 0;
-        inheritance.framebuffer = m_framebuffer;
+        inheritance.pNext = &inheritance_rendering;
         VkCommandBufferBeginInfo begin{};
         begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT | VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
@@ -448,7 +439,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // Only this backend makes secondaries, through begin_secondary
         // on a pass like this one.
         auto& other = static_cast<vk_render_pass_encoder&>(secondary);
-        if (!other.m_secondary || other.m_render_pass != m_render_pass || other.m_framebuffer != m_framebuffer)
+        if (!other.m_secondary || other.m_primary != this)
         {
             LOG_ERR("vk_render_pass_encoder::execute_secondary: the encoder is not a secondary of this pass");
             return;
@@ -482,12 +473,11 @@ namespace rendering_engine::gpu::backend::vulkan
                     pipe != nullptr ? static_cast<const void*>(pipe->layout) : nullptr);
             return;
         }
-        // Look up — or lazily build — the VkPipeline that is
-        // compatible with the active render pass. The same
-        // pipeline_descriptor maps to one VkPipeline per render
-        // pass; the cache is owned by the vk_pipeline record.
-        VkPipeline obj = m_device.graphics_pipeline_for(
-            pipeline_handle, m_render_pass, m_render_pass_generation, m_y_flipped, m_color_count, m_samples);
+        // Look up — or lazily build — the VkPipeline compiled for the
+        // open pass's attachment formats. The same pipeline_descriptor
+        // maps to one VkPipeline per set of formats; the cache is owned
+        // by the vk_pipeline record.
+        VkPipeline obj = m_device.graphics_pipeline_for(pipeline_handle, m_formats);
         if (obj == VK_NULL_HANDLE)
         {
             LOG_ERR("vk_render_pass_encoder::set_pipeline: graphics_pipeline_for returned null");
@@ -499,6 +489,20 @@ namespace rendering_engine::gpu::backend::vulkan
         // Every graphics pipeline declares the stencil reference
         // dynamic, so it is supplied after each bind.
         vkCmdSetStencilReference(m_cmd, VK_STENCIL_FACE_FRONT_AND_BACK, m_stencil_reference);
+        // And the front face. The descriptor's winding is meant in the
+        // engine's Y-up NDC: a swapchain pass renders through a
+        // negative-height viewport, which keeps that winding intact in
+        // framebuffer space, so it applies as is; an off-screen pass
+        // renders through Vulkan's default viewport, whose framebuffer Y
+        // points the other way, and that one reflection flips every
+        // triangle's screen-space winding, so it takes the reverse.
+        VkFrontFace front_face = pipe->front_face;
+        if (!m_y_flipped)
+        {
+            front_face =
+                front_face == VK_FRONT_FACE_CLOCKWISE ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+        }
+        vkCmdSetFrontFace(m_cmd, front_face);
     }
 
     void vk_render_pass_encoder::set_vertex_buffer(uint32_t slot,
@@ -759,7 +763,7 @@ namespace rendering_engine::gpu::backend::vulkan
             }
             return;
         }
-        vkCmdEndRenderPass(m_cmd);
+        vkCmdEndRendering(m_cmd);
     }
 
     // -- vk_compute_pass_encoder -------------------------------------

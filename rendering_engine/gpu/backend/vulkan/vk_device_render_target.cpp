@@ -4,8 +4,8 @@
 /**
  * @file vk_device_render_target.cpp
  * @brief @c vk_device member functions that manage render targets: the
- *        attachments a target allocates or imports. The render passes
- *        and framebuffers it is drawn through are vk_render_pass_cache's.
+ *        attachments a target allocates or imports, the views a render
+ *        pass attaches them through and the formats it renders into.
  */
 
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <core/log.hpp>
+#include <rendering_engine/gpu/backend/vulkan/vk_translate.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
@@ -64,8 +65,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // target, or allocate a fresh single-mip texture of the target's
         // shape (colour attachments sample linearly, depth attachments
         // nearest, both clamped so a fullscreen pass never wraps at the
-        // seam). The render pass and framebuffers are built lazily by
-        // acquire_render_pass, per load-op combination.
+        // seam). The views a render pass attaches them through are built
+        // lazily by attachment_image_view.
         const auto resolve = [&](const attachment_desc& desc, bool depth, vk_attachment& out) -> bool
         {
             if (desc.texture.valid())
@@ -186,11 +187,6 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         if (auto* record = m_render_targets.lookup(handle.id))
         {
-            // The variants own framebuffers and render-pass objects
-            // that may still be referenced by the previous frame's
-            // command buffer, and pipelines were built against those
-            // passes; retire them together through the deferred queue.
-            m_render_passes.retire_render_pass_variants(*record, /*device_idle=*/false);
             // Only the attachments the target allocated go with it; an
             // imported texture stays with its owner.
             for (vk_attachment& attachment : record->color)
@@ -208,6 +204,81 @@ namespace rendering_engine::gpu::backend::vulkan
             record->depth = {};
             m_render_targets.remove(handle.id);
         }
+    }
+
+    vk_rendering_formats vk_device::rendering_formats(const vk_render_target& target, bool use_depth) noexcept
+    {
+        vk_rendering_formats formats{};
+        formats.samples = to_vk_sample_count(target.samples);
+        if (target.is_swapchain)
+        {
+            // The window backbuffer counts as one colour attachment.
+            formats.color[0] = m_swapchain.surface_format();
+            formats.color_count = 1;
+        }
+        else
+        {
+            formats.color_count = static_cast<uint32_t>(std::min<size_t>(target.color.size(), max_color_attachments));
+            for (uint32_t i = 0; i < formats.color_count; ++i)
+            {
+                const vk_texture* tex = m_textures.lookup(target.color[i].tex.id);
+                formats.color[i] = tex != nullptr ? tex->vk_format : VK_FORMAT_UNDEFINED;
+            }
+        }
+        if (use_depth && target.has_depth)
+        {
+            if (target.is_swapchain)
+            {
+                formats.depth = m_physical_device.vk_format_for(m_swapchain.depth_format());
+            }
+            else if (const vk_texture* tex = m_textures.lookup(target.depth.tex.id))
+            {
+                formats.depth = tex->vk_format;
+            }
+            if (target.has_stencil)
+            {
+                formats.stencil = formats.depth;
+            }
+        }
+        return formats;
+    }
+
+    VkImageView vk_device::attachment_image_view(vk_texture& tex, uint32_t mip, uint32_t layer)
+    {
+        if (tex.image == VK_NULL_HANDLE || mip >= tex.mip_levels || layer >= tex.array_layers)
+        {
+            return VK_NULL_HANDLE;
+        }
+        const size_t index = static_cast<size_t>(layer) * tex.mip_levels + mip;
+        if (index >= tex.attachment_views.size())
+        {
+            return VK_NULL_HANDLE;
+        }
+        if (tex.attachment_views[index] != VK_NULL_HANDLE)
+        {
+            return tex.attachment_views[index];
+        }
+
+        // One level, one layer, as a plain 2D view whatever the image's
+        // own shape (a cube face or an array layer renders like any 2D
+        // image), carrying every aspect so a depth-stencil attachment
+        // clears and stores both planes.
+        VkImageViewCreateInfo vi{};
+        vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vi.image = tex.image;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = tex.vk_format;
+        vi.subresourceRange.aspectMask = tex.aspect;
+        vi.subresourceRange.baseMipLevel = mip;
+        vi.subresourceRange.levelCount = 1;
+        vi.subresourceRange.baseArrayLayer = layer;
+        vi.subresourceRange.layerCount = 1;
+        if (!vk_check(vkCreateImageView(m_device.handle(), &vi, nullptr, &tex.attachment_views[index]),
+                      "vkCreateImageView (attachment)"))
+        {
+            tex.attachment_views[index] = VK_NULL_HANDLE;
+        }
+        return tex.attachment_views[index];
     }
 
     texture vk_device::render_target_color_texture(render_target handle, uint32_t index)

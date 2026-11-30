@@ -82,8 +82,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // surface's current extent and retries once, so the frame
         // lands in the new swapchain; a rebuild that finds no usable
         // extent (minimised) suspends instead and the frame skips the
-        // swapchain. Because a rebuild retires the swapchain target's
-        // render-pass variants, callers read nothing from that target
+        // swapchain. Because a rebuild replaces the swapchain target's
+        // images and extent, callers read nothing from that target
         // until this returns. A successful acquire tells the frame,
         // whose first submission into the image waits the slot's
         // image-available semaphore. An image handed back while the
@@ -154,8 +154,9 @@ namespace rendering_engine::gpu::backend::vulkan
         std::vector<VkImageView> m_swapchain_image_views;
         // One depth buffer per frame slot: the swapchain passes of two
         // frames in flight would otherwise write one image with no
-        // dependency between them. A swapchain framebuffer pairs an
-        // image with a slot's depth (see vk_device::swapchain_framebuffer_index).
+        // dependency between them. A render pass on the swapchain target
+        // pairs the acquired image with the slot's depth (see
+        // vk_device::swapchain_depth_view).
         std::array<VkImage, k_max_frames_in_flight> m_swapchain_depth_images{};
         std::array<VmaAllocation, k_max_frames_in_flight> m_swapchain_depth_allocations{};
         std::array<VkImageView, k_max_frames_in_flight> m_swapchain_depth_views{};

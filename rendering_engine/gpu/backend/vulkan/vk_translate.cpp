@@ -107,12 +107,11 @@ namespace rendering_engine::gpu::backend::vulkan
 
     VkFrontFace to_vk_front_face(front_face face)
     {
-        // Direct mapping. Pipeline variants for swapchain targets
-        // run through a negative-height viewport, which inverts the
-        // triangle winding in screen space; that variant flips the
-        // result of this function at build time. Off-screen
-        // pipelines render in Vulkan-natural Y-down so winding is
-        // preserved here.
+        // Direct mapping, in the engine's Y-up convention. The encoder
+        // sets the front face as dynamic state: this value in a
+        // swapchain pass (a negative-height viewport keeps the winding),
+        // its reverse in an off-screen pass (see
+        // vk_render_pass_encoder::set_pipeline).
         return face == front_face::clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
     }
 
