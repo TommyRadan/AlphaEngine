@@ -216,7 +216,22 @@ namespace runtime
         // not built the passes yet, but the world holds no GPU resource),
         // so components can attach to it before the engine finishes
         // starting up.
-        scenes = std::make_unique<runtime::scene_manager>(renderer->world());
+        m_services = engine_services{.settings = settings.get(),
+                                     .time = time.get(),
+                                     .systems = systems.get(),
+                                     .jobs = jobs.get(),
+                                     .events = events.get(),
+                                     .audio = audio.get(),
+                                     .input = input.get(),
+                                     .window = window.get(),
+                                     .gpu = gpu.get(),
+                                     .assets = assets.get(),
+                                     .renderer = renderer.get(),
+                                     .physics = physics.get(),
+                                     .scripts = scripts.get(),
+                                     .scenes = nullptr};
+        scenes = std::make_unique<runtime::scene_manager>(renderer->world(), &m_services);
+        m_services.scenes = scenes.get();
     }
 
     engine::~engine()

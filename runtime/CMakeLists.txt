@@ -2,11 +2,13 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_world PRIVATE
+    behavior.cpp
     behavior.hpp
     component.cpp
     component.hpp
     engine.cpp
     engine.hpp
+    engine_services.hpp
     engine_settings.cpp
     engine_settings.hpp
     frame_capture.cpp

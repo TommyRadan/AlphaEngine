@@ -31,6 +31,8 @@ namespace rendering_engine
 
 namespace runtime
 {
+    struct engine_services;
+
     /**
      * @brief A scene: owns its nodes, the component store they draw from and
      *        the @ref root of their hierarchy.
@@ -365,6 +367,30 @@ namespace runtime
         }
 
         /**
+         * @brief The services of the engine whose scene manager created this
+         *        scene, or @c nullptr for a scene no engine created (a unit
+         *        test's).
+         *
+         * A behaviour reaches its engine through its node's scene
+         * (@ref runtime::behavior::services) rather than a global.
+         */
+        const engine_services* services() const noexcept
+        {
+            return m_services;
+        }
+
+        /**
+         * @brief Sets the services this scene hands its behaviours.
+         *
+         * Called once by @ref runtime::scene_manager as it creates the
+         * scene, before anything attaches a component to it.
+         */
+        void set_services(const engine_services* services) noexcept
+        {
+            m_services = services;
+        }
+
+        /**
          * @brief Pools backing every node's components.
          *
          * One @ref core::pool per component type; nodes hold handles
@@ -471,6 +497,8 @@ namespace runtime
 
         // The render_world this scene's components attach to; see @ref world.
         rendering_engine::render_world* m_world{nullptr};
+        // The services of the engine that created the scene (see services).
+        const engine_services* m_services{nullptr};
 
         // The stamp of the latest walk, which each_visited visits.
         uint64_t m_walk_stamp{0};

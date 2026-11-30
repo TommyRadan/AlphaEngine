@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file engine_services.hpp
+ * @brief The engine's subsystems as game code reaches them.
+ *
+ * Game code is handed its engine rather than looking one up: a game
+ * module's bootstrap receives the @ref runtime::engine_services next to the
+ * scene it fills (external/api/game_module.hpp), and a behaviour reaches the
+ * same services through the scene its node belongs to
+ * (@ref runtime::behavior::services, @ref runtime::scene::services).
+ */
+
+#pragma once
+
+namespace core
+{
+    struct audio;
+    struct event_bus;
+    struct input;
+    struct job_pool;
+    struct time;
+} // namespace core
+namespace platform
+{
+    struct window;
+}
+namespace rendering_engine
+{
+    namespace gpu
+    {
+        struct device;
+    }
+    struct asset_cache;
+    struct renderer;
+} // namespace rendering_engine
+namespace runtime
+{
+    struct engine_settings;
+    struct scene_manager;
+    struct scheduler;
+    struct script_host;
+} // namespace runtime
+namespace runtime::physics
+{
+    struct world;
+}
+
+namespace runtime
+{
+    /**
+     * @brief Non-owning pointers to the subsystems of one engine, named as
+     *        the engine's members are.
+     *
+     * The @ref runtime::engine fills it as it constructs its subsystems and
+     * hands it to its scene manager, which wires it into every scene it
+     * creates; each pointer stays valid for the engine's lifetime, and the
+     * subsystem behind it is up from @c engine::init until @c engine::quit,
+     * so for every bootstrap and every behaviour hook. A view only: the
+     * engine's lifecycle (@c init, @c tick, @c quit) is not reachable
+     * through it.
+     *
+     * A scene that no engine created (a unit test's) has no services; the
+     * pointers of a default-constructed value are all null.
+     */
+    struct engine_services
+    {
+        /** @brief The resolved settings. */
+        engine_settings* settings{nullptr};
+        /** @brief The clock: frame and fixed-step deltas, the time scale. */
+        core::time* time{nullptr};
+        /** @brief The frame's schedule, where game code adds systems (runtime/scheduler.hpp). */
+        scheduler* systems{nullptr};
+        /** @brief The worker pool. */
+        core::job_pool* jobs{nullptr};
+        /** @brief The event bus: input, window, collision and quit events. */
+        core::event_bus* events{nullptr};
+        /** @brief The audio mixer. */
+        core::audio* audio{nullptr};
+        /** @brief Actions and axes, polled from behaviours. */
+        core::input* input{nullptr};
+        /** @brief The window. */
+        platform::window* window{nullptr};
+        /** @brief The GPU device, for what a game creates on it (a line, an environment probe, a pass). */
+        rendering_engine::gpu::device* gpu{nullptr};
+        /** @brief The asset cache: meshes, textures and glTF models, deduplicated by key. */
+        rendering_engine::asset_cache* assets{nullptr};
+        /** @brief The renderer: materials, passes, fog, the environment. */
+        rendering_engine::renderer* renderer{nullptr};
+        /** @brief The rigid-body simulation. */
+        physics::world* physics{nullptr};
+        /** @brief The Lua state scripted behaviours run in. */
+        script_host* scripts{nullptr};
+        /** @brief Every scene: the persistent one plus whatever is loaded. */
+        scene_manager* scenes{nullptr};
+    };
+} // namespace runtime

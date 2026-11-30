@@ -29,13 +29,16 @@
 
 namespace runtime
 {
+    struct engine_services;
     struct scene;
 
     /**
      * @brief A game module's bootstrap: spawns the module's nodes into
-     *        @p scene (or into scenes it loads) and attaches their behaviours.
+     *        @p scene (or into scenes it loads through @p services) and
+     *        attaches their behaviours, reaching the engine's subsystems
+     *        through @p services.
      */
-    using game_module_bootstrap = void (*)(scene& scene);
+    using game_module_bootstrap = void (*)(scene& scene, const engine_services& services);
 
     /**
      * @brief Registers @p bootstrap under the name of the source file
@@ -56,14 +59,15 @@ namespace runtime
 
     /**
      * @brief The install hook: runs the bootstrap of the module named
-     *        @p name against @p scene.
+     *        @p name against @p scene, handing it @p services.
      *
      * Called by the application once every subsystem is up, once per module
-     * its project names, in the project's order, with the persistent scene.
+     * its project names, in the project's order, with the persistent scene
+     * and the engine's services (@c engine::services()).
      * An exception thrown by the bootstrap propagates to the caller.
      *
      * @return false, having run nothing, when no module is registered under
      *         @p name.
      */
-    bool install_game_module(std::string_view name, scene& scene);
+    bool install_game_module(std::string_view name, scene& scene, const engine_services& services);
 } // namespace runtime
