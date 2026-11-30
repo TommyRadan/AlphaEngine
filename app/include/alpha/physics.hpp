@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file physics.hpp
+ * @brief Rigid bodies: the rigid-body and collider components and the physics world's queries.
+ *
+ * Part of the public API game code includes (alpha/alpha.hpp lists it all).
+ */
+
+#pragma once
+
+#include <runtime/components/collider_component.hpp>
+#include <runtime/components/rigidbody_component.hpp>
+#include <runtime/physics/physics_events.hpp>
+#include <runtime/physics/physics_world.hpp>

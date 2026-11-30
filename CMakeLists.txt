@@ -203,6 +203,8 @@ alpha_module_directories(alpha_world runtime)
 alpha_module_directories(alpha_editor editor)
 alpha_module_directories(alpha_app app)
 alpha_module_directories(alpha_game external)
+# The public API's include directory (app/include/alpha).
+alpha_include_root(app/include)
 alpha_module_directories(alpha_tests tests)
 target_link_libraries(alpha_platform PUBLIC alpha_core)
 target_link_libraries(alpha_rhi PUBLIC alpha_core)

@@ -25,6 +25,21 @@ function(alpha_module_directories target)
     set_property(GLOBAL APPEND PROPERTY ALPHA_MODULES ${target})
 endfunction()
 
+# Records `directory` (relative to the source root) as an include
+# directory of its own, as a module's public include directory is: an
+# #include line resolves against it after the source root.
+function(alpha_include_root directory)
+    set_property(GLOBAL APPEND PROPERTY ALPHA_INCLUDE_ROOTS ${directory})
+endfunction()
+
+# Holds module `target` to including, of the source tree, only the headers
+# under the directories given (relative to the source root): a public API
+# and the module's own files, say, whatever else its links would let it
+# reach.
+function(alpha_module_include_only target)
+    set_property(TARGET ${target} PROPERTY ALPHA_MODULE_INCLUDE_ONLY ${ARGN})
+endfunction()
+
 # Adds the include check of every recorded module: a <module>_include_check
 # target that the module depends on, and that reruns whenever one of the
 # module's sources changes. Call once, after every module's sources and
@@ -39,6 +54,8 @@ function(alpha_add_module_include_checks)
             list(APPEND owners "${module}=${directory}")
         endforeach()
     endforeach()
+
+    get_property(include_roots GLOBAL PROPERTY ALPHA_INCLUDE_ROOTS)
 
     set(check_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_module_includes.cmake")
     set(check_directory "${CMAKE_BINARY_DIR}/module_includes")
@@ -75,6 +92,11 @@ function(alpha_add_module_include_checks)
             list(APPEND sources "${source}")
         endforeach()
 
+        get_target_property(include_only ${module} ALPHA_MODULE_INCLUDE_ONLY)
+        if(NOT include_only)
+            set(include_only "")
+        endif()
+
         set(config "${check_directory}/${module}.cmake")
         set(stamp "${check_directory}/${module}.stamp")
         file(GENERATE OUTPUT "${config}" CONTENT
@@ -83,6 +105,8 @@ set(SOURCE_ROOT \"${CMAKE_SOURCE_DIR}\")
 set(VISIBLE \"${visible}\")
 set(OWNERS \"${owners}\")
 set(SOURCES \"${sources}\")
+set(INCLUDE_ROOTS \"${include_roots}\")
+set(INCLUDE_ONLY \"${include_only}\")
 ")
         add_custom_command(
             OUTPUT "${stamp}"
