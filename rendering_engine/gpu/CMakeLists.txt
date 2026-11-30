@@ -8,6 +8,8 @@ target_sources(alpha_rhi PRIVATE
     buffer.hpp
     command_encoder.cpp
     command_encoder.hpp
+    coordinate_convention.cpp
+    coordinate_convention.hpp
     device.cpp
     device.hpp
     factory.cpp
