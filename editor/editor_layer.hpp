@@ -34,6 +34,7 @@ namespace runtime
 {
     struct engine;
     struct node;
+    struct scheduler;
 } // namespace runtime
 
 namespace editor
@@ -43,6 +44,7 @@ namespace editor
     {
         bool settings{true};
         bool profiler{true};
+        bool timeline{false};
         bool demo{false};
         bool helpers{true};
         bool scene{true};
@@ -94,6 +96,22 @@ namespace editor
         // Milliseconds per frame, used as a ring buffer.
         std::array<float, frame_history> frame_times{};
         int frame_cursor{0};
+    };
+
+    /**
+     * @brief CPU time of the latest complete frame's scheduler stages, in
+     *        milliseconds: every stage's time summed (profiler_panel.cpp).
+     */
+    double cpu_stage_milliseconds(const runtime::scheduler& systems);
+
+    /** @brief The CPU Timeline panel's settings and its last export's outcome. */
+    struct timeline_state
+    {
+        static constexpr int max_frames_shown = 8;
+        // How many of the last complete frames the timeline spans.
+        int frames_shown{1};
+        // What the last "Export trace" wrote, or why it could not.
+        std::string export_message;
     };
 
     /**
@@ -172,6 +190,9 @@ namespace editor
         // profiler_panel.cpp
         void draw_profiler_window();
 
+        // timeline_panel.cpp
+        void draw_timeline_window();
+
         // scene_panel.cpp
         void draw_scene_window();
 
@@ -220,6 +241,7 @@ namespace editor
         console_state m_console;
         inspector_state m_inspector;
         profiler_state m_profiler;
+        timeline_state m_timeline;
         post_panel_state m_post;
 
         // The texture the Render Targets panel shows, as an index into

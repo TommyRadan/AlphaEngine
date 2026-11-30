@@ -244,6 +244,7 @@ namespace editor
         draw_hierarchy_window();
         draw_inspector_window();
         draw_profiler_window();
+        draw_timeline_window();
         draw_scene_window();
         draw_settings_window();
         draw_post_window();
