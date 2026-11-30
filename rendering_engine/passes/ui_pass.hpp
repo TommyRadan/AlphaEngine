@@ -17,7 +17,9 @@ namespace rendering_engine
      * @brief 2D overlay pass. Loads the previous colour, disables
      *        depth, takes the frame's UI draws
      *        (@ref frame_context::ui_draws, built from the UI proxies in
-     *        paint order), sorts them by pipeline, and dispatches them.
+     *        paint order), and dispatches them in that order, binding a
+     *        pipeline or a material only when it differs from the
+     *        previous draw's.
      *        @ref record runs no event listener.
      *
      * Owns the UI's per-frame state: the @c UiFrame block the
@@ -44,10 +46,10 @@ namespace rendering_engine
         ui_pass& operator=(const ui_pass&) = delete;
 
         // Rewrites the UiFrame block after a resize, looks up the swapchain
-        // target and sorts this frame's draw items.
+        // target and copies this frame's draw items, in paint order.
         void prepare(const frame_context& ctx) override;
 
-        // Draws the items @ref prepare sorted over the swapchain.
+        // Draws the items @ref prepare copied over the swapchain, in order.
         void record(gpu::command_encoder& encoder, const frame_context& ctx) override;
 
         void resize(uint32_t width, uint32_t height) override;
@@ -86,7 +88,7 @@ namespace rendering_engine
         bool m_frame_dirty{true};
 
         // Reused across frames so the underlying allocation persists.
-        // Copied and sorted by prepare(), drawn by record().
+        // Copied by prepare(), drawn by record().
         std::vector<draw_item> m_items;
 
         // The swapchain target this frame composites over, looked up by
