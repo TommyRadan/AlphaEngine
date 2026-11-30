@@ -12,6 +12,7 @@ runtime::node::node()
     : m_parent{nullptr}, m_store{nullptr}, m_owning_scene{nullptr}, m_pool_slot{0}, m_active{true},
       m_effective_active{true}, m_destroy_pending{false}
 {
+    m_handle = node_registry::acquire(*this);
 }
 
 runtime::node::~node()
@@ -26,6 +27,9 @@ runtime::node::~node()
     // Free this node's components before anything else; the store outlives the
     // node, so leaving handles dangling would leak pooled slots.
     release_components();
+
+    // Whoever holds a handle to this node now reads it as gone.
+    node_registry::release(m_handle);
 
     // Whoever holds this node's lifetime cell now reads it as gone.
     if (m_lifetime)
@@ -222,6 +226,11 @@ runtime::scene* runtime::node::owning_scene() const noexcept
 bool runtime::node::is_destroy_pending() const noexcept
 {
     return m_destroy_pending;
+}
+
+runtime::node_handle runtime::node::handle() const noexcept
+{
+    return m_handle;
 }
 
 std::shared_ptr<runtime::node* const> runtime::node::lifetime_cell()
