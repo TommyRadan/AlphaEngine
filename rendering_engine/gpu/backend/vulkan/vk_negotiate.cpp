@@ -95,6 +95,56 @@ namespace rendering_engine::gpu::backend::vulkan
         }
     }
 
+    bool is_srgb_format(VkFormat format)
+    {
+        switch (format)
+        {
+        case VK_FORMAT_R8G8B8A8_SRGB:
+        case VK_FORMAT_B8G8R8A8_SRGB:
+        case VK_FORMAT_A8B8G8R8_SRGB_PACK32:
+        case VK_FORMAT_R8G8B8_SRGB:
+        case VK_FORMAT_B8G8R8_SRGB:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    VkSurfaceFormatKHR select_surface_format(std::span<const VkSurfaceFormatKHR> offered)
+    {
+        constexpr VkSurfaceFormatKHR fallback{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+        if (offered.empty() || (offered.size() == 1 && offered.front().format == VK_FORMAT_UNDEFINED))
+        {
+            return fallback;
+        }
+        // UNORM layouts in order of preference: the two 8-bit ones every
+        // desktop driver offers, then the packed 8- and 10-bit ones some
+        // surfaces offer instead.
+        constexpr std::array<VkFormat, 5> unorm_preference{VK_FORMAT_B8G8R8A8_UNORM,
+                                                           VK_FORMAT_R8G8B8A8_UNORM,
+                                                           VK_FORMAT_A8B8G8R8_UNORM_PACK32,
+                                                           VK_FORMAT_A2B10G10R10_UNORM_PACK32,
+                                                           VK_FORMAT_A2R10G10B10_UNORM_PACK32};
+        for (const VkFormat wanted : unorm_preference)
+        {
+            for (const VkSurfaceFormatKHR& f : offered)
+            {
+                if (f.format == wanted && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+                {
+                    return f;
+                }
+            }
+        }
+        for (const VkSurfaceFormatKHR& f : offered)
+        {
+            if (is_srgb_format(f.format) && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+            {
+                return f;
+            }
+        }
+        return offered.front();
+    }
+
     descriptor_pool_budget descriptor_pool_budget_for(uint32_t pool_index)
     {
         const uint32_t scale = 1u << std::min(pool_index, k_max_growth_shift);

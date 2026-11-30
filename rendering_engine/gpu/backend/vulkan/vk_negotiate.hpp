@@ -3,16 +3,19 @@
 
 /**
  * @file vk_negotiate.hpp
- * @brief Device-free decisions the Vulkan backend makes at bring-up:
- *        the depth-format fallback chains and the descriptor-pool
- *        budget of each pool in the grow-on-demand chain.
+ * @brief Device-free decisions the Vulkan backend makes: the
+ *        depth-format fallback chains, the swapchain's surface format
+ *        and the descriptor-pool budget of each pool in the
+ *        grow-on-demand chain.
  *
  * Everything here is a pure function over Vulkan's header constants
  * — no @c VkDevice, no loader call — so the backend can resolve its
  * tables once at init (@c vk_physical_device the depth formats,
- * @c vk_descriptor_allocator the pool budgets). The caller supplies the
- * format-support query, backed by
- * @c vkGetPhysicalDeviceFormatProperties.
+ * @c vk_swapchain the surface format, @c vk_descriptor_allocator the
+ * pool budgets). The caller supplies what the
+ * device answers: the format-support query, backed by
+ * @c vkGetPhysicalDeviceFormatProperties, and the surface formats from
+ * @c vkGetPhysicalDeviceSurfaceFormatsKHR.
  */
 
 #pragma once
@@ -50,6 +53,25 @@ namespace rendering_engine::gpu::backend::vulkan
     // barriers of a texture whose VkFormat was picked by the fallback
     // chain rather than derived from its texture_format.
     VkImageAspectFlags aspect_for_vk_format(VkFormat format);
+
+    // True for a format whose stores the hardware sRGB-encodes (the
+    // @c _SRGB formats a surface can offer), so a shader writing it
+    // must output linear values.
+    bool is_srgb_format(VkFormat format);
+
+    // The surface format the swapchain is built with, out of the
+    // @p offered list vkGetPhysicalDeviceSurfaceFormatsKHR returns.
+    // The engine's final passes write display-referred (gamma-encoded)
+    // colour, so a UNORM format in the sRGB-nonlinear colour space is
+    // preferred: B8G8R8A8 or R8G8B8A8 first, then another 8- or 10-bit
+    // UNORM layout. Only when the surface offers no UNORM format in that
+    // colour space is an sRGB-encoding one chosen (then the tonemap
+    // pass leaves the encode to the store; see
+    // @c device::swapchain_encodes_srgb), and failing that the first
+    // offered. An empty list, or the single VK_FORMAT_UNDEFINED entry
+    // that leaves the choice to the application, gives
+    // B8G8R8A8_UNORM.
+    VkSurfaceFormatKHR select_surface_format(std::span<const VkSurfaceFormatKHR> offered);
 
     // Per-descriptor-type capacity of one pool in the chain.
     struct descriptor_pool_budget
