@@ -114,6 +114,7 @@ namespace rendering_engine::gpu::backend::vulkan
 
         buffer create_buffer(const buffer_descriptor& descriptor) override;
         texture create_texture(const texture_descriptor& descriptor) override;
+        void set_texture_anisotropy(float level) override;
         sampler create_sampler(const sampler_descriptor& descriptor) override;
         shader_module create_shader_module(const shader_module_descriptor& descriptor) override;
         bind_group_layout create_bind_group_layout(const bind_group_layout_descriptor& descriptor) override;
@@ -481,6 +482,10 @@ namespace rendering_engine::gpu::backend::vulkan
         std::mutex m_host_region_mutex;
 
         VkSampler m_fallback_sampler{VK_NULL_HANDLE};
+
+        // The level set_texture_anisotropy was given, before the
+        // feature and limit clamp create_texture applies.
+        float m_texture_anisotropy{1.0f};
 
         // end_frame has already raised the device loss to the main
         // loop, so it is thrown exactly once.

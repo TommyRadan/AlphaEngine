@@ -121,8 +121,9 @@ namespace rendering_engine
             uint32_t height{0};
         };
 
-        // Upload @p image to @p gpu as a mipmapped, repeat-addressed 2D
-        // texture in the RGBA8 format for @p space. Shared by every loader
+        // Upload @p image to @p gpu as a mipmapped, repeat-addressed,
+        // anisotropically filtered 2D texture in the RGBA8 format for
+        // @p space. Shared by every loader
         // so an image file, an in-memory image and an asynchronous load all
         // produce identical textures.
         uploaded_texture upload_image(gpu::device& gpu, const assets::image& image, assets::color_space space)
@@ -134,6 +135,7 @@ namespace rendering_engine
             descriptor.height = image.get_height();
             descriptor.mipmaps = true;
             descriptor.min_filter = gpu::filter_mode::linear;
+            descriptor.anisotropic = true;
             descriptor.mag_filter = gpu::filter_mode::linear;
             descriptor.mipmap_filter = gpu::mipmap_mode::linear;
             descriptor.address_u = gpu::address_mode::repeat;
@@ -169,6 +171,7 @@ namespace rendering_engine
             descriptor.height = decoded.height;
             descriptor.mip_level_count = static_cast<uint32_t>(decoded.levels.size());
             descriptor.min_filter = gpu::filter_mode::linear;
+            descriptor.anisotropic = true;
             descriptor.mag_filter = gpu::filter_mode::linear;
             descriptor.mipmap_filter = gpu::mipmap_mode::linear;
             descriptor.address_u = gpu::address_mode::repeat;

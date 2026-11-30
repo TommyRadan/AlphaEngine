@@ -79,7 +79,29 @@ namespace rendering_engine::gpu
         address_mode address_u{address_mode::repeat};
         address_mode address_v{address_mode::repeat};
         address_mode address_w{address_mode::repeat};
+
+        // Whether the baked sampler filters anisotropically, at the
+        // level the device was given through
+        // @c device::set_texture_anisotropy (clamped to the device's
+        // limit, and off on a device without
+        // @c device_features::sampler_anisotropy). Set on surface
+        // textures — material maps, image assets — whose minified
+        // footprint is stretched at grazing angles; render targets and
+        // screen-space inputs leave it off.
+        bool anisotropic{false};
     };
+
+    // The anisotropy a sampler is built with: @p requested clamped to
+    // [1, @p device_max], and 1 (anisotropic filtering off) when the
+    // device does not grant the feature. A result above 1 enables it.
+    constexpr float effective_anisotropy(float requested, bool feature_granted, float device_max)
+    {
+        if (!feature_granted || !(requested > 1.0f) || !(device_max > 1.0f))
+        {
+            return 1.0f;
+        }
+        return requested < device_max ? requested : device_max;
+    }
 
     // Level count of a full mip chain from the base extent down to a
     // single texel: floor(log2(max extent)) + 1, the chain both

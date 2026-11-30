@@ -170,6 +170,15 @@ namespace rendering_engine::gpu
 
         virtual buffer create_buffer(const buffer_descriptor& descriptor) = 0;
         virtual texture create_texture(const texture_descriptor& descriptor) = 0;
+
+        // The anisotropic-filtering level of the samplers baked onto
+        // textures created with @c texture_descriptor::anisotropic, from
+        // the next @ref create_texture on: the maximum number of samples
+        // along the major axis of a texel footprint, 1 to turn it off.
+        // Resolved through @ref effective_anisotropy against the device's
+        // feature and limit. The engine sets it once after @ref init from
+        // @c rendering_engine::graphics_settings::anisotropy; 1 until then.
+        virtual void set_texture_anisotropy(float level) = 0;
         virtual sampler create_sampler(const sampler_descriptor& descriptor) = 0;
         virtual shader_module create_shader_module(const shader_module_descriptor& descriptor) = 0;
         virtual bind_group_layout create_bind_group_layout(const bind_group_layout_descriptor& descriptor) = 0;

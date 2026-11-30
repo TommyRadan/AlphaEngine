@@ -376,6 +376,13 @@ namespace rendering_engine::gpu::backend::vulkan
                                      descriptor.address_u,
                                      descriptor.address_v,
                                      descriptor.address_w);
+        if (descriptor.anisotropic)
+        {
+            const float anisotropy =
+                effective_anisotropy(m_texture_anisotropy, m_features.sampler_anisotropy, m_limits.max_anisotropy);
+            si.anisotropyEnable = anisotropy > 1.0f ? VK_TRUE : VK_FALSE;
+            si.maxAnisotropy = anisotropy;
+        }
         if (!vk_check(vkCreateSampler(m_device.handle(), &si, nullptr, &record.default_sampler),
                       "vkCreateSampler (texture)"))
         {
@@ -948,6 +955,15 @@ namespace rendering_engine::gpu::backend::vulkan
         record->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
 
+    void vk_device::set_texture_anisotropy(float level)
+    {
+        m_texture_anisotropy = level;
+        LOG_INF(
+            "Vulkan texture anisotropy: %.0fx requested, %.0fx applied",
+            static_cast<double>(level),
+            static_cast<double>(effective_anisotropy(level, m_features.sampler_anisotropy, m_limits.max_anisotropy)));
+    }
+
     sampler vk_device::create_sampler(const sampler_descriptor& descriptor)
     {
         vk_sampler record{};
@@ -955,7 +971,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // Anisotropy only when the feature was granted, never past the
         // device's limit; a device without it samples isotropically.
         const float max_anisotropy =
-            m_features.sampler_anisotropy ? std::min(descriptor.max_anisotropy, m_limits.max_anisotropy) : 1.0f;
+            effective_anisotropy(descriptor.max_anisotropy, m_features.sampler_anisotropy, m_limits.max_anisotropy);
         VkSamplerCreateInfo si = make_sampler_create_info(descriptor, max_anisotropy);
         if (!vk_check(vkCreateSampler(m_device.handle(), &si, nullptr, &record.object), "vkCreateSampler"))
         {
