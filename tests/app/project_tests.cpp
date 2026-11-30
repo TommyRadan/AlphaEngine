@@ -45,6 +45,7 @@ namespace
     app::project_command_line split(std::vector<std::string>& arguments)
     {
         std::vector<char*> argv;
+        argv.reserve(arguments.size() + 1);
         for (std::string& argument : arguments)
         {
             argv.push_back(argument.data());
@@ -56,6 +57,7 @@ namespace
     std::vector<std::string> texts(const app::project_command_line& line)
     {
         std::vector<std::string> result;
+        result.reserve(line.arguments.size());
         for (const char* argument : line.arguments)
         {
             result.emplace_back(argument);
