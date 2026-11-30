@@ -11,6 +11,7 @@ target_sources(alpha_tests PRIVATE
     support/test_support.hpp
     assets/gltf_importer_tests.cpp
     assets/mesh_generators_tests.cpp
+    assets/png_encode_tests.cpp
     core/dense_pool_tests.cpp
     core/event_bus_tests.cpp
     core/input_tests.cpp
