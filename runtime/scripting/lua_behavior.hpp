@@ -84,8 +84,8 @@
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
  *   @c camera(), @c rigidbody(), @c audio_source() (@c nil when the node
- *   has none); @c script() (the @c self of the node's scripted behaviour,
- *   @c nil when it has none); @c valid(). Changing @c active or @c parent from a hook is
+ *   has none); @c script() (the @c self of the node's first scripted
+ *   behaviour, @c nil when it has none); @c valid(). Changing @c active or @c parent from a hook is
  *   applied once the stage that ran the hook finishes (after the fixed
  *   step, or after the update), as the native deferred commands are.
  * - a scene (@c node:scene()) — @c root, @c create_node([name[, parent]]),

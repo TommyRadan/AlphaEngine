@@ -428,7 +428,7 @@ namespace
         { return component_ref<runtime::rigidbody_component, rigidbody_ref>(self); };
         type["audio_source"] = [](const node_ref& self)
         { return component_ref<runtime::audio_source_component, audio_source_ref>(self); };
-        // Another scripted behaviour's self, so scripts can talk to each other.
+        // The self of the node's first scripted behaviour, so scripts can talk to each other.
         type["script"] = [](const node_ref& self)
         {
             auto* holder = self.resolve().get_component<runtime::behavior_component>();

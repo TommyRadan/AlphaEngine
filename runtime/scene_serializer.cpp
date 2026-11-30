@@ -532,24 +532,18 @@ namespace runtime
             return entry;
         }
 
-        json save_behavior(save_state& state, node& owner)
+        json save_behavior(save_state& state, node& owner, const behavior& logic)
         {
-            const behavior_component* holder = owner.get_component<behavior_component>();
-            const behavior* logic = holder != nullptr ? holder->get() : nullptr;
-            if (logic == nullptr)
-            {
-                return json(nullptr);
-            }
-            const type_info* type = state.registry.find(std::type_index{typeid(*logic)});
+            const type_info* type = state.registry.find(std::type_index{typeid(logic)});
             if (type == nullptr || type->category != type_category::behavior)
             {
                 note(state,
                      owner,
-                     std::string{"a behaviour of type "} + typeid(*logic).name() +
+                     std::string{"a behaviour of type "} + typeid(logic).name() +
                          " has no registered name; saved as a placeholder");
                 return placeholder_entry({}, "a behaviour of a type with no registered name");
             }
-            return save_registered(state, owner, *type, dynamic_cast<const void*>(logic));
+            return save_registered(state, owner, *type, dynamic_cast<const void*>(&logic));
         }
 
         json save_components(save_state& state, node& owner)
@@ -566,11 +560,14 @@ namespace runtime
                 }
                 if (type == behavior_type)
                 {
-                    // An empty behavior_component carries nothing to save.
-                    json entry = save_behavior(state, owner);
-                    if (!entry.is_null())
+                    // One entry per behaviour, in the order they were added;
+                    // an empty behavior_component carries nothing to save.
+                    if (const behavior_component* holder = owner.get_component<behavior_component>())
                     {
-                        entries.push_back(std::move(entry));
+                        for (std::size_t i = 0; i < holder->size(); ++i)
+                        {
+                            entries.push_back(save_behavior(state, owner, *holder->at(i)));
+                        }
                     }
                     continue;
                 }
@@ -807,14 +804,19 @@ namespace runtime
             bool attached = false;
             if (type->category == type_category::behavior)
             {
-                if (owner.has_component<behavior_component>())
-                {
-                    LOG_WRN("%s: the node already has a behaviour; this one replaces it", where.c_str());
-                }
+                // Behaviours add up: each entry joins the node's behaviours,
+                // after those restored before it.
                 std::unique_ptr<behavior> logic = type->create_behavior ? type->create_behavior() : nullptr;
                 if (logic != nullptr && configure(dynamic_cast<void*>(logic.get())))
                 {
-                    attached = owner.add_component(behavior_component{std::move(logic)}) != nullptr;
+                    if (behavior_component* holder = owner.get_component<behavior_component>())
+                    {
+                        attached = holder->add(owner, std::move(logic)) != nullptr;
+                    }
+                    else
+                    {
+                        attached = owner.add_component(behavior_component{std::move(logic)}) != nullptr;
+                    }
                 }
             }
             else
