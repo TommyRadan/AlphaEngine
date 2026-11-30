@@ -95,6 +95,11 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return m_in_pass ? m_render_pass : VK_NULL_HANDLE;
         }
+        // The pass is open on the acquired swapchain image.
+        bool renders_swapchain_image() const noexcept
+        {
+            return m_in_pass && m_is_swapchain;
+        }
         std::unique_ptr<render_pass_encoder> begin_secondary(uint32_t lane) override;
         void execute_secondary(render_pass_encoder& secondary) override;
         void end() override;
@@ -138,6 +143,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // so a downstream sampler (tonemap) sees its texels at the
         // bottom-left texCoord origin the fullscreen shaders expect.
         bool m_y_flipped{false};
+        // The target is the swapchain.
+        bool m_is_swapchain{false};
         // The dynamic stencil reference: every graphics pipeline
         // declares it dynamic, so it is supplied after each bind and
         // whenever set_stencil_reference changes it.
@@ -232,10 +239,18 @@ namespace rendering_engine::gpu::backend::vulkan
         // only records into it.
         VkCommandBuffer release_command_buffer() noexcept;
 
+        // A pass of this encoder rendered into the acquired swapchain
+        // image, so its submission has to wait for the image.
+        bool uses_swapchain_image() const noexcept
+        {
+            return m_uses_swapchain_image;
+        }
+
     private:
         vk_device& m_device;
         VkCommandBuffer m_cmd{VK_NULL_HANDLE};
         bool m_began{false};
+        bool m_uses_swapchain_image{false};
         // Open debug labels, so a pop never underflows.
         uint32_t m_debug_label_depth{0};
     };

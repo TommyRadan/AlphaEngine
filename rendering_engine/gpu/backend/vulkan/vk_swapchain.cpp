@@ -400,6 +400,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 // signals the semaphore, so the frame has to use it;
                 // the present's own result triggers the rebuild.
                 m_have_current_image = true;
+                m_frame.note_image_acquired();
                 // The images-in-flight guard: the frame that last drew
                 // this image may still be executing on another slot,
                 // and its submission signals the image's render-finished
@@ -412,7 +413,7 @@ namespace rendering_engine::gpu::backend::vulkan
                     const uint32_t last_slot = m_image_last_slot[m_current_image_index];
                     if (last_slot != k_no_slot && last_slot != m_frame.frame_slot())
                     {
-                        m_frame.wait_slot_fence(last_slot);
+                        m_frame.wait_slot(last_slot);
                     }
                 }
                 return;
@@ -438,8 +439,8 @@ namespace rendering_engine::gpu::backend::vulkan
 
     void vk_swapchain::note_submitted(uint32_t slot)
     {
-        // This frame now owns the image until its fence retires; the
-        // acquire that hands the image back checks (see
+        // This frame now owns the image until its submission retires;
+        // the acquire that hands the image back checks (see
         // acquire_swapchain_image).
         if (m_current_image_index < m_image_last_slot.size())
         {

@@ -121,7 +121,9 @@ namespace rendering_engine::gpu::backend::vulkan
 
     std::unique_ptr<render_pass_encoder> vk_command_encoder::begin_render_pass(const render_pass_descriptor& descriptor)
     {
-        return std::make_unique<vk_render_pass_encoder>(m_device, m_cmd, descriptor);
+        auto pass = std::make_unique<vk_render_pass_encoder>(m_device, m_cmd, descriptor);
+        m_uses_swapchain_image = m_uses_swapchain_image || pass->renders_swapchain_image();
+        return pass;
     }
 
     std::unique_ptr<compute_pass_encoder> vk_command_encoder::begin_compute_pass()

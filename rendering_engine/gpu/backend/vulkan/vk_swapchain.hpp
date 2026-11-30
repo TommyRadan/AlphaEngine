@@ -83,16 +83,16 @@ namespace rendering_engine::gpu::backend::vulkan
         // extent (minimised) suspends instead and the frame skips the
         // swapchain. Because a rebuild retires the swapchain target's
         // render-pass variants, callers read nothing from that target
-        // until this returns. The slot's fence is not touched here —
-        // submit resets it right before the queue submission that
-        // signals it, so a failed acquire never leaves it unsignaled
-        // for the next begin_frame to block on. An image handed back
-        // while the frame that last drew it is still in flight waits
-        // that frame's fence (see m_image_last_slot).
+        // until this returns. A successful acquire tells the frame,
+        // whose first submission into the image waits the slot's
+        // image-available semaphore. An image handed back while the
+        // frame that last drew it is still in flight waits for that
+        // frame (see m_image_last_slot).
         void acquire_swapchain_image();
-        // The frame's command buffer was queued against the acquired
-        // image from frame slot @p slot: the frame owns the image until
-        // its fence retires, and present issues it.
+        // The frame's last submission signalled the acquired image's
+        // render-finished semaphore from frame slot @p slot: the frame
+        // owns the image until that submission retires, and present
+        // issues it.
         void note_submitted(uint32_t slot);
         // Present the image acquired this frame when its command buffer
         // was queued, rebuild when the present reports the swapchain
@@ -146,8 +146,8 @@ namespace rendering_engine::gpu::backend::vulkan
         texture_format m_swapchain_depth_format{texture_format::depth32_float};
         // One render-finished semaphore per swapchain image, indexed by the
         // acquired image index. A semaphore tied to a specific image is not
-        // re-signaled until that image is re-acquired, which the acquire/fence
-        // flow already gates, so the present operation never races a later
+        // re-signaled until that image is re-acquired, which the acquire and
+        // the images-in-flight guard below already gate, so the present operation never races a later
         // frame's submit (VUID-vkQueueSubmit-pSignalSemaphores-00067). Created
         // and destroyed alongside the swapchain so it tracks image-count
         // changes on resize.
@@ -155,7 +155,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // The frame slot that last rendered into each swapchain image
         // (k_no_slot for none): the images-in-flight guard. An acquire
         // that hands an image back while the frame that last drew it is
-        // still in flight waits that frame's fence first, so the image's
+        // still in flight waits for that frame first, so the image's
         // render-finished semaphore is never re-signaled while pending.
         static constexpr uint32_t k_no_slot = UINT32_MAX;
         std::vector<uint32_t> m_image_last_slot;
@@ -166,11 +166,11 @@ namespace rendering_engine::gpu::backend::vulkan
         // one attempt, so a pass that opens after a failed acquire
         // does not acquire an image the earlier passes never drew to.
         bool m_acquire_attempted{false};
-        // Set by submit once this frame's command buffer has been
-        // queued against the acquired image; end_frame presents only
-        // then, so a frame whose encoder failed to record does not
-        // present an image whose render-finished semaphore will never
-        // be signaled.
+        // Set by note_submitted once this frame's last submission has
+        // signalled the acquired image's render-finished semaphore;
+        // end_frame presents only then, so a frame whose encoder failed
+        // to record does not present an image whose render-finished
+        // semaphore will never be signaled.
         bool m_present_pending{false};
         // True while there is nothing to present into: the surface
         // reported a 0x0 extent (minimised) or the last rebuild
