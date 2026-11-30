@@ -124,10 +124,10 @@ namespace runtime
 
         /** @brief @p value as a Lua value for @p property, or @c std::nullopt when it is of another kind. */
         std::optional<sol::object>
-        to_lua_value(sol::state_view lua, const field_value& value, const script_property& property);
+        to_lua_value(const sol::state_view& lua, const field_value& value, const script_property& property);
 
         /** @brief A copy of @p value that shares nothing mutable with it (a vector is copied, not aliased). */
-        sol::object copy_value(sol::state_view lua, const sol::object& value);
+        sol::object copy_value(const sol::state_view& lua, const sol::object& value);
 
         /** @brief Registers the math types: vec2, vec3, vec4, quat, mat4. */
         void bind_math(sol::state& lua);

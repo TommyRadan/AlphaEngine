@@ -324,6 +324,7 @@ namespace rendering_engine::gpu::backend::vulkan
             LOG_FTL("vk_instance::create_surface: window subsystem missing");
             throw std::runtime_error{"vk_device: window missing"};
         }
+        // NOLINTNEXTLINE(bugprone-multi-level-implicit-pointer-conversion): the factory's surface is a void*.
         if (!surface.create_vulkan_surface(surface.native_window, m_instance, &m_surface))
         {
             // The window system has logged its reason.
@@ -338,6 +339,7 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             if (m_destroy_surface != nullptr)
             {
+                // NOLINTNEXTLINE(bugprone-multi-level-implicit-pointer-conversion): as in create_surface.
                 m_destroy_surface(m_instance, &m_surface);
             }
             m_surface = VK_NULL_HANDLE;

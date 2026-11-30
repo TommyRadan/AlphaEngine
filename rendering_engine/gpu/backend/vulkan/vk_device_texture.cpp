@@ -11,6 +11,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -832,9 +833,9 @@ namespace rendering_engine::gpu::backend::vulkan
                     return 0;
                 }
                 LOG_DBG("Vulkan sampler cache: sampler %zu created", m_sampler_cache.size() + 1);
-                return reinterpret_cast<uint64_t>(object);
+                return std::bit_cast<uint64_t>(object);
             });
-        return reinterpret_cast<VkSampler>(native);
+        return std::bit_cast<VkSampler>(native);
     }
 
     void vk_device::destroy_sampler_cache()
@@ -847,7 +848,7 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         const VkDevice dev = m_device.handle();
         m_sampler_cache.clear([dev](uint64_t native)
-                              { vkDestroySampler(dev, reinterpret_cast<VkSampler>(native), nullptr); });
+                              { vkDestroySampler(dev, std::bit_cast<VkSampler>(native), nullptr); });
         m_fallback_sampler = VK_NULL_HANDLE;
     }
 

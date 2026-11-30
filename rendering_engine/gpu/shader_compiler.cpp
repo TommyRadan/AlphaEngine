@@ -343,7 +343,7 @@ namespace rendering_engine::gpu
                 return {};
             }
             const std::streamoff size = in.tellg();
-            if (size < static_cast<std::streamoff>(5 * sizeof(uint32_t)) || size % sizeof(uint32_t) != 0)
+            if (size < 5 * static_cast<std::streamoff>(sizeof(uint32_t)) || size % sizeof(uint32_t) != 0)
             {
                 return {};
             }

@@ -183,6 +183,7 @@ namespace runtime
             (void)other;
         }
 
+        // NOLINTNEXTLINE(bugprone-unhandled-self-assignment): copies no state, so self-assignment is a no-op.
         behavior& operator=(const behavior& other) noexcept
         {
             (void)other;

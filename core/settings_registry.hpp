@@ -376,8 +376,8 @@ namespace core
      *        calling @ref settings_registry::add_section directly.
      */
     template<typename S>
-    typed_section<S> add_typed_section(settings_registry& registry, std::string name, S& instance)
+    typed_section<S> add_typed_section(settings_registry& registry, const std::string& name, S& instance)
     {
-        return typed_section<S>(registry.add_section(std::move(name), &instance));
+        return typed_section<S>(registry.add_section(name, &instance));
     }
 } // namespace core

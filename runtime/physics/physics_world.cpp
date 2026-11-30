@@ -144,7 +144,12 @@ namespace runtime::physics
 
         void release_jolt()
         {
-            if (g_jolt_users == 0 || --g_jolt_users > 0)
+            if (g_jolt_users == 0)
+            {
+                return;
+            }
+            --g_jolt_users;
+            if (g_jolt_users > 0)
             {
                 return;
             }

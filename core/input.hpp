@@ -269,16 +269,16 @@ namespace core
          *                 replaces this list entirely rather than adding to it; a per-player rebind from @ref
          *                 load_user_bindings is then applied on top for the player(s) it names.
          */
-        void bind_action(std::string name, std::initializer_list<action_binding> bindings);
+        void bind_action(const std::string& name, std::initializer_list<action_binding> bindings);
 
         /** @brief Registers (or replaces) an analog axis for every player; see @ref bind_action. */
-        void bind_axis(std::string name, std::initializer_list<axis_binding> bindings);
+        void bind_axis(const std::string& name, std::initializer_list<axis_binding> bindings);
 
         /**
          * @brief Replaces @p player's bindings for the already-registered action @p name, leaving every other
          *        player's untouched. Marks it as one of @p player's saved rebinds for @ref save_user_bindings.
          */
-        void rebind_action(int player, std::string_view name, std::vector<action_binding> bindings);
+        void rebind_action(int player, std::string_view name, const std::vector<action_binding>& bindings);
 
         /** @brief Replaces @p player's bindings for the already-registered axis @p name; see @ref
          *         rebind_action. */

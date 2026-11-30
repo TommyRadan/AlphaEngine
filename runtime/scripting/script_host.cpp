@@ -295,7 +295,7 @@ std::optional<runtime::field_value> runtime::scripting::to_field_value(const sol
 }
 
 std::optional<sol::object>
-runtime::scripting::to_lua_value(sol::state_view lua, const field_value& value, const script_property& property)
+runtime::scripting::to_lua_value(const sol::state_view& lua, const field_value& value, const script_property& property)
 {
     switch (property.kind)
     {
@@ -363,7 +363,7 @@ runtime::scripting::to_lua_value(sol::state_view lua, const field_value& value, 
     }
 }
 
-sol::object runtime::scripting::copy_value(sol::state_view lua, const sol::object& value)
+sol::object runtime::scripting::copy_value(const sol::state_view& lua, const sol::object& value)
 {
     // Booleans, numbers and strings are immutable in Lua; a math value is a
     // userdata a script can change in place, so it is copied.

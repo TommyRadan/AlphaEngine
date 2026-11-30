@@ -312,7 +312,7 @@ namespace rendering_engine
 
     gpu::texture standard_material::map_slot::handle() const
     {
-        return asset != nullptr ? asset->texture : owned;
+        return asset != nullptr ? asset->texture : owned; // NOLINT(clang-analyzer-core.NonNullParamChecker): checked
     }
 
     bool standard_material::map_slot::bound() const

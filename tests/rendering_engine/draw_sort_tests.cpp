@@ -20,6 +20,7 @@ namespace
     {
         rendering_engine::sort_draw_entries(entries);
         std::vector<uint32_t> indices;
+        indices.reserve(entries.size());
         for (const draw_sort_entry& entry : entries)
         {
             indices.push_back(entry.index);
@@ -150,6 +151,7 @@ TEST_CASE("draw sort: sorting an interleaved opaque list by key cuts its binds")
     }
     rendering_engine::sort_draw_entries(entries);
     std::vector<state> sorted;
+    sorted.reserve(entries.size());
     for (const draw_sort_entry& entry : entries)
     {
         sorted.push_back({draws[entry.index].pipeline_id, static_cast<int>(draws[entry.index].material_rank)});

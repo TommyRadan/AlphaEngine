@@ -1035,7 +1035,7 @@ namespace core
         }
     }
 
-    void input::bind_action(std::string name, std::initializer_list<action_binding> bindings)
+    void input::bind_action(const std::string& name, std::initializer_list<action_binding> bindings)
     {
         const core::string_id id{name};
         const action_state state = build_action_state(name, bindings);
@@ -1046,7 +1046,7 @@ namespace core
         apply_pending_action_rebind(id, name);
     }
 
-    void input::bind_axis(std::string name, std::initializer_list<axis_binding> bindings)
+    void input::bind_axis(const std::string& name, std::initializer_list<axis_binding> bindings)
     {
         const core::string_id id{name};
         const axis_state state = build_axis_state(name, bindings);
@@ -1057,7 +1057,7 @@ namespace core
         apply_pending_axis_rebind(id, name);
     }
 
-    void input::rebind_action(int player, std::string_view name, std::vector<action_binding> bindings)
+    void input::rebind_action(int player, std::string_view name, const std::vector<action_binding>& bindings)
     {
         if (!valid_player(player))
         {
@@ -1498,11 +1498,12 @@ namespace core
                                     name.c_str());
                         }
                     }
+                    // NOLINTNEXTLINE(clang-analyzer-cplusplus.Move): `pending` is a new object for each player.
                     target[name] = std::move(entries_read);
                     ++entries;
                 }
             }
-            m_pending_user_bindings[player] = std::move(pending);
+            m_pending_user_bindings[player] = std::move(pending); // NOLINT(clang-analyzer-cplusplus.Move): as above
         }
 
         LOG_INF("input: loaded %zu user rebind(s) from %s", entries, os::path_to_utf8(path).c_str());
