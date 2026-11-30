@@ -50,6 +50,7 @@ namespace rendering_engine
     void pass_list::import_external(std::string_view resource)
     {
         m_external.emplace_back(resource);
+        m_graph_dirty = true;
     }
 
     size_t pass_list::index_of(std::string_view name) const
@@ -124,6 +125,7 @@ namespace rendering_engine
         added.instance = std::move(p);
         pass* result = added.instance.get();
         m_entries.insert(m_entries.begin() + static_cast<std::ptrdiff_t>(position), std::move(added));
+        m_graph_dirty = true;
         return result;
     }
 
@@ -135,6 +137,7 @@ namespace rendering_engine
             return false;
         }
         m_entries.erase(m_entries.begin() + static_cast<std::ptrdiff_t>(index));
+        m_graph_dirty = true;
         // A pass placed after the removed one keeps its place, but no
         // longer groups with a later pass placed after a new pass of that
         // name.
@@ -155,7 +158,11 @@ namespace rendering_engine
         {
             return false;
         }
-        m_entries[index].enabled = enabled;
+        if (m_entries[index].enabled != enabled)
+        {
+            m_entries[index].enabled = enabled;
+            m_graph_dirty = true;
+        }
         return true;
     }
 
@@ -163,6 +170,46 @@ namespace rendering_engine
     {
         const size_t index = index_of(name);
         return index != m_entries.size() && m_entries[index].enabled;
+    }
+
+    bool pass_list::runs(std::string_view name) const
+    {
+        const size_t index = index_of(name);
+        return index < m_graph.runs.size() && m_graph.runs[index];
+    }
+
+    void pass_list::compile()
+    {
+        std::vector<graph_pass> passes;
+        passes.reserve(m_entries.size());
+        for (const entry& e : m_entries)
+        {
+            passes.push_back({e.instance->name(), e.enabled, &e.declared});
+        }
+        m_graph = compile_frame_graph(passes, m_external);
+        m_graph_dirty = false;
+
+        std::string culled;
+        for (size_t i = 0; i < m_entries.size(); ++i)
+        {
+            if (m_graph.culled[i])
+            {
+                culled += culled.empty() ? "" : ", ";
+                culled += m_entries[i].instance->name();
+            }
+        }
+        if (culled != m_logged_culled)
+        {
+            if (culled.empty())
+            {
+                LOG_INF("pass_list: no pass is culled");
+            }
+            else
+            {
+                LOG_INF("pass_list: culled, since nothing that runs reads what they write: %s", culled.c_str());
+            }
+            m_logged_culled = culled;
+        }
     }
 
     bool pass_list::validate() const
@@ -253,17 +300,49 @@ namespace rendering_engine
         return hazard_free;
     }
 
-    void pass_list::prepare(const frame_context& ctx) const
+    void pass_list::prepare(const frame_context& ctx)
     {
-        for (const entry& e : m_entries)
+        if (m_graph_dirty)
         {
-            if (!e.enabled)
+            compile();
+        }
+        std::vector<gpu::texture> textures;
+        // The textures of @p e's declarations of @p access kind with a GPU
+        // state, as the store holds them now.
+        const auto resolve = [&](entry& e, bool writes)
+        {
+            if (ctx.resources == nullptr)
+            {
+                return;
+            }
+            for (const resource_use& use : e.declared.uses())
+            {
+                if (use.textures == nullptr || use.state == gpu::resource_state::undefined ||
+                    (use.access == resource_access::write) != writes)
+                {
+                    continue;
+                }
+                textures.clear();
+                use.textures(*ctx.resources, use.name, textures);
+                for (const gpu::texture tex : textures)
+                {
+                    e.entry_states.push_back({tex, use.state});
+                }
+            }
+        };
+        for (size_t i = 0; i < m_entries.size(); ++i)
+        {
+            entry& e = m_entries[i];
+            e.entry_states.clear();
+            if (!m_graph.runs[i])
             {
                 continue;
             }
             PROFILE_SCOPE(e.zone_name);
             const declared_access_scope access{ctx.resources, e.instance->name(), e.declared};
+            resolve(e, false);
             e.instance->prepare(ctx);
+            resolve(e, true);
         }
     }
 
@@ -292,10 +371,11 @@ namespace rendering_engine
             const entry& e = m_entries[i];
             pass& p = *e.instance;
             const char* name = p.name();
-            if (!e.enabled)
+            if (i >= m_graph.runs.size() || !m_graph.runs[i])
             {
-                // Nothing recorded, but the hooks still bracket the slot so
-                // their per-index state stays aligned with the list.
+                // Disabled or culled: nothing recorded, but the hooks still
+                // bracket the slot so their per-index state stays aligned
+                // with the list.
                 if (hooks != nullptr)
                 {
                     hooks->before_pass(encoder, i, name);
@@ -313,6 +393,7 @@ namespace rendering_engine
             {
                 PROFILE_SCOPE(e.zone_name);
                 const declared_access_scope access{ctx.resources, name, e.declared};
+                encoder.enter_states(e.entry_states);
                 p.record(encoder, ctx);
             }
             if (hooks != nullptr)
@@ -346,5 +427,8 @@ namespace rendering_engine
     {
         m_entries.clear();
         m_external.clear();
+        m_graph = {};
+        m_graph_dirty = true;
+        m_logged_culled.clear();
     }
 } // namespace rendering_engine

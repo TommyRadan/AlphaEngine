@@ -78,9 +78,9 @@ namespace rendering_engine
 
         void declare_io(pass_io_builder& io) const override
         {
-            io.read(frame_resources::scene_color);
-            io.read_optional(frame_resources::velocity);
-            io.write(frame_resources::scene_color);
+            io.read(frame_resources::scene_color, gpu::resource_state::shader_read);
+            io.read_optional(frame_resources::velocity, gpu::resource_state::shader_read);
+            io.write(frame_resources::scene_color, gpu::resource_state::render_target);
         }
 
         // Notes the new drawable size and, once the output target exists,

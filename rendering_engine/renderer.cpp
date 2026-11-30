@@ -852,6 +852,7 @@ void rendering_engine::renderer::rebuild_pass_list()
         LOG_ERR("Rendering Engine: the pass list has hazards; it is mis-declared or mis-ordered (see the pass_list "
                 "errors above)");
     }
+    m_passes.compile();
 
     // Per-pass GPU timings over the list, one slot per pass; disabled on
     // a device without timestamp queries. The old query sets are released

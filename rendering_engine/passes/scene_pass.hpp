@@ -160,8 +160,8 @@ namespace rendering_engine
             // Loaded rather than cleared on frames the depth pre-pass ran.
             io.read_optional(frame_resources::depth_prepass);
             io.read_optional(frame_resources::scene_depth);
-            io.write(frame_resources::scene_color);
-            io.write(frame_resources::scene_depth);
+            io.write(frame_resources::scene_color, gpu::resource_state::render_target);
+            io.write(frame_resources::scene_depth, gpu::resource_state::depth_write);
             io.write(frame_resources::scene_view);
         }
 

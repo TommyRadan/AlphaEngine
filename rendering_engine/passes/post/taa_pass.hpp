@@ -95,12 +95,12 @@ namespace rendering_engine
 
         void declare_io(pass_io_builder& io) const override
         {
-            io.read(frame_resources::ldr_color);
-            io.read(frame_resources::velocity);
+            io.read(frame_resources::ldr_color, gpu::resource_state::shader_read);
+            io.read(frame_resources::velocity, gpu::resource_state::shader_read);
             // The history is last frame's resolve, which this pass keeps to
             // itself rather than publishing.
             io.read_unordered("taa_history");
-            io.write(frame_resources::taa_resolve);
+            io.write(frame_resources::taa_resolve, gpu::resource_state::render_target);
             io.write("taa_history");
         }
 

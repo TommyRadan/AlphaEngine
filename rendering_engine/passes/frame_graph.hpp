@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file frame_graph.hpp
+ * @brief Compiles a pass list's declarations into a frame graph: which
+ *        passes run, and the transitions entering each one.
+ *
+ * The compilation reads only what the passes declare (@ref pass_io_builder)
+ * and whether they are enabled, so it runs without a device and is
+ * unit-tested. @ref pass_list compiles its passes whenever they change and
+ * runs what the result keeps.
+ *
+ * @par Culling
+ * A pass runs when it is enabled and its work reaches the frame's output.
+ * The roots are the passes that write an imported resource (the swapchain),
+ * that declare side effects (@ref pass_io_builder::side_effects), or that
+ * declare nothing at all, whose effects the graph cannot see. Walking back
+ * from the end of the list, a pass is kept when it is a root or writes a
+ * resource a kept pass after it reads (required or optional), up to the
+ * last pass that writes the resource without reading it; a pass that
+ * writes what a kept pass reads unordered (a value prepared later, a
+ * history) is kept too, unless that reader is the pass itself. Every other
+ * enabled pass is culled: neither prepared nor recorded.
+ *
+ * @par Barriers
+ * A use declared with a GPU state (@ref resource_use::state) is the state
+ * the pass needs the resource's textures in when it starts. Every kept pass
+ * enters with one barrier: what the passes before it left out of their
+ * resting state returns there, except what this pass declares, which moves
+ * straight into its declared state. The plan is derived with the same
+ * @ref gpu::resource_state_tracker the backend records with, over one key
+ * per declared resource, so it is the barrier the backend issues for the
+ * declared resources when the pass's first render pass or dispatch opens.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <rendering_engine/gpu/resource_state.hpp>
+#include <rendering_engine/passes/resource_store.hpp>
+
+namespace rendering_engine
+{
+    /// One pass of the list as the graph compiles it.
+    struct graph_pass
+    {
+        std::string_view name;
+        bool enabled{true};
+        const pass_io_builder* declared{nullptr};
+    };
+
+    /// One declared resource's state change in a planned barrier.
+    struct planned_transition
+    {
+        std::string resource;
+        gpu::resource_state before{gpu::resource_state::undefined};
+        gpu::resource_state after{gpu::resource_state::undefined};
+
+        bool operator==(const planned_transition&) const = default;
+    };
+
+    /// What @ref compile_frame_graph decided, index for index with its input.
+    struct compiled_graph
+    {
+        /// Whether each pass runs: enabled and not culled.
+        std::vector<bool> runs;
+        /// Whether each pass was culled: enabled, but nothing kept reads what it writes.
+        std::vector<bool> culled;
+        /// The transitions of the declared resources entering each pass; empty for a pass that does not run.
+        std::vector<std::vector<planned_transition>> barriers;
+        /// The transitions returning the declared resources to rest at the end of the frame.
+        std::vector<planned_transition> final_barrier;
+
+        /// Number of culled passes.
+        size_t culled_count() const noexcept;
+    };
+
+    /**
+     * @brief Compiles @p passes, in list order, with @p imported naming
+     *        the resources valid at frame start that the frame outputs
+     *        into. See the file comment for the rules.
+     */
+    compiled_graph compile_frame_graph(std::span<const graph_pass> passes, std::span<const std::string> imported);
+} // namespace rendering_engine

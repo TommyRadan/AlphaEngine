@@ -18,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
@@ -47,6 +48,15 @@ namespace rendering_engine
     {
         gpu::render_target target{};
         gpu::texture texture{};
+    };
+
+    template<>
+    struct graph_textures<color_target>
+    {
+        static void append(const color_target& value, std::vector<gpu::texture>& out)
+        {
+            graph_textures<gpu::texture>::append(value.texture, out);
+        }
     };
 
     /**
@@ -244,10 +254,9 @@ namespace rendering_engine
         // and otherwise the scene pass clear it to 1.0, so untouched
         // background texels linearise to the far plane.
         //
-        // Synchronisation is the backend's concern: the Vulkan render-pass
-        // cache rests an off-screen depth attachment in
-        // SHADER_READ_ONLY_OPTIMAL between render passes (a pass that loads
-        // it, the skybox, resumes from and returns to that layout).
+        // A pass declares the state it needs it in (depth_write for the
+        // passes that draw into it, shader_read for those that sample it)
+        // and the frame graph moves it there before the pass records.
         inline constexpr resource_key<gpu::texture> scene_depth{"scene_depth"};
 
         // The off-screen rgba8 LDR target tonemap resolves into; TAA and

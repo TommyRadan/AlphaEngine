@@ -32,8 +32,12 @@
 #include <unordered_set>
 #include <vector>
 
+#include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/gpu/resource_state.hpp>
+
 namespace rendering_engine
 {
+    class resource_store;
     /**
      * @brief Names one resource of a @ref resource_store and the type of
      *        the value it holds.
@@ -70,11 +74,49 @@ namespace rendering_engine
         write,
     };
 
+    /**
+     * @brief The textures a resource value of type @p T holds, for a
+     *        declaration with a GPU state (@ref pass_io_builder).
+     *
+     * Specialised for every value type a pass declares a GPU state for,
+     * with a static @c append(const T&, std::vector<gpu::texture>&) that
+     * adds the value's valid textures: @c gpu::texture here,
+     * @c color_target in frame_resources.hpp.
+     */
+    template<typename T>
+    struct graph_textures;
+
+    template<>
+    struct graph_textures<gpu::texture>
+    {
+        static void append(gpu::texture value, std::vector<gpu::texture>& out)
+        {
+            if (value.valid())
+            {
+                out.push_back(value);
+            }
+        }
+    };
+
+    /// Appends the textures the value published under a name holds (see @ref graph_textures).
+    using texture_lookup = void (*)(const resource_store& store, std::string_view name, std::vector<gpu::texture>& out);
+
+    template<typename T>
+    void lookup_textures(const resource_store& store, std::string_view name, std::vector<gpu::texture>& out);
+
     /// One resource a pass declares, and how it uses it.
     struct resource_use
     {
         std::string name;
         resource_access access{resource_access::read};
+        // The state the pass needs the resource's textures in when it
+        // starts, or undefined when the declaration orders the pass only
+        // (a value with no texture, or textures the pass's own render
+        // passes transition).
+        gpu::resource_state state{gpu::resource_state::undefined};
+        // How the pass list finds those textures in the frame's store;
+        // null when the declaration names no typed key.
+        texture_lookup textures{nullptr};
     };
 
     /**
@@ -92,27 +134,27 @@ namespace rendering_engine
     {
     public:
         /// A resource the pass cannot do without (@ref resource_access::read).
-        void read(std::string_view resource)
+        void read(std::string_view resource, gpu::resource_state state = gpu::resource_state::undefined)
         {
-            add(resource, resource_access::read);
+            add(resource, resource_access::read, state, nullptr);
         }
 
         /// A resource the pass uses when present (@ref resource_access::read_optional).
-        void read_optional(std::string_view resource)
+        void read_optional(std::string_view resource, gpu::resource_state state = gpu::resource_state::undefined)
         {
-            add(resource, resource_access::read_optional);
+            add(resource, resource_access::read_optional, state, nullptr);
         }
 
         /// A resource written at any position (@ref resource_access::read_unordered).
         void read_unordered(std::string_view resource)
         {
-            add(resource, resource_access::read_unordered);
+            add(resource, resource_access::read_unordered, gpu::resource_state::undefined, nullptr);
         }
 
         /// A resource the pass produces or draws into.
-        void write(std::string_view resource)
+        void write(std::string_view resource, gpu::resource_state state = gpu::resource_state::undefined)
         {
-            add(resource, resource_access::write);
+            add(resource, resource_access::write, state, nullptr);
         }
 
         template<typename T>
@@ -139,6 +181,48 @@ namespace rendering_engine
             write(key.name);
         }
 
+        /**
+         * @brief Typed declarations with the state @p state the pass
+         *        needs the value's textures in when it starts: the pass
+         *        list moves them there before the pass records (see
+         *        frame_graph.hpp). A read is resolved to the value the
+         *        pass looks up, a write to the value it publishes. The
+         *        value type needs a @ref graph_textures specialisation.
+         */
+        template<typename T>
+        void read(const resource_key<T>& key, gpu::resource_state state)
+        {
+            add(key.name, resource_access::read, state, &lookup_textures<T>);
+        }
+
+        template<typename T>
+        void read_optional(const resource_key<T>& key, gpu::resource_state state)
+        {
+            add(key.name, resource_access::read_optional, state, &lookup_textures<T>);
+        }
+
+        template<typename T>
+        void write(const resource_key<T>& key, gpu::resource_state state)
+        {
+            add(key.name, resource_access::write, state, &lookup_textures<T>);
+        }
+
+        /**
+         * @brief Marks the pass as having effects outside the declared
+         *        resources (a readback, a capture), so the frame graph
+         *        never culls it.
+         */
+        void side_effects() noexcept
+        {
+            m_side_effects = true;
+        }
+
+        /// Whether the pass declared @ref side_effects.
+        bool has_side_effects() const noexcept
+        {
+            return m_side_effects;
+        }
+
         /// Every declared use, in declaration order.
         const std::vector<resource_use>& uses() const noexcept
         {
@@ -152,12 +236,13 @@ namespace rendering_engine
         bool declares_write(std::string_view resource) const noexcept;
 
     private:
-        void add(std::string_view resource, resource_access access)
+        void add(std::string_view resource, resource_access access, gpu::resource_state state, texture_lookup textures)
         {
-            m_uses.push_back({std::string{resource}, access});
+            m_uses.push_back({std::string{resource}, access, state, textures});
         }
 
         std::vector<resource_use> m_uses;
+        bool m_side_effects{false};
     };
 
     /**
@@ -302,4 +387,13 @@ namespace rendering_engine
         // generation matches.
         uint64_t m_generation{1};
     };
+
+    template<typename T>
+    void lookup_textures(const resource_store& store, std::string_view name, std::vector<gpu::texture>& out)
+    {
+        if (const T* value = store.find(resource_key<T>{name}); value != nullptr)
+        {
+            graph_textures<T>::append(*value, out);
+        }
+    }
 } // namespace rendering_engine

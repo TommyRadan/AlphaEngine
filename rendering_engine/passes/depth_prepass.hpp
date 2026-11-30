@@ -87,7 +87,7 @@ namespace rendering_engine
 
         void declare_io(pass_io_builder& io) const override
         {
-            io.write(frame_resources::scene_depth);
+            io.write(frame_resources::scene_depth, gpu::resource_state::depth_write);
             io.write(frame_resources::depth_prepass);
             // The scene pass publishes its view while it prepares, after
             // this pass; it is looked up while this pass records.

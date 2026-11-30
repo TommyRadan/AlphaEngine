@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <rendering_engine/passes/frame_graph.hpp>
+
+#include <algorithm>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace rendering_engine
+{
+    namespace
+    {
+        bool reads(resource_access access) noexcept
+        {
+            return access == resource_access::read || access == resource_access::read_optional;
+        }
+
+        // Whether @p declared reads @p resource in order (required or optional).
+        bool reads_resource(const pass_io_builder& declared, std::string_view resource)
+        {
+            return std::any_of(declared.uses().begin(),
+                               declared.uses().end(),
+                               [&](const resource_use& use) { return reads(use.access) && use.name == resource; });
+        }
+
+        // The passes whose effects reach the frame's output on their own.
+        bool is_root(const graph_pass& p, const std::unordered_set<std::string_view>& imported)
+        {
+            if (p.declared == nullptr || p.declared->uses().empty() || p.declared->has_side_effects())
+            {
+                return true;
+            }
+            return std::any_of(p.declared->uses().begin(),
+                               p.declared->uses().end(),
+                               [&](const resource_use& use)
+                               { return use.access == resource_access::write && imported.count(use.name) != 0; });
+        }
+
+        // One walk back over the list: which passes are kept, given which
+        // were kept by the previous walk (for the unordered reads).
+        std::vector<bool> keep_walk(std::span<const graph_pass> passes,
+                                    const std::unordered_set<std::string_view>& imported,
+                                    const std::vector<bool>& previous)
+        {
+            // Every resource a kept pass reads unordered, with the readers.
+            std::unordered_map<std::string_view, std::vector<size_t>> unordered;
+            for (size_t i = 0; i < passes.size(); ++i)
+            {
+                if (!previous[i] || passes[i].declared == nullptr)
+                {
+                    continue;
+                }
+                for (const resource_use& use : passes[i].declared->uses())
+                {
+                    if (use.access == resource_access::read_unordered)
+                    {
+                        unordered[use.name].push_back(i);
+                    }
+                }
+            }
+
+            std::vector<bool> kept(passes.size(), false);
+            std::unordered_set<std::string_view> needed;
+            for (size_t i = passes.size(); i-- > 0;)
+            {
+                const graph_pass& p = passes[i];
+                if (!p.enabled)
+                {
+                    continue;
+                }
+                bool keep = is_root(p, imported);
+                for (size_t u = 0; !keep && u < p.declared->uses().size(); ++u)
+                {
+                    const resource_use& use = p.declared->uses()[u];
+                    if (use.access != resource_access::write)
+                    {
+                        continue;
+                    }
+                    if (needed.count(use.name) != 0)
+                    {
+                        keep = true;
+                    }
+                    else if (const auto it = unordered.find(use.name); it != unordered.end())
+                    {
+                        keep = std::any_of(
+                            it->second.begin(), it->second.end(), [i](size_t reader) { return reader != i; });
+                    }
+                }
+                if (!keep)
+                {
+                    continue;
+                }
+                kept[i] = true;
+                if (p.declared == nullptr)
+                {
+                    continue;
+                }
+                // What it writes without reading is produced here: the
+                // passes before it need not produce it for the passes after.
+                for (const resource_use& use : p.declared->uses())
+                {
+                    if (use.access == resource_access::write && !reads_resource(*p.declared, use.name))
+                    {
+                        needed.erase(use.name);
+                    }
+                }
+                for (const resource_use& use : p.declared->uses())
+                {
+                    if (reads(use.access))
+                    {
+                        needed.insert(use.name);
+                    }
+                }
+            }
+            return kept;
+        }
+
+        void append(std::vector<planned_transition>& out,
+                    const std::vector<gpu::transition_batch>& batches,
+                    const std::vector<std::string_view>& names)
+        {
+            for (const gpu::transition_batch& batch : batches)
+            {
+                for (const gpu::texture_transition& t : batch.textures)
+                {
+                    out.push_back({std::string{names[t.key]}, t.before, t.after});
+                }
+            }
+        }
+    } // namespace
+
+    size_t compiled_graph::culled_count() const noexcept
+    {
+        return static_cast<size_t>(std::count(culled.begin(), culled.end(), true));
+    }
+
+    compiled_graph compile_frame_graph(std::span<const graph_pass> passes, std::span<const std::string> imported)
+    {
+        const std::unordered_set<std::string_view> imported_names(imported.begin(), imported.end());
+
+        // A pass kept for an unordered read can keep further passes, so the
+        // walk repeats until it keeps the same set; each walk starts from
+        // the previous one's set, and the list bounds the number of walks.
+        std::vector<bool> kept(passes.size(), false);
+        for (size_t walk = 0; walk <= passes.size(); ++walk)
+        {
+            std::vector<bool> next = keep_walk(passes, imported_names, kept);
+            if (next == kept)
+            {
+                break;
+            }
+            kept = std::move(next);
+        }
+
+        compiled_graph result;
+        result.runs = kept;
+        result.culled.resize(passes.size(), false);
+        result.barriers.resize(passes.size());
+        for (size_t i = 0; i < passes.size(); ++i)
+        {
+            result.culled[i] = passes[i].enabled && !kept[i];
+        }
+
+        // The barrier plan: one tracker key per declared resource, every
+        // resource sampled and resting in shader_read, as the backend's
+        // textures are.
+        constexpr gpu::texture_track_desc desc{
+            1, 1, gpu::resource_state::shader_read, gpu::resource_state::shader_read};
+        std::vector<std::string_view> names;
+        std::unordered_map<std::string_view, uint64_t> keys;
+        gpu::resource_state_tracker tracker;
+        for (size_t i = 0; i < passes.size(); ++i)
+        {
+            if (!kept[i] || passes[i].declared == nullptr)
+            {
+                continue;
+            }
+            for (const resource_use& use : passes[i].declared->uses())
+            {
+                if (use.state == gpu::resource_state::undefined)
+                {
+                    continue;
+                }
+                auto [it, inserted] = keys.try_emplace(use.name, names.size());
+                if (inserted)
+                {
+                    names.push_back(use.name);
+                }
+                tracker.use_texture(it->second, desc, {}, use.state);
+                tracker.hold_texture(it->second, desc, {});
+            }
+            tracker.rest_all();
+            append(result.barriers[i], tracker.take(), names);
+        }
+        tracker.rest_all();
+        append(result.final_barrier, tracker.take(), names);
+        return result;
+    }
+} // namespace rendering_engine

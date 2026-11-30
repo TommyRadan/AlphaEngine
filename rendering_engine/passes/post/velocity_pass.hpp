@@ -83,8 +83,8 @@ namespace rendering_engine
 
         void declare_io(pass_io_builder& io) const override
         {
-            io.read(frame_resources::scene_depth);
-            io.write(frame_resources::velocity);
+            io.read(frame_resources::scene_depth, gpu::resource_state::shader_read);
+            io.write(frame_resources::velocity, gpu::resource_state::render_target);
         }
 
         // Recreates the velocity target at the new drawable size. The new
