@@ -148,26 +148,16 @@ void runtime::frame_capture::write_screenshot(rendering_engine::renderer& render
         return;
     }
 
-    // The RHI renders an off-screen target bottom row first (only a swapchain
-    // target gets the negative-viewport flip), so the rows are reversed to
-    // put the top of the image first. The alpha channel is not part of the
-    // picture and is made opaque.
-    const std::size_t row_bytes = static_cast<std::size_t>(width) * 4u;
-    std::vector<std::uint8_t> image(pixels.size());
-    for (std::uint32_t y = 0; y < height; ++y)
+    // Every target stores the top of its picture in row 0
+    // (rendering_engine/gpu/coordinate_convention.hpp), so the rows come
+    // back in the order a PNG stores them. The alpha channel is not part of
+    // the picture and is made opaque.
+    for (std::size_t i = 3; i < pixels.size(); i += 4)
     {
-        const std::uint8_t* source = pixels.data() + static_cast<std::size_t>(height - 1u - y) * row_bytes;
-        std::uint8_t* target = image.data() + static_cast<std::size_t>(y) * row_bytes;
-        for (std::size_t x = 0; x < row_bytes; x += 4)
-        {
-            target[x + 0] = source[x + 0];
-            target[x + 1] = source[x + 1];
-            target[x + 2] = source[x + 2];
-            target[x + 3] = 255;
-        }
+        pixels[i] = 255;
     }
 
-    const std::vector<std::uint8_t> png = assets::encode_png_rgba8(image.data(), width, height);
+    const std::vector<std::uint8_t> png = assets::encode_png_rgba8(pixels.data(), width, height);
     std::string error;
     if (!core::os::write_file(core::os::utf8_path(m_screenshot_path), png.data(), png.size(), &error))
     {

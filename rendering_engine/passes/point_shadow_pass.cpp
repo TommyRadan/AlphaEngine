@@ -8,6 +8,7 @@
 
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
+#include <rendering_engine/gpu/coordinate_convention.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
@@ -51,8 +52,10 @@ namespace
     // up) then lands with row 0 / column 0 where a samplerCube lookup
     // expects them (for the +X face, +Y at the first row and +Z at the
     // first column), so the hardware face selection and the rendered
-    // image agree. Off-screen targets store NDC y = -1 in row 0, which
-    // this basis assumes.
+    // image agree. With these ups the first row is the bottom of the
+    // y-up picture, so each face renders through
+    // gpu::cube_face_projection, which mirrors clip-space y and puts it
+    // at the top, and its pipelines take the reversed winding.
     struct face_basis
     {
         math::vec3 dir;
@@ -157,9 +160,10 @@ namespace rendering_engine
         // the sun's outward surface is back-facing as seen from the light and
         // is culled — otherwise the sun would occlude the entire scene in every
         // face of its own shadow map. Ordinary occluders (planets, moons) cast
-        // via their light-facing front faces. Assumes outward-CCW winding.
+        // via their light-facing front faces. Assumes outward-CCW winding,
+        // which the faces' mirrored projection reverses.
         rasterizer.cull = gpu::cull_mode::back;
-        rasterizer.front = gpu::front_face::counter_clockwise;
+        rasterizer.front = gpu::cube_face_winding(gpu::front_face::counter_clockwise);
         rasterizer.polygon = gpu::polygon_mode::fill;
 
         gpu::depth_bias_state depth_bias{};
@@ -287,7 +291,7 @@ namespace rendering_engine
         {
             m_light_position = caster->position;
             m_light_far = face_far_plane(*caster);
-            projection = math::perspective(face_fov_y, 1.0f, light_near, m_light_far);
+            projection = gpu::cube_face_projection(math::perspective(face_fov_y, 1.0f, light_near, m_light_far));
         }
 
         // Walk the draws once per frame, not once per face: every caster's

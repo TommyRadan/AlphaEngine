@@ -114,6 +114,9 @@ namespace editor
                 const float aspect =
                     shown.height > 0 ? static_cast<float>(shown.width) / static_cast<float>(shown.height) : 1.0f;
                 const float width = ImGui::GetContentRegionAvail().x;
+                // Every target holds the top of its picture in its first
+                // row (gpu/coordinate_convention.hpp), so ImGui's default
+                // texture coordinates show it the right way up.
                 ImGui::Image(static_cast<ImTextureID>(shown.id), ImVec2{width, aspect > 0.0f ? width / aspect : width});
                 ImGui::Text("%u x %u", shown.width, shown.height);
             }

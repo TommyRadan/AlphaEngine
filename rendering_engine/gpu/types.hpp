@@ -141,9 +141,11 @@ namespace rendering_engine::gpu
         back,
     };
 
-    // Triangle winding for the front face. @c counter_clockwise matches
-    // the engine's existing meshes; @c clockwise is provided for
-    // imported assets that bake the opposite convention.
+    // Triangle winding for the front face, as seen in the y-up NDC
+    // every target renders through (coordinate_convention.hpp).
+    // @c counter_clockwise matches the engine's meshes; @c clockwise
+    // serves a mirrored transform and a pass that mirrors the picture
+    // (a cube face, @ref cube_face_winding).
     enum class front_face
     {
         counter_clockwise,

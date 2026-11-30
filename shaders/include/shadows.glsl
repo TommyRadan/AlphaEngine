@@ -9,6 +9,7 @@
 #define AE_SHADOWS_GLSL
 
 #include "include/bindings.glsl"
+#include "include/coordinates.glsl"
 #include "include/per_frame.glsl"
 
 // Upper bounds of the directional cascades and of the PCF kernel's taps
@@ -85,7 +86,7 @@ float cascade_shadow(int cascade, vec3 worldPosition, float slope)
     vec4 lightClip = u_shadow.lightViewProj[cascade] * vec4(worldPosition, 1.0);
     vec3 proj = lightClip.xyz / lightClip.w;
     // NDC xy in [-1, 1] -> map UV; the depth is already in [0, 1].
-    proj.xy = proj.xy * 0.5 + 0.5;
+    proj.xy = ndc_to_uv(proj.xy);
     if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0)
     {
         return 1.0;
@@ -257,7 +258,7 @@ float spot_shadow(vec3 worldPosition, int lightIndex, vec3 N, vec3 L)
     vec4 lightClip = u_spot_shadow.lightViewProj * vec4(worldPosition, 1.0);
     vec3 proj = lightClip.xyz / lightClip.w;
     // NDC xy in [-1, 1] -> map UV; the depth is already in [0, 1].
-    proj.xy = proj.xy * 0.5 + 0.5;
+    proj.xy = ndc_to_uv(proj.xy);
     if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0)
     {
         return 1.0;
