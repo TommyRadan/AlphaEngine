@@ -6,10 +6,10 @@
  * @brief Central, owning container for every engine subsystem.
  *
  * @ref engine owns each subsystem as a @c std::unique_ptr so
- * construction/destruction order is explicit and deterministic. One live
- * instance is published through @ref current_engine so a call site can
- * resolve the subsystem it needs without threading an @c engine& through
- * every function.
+ * construction/destruction order is explicit and deterministic. Nothing
+ * looks the engine up: its owner (the application) holds it, and game code
+ * and the engine's components reach its subsystems through the
+ * @ref runtime::engine_services it hands out (runtime/engine_services.hpp).
  */
 
 #pragma once
@@ -81,12 +81,14 @@ namespace runtime
     /**
      * @brief Owning container for every engine subsystem.
      *
-     * The constructor wires up each subsystem and installs itself as
-     * the process-wide @ref current_engine; the destructor tears
-     * subsystems down in reverse and clears the current-engine pointer.
-     * Not copyable and not moveable — the engine publishes its address
-     * through @ref current_engine and moving would invalidate that
-     * pointer.
+     * The constructor wires up each subsystem; the destructor tears them
+     * down in reverse. Not copyable and not moveable — its scenes and the
+     * game code hold the address of its @ref services.
+     *
+     * One engine per process, by choice: a second is refused while one is
+     * live (the constructor logs a fatal error and throws), since the node
+     * registry, the type registry, the VFS and the log it builds on are
+     * process-wide.
      *
      * All methods are main-thread-only. Member access is not
      * synchronised.
@@ -95,8 +97,8 @@ namespace runtime
     {
         /**
          * @brief Wires every subsystem up around the resolved @p values
-         *        (see @ref runtime::register_engine_settings and @ref core::load_settings) and installs itself
-         *        as @ref current_engine. @c runtime::engine_settings{} gives the compiled defaults.
+         *        (see @ref runtime::register_engine_settings and @ref core::load_settings).
+         *        @c runtime::engine_settings{} gives the compiled defaults. Throws while another engine is live.
          */
         explicit engine(engine_settings values);
         ~engine();
@@ -216,15 +218,4 @@ namespace runtime
         // they run go down.
         std::vector<system_registration> m_engine_systems;
     };
-
-    /**
-     * @brief Returns the currently-live @ref engine instance.
-     *
-     * Logs a fatal error and throws @c std::logic_error if called when no
-     * engine is constructed — in every build configuration, so a module
-     * static that outlives the engine fails visibly rather than
-     * dereferencing null. The pointer is installed by the @ref engine
-     * constructor and cleared by its destructor.
-     */
-    engine& current_engine();
 } // namespace runtime
