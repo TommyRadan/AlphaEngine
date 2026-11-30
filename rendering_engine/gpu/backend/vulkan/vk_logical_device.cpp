@@ -29,9 +29,6 @@ namespace rendering_engine::gpu::backend::vulkan
 
     void vk_logical_device::create_logical_device(device_features& grants)
     {
-        // A candidate until the feature query below confirms it.
-        m_extended_dynamic_state_enabled = m_physical_device.has_extended_dynamic_state();
-
         const float queue_priority = 1.0f;
         std::set<uint32_t> unique_families{m_physical_device.graphics_queue_family(),
                                            m_physical_device.present_queue_family()};
@@ -46,26 +43,19 @@ namespace rendering_engine::gpu::backend::vulkan
             queue_infos.push_back(qi);
         }
 
-        // Query the chained feature of the optional extension —
-        // extended_dynamic_state exposes its feature bit through
-        // @c VkPhysicalDeviceFeatures2.
-        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT eds_query{};
-        eds_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT;
+        // The optional extensions' feature bits, queried through
+        // VkPhysicalDeviceFeatures2 before they are asked for.
+        VkPhysicalDeviceFaultFeaturesEXT fault_query{};
+        fault_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
         VkPhysicalDeviceFeatures2 features2_query{};
         features2_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-        void** features2_query_pnext = &features2_query.pNext;
-        if (m_extended_dynamic_state_enabled)
+        if (m_physical_device.has_device_fault())
         {
-            *features2_query_pnext = &eds_query;
-            features2_query_pnext = &eds_query.pNext;
+            features2_query.pNext = &fault_query;
         }
         vkGetPhysicalDeviceFeatures2(m_physical_device.handle(), &features2_query);
-        if (m_extended_dynamic_state_enabled && eds_query.extendedDynamicState != VK_TRUE)
-        {
-            m_extended_dynamic_state_enabled = false;
-            LOG_WRN("VK_EXT_extended_dynamic_state extension exposed but feature unavailable; "
-                    "vertex_layout.stride==0 will collapse meshes to a point");
-        }
+        m_device_fault_enabled = m_physical_device.has_device_fault() && fault_query.deviceFault == VK_TRUE;
+        m_memory_budget_enabled = m_physical_device.has_memory_budget();
 
         // Core features are requested only when the device reports
         // them: vkCreateDevice fails with VK_ERROR_FEATURE_NOT_PRESENT
@@ -121,12 +111,14 @@ namespace rendering_engine::gpu::backend::vulkan
         features.textureCompressionBC = supported.textureCompressionBC;
         features.textureCompressionASTC_LDR = supported.textureCompressionASTC_LDR;
 
-        // pick_physical_device took only a GPU with both.
-        std::vector<const char*> device_extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-                                                   VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME};
-        if (m_extended_dynamic_state_enabled)
+        std::vector<const char*> device_extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        if (m_memory_budget_enabled)
         {
-            device_extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
+            device_extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+        }
+        if (m_device_fault_enabled)
+        {
+            device_extensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
         }
         if (m_physical_device.has_portability_subset())
         {
@@ -137,28 +129,29 @@ namespace rendering_engine::gpu::backend::vulkan
             grants.portability_subset = true;
         }
 
-        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT eds_feature{};
-        eds_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT;
-        eds_feature.extendedDynamicState = VK_TRUE;
-        // The frames in flight are tracked on a timeline semaphore, and
-        // every barrier and submission goes through synchronization2.
-        VkPhysicalDeviceSynchronization2FeaturesKHR sync2_feature{};
-        sync2_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
-        sync2_feature.synchronization2 = VK_TRUE;
+        // pick_physical_device took only a GPU with all three: the frames
+        // in flight are tracked on a timeline semaphore, every barrier
+        // and submission goes through synchronization2, and every render
+        // pass is a dynamic-rendering instance.
+        VkPhysicalDeviceVulkan13Features vulkan13_feature{};
+        vulkan13_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+        vulkan13_feature.synchronization2 = VK_TRUE;
+        vulkan13_feature.dynamicRendering = VK_TRUE;
         VkPhysicalDeviceVulkan12Features vulkan12_feature{};
         vulkan12_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
         vulkan12_feature.timelineSemaphore = VK_TRUE;
-        vulkan12_feature.pNext = &sync2_feature;
+        vulkan12_feature.pNext = &vulkan13_feature;
+        VkPhysicalDeviceFaultFeaturesEXT fault_feature{};
+        fault_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
+        fault_feature.deviceFault = VK_TRUE;
+        if (m_device_fault_enabled)
+        {
+            vulkan13_feature.pNext = &fault_feature;
+        }
         VkPhysicalDeviceFeatures2 features2{};
         features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
         features2.features = features;
         features2.pNext = &vulkan12_feature;
-        void** features2_pnext = &sync2_feature.pNext;
-        if (m_extended_dynamic_state_enabled)
-        {
-            *features2_pnext = &eds_feature;
-            features2_pnext = &eds_feature.pNext;
-        }
 
         VkDeviceCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -176,35 +169,33 @@ namespace rendering_engine::gpu::backend::vulkan
         vkGetDeviceQueue(m_device, m_physical_device.graphics_queue_family(), 0, &m_graphics_queue);
         vkGetDeviceQueue(m_device, m_physical_device.present_queue_family(), 0, &m_present_queue);
 
-        // Device-level entry points of the extension, which the loader
-        // does not export for a 1.2 instance.
+        // The core 1.3 entry points the backend records through,
+        // resolved from the device so a call skips the loader's
+        // dispatch.
         m_cmd_pipeline_barrier2 =
-            reinterpret_cast<PFN_vkCmdPipelineBarrier2KHR>(vkGetDeviceProcAddr(m_device, "vkCmdPipelineBarrier2KHR"));
-        m_queue_submit2 = reinterpret_cast<PFN_vkQueueSubmit2KHR>(vkGetDeviceProcAddr(m_device, "vkQueueSubmit2KHR"));
-        if (m_cmd_pipeline_barrier2 == nullptr || m_queue_submit2 == nullptr)
+            reinterpret_cast<PFN_vkCmdPipelineBarrier2>(vkGetDeviceProcAddr(m_device, "vkCmdPipelineBarrier2"));
+        m_queue_submit2 = reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(m_device, "vkQueueSubmit2"));
+        m_cmd_bind_vertex_buffers2 =
+            reinterpret_cast<PFN_vkCmdBindVertexBuffers2>(vkGetDeviceProcAddr(m_device, "vkCmdBindVertexBuffers2"));
+        if (m_cmd_pipeline_barrier2 == nullptr || m_queue_submit2 == nullptr || m_cmd_bind_vertex_buffers2 == nullptr)
         {
             vkDestroyDevice(m_device, nullptr);
             m_device = VK_NULL_HANDLE;
-            LOG_FTL("vkGetDeviceProcAddr returned null for a VK_KHR_synchronization2 entry point");
-            throw std::runtime_error{"VK_KHR_synchronization2 entry points missing"};
+            LOG_FTL("vkGetDeviceProcAddr returned null for a core Vulkan 1.3 entry point");
+            throw std::runtime_error{"Vulkan 1.3 entry points missing"};
         }
-
-        if (m_extended_dynamic_state_enabled)
+        if (m_device_fault_enabled)
         {
-            m_cmd_bind_vertex_buffers2 = reinterpret_cast<PFN_vkCmdBindVertexBuffers2EXT>(
-                vkGetDeviceProcAddr(m_device, "vkCmdBindVertexBuffers2EXT"));
-            if (m_cmd_bind_vertex_buffers2 == nullptr)
-            {
-                m_extended_dynamic_state_enabled = false;
-                LOG_WRN("vkGetDeviceProcAddr returned null for vkCmdBindVertexBuffers2EXT; "
-                        "falling back to non-dynamic stride");
-            }
+            m_get_device_fault_info =
+                reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(vkGetDeviceProcAddr(m_device, "vkGetDeviceFaultInfoEXT"));
+            m_device_fault_enabled = m_get_device_fault_info != nullptr;
         }
 
-        LOG_INF("Vulkan logical device created (extended_dynamic_state: %s, "
+        LOG_INF("Vulkan logical device created (memory_budget: %s, device_fault: %s, "
                 "portability_subset: %s; features: fillModeNonSolid %s, geometryShader %s, tessellationShader %s, "
                 "multiDrawIndirect %s, samplerAnisotropy %s, depthBiasClamp %s, independentBlend %s)",
-                m_extended_dynamic_state_enabled ? "on" : "off",
+                m_memory_budget_enabled ? "on" : "off",
+                m_device_fault_enabled ? "on" : "off",
                 grants.portability_subset ? "on" : "off",
                 grants.fill_mode_non_solid ? "on" : "off",
                 grants.geometry_shader ? "on" : "off",
@@ -235,6 +226,12 @@ namespace rendering_engine::gpu::backend::vulkan
         info.physicalDevice = m_physical_device.handle();
         info.device = m_device;
         info.pVulkanFunctions = &functions;
+        // With VK_EXT_memory_budget the allocator tracks each heap's
+        // budget from the driver instead of estimating it.
+        if (m_memory_budget_enabled)
+        {
+            info.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
+        }
         if (!vk_check(vmaCreateAllocator(&info, &m_allocator), "vmaCreateAllocator"))
         {
             m_allocator = VK_NULL_HANDLE;
@@ -281,6 +278,50 @@ namespace rendering_engine::gpu::backend::vulkan
         LOG_FTL("%s reported VK_ERROR_DEVICE_LOST: the Vulkan device is gone. No further work is submitted or "
                 "presented; the engine shuts down at the end of this frame",
                 what);
+        log_device_fault();
+    }
+
+    void vk_logical_device::log_device_fault()
+    {
+        if (!m_device_fault_enabled || m_device == VK_NULL_HANDLE)
+        {
+            return;
+        }
+        // The first call sizes the address and vendor records, the
+        // second fills them; the description comes with either.
+        VkDeviceFaultCountsEXT counts{};
+        counts.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT;
+        if (m_get_device_fault_info(m_device, &counts, nullptr) != VK_SUCCESS)
+        {
+            return;
+        }
+        std::vector<VkDeviceFaultAddressInfoEXT> addresses(counts.addressInfoCount);
+        std::vector<VkDeviceFaultVendorInfoEXT> vendor(counts.vendorInfoCount);
+        counts.vendorBinarySize = 0;
+        VkDeviceFaultInfoEXT info{};
+        info.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT;
+        info.pAddressInfos = addresses.empty() ? nullptr : addresses.data();
+        info.pVendorInfos = vendor.empty() ? nullptr : vendor.data();
+        const VkResult result = m_get_device_fault_info(m_device, &counts, &info);
+        if (result != VK_SUCCESS && result != VK_INCOMPLETE)
+        {
+            return;
+        }
+        LOG_FTL("Vulkan device fault: %s", info.description);
+        for (uint32_t i = 0; i < counts.addressInfoCount; ++i)
+        {
+            LOG_FTL("Vulkan device fault: address type %i at 0x%llx (precision 0x%llx)",
+                    static_cast<int>(addresses[i].addressType),
+                    static_cast<unsigned long long>(addresses[i].reportedAddress),
+                    static_cast<unsigned long long>(addresses[i].addressPrecision));
+        }
+        for (uint32_t i = 0; i < counts.vendorInfoCount; ++i)
+        {
+            LOG_FTL("Vulkan device fault: vendor fault 0x%llx (data 0x%llx): %s",
+                    static_cast<unsigned long long>(vendor[i].vendorFaultCode),
+                    static_cast<unsigned long long>(vendor[i].vendorFaultData),
+                    vendor[i].description);
+        }
     }
 
     bool vk_logical_device::check_queue_result(VkResult result, const char* what)
@@ -318,19 +359,23 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         return m_allocator;
     }
-    bool vk_logical_device::extended_dynamic_state_enabled() const noexcept
+    bool vk_logical_device::memory_budget_enabled() const noexcept
     {
-        return m_extended_dynamic_state_enabled;
+        return m_memory_budget_enabled;
     }
-    PFN_vkCmdBindVertexBuffers2EXT vk_logical_device::cmd_bind_vertex_buffers2() const noexcept
+    bool vk_logical_device::device_fault_enabled() const noexcept
+    {
+        return m_device_fault_enabled;
+    }
+    PFN_vkCmdBindVertexBuffers2 vk_logical_device::cmd_bind_vertex_buffers2() const noexcept
     {
         return m_cmd_bind_vertex_buffers2;
     }
-    PFN_vkCmdPipelineBarrier2KHR vk_logical_device::cmd_pipeline_barrier2() const noexcept
+    PFN_vkCmdPipelineBarrier2 vk_logical_device::cmd_pipeline_barrier2() const noexcept
     {
         return m_cmd_pipeline_barrier2;
     }
-    PFN_vkQueueSubmit2KHR vk_logical_device::queue_submit2() const noexcept
+    PFN_vkQueueSubmit2 vk_logical_device::queue_submit2() const noexcept
     {
         return m_queue_submit2;
     }

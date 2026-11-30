@@ -324,21 +324,15 @@ namespace rendering_engine::gpu::backend::vulkan
             cb.pAttachments = cbas.data();
 
             // Materials author their pipelines with @c stride==0 and
-            // pass the real stride per draw via @c set_vertex_buffer.
-            // Vulkan bakes stride into the pipeline by default, so
-            // we mark it dynamic when VK_EXT_extended_dynamic_state is
-            // available; the encoder then supplies the runtime stride
-            // through @c vkCmdBindVertexBuffers2EXT. Without this,
-            // stride==0 collapses every vertex onto vertex 0 and
-            // the mesh draws as a single point. The stencil reference
-            // is dynamic on every pipeline so one pipeline serves any
-            // mask value.
-            std::vector<VkDynamicState> dyn_states{
-                VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_STENCIL_REFERENCE};
-            if (device.extended_dynamic_state_enabled())
-            {
-                dyn_states.push_back(VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE_EXT);
-            }
+            // pass the real stride per draw via @c set_vertex_buffer, so
+            // the stride is dynamic (core 1.3) and the encoder supplies
+            // it through @c vkCmdBindVertexBuffers2. The stencil
+            // reference is dynamic on every pipeline so one pipeline
+            // serves any mask value.
+            const std::array<VkDynamicState, 4> dyn_states{VK_DYNAMIC_STATE_VIEWPORT,
+                                                           VK_DYNAMIC_STATE_SCISSOR,
+                                                           VK_DYNAMIC_STATE_STENCIL_REFERENCE,
+                                                           VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE};
             VkPipelineDynamicStateCreateInfo dyn{};
             dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
             dyn.dynamicStateCount = static_cast<uint32_t>(dyn_states.size());
