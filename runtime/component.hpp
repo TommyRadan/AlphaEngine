@@ -149,12 +149,11 @@ namespace runtime
     /**
      * @brief Where a node stood in the most recent walk of its scene.
      *
-     * Written by every walk of the tree (@ref runtime::scene::fixed_update,
-     * @ref runtime::scene::update, @ref runtime::scene::propagate_transforms),
-     * which also settles the world matrices: @c stamp names the walk that
-     * reached the node (it is only reached while effectively active and
-     * linked under the scene root) and @c order is its depth-first position
-     * in that walk. The store reads it to dispatch @c on_fixed_update and
+     * Written by the scene's walk of the tree, which runs again only once
+     * the structure has changed (see @ref runtime::scene): @c stamp names
+     * the walk that reached the node (it is only reached while effectively
+     * active and linked under the scene root) and @c order is its
+     * depth-first position in that walk. The store reads it to dispatch @c on_fixed_update and
      * @c on_update per component type — and @ref component_store::each_visited
      * to visit one type — to owners the walk reached, parents before
      * children. Lives in the node; the store keeps a pointer to it beside
@@ -339,12 +338,13 @@ namespace runtime
          * calls @c on_update on every component whose owner the walk stamped
          * with @p stamp (see @ref visit_mark), owners ordered as the walk met
          * them: parents before children, siblings in insertion order. Types
-         * without the hook cost nothing. A component a hook adds during the
-         * dispatch is skipped until the next walk.
+         * without the hook cost nothing. @p dispatch names this dispatch,
+         * unique among every dispatch and walk: a component a hook adds
+         * during it is skipped until the next dispatch.
          */
-        void update_visited(uint64_t stamp)
+        void update_visited(uint64_t stamp, uint64_t dispatch)
         {
-            dispatch(m_update_pools, stamp, &pool_base::update_visited);
+            run_dispatch(m_update_pools, stamp, dispatch, &pool_base::update_visited);
         }
 
         /**
@@ -352,14 +352,26 @@ namespace runtime
          *        @ref update_visited for components that define
          *        @c on_fixed_update(node&), in the same type and walk order.
          */
-        void fixed_update_visited(uint64_t stamp)
+        void fixed_update_visited(uint64_t stamp, uint64_t dispatch)
         {
-            dispatch(m_fixed_pools, stamp, &pool_base::fixed_update_visited);
+            run_dispatch(m_fixed_pools, stamp, dispatch, &pool_base::fixed_update_visited);
+        }
+
+        /** @brief True when some component type in this store defines @c on_update. */
+        bool has_update_hooks() const noexcept
+        {
+            return !m_update_pools.empty();
+        }
+
+        /** @brief True when some component type in this store defines @c on_fixed_update. */
+        bool has_fixed_update_hooks() const noexcept
+        {
+            return !m_fixed_pools.empty();
         }
 
         /**
-         * @brief The stamp of the walk whose per-type hook dispatch is
-         *        running (see @ref visit_mark), or 0 outside one.
+         * @brief The stamp of the per-type hook dispatch that is running
+         *        (the @c dispatch of @ref update_visited), or 0 outside one.
          *
          * What a component that holds several items of its own (a
          * @ref behavior_component's behaviours) compares an item's birth
@@ -397,7 +409,7 @@ namespace runtime
         {
             if (typed_pool<C>* typed = find_pool<C>())
             {
-                typed->visit(stamp, fn, false);
+                typed->visit(stamp, 0, fn, false);
             }
         }
 
@@ -427,8 +439,8 @@ namespace runtime
         // Who owns a pooled component: the node, and where that node's
         // update-walk mark lives. Both null for a component added straight
         // to the store (@ref add). @c born is the stamp of the hook dispatch
-        // the component was added during, 0 outside one: the dispatches of
-        // that walk skip it.
+        // the component was added during, 0 outside one: that dispatch skips
+        // it.
         struct owner_record
         {
             node* owner{nullptr};
@@ -436,8 +448,8 @@ namespace runtime
             uint64_t born{0};
         };
 
-        // Marks a per-type hook dispatch of the walk stamped @p stamp in
-        // progress, so components inserted meanwhile are born in it.
+        // Marks the per-type hook dispatch stamped @p stamp in progress, so
+        // components inserted meanwhile are born in it.
         struct dispatch_scope
         {
             dispatch_scope(component_store& store, uint64_t stamp) noexcept
@@ -478,8 +490,8 @@ namespace runtime
             clone_into(component_handle handle, component_store& target, owner_record owner) = 0;
             virtual void attach(component_handle handle, node& owner) = 0;
             virtual void update(component_handle handle, node& owner) noexcept = 0;
-            virtual void update_visited(uint64_t stamp) = 0;
-            virtual void fixed_update_visited(uint64_t stamp) = 0;
+            virtual void update_visited(uint64_t stamp, uint64_t dispatch) = 0;
+            virtual void fixed_update_visited(uint64_t stamp, uint64_t dispatch) = 0;
             virtual void set_active(component_handle handle, node& owner, bool active) noexcept = 0;
         };
 
@@ -641,9 +653,9 @@ namespace runtime
 
             // Calls fn(node&, C&) on every component whose owner the walk
             // stamped with @p stamp, in walk order; with @p skip_born, not on
-            // one added during that walk's hook dispatch.
+            // one added during the hook dispatch stamped @p dispatch.
             template<typename Fn>
-            void visit(uint64_t stamp, Fn& fn, bool skip_born)
+            void visit(uint64_t stamp, uint64_t dispatch, Fn& fn, bool skip_born)
             {
                 // Borrow the scratch list (a hook that re-enters the walk
                 // finds it empty rather than reshuffled under us).
@@ -656,7 +668,8 @@ namespace runtime
                 for (auto it = data.begin(); it != data.end(); ++it)
                 {
                     const owner_record record = owner_at(it.handle().index);
-                    if (record.visit != nullptr && record.visit->stamp == stamp && !(skip_born && record.born == stamp))
+                    if (record.visit != nullptr && record.visit->stamp == stamp &&
+                        !(skip_born && record.born == dispatch))
                     {
                         pending.push_back(ordered_handle{record.visit->order, it.handle()});
                     }
@@ -683,29 +696,31 @@ namespace runtime
                 visit_order.swap(pending);
             }
 
-            void update_visited(uint64_t stamp) override
+            void update_visited(uint64_t stamp, uint64_t dispatch) override
             {
                 if constexpr (requires(C& c, node& n) { c.on_update(n); })
                 {
                     auto hook = [](node& owner, C& c) { c.on_update(owner); };
-                    visit(stamp, hook, true);
+                    visit(stamp, dispatch, hook, true);
                 }
                 else
                 {
                     (void)stamp;
+                    (void)dispatch;
                 }
             }
 
-            void fixed_update_visited(uint64_t stamp) override
+            void fixed_update_visited(uint64_t stamp, uint64_t dispatch) override
             {
                 if constexpr (requires(C& c, node& n) { c.on_fixed_update(n); })
                 {
                     auto hook = [](node& owner, C& c) { c.on_fixed_update(owner); };
-                    visit(stamp, hook, true);
+                    visit(stamp, dispatch, hook, true);
                 }
                 else
                 {
                     (void)stamp;
+                    (void)dispatch;
                 }
             }
 
@@ -798,10 +813,13 @@ namespace runtime
         }
 
         // Runs @p hook on each pool of @p pools, in their order, for the walk
-        // stamped @p stamp.
-        void dispatch(const std::vector<pool_base*>& pools, uint64_t stamp, void (pool_base::*hook)(uint64_t))
+        // stamped @p stamp, as the dispatch stamped @p dispatch.
+        void run_dispatch(const std::vector<pool_base*>& pools,
+                          uint64_t stamp,
+                          uint64_t dispatch,
+                          void (pool_base::*hook)(uint64_t, uint64_t))
         {
-            const dispatch_scope scope{*this, stamp};
+            const dispatch_scope scope{*this, dispatch};
             // A hook may add a component of a type this store has no pool for
             // yet, which inserts into @p pools; the dispatch walks a copy (in
             // borrowed scratch storage, so a re-entrant dispatch gets its
@@ -812,7 +830,7 @@ namespace runtime
             order.assign(pools.begin(), pools.end());
             for (pool_base* typed : order)
             {
-                (typed->*hook)(stamp);
+                (typed->*hook)(stamp, dispatch);
             }
             m_dispatch_scratch.swap(order);
         }
@@ -832,7 +850,7 @@ namespace runtime
         // Reused by dispatch.
         std::vector<pool_base*> m_dispatch_scratch;
         runtime::scene* m_scene{nullptr};
-        // The walk whose per-type hook dispatch is running, 0 outside one.
+        // The per-type hook dispatch that is running, 0 outside one.
         uint64_t m_dispatch_stamp{0};
     };
 } // namespace runtime

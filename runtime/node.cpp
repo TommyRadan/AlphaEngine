@@ -24,14 +24,21 @@ namespace
     // Counts the changes of parent of every node in the process.
     std::atomic<uint64_t> g_link_changes{0};
 
-    // Moves whenever any local pose or any parent link in the process
-    // changes: while it stands still, a world matrix checked at it is still
-    // current. Both counters only grow, so their sum moves with either.
-    uint64_t change_epoch() noexcept
-    {
-        return core::transform::latest_version() + g_link_changes.load(std::memory_order_relaxed);
-    }
+    // Counts the changes of parent and of effective-active state of every
+    // node in the process (see node::structure_version).
+    std::atomic<uint64_t> g_structure_changes{0};
 } // namespace
+
+uint64_t runtime::node::change_epoch() noexcept
+{
+    // Both counters only grow, so their sum moves with either.
+    return core::transform::latest_version() + g_link_changes.load(std::memory_order_relaxed);
+}
+
+uint64_t runtime::node::structure_version() noexcept
+{
+    return g_structure_changes.load(std::memory_order_relaxed);
+}
 
 runtime::node::node()
     : m_parent{nullptr}, m_child_holes{0}, m_sibling_index{0}, m_name_prev{nullptr}, m_name_next{nullptr},
@@ -245,6 +252,7 @@ void runtime::node::invalidate_world() noexcept
 {
     m_world_version = 0;
     g_link_changes.fetch_add(1, std::memory_order_relaxed);
+    g_structure_changes.fetch_add(1, std::memory_order_relaxed);
 }
 
 void runtime::node::update_subtree()
@@ -592,6 +600,7 @@ void runtime::node::refresh_active(bool parent_effective)
         return;
     }
     m_effective_active = effective;
+    g_structure_changes.fetch_add(1, std::memory_order_relaxed);
 
     // on_active_changed hooks run against the lists walked below, so they are
     // held to the same no-structural-mutation rule as on_update.

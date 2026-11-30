@@ -489,6 +489,16 @@ namespace runtime
         // Forces the next settle_world to recompute, for a change of parent.
         void invalidate_world() noexcept;
 
+        // Moves whenever any local pose or any parent link in the process
+        // changes: while it stands still, a world matrix checked at it is
+        // still current.
+        static uint64_t change_epoch() noexcept;
+
+        // Moves whenever any node in the process changes parent or
+        // effective-active state: while it stands still, a scene's walk
+        // (which nodes it reaches, and in which order) is still current.
+        static uint64_t structure_version() noexcept;
+
         node* m_parent;
         // Null where a child was detached, until compact_children closes
         // the hole; m_child_holes counts them. Mutable so the const

@@ -49,6 +49,23 @@ namespace
         return core::math::vec3{world.m[12], world.m[13], world.m[14]};
     }
 
+    // Logs its node's name from on_update.
+    struct update_logger
+    {
+        std::vector<std::string>* log{nullptr};
+
+        void on_update(runtime::node& owner)
+        {
+            log->emplace_back(owner.name().c_str());
+        }
+    };
+
+    // A component with no hook, visited only through each_visited.
+    struct marker
+    {
+        int value{0};
+    };
+
     std::vector<std::string> names_of(const std::vector<runtime::node*>& nodes)
     {
         std::vector<std::string> names;
@@ -297,4 +314,102 @@ TEST_CASE("hierarchy: propagation settles a deep chain, and reads after it agree
     }
     // Parents before children: every stamp in the chain is newer than its parent's.
     CHECK(std::is_sorted(versions.begin(), versions.end()));
+}
+
+TEST_CASE("hierarchy: a hook dispatch follows every change of structure made since the previous one")
+{
+    scene_fixture fixture;
+    std::vector<std::string> log;
+    runtime::node& a = fixture.node("a");
+    runtime::node& b = fixture.node("b");
+    runtime::node& b1 = fixture.node("b1", &b);
+    for (runtime::node* each : {&a, &b, &b1})
+    {
+        each->add_component(update_logger{&log});
+    }
+
+    fixture.scene.update();
+    CHECK(log == std::vector<std::string>{"a", "b", "b1"});
+
+    // Nothing changed: the same nodes, in the same order.
+    log.clear();
+    fixture.scene.update();
+    CHECK(log == std::vector<std::string>{"a", "b", "b1"});
+
+    // A reparent moves the node in the order; a disabled subtree drops out, and comes back when enabled.
+    log.clear();
+    b1.add(a);
+    fixture.scene.update();
+    CHECK(log == std::vector<std::string>{"b", "b1", "a"});
+
+    log.clear();
+    b.set_active(false);
+    fixture.scene.update();
+    CHECK(log.empty());
+
+    log.clear();
+    b.set_active(true);
+    runtime::node& c = fixture.node("c");
+    c.add_component(update_logger{&log});
+    fixture.scene.update();
+    CHECK(log == std::vector<std::string>{"b", "b1", "a", "c"});
+
+    // A node destroyed leaves the walk with its subtree.
+    log.clear();
+    fixture.scene.destroy_node(b1);
+    fixture.scene.apply_deferred();
+    fixture.scene.update();
+    CHECK(log == std::vector<std::string>{"b", "c"});
+}
+
+TEST_CASE("hierarchy: each_visited follows the structure without any update or propagation in between")
+{
+    scene_fixture fixture;
+    runtime::node& a = fixture.node("a");
+    runtime::node& b = fixture.node("b");
+    a.add_component(marker{1});
+    b.add_component(marker{2});
+
+    auto visited = [&fixture]
+    {
+        std::vector<int> values;
+        fixture.scene.each_visited<marker>([&values](runtime::node&, marker& m) { values.push_back(m.value); });
+        return values;
+    };
+
+    // The scene has no hooked type: its update and fixed step dispatch nothing, and the walk is taken on demand.
+    fixture.scene.fixed_update();
+    fixture.scene.update();
+    CHECK(visited() == std::vector<int>{1, 2});
+
+    b.add(a);
+    CHECK(visited() == std::vector<int>{2, 1});
+
+    b.set_active(false);
+    CHECK(visited().empty());
+
+    b.set_active(true);
+    runtime::node& c = fixture.node("c");
+    c.add_component(marker{3});
+    CHECK(visited() == std::vector<int>{2, 1, 3});
+}
+
+TEST_CASE("hierarchy: a pass with nothing changed since the last one leaves every matrix as it was")
+{
+    scene_fixture fixture;
+    runtime::node& top = fixture.node("top");
+    runtime::node& leaf = fixture.node("leaf", &top);
+    leaf.transform.set_position(core::math::vec3{0.0f, 1.0f, 0.0f});
+    fixture.scene.propagate_transforms();
+    const uint64_t settled = leaf.world_version();
+
+    fixture.scene.propagate_transforms();
+    fixture.scene.propagate_transforms();
+    CHECK(leaf.world_version() == settled);
+
+    // A disabled subtree is not walked, but its matrices still answer for its poses when read.
+    top.set_active(false);
+    top.transform.set_position(core::math::vec3{5.0f, 0.0f, 0.0f});
+    fixture.scene.propagate_transforms();
+    CHECK(position_of(leaf) == core::math::vec3{5.0f, 1.0f, 0.0f});
 }
