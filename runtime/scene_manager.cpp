@@ -3,6 +3,7 @@
 
 #include <runtime/scene_manager.hpp>
 
+#include <algorithm>
 #include <utility>
 
 #include <core/log.hpp>
@@ -15,6 +16,12 @@ namespace
         static const core::string_id name{"persistent"};
         return name;
     }
+
+    // Commands one scene queues on another during a drain send the drain
+    // round again; a pair that keeps doing so would never let a frame end,
+    // so the drain gives up after this many rounds and leaves the remainder
+    // for the next drain.
+    constexpr int k_max_cross_scene_rounds = 8;
 } // namespace
 
 runtime::scene_manager::scene_manager(rendering_engine::render_world& world, const engine_services* services)
@@ -85,9 +92,47 @@ void runtime::scene_manager::walk_scenes(void (*walk)(runtime::scene&))
 void runtime::scene_manager::apply_deferred()
 {
     // A command may unload a scene, its own included; the unload waits for
-    // every drain to finish. A scene on its way out applies what it still
-    // holds as it quits.
-    walk_scenes([](runtime::scene& scene) { scene.apply_deferred(); });
+    // every drain to finish.
+    m_updating = true;
+
+    // Every scene drains, a scene on its way out included, before any
+    // retired node is freed: a command one scene holds may name a node that
+    // another scene destroyed earlier in the same drain. A command may queue
+    // on a scene that has already drained, so the drain goes round until
+    // every queue is quiet.
+    bool drained = true;
+    bool quiet = false;
+    for (int round = 0; round < k_max_cross_scene_rounds && drained && !quiet; ++round)
+    {
+        // Indexed: a command may load a scene, appending here.
+        for (std::size_t index = 0; index < m_scenes.size(); ++index)
+        {
+            // False on a traversal in progress or a command that keeps
+            // re-queueing; the scene has logged which.
+            drained = m_scenes[index].scene->drain_commands() && drained;
+        }
+        quiet = std::all_of(m_scenes.begin(),
+                            m_scenes.end(),
+                            [](const entry& loaded) { return loaded.scene->pending_command_count() == 0; });
+    }
+
+    if (drained && !quiet)
+    {
+        LOG_ERR("runtime::scene_manager::apply_deferred: the scenes kept queueing commands on each other for %d "
+                "rounds; the rest waits for the next drain",
+                k_max_cross_scene_rounds);
+    }
+    if (drained && quiet)
+    {
+        for (const entry& loaded : m_scenes)
+        {
+            loaded.scene->free_doomed();
+        }
+    }
+    // Otherwise the retired nodes stay allocated (detached, component-less)
+    // until a drain completes: a command left over may still name one.
+
+    m_updating = false;
     apply_pending_unloads();
 }
 

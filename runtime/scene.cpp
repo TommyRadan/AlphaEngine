@@ -4,6 +4,9 @@
 #include <runtime/scene.hpp>
 
 #include <algorithm>
+#include <array>
+#include <memory>
+#include <optional>
 #include <unordered_set>
 #include <utility>
 
@@ -70,6 +73,123 @@ namespace
     // that moves between scenes can never carry a mark that happens to match
     // its new scene's latest walk. Main-thread-only, like the walks.
     uint64_t g_update_stamp = 0;
+
+    /**
+     * @brief Storage for every scene-owned node in the process: fixed-size
+     *        pages that never move, so a node keeps its address for its whole
+     *        life whichever scene owns it.
+     *
+     * One pool for all scenes, so ownership can move from one scene to
+     * another without moving the node. Beside each node it keeps whether
+     * the slot is live and the node's place in its owning scene's owned
+     * list. Freed slots are recycled; the pages are kept for the life of the
+     * process. Under AddressSanitizer a free slot is poisoned, so a command
+     * that still names a freed node is reported as a use after free.
+     * Main-thread-only, like the scenes.
+     */
+    struct node_pool
+    {
+        node_pool() = default;
+        node_pool(const node_pool&) = delete;
+        node_pool& operator=(const node_pool&) = delete;
+        node_pool(node_pool&&) = delete;
+        node_pool& operator=(node_pool&&) = delete;
+        ~node_pool()
+        {
+            // The pages destroy their slots as they go; every one is free
+            // by now.
+            for (const std::unique_ptr<page>& p : m_pages)
+            {
+                for (std::optional<runtime::node>& slot : p->slots)
+                {
+                    unpoison_slot(&slot, sizeof(slot));
+                }
+            }
+        }
+
+        // Constructs a node in a free slot and reports the slot.
+        runtime::node& allocate(uint32_t& slot)
+        {
+            if (m_free.empty())
+            {
+                const std::size_t base = m_pages.size() * k_page_size;
+                m_pages.push_back(std::make_unique<page>());
+                // Pushed in reverse so the new page hands out its lowest slot first.
+                for (std::size_t i = k_page_size; i-- > 0;)
+                {
+                    m_free.push_back(static_cast<uint32_t>(base + i));
+                }
+            }
+
+            const uint32_t index = m_free.back();
+            std::optional<runtime::node>& target = cell(index);
+            unpoison_slot(&target, sizeof(target));
+            target.emplace();
+            is_live(index) = true;
+            // Pop only once the node is in place, so a throwing constructor
+            // leaves the slot on the free list.
+            m_free.pop_back();
+            slot = index;
+            return *target;
+        }
+
+        // Destroys the node in @p slot and frees the slot.
+        void release(uint32_t slot)
+        {
+            if (!is_live(slot))
+            {
+                return;
+            }
+            std::optional<runtime::node>& target = cell(slot);
+            target.reset();
+            is_live(slot) = false;
+            poison_slot(&target, sizeof(target));
+            m_free.push_back(slot);
+        }
+
+        // The place of the node in @p slot in its owning scene's owned list.
+        uint32_t& owned_index(uint32_t slot) const noexcept
+        {
+            return m_pages[slot / k_page_size]->owned_index[slot % k_page_size];
+        }
+
+    private:
+        static constexpr std::size_t k_page_size = 64;
+
+        struct page
+        {
+            page()
+            {
+                for (std::optional<runtime::node>& slot : slots)
+                {
+                    poison_slot(&slot, sizeof(slot));
+                }
+            }
+
+            std::array<std::optional<runtime::node>, k_page_size> slots;
+            std::array<bool, k_page_size> live{};
+            std::array<uint32_t, k_page_size> owned_index{};
+        };
+
+        bool& is_live(uint32_t slot) const noexcept
+        {
+            return m_pages[slot / k_page_size]->live[slot % k_page_size];
+        }
+
+        std::optional<runtime::node>& cell(uint32_t slot) const noexcept
+        {
+            return m_pages[slot / k_page_size]->slots[slot % k_page_size];
+        }
+
+        std::vector<std::unique_ptr<page>> m_pages;
+        std::vector<uint32_t> m_free;
+    };
+
+    node_pool& nodes()
+    {
+        static node_pool pool;
+        return pool;
+    }
 } // namespace
 
 runtime::scene::traversal_scope::traversal_scope(scene* scene) noexcept : m_scene{scene}
@@ -86,83 +206,6 @@ runtime::scene::traversal_scope::~traversal_scope()
     {
         --m_scene->m_traversal_depth;
     }
-}
-
-runtime::scene::node_pool::page::page()
-{
-    for (std::optional<node>& slot : slots)
-    {
-        poison_slot(&slot, sizeof(slot));
-    }
-}
-
-runtime::scene::node_pool::~node_pool()
-{
-    // The pages destroy their slots as they go; every one is free by now.
-    for (const std::unique_ptr<page>& p : m_pages)
-    {
-        for (std::optional<node>& slot : p->slots)
-        {
-            unpoison_slot(&slot, sizeof(slot));
-        }
-    }
-}
-
-runtime::node& runtime::scene::node_pool::allocate(uint32_t& slot)
-{
-    if (m_free.empty())
-    {
-        const std::size_t base = m_pages.size() * k_page_size;
-        m_pages.push_back(std::make_unique<page>());
-        // Pushed in reverse so the new page hands out its lowest slot first.
-        for (std::size_t i = k_page_size; i-- > 0;)
-        {
-            m_free.push_back(static_cast<uint32_t>(base + i));
-        }
-    }
-
-    const uint32_t index = m_free.back();
-    std::optional<node>& target = cell(index);
-    unpoison_slot(&target, sizeof(target));
-    target.emplace();
-    is_live(index) = true;
-    // Pop only once the node is in place, so a throwing constructor leaves
-    // the slot on the free list.
-    m_free.pop_back();
-    ++m_live;
-    slot = index;
-    return *target;
-}
-
-void runtime::scene::node_pool::release(uint32_t slot)
-{
-    if (!is_live(slot))
-    {
-        return;
-    }
-    std::optional<node>& target = cell(slot);
-    target.reset();
-    is_live(slot) = false;
-    poison_slot(&target, sizeof(target));
-    m_free.push_back(slot);
-    --m_live;
-}
-
-std::vector<runtime::node*> runtime::scene::node_pool::live() const
-{
-    std::vector<node*> nodes;
-    nodes.reserve(m_live);
-    for (const std::unique_ptr<page>& p : m_pages)
-    {
-        for (std::size_t i = 0; i < k_page_size; ++i)
-        {
-            if (p->live[i])
-            {
-                nodes.push_back(&*p->slots[i]);
-            }
-        }
-    }
-    return nodes;
 }
 
 runtime::scene::scene()
@@ -267,9 +310,9 @@ void runtime::scene::propagate(node& target, uint64_t stamp, uint32_t& order)
 runtime::node& runtime::scene::create_node(core::string_id name, node* parent)
 {
     uint32_t slot = 0;
-    node& created = m_nodes.allocate(slot);
-    created.m_owning_scene = this;
+    node& created = nodes().allocate(slot);
     created.m_pool_slot = slot;
+    adopt(created);
     created.m_name = name;
     // Scoped here straight away (which also indexes the name), so the node
     // reaches this scene's queue and find() even before it is linked.
@@ -351,29 +394,63 @@ void runtime::scene::collect_doomed(node& target)
     }
     // Children first, so each is freed while its parent is still there to
     // detach from. A caller-owned node is not ours to free; its parent's
-    // destruction orphans it.
+    // destruction orphans it. A scene-owned node goes to the list of the
+    // scene that owns it, normally this one.
     if (target.m_owning_scene != nullptr)
     {
         target.m_destroy_pending = true;
-        m_doomed.push_back(&target);
+        target.m_owning_scene->m_doomed.push_back(target.handle());
     }
 }
 
 void runtime::scene::free_doomed()
 {
-    std::vector<node*> doomed;
+    std::vector<node_handle> doomed;
     doomed.swap(m_doomed);
-    for (node* target : doomed)
+    for (const node_handle& handle : doomed)
     {
-        // Normally this scene; a node another scene owns that sat in this
-        // subtree goes back to its own pool.
-        target->m_owning_scene->free_node(*target);
+        // Gone already when the scene that owned it by then has freed it
+        // (its own drain, or its teardown). Its owner may have changed since
+        // it was retired; the scene that owns it now frees it.
+        if (node* target = handle.get(); target != nullptr && target->m_owning_scene != nullptr)
+        {
+            target->m_owning_scene->free_node(*target);
+        }
     }
+}
+
+void runtime::scene::adopt(node& target)
+{
+    target.m_owning_scene = this;
+    nodes().owned_index(target.m_pool_slot) = static_cast<uint32_t>(m_owned.size());
+    m_owned.push_back(&target);
+}
+
+void runtime::scene::disown(node& target)
+{
+    // Swap-and-pop, keeping the moved node's recorded place in step.
+    const uint32_t index = nodes().owned_index(target.m_pool_slot);
+    node* last = m_owned.back();
+    m_owned[index] = last;
+    nodes().owned_index(last->m_pool_slot) = index;
+    m_owned.pop_back();
+    target.m_owning_scene = nullptr;
+}
+
+void runtime::scene::take_ownership(node& target)
+{
+    if (target.m_owning_scene == this || target.m_owning_scene == nullptr)
+    {
+        return;
+    }
+    target.m_owning_scene->disown(target);
+    adopt(target);
 }
 
 void runtime::scene::free_node(node& target)
 {
-    m_nodes.release(target.m_pool_slot);
+    disown(target);
+    nodes().release(target.m_pool_slot);
 }
 
 runtime::node& runtime::scene::clone(node& source, node* parent)
@@ -440,7 +517,7 @@ void runtime::scene::clone_contents(node& source, node& copy)
 
 std::size_t runtime::scene::node_count() const noexcept
 {
-    return m_nodes.size();
+    return m_owned.size();
 }
 
 runtime::node* runtime::scene::find(core::string_id name)
@@ -482,6 +559,18 @@ void runtime::scene::unindex_name(node& target)
 
 void runtime::scene::release_all()
 {
+    // A node retired here whose ownership has moved to another scene since
+    // is that scene's to free, at its next drain.
+    for (const node_handle& handle : m_doomed)
+    {
+        if (node* target = handle.get();
+            target != nullptr && target->m_owning_scene != nullptr && target->m_owning_scene != this)
+        {
+            target->m_owning_scene->m_doomed.push_back(handle);
+        }
+    }
+    m_doomed.clear();
+
     // Everything the scene can reach: the tree under the root, then each
     // scene-owned node outside it (detached, or re-parented into another
     // scene) with its subtree. Each subtree is listed in pre-order, so
@@ -509,7 +598,7 @@ void runtime::scene::release_all()
         }
     };
     gather(root);
-    for (node* owned : m_nodes.live())
+    for (node* owned : m_owned)
     {
         gather(*owned);
     }
@@ -547,7 +636,6 @@ void runtime::scene::release_all()
             root.remove(target);
         }
     }
-    m_doomed.clear();
 
     if (cut_loose > 0)
     {
@@ -612,10 +700,18 @@ void runtime::scene::defer_set_active(node& target, bool active)
 
 void runtime::scene::apply_deferred()
 {
+    if (drain_commands())
+    {
+        free_doomed();
+    }
+}
+
+bool runtime::scene::drain_commands()
+{
     if (is_traversing())
     {
         LOG_ERR("runtime::scene::apply_deferred: called during a traversal; commands stay queued");
-        return;
+        return false;
     }
 
     for (int round = 0; round < k_max_drain_rounds && !m_pending.empty(); ++round)
@@ -637,9 +733,9 @@ void runtime::scene::apply_deferred()
         LOG_ERR("runtime::scene::apply_deferred: commands kept re-queueing for %d rounds; %zu left for the next drain",
                 k_max_drain_rounds,
                 m_pending.size());
-        return;
+        return false;
     }
-    free_doomed();
+    return true;
 }
 
 std::size_t runtime::scene::pending_command_count() const noexcept

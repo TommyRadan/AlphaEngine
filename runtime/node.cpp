@@ -199,6 +199,13 @@ void runtime::node::set_store(component_store* store)
         unindex_name();
         m_store = store;
         index_name();
+
+        // A scene-owned node belongs to the scene it is linked into, so the
+        // scene it came from can go without taking it along.
+        if (runtime::scene* linked = scene(); linked != nullptr && m_owning_scene != nullptr)
+        {
+            linked->take_ownership(*this);
+        }
     }
 
     // The whole subtree lives in one scene: hand the store down, migrating
