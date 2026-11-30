@@ -739,7 +739,7 @@ function(alpha_system_includes)
         endif()
     endforeach()
 endfunction()
-alpha_system_includes(SDL3::SDL3-static glm::glm nlohmann_json::nlohmann_json glslang::glslang glslang::SPIRV
+alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nlohmann_json glslang::glslang glslang::SPIRV
     glslang::glslang-default-resource-limits GPUOpen::VulkanMemoryAllocator imgui ktx_read doctest::doctest)
 
 # Every module's sources and links are in place: add the include checks.
