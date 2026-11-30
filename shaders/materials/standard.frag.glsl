@@ -91,10 +91,11 @@ vec3 shading_normal()
     vec3 T = normalize(worldTangent.xyz - N * dot(N, worldTangent.xyz));
     vec3 B = cross(N, T) * worldTangent.w;
     vec3 sampled = texture(normalMap, texCoord).xyz * 2.0 - 1.0;
-    return normalize(mat3(T, B, N) * sampled);
-#else
-    return N;
+    N = normalize(mat3(T, B, N) * sampled);
 #endif
+    // Only a double-sided material (no culling) draws back faces: they
+    // shade as the other side of the surface, with the normal reversed.
+    return gl_FrontFacing ? N : -N;
 }
 
 // Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019,
