@@ -228,10 +228,16 @@ namespace runtime
          *        attached: its setter rebuilds what the component owns (a
          *        camera of another projection, a mesh from another source),
          *        which an attached component has already registered with the
-         *        renderer. A tool shows such a field read-only on a live
-         *        component; a scene load sets it before attaching.
+         *        renderer. A tool edits such a field on a live component by
+         *        replacing the component with a copy (@ref type_info::copy)
+         *        that takes the new value before it attaches, as the
+         *        editor's inspector does, or shows it read-only; a scene
+         *        load sets it before attaching.
          */
         bool construct_only{false};
+
+        /** @brief Number fields: the value is an angle in radians, which a tool shows in degrees. */
+        bool angle{false};
 
         /** @brief @ref applies, or true when the field has no predicate. */
         bool applies_to(const void* object) const
@@ -558,7 +564,7 @@ namespace runtime
      *        @c reflect function.
      *
      * The modifiers (@ref color, @ref asset, @ref enumerators,
-     * @ref construct_only, @ref when) apply to the field added last.
+     * @ref construct_only, @ref angle, @ref when) apply to the field added last.
      */
     template<typename T>
     struct type_builder
@@ -717,6 +723,15 @@ namespace runtime
         type_builder& construct_only()
         {
             last().construct_only = true;
+            return *this;
+        }
+
+        /** @brief Marks the last field (a number) as an angle in radians (see @ref field_info::angle). */
+        type_builder& angle()
+        {
+            field_info& target = last();
+            assert(target.kind == field_kind::number && "runtime::type_builder::angle: the field is not a number");
+            target.angle = true;
             return *this;
         }
 
