@@ -653,12 +653,9 @@ namespace rendering_engine
 
             pass->end();
         }
-        // Make the image stores visible to the samplers that read these
-        // textures in later passes.
-        encoder->barrier(gpu::pipeline_stage_compute_shader,
-                         gpu::pipeline_stage_fragment_shader,
-                         gpu::access_storage_image_write,
-                         gpu::access_shader_read);
+        // The submit returns the storage images to their sampled resting
+        // state, which makes the image stores visible to the passes that
+        // sample these textures (see gpu/resource_state.hpp).
         gpu.submit(std::move(encoder));
 
         // The scaffold is single-use; release it now that the tables hold

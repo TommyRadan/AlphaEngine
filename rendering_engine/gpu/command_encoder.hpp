@@ -21,11 +21,19 @@
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
+#include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
 namespace rendering_engine::gpu
 {
+    /// A texture and the state the work recorded next needs it in (see @ref command_encoder::enter_states).
+    struct texture_state_use
+    {
+        texture tex{};
+        resource_state state{resource_state::shader_read};
+    };
+
     struct render_pass_encoder
     {
         // Out-of-line virtual destructor: pins the vtable and
@@ -242,13 +250,18 @@ namespace rendering_engine::gpu
         // buffer must have been created with @c buffer_usage_copy_dst.
         virtual void clear_buffer(buffer buffer_handle, size_t offset, size_t size, uint32_t value) = 0;
 
-        // Insert a memory barrier ordering prior @p src_stage work
-        // (which produced data via @p src_access) against
-        // subsequent @p dst_stage work (which consumes data via
-        // @p dst_access). All four arguments map verbatim onto the
-        // Vulkan pipeline barrier.
-        virtual void
-        barrier(pipeline_stage src_stage, pipeline_stage dst_stage, access_flag src_access, access_flag dst_access) = 0;
+        // Declare the state every texture of @p uses (all its mips and
+        // layers) has to be in when the work recorded next starts: the
+        // states a frame graph derives from a pass's declarations, handed
+        // over before the pass records. Nothing is recorded here: the
+        // transitions join the barrier the next render pass, dispatch or
+        // copy issues, and until then the textures are held in these
+        // states (see resource_state_tracker::hold_texture), so the
+        // return to rest that opens a render pass leaves them alone. A
+        // later use moves them on as usual. Every synchronisation the
+        // backend records comes from these states and the uses it sees;
+        // there is no hand-recorded barrier.
+        virtual void enter_states(std::span<const texture_state_use> uses) = 0;
 
         // Copy @p region of @p dst from the tightly packed texels at
         // @p src_offset in @p src (see @ref texture_copy_region for the
