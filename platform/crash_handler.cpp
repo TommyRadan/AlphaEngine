@@ -519,6 +519,8 @@ namespace
             }
             return;
         }
+        // The log's buffered lines go out first, so engine.log holds everything up to the crash.
+        core::logging::flush_after_crash();
 
         std::array<char, k_path_capacity> path_buffer{};
         fixed_text path{path_buffer.data(), path_buffer.size()};
