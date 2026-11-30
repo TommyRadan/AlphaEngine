@@ -24,7 +24,11 @@ namespace rendering_engine
      * operator (ACES filmic by default, Reinhard, or a clamp-only linear
      * path), and gamma-2.2 encodes the result before writing to the
      * off-screen LDR target. Without this pass HDR luminance > 1.0
-     * saturates to white as soon as it hits the 8-bit backbuffer.
+     * saturates to white as soon as it hits the 8-bit backbuffer. The
+     * encode is skipped while @c gpu::device::swapchain_encodes_srgb
+     * reports an sRGB swapchain, which encodes on store: the LDR chain
+     * then carries linear colour to the swapchain, so gamma is applied
+     * once either way.
      *
      * It resolves into @ref frame_resources::ldr_color rather
      * than straight to the swapchain so the trailing @ref fxaa_pass
@@ -107,7 +111,8 @@ namespace rendering_engine
         static constexpr size_t variant_auto_exposure = 2;
         static constexpr size_t variant_count = 4;
 
-        // Repacks the { exposure, operator, grading intensity } block and
+        // Repacks the { exposure, operator, grading intensity, gamma
+        // encode } block and
         // writes it to the Tonemap UBO; called by prepare() whenever a
         // value changes.
         void upload_uniforms();
@@ -122,11 +127,14 @@ namespace rendering_engine
         void rebuild_bind_group(gpu::texture input_color, gpu::texture grading_lut, gpu::texture exposure);
 
         // CPU-side mirror of the std140 @c Tonemap UBO: the float
-        // exposure scale, the int operator selector and the float grading
-        // blend.
+        // exposure scale, the int operator selector, the float grading
+        // blend and the int gamma-encode switch.
         float m_exposure{1.0f};
         tonemap_operator m_operator{tonemap_operator::aces};
         float m_grading_intensity{1.0f};
+        // Whether the shader gamma-encodes: off while the swapchain is an
+        // sRGB format.
+        bool m_encode_gamma{true};
 
         gpu::shader_module m_vertex_shader{};
         std::array<gpu::shader_module, variant_count> m_fragment_shaders{};

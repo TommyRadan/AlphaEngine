@@ -24,6 +24,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/draw_state_tests.cpp
     rendering_engine/graphics_settings_tests.cpp
     rendering_engine/ui_paint_order_tests.cpp
+    rendering_engine/vulkan_negotiate_tests.cpp
     runtime/physics_world_tests.cpp
     runtime/scene_serializer_tests.cpp
     runtime/scene_tests.cpp

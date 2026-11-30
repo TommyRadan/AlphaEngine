@@ -31,16 +31,8 @@ namespace rendering_engine::gpu::backend::vulkan
             vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, nullptr);
             std::vector<VkSurfaceFormatKHR> formats(count);
             vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, formats.data());
-            for (const auto& f : formats)
-            {
-                if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) &&
-                    f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
-                {
-                    return f;
-                }
-            }
-            return formats.empty() ? VkSurfaceFormatKHR{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}
-                                   : formats.front();
+            formats.resize(count);
+            return select_surface_format(formats);
         }
 
         VkPresentModeKHR pick_present_mode(VkPhysicalDevice gpu, VkSurfaceKHR surface, bool vsync_enabled)
@@ -123,6 +115,11 @@ namespace rendering_engine::gpu::backend::vulkan
     bool vk_swapchain::create_swapchain(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D extent)
     {
         m_surface_format = pick_surface_format(m_physical_device.handle(), m_instance.surface());
+        if (is_srgb_format(m_surface_format.format))
+        {
+            LOG_DBG("vk_swapchain: the surface offers no UNORM format; swapchain format %d sRGB-encodes on store",
+                    static_cast<int>(m_surface_format.format));
+        }
         m_present_mode = pick_present_mode(m_physical_device.handle(), m_instance.surface(), m_vsync);
 
         uint32_t image_count = caps.minImageCount + 1;

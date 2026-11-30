@@ -310,6 +310,14 @@ namespace rendering_engine::gpu
         // records nothing.
         virtual bool swapchain_suspended() const = 0;
 
+        // True when the swapchain's format gamma-encodes every store (an
+        // sRGB format), so what is drawn into it must be linear. The
+        // backend prefers a UNORM format and picks an sRGB one only on a
+        // surface that offers nothing else; the tonemap pass then leaves
+        // its gamma encode to the store. Can change when the swapchain
+        // is rebuilt.
+        virtual bool swapchain_encodes_srgb() const = 0;
+
         // Allocate an off-screen render target: zero or more colour
         // attachments and an optional depth attachment, as
         // @ref render_target_descriptor lays out. Every attachment the

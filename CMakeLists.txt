@@ -642,6 +642,9 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(doctest)
 target_link_libraries(alpha_tests PRIVATE doctest::doctest)
+# The Vulkan headers alone (no loader): the tests of the backend's
+# device-free decisions (vk_negotiate) name Vulkan's types and constants.
+target_link_libraries(alpha_tests PRIVATE Vulkan::Headers)
 
 if(APPLE)
     target_link_libraries(alpha_platform PRIVATE "-framework CoreFoundation -framework IOKit -framework CoreVideo")

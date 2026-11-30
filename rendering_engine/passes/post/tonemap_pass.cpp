@@ -26,19 +26,22 @@ namespace
     // enumerator values exactly: 0 = none (clamp only), 1 = Reinhard,
     // 2 = ACES filmic.
 
-    // std140 rounds the { float, int, float } block up to the 16-byte
-    // minimum; the exposure sits at offset 0, the operator at offset 4 and
-    // the grading intensity at offset 8.
+    // The std140 { float, int, float, int } block fills the 16-byte
+    // minimum: the exposure sits at offset 0, the operator at offset 4,
+    // the grading intensity at offset 8 and the gamma-encode switch at
+    // offset 12.
     constexpr std::size_t tonemap_ubo_size = 16;
 
     std::array<std::byte, tonemap_ubo_size>
-    pack_uniforms(float exposure, rendering_engine::tonemap_operator op, float grading_intensity)
+    pack_uniforms(float exposure, rendering_engine::tonemap_operator op, float grading_intensity, bool encode_gamma)
     {
         std::array<std::byte, tonemap_ubo_size> bytes{};
         const std::int32_t op_value = static_cast<std::int32_t>(op);
+        const std::int32_t encode_value = encode_gamma ? 1 : 0;
         std::memcpy(bytes.data(), &exposure, sizeof(float));
         std::memcpy(bytes.data() + sizeof(float), &op_value, sizeof(std::int32_t));
         std::memcpy(bytes.data() + 2 * sizeof(float), &grading_intensity, sizeof(float));
+        std::memcpy(bytes.data() + 3 * sizeof(float), &encode_value, sizeof(std::int32_t));
         return bytes;
     }
 } // namespace
@@ -79,11 +82,13 @@ namespace rendering_engine
 
         // The Tonemap UBO holds the exposure scale, the operator selector
         // and the grading blend, all live-tunable through
-        // frame_context::post; each change rewrites this buffer via
-        // write_buffer. std140 lays the three out contiguously and rounds
-        // the block up to the 16-byte minimum.
+        // frame_context::post, and whether the shader gamma-encodes,
+        // which follows the swapchain format; each change rewrites this
+        // buffer via write_buffer. std140 lays the four out contiguously
+        // in the 16-byte minimum.
+        m_encode_gamma = !gpu.swapchain_encodes_srgb();
         const std::array<std::byte, tonemap_ubo_size> initial =
-            pack_uniforms(m_exposure, m_operator, m_grading_intensity);
+            pack_uniforms(m_exposure, m_operator, m_grading_intensity, m_encode_gamma);
         gpu::buffer_descriptor ubo_descriptor{};
         ubo_descriptor.size = initial.size();
         ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
@@ -269,6 +274,14 @@ namespace rendering_engine
             m_grading_intensity = ctx.post.grading.intensity;
             changed = true;
         }
+        // An sRGB swapchain encodes on store, so the encode here would
+        // apply gamma twice; a rebuilt swapchain may change the format.
+        const bool encode_gamma = !m_device->swapchain_encodes_srgb();
+        if (encode_gamma != m_encode_gamma)
+        {
+            m_encode_gamma = encode_gamma;
+            changed = true;
+        }
         if (changed)
         {
             upload_uniforms();
@@ -315,7 +328,7 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
         const std::array<std::byte, tonemap_ubo_size> bytes =
-            pack_uniforms(m_exposure, m_operator, m_grading_intensity);
+            pack_uniforms(m_exposure, m_operator, m_grading_intensity, m_encode_gamma);
         gpu.write_buffer(m_tonemap_ubo, bytes.data(), bytes.size(), 0);
     }
 } // namespace rendering_engine

@@ -309,6 +309,11 @@ namespace rendering_engine::gpu::backend::vulkan
         return m_swapchain.suspended();
     }
 
+    bool vk_device::swapchain_encodes_srgb() const noexcept
+    {
+        return is_srgb_format(m_swapchain.surface_format());
+    }
+
     bool vk_device::recreate_swapchain()
     {
         if (m_device.handle() == VK_NULL_HANDLE || m_instance.surface() == VK_NULL_HANDLE || m_device.device_lost())

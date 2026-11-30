@@ -8,7 +8,9 @@
 // format, so no encode on store), so the framebuffer is treated as linear
 // and the encode has to happen here. Gamma 2.2 is visually indistinguishable
 // from the piecewise sRGB curve at these magnitudes and is the standard
-// chain partner for these operators.
+// chain partner for these operators. On a surface that offers only an sRGB
+// swapchain format, which encodes on store, u_tonemap.encodeGamma is 0 and
+// the output stays linear, so gamma is applied once.
 //
 // u_tonemap.op selects the curve and matches the
 // rendering_engine::tonemap_operator enumerator values exactly:
@@ -29,13 +31,15 @@ layout(location = 0) out vec4 fragColor;
 
 layout(set = 0, binding = 0) uniform sampler2D sceneColor;
 
-// std140 rounds the { float, int, float } block up to the 16-byte
-// minimum; exposure sits at offset 0, op at 4 and gradingIntensity at 8.
+// The std140 { float, int, float, int } block fills the 16-byte minimum;
+// exposure sits at offset 0, op at 4, gradingIntensity at 8 and
+// encodeGamma at 12.
 layout(set = 0, binding = 1, std140) uniform Tonemap
 {
     float exposure;
     int op;
     float gradingIntensity;
+    int encodeGamma;
 } u_tonemap;
 
 #ifdef USE_COLOR_GRADING
@@ -110,5 +114,7 @@ void main()
 #ifdef USE_COLOR_GRADING
     srgb = mix(srgb, apply_grading_lut(srgb), u_tonemap.gradingIntensity);
 #endif
-    fragColor = vec4(srgb, 1.0);
+    // The grading table is display-referred, so the encode happens either
+    // way and is undone for an sRGB swapchain.
+    fragColor = vec4(u_tonemap.encodeGamma != 0 ? srgb : pow(srgb, vec3(2.2)), 1.0);
 }
