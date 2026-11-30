@@ -14,6 +14,8 @@
 #include <string_view>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include <core/os/os.hpp>
 #include <core/settings.hpp>
 #include <core/settings_parse.hpp>
@@ -317,6 +319,37 @@ TEST_CASE("settings registry: settings.json applies the keys it holds and skips 
         CHECK_FALSE(registry.apply_json(""));
         CHECK(values.count == 2);
     }
+}
+
+TEST_CASE("settings registry: the resolved document holds every field's current value and reads back the same")
+{
+    sample_settings values;
+    values.enabled = true;
+    values.count = 6;
+    values.scale = 0.5f;
+    values.label = "crash";
+    values.taste = flavour::strawberry;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    const nlohmann::json document = registry.resolved_json();
+    const nlohmann::json& sample = document.at("sample");
+    CHECK(sample.at("enabled") == true);
+    CHECK(sample.at("count") == 6);
+    CHECK(sample.at("scale") == 0.5);
+    CHECK(sample.at("label") == "crash");
+    CHECK(sample.at("taste") == "strawberry");
+    CHECK(sample.at("strict") == false);
+
+    sample_settings copy;
+    core::settings_registry other;
+    register_sample(other, copy);
+    CHECK(other.apply_json(document.dump()));
+    CHECK(copy.enabled);
+    CHECK(copy.count == 6);
+    CHECK(copy.scale == 0.5f);
+    CHECK(copy.label == "crash");
+    CHECK(copy.taste == flavour::strawberry);
 }
 
 TEST_CASE("settings registry: environment variables are parsed, trimmed and validated")

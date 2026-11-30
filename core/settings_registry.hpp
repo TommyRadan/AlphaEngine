@@ -261,6 +261,13 @@ namespace core
          *         a section with none set is skipped. */
         void log_all_resolved() const;
 
+        /**
+         * @brief Every registered field's current value, as a `settings.json`-shaped document: one object per
+         *        section, keyed by field. A section's custom JSON keys (@ref settings_section::custom_json) are
+         *        not included.
+         */
+        nlohmann::json resolved_json() const;
+
     private:
         std::vector<std::unique_ptr<settings_section>> m_sections;
     };

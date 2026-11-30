@@ -558,4 +558,36 @@ namespace core
             }
         }
     }
+
+    nlohmann::json settings_registry::resolved_json() const
+    {
+        nlohmann::json document = nlohmann::json::object();
+        for (const auto& section : m_sections)
+        {
+            nlohmann::json& values = document[section->name];
+            values = nlohmann::json::object();
+            for (const settings_field& field : section->fields)
+            {
+                switch (field.kind)
+                {
+                case settings_value_kind::flag:
+                    values[field.key] = field.flag_ref(section->instance);
+                    break;
+                case settings_value_kind::count:
+                    values[field.key] = field.count_ref(section->instance);
+                    break;
+                case settings_value_kind::number:
+                    values[field.key] = field.number_ref(section->instance);
+                    break;
+                case settings_value_kind::text:
+                    values[field.key] = field.text_ref(section->instance);
+                    break;
+                case settings_value_kind::choice:
+                    values[field.key] = field.choice_get(section->instance);
+                    break;
+                }
+            }
+        }
+        return document;
+    }
 } // namespace core
