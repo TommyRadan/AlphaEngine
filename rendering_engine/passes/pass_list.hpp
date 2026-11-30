@@ -185,6 +185,9 @@ namespace rendering_engine
          */
         void compile();
 
+        /// @ref compile when the list changed since the last compile; true when it compiled.
+        bool compile_if_changed();
+
         /// The frame graph of the last @ref compile, index for index with the list.
         const compiled_graph& graph() const noexcept
         {

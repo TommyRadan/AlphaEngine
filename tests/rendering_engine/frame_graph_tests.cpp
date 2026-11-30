@@ -200,3 +200,80 @@ TEST_CASE("frame graph: a state the last pass declares returns to rest at the en
                                      {"ui_mask", resource_state::render_target, resource_state::shader_read},
                                  });
 }
+
+TEST_CASE("frame graph: a transient lives from the pass that creates it to the last pass that reads it")
+{
+    using rendering_engine::graph_transient;
+    using rendering_engine::resource_key;
+    using rendering_engine::transient_texture_desc;
+    using rendering_engine::gpu::texture;
+    constexpr resource_key<texture> blur{"blur"};
+    constexpr resource_key<texture> unused{"unused"};
+    constexpr transient_texture_desc half{rendering_engine::gpu::texture_format::rgba16_float, 1, false};
+
+    test_list list;
+    list.add("scene").write("color");
+    auto& bloom = list.add("bloom");
+    bloom.read("color");
+    bloom.create(blur, half);
+    bloom.write("color");
+    list.add("noise").create(unused, half);
+    auto& lens = list.add("lens");
+    lens.read("color");
+    lens.read(blur, resource_state::shader_read);
+    lens.write("color");
+    auto& out = list.add("present");
+    out.read("color");
+    out.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    // The pass that only creates a transient nothing reads is culled, and
+    // its transient is not allocated.
+    CHECK(graph.culled == std::vector<bool>{false, false, true, false, false});
+    REQUIRE(graph.transients.size() == 1);
+    CHECK(graph.transients[0] == graph_transient{"blur", half, 1, 3});
+}
+
+TEST_CASE("frame graph: a transient extent follows the view, rounded as declared and never zero")
+{
+    using rendering_engine::transient_texture_desc;
+    constexpr transient_texture_desc full{};
+    constexpr transient_texture_desc half_down{rendering_engine::gpu::texture_format::rgba16_float, 1, false};
+    constexpr transient_texture_desc half_up{rendering_engine::gpu::texture_format::rgba16_float, 1, true};
+    constexpr transient_texture_desc eighth{rendering_engine::gpu::texture_format::rgba16_float, 3, false};
+    CHECK(full.extent(641) == 641);
+    CHECK(half_down.extent(641) == 320);
+    CHECK(half_up.extent(641) == 321);
+    CHECK(eighth.extent(5) == 1);
+    CHECK(half_up.extent(1) == 1);
+}
+
+TEST_CASE("frame graph: a transient handed on under a name lives as long as that version of the name")
+{
+    using rendering_engine::graph_transient;
+    using rendering_engine::transient_texture_desc;
+    constexpr transient_texture_desc full{};
+
+    test_list list;
+    list.add("scene").write("color");
+    auto& blur = list.add("motion_blur");
+    blur.read("color");
+    blur.create("color", full);
+    auto& bloom = list.add("bloom");
+    bloom.read("color");
+    bloom.create("bloom_chain", full);
+    bloom.write("color");
+    auto& tonemap = list.add("tonemap");
+    tonemap.read("color");
+    tonemap.write("swapchain");
+    // A new version of the name: what reads it after this reads another texture.
+    list.add("overwrite").write("color");
+    auto& late = list.add("late");
+    late.read("color");
+    late.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    REQUIRE(graph.transients.size() == 2);
+    CHECK(graph.transients[0] == graph_transient{"color", full, 1, 3});
+    CHECK(graph.transients[1] == graph_transient{"bloom_chain", full, 2, 2});
+}

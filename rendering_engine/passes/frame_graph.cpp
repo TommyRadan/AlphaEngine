@@ -162,6 +162,67 @@ namespace rendering_engine
             result.culled[i] = passes[i].enabled && !kept[i];
         }
 
+        // The transients the running passes create, and how long each lives.
+        for (size_t i = 0; i < passes.size(); ++i)
+        {
+            if (!kept[i] || passes[i].declared == nullptr)
+            {
+                continue;
+            }
+            for (const resource_use& use : passes[i].declared->uses())
+            {
+                if (use.transient)
+                {
+                    result.transients.push_back({use.name, use.transient_desc, i, i});
+                }
+            }
+        }
+        // A transient lives on through the passes that read its version of
+        // the name, until a pass writes the name without reading it.
+        for (graph_transient& t : result.transients)
+        {
+            for (size_t j = t.first + 1; j < passes.size(); ++j)
+            {
+                if (!kept[j] || passes[j].declared == nullptr)
+                {
+                    continue;
+                }
+                bool reads_it = false;
+                bool writes_it = false;
+                for (const resource_use& use : passes[j].declared->uses())
+                {
+                    if (use.name == t.name)
+                    {
+                        (use.access == resource_access::write ? writes_it : reads_it) = true;
+                    }
+                }
+                if (writes_it && !reads_it)
+                {
+                    break;
+                }
+                if (reads_it)
+                {
+                    t.last = j;
+                }
+            }
+            // A read of another time's value keeps it for the whole frame.
+            for (size_t j = 0; j < passes.size(); ++j)
+            {
+                if (!kept[j] || passes[j].declared == nullptr)
+                {
+                    continue;
+                }
+                for (const resource_use& use : passes[j].declared->uses())
+                {
+                    if (use.name == t.name && use.access == resource_access::read_unordered)
+                    {
+                        t.first = 0;
+                        t.last = passes.size() - 1;
+                    }
+                }
+            }
+        }
+
         // The barrier plan: one tracker key per declared resource, every
         // resource sampled and resting in shader_read, as the backend's
         // textures are.

@@ -31,6 +31,7 @@ namespace rendering_engine
 
     struct render_world;
     struct view_lights;
+    class transient_pool;
 
     /**
      * @brief The names the built-in passes register under (@ref pass::name),
@@ -130,6 +131,11 @@ namespace rendering_engine
         // null once the renderer is up. A pass looks up what it reads in
         // @ref pass::prepare and publishes what it produces there.
         resource_store* resources{nullptr};
+
+        // The frame graph's transient textures: a pass finds the ones it
+        // declared with pass_io_builder::create here by name
+        // (transient_pool::texture). Never null once the renderer is up.
+        const transient_pool* transients{nullptr};
 
         // Pixel size of the off-screen scene / LDR targets (and so of
         // the swapchain they resolve into) this frame.
