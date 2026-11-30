@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SOURCE_DIRS: "runtime core platform assets rendering_engine editor external"
+  SOURCE_DIRS: "runtime core platform assets rendering_engine editor external tests"
   CLANG_VERSION: "18"
   # Dev packages every Linux job that configures the tree installs. SDL3 is
   # built from source via FetchContent and on Linux its CMake refuses to
@@ -86,7 +86,7 @@ jobs:
           # Every first-party source, shader, build file, script and workflow
           # must start with the SPDX identifier line (line 2 after a shebang).
           # Directory pathspecs recurse; vendor/ is deliberately not listed.
-          files=$(git ls-files -- core platform runtime assets rendering_engine editor external shaders cmake scripts CMakeLists.txt .github/workflows \
+          files=$(git ls-files -- core platform runtime assets rendering_engine editor external tests shaders cmake scripts CMakeLists.txt .github/workflows \
             | grep -E '(\.(cpp|hpp|h|c|glsl|cmake|ps1|yml)|CMakeLists\.txt)$')
           echo "Checking $(echo "${files}" | wc -l) files"
           failed=0
@@ -165,16 +165,18 @@ jobs:
           # repo's top-level modules and not vendored sources that happen
           # to live under a like-named subdirectory (e.g. SDL3's
           # build/_deps/sdl3-src/src/core/).
-          pattern="${GITHUB_WORKSPACE}/(runtime|core|platform|assets|rendering_engine|editor|external)/"
+          pattern="${GITHUB_WORKSPACE}/(runtime|core|platform|assets|rendering_engine|editor|external|tests)/"
           run-clang-tidy -p build -quiet "${pattern}"
 
   # ---------------------------------------------------------------------------
   # build-linux: compile the full AlphaEngine target (the Vulkan backend,
-  # glslang, ImGui) and every demo executable (alpha_demos) with GCC and
-  # with Clang + libc++ on Linux. The binaries themselves are not run
-  # interactively here — see the smoke job below for that — so this job
-  # proves that the tree compiles and links on both Linux toolchains; with
-  # only the MSVC matrix a Linux-only breakage would keep CI green.
+  # glslang, ImGui), every demo executable (alpha_demos) and the unit tests
+  # (alpha_tests) with GCC and with Clang + libc++ on Linux, then run the
+  # unit tests, which need no window or GPU. The engine binaries themselves
+  # are not run interactively here — see the smoke job below for that — so
+  # this job proves that the tree compiles, links and passes its unit tests
+  # on both Linux toolchains; with only the MSVC matrix a Linux-only
+  # breakage would keep CI green.
   # ---------------------------------------------------------------------------
   build-linux:
     name: build (linux-${{ matrix.compiler }})
@@ -256,8 +258,11 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             ${{ matrix.cmake_args }}
 
-      - name: Build engine and demos
-        run: cmake --build build --target AlphaEngine alpha_demos
+      - name: Build engine, demos and unit tests
+        run: cmake --build build --target AlphaEngine alpha_demos alpha_tests
+
+      - name: Unit tests
+        run: ./Binaries/alpha_tests
 
       - name: Verify output
         run: |
@@ -278,6 +283,9 @@ jobs:
   # only a crash, fails CI. Run twice: once with the layer's default checks,
   # once with synchronization validation added, which catches a different
   # class of hazard (a missing barrier) the default checks miss.
+  #
+  # The unit tests (alpha_tests) run first, in the same Debug build, so the
+  # sanitizer entry below runs them under the sanitizers too.
   #
   # A second matrix entry repeats both runs under AddressSanitizer +
   # UndefinedBehaviorSanitizer. Its leak check reads
@@ -361,8 +369,11 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             ${{ matrix.cmake_args }}
 
-      - name: Build engine
-        run: cmake --build build --target AlphaEngine
+      - name: Build engine and unit tests
+        run: cmake --build build --target AlphaEngine alpha_tests
+
+      - name: Unit tests
+        run: ./Binaries/alpha_tests
 
       # A smaller window than the engine's own default keeps lavapipe's
       # software rasterizer inside the timeout below; it renders only a few
@@ -396,8 +407,9 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # build: Windows MSVC build matrix (Debug + Release), building the default
-  # target (AlphaEngine) and then every demo executable (alpha_demos),
-  # which the default build leaves out. The Vulkan SDK is an
+  # target (AlphaEngine), then every demo executable (alpha_demos) and the
+  # unit tests (alpha_tests), which the default build leaves out, and
+  # running the unit tests. The Vulkan SDK is an
   # unconditional build dependency. The SDK comes from the LunarG installer
   # at a pinned version so the job is reproducible; CMake's find_package(Vulkan)
   # picks it up through the VULKAN_SDK environment variable. glslang is fetched
@@ -557,6 +569,18 @@ jobs:
         run: |
           cmake --build build --target alpha_demos
           if ($LASTEXITCODE -ne 0) { throw "cmake build of alpha_demos failed" }
+
+      - name: Build unit tests
+        shell: pwsh
+        run: |
+          cmake --build build --target alpha_tests
+          if ($LASTEXITCODE -ne 0) { throw "cmake build of alpha_tests failed" }
+
+      - name: Unit tests
+        shell: pwsh
+        run: |
+          .\Binaries\alpha_tests.exe
+          if ($LASTEXITCODE -ne 0) { throw "unit tests failed" }
 
       - name: Verify output
         shell: pwsh
