@@ -193,7 +193,14 @@ namespace runtime
         /** @brief Parent node, or @c nullptr when this node is a root. */
         node* parent() const noexcept;
 
-        /** @brief Direct children, in insertion order. */
+        /**
+         * @brief Direct children, in insertion order.
+         *
+         * Detaching a child leaves a hole in the list rather than shifting
+         * its later siblings, so it costs O(1) however many children the
+         * node has; the holes are closed here, in one pass, before the list
+         * is handed out, so the list returned never holds a null.
+         */
         const std::vector<node*>& children() const noexcept;
 
         /**
@@ -454,8 +461,23 @@ namespace runtime
         void index_name();
         void unindex_name();
 
+        // Closes the holes detached children left in m_children, keeping
+        // the order of the rest, and renumbers their m_sibling_index.
+        void compact_children() const noexcept;
+
         node* m_parent;
-        std::vector<node*> m_children;
+        // Null where a child was detached, until compact_children closes
+        // the hole; m_child_holes counts them. Mutable so the const
+        // children() can compact before handing the list out.
+        mutable std::vector<node*> m_children;
+        mutable uint32_t m_child_holes;
+        // This node's position in its parent's m_children, so detaching it
+        // needs no search.
+        uint32_t m_sibling_index;
+        // This node's neighbours in its scene's name index: the nodes with
+        // the same name, oldest first (see scene::find).
+        node* m_name_prev;
+        node* m_name_next;
         component_store* m_store;
         // Component type ids in the order the components were added; the
         // handles live in m_component_index, indexed by type id (invalid

@@ -15,8 +15,9 @@
 #include <runtime/scene.hpp>
 
 runtime::node::node()
-    : m_parent{nullptr}, m_store{nullptr}, m_owning_scene{nullptr}, m_pool_slot{0}, m_active{true},
-      m_effective_active{true}, m_destroy_pending{false}
+    : m_parent{nullptr}, m_child_holes{0}, m_sibling_index{0}, m_name_prev{nullptr}, m_name_next{nullptr},
+      m_store{nullptr}, m_owning_scene{nullptr}, m_pool_slot{0}, m_active{true}, m_effective_active{true},
+      m_destroy_pending{false}
 {
     m_handle = node_registry::acquire(*this);
 }
@@ -42,6 +43,7 @@ runtime::node::~node()
 
     // Orphan the children back to world space; they outlive this node and must
     // not keep pointing at it. As roots they answer to their own active flag.
+    compact_children();
     std::vector<node*> children;
     children.swap(m_children);
     for (node* child : children)
@@ -91,6 +93,13 @@ void runtime::node::add(node& child)
     {
         child.set_store(m_store);
     }
+    // Closing the holes before a push keeps the list at most twice the
+    // number of children, however many come and go.
+    if (m_child_holes * 2 > m_children.size())
+    {
+        compact_children();
+    }
+    child.m_sibling_index = static_cast<uint32_t>(m_children.size());
     m_children.push_back(&child);
 
     // The child subtree inherits this node's effective-active state, so a node
@@ -100,8 +109,7 @@ void runtime::node::add(node& child)
 
 void runtime::node::remove(node& child)
 {
-    auto it = std::find(m_children.begin(), m_children.end(), &child);
-    if (it == m_children.end())
+    if (child.m_parent != this)
     {
         return;
     }
@@ -124,11 +132,10 @@ void runtime::node::detach_from_parent()
     {
         return;
     }
-    auto it = std::find(m_parent->m_children.begin(), m_parent->m_children.end(), this);
-    if (it != m_parent->m_children.end())
-    {
-        m_parent->m_children.erase(it);
-    }
+    // A hole rather than an erase: the later siblings keep their places, so
+    // this is O(1) however many children the parent has.
+    m_parent->m_children[m_sibling_index] = nullptr;
+    ++m_parent->m_child_holes;
     m_parent = nullptr;
     transform.set_parent(nullptr);
 }
@@ -140,7 +147,27 @@ runtime::node* runtime::node::parent() const noexcept
 
 const std::vector<runtime::node*>& runtime::node::children() const noexcept
 {
+    compact_children();
     return m_children;
+}
+
+void runtime::node::compact_children() const noexcept
+{
+    if (m_child_holes == 0)
+    {
+        return;
+    }
+    uint32_t kept = 0;
+    for (node* child : m_children)
+    {
+        if (child != nullptr)
+        {
+            child->m_sibling_index = kept;
+            m_children[kept++] = child;
+        }
+    }
+    m_children.resize(kept);
+    m_child_holes = 0;
 }
 
 core::math::mat4 runtime::node::world_matrix() const
@@ -176,7 +203,7 @@ void runtime::node::update_subtree()
         }
     }
 
-    for (node* child : m_children)
+    for (node* child : children())
     {
         child->update_subtree();
     }
@@ -216,7 +243,7 @@ void runtime::node::set_store(component_store* store)
 
     // The whole subtree lives in one scene: hand the store down, migrating
     // any descendant that was scoped elsewhere.
-    for (node* child : m_children)
+    for (node* child : children())
     {
         child->set_store(store);
     }
@@ -415,7 +442,7 @@ runtime::node* runtime::node::find(core::string_id target)
     {
         return this;
     }
-    for (node* child : m_children)
+    for (node* child : children())
     {
         if (node* found = child->find(target))
         {
@@ -510,7 +537,7 @@ void runtime::node::refresh_active(bool parent_effective)
         }
     }
 
-    for (node* child : m_children)
+    for (node* child : children())
     {
         child->refresh_active(effective);
     }

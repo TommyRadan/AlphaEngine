@@ -3,7 +3,6 @@
 
 #include <runtime/scene.hpp>
 
-#include <algorithm>
 #include <array>
 #include <memory>
 #include <optional>
@@ -301,7 +300,7 @@ void runtime::scene::propagate(node& target, uint64_t stamp, uint32_t& order)
     target.m_visit.stamp = stamp;
     target.m_visit.order = order++;
     (void)target.transform.get_world_matrix();
-    for (node* child : target.m_children)
+    for (node* child : target.children())
     {
         propagate(*child, stamp, order);
     }
@@ -383,7 +382,7 @@ void runtime::scene::unlink_and_strip(node& target)
 
 void runtime::scene::collect_doomed(node& target)
 {
-    for (node* child : target.m_children)
+    for (node* child : target.children())
     {
         // A descendant with a destroy request of its own (queued, or already
         // collected) is left to it.
@@ -486,7 +485,7 @@ void runtime::scene::clone_contents(node& source, node& copy)
     std::vector<planned> plan{planned{&source, 0}};
     for (std::size_t i = 0; i < plan.size(); ++i)
     {
-        for (node* child : plan[i].source->m_children)
+        for (node* child : plan[i].source->children())
         {
             if (child != &copy)
             {
@@ -527,15 +526,29 @@ runtime::node* runtime::scene::find(core::string_id name)
         return nullptr;
     }
     auto it = m_name_index.find(name);
-    return it != m_name_index.end() && !it->second.empty() ? it->second.front() : nullptr;
+    return it != m_name_index.end() ? it->second.first : nullptr;
 }
 
 void runtime::scene::index_name(node& target)
 {
-    if (!target.m_name.empty())
+    if (target.m_name.empty())
     {
-        m_name_index[target.m_name].push_back(&target);
+        return;
     }
+    // Appended at the tail, so the head is the node that has held the name
+    // longest.
+    name_chain& chain = m_name_index[target.m_name];
+    target.m_name_prev = chain.last;
+    target.m_name_next = nullptr;
+    if (chain.last != nullptr)
+    {
+        chain.last->m_name_next = &target;
+    }
+    else
+    {
+        chain.first = &target;
+    }
+    chain.last = &target;
 }
 
 void runtime::scene::unindex_name(node& target)
@@ -549,9 +562,18 @@ void runtime::scene::unindex_name(node& target)
     {
         return;
     }
-    std::vector<node*>& named = it->second;
-    named.erase(std::remove(named.begin(), named.end(), &target), named.end());
-    if (named.empty())
+    name_chain& chain = it->second;
+    // Unlinked in O(1), however many nodes share the name. A node with no
+    // predecessor that is not the head is not in this chain.
+    if (target.m_name_prev == nullptr && chain.first != &target)
+    {
+        return;
+    }
+    (target.m_name_prev != nullptr ? target.m_name_prev->m_name_next : chain.first) = target.m_name_next;
+    (target.m_name_next != nullptr ? target.m_name_next->m_name_prev : chain.last) = target.m_name_prev;
+    target.m_name_prev = nullptr;
+    target.m_name_next = nullptr;
+    if (chain.first == nullptr)
     {
         m_name_index.erase(it);
     }
@@ -591,7 +613,8 @@ void runtime::scene::release_all()
                 continue;
             }
             order.push_back(current);
-            for (auto it = current->m_children.rbegin(); it != current->m_children.rend(); ++it)
+            const std::vector<node*>& children = current->children();
+            for (auto it = children.rbegin(); it != children.rend(); ++it)
             {
                 stack.push_back(*it);
             }
