@@ -142,10 +142,9 @@ namespace rendering_engine::gpu::backend::vulkan
         }
     } // namespace
 
-    texture vk_device::create_texture(const texture_descriptor& descriptor)
+    bool vk_device::describe_texture(const texture_descriptor& descriptor, vk_texture& record, VkImageCreateInfo& ii)
     {
         const bool multisampled = descriptor.sample_count > 1;
-        vk_texture record{};
         record.format = descriptor.format;
         // Depth formats resolve through the device's fallback chains
         // (the packed 24-bit formats are optional); the aspect follows
@@ -168,7 +167,7 @@ namespace rendering_engine::gpu::backend::vulkan
         if (record.width == 0 || record.height == 0 || record.depth == 0)
         {
             LOG_ERR("create_texture: zero-sized texture (%ux%ux%u)", record.width, record.height, record.depth);
-            return {};
+            return false;
         }
         if (multisampled)
         {
@@ -178,7 +177,7 @@ namespace rendering_engine::gpu::backend::vulkan
             if (record.is_cube || record.is_3d)
             {
                 LOG_ERR("create_texture: only 2D and 2D-array textures can be multisampled");
-                return {};
+                return false;
             }
             const sample_count_mask supported =
                 record.is_depth ? m_limits.depth_sample_counts : m_limits.color_sample_counts;
@@ -186,7 +185,7 @@ namespace rendering_engine::gpu::backend::vulkan
             {
                 LOG_ERR("create_texture: %u samples per texel are not supported for this format",
                         descriptor.sample_count);
-                return {};
+                return false;
             }
         }
 
@@ -226,7 +225,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // rather than failing inside vkCreateFramebuffer.
         const VkImageUsageFlags usage = to_vk_image_usage(image_usage, record.is_depth);
 
-        VkImageCreateInfo ii{};
+        ii = VkImageCreateInfo{};
         ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         ii.imageType = record.is_3d ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
         ii.format = record.vk_format;
@@ -238,14 +237,51 @@ namespace rendering_engine::gpu::backend::vulkan
         ii.usage = usage;
         ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         ii.flags = record.is_cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+        return true;
+    }
+
+    texture vk_device::create_texture(const texture_descriptor& descriptor)
+    {
+        vk_texture record{};
+        VkImageCreateInfo ii{};
+        if (!describe_texture(descriptor, record, ii))
+        {
+            return {};
+        }
+        const texture_usage image_usage =
+            (descriptor.usage & ~texture_usage_storage) | (record.storage ? texture_usage_storage : texture_usage{0});
         // Image and memory come from VMA together: device-local, bound,
         // and a sub-allocation of the allocator's blocks unless the
         // driver prefers a dedicated allocation for this image.
-        const VmaAllocationCreateInfo alloc = device_local_allocation();
-        if (!vk_check(vmaCreateImage(m_device.allocator(), &ii, &alloc, &record.image, &record.allocation, nullptr),
-                      "vmaCreateImage"))
+        if (descriptor.heap.valid())
         {
-            return {};
+            // Placed in a heap other textures may share: the image binds
+            // to the heap's memory at the offset, and owns none of it.
+            const vk_memory_heap* heap = m_heaps.lookup(descriptor.heap.id);
+            if (heap == nullptr)
+            {
+                LOG_ERR("create_texture: the memory heap is not alive");
+                return {};
+            }
+            if (!vk_check(vmaCreateAliasingImage2(
+                              m_device.allocator(), heap->allocation, descriptor.heap_offset, &ii, &record.image),
+                          "vmaCreateAliasingImage2"))
+            {
+                return {};
+            }
+        }
+        else
+        {
+            const VmaAllocationCreateInfo alloc = device_local_allocation();
+            VmaAllocationInfo alloc_info{};
+            if (!vk_check(
+                    vmaCreateImage(m_device.allocator(), &ii, &alloc, &record.image, &record.allocation, &alloc_info),
+                    "vmaCreateImage"))
+            {
+                return {};
+            }
+            record.memory_bytes = alloc_info.size;
+            record.counted_as_target = (descriptor.usage & texture_usage_render_attachment) != 0u;
         }
         // Everything past this point releases the image + memory (and
         // whatever else was built) on failure; nothing half-created is
@@ -327,6 +363,7 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             record.bindless_slot = add_bindless_texture(record.view);
         }
+        (record.counted_as_target ? m_memory.render_target_bytes : m_memory.texture_bytes) += record.memory_bytes;
         texture h{};
         h.id = m_textures.insert(record);
         gpu::texture_track_desc desc = track_desc(record);
@@ -335,6 +372,89 @@ namespace rendering_engine::gpu::backend::vulkan
         states.use_texture(h.id, desc, {}, record.resting, true);
         record_transitions(cmd, states);
         return h;
+    }
+
+    texture_memory_requirements vk_device::texture_memory(const texture_descriptor& descriptor)
+    {
+        vk_texture record{};
+        VkImageCreateInfo ii{};
+        if (!describe_texture(descriptor, record, ii))
+        {
+            return {};
+        }
+        // The requirements of an image of this shape, from one created and
+        // destroyed again: it is never bound to memory.
+        VkImage probe = VK_NULL_HANDLE;
+        if (!vk_check(vkCreateImage(m_device.handle(), &ii, nullptr, &probe), "vkCreateImage"))
+        {
+            return {};
+        }
+        VkMemoryRequirements requirements{};
+        vkGetImageMemoryRequirements(m_device.handle(), probe, &requirements);
+        vkDestroyImage(m_device.handle(), probe, nullptr);
+        // Of the types that can back it, the device-local ones a texture
+        // of its own would get.
+        uint32_t device_local = 0;
+        const VkPhysicalDeviceMemoryProperties* properties = nullptr;
+        vmaGetMemoryProperties(m_device.allocator(), &properties);
+        for (uint32_t type = 0; properties != nullptr && type < properties->memoryTypeCount; ++type)
+        {
+            if ((properties->memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0u)
+            {
+                device_local |= 1u << type;
+            }
+        }
+        const uint32_t types = requirements.memoryTypeBits & device_local;
+        return {requirements.size, requirements.alignment, types != 0u ? types : requirements.memoryTypeBits};
+    }
+
+    memory_heap vk_device::create_memory_heap(const memory_heap_descriptor& descriptor)
+    {
+        if (descriptor.size == 0 || descriptor.memory_type_bits == 0)
+        {
+            LOG_ERR("create_memory_heap: an empty heap, or one no memory type can back");
+            return {};
+        }
+        VkMemoryRequirements requirements{};
+        requirements.size = descriptor.size;
+        requirements.alignment = descriptor.alignment;
+        requirements.memoryTypeBits = descriptor.memory_type_bits;
+        // Raw memory with no resource to infer a usage from: device-local,
+        // of the types the textures it holds accept.
+        VmaAllocationCreateInfo alloc{};
+        alloc.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        vk_memory_heap heap{};
+        heap.size = descriptor.size;
+        if (!vk_check(vmaAllocateMemory(m_device.allocator(), &requirements, &alloc, &heap.allocation, nullptr),
+                      "vmaAllocateMemory"))
+        {
+            return {};
+        }
+        m_memory.heap_bytes += heap.size;
+        memory_heap h{};
+        h.id = m_heaps.insert(heap);
+        return h;
+    }
+
+    memory_usage vk_device::memory_stats() const
+    {
+        return m_memory;
+    }
+
+    void vk_device::destroy(memory_heap handle)
+    {
+        const vk_memory_heap* heap = m_heaps.lookup(handle.id);
+        if (heap == nullptr)
+        {
+            return;
+        }
+        m_memory.heap_bytes -= heap->size;
+        const VmaAllocator allocator = m_device.allocator();
+        const VmaAllocation allocation = heap->allocation;
+        // Deferred like a texture: the textures placed in it may still be
+        // used by a submission in flight.
+        enqueue_destroy([allocator, allocation] { vmaFreeMemory(allocator, allocation); });
+        m_heaps.remove(handle.id);
     }
 
     void vk_device::destroy(texture handle)
@@ -347,6 +467,7 @@ namespace rendering_engine::gpu::backend::vulkan
         const VkDevice dev = m_device.handle();
         const VmaAllocator allocator = m_device.allocator();
         const VkImageView view = record->view;
+        (record->counted_as_target ? m_memory.render_target_bytes : m_memory.texture_bytes) -= record->memory_bytes;
         release_bindless_texture(record->bindless_slot);
         record->bindless_slot = invalid_bindless_index;
         std::vector<VkImageView> extra_views = std::move(record->storage_views);

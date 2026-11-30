@@ -14,11 +14,13 @@ image: two pixels differ when any channel differs by more than --tolerance
 --max-differing of the pixels differ (default 0.001, i.e. 0.1 %). --diff
 writes a PNG of the per-pixel difference, amplified.
 
-stats: every field of every frame except "timing" and "pipelines" must be
-equal; the timing is summarised side by side instead (mean CPU render
-time, mean CPU time of the scheduler stages, mean GPU frame time), and so
-are the pipeline compiles (variants compiled ahead of the draw, those
-compiled while a frame recorded, and the last frame that compiled one).
+stats: every field of every frame except "timing", "pipelines" and
+"memory" must be equal; the timing is summarised side by side instead
+(mean CPU render time, mean CPU time of the scheduler stages, mean GPU
+frame time), and so are the pipeline compiles (variants compiled ahead of
+the draw, those compiled while a frame recorded, and the last frame that
+compiled one) and the texture memory of the last frame (render targets
+and the transient heaps they share, then every other texture).
 
 dir: compares every *.png and *.jsonl the two directories share.
 
@@ -127,7 +129,7 @@ def compare_images(a_path, b_path, tolerance, max_differing, diff_path=None):
 
 
 # Per-frame fields that are reported side by side rather than compared.
-UNCOMPARED = ("timing", "pipelines")
+UNCOMPARED = ("timing", "pipelines", "memory")
 
 
 def load_stats(path):
@@ -173,8 +175,8 @@ def compare_stats(a_path, b_path):
             shown += 1
     if differing_frames:
         ok = False
-    print(f"stats  {name}: {min(len(a), len(b))} frames compared, {differing_frames} differ outside timing "
-          f"and pipelines: "
+    print(f"stats  {name}: {min(len(a), len(b))} frames compared, {differing_frames} differ outside timing, "
+          f"pipelines and memory: "
           f"{'match' if ok else 'DIFFERENT'}")
 
     def summary(frames):
@@ -201,6 +203,17 @@ def compare_stats(a_path, b_path):
         return f"{ahead} ahead, {total} while recording" + (f" (last in frame {last})" if last is not None else "")
 
     print(f"       pipeline compiles  A {compiles(a)}   B {compiles(b)}")
+
+    def memory(frames):
+        last = frames[-1].get("memory") if frames else None
+        if last is None:
+            return "not recorded"
+        mib = 1024.0 * 1024.0
+        targets = (last.get("render_target_bytes", 0) + last.get("heap_bytes", 0)) / mib
+        heaps = last.get("heap_bytes", 0) / mib
+        return f"{targets:7.2f} MiB targets ({heaps:.2f} in heaps), {last.get('texture_bytes', 0) / mib:.2f} MiB other"
+
+    print(f"       texture memory     A {memory(a)}   B {memory(b)}")
     return ok
 
 

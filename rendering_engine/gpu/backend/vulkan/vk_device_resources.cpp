@@ -133,6 +133,16 @@ namespace rendering_engine::gpu::backend::vulkan
                 t.image = VK_NULL_HANDLE;
                 t.allocation = VK_NULL_HANDLE;
             });
+        // After the textures placed in them.
+        m_heaps.for_each(
+            [&](vk_memory_heap& h)
+            {
+                if (h.allocation != VK_NULL_HANDLE)
+                {
+                    vmaFreeMemory(m_device.allocator(), h.allocation);
+                    h.allocation = VK_NULL_HANDLE;
+                }
+            });
         m_buffers.for_each(
             [&](vk_buffer& b)
             {
