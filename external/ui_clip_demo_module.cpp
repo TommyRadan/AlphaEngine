@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include "api/game_module.hpp"
+#include <alpha/assets.hpp>
+#include <alpha/components.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/rendering.hpp>
+#include <alpha/ui.hpp>
 
 #include <cmath>
 #include <cstddef>
 #include <memory>
 #include <string>
-
-#include <assets/color.hpp>
-#include <core/math/constants.hpp>
-#include <core/math/vec2.hpp>
-#include <rendering_engine/gpu/device.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <rendering_engine/ui/panel.hpp>
-#include <runtime/components/ui_element_component.hpp>
 
 // A scroll view: a column of coloured rows, wider and taller than the
 // viewport framed at the centre of the drawable, scrolling up and down

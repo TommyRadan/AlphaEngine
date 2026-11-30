@@ -1,29 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include "api/game_module.hpp"
-
-#include <assets/color.hpp>
-#include <assets/mesh_generators.hpp>
-#include <core/math/math.hpp>
-#include <rendering_engine/gpu/bind_group.hpp>
-#include <rendering_engine/gpu/buffer.hpp>
-#include <rendering_engine/gpu/device.hpp>
-#include <rendering_engine/gpu/pipeline.hpp>
-#include <rendering_engine/gpu/render_target.hpp>
-#include <rendering_engine/gpu/shader.hpp>
-#include <rendering_engine/gpu/shader_hot_reload.hpp>
-#include <rendering_engine/lighting/ambient_light.hpp>
-#include <rendering_engine/lighting/directional_light.hpp>
-#include <rendering_engine/materials/phong_material.hpp>
-#include <rendering_engine/passes/frame_resources.hpp>
-#include <rendering_engine/passes/pass.hpp>
-#include <rendering_engine/passes/pass_list.hpp>
-#include <rendering_engine/passes/post/fullscreen_triangle.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <rendering_engine/resources/asset_cache.hpp>
-#include <runtime/components/light_component.hpp>
-#include <runtime/components/mesh_component.hpp>
+#include <alpha/assets.hpp>
+#include <alpha/components.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/render_passes.hpp>
+#include <alpha/rendering.hpp>
 
 #include <array>
 #include <memory>

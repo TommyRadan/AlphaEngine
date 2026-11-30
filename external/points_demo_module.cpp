@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include "api/game_module.hpp"
+#include <alpha/assets.hpp>
+#include <alpha/components.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/rendering.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
 #include <utility>
 #include <vector>
-
-#include <assets/color.hpp>
-#include <core/math/math.hpp>
-#include <rendering_engine/gpu/device.hpp>
-#include <rendering_engine/materials/points_material.hpp>
-#include <rendering_engine/renderables/points.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <runtime/components/renderable_component.hpp>
 
 namespace
 {

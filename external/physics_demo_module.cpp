@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include "api/game_module.hpp"
-
-#include <assets/color.hpp>
-#include <assets/mesh_generators.hpp>
-#include <core/math/math.hpp>
-#include <rendering_engine/materials/standard_material.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <rendering_engine/resources/asset_cache.hpp>
-#include <runtime/components/collider_component.hpp>
-#include <runtime/components/mesh_component.hpp>
-#include <runtime/components/rigidbody_component.hpp>
+#include <alpha/assets.hpp>
+#include <alpha/components.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/physics.hpp>
+#include <alpha/rendering.hpp>
 
 #include <array>
 #include <cstddef>

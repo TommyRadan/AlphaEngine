@@ -9,7 +9,7 @@
  *        external/modules.cpp; see app/application.hpp).
  */
 
-#include <app/application.hpp>
+#include <alpha/application.hpp>
 
 int main(int argc, char* argv[])
 {

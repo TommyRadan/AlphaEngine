@@ -11,10 +11,10 @@
  * not registered here cannot be installed.
  */
 
-#include <app/application.hpp>
-#include <runtime/game_module.hpp>
+#include <alpha/application.hpp>
+#include <alpha/module.hpp>
 
-// Defined by each module's GAME_MODULE(name) (external/api/game_module.hpp).
+// Defined by each module's GAME_MODULE(name) (alpha/module.hpp).
 void register_camera_module(runtime::game_module_registry& registry);
 void register_exit_module(runtime::game_module_registry& registry);
 void register_fog_demo_module(runtime::game_module_registry& registry);

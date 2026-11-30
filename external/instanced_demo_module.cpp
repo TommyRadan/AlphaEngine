@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include "api/game_module.hpp"
-
-#include <assets/color.hpp>
-#include <assets/vertex.hpp>
-#include <core/log.hpp>
-#include <core/math/math.hpp>
-#include <rendering_engine/gpu/device.hpp>
-#include <rendering_engine/materials/instanced_material.hpp>
-#include <rendering_engine/renderables/instanced_mesh.hpp>
-#include <rendering_engine/renderer.hpp>
-#include <rendering_engine/resources/asset_cache.hpp>
-#include <runtime/components/renderable_component.hpp>
+#include <alpha/assets.hpp>
+#include <alpha/components.hpp>
+#include <alpha/log.hpp>
+#include <alpha/math.hpp>
+#include <alpha/module.hpp>
+#include <alpha/rendering.hpp>
 
 #include <cmath>
 #include <cstdint>

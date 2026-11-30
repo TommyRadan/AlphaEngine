@@ -53,4 +53,3 @@ target_sources(alpha_game PRIVATE
 add_custom_target(alpha_demos)
 add_dependencies(alpha_demos AlphaEngine)
 
-add_subdirectory(api)
