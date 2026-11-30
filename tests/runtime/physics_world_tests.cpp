@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <vector>
+
+#include <core/event_engine.hpp>
+#include <core/math/vec3.hpp>
+#include <runtime/node.hpp>
+#include <runtime/physics/physics_body.hpp>
+#include <runtime/physics/physics_world.hpp>
+#include <runtime/scene.hpp>
+
+// A physics world is built here without the engine: it is brought up against the test's own event bus, and the
+// bodies are registered through the world's attach calls with the heap state a rigidbody or collider component
+// would own (the components themselves reach the engine).
+
+namespace
+{
+    constexpr std::size_t k_box_count = 24;
+    constexpr double k_step_seconds = 1.0 / 64.0;
+
+    // A ground and a loose pile of boxes dropped onto it, so the bodies collide and the solver order matters.
+    struct physics_fixture
+    {
+        // When @p reverse_nodes is set the nodes are created in the opposite order to the one the bodies are
+        // registered in, so the body records' node addresses run the other way.
+        explicit physics_fixture(bool reverse_nodes)
+        {
+            scene.init();
+            std::vector<runtime::node*> created;
+            for (std::size_t i = 0; i < k_box_count + 1; ++i)
+            {
+                created.push_back(&scene.create_node());
+            }
+            for (std::size_t i = 0; i < created.size(); ++i)
+            {
+                nodes.push_back(reverse_nodes ? created[created.size() - 1 - i] : created[i]);
+            }
+
+            world.init(&events);
+
+            runtime::node& ground = *nodes[0];
+            ground.transform.set_position(core::math::vec3{0.0f, 0.0f, -0.5f});
+            runtime::physics::collider_state& ground_shape = colliders.emplace_back();
+            ground_shape.settings.half_extents = core::math::vec3{20.0f, 20.0f, 0.5f};
+            world.attach(ground, ground_shape);
+
+            for (std::size_t i = 0; i < k_box_count; ++i)
+            {
+                runtime::node& box = *nodes[i + 1];
+                const auto column = static_cast<float>(i % 4);
+                const auto row = static_cast<float>(i / 4);
+                box.transform.set_position(
+                    core::math::vec3{column * 0.7f + row * 0.13f, row * 0.11f - column * 0.05f, 1.0f + row * 1.1f});
+                box.transform.set_rotation(core::math::vec3{0.1f * row, 0.2f * column, 0.05f * (row + column)});
+                runtime::physics::rigidbody_state& body = rigidbodies.emplace_back();
+                body.settings.type = runtime::physics::body_type::dynamic_body;
+                world.attach(box, body);
+                world.attach(box, colliders.emplace_back());
+            }
+        }
+
+        ~physics_fixture()
+        {
+            world.quit();
+            scene.quit();
+        }
+
+        physics_fixture(const physics_fixture&) = delete;
+        physics_fixture& operator=(const physics_fixture&) = delete;
+
+        void step(int count)
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                world.step(k_step_seconds);
+            }
+            world.interpolate(1.0f);
+        }
+
+        std::vector<std::optional<std::uint32_t>> body_ids() const
+        {
+            std::vector<std::optional<std::uint32_t>> ids;
+            for (const runtime::node* owner : nodes)
+            {
+                ids.push_back(world.body_id(*owner));
+            }
+            return ids;
+        }
+
+        std::vector<core::math::vec3> positions() const
+        {
+            std::vector<core::math::vec3> result;
+            for (const runtime::node* owner : nodes)
+            {
+                result.push_back(owner->transform.get_position());
+            }
+            return result;
+        }
+
+        core::event_bus events;
+        runtime::scene scene;
+        // The component state the world points at; deques keep its addresses stable while it grows.
+        std::deque<runtime::physics::rigidbody_state> rigidbodies;
+        std::deque<runtime::physics::collider_state> colliders;
+        // Indexed by registration order: the ground first, then the boxes.
+        std::vector<runtime::node*> nodes;
+        runtime::physics::world world;
+    };
+} // namespace
+
+TEST_CASE("physics: bodies get ids in the order their nodes were registered")
+{
+    physics_fixture fixture{true};
+    fixture.step(1);
+
+    const std::vector<std::optional<std::uint32_t>> ids = fixture.body_ids();
+    REQUIRE(fixture.world.body_count() == k_box_count + 1);
+    for (std::size_t i = 0; i < ids.size(); ++i)
+    {
+        REQUIRE(ids[i].has_value());
+        if (i > 0)
+        {
+            CHECK(*ids[i - 1] < *ids[i]);
+        }
+    }
+}
+
+TEST_CASE("physics: two worlds built from the same scene step to the same ids and positions")
+{
+    physics_fixture forward{false};
+    physics_fixture reversed{true};
+    forward.step(120);
+    reversed.step(120);
+
+    CHECK(forward.body_ids() == reversed.body_ids());
+    const std::vector<core::math::vec3> expected = forward.positions();
+    const std::vector<core::math::vec3> actual = reversed.positions();
+    REQUIRE(expected.size() == actual.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        CHECK(expected[i].x == actual[i].x);
+        CHECK(expected[i].y == actual[i].y);
+        CHECK(expected[i].z == actual[i].z);
+    }
+    // The pile fell onto the ground rather than staying where it was placed.
+    CHECK(expected[k_box_count].z < 1.0f + 5.0f * 1.1f - 1.0f);
+}
+
+TEST_CASE("physics: a body removed between steps leaves the other bodies in their order")
+{
+    physics_fixture fixture{true};
+    fixture.step(1);
+    const std::vector<std::optional<std::uint32_t>> before = fixture.body_ids();
+
+    fixture.world.detach(fixture.rigidbodies[3]);
+    fixture.world.detach(fixture.colliders[4]);
+    fixture.step(1);
+    CHECK_FALSE(fixture.world.body_id(*fixture.nodes[4]).has_value());
+    CHECK(fixture.world.body_count() == k_box_count);
+
+    fixture.world.attach(*fixture.nodes[4], fixture.rigidbodies[3]);
+    fixture.world.attach(*fixture.nodes[4], fixture.colliders[4]);
+    fixture.step(1);
+    const std::vector<std::optional<std::uint32_t>> after = fixture.body_ids();
+    for (std::size_t i = 0; i < before.size(); ++i)
+    {
+        if (i != 4)
+        {
+            CHECK(after[i] == before[i]);
+        }
+    }
+    REQUIRE(after[4].has_value());
+    CHECK(fixture.world.body_count() == k_box_count + 1);
+}

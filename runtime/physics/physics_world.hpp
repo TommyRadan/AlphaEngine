@@ -24,6 +24,11 @@
 #include <core/math/vec3.hpp>
 #include <runtime/physics/physics_body.hpp>
 
+namespace core
+{
+    struct event_bus;
+} // namespace core
+
 namespace runtime
 {
     struct node;
@@ -57,7 +62,11 @@ namespace runtime::physics
      * static body). The components register their heap state with the world
      * on attach and unregister on destroy; the body itself is created lazily,
      * at the start of the next @ref step, so components can be added in any
-     * order. Disabling the node (@c on_active_changed) takes the body out of
+     * order. Bodies are created, added and synced in the order their nodes
+     * were first registered, never in an order that depends on heap
+     * addresses, so the same scene gets the same body ids and the same
+     * solver order on every run; a step that creates many bodies at once
+     * rebuilds the broad phase before simulating. Disabling the node (@c on_active_changed) takes the body out of
      * the simulation at once and enabling it puts it back.
      *
      * **Stepping.** @ref step runs once per fixed update, after that step's
@@ -118,6 +127,14 @@ namespace runtime::physics
         void init();
 
         /**
+         * @brief Brings the world up against @p events, which receives the
+         *        contact events (none are emitted when it is null). @ref init
+         *        passes the engine's bus; a world built outside the engine,
+         *        such as a unit test's, passes its own.
+         */
+        void init(core::event_bus* events);
+
+        /**
          * @brief Destroys every body and shuts the simulation down.
          *
          * Components still registered are cut loose (their later
@@ -166,6 +183,16 @@ namespace runtime::physics
          *        step's contact points — as line-segment pairs.
          */
         void debug_lines(std::vector<core::math::vec3>& positions, std::vector<core::math::vec3>& colors) const;
+
+        /**
+         * @brief The library's id of @p owner's body, or @c std::nullopt when
+         *        the node has none in the simulation yet.
+         *
+         * Bodies are created in the order their nodes were first registered
+         * (a component's @c on_attach), so the same scene built the same way
+         * gets the same ids, and the same solver order, on every run.
+         */
+        std::optional<std::uint32_t> body_id(const runtime::node& owner) const;
 
         /** @brief Bumped whenever the debug wireframe may have changed (every step, every body change). */
         std::uint64_t revision() const noexcept;

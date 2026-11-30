@@ -61,6 +61,9 @@ namespace runtime::physics
         namespace math = core::math;
 
         constexpr JPH::uint k_max_bodies = 16384;
+        // Bodies created in one step from which the broad phase is rebuilt
+        // before simulating.
+        constexpr std::size_t k_bulk_add_bodies = 16;
         constexpr JPH::uint k_max_body_pairs = 16384;
         constexpr JPH::uint k_max_contact_constraints = 8192;
         constexpr std::size_t k_temp_allocator_bytes = std::size_t{8} * 1024 * 1024;
@@ -591,6 +594,9 @@ namespace runtime::physics
 
             JPH::BodyID body{};
             bool added{false};
+            // Neither component is left: the body is gone and the record is
+            // dropped at the start of the next step.
+            bool released{false};
             // A component came or went; build the body afresh.
             bool rebuild{false};
 
@@ -900,7 +906,16 @@ namespace runtime::physics
         std::unique_ptr<JPH::JobSystemThreadPool> job_system;
         std::unique_ptr<JPH::PhysicsSystem> system;
 
-        std::unordered_map<const runtime::node*, std::unique_ptr<body_record>> records;
+        // Records in the order their nodes were first registered, so bodies
+        // are created, added and synced in an order that does not depend on
+        // heap addresses: the same scene gets the same body ids and the same
+        // solver order on every run. A released record stays, flagged, until
+        // the start of the next step drops every flagged one in a single
+        // order-keeping pass, so a bulk unload does not shift the vector
+        // once per node.
+        std::vector<std::unique_ptr<body_record>> records;
+        std::unordered_map<const runtime::node*, body_record*> by_owner;
+        std::size_t released{0};
         // Live bodies by raw id, and the bodies rebuilt this step (their old
         // ids still name the record until the step's contacts are resolved).
         std::unordered_map<std::uint32_t, body_record*> by_body;
@@ -922,10 +937,11 @@ namespace runtime::physics
 
         body_record& record_for(runtime::node& owner)
         {
-            std::unique_ptr<body_record>& slot = records[&owner];
+            body_record*& slot = by_owner[&owner];
             if (slot == nullptr)
             {
-                slot = std::make_unique<body_record>();
+                records.push_back(std::make_unique<body_record>());
+                slot = records.back().get();
                 slot->owner = &owner;
             }
             return *slot;
@@ -960,8 +976,8 @@ namespace runtime::physics
         // Drops @p owner's record once neither component is left on it.
         void release_if_unused(const runtime::node* owner)
         {
-            const auto it = records.find(owner);
-            if (it == records.end())
+            const auto it = by_owner.find(owner);
+            if (it == by_owner.end())
             {
                 return;
             }
@@ -976,7 +992,20 @@ namespace runtime::physics
             {
                 old = old->second == &record ? retired.erase(old) : std::next(old);
             }
-            records.erase(it);
+            by_owner.erase(it);
+            record.released = true;
+            ++released;
+        }
+
+        // Drops the slots of released records, keeping the creation order.
+        void compact_records()
+        {
+            if (released == 0)
+            {
+                return;
+            }
+            std::erase_if(records, [](const std::unique_ptr<body_record>& entry) { return entry->released; });
+            released = 0;
         }
 
         void set_mass(const JPH::BodyID& id, float mass)
@@ -1236,12 +1265,14 @@ namespace runtime::physics
             }
         }
 
-        // Scene -> world, before the step.
-        void sync_in(float delta_seconds)
+        // Scene -> world, before the step. Returns how many bodies were
+        // created.
+        std::size_t sync_in(float delta_seconds)
         {
+            std::size_t created = 0;
             for (auto& entry : records)
             {
-                body_record& record = *entry.second;
+                body_record& record = *entry;
                 const pose node_pose = decompose(record.owner->world_matrix());
                 const body_type type =
                     record.rigidbody != nullptr ? record.rigidbody->settings.type : body_type::static_body;
@@ -1259,6 +1290,7 @@ namespace runtime::physics
                 {
                     // Created lazily, and only while the node is enabled.
                     fresh = active && create_body(record, node_pose, type, trigger);
+                    created += fresh ? 1 : 0;
                     if (!fresh)
                     {
                         if (record.rigidbody != nullptr)
@@ -1304,6 +1336,7 @@ namespace runtime::physics
                     record.rigidbody->clear_pending();
                 }
             }
+            return created;
         }
 
         // World -> scene, after the step.
@@ -1312,7 +1345,11 @@ namespace runtime::physics
             JPH::BodyInterface& bodies = system->GetBodyInterface();
             for (auto& entry : records)
             {
-                body_record& record = *entry.second;
+                if (entry->released)
+                {
+                    continue;
+                }
+                body_record& record = *entry;
                 if (record.body.IsInvalid() || !record.added)
                 {
                     continue;
@@ -1357,7 +1394,11 @@ namespace runtime::physics
             const float t = std::clamp(alpha, 0.0f, 1.0f);
             for (auto& entry : records)
             {
-                body_record& record = *entry.second;
+                if (entry->released)
+                {
+                    continue;
+                }
+                body_record& record = *entry;
                 if (!record.interpolating || !record.added || record.built_type != body_type::dynamic_body)
                 {
                     continue;
@@ -1624,7 +1665,11 @@ namespace runtime::physics
         {
             for (auto& entry : records)
             {
-                body_record& record = *entry.second;
+                if (entry->released)
+                {
+                    continue;
+                }
+                body_record& record = *entry;
                 if (record.rigidbody != nullptr)
                 {
                     record.rigidbody->attached = nullptr;
@@ -1640,6 +1685,8 @@ namespace runtime::physics
                 record.jolt_shape = nullptr;
             }
             records.clear();
+            by_owner.clear();
+            released = 0;
             by_body.clear();
             retired.clear();
             pairs.clear();
@@ -1668,6 +1715,11 @@ namespace runtime::physics
 
     void world::init()
     {
+        init(runtime::current_engine().events.get());
+    }
+
+    void world::init(core::event_bus* events)
+    {
         impl& self = *m_impl;
         if (self.initialized)
         {
@@ -1691,7 +1743,7 @@ namespace runtime::physics
                           self.object_layer_pair_filter);
         self.system->SetGravity(to_jolt(self.gravity));
         self.system->SetContactListener(&self.contacts);
-        self.events = runtime::current_engine().events.get();
+        self.events = events;
         self.initialized = true;
 
         LOG_INF("Physics: Jolt %d.%d.%d up, %d worker thread(s)",
@@ -1725,7 +1777,14 @@ namespace runtime::physics
         {
             return;
         }
-        self.sync_in(step_seconds);
+        self.compact_records();
+        if (self.sync_in(step_seconds) >= k_bulk_add_bodies)
+        {
+            // Bodies added one at a time leave the broad phase unbalanced
+            // until the library rebuilds it on its own; after a bulk add
+            // (a scene loaded, a level spawned) rebuild it before simulating.
+            self.system->OptimizeBroadPhase();
+        }
         if (self.system->GetNumBodies() > 0)
         {
             self.report_update_errors(
@@ -1808,9 +1867,19 @@ namespace runtime::physics
         std::size_t count = 0;
         for (const auto& entry : m_impl->records)
         {
-            count += entry.second->added ? 1 : 0;
+            count += !entry->released && entry->added ? 1 : 0;
         }
         return count;
+    }
+
+    std::optional<std::uint32_t> world::body_id(const runtime::node& owner) const
+    {
+        const auto it = m_impl->by_owner.find(&owner);
+        if (it == m_impl->by_owner.end() || it->second->body.IsInvalid())
+        {
+            return std::nullopt;
+        }
+        return raw_id(it->second->body);
     }
 
     std::uint64_t world::revision() const noexcept
@@ -1828,7 +1897,11 @@ namespace runtime::physics
         const JPH::BodyInterface& bodies = self.system->GetBodyInterface();
         for (const auto& entry : self.records)
         {
-            const body_record& record = *entry.second;
+            if (entry->released)
+            {
+                continue;
+            }
+            const body_record& record = *entry;
             if (record.body.IsInvalid() || !record.added)
             {
                 continue;
@@ -1977,8 +2050,8 @@ namespace runtime::physics
             return;
         }
         state.attached = nullptr;
-        const auto it = m_impl->records.find(state.owner);
-        if (it != m_impl->records.end() && it->second->rigidbody == &state)
+        const auto it = m_impl->by_owner.find(state.owner);
+        if (it != m_impl->by_owner.end() && it->second->rigidbody == &state)
         {
             it->second->rigidbody = nullptr;
             m_impl->release_if_unused(state.owner);
@@ -1992,8 +2065,8 @@ namespace runtime::physics
             return;
         }
         state.attached = nullptr;
-        const auto it = m_impl->records.find(state.owner);
-        if (it != m_impl->records.end() && it->second->collider == &state)
+        const auto it = m_impl->by_owner.find(state.owner);
+        if (it != m_impl->by_owner.end() && it->second->collider == &state)
         {
             it->second->collider = nullptr;
             m_impl->release_if_unused(state.owner);
@@ -2003,8 +2076,8 @@ namespace runtime::physics
     void world::refresh_active(runtime::node& owner)
     {
         impl& self = *m_impl;
-        const auto it = self.records.find(&owner);
-        if (!self.initialized || it == self.records.end() || it->second->body.IsInvalid())
+        const auto it = self.by_owner.find(&owner);
+        if (!self.initialized || it == self.by_owner.end() || it->second->body.IsInvalid())
         {
             return;
         }
