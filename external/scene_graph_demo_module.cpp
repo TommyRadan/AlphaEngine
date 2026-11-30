@@ -47,7 +47,6 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
-#include <runtime/engine.hpp>
 #include <runtime/scene_assets.hpp>
 #include <runtime/scene_manager.hpp>
 
@@ -105,9 +104,9 @@ namespace
     // rebuilds it when a load finds it gone from the cache.
     constexpr const char* sphere_key = "scene_graph_demo:sphere:18x36";
 
-    std::shared_ptr<rendering_engine::mesh_asset> shared_sphere()
+    std::shared_ptr<rendering_engine::mesh_asset> shared_sphere(rendering_engine::asset_cache& cache)
     {
-        return runtime::current_engine().assets->get_or_create_mesh(sphere_key, [] { return make_sphere(18, 36); });
+        return cache.get_or_create_mesh(sphere_key, [] { return make_sphere(18, 36); });
     }
 
     // The system's root: owns what every body shares — one sphere upload,
@@ -115,7 +114,20 @@ namespace
     // descendants, so the scene frees them first.
     struct solar_system final : runtime::behavior
     {
-        explicit solar_system(std::shared_ptr<rendering_engine::mesh_asset> sphere) : m_sphere{std::move(sphere)} {}
+        // Without a sphere (as a scene file makes it), fetches the shared one
+        // once it is attached.
+        explicit solar_system(std::shared_ptr<rendering_engine::mesh_asset> sphere = nullptr)
+            : m_sphere{std::move(sphere)}
+        {
+        }
+
+        void on_enable() override
+        {
+            if (m_sphere == nullptr)
+            {
+                m_sphere = shared_sphere(*services().assets);
+            }
+        }
 
         const std::shared_ptr<rendering_engine::mesh_asset>& sphere() const noexcept
         {
@@ -124,7 +136,7 @@ namespace
 
         rendering_engine::standard_material* make_material(const assets::color& base, float roughness)
         {
-            auto material = runtime::current_engine().renderer->create_standard_material();
+            auto material = services().renderer->create_standard_material();
             material->set_base_color(base);
             material->set_metalness(0.0f);
             material->set_roughness(roughness);
@@ -227,22 +239,22 @@ namespace
 
 REFLECT_TYPES()
 {
-    registry.register_behavior<solar_system>("solar_system",
-                                             [] { return std::make_unique<solar_system>(shared_sphere()); });
+    registry.register_behavior<solar_system>("solar_system", [] { return std::make_unique<solar_system>(); });
     registry.register_behavior<orbit_pivot>("orbit_pivot", [] { return std::make_unique<orbit_pivot>(0.0f); });
 }
 
 GAME_MODULE()
 {
-    runtime::register_mesh_resolver(sphere_key, [](const std::string&) { return shared_sphere(); });
+    runtime::register_mesh_resolver(sphere_key,
+                                    [cache = services.assets](const std::string&) { return shared_sphere(*cache); });
 
-    runtime::scene& demo = runtime::current_engine().scenes->load("scene_graph_demo", runtime::load_mode::additive);
+    runtime::scene& demo = services.scenes->load("scene_graph_demo", runtime::load_mode::additive);
 
     // Build the sphere once and share it across every body via the asset
     // cache; the key encodes the tessellation so a second request returns this
     // upload. The asset is indexed, so each mesh_component's model draws it
     // indexed.
-    auto sphere = shared_sphere();
+    auto sphere = shared_sphere(*services.assets);
 
     runtime::node& root = demo.create_node("solar_system");
     solar_system* system = runtime::add_behavior<solar_system>(root, std::move(sphere));

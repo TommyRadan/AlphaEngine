@@ -22,7 +22,6 @@
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/components/camera_component.hpp>
-#include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 
 namespace
@@ -99,10 +98,10 @@ namespace
     // reported it to its render_world (the settings' logical size stands in
     // before the renderer is up). The world keeps the aspect current once
     // the camera attaches.
-    std::unique_ptr<rendering_engine::camera> make_perspective_camera()
+    std::unique_ptr<rendering_engine::camera> make_perspective_camera(const runtime::engine_services& services)
     {
-        const runtime::engine_settings& s = *runtime::current_engine().settings;
-        const float reported = runtime::current_engine().renderer->world().drawable_aspect();
+        const runtime::engine_settings& s = *services.settings;
+        const float reported = services.renderer->world().drawable_aspect();
         const float aspect_ratio = reported > 0.0f ? reported : s.window.aspect_ratio();
         return std::make_unique<rendering_engine::perspective_camera>(s.camera.field_of_view, aspect_ratio);
     }
@@ -126,7 +125,7 @@ namespace
     {
         void on_update(double delta_time) override
         {
-            core::input& input = *runtime::current_engine().input;
+            core::input& input = *services().input;
 
             core::transform& pose = owner().transform;
             const core::math::vec3 position = pose.get_position();
@@ -206,7 +205,7 @@ namespace
                 return;
             }
 
-            const auto& s = *runtime::current_engine().settings;
+            const auto& s = *services().settings;
             const float sensitivity = s.input.mouse_sensitivity;
             const float pitch_direction = s.input.mouse_reversed ? 1.0f : -1.0f;
 
@@ -256,7 +255,7 @@ REFLECT_TYPES()
 
 GAME_MODULE()
 {
-    bind_controls(*runtime::current_engine().input);
+    bind_controls(*services.input);
 
     // The player's camera goes in the scene the engine hands the bootstrap —
     // the persistent one, so it outlives any level loaded later.
@@ -265,6 +264,6 @@ GAME_MODULE()
     // A fresh node already faces the engine forward (+X); this spells the
     // starting view out rather than relying on that default.
     camera.transform.look_at(start_position + core::math::world_forward);
-    camera.add_component(runtime::camera_component{make_perspective_camera()});
+    camera.add_component(runtime::camera_component{make_perspective_camera(services)});
     runtime::add_behavior<fly_camera>(camera);
 }

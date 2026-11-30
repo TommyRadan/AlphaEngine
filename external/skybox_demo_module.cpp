@@ -22,7 +22,6 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
-#include <runtime/engine.hpp>
 
 namespace
 {
@@ -134,9 +133,9 @@ namespace
     // scene frees them before it.
     struct sky_showcase final : runtime::behavior
     {
-        sky_showcase()
-            : m_environment{std::make_unique<rendering_engine::environment_probe>(
-                  *runtime::current_engine().gpu, face_size, generate_sky_faces())}
+        explicit sky_showcase(rendering_engine::gpu::device& device)
+            : m_environment{
+                  std::make_unique<rendering_engine::environment_probe>(device, face_size, generate_sky_faces())}
         {
         }
 
@@ -145,19 +144,19 @@ namespace
         // created.
         void on_enable() override
         {
-            runtime::current_engine().renderer->set_environment(m_environment.get());
+            services().renderer->set_environment(m_environment.get());
         }
 
         // Clears it again, so neither the skybox pass nor any material keeps
         // a dangling cube-map handle once the environment is gone.
         void on_disable() override
         {
-            runtime::current_engine().renderer->set_environment(nullptr);
+            services().renderer->set_environment(nullptr);
         }
 
         rendering_engine::standard_material* make_material()
         {
-            m_materials.push_back(runtime::current_engine().renderer->create_standard_material());
+            m_materials.push_back(services().renderer->create_standard_material());
             return m_materials.back().get();
         }
 
@@ -187,12 +186,12 @@ GAME_MODULE()
     // Build the IBL environment from the procedural sky; enabling the
     // showcase makes it the scene background + ambient source.
     runtime::node& demo = scene.create_node("skybox_demo");
-    sky_showcase* sky = runtime::add_behavior<sky_showcase>(demo);
+    sky_showcase* sky = runtime::add_behavior<sky_showcase>(demo, *services.gpu);
     if (sky == nullptr)
     {
         return;
     }
-    auto& cache = *runtime::current_engine().assets;
+    auto& cache = *services.assets;
 
     // A roughness x metalness grid. The camera sits at -X looking
     // toward the origin with +Z up, so the grid is laid out across Y

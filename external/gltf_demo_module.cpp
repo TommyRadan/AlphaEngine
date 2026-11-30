@@ -41,7 +41,6 @@
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
-#include <runtime/engine.hpp>
 #include <runtime/gltf_instantiate.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
@@ -186,7 +185,7 @@ namespace
 
             // A camera views from its node's pose (a fly camera reads it back
             // every frame), so place the node, in whichever loaded scene it is.
-            runtime::scene_manager& scenes = *runtime::current_engine().scenes;
+            runtime::scene_manager& scenes = *services().scenes;
             runtime::node* rig = nullptr;
             for (std::size_t index = 0; index < scenes.scene_count() && rig == nullptr; ++index)
             {
@@ -211,7 +210,7 @@ namespace
             {
                 return;
             }
-            runtime::engine& engine = runtime::current_engine();
+            const runtime::engine_services& engine = services();
             const math::vec3 center = m_bounds.center();
             const float radius = std::max(math::length(m_bounds.extents()), 0.05f);
 
@@ -277,12 +276,12 @@ GAME_MODULE()
     // materials follow on the main thread in the asset cache's pump, and the
     // showcase spawns the nodes on the first tick after that. A load that
     // fails is logged by the cache and spawns nothing.
-    std::shared_ptr<rendering_engine::gltf_asset> model = runtime::current_engine().assets->load_gltf_async(path);
+    std::shared_ptr<rendering_engine::gltf_asset> model = services.assets->load_gltf_async(path);
 
     // The model goes into a scene of its own, which the engine unloads on
     // shutdown: the spawned nodes first, then the showcase holding the model
     // whose materials they drew with, all before the renderer tears down.
-    runtime::scene& demo = runtime::current_engine().scenes->load("gltf_demo", runtime::load_mode::additive);
+    runtime::scene& demo = services.scenes->load("gltf_demo", runtime::load_mode::additive);
     runtime::node& root = demo.create_node("gltf_demo");
     gltf_showcase* showcase = runtime::add_behavior<gltf_showcase>(root, std::move(model));
     if (showcase == nullptr)

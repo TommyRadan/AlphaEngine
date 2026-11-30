@@ -14,7 +14,6 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
-#include <runtime/engine.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
 
 #include <cmath>
@@ -68,7 +67,7 @@ namespace
     {
         rendering_engine::standard_material* make_material(const assets::color& base, float roughness)
         {
-            auto material = runtime::current_engine().renderer->create_standard_material();
+            auto material = services().renderer->create_standard_material();
             material->set_base_color(base);
             material->set_metalness(0.0f);
             material->set_roughness(roughness);
@@ -139,7 +138,7 @@ GAME_MODULE()
     {
         return;
     }
-    auto& cache = *runtime::current_engine().assets;
+    auto& cache = *services.assets;
 
     // Dim ambient so the shadowed areas read as genuinely dark.
     auto ambient = std::make_unique<rendering_engine::ambient_light>();

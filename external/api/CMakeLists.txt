@@ -5,6 +5,4 @@ target_sources(alpha_game PRIVATE
     game_module.hpp
     log.cpp
     log.hpp
-    time.cpp
-    time.hpp
 )

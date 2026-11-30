@@ -24,7 +24,6 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
-#include <runtime/engine.hpp>
 
 #include <array>
 #include <memory>
@@ -187,7 +186,7 @@ namespace
     {
         void on_enable() override
         {
-            rendering_engine::renderer& renderer = *runtime::current_engine().renderer;
+            rendering_engine::renderer& renderer = *services().renderer;
             renderer.add_pass(std::make_unique<tint_pass>(renderer.device(), tint_color),
                               rendering_engine::pass_placement::before(rendering_engine::builtin_passes::tonemap));
             renderer.set_pass_enabled(rendering_engine::builtin_passes::bloom, false);
@@ -195,7 +194,7 @@ namespace
 
         void on_disable() override
         {
-            rendering_engine::renderer& renderer = *runtime::current_engine().renderer;
+            rendering_engine::renderer& renderer = *services().renderer;
             renderer.remove_pass(tint_pass_name);
             renderer.set_pass_enabled(rendering_engine::builtin_passes::bloom, true);
         }
@@ -213,8 +212,8 @@ namespace
 
 GAME_MODULE()
 {
-    auto& material = runtime::current_engine().renderer->get_phong_material();
-    auto& cache = *runtime::current_engine().assets;
+    auto& material = services.renderer->get_phong_material();
+    auto& cache = *services.assets;
     material.set_diffuse(assets::color{120, 170, 230, 255});
     material.set_specular(assets::color{255, 255, 255, 255});
     material.set_shininess(64.0f);
