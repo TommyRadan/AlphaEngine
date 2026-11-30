@@ -14,9 +14,11 @@ image: two pixels differ when any channel differs by more than --tolerance
 --max-differing of the pixels differ (default 0.001, i.e. 0.1 %). --diff
 writes a PNG of the per-pixel difference, amplified.
 
-stats: every field of every frame except "timing" must be equal; the
-timing is summarised side by side instead (mean CPU render time, mean CPU
-time of the scheduler stages, mean GPU frame time).
+stats: every field of every frame except "timing" and "pipelines" must be
+equal; the timing is summarised side by side instead (mean CPU render
+time, mean CPU time of the scheduler stages, mean GPU frame time), and so
+are the pipeline compiles (variants compiled ahead of the draw, those
+compiled while a frame recorded, and the last frame that compiled one).
 
 dir: compares every *.png and *.jsonl the two directories share.
 
@@ -124,6 +126,10 @@ def compare_images(a_path, b_path, tolerance, max_differing, diff_path=None):
     return ok
 
 
+# Per-frame fields that are reported side by side rather than compared.
+UNCOMPARED = ("timing", "pipelines")
+
+
 def load_stats(path):
     with open(path, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
@@ -158,8 +164,8 @@ def compare_stats(a_path, b_path):
         ok = False
     differing_frames, shown = 0, 0
     for fa, fb in zip(a, b):
-        found = list(differences({k: v for k, v in fa.items() if k != "timing"},
-                                 {k: v for k, v in fb.items() if k != "timing"}))
+        found = list(differences({k: v for k, v in fa.items() if k not in UNCOMPARED},
+                                 {k: v for k, v in fb.items() if k not in UNCOMPARED}))
         if found:
             differing_frames += 1
             for d in found[:3] if shown < 5 else []:
@@ -167,7 +173,8 @@ def compare_stats(a_path, b_path):
             shown += 1
     if differing_frames:
         ok = False
-    print(f"stats  {name}: {min(len(a), len(b))} frames compared, {differing_frames} differ outside timing: "
+    print(f"stats  {name}: {min(len(a), len(b))} frames compared, {differing_frames} differ outside timing "
+          f"and pipelines: "
           f"{'match' if ok else 'DIFFERENT'}")
 
     def summary(frames):
@@ -182,6 +189,18 @@ def compare_stats(a_path, b_path):
     for label, va, vb in zip(("CPU render ms", "CPU stages ms", "GPU frame ms"), summary(a), summary(b)):
         ratio = f"  ({vb / va:.2f}x)" if va and vb else ""
         print(f"       mean {label:<14} A {fmt(va)}   B {fmt(vb)}{ratio}")
+
+    def compiles(frames):
+        counts = [f.get("pipelines") for f in frames]
+        if not any(c is not None for c in counts):
+            return "not recorded"
+        ahead = max((c or {}).get("compiled_ahead", 0) for c in counts)
+        recording = [(f.get("frame"), (c or {}).get("compiled_while_recording", 0)) for f, c in zip(frames, counts)]
+        total = sum(n for _, n in recording)
+        last = max((frame for frame, n in recording if n), default=None)
+        return f"{ahead} ahead, {total} while recording" + (f" (last in frame {last})" if last is not None else "")
+
+    print(f"       pipeline compiles  A {compiles(a)}   B {compiles(b)}")
     return ok
 
 

@@ -93,6 +93,13 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
             {"vertices", stats.vertices},
         };
 
+        // Graphics pipeline variants compiled ahead of the draw so far, and
+        // those compiled while this frame recorded (zero once warm-up is
+        // over, a resize included).
+        const rendering_engine::gpu::pipeline_compile_stats compiles = renderer.device().compile_stats();
+        line["pipelines"] = {{"compiled_ahead", compiles.compiled_ahead},
+                             {"compiled_while_recording", compiles.compiled_while_recording_this_frame}};
+
         nlohmann::json stages = nlohmann::json::object();
         const auto& stage_timings = systems.stage_timings();
         for (std::size_t i = 0; i < stage_timings.size(); ++i)
