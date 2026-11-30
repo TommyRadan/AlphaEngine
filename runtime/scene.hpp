@@ -57,10 +57,11 @@ namespace runtime
      * in the walk. @ref fixed_update then runs @c on_fixed_update and
      * @ref update runs @c on_update, one component type at a time over that
      * type's pool (see @ref component_store::update_visited): parents before
-     * children within a type, types in the order they first appeared in the
-     * scene. @ref each_visited visits one type in the same order, from the
-     * latest walk; @ref each and @ref view expose the per-type pools to
-     * systems in pool order.
+     * children within a type, types by their declared update order
+     * (@ref update_order_of), whatever order they were added in.
+     * @ref each_visited visits one type in the same order, from the latest
+     * walk; @ref each and @ref view expose the per-type pools to systems in
+     * pool order.
      *
      * **Deferred commands.** While a walk (or @ref each, or a @ref view) is
      * iterating, the node, child and component lists must not change. Any

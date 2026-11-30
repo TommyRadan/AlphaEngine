@@ -20,6 +20,16 @@
  * @ref runtime::scene::update) or answering "every @c mesh_component"
  * (@ref runtime::scene::each / @ref runtime::scene::view) — rather than
  * chasing the node tree.
+ *
+ * **Update order.** A component's @c on_fixed_update runs in the scheduler's
+ * @c stage::scripts_fixed and its @c on_update in @c stage::update (see
+ * runtime/scheduler.hpp). Within those stages the types run in the order they
+ * declare, lowest first, with a @c static @c constexpr @c int member named
+ * @c update_order (see @ref runtime::update_order_of and
+ * @ref runtime::component_order); a type that declares none runs at
+ * @ref runtime::component_order::behaviors. The order is a property of the
+ * type: the same in every scene and every frame, whatever order components
+ * were added in.
  */
 
 #pragma once
@@ -27,6 +37,7 @@
 #include <algorithm>
 #include <concepts>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <type_traits>
@@ -76,6 +87,47 @@ namespace runtime
     std::type_index component_type_info(uint32_t id);
 
     /**
+     * @brief The update orders of the engine's component types with update
+     *        hooks, for a game type that places its own hooks before or
+     *        after them (see the file notes).
+     */
+    namespace component_order
+    {
+        /**
+         * @brief @c behavior_component: every behaviour's @c on_fixed_update
+         *        and @c on_update. Also the order of a type that declares
+         *        none.
+         */
+        inline constexpr int behaviors = 0;
+    } // namespace component_order
+
+    /**
+     * @brief Where @c C's @c on_fixed_update and @c on_update run among the
+     *        component types of their stage: @c C::update_order when the
+     *        type declares one (a @c static @c constexpr @c int), else
+     *        @ref component_order::behaviors.
+     *
+     * Lower runs first. Types of equal order run in an order fixed by the
+     * types themselves (their implementation-defined type names) — the same
+     * in every scene and frame, but not specified — so a type that must see
+     * another's result in the same frame declares a higher order than it.
+     */
+    template<typename C>
+    constexpr int update_order_of() noexcept
+    {
+        if constexpr (requires {
+                          { C::update_order } -> std::convertible_to<int>;
+                      })
+        {
+            return static_cast<int>(C::update_order);
+        }
+        else
+        {
+            return component_order::behaviors;
+        }
+    }
+
+    /**
      * @brief Untyped handle into a @ref component_store pool.
      *
      * Mirrors @ref core::pool_handle but drops the type tag so a
@@ -121,8 +173,9 @@ namespace runtime
      * @c add_component / @c get_component / @c remove_component calls through
      * here. Type-erased so the store needs no compile-time list of component
      * types — a pool is created lazily the first time a given type is added,
-     * and the order in which types first appear is the order the per-type
-     * @c on_fixed_update and @c on_update dispatches run them in. Pools are
+     * and the per-type @c on_fixed_update and @c on_update dispatches run the
+     * types with those hooks by their declared order (@ref update_order_of),
+     * not by when they first appeared. Pools are
      * found by @ref component_type_id, and their storage never moves, so a
      * pointer to a component stays valid until that component is removed,
      * whatever is added meanwhile.
@@ -281,23 +334,17 @@ namespace runtime
         /**
          * @brief Per-type @c on_update dispatch for one scene update.
          *
-         * For each component type that defines @c on_update(node&) — in the
-         * order the types first appeared in this store — walks that type's
-         * pool and calls @c on_update on every component whose owner the walk
-         * stamped with @p stamp (see @ref visit_mark), owners ordered as the
-         * walk met them: parents before children, siblings in insertion
-         * order. Types without the hook cost nothing. A component a hook adds
-         * during the dispatch is skipped until the next walk.
+         * For each component type that defines @c on_update(node&) — by
+         * declared order (@ref update_order_of) — walks that type's pool and
+         * calls @c on_update on every component whose owner the walk stamped
+         * with @p stamp (see @ref visit_mark), owners ordered as the walk met
+         * them: parents before children, siblings in insertion order. Types
+         * without the hook cost nothing. A component a hook adds during the
+         * dispatch is skipped until the next walk.
          */
         void update_visited(uint64_t stamp)
         {
-            const dispatch_scope dispatch{*this, stamp};
-            // Indexed rather than range-for: a hook may add a component of a
-            // type this store has no pool for yet.
-            for (std::size_t i = 0; i < m_pool_order.size(); ++i)
-            {
-                m_pool_order[i]->update_visited(stamp);
-            }
+            dispatch(m_update_pools, stamp, &pool_base::update_visited);
         }
 
         /**
@@ -307,11 +354,20 @@ namespace runtime
          */
         void fixed_update_visited(uint64_t stamp)
         {
-            const dispatch_scope dispatch{*this, stamp};
-            for (std::size_t i = 0; i < m_pool_order.size(); ++i)
-            {
-                m_pool_order[i]->fixed_update_visited(stamp);
-            }
+            dispatch(m_fixed_pools, stamp, &pool_base::fixed_update_visited);
+        }
+
+        /**
+         * @brief True when component type @p a (a @ref component_type_id)
+         *        runs its update hooks before type @p b: by declared order,
+         *        then by type name. False for a type this store has no pool
+         *        for.
+         */
+        bool runs_before(uint32_t a, uint32_t b) const noexcept
+        {
+            const pool_base* first = pool_at(a);
+            const pool_base* second = pool_at(b);
+            return first != nullptr && second != nullptr && dispatch_less(first, second);
         }
 
         /**
@@ -391,7 +447,17 @@ namespace runtime
 
         struct pool_base
         {
+            pool_base(int order, const char* name) noexcept : update_order{order}, type_name{name} {}
             virtual ~pool_base() = default;
+
+            pool_base(const pool_base&) = delete;
+            pool_base& operator=(const pool_base&) = delete;
+
+            // The type's declared update order and its name, which breaks
+            // ties between equal orders (see update_order_of).
+            int update_order;
+            const char* type_name;
+
             virtual void erase(component_handle handle) noexcept = 0;
             virtual component_handle migrate(component_handle handle, component_store& target) = 0;
             virtual component_handle
@@ -406,6 +472,11 @@ namespace runtime
         template<typename C>
         struct typed_pool final : pool_base
         {
+            static constexpr bool has_update = requires(C& c, node& n) { c.on_update(n); };
+            static constexpr bool has_fixed_update = requires(C& c, node& n) { c.on_fixed_update(n); };
+
+            typed_pool() noexcept : pool_base{update_order_of<C>(), typeid(C).name()} {}
+
             core::pool<C> data;
 
             // Parallel to data's slots, indexed by slot index.
@@ -685,9 +756,51 @@ namespace runtime
             if (slot == nullptr)
             {
                 slot = std::make_unique<typed_pool<C>>();
-                m_pool_order.push_back(slot.get());
+                if constexpr (typed_pool<C>::has_update)
+                {
+                    insert_ordered(m_update_pools, slot.get());
+                }
+                if constexpr (typed_pool<C>::has_fixed_update)
+                {
+                    insert_ordered(m_fixed_pools, slot.get());
+                }
             }
             return static_cast<typed_pool<C>&>(*slot);
+        }
+
+        // The dispatch order of two pools: declared order, then type name.
+        static bool dispatch_less(const pool_base* a, const pool_base* b) noexcept
+        {
+            if (a->update_order != b->update_order)
+            {
+                return a->update_order < b->update_order;
+            }
+            return std::strcmp(a->type_name, b->type_name) < 0;
+        }
+
+        static void insert_ordered(std::vector<pool_base*>& pools, pool_base* added)
+        {
+            pools.insert(std::upper_bound(pools.begin(), pools.end(), added, dispatch_less), added);
+        }
+
+        // Runs @p hook on each pool of @p pools, in their order, for the walk
+        // stamped @p stamp.
+        void dispatch(const std::vector<pool_base*>& pools, uint64_t stamp, void (pool_base::*hook)(uint64_t))
+        {
+            const dispatch_scope scope{*this, stamp};
+            // A hook may add a component of a type this store has no pool for
+            // yet, which inserts into @p pools; the dispatch walks a copy (in
+            // borrowed scratch storage, so a re-entrant dispatch gets its
+            // own). A pool created meanwhile holds only components born in
+            // this dispatch, which it would skip anyway.
+            std::vector<pool_base*> order;
+            order.swap(m_dispatch_scratch);
+            order.assign(pools.begin(), pools.end());
+            for (pool_base* typed : order)
+            {
+                (typed->*hook)(stamp);
+            }
+            m_dispatch_scratch.swap(order);
         }
 
         pool_base* pool_at(uint32_t type) const noexcept
@@ -698,9 +811,12 @@ namespace runtime
         // Indexed by component_type_id; null where this store has no pool
         // for the type.
         std::vector<std::unique_ptr<pool_base>> m_pools;
-        // The same pools in the order their types first appeared: the
-        // per-type update order.
-        std::vector<pool_base*> m_pool_order;
+        // The pools of the types that define on_update / on_fixed_update,
+        // in dispatch order (see dispatch_less).
+        std::vector<pool_base*> m_update_pools;
+        std::vector<pool_base*> m_fixed_pools;
+        // Reused by dispatch.
+        std::vector<pool_base*> m_dispatch_scratch;
         runtime::scene* m_scene{nullptr};
         // The walk whose per-type hook dispatch is running, 0 outside one.
         uint64_t m_dispatch_stamp{0};
