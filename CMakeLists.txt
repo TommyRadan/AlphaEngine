@@ -175,11 +175,12 @@ function(alpha_target_settings target)
     endif()
     if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
         # /external:W0 silences the system (/external:I) headers of the
-        # fetched libraries. C4244 / C4267 are the narrowing-conversion
-        # warnings, which GCC and Clang leave off here (no -Wconversion).
+        # fetched libraries. C4244 / C4267 (narrowing conversions) and
+        # C4456-C4459 (a declaration hiding another) are off, as GCC and
+        # Clang leave -Wconversion and -Wshadow off here.
         # _CRT_SECURE_NO_WARNINGS drops C4996 for the portable C library
         # calls (std::getenv, std::fopen) the code uses on every platform.
-        target_compile_options(${target} PRIVATE /W4 /external:W0 /wd4244 /wd4267)
+        target_compile_options(${target} PRIVATE /W4 /external:W0 /wd4244 /wd4267 /wd4456 /wd4457 /wd4458 /wd4459)
         target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
         if(ALPHAENGINE_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
