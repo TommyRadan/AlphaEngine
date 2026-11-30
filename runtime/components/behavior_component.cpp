@@ -10,8 +10,15 @@
 #include <core/time.hpp>
 #include <runtime/engine.hpp>
 
-runtime::behavior_component::behavior_component(std::unique_ptr<behavior> logic) noexcept : m_behavior{std::move(logic)}
+runtime::behavior_component::behavior_component(std::unique_ptr<behavior> logic) noexcept
 {
+    if (logic)
+    {
+        // A vector's first push_back may throw only on allocation failure,
+        // which the noexcept turns into termination, as for any allocation
+        // the engine cannot recover from.
+        m_behaviors.push_back(entry{std::move(logic), 0});
+    }
 }
 
 void runtime::behavior_component::enable(behavior& logic)
@@ -48,88 +55,139 @@ bool runtime::behavior_component::begin_update(behavior& logic)
     return logic.m_enabled;
 }
 
+template<typename Hook>
+void runtime::behavior_component::update_each(node& owner, Hook hook)
+{
+    const component_store* store = owner.store();
+    const uint64_t dispatch = store != nullptr ? store->dispatch_stamp() : 0;
+    // Indexed, over the behaviours there when the call began: a hook may
+    // add one (to this very component), which waits for the next walk —
+    // skipped by its birth stamp inside a dispatch, and by the count when
+    // driven by hand (node::update_subtree). Behaviours are only removed
+    // with the whole component, which a hook defers, so nothing shifts.
+    const std::size_t count = m_behaviors.size();
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const entry& held = m_behaviors[i];
+        if (dispatch != 0 && held.born == dispatch)
+        {
+            continue;
+        }
+        behavior& logic = *held.logic;
+        if (begin_update(logic))
+        {
+            hook(logic);
+        }
+    }
+}
+
 void runtime::behavior_component::on_attach(node& owner)
 {
-    if (!m_behavior)
-    {
-        return;
-    }
-
-    m_behavior->m_owner = &owner;
-
     // A disabled node hides the component right after this (add_component
     // and the clone path both follow up with on_active_changed(false)), so
-    // only an active one enables it here.
+    // only an active one enables them here.
+    const bool active = owner.is_effective_active();
+    for (const entry& held : m_behaviors)
+    {
+        held.logic->m_owner = &owner;
+        if (active)
+        {
+            enable(*held.logic);
+        }
+    }
+}
+
+runtime::behavior* runtime::behavior_component::add(node& owner, std::unique_ptr<behavior> logic)
+{
+    if (!logic)
+    {
+        return nullptr;
+    }
+    const component_store* store = owner.store();
+    m_behaviors.push_back(entry{std::move(logic), store != nullptr ? store->dispatch_stamp() : 0});
+    behavior& added = *m_behaviors.back().logic;
+    added.m_owner = &owner;
     if (owner.is_effective_active())
     {
-        enable(*m_behavior);
+        enable(added);
     }
+    return &added;
 }
 
 void runtime::behavior_component::on_fixed_update(node& owner)
 {
-    (void)owner;
-    if (!m_behavior || !begin_update(*m_behavior))
+    if (m_behaviors.empty())
     {
         return;
     }
-    m_behavior->on_fixed_update(runtime::current_engine().time->fixed_delta_time());
+    const double step = runtime::current_engine().time->fixed_delta_time();
+    update_each(owner, [step](behavior& logic) { logic.on_fixed_update(step); });
 }
 
 void runtime::behavior_component::on_update(node& owner)
 {
-    (void)owner;
-    if (!m_behavior || !begin_update(*m_behavior))
+    if (m_behaviors.empty())
     {
         return;
     }
     // The frame's game time: the real delta at the time scale.
-    m_behavior->on_update(runtime::current_engine().time->delta_time());
+    const double delta = runtime::current_engine().time->delta_time();
+    update_each(owner, [delta](behavior& logic) { logic.on_update(delta); });
 }
 
 void runtime::behavior_component::on_active_changed(node& owner, bool active)
 {
     (void)owner;
-    if (!m_behavior)
+    // Indexed: on_enable may add a behaviour, which add enables itself.
+    const std::size_t count = m_behaviors.size();
+    for (std::size_t i = 0; i < count; ++i)
     {
-        return;
-    }
-    if (active)
-    {
-        enable(*m_behavior);
-    }
-    else
-    {
-        disable(*m_behavior);
+        behavior& logic = *m_behaviors[i].logic;
+        if (active)
+        {
+            enable(logic);
+        }
+        else
+        {
+            disable(logic);
+        }
     }
 }
 
 void runtime::behavior_component::on_destroy()
 {
-    if (!m_behavior)
+    // Indexed, and to whatever count the hooks leave: a behaviour's
+    // on_disable or on_destroy may add another, which is destroyed with
+    // the rest.
+    for (std::size_t i = 0; i < m_behaviors.size(); ++i)
     {
-        return;
+        behavior& logic = *m_behaviors[i].logic;
+        disable(logic);
+        logic.on_destroy();
     }
-    disable(*m_behavior);
-    m_behavior->on_destroy();
-    // Delete it here, while the node and the scene it reached through are
-    // still alive, rather than whenever the store frees the slot.
-    m_behavior.reset();
+    // Delete them here, while the node and the scene they reached through
+    // are still alive, rather than whenever the store frees the slot.
+    m_behaviors.clear();
 }
 
 std::optional<runtime::behavior_component> runtime::behavior_component::clone() const
 {
-    if (!m_behavior)
+    behavior_component copy;
+    for (const entry& held : m_behaviors)
     {
-        return behavior_component{};
+        std::unique_ptr<behavior> logic = held.logic->clone();
+        if (!logic)
+        {
+            const behavior& source = *held.logic;
+            LOG_WRN("runtime::behavior_component: behaviour type '%s' does not implement clone(); left off the clone",
+                    typeid(source).name());
+            continue;
+        }
+        copy.m_behaviors.push_back(entry{std::move(logic), 0});
     }
-    std::unique_ptr<behavior> copy = m_behavior->clone();
-    if (!copy)
+    if (copy.m_behaviors.empty() && !m_behaviors.empty())
     {
-        const behavior& logic = *m_behavior;
-        LOG_WRN("runtime::behavior_component: behaviour type '%s' does not implement clone(); left off the clone",
-                typeid(logic).name());
         return std::nullopt;
     }
-    return behavior_component{std::move(copy)};
+    return copy;
 }

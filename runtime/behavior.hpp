@@ -93,14 +93,14 @@ namespace runtime
      * Derive from it, keep the object's state in members, override the hooks
      * the logic needs, and attach an instance with
      * @ref runtime::add_behavior (or
-     * @c node.add_component(behavior_component{...})). A node holds at most
-     * one behaviour, as it holds at most one component of each type; a second
-     * piece of logic goes on a child node. See the file notes for when each
-     * hook runs.
+     * @c node.add_component(behavior_component{...})). A node holds any
+     * number of behaviours, native and scripted alike, in its one
+     * @ref runtime::behavior_component; on one node they run in the order
+     * they were added. See the file notes for when each hook runs.
      *
      * **Cloning.** @c scene::clone copies a behaviour only if its type
      * opts in by overriding @ref clone; the default declines, and the copy
-     * of the node is left without a behaviour (with a warning). The usual
+     * of the node is left without that behaviour (with a warning). The usual
      * implementation is @c std::make_unique<my_behavior>(*this): copying a
      * behaviour copies the derived state only, and the copy gets its own
      * owner, @ref on_enable and @ref on_start once it is attached.

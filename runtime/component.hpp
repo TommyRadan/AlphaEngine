@@ -358,6 +358,20 @@ namespace runtime
         }
 
         /**
+         * @brief The stamp of the walk whose per-type hook dispatch is
+         *        running (see @ref visit_mark), or 0 outside one.
+         *
+         * What a component that holds several items of its own (a
+         * @ref behavior_component's behaviours) compares an item's birth
+         * against, so one added during a walk first runs on the next walk,
+         * as a component added then does.
+         */
+        uint64_t dispatch_stamp() const noexcept
+        {
+            return m_dispatch_stamp;
+        }
+
+        /**
          * @brief True when component type @p a (a @ref component_type_id)
          *        runs its update hooks before type @p b: by declared order,
          *        then by type name. False for a type this store has no pool
