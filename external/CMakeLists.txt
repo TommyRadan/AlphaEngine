@@ -53,6 +53,7 @@ foreach(demo IN LISTS ALPHAENGINE_DEMOS)
     add_executable(alpha_demo_${demo} EXCLUDE_FROM_ALL ${demo}_demo_module.cpp)
     target_link_libraries(alpha_demo_${demo} PRIVATE alpha_game)
     alpha_target_settings(alpha_demo_${demo})
+    alpha_windows_manifest(alpha_demo_${demo})
     add_dependencies(alpha_demos alpha_demo_${demo})
 endforeach()
 

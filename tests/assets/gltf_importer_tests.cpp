@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <assets/gltf_importer.hpp>
@@ -37,6 +38,32 @@ namespace
                    "min": [0, 0, 0], "max": [1, 1, 0]},
                   {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}]
 })";
+    }
+
+    // A 1x1 RGBA PNG whose one pixel is (255, 128, 64, 255).
+    constexpr unsigned char k_pixel_png[] = {
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
+        0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xdf, 0xe0, 0xf0, 0x1f, 0x00, 0x07, 0x00, 0x02, 0xbf,
+        0x2b, 0xd7, 0xc7, 0xe2, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+
+    std::string_view pixel_png()
+    {
+        return {reinterpret_cast<const char*>(k_pixel_png), sizeof(k_pixel_png)};
+    }
+
+    // The triangle above with one material whose base colour samples the image file at @p image_uri.
+    std::string textured_triangle_gltf(const std::string& image_uri)
+    {
+        std::string text = triangle_gltf();
+        text.erase(text.rfind('}'));
+        text += R"(,
+    "images": [{"uri": ")" +
+                image_uri + R"("}],
+    "textures": [{"source": 0}],
+    "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]
+})";
+        return text;
     }
 } // namespace
 
@@ -105,4 +132,21 @@ TEST_CASE("gltf importer: unreadable, malformed and invalid files throw instead 
         const auto file = directory.write_file("overrun.gltf", text);
         CHECK_THROWS_AS(assets::import_gltf(file), std::runtime_error);
     }
+}
+
+TEST_CASE("gltf importer: a model and its image file load from a directory with non-ASCII characters")
+{
+    tests::temporary_directory directory;
+    // The image's URI is percent-encoded UTF-8, as glTF writes a non-ASCII file name.
+    const std::filesystem::path file = directory.write_file(
+        "modèle ž 模型/triangle.gltf", textured_triangle_gltf("tekstura%20%C5%BE%20%E6%A8%A1%E5%9E%8B.png"));
+    const std::filesystem::path image_file = directory.write_file("modèle ž 模型/tekstura ž 模型.png", pixel_png());
+
+    const assets::gltf_document document = assets::import_gltf(file);
+    REQUIRE(document.images.size() == 1);
+    const assets::gltf_image& image = document.images.front();
+    CHECK(image.file.filename() == image_file.filename());
+    REQUIRE(image.pixels.has_value());
+    CHECK(image.pixels->get_width() == 1);
+    CHECK(image.pixels->get_height() == 1);
 }

@@ -12,6 +12,7 @@
 #include <assets/color.hpp>
 #include <assets/vertex.hpp>
 #include <core/log.hpp>
+#include <core/os/os.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
@@ -195,7 +196,8 @@ namespace rendering_engine
             if (model.textures[t] == nullptr && texture.image < document.images.size() &&
                 !document.images[texture.image].file.empty())
             {
-                LOG_WRN("gltf: texture %zu of '%s' could not be loaded", t, document.path.string().c_str());
+                LOG_WRN(
+                    "gltf: texture %zu of '%s' could not be loaded", t, core::os::path_to_utf8(document.path).c_str());
             }
         }
 
@@ -258,7 +260,7 @@ namespace rendering_engine
         }
 
         LOG_INF("gltf: loaded '%s' (%zu nodes, %zu primitives, %zu materials, %zu textures)",
-                document.path.generic_string().c_str(),
+                core::os::generic_path_to_utf8(document.path).c_str(),
                 document.nodes.size(),
                 uploaded,
                 model.materials.size(),

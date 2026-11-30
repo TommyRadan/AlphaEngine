@@ -20,6 +20,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <optional>
@@ -56,6 +57,13 @@ namespace core::os
     std::string path_to_utf8(const std::filesystem::path& path);
 
     /**
+     * @brief The UTF-8 spelling of @p path with generic ('/') separators:
+     *        what @c generic_string() gives, without its trip through the
+     *        ANSI code page on Windows.
+     */
+    std::string generic_path_to_utf8(const std::filesystem::path& path);
+
+    /**
      * @brief Whether the platform's filesystems compare paths without regard
      *        to case (Windows, macOS). Cache keys are folded through
      *        @ref fold_path_case when this is true so two spellings of one
@@ -84,6 +92,14 @@ namespace core::os
      *         left empty.
      */
     bool read_file(const std::filesystem::path& path, std::vector<std::byte>& out, std::string* error = nullptr);
+
+    /**
+     * @brief Opens @p path with @c std::fopen's @p mode, by its wide name on
+     *        Windows so a non-ASCII path does not depend on the ANSI code
+     *        page.
+     * @return The open file, or null when it cannot be opened.
+     */
+    std::FILE* open_file(const std::filesystem::path& path, const char* mode);
 
     /** @brief @ref read_file into a string. */
     bool read_text_file(const std::filesystem::path& path, std::string& out, std::string* error = nullptr);
