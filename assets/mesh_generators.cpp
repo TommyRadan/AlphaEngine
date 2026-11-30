@@ -440,17 +440,16 @@ namespace assets::mesh_generators
                 const uint32_t c = a + columns;
                 const uint32_t d = c + 1;
 
-                // CCW winding when viewed from outside the capsule, as for
-                // the sphere: top-left -> bottom-left -> bottom-right traces a
-                // CCW loop in screen space when the outward normal points
-                // toward the camera.
+                // Rows run top to bottom and columns turn from +X towards
+                // +Z, so a -> d -> c and a -> b -> d are counter-clockwise
+                // seen from outside the capsule.
                 indices.push_back(a);
-                indices.push_back(c);
                 indices.push_back(d);
+                indices.push_back(c);
 
                 indices.push_back(a);
-                indices.push_back(d);
                 indices.push_back(b);
+                indices.push_back(d);
             }
         }
 
@@ -571,17 +570,19 @@ namespace assets::mesh_generators
 
         const float half_height = shape.height * 0.5f;
 
-        // Torso (side wall). Each row of vertices spans radial_segments + 1
-        // columns so the seam UV reaches 1.0; the radius is interpolated
-        // linearly between the two ends. The normal follows the cone slope:
-        // its radial component is unit length in the xz plane and the y
-        // component is the slope of the side wall.
+        // Torso (side wall). Rows run from the top (v = 0, y = +height / 2)
+        // to the bottom (v = 1); each spans radial_segments + 1 columns so
+        // the seam UV reaches 1.0. The radius is interpolated linearly from
+        // radius_top at the top row to radius_bottom at the bottom row. The
+        // normal follows the wall's slope: its radial component is unit
+        // length in the xz plane and its y component is the radius lost per
+        // unit of height going up, so a wall narrowing upwards faces up.
         const float slope = (shape.radius_bottom - shape.radius_top) / shape.height;
 
         for (unsigned int y = 0; y <= shape.height_segments; ++y)
         {
             const float v = static_cast<float>(y) / static_cast<float>(shape.height_segments);
-            const float radius = v * (shape.radius_top - shape.radius_bottom) + shape.radius_bottom;
+            const float radius = v * (shape.radius_bottom - shape.radius_top) + shape.radius_top;
 
             for (unsigned int x = 0; x <= shape.radial_segments; ++x)
             {
@@ -1050,16 +1051,16 @@ namespace assets::mesh_generators
                 const uint32_t c = a + columns;
                 const uint32_t d = c + 1;
 
-                // CCW winding when viewed from outside the torus, as for the
-                // sphere: a -> c -> d then a -> d -> b traces a CCW loop in
-                // screen space when the outward normal faces the camera.
+                // Columns turn around the Z axis and rings around the tube,
+                // so a -> d -> c and a -> b -> d are counter-clockwise seen
+                // from outside the torus.
                 indices.push_back(a);
-                indices.push_back(c);
                 indices.push_back(d);
+                indices.push_back(c);
 
                 indices.push_back(a);
-                indices.push_back(d);
                 indices.push_back(b);
+                indices.push_back(d);
             }
         }
 
