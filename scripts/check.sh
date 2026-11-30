@@ -144,6 +144,7 @@ fi
 
 # ---- build --------------------------------------------------------------
 built=0
+tests_built=0
 if [ "$run_build" = 1 ]; then
     section "configure and build ($preset)"
     targets=(AlphaEngine)
@@ -152,6 +153,7 @@ if [ "$run_build" = 1 ]; then
         # grep reads the whole list: with pipefail, an early exit (grep -q) would fail ninja on a closed pipe.
         if ninja -C "$build_dir" -t targets all 2> /dev/null | grep '^alpha_tests:' > /dev/null && [ "$run_tests" = 1 ]; then
             targets+=(alpha_tests)
+            tests_built=1
         fi
         if cmake --build "$build_dir" --target "${targets[@]}" 2>&1 | tee "$log_dir/build-$preset.log" | grep -E 'error|warning:|FAILED' | head -40; [ "${PIPESTATUS[0]}" = 0 ]; then
             record "build ($preset)" pass "${targets[*]}"
@@ -206,7 +208,8 @@ else
 fi
 
 # ---- unit tests ---------------------------------------------------------
-if [ "$run_tests" = 1 ] && [ "$built" = 1 ] && [ -x Binaries/alpha_tests ]; then
+# Only the unit tests this run built: Binaries/ can hold a test binary another branch or preset left behind.
+if [ "$run_tests" = 1 ] && [ "$built" = 1 ] && [ "$tests_built" = 1 ]; then
     section "unit tests"
     if ./Binaries/alpha_tests > "$log_dir/tests.log" 2>&1; then
         record "unit tests" pass "$(tail -1 "$log_dir/tests.log")"
