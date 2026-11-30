@@ -187,6 +187,12 @@ function(alpha_target_settings target)
         endif()
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wformat=2 -Wnon-virtual-dtor -Woverloaded-virtual)
+        # GCC's -Wmissing-field-initializers also fires on a C++20
+        # designated initializer that leaves members out, which
+        # value-initializes them by design; Clang does not warn there.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            target_compile_options(${target} PRIVATE -Wno-missing-field-initializers)
+        endif()
         if(ALPHAENGINE_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE -Werror)
         endif()
