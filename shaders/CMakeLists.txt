@@ -52,6 +52,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/ibl_brdf_lut.comp.glsl
     passes/ibl_irradiance.comp.glsl
     passes/ibl_prefilter.comp.glsl
+    passes/light_cluster_heatmap.frag.glsl
     passes/light_clusters.comp.glsl
     passes/motion_blur.frag.glsl
     passes/shadow.vert.glsl

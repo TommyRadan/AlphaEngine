@@ -9,6 +9,8 @@ target_sources(alpha_render PRIVATE
     fullscreen_triangle.hpp
     fxaa_pass.cpp
     fxaa_pass.hpp
+    light_cluster_heatmap_pass.cpp
+    light_cluster_heatmap_pass.hpp
     motion_blur_pass.cpp
     motion_blur_pass.hpp
     taa_pass.cpp

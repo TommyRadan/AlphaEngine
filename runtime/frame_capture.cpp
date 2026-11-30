@@ -92,6 +92,11 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
             {"points", stats.points},
             {"vertices", stats.vertices},
         };
+        line["lights"] = {
+            {"local", stats.local_lights},
+            {"local_culled", stats.local_lights_culled},
+            {"local_dropped", stats.local_lights_dropped},
+        };
 
         // Graphics pipeline variants compiled ahead of the draw so far, and
         // those compiled while this frame recorded (zero once warm-up is

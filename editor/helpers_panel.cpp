@@ -3,8 +3,9 @@
 
 /**
  * @file helpers_panel.cpp
- * @brief The Helpers panel: a toggle for the ground grid and for each of
- *        the editor's debug visualisations.
+ * @brief The Helpers panel: a toggle for the ground grid, for each of
+ *        the editor's debug visualisations and for the light cluster heat
+ *        map.
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -69,6 +70,20 @@ namespace editor
             ImGui::Checkbox("Physics", &m_visuals.physics);
             ImGui::Checkbox("Lights", &m_visuals.lights);
             ImGui::Checkbox("Cameras", &m_visuals.cameras);
+
+            // A view of the renderer's rather than a gizmo, so the show /
+            // hide shortcuts above leave it alone.
+            ImGui::Separator();
+            rendering_engine::renderer& renderer = *m_engine->renderer;
+            bool heatmap = renderer.pass_enabled(rendering_engine::builtin_passes::light_cluster_heatmap);
+            if (ImGui::Checkbox("Light cluster heat map", &heatmap))
+            {
+                renderer.set_pass_enabled(rendering_engine::builtin_passes::light_cluster_heatmap, heatmap);
+            }
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Lights per cluster: blue none, red 32 or more, white a full cluster");
+            }
         }
         ImGui::End();
     }

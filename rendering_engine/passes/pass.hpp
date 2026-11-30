@@ -54,6 +54,7 @@ namespace rendering_engine
         inline constexpr const char* bloom = "bloom";
         inline constexpr const char* auto_exposure = "auto_exposure";
         inline constexpr const char* tonemap = "tonemap";
+        inline constexpr const char* light_cluster_heatmap = "light_cluster_heatmap";
         inline constexpr const char* taa = "taa";
         inline constexpr const char* fxaa = "fxaa";
         inline constexpr const char* ui = "ui";
