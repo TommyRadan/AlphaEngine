@@ -1,0 +1,31 @@
+{
+    "permissions": {
+        "allow": [
+            "Bash(scripts/check.sh *)",
+            "Bash(./scripts/check.sh *)",
+            "Bash(cmake *)",
+            "Bash(ninja *)",
+            "Bash(ctest *)",
+            "Bash(clang-format-18 *)",
+            "Bash(run-clang-tidy-18 *)",
+            "Bash(xvfb-run *)",
+            "Bash(git status *)",
+            "Bash(git diff *)",
+            "Bash(git log *)"
+        ]
+    },
+    "hooks": {
+        "PostToolUse": [
+            {
+                "matcher": "Edit|MultiEdit|Write",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/format-cpp.sh",
+                        "timeout": 30
+                    }
+                ]
+            }
+        ]
+    }
+}
