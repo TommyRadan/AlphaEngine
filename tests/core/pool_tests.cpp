@@ -217,3 +217,52 @@ TEST_CASE("pool: holds move-only values")
     REQUIRE(pool.get(handle) != nullptr);
     CHECK(**pool.get(handle) == 5);
 }
+
+TEST_CASE("pool: a live value stays at its address however much the pool grows")
+{
+    core::pool<std::string> pool;
+    const auto first = pool.insert(std::string{"first"});
+    const std::string* address = pool.get(first);
+    REQUIRE(address != nullptr);
+
+    std::vector<core::pool<std::string>::handle> handles;
+    for (int i = 0; i < 5000; ++i)
+    {
+        handles.push_back(pool.insert(std::to_string(i)));
+    }
+    CHECK(pool.get(first) == address);
+    CHECK(*address == "first");
+    CHECK(pool.size() == 5001);
+    CHECK(*pool.get(handles.back()) == "4999");
+}
+
+TEST_CASE("pool: an iteration goes on into values inserted ahead of it and stops at the end it was given")
+{
+    core::pool<int> pool;
+    pool.insert(0);
+    pool.insert(1);
+
+    // Inserting while walking moves nothing the walk has reached or is about to reach.
+    std::vector<int> seen;
+    const auto end = pool.end();
+    for (auto it = pool.begin(); it != end; ++it)
+    {
+        seen.push_back(*it);
+        if (*it == 0)
+        {
+            pool.insert(2);
+        }
+    }
+    CHECK(seen == std::vector<int>{0, 1});
+
+    seen.clear();
+    for (auto it = pool.begin(); it != pool.end(); ++it)
+    {
+        seen.push_back(*it);
+        if (*it == 1)
+        {
+            pool.insert(3);
+        }
+    }
+    CHECK(seen == std::vector<int>{0, 1, 2, 3});
+}
