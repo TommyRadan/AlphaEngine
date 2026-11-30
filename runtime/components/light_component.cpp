@@ -94,8 +94,8 @@ void runtime::light_component::on_attach(node& owner)
     // direction: a spot light shines along +X, anything else straight down.
     proxy.direction = m_light->type() == rendering_engine::light_type::spot ? core::math::vec3{1.0f, 0.0f, 0.0f}
                                                                             : core::math::vec3{0.0f, 0.0f, -1.0f};
-    m_placed_version = owner.transform.get_world_version();
-    rendering_engine::place_light(owner.transform.get_world_matrix(), proxy);
+    m_placed_version = owner.world_version();
+    rendering_engine::place_light(owner.world_matrix(), proxy);
 
     m_world = world;
     m_proxy = world->create_light(proxy, m_light->is_enabled());
@@ -144,10 +144,10 @@ void runtime::light_component::extract(const node& owner)
     // rather than through the node.
     m_world->set_light_enabled(m_proxy, m_light->is_enabled());
 
-    const uint64_t version = owner.transform.get_world_version();
+    const uint64_t version = owner.world_version();
     if (version != m_placed_version)
     {
-        rendering_engine::place_light(owner.transform.get_world_matrix(), *proxy);
+        rendering_engine::place_light(owner.world_matrix(), *proxy);
         m_placed_version = version;
     }
 }

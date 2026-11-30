@@ -98,8 +98,8 @@ namespace runtime
          * @brief Local transform, relative to the parent node (or world space
          *        when this node is a root).
          *
-         * Its parent pointer is kept in sync with @ref add / @ref remove, so
-         * @c transform.get_world_matrix() and @ref world_matrix agree.
+         * The transform holds the local pose only; the node composes it with
+         * its ancestors' into @ref world_matrix.
          */
         core::transform transform;
 
@@ -218,12 +218,29 @@ namespace runtime
         void update_subtree();
 
         /**
-         * @brief World-space matrix of this node.
+         * @brief World-space matrix of this node: @c parent.world_matrix() *
+         *        local when parented, otherwise the local matrix.
          *
-         * Equivalent to @c transform.get_world_matrix(): @c parent.world * local
-         * when parented, otherwise the local matrix.
+         * Cached, and recomputed only when this node's local pose, its parent
+         * or its parent's world matrix changed. Checking costs O(1) while no
+         * transform anywhere has changed and no node has been re-linked
+         * since this node was last read or settled (the scene's
+         * @c transform_propagation pass settles every node it walks, parents
+         * first, so the reads after it are O(1)); otherwise the check climbs
+         * to the first ancestor already checked since the latest change.
          */
         core::math::mat4 world_matrix() const;
+
+        /**
+         * @brief A stamp of @ref world_matrix: settles it as
+         *        @ref world_matrix does and returns the stamp it was computed
+         *        under, which changes exactly when the matrix is recomputed.
+         *
+         * Stamps come from one process-wide counter, so a stamp names one
+         * computed matrix, and a caller may key data derived from the matrix
+         * (a render proxy's pose, the per-draw block) on the stamp alone.
+         */
+        uint64_t world_version() const;
 
         /**
          * @brief Sets the component store this node — and its whole subtree —
@@ -463,6 +480,13 @@ namespace runtime
         // the order of the rest, and renumbers their m_sibling_index.
         void compact_children() const noexcept;
 
+        // Brings the world-matrix cache up to date (see world_matrix): the
+        // parent's first, then this node's against it.
+        void settle_world() const;
+
+        // Forces the next settle_world to recompute, for a change of parent.
+        void invalidate_world() noexcept;
+
         node* m_parent;
         // Null where a child was detached, until compact_children closes
         // the hole; m_child_holes counts them. Mutable so the const
@@ -495,6 +519,17 @@ namespace runtime
 
         // This node's slot in the process-wide node registry; see handle.
         node_handle m_handle;
+
+        // World-matrix cache (see world_matrix). m_world_version is the
+        // stamp m_world was computed under, 0 when it must be recomputed;
+        // the two "seen" stamps are the inputs it was computed from (the
+        // parent's stamp is 0 for a root), and m_world_checked the change
+        // epoch it was last checked at.
+        mutable core::math::mat4 m_world;
+        mutable uint64_t m_world_version;
+        mutable uint64_t m_seen_local_version;
+        mutable uint64_t m_seen_parent_version;
+        mutable uint64_t m_world_checked;
 
         bool m_active;
         bool m_effective_active;
