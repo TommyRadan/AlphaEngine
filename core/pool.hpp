@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -63,17 +64,19 @@ namespace core
     /**
      * @brief Owning store of @c T values addressed by stable @ref pool_handle.
      *
-     * Inserted values keep their handle for as long as they live; @ref erase
-     * destroys the value in place, frees the slot, and bumps its generation so
-     * outstanding handles become stale. Freed slot indices are recycled through
-     * a free list, so the backing storage grows to the high-water mark and is
-     * then reused. The generation skips 0 (the invalid handle) when it wraps,
+     * Inserted values keep their handle — and their address — for as long as
+     * they live; @ref erase destroys the value in place, frees the slot, and
+     * bumps its generation so outstanding handles become stale. Freed slot
+     * indices are recycled through a free list, so the backing storage grows
+     * to the high-water mark and is then reused. The slots live in fixed-size
+     * pages that are allocated as the pool grows and never move, so growing
+     * the pool leaves every live value where it is. The generation skips 0 (the invalid handle) when it wraps,
      * so a slot stays reachable however often it is recycled; the only thing
      * a wrap costs is that a handle from exactly 2^32 recycles earlier would
      * alias, which no caller keeps a handle long enough to hit.
      *
-     * @c T only needs to be move-constructible (for storage growth); it need
-     * not be default-constructible, copyable, or assignable. A value is
+     * @c T only needs to be constructible from what @ref insert is given; it
+     * need not be default-constructible, copyable, movable or assignable. A value is
      * constructed by @ref insert and destroyed by @ref erase or the pool's
      * destructor — never earlier, never later.
      *
@@ -84,9 +87,11 @@ namespace core
      * @c T in the scene" is one pass over the pool's contiguous storage rather
      * than a chase through the owning nodes.
      *
-     * Pointers returned by @ref get, and iterators, are invalidated by any
-     * @ref insert that grows the storage; re-resolve the handle rather than
-     * holding them across inserts.
+     * A pointer returned by @ref get stays valid until its value is erased (or
+     * the pool is destroyed), whatever is inserted meanwhile, and an iterator
+     * stays valid across inserts too: it walks on into slots inserted ahead
+     * of it, and @ref end taken before an insert still ends the walk where
+     * the storage ended then.
      *
      * The @c Tag parameter defaults to @c T but can be overridden when two
      * pools hold the same value type yet want incompatible handle types.
@@ -117,7 +122,7 @@ namespace core
 
             reference operator*() const noexcept
             {
-                return *m_pool->m_slots[m_index].value;
+                return *m_pool->slot_at(m_index).value;
             }
 
             pointer operator->() const noexcept
@@ -128,7 +133,7 @@ namespace core
             /** @brief Handle of the slot this iterator currently names. */
             typename pool::handle handle() const noexcept
             {
-                return typename pool::handle{static_cast<uint32_t>(m_index), m_pool->m_slots[m_index].generation};
+                return typename pool::handle{static_cast<uint32_t>(m_index), m_pool->slot_at(m_index).generation};
             }
 
             basic_iterator& operator++() noexcept
@@ -167,7 +172,7 @@ namespace core
 
             void skip_free() noexcept
             {
-                while (m_index < m_pool->m_slots.size() && !m_pool->m_slots[m_index].value.has_value())
+                while (m_index < m_pool->m_slot_count && !m_pool->slot_at(m_index).value.has_value())
                 {
                     ++m_index;
                 }
@@ -257,8 +262,9 @@ namespace core
         template<typename Fn>
         void for_each(Fn&& fn)
         {
-            for (slot& s : m_slots)
+            for (std::size_t i = 0; i < m_slot_count; ++i)
             {
+                slot& s = slot_at(i);
                 if (s.value.has_value())
                 {
                     fn(*s.value);
@@ -270,8 +276,9 @@ namespace core
         template<typename Fn>
         void for_each(Fn&& fn) const
         {
-            for (const slot& s : m_slots)
+            for (std::size_t i = 0; i < m_slot_count; ++i)
             {
+                const slot& s = slot_at(i);
                 if (s.value.has_value())
                 {
                     fn(*s.value);
@@ -288,7 +295,7 @@ namespace core
         /** @brief Past-the-end iterator. */
         iterator end() noexcept
         {
-            return iterator{this, m_slots.size()};
+            return iterator{this, m_slot_count};
         }
 
         /** @brief Const iterator to the first live value, or @ref end if none. */
@@ -300,15 +307,43 @@ namespace core
         /** @brief Const past-the-end iterator. */
         const_iterator end() const noexcept
         {
-            return const_iterator{this, m_slots.size()};
+            return const_iterator{this, m_slot_count};
         }
 
     private:
         struct slot
         {
             std::optional<T> value; // engaged exactly while the slot is live
-            uint32_t generation;
+            // First generation is 1 so a default-constructed (generation 0)
+            // handle never matches a live slot.
+            uint32_t generation{1};
         };
+
+        // Slots per page: a power of two, as many as fit in about 16 KiB,
+        // between 8 and 256.
+        static constexpr std::size_t compute_page_size() noexcept
+        {
+            std::size_t count = 8;
+            while (count < 256 && count * 2 * sizeof(slot) <= 16384)
+            {
+                count *= 2;
+            }
+            return count;
+        }
+
+        static constexpr std::size_t k_page_size = compute_page_size();
+
+        using page = std::array<slot, k_page_size>;
+
+        slot& slot_at(std::size_t index) noexcept
+        {
+            return (*m_pages[index / k_page_size])[index % k_page_size];
+        }
+
+        const slot& slot_at(std::size_t index) const noexcept
+        {
+            return (*m_pages[index / k_page_size])[index % k_page_size];
+        }
 
         template<typename U>
         handle emplace_slot(U&& value)
@@ -316,7 +351,7 @@ namespace core
             if (!m_free.empty())
             {
                 const uint32_t index = m_free.back();
-                slot& s = m_slots[index];
+                slot& s = slot_at(index);
                 s.value.emplace(std::forward<U>(value));
                 // Pop only once the value is in place, so a throwing
                 // constructor leaves the slot on the free list.
@@ -325,35 +360,44 @@ namespace core
                 return handle{index, s.generation};
             }
 
-            const uint32_t index = static_cast<uint32_t>(m_slots.size());
-            // First generation is 1 so a default-constructed (generation 0)
-            // handle never matches a live slot.
-            m_slots.push_back(slot{std::optional<T>{std::in_place, std::forward<U>(value)}, 1u});
+            const std::size_t index = m_slot_count;
+            if (index / k_page_size == m_pages.size())
+            {
+                m_pages.push_back(std::make_unique<page>());
+            }
+            slot& s = slot_at(index);
+            s.value.emplace(std::forward<U>(value));
+            // Counted only once the value is in place, so a throwing
+            // constructor leaves the slot unused.
+            ++m_slot_count;
             ++m_live;
-            return handle{index, 1u};
+            return handle{static_cast<uint32_t>(index), s.generation};
         }
 
         slot* live_slot(handle h) noexcept
         {
-            if (h.generation == 0 || h.index >= m_slots.size())
+            if (h.generation == 0 || h.index >= m_slot_count)
             {
                 return nullptr;
             }
-            slot& s = m_slots[h.index];
+            slot& s = slot_at(h.index);
             return (s.value.has_value() && s.generation == h.generation) ? &s : nullptr;
         }
 
         const slot* live_slot(handle h) const noexcept
         {
-            if (h.generation == 0 || h.index >= m_slots.size())
+            if (h.generation == 0 || h.index >= m_slot_count)
             {
                 return nullptr;
             }
-            const slot& s = m_slots[h.index];
+            const slot& s = slot_at(h.index);
             return (s.value.has_value() && s.generation == h.generation) ? &s : nullptr;
         }
 
-        std::vector<slot> m_slots;
+        // Pages of slots, never moved once allocated; m_slot_count slots of
+        // them have been handed out (the high-water mark).
+        std::vector<std::unique_ptr<page>> m_pages;
+        std::size_t m_slot_count{0};
         std::vector<uint32_t> m_free;
         std::size_t m_live{0};
     };
