@@ -61,7 +61,8 @@ namespace
             {
                 runtime::node& box = *nodes[i + 1];
                 const auto column = static_cast<float>(i % 4);
-                const auto row = static_cast<float>(i / 4);
+                const auto row =
+                    static_cast<float>(i / 4); // NOLINT(bugprone-integer-division): the grid row is the whole quotient
                 box.transform.set_position(
                     core::math::vec3{column * 0.7f + row * 0.13f, row * 0.11f - column * 0.05f, 1.0f + row * 1.1f});
                 box.transform.set_rotation(core::math::vec3{0.1f * row, 0.2f * column, 0.05f * (row + column)});
@@ -93,6 +94,7 @@ namespace
         std::vector<std::optional<std::uint32_t>> body_ids() const
         {
             std::vector<std::optional<std::uint32_t>> ids;
+            ids.reserve(nodes.size());
             for (const runtime::node* owner : nodes)
             {
                 ids.push_back(world.body_id(*owner));
@@ -103,6 +105,7 @@ namespace
         std::vector<core::math::vec3> positions() const
         {
             std::vector<core::math::vec3> result;
+            result.reserve(nodes.size());
             for (const runtime::node* owner : nodes)
             {
                 result.push_back(owner->transform.get_position());

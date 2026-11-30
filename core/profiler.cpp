@@ -132,7 +132,7 @@ void core::profiler::record_zone(const char* name,
             ++buffer.dropped;
         }
     }
-    catch (...)
+    catch (...) // NOLINT(bugprone-empty-catch): dropping the zone is the handling.
     {
         // Out of memory for the ring: the zone is lost, the code it measured is not.
     }
@@ -158,7 +158,7 @@ void core::profiler::mark_frame() noexcept
         s.frames_next = (s.frames_next + 1) % s.frames.size();
         s.frames_stored = std::min(s.frames_stored + 1, s.frames.size());
     }
-    catch (...)
+    catch (...) // NOLINT(bugprone-empty-catch): dropping the marker is the handling.
     {
         // As in record_zone: a marker that cannot be stored is dropped.
     }

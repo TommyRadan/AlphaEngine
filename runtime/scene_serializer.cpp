@@ -160,6 +160,7 @@ namespace runtime
                 [&](const auto& alternative) -> json
                 {
                     using alternative_type = std::decay_t<decltype(alternative)>;
+                    // NOLINTBEGIN(bugprone-branch-clone): the branches are distinct types under if constexpr.
                     if constexpr (std::is_same_v<alternative_type, bool>)
                     {
                         return json(alternative);
@@ -203,6 +204,7 @@ namespace runtime
                     {
                         return encode_object(registry, alternative);
                     }
+                    // NOLINTEND(bugprone-branch-clone)
                 },
                 value);
         }

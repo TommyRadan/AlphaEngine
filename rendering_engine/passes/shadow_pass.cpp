@@ -512,7 +512,7 @@ namespace rendering_engine
         m_items.clear();
         m_casters.clear();
 
-        if (m_has_shadow)
+        if (caster != nullptr)
         {
             // Every cascade shares the light's rotation, built on the
             // engine up axis (+Z); reference_up swaps in a horizontal axis

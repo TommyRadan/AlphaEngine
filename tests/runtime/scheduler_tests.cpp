@@ -30,7 +30,7 @@ namespace
 
         // A system that appends @p name to the log when it runs.
         runtime::system_registration
-        log_as(runtime::stage where, std::string name, runtime::system_options options = {})
+        log_as(runtime::stage where, const std::string& name, runtime::system_options options = {})
         {
             return systems.add(where, name, [this, name](const runtime::frame_time&) { log.push_back(name); }, options);
         }

@@ -132,6 +132,7 @@ TEST_CASE("vulkan descriptor pools: churn reuses freed sets instead of growing t
     // rebuilds, then fifty rounds that free them all and allocate them
     // again: the chain never grows past what the peak needed.
     std::vector<uint32_t> live;
+    live.reserve(10);
     for (int set = 0; set < 10; ++set)
     {
         live.push_back(chain.allocate());
