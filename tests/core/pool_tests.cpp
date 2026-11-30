@@ -226,6 +226,7 @@ TEST_CASE("pool: a live value stays at its address however much the pool grows")
     REQUIRE(address != nullptr);
 
     std::vector<core::pool<std::string>::handle> handles;
+    handles.reserve(5000);
     for (int i = 0; i < 5000; ++i)
     {
         handles.push_back(pool.insert(std::to_string(i)));
