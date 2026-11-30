@@ -193,7 +193,7 @@ namespace
 
     // Formats @p format with @p args the way vsnprintf does, growing the buffer for a message longer than the
     // stack-sized one. A formatting error yields an empty string rather than a crash.
-    std::string format_message(const char* format, va_list args)
+    ALPHAENGINE_PRINTF_FORMAT(1, 0) std::string format_message(const char* format, va_list args)
     {
         char stack_buffer[1024];
         va_list copy;
@@ -354,7 +354,7 @@ void core::logging::message(
     va_list args;
     va_start(args, format);
     // Formatted through a va_copy inside format_message; the original list is never advanced here.
-    const std::string text = format_message(format != nullptr ? format : "", args);
+    const std::string text = format != nullptr ? format_message(format, args) : std::string{};
     va_end(args);
 
     emit(level, category, file != nullptr ? file : "?", line, text.c_str());
