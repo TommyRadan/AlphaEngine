@@ -499,9 +499,10 @@ target_compile_definitions(alpha_rhi PRIVATE $<$<CONFIG:Debug>:ALPHAENGINE_HAS_I
 #
 # The options keep Jolt's build from reaching into ours and ours from
 # reaching into Jolt's:
-# - no -Werror / /WX (ENABLE_ALL_WARNINGS), no link-time optimisation (a
-#   Release libJolt.a of LTO objects would not link into a non-LTO
-#   engine), and CMake's own per-config flags instead of Jolt's overrides;
+# - no -Werror / /WX (ENABLE_ALL_WARNINGS), no link-time optimisation of
+#   its own (only the engine's targets are compiled for LTO; see
+#   ALPHAENGINE_LTO below), and CMake's own per-config flags instead of
+#   Jolt's overrides;
 # - the shared (DLL) MSVC runtime like the rest of the build — Jolt
 #   defaults to the static one, which fails the link with a runtime
 #   mismatch;
@@ -767,6 +768,31 @@ alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nloh
 
 # Every module's sources and links are in place: add the include checks.
 alpha_add_module_include_checks()
+
+# Link-time optimisation of the first-party code in Release: GCC's and
+# Clang's -flto, MSVC's /GL with /LTCG, as CheckIPOSupported finds the
+# toolchain able to (a static library of LTO objects is archived with the
+# toolchain's LTO-aware archiver, gcc-ar or llvm-ar, which CMake picks).
+# Only the engine's own targets are compiled for it: the fetched libraries
+# (SDL3, glslang, Jolt, KTX, Lua, ImGui) stay ordinary objects, which an
+# LTO link takes as they are, so their own flags and options never meet
+# the engine's. A toolchain without support is reported and the build goes
+# on without LTO; ALPHAENGINE_LTO=OFF turns it off.
+option(ALPHAENGINE_LTO "Link-time optimisation of the first-party targets in Release" ON)
+if(ALPHAENGINE_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT ALPHAENGINE_LTO_SUPPORTED OUTPUT ALPHAENGINE_LTO_OUTPUT LANGUAGES C CXX)
+    if(ALPHAENGINE_LTO_SUPPORTED)
+        foreach(target IN ITEMS
+                alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
+                shader_registry AlphaEngine alpha_tests)
+            set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        endforeach()
+    else()
+        message(STATUS "Link-time optimisation is not supported by this toolchain; Release builds without it: "
+            "${ALPHAENGINE_LTO_OUTPUT}")
+    endif()
+endif()
 
 # The install rules and the zip package of the stock executable (see
 # cmake/packaging.cmake), after every dependency's own CPack setup.
