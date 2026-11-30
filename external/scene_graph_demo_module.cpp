@@ -96,7 +96,8 @@ namespace
             }
         }
 
-        return assets::mesh_data::from_vertices(assets::generate_tangents(vertices, indices), std::move(indices));
+        auto tangent_vertices = assets::generate_tangents(vertices, indices);
+        return assets::mesh_data::from_vertices(tangent_vertices, std::move(indices));
     }
 
     // The one sphere every body draws, built once and shared through the
