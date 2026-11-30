@@ -163,3 +163,52 @@ TEST_CASE("vulkan descriptor pools: churn reuses freed sets instead of growing t
     }
     CHECK(total == 10u);
 }
+
+TEST_CASE("vulkan bindless: the tier needs every descriptor-indexing feature it uses")
+{
+    VkPhysicalDeviceVulkan12Features features{};
+    CHECK_FALSE(vulkan::bindless_features_supported(features));
+    vulkan::enable_bindless_features(features);
+    CHECK(vulkan::bindless_features_supported(features));
+    features.descriptorBindingUpdateUnusedWhilePending = VK_FALSE;
+    CHECK_FALSE(vulkan::bindless_features_supported(features));
+}
+
+TEST_CASE("vulkan bindless: the tables are sized to the device's update-after-bind limits")
+{
+    VkPhysicalDeviceVulkan12Properties properties{};
+    properties.maxDescriptorSetUpdateAfterBindSampledImages = 1u << 20;
+    properties.maxPerStageDescriptorUpdateAfterBindSampledImages = 1u << 20;
+    properties.maxDescriptorSetUpdateAfterBindSamplers = 1u << 20;
+    properties.maxPerStageDescriptorUpdateAfterBindSamplers = 1u << 20;
+    properties.maxPerStageUpdateAfterBindResources = 1u << 20;
+
+    SUBCASE("a generous device gets the preferred sizes")
+    {
+        const vulkan::bindless_table_sizes sizes = vulkan::bindless_table_sizes_for(properties);
+        CHECK(sizes.textures == 16384);
+        CHECK(sizes.samplers == 1024);
+    }
+    SUBCASE("each table is clamped to its own limit")
+    {
+        properties.maxPerStageDescriptorUpdateAfterBindSampledImages = 4096;
+        properties.maxDescriptorSetUpdateAfterBindSamplers = 64;
+        const vulkan::bindless_table_sizes sizes = vulkan::bindless_table_sizes_for(properties);
+        CHECK(sizes.textures == 4096);
+        CHECK(sizes.samplers == 64);
+    }
+    SUBCASE("the texture table gives way to the per-stage resource limit")
+    {
+        properties.maxPerStageUpdateAfterBindResources = 8192;
+        const vulkan::bindless_table_sizes sizes = vulkan::bindless_table_sizes_for(properties);
+        CHECK(sizes.samplers == 1024);
+        CHECK(sizes.textures == 8192 - 1024);
+    }
+    SUBCASE("a device that cannot hold a useful table gets none")
+    {
+        properties.maxDescriptorSetUpdateAfterBindSampledImages = 100;
+        const vulkan::bindless_table_sizes sizes = vulkan::bindless_table_sizes_for(properties);
+        CHECK(sizes.textures == 0);
+        CHECK(sizes.samplers == 0);
+    }
+}

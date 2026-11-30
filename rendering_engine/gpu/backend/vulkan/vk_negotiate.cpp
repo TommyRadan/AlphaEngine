@@ -162,6 +162,53 @@ namespace rendering_engine::gpu::backend::vulkan
         return budget;
     }
 
+    bool bindless_features_supported(const VkPhysicalDeviceVulkan12Features& supported)
+    {
+        return supported.runtimeDescriptorArray == VK_TRUE && supported.descriptorBindingPartiallyBound == VK_TRUE &&
+               supported.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE &&
+               supported.descriptorBindingUpdateUnusedWhilePending == VK_TRUE &&
+               supported.shaderSampledImageArrayNonUniformIndexing == VK_TRUE;
+    }
+
+    void enable_bindless_features(VkPhysicalDeviceVulkan12Features& enabled)
+    {
+        enabled.runtimeDescriptorArray = VK_TRUE;
+        enabled.descriptorBindingPartiallyBound = VK_TRUE;
+        enabled.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+        enabled.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+        enabled.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+    }
+
+    bindless_table_sizes bindless_table_sizes_for(const VkPhysicalDeviceVulkan12Properties& properties)
+    {
+        constexpr uint32_t preferred_textures = 16384;
+        constexpr uint32_t preferred_samplers = 1024;
+        // Below this a table is not worth having: the engine's own
+        // start-up textures would not fit.
+        constexpr uint32_t minimum_textures = 256;
+        constexpr uint32_t minimum_samplers = 16;
+
+        bindless_table_sizes sizes{};
+        sizes.textures = std::min({preferred_textures,
+                                   properties.maxDescriptorSetUpdateAfterBindSampledImages,
+                                   properties.maxPerStageDescriptorUpdateAfterBindSampledImages});
+        sizes.samplers = std::min({preferred_samplers,
+                                   properties.maxDescriptorSetUpdateAfterBindSamplers,
+                                   properties.maxPerStageDescriptorUpdateAfterBindSamplers});
+        // Both tables count against one stage's resource limit; the
+        // texture table gives way first.
+        const uint32_t per_stage = properties.maxPerStageUpdateAfterBindResources;
+        if (sizes.textures + sizes.samplers > per_stage)
+        {
+            sizes.textures = per_stage > sizes.samplers ? per_stage - sizes.samplers : 0;
+        }
+        if (sizes.textures < minimum_textures || sizes.samplers < minimum_samplers)
+        {
+            return {};
+        }
+        return sizes;
+    }
+
     uint32_t descriptor_pool_occupancy::add_pool()
     {
         m_pools.emplace_back();

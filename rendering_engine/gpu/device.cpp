@@ -9,8 +9,9 @@
  *        unit instead of every TU that includes @c device.hpp, plus
  *        the default bodies of the optional virtuals (the debug-name
  *        hooks a backend without labels leaves alone, the overlay
- *        renderer of a backend without one, and the debug hot-reload
- *        hooks of a backend without hot reload).
+ *        renderer of a backend without one, the bindless accessors
+ *        of a backend without the bindless tier, and the debug
+ *        hot-reload hooks of a backend without hot reload).
  */
 
 #include <rendering_engine/gpu/device.hpp>
@@ -47,6 +48,31 @@ namespace rendering_engine::gpu
         return false;
     }
 #endif
+
+    bind_group_layout device::bindless_bind_group_layout() const noexcept
+    {
+        return {};
+    }
+
+    bind_group device::bindless_bind_group() const noexcept
+    {
+        return {};
+    }
+
+    bindless_index device::texture_bindless_index(texture /*texture_handle*/) const
+    {
+        return invalid_bindless_index;
+    }
+
+    bindless_index device::texture_sampler_bindless_index(texture /*texture_handle*/) const
+    {
+        return invalid_bindless_index;
+    }
+
+    bindless_index device::sampler_bindless_index(sampler /*sampler_handle*/) const
+    {
+        return invalid_bindless_index;
+    }
 
     upload_allocation upload(device& gpu, const void* data, size_t size)
     {

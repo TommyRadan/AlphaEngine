@@ -3,6 +3,8 @@
 
 target_sources(alpha_rhi PRIVATE
     bind_group.hpp
+    bindless.cpp
+    bindless.hpp
     buffer.hpp
     command_encoder.cpp
     command_encoder.hpp

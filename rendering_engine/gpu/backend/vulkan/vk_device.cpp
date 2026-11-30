@@ -72,6 +72,8 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             throw std::runtime_error{"vkCreateDescriptorPool failed"};
         }
+        // Before the first sampler or texture, each of which takes a slot.
+        create_bindless_tables();
         create_fallback_sampler();
 
         // Bring-up builds the swapchain strictly: a surface that has no
@@ -184,6 +186,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_frame.drain_pending_destroys();
 
         destroy_resource_tables();
+        destroy_bindless_tables();
         m_queries.destroy_all();
 
         m_frame.destroy_sync_objects();
@@ -242,6 +245,27 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         m_limits.max_compute_workgroup_invocations = limits.maxComputeWorkGroupInvocations;
         m_limits.max_push_constants_size = limits.maxPushConstantsSize;
+
+        // The bindless tables are sized from the descriptor-indexing
+        // limits; a device whose limits cannot hold a useful table goes
+        // without the tier.
+        if (m_features.bindless)
+        {
+            VkPhysicalDeviceVulkan12Properties vulkan12_properties{};
+            vulkan12_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES;
+            VkPhysicalDeviceProperties2 properties2{};
+            properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+            properties2.pNext = &vulkan12_properties;
+            vkGetPhysicalDeviceProperties2(m_physical_device.handle(), &properties2);
+            const bindless_table_sizes sizes = bindless_table_sizes_for(vulkan12_properties);
+            m_limits.max_bindless_textures = sizes.textures;
+            m_limits.max_bindless_samplers = sizes.samplers;
+            if (sizes.textures == 0)
+            {
+                LOG_WRN("Vulkan bindless tier disabled: the device's update-after-bind limits are too small");
+                m_features.bindless = false;
+            }
+        }
 
         // The grants recorded by create_logical_device stay; the rest
         // is what every Vulkan device has, plus the two extension-

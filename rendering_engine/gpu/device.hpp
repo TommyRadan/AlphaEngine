@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <rendering_engine/gpu/bind_group.hpp>
+#include <rendering_engine/gpu/bindless.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -84,6 +85,10 @@ namespace rendering_engine::gpu
         // cube-map mip levels, plus a real mip chain to sample. The IBL
         // builder falls back to the CPU convolution when it is false.
         bool compute_prefilter{false};
+        // The bindless tier (gpu/bindless.hpp): device-wide texture and
+        // sampler tables a shader indexes, through
+        // @c device::bindless_bind_group. Vulkan's descriptor indexing.
+        bool bindless{false};
     };
 
     // Numeric limits of the device, filled beside @ref device_features.
@@ -115,6 +120,10 @@ namespace rendering_engine::gpu
         // maxPushConstantsSize); never below @c min_push_constants_size,
         // which a device must offer to be brought up.
         uint32_t max_push_constants_size{0};
+        // Slots in the bindless texture and sampler tables (0 without
+        // @c device_features::bindless).
+        uint32_t max_bindless_textures{0};
+        uint32_t max_bindless_samplers{0};
     };
 
     // Timestamp queries a frame writes and later reads back. A set is
@@ -321,6 +330,34 @@ namespace rendering_engine::gpu
         // the device's lifetime: bind groups over it are built once and
         // rebound with each frame's offsets.
         virtual buffer upload_buffer() const noexcept = 0;
+
+        // -- Bindless tier ------------------------------------------------
+
+        // The device-wide texture and sampler tables of the bindless tier
+        // (see gpu/bindless.hpp), when @c device_features::bindless is
+        // set. A pipeline that indexes them lists
+        // @ref bindless_bind_group_layout at group @c bindless_group, and
+        // a pass binds @ref bindless_bind_group there. Both are invalid
+        // without the feature; neither may be destroyed.
+        virtual bind_group_layout bindless_bind_group_layout() const noexcept;
+        virtual bind_group bindless_bind_group() const noexcept;
+
+        // The slot of @p texture in the texture table, assigned when a
+        // single-sampled texture with @c texture_usage_sampled is
+        // created; @c invalid_bindless_index for any other texture, or
+        // without the feature.
+        virtual bindless_index texture_bindless_index(texture texture_handle) const;
+
+        // The slot, in the sampler table, of the sampler @p texture_handle
+        // is sampled through when a bind group names no other (the
+        // texture's own sampling state); @c invalid_bindless_index
+        // without the feature.
+        virtual bindless_index texture_sampler_bindless_index(texture texture_handle) const;
+
+        // The slot of the sampler @p sampler_handle names in the sampler
+        // table; equal descriptors share one slot, as they share one
+        // native sampler. @c invalid_bindless_index without the feature.
+        virtual bindless_index sampler_bindless_index(sampler sampler_handle) const;
 
         // Upload pixel data for a 2D texture. @p data is expected to
         // match the @c format the texture was created with: tightly

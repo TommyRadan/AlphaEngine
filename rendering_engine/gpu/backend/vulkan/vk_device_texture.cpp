@@ -320,6 +320,13 @@ namespace rendering_engine::gpu::backend::vulkan
             release();
             return {};
         }
+        // A texture a shader can sample takes a slot in the bindless
+        // texture table, if the device has one; it rests in shader_read
+        // between command buffers, which is the layout the slot names.
+        if ((image_usage & texture_usage_sampled) != 0u && record.samples == 1)
+        {
+            record.bindless_slot = add_bindless_texture(record.view);
+        }
         texture h{};
         h.id = m_textures.insert(record);
         gpu::texture_track_desc desc = track_desc(record);
@@ -340,6 +347,8 @@ namespace rendering_engine::gpu::backend::vulkan
         const VkDevice dev = m_device.handle();
         const VmaAllocator allocator = m_device.allocator();
         const VkImageView view = record->view;
+        release_bindless_texture(record->bindless_slot);
+        record->bindless_slot = invalid_bindless_index;
         std::vector<VkImageView> extra_views = std::move(record->storage_views);
         extra_views.insert(extra_views.end(), record->attachment_views.begin(), record->attachment_views.end());
         record->attachment_views.clear();
@@ -833,6 +842,7 @@ namespace rendering_engine::gpu::backend::vulkan
                     return 0;
                 }
                 LOG_DBG("Vulkan sampler cache: sampler %zu created", m_sampler_cache.size() + 1);
+                add_bindless_sampler(object);
                 return std::bit_cast<uint64_t>(object);
             });
         return std::bit_cast<VkSampler>(native);

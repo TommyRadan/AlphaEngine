@@ -74,6 +74,11 @@ namespace rendering_engine::gpu::backend
             return &m_slots[slot];
         }
 
+        const T* lookup(uint64_t encoded) const
+        {
+            return const_cast<handle_pool*>(this)->lookup(encoded);
+        }
+
         bool remove(uint64_t encoded)
         {
             uint32_t slot = 0;

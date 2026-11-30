@@ -12,6 +12,7 @@
 # the single owner of the numbers (cmake/generate_shader_bindings.cmake).
 
 set(ALPHAENGINE_SHADER_SOURCES
+    include/bindless.glsl
     include/brdf.glsl
     include/constants.glsl
     include/depth_utils.glsl

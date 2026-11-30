@@ -93,4 +93,13 @@ namespace rendering_engine::gpu::shader_bindings
     // palette above, so these resume at 25.
     constexpr uint32_t volumetric_fog_params = 25;
     constexpr uint32_t volumetric_fog_depth = 26;
+
+    // The bindless tier's group (gpu/bindless.hpp): the set number a
+    // pipeline places it at and its two tables' bindings, equal to
+    // gpu::bindless_group, bindless_texture_binding and
+    // bindless_sampler_binding. shaders/include/bindless.glsl declares
+    // them.
+    constexpr uint32_t bindless_set = 3;
+    constexpr uint32_t bindless_textures = 0;
+    constexpr uint32_t bindless_samplers = 1;
 } // namespace rendering_engine::gpu::shader_bindings
