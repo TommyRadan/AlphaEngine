@@ -116,6 +116,52 @@ namespace rendering_engine
             return kept;
         }
 
+        const char* state_name(gpu::resource_state state)
+        {
+            switch (state)
+            {
+            case gpu::resource_state::undefined:
+                return "undefined";
+            case gpu::resource_state::render_target:
+                return "render_target";
+            case gpu::resource_state::depth_write:
+                return "depth_write";
+            case gpu::resource_state::depth_read:
+                return "depth_read";
+            case gpu::resource_state::shader_read:
+                return "shader_read";
+            case gpu::resource_state::storage:
+                return "storage";
+            case gpu::resource_state::copy_src:
+                return "copy_src";
+            case gpu::resource_state::copy_dst:
+                return "copy_dst";
+            case gpu::resource_state::present:
+                return "present";
+            default:
+                return "buffer state";
+            }
+        }
+
+        // @p text padded with spaces to @p width characters.
+        std::string padded(std::string_view text, size_t width)
+        {
+            std::string result{text};
+            if (result.size() < width)
+            {
+                result.append(width - result.size(), ' ');
+            }
+            return result;
+        }
+
+        void print_transitions(std::string& out, const std::vector<planned_transition>& transitions)
+        {
+            for (const planned_transition& t : transitions)
+            {
+                out += "      " + t.resource + ": " + state_name(t.before) + " -> " + state_name(t.after) + "\n";
+            }
+        }
+
         void append(std::vector<planned_transition>& out,
                     const std::vector<gpu::transition_batch>& batches,
                     const std::vector<std::string_view>& names)
@@ -257,5 +303,46 @@ namespace rendering_engine
         tracker.rest_all();
         append(result.final_barrier, tracker.take(), names);
         return result;
+    }
+
+    std::string format_frame_graph(const compiled_graph& graph,
+                                   std::span<const std::string> pass_names,
+                                   std::span<const transient_placement> placements)
+    {
+        const size_t count = std::min(pass_names.size(), graph.runs.size());
+        const auto runs = static_cast<size_t>(std::count(graph.runs.begin(), graph.runs.begin() + count, true));
+        const size_t culled = graph.culled_count();
+        std::string out = "frame graph: " + std::to_string(count) + " passes, " + std::to_string(runs) + " run, " +
+                          std::to_string(culled) + " culled, " + std::to_string(count - runs - culled) + " disabled\n";
+        const auto pass_name = [&](size_t index) -> std::string_view
+        { return index < count ? std::string_view{pass_names[index]} : std::string_view{"?"}; };
+        for (size_t i = 0; i < count; ++i)
+        {
+            const std::string index = std::to_string(i);
+            out += "  " + padded("", 2 - std::min<size_t>(index.size(), 2)) + index + " " + padded(pass_names[i], 18) +
+                   " " + (graph.runs[i] ? "runs" : (graph.culled[i] ? "culled" : "disabled")) + "\n";
+            print_transitions(out, graph.barriers[i]);
+        }
+        if (!graph.final_barrier.empty())
+        {
+            out += "  end of frame\n";
+            print_transitions(out, graph.final_barrier);
+        }
+        out += "transients: " + std::to_string(graph.transients.size()) + "\n";
+        for (const graph_transient& t : graph.transients)
+        {
+            out += "  " + padded(t.name, 24) + " " + std::string{pass_name(t.first)} + " .. " +
+                   std::string{pass_name(t.last)};
+            const auto placed = std::find_if(
+                placements.begin(), placements.end(), [&](const transient_placement& p) { return p.name == t.name; });
+            if (placed != placements.end())
+            {
+                out += ", " + std::to_string(placed->width) + "x" + std::to_string(placed->height) + ", heap " +
+                       std::to_string(placed->heap) + " at " + std::to_string(placed->offset) + ", " +
+                       std::to_string(placed->size) + " bytes";
+            }
+            out += '\n';
+        }
+        return out;
     }
 } // namespace rendering_engine

@@ -498,8 +498,17 @@ void rendering_engine::renderer::render()
     // change creates them anew before the frame opens, so the passes see
     // new handles in this frame's store and rebuild what they built over
     // the old ones, which the device releases once no frame uses them.
-    m_passes.compile_if_changed();
-    m_transients.update(gpu, m_passes.graph().transients, m_target_width, m_target_height);
+    const bool recompiled = m_passes.compile_if_changed();
+    const bool reallocated = m_transients.update(gpu, m_passes.graph().transients, m_target_width, m_target_height);
+#if defined(ALPHAENGINE_TOOLS)
+    if (recompiled || reallocated)
+    {
+        LOG_DBG("Rendering Engine: %s", frame_graph_dump().c_str());
+    }
+#else
+    (void)recompiled;
+    (void)reallocated;
+#endif
 
     // Open the device frame before anything below touches GPU-visible
     // memory. The device blocks here until the frame that last recorded
@@ -1080,6 +1089,22 @@ rendering_engine::gpu::texture rendering_engine::renderer::scene_depth_texture()
 rendering_engine::gpu::texture rendering_engine::renderer::ldr_color_texture() const
 {
     return m_ldr_color_texture;
+}
+
+const rendering_engine::compiled_graph& rendering_engine::renderer::frame_graph() const noexcept
+{
+    return m_passes.graph();
+}
+
+std::string rendering_engine::renderer::frame_graph_dump() const
+{
+    std::vector<transient_placement> placements;
+    placements.reserve(m_transients.entries().size());
+    for (const transient_pool::entry& e : m_transients.entries())
+    {
+        placements.push_back({e.name, e.width, e.height, e.heap, e.offset, e.size});
+    }
+    return format_frame_graph(m_passes.graph(), m_passes.pass_names(), placements);
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::velocity_texture() const
