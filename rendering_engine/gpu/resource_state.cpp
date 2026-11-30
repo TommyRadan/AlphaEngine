@@ -291,6 +291,41 @@ namespace rendering_engine::gpu
         return true;
     }
 
+    bool resource_state_tracker::hold_texture(uint64_t key, const texture_track_desc& desc, subresource_range range)
+    {
+        texture_entry& entry = texture_for(key, desc);
+        if (!resolve(entry, range))
+        {
+            return false;
+        }
+        const uint32_t mips = entry.desc.mip_levels;
+        for (uint32_t layer = range.base_layer; layer < range.base_layer + range.layer_count; ++layer)
+        {
+            for (uint32_t mip = range.base_mip; mip < range.base_mip + range.mip_count; ++mip)
+            {
+                const uint32_t index = layer * mips + mip;
+                if (!entry.subs[index].held)
+                {
+                    entry.subs[index].held = true;
+                    m_held.emplace_back(key, index);
+                }
+            }
+        }
+        return true;
+    }
+
+    void resource_state_tracker::release_holds() noexcept
+    {
+        for (const auto& [key, index] : m_held)
+        {
+            if (const auto it = m_textures.find(key); it != m_textures.end())
+            {
+                it->second.subs[index].held = false;
+            }
+        }
+        m_held.clear();
+    }
+
     void resource_state_tracker::rest_all()
     {
         for (auto& [key, entry] : m_textures)
@@ -299,13 +334,15 @@ namespace rendering_engine::gpu
             {
                 continue;
             }
-            bool released = false;
+            // Released and held subresources stay out of rest, so the
+            // texture stays dirty for a later rest_all.
+            bool kept = false;
             for (uint32_t index = 0; index < entry.subs.size(); ++index)
             {
                 sub_state& sub = entry.subs[index];
-                if (sub.owner != m_queue)
+                if (sub.owner != m_queue || sub.held)
                 {
-                    released = true;
+                    kept = true;
                     continue;
                 }
                 if (sub.state != entry.desc.resting)
@@ -313,7 +350,7 @@ namespace rendering_engine::gpu
                     change(key, index, false, sub, entry.desc.resting, false);
                 }
             }
-            entry.dirty = released;
+            entry.dirty = kept;
         }
         for (auto& [key, entry] : m_buffers)
         {
@@ -341,6 +378,7 @@ namespace rendering_engine::gpu
 
     std::vector<transition_batch> resource_state_tracker::take()
     {
+        release_holds();
         std::vector<transition_batch> batches;
         if (m_records.empty())
         {
@@ -468,6 +506,7 @@ namespace rendering_engine::gpu
         m_textures.clear();
         m_buffers.clear();
         m_records.clear();
+        m_held.clear();
         m_batch = 0;
     }
 } // namespace rendering_engine::gpu
