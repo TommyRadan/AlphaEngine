@@ -31,6 +31,7 @@ compile_commands.json
 CTestTestfile.cmake
 
 /build/
-/build-tidy/
+/build-*/
 /Binaries/
 imgui.ini
+

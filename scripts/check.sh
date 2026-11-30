@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# Runs, on Linux, the checks CI runs on a pull request and prints a
+# pass / fail summary: the SPDX lines, clang-format, the build, clang-tidy
+# (naming), the unit tests when the tree has them, and the headless smoke
+# run on lavapipe with validation and with synchronization validation.
+#
+# By default the SPDX, format and clang-tidy steps look only at the files
+# that differ from the merge base with origin/master (committed, staged,
+# unstaged and untracked); --all checks every file, as CI does. clang-tidy
+# checks a changed header through the translation units in its directory.
+#
+# Usage: scripts/check.sh [options]
+#   --all            check every file, not only the changed ones
+#   --base <ref>     compare against <ref> instead of origin/master
+#   --fix            reformat with clang-format instead of failing on a diff
+#   --preset <name>  configure / build preset from CMakePresets.json (default: debug)
+#   --frames <n>     smoke-run length in frames (default: 300, as in CI)
+#   --demos          also build and smoke-run every alpha_demo_* executable
+#   --no-tidy        skip clang-tidy
+#   --no-tests       skip the unit tests
+#   --no-smoke       skip the smoke runs
+#   --no-build       skip the build and every step that needs it
+#   -h, --help       print this help
+#
+# Needs: cmake, ninja, gcc / clang 18, clang-format-18, clang-tidy-18
+# (run-clang-tidy-18), xvfb-run, the Vulkan loader, Mesa's lavapipe and the
+# Khronos validation layer (see the README for the package names).
+
+set -uo pipefail
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+all=0
+base=origin/master
+fix=0
+preset=debug
+frames=300
+demos=0
+run_tidy=1
+run_tests=1
+run_smoke=1
+run_build=1
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --all) all=1 ;;
+        --base) base=$2; shift ;;
+        --fix) fix=1 ;;
+        --preset) preset=$2; shift ;;
+        --frames) frames=$2; shift ;;
+        --demos) demos=1 ;;
+        --no-tidy) run_tidy=0 ;;
+        --no-tests) run_tests=0 ;;
+        --no-smoke) run_smoke=0 ;;
+        --no-build) run_build=0 ;;
+        -h | --help) awk 'NR > 4 && /^#/ { sub(/^# ?/, ""); print; next } NR > 4 { exit }' "$0"; exit 0 ;;
+        *) echo "check.sh: unknown option '$1' (see --help)" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+source_dirs=(core platform runtime assets rendering_engine editor external)
+spdx_paths=(core platform runtime assets rendering_engine editor external shaders cmake scripts CMakeLists.txt .github/workflows)
+log_dir="$repo_root/build-logs"
+mkdir -p "$log_dir"
+
+# A preset's build directory: "build" for debug, "build-<preset>" for the rest (see CMakePresets.json).
+build_dir_for() { if [ "$1" = debug ]; then echo build; else echo "build-$1"; fi; }
+build_dir=$(build_dir_for "$preset")
+
+launcher_args=()
+if command -v ccache > /dev/null; then
+    launcher_args=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+fi
+
+summary=()
+failed=0
+record() { # name status [detail]
+    summary+=("$(printf '%-24s %-5s %s' "$1" "$2" "${3:-}")")
+    if [ "$2" = FAIL ]; then failed=1; fi
+}
+section() { printf '\n==== %s ====\n' "$1"; }
+
+# The files this run looks at, repository-relative.
+changed_files() {
+    if [ "$all" = 1 ]; then
+        git ls-files
+        return
+    fi
+    local merge_base
+    if ! merge_base=$(git merge-base HEAD "$base" 2> /dev/null); then
+        echo "check.sh: cannot find the merge base with '$base'; checking every file" >&2
+        git ls-files
+        return
+    fi
+    { git diff --name-only --diff-filter=ACMR "$merge_base"; git ls-files --others --exclude-standard; } | sort -u
+}
+mapfile -t files < <(changed_files | while read -r f; do [ -f "$f" ] && echo "$f"; done)
+
+in_dirs() { # path dir...
+    local path=$1; shift
+    for dir in "$@"; do
+        case "$path" in "$dir" | "$dir"/*) return 0 ;; esac
+    done
+    return 1
+}
+
+# ---- SPDX lines ---------------------------------------------------------
+section "SPDX licence lines"
+spdx_failed=0
+spdx_count=0
+for f in "${files[@]}"; do
+    in_dirs "$f" "${spdx_paths[@]}" || continue
+    [[ "$f" =~ (\.(cpp|hpp|h|c|glsl|cmake|ps1|yml|sh|py)|CMakeLists\.txt)$ ]] || continue
+    spdx_count=$((spdx_count + 1))
+    line=1
+    head -1 "$f" | grep -q '^#!' && line=2
+    if ! sed -n "${line}p" "$f" | grep -q 'SPDX-License-Identifier: MIT'; then
+        echo "missing SPDX line: $f"
+        spdx_failed=1
+    fi
+done
+if [ "$spdx_failed" = 1 ]; then record "SPDX lines" FAIL "$spdx_count files"; else record "SPDX lines" pass "$spdx_count files"; fi
+
+# ---- clang-format -------------------------------------------------------
+section "clang-format"
+format_files=()
+for f in "${files[@]}"; do
+    in_dirs "$f" "${source_dirs[@]}" && [[ "$f" =~ \.(cpp|hpp)$ ]] && format_files+=("$f")
+done
+if [ ${#format_files[@]} -eq 0 ]; then
+    record "clang-format" skip "no C++ files"
+elif [ "$fix" = 1 ]; then
+    clang-format-18 --style=file -i "${format_files[@]}" && record "clang-format" pass "fixed ${#format_files[@]} files" || record "clang-format" FAIL
+elif clang-format-18 --style=file --dry-run -Werror "${format_files[@]}"; then
+    record "clang-format" pass "${#format_files[@]} files"
+else
+    record "clang-format" FAIL "rerun with --fix"
+fi
+
+# ---- build --------------------------------------------------------------
+built=0
+if [ "$run_build" = 1 ]; then
+    section "configure and build ($preset)"
+    targets=(AlphaEngine)
+    [ "$demos" = 1 ] && targets+=(alpha_demos)
+    if cmake --preset "$preset" "${launcher_args[@]}" > "$log_dir/configure-$preset.log" 2>&1; then
+        if ninja -C "$build_dir" -t targets all 2> /dev/null | grep -q '^alpha_tests:' && [ "$run_tests" = 1 ]; then
+            targets+=(alpha_tests)
+        fi
+        if cmake --build "$build_dir" --target "${targets[@]}" 2>&1 | tee "$log_dir/build-$preset.log" | grep -E 'error|warning:|FAILED' | head -40; [ "${PIPESTATUS[0]}" = 0 ]; then
+            record "build ($preset)" pass "${targets[*]}"
+            built=1
+        else
+            record "build ($preset)" FAIL "see build-logs/build-$preset.log"
+        fi
+    else
+        tail -20 "$log_dir/configure-$preset.log"
+        record "configure ($preset)" FAIL "see build-logs/configure-$preset.log"
+    fi
+else
+    record "build" skip "--no-build"
+fi
+
+# ---- clang-tidy ---------------------------------------------------------
+if [ "$run_tidy" = 1 ]; then
+    section "clang-tidy (naming)"
+    tidy_sources=()
+    for f in "${files[@]}"; do
+        in_dirs "$f" "${source_dirs[@]}" || continue
+        case "$f" in
+            *.cpp) tidy_sources+=("$repo_root/$f") ;;
+            *.hpp | *.h)
+                for cpp in "$(dirname "$f")"/*.cpp; do [ -f "$cpp" ] && tidy_sources+=("$repo_root/$cpp"); done ;;
+        esac
+    done
+    if [ "$all" = 1 ]; then
+        tidy_pattern="$repo_root/(runtime|core|platform|assets|rendering_engine|editor|external)/"
+    elif [ ${#tidy_sources[@]} -gt 0 ]; then
+        tidy_pattern=$(printf '%s\n' "${tidy_sources[@]}" | sort -u | sed 's/[.[\*^$()+?{|]/\\&/g' | paste -sd '|')
+    else
+        tidy_pattern=""
+    fi
+    if [ -z "$tidy_pattern" ]; then
+        record "clang-tidy" skip "no C++ files"
+    elif ! cmake --preset tidy > "$log_dir/configure-tidy.log" 2>&1; then
+        record "clang-tidy" FAIL "configure failed: build-logs/configure-tidy.log"
+    else
+        run-clang-tidy-18 -p build-tidy -quiet "$tidy_pattern" > "$log_dir/tidy.log" 2>&1
+        tidy_exit=$?
+        warnings=$(grep -E "^$repo_root/(runtime|core|platform|assets|rendering_engine|editor|external)/.*(warning|error):" "$log_dir/tidy.log" | sort -u)
+        if [ "$tidy_exit" != 0 ] || [ -n "$warnings" ]; then
+            echo "$warnings" | head -40
+            record "clang-tidy" FAIL "see build-logs/tidy.log"
+        else
+            record "clang-tidy" pass
+        fi
+    fi
+else
+    record "clang-tidy" skip "--no-tidy"
+fi
+
+# ---- unit tests ---------------------------------------------------------
+if [ "$run_tests" = 1 ] && [ "$built" = 1 ] && [ -x Binaries/alpha_tests ]; then
+    section "unit tests"
+    if ./Binaries/alpha_tests > "$log_dir/tests.log" 2>&1; then
+        record "unit tests" pass "$(tail -1 "$log_dir/tests.log")"
+    else
+        tail -30 "$log_dir/tests.log"
+        record "unit tests" FAIL "see build-logs/tests.log"
+    fi
+fi
+
+# ---- smoke runs ---------------------------------------------------------
+smoke() { # name executable log [extra env...]
+    local name=$1 exe=$2 log=$3; shift 3
+    if env "$@" VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
+        ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
+        xvfb-run -a "$exe" --width 640 --height 360 --frames "$frames" --fail-on-error > "$log" 2>&1; then
+        record "$name" pass "$frames frames"
+    else
+        grep -E '\[ERR\]|\[FTL\]|Validation' "$log" | head -20
+        record "$name" FAIL "see ${log#"$repo_root"/}"
+    fi
+}
+if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
+    section "smoke runs"
+    smoke "smoke" ./Binaries/AlphaEngine "$log_dir/smoke.log"
+    smoke "smoke (sync validation)" ./Binaries/AlphaEngine "$log_dir/smoke-sync.log" \
+        VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+    if [ "$demos" = 1 ]; then
+        for exe in Binaries/alpha_demo_*; do
+            [ -x "$exe" ] || continue
+            smoke "smoke $(basename "$exe")" "./$exe" "$log_dir/smoke-$(basename "$exe").log"
+        done
+    fi
+elif [ "$run_smoke" = 1 ]; then
+    record "smoke" skip "nothing built"
+fi
+
+# ---- summary ------------------------------------------------------------
+section "summary"
+printf '%s\n' "${summary[@]}"
+if [ "$failed" = 1 ]; then
+    echo "check.sh: FAILED"
+    exit 1
+fi
+echo "check.sh: all checks passed"
