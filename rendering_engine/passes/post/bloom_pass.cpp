@@ -25,6 +25,21 @@ namespace
     // floor resolution for their tail levels.
     constexpr uint32_t bloom_mip_count = 5;
 
+    // The transients: the half-resolution bright pass, then per level the
+    // horizontal and the vertical blur, each level half the previous.
+    constexpr const char* bright_transient = "bloom_bright";
+    constexpr std::array<const char*, bloom_mip_count> horizontal_transients{
+        "bloom_horizontal_0", "bloom_horizontal_1", "bloom_horizontal_2", "bloom_horizontal_3", "bloom_horizontal_4"};
+    constexpr std::array<const char*, bloom_mip_count> vertical_transients{
+        "bloom_vertical_0", "bloom_vertical_1", "bloom_vertical_2", "bloom_vertical_3", "bloom_vertical_4"};
+
+    // Level @p level's extent: the bright pass's halved @p level times,
+    // floor(view / 2^(level + 1)) and at least a texel.
+    rendering_engine::transient_texture_desc level_desc(uint32_t level)
+    {
+        return {rendering_engine::gpu::texture_format::rgba16_float, level + 1, false};
+    }
+
     // The compiled-in threshold, knee and strength defaults live on
     // bloom_settings (rendering_engine/post_settings.hpp), which
     // bloom_pass::m_settings is seeded from; see that struct's doc comment
@@ -138,20 +153,11 @@ namespace rendering_engine
             create_params_ubo({m_settings.threshold, knee, 2.0f * knee, 1.0f / (4.0f * knee + bloom_epsilon)});
 
         // -- Bright pass target + blur pyramid ------------------------
-        create_pyramid(width, height);
+        // The frame graph's transients, followed and built over by
+        // prepare().
+        m_levels.resize(bloom_mip_count);
 
         m_enabled = true;
-    }
-
-    gpu::render_target bloom_pass::create_target(uint32_t width, uint32_t height) const
-    {
-        auto& gpu = *m_device;
-        gpu::render_target_descriptor descriptor{};
-        descriptor.color = {{gpu::texture_format::rgba16_float}};
-        descriptor.width = width;
-        descriptor.height = height;
-        descriptor.with_depth = false;
-        return gpu.create_render_target(descriptor);
     }
 
     gpu::buffer bloom_pass::create_params_ubo(const std::array<float, 4>& values) const
@@ -186,15 +192,10 @@ namespace rendering_engine
         return gpu.create_bind_group(descriptor);
     }
 
-    void bloom_pass::create_pyramid(uint32_t width, uint32_t height)
+    void bloom_pass::create_pyramid()
     {
-        auto& gpu = *m_device;
-
-        // -- Bright pass: half-resolution threshold output ------------
-        const uint32_t base_width = std::max(1u, width / 2);
-        const uint32_t base_height = std::max(1u, height / 2);
-        m_bright_target = create_target(base_width, base_height);
-        m_bright_texture = gpu.render_target_color_texture(m_bright_target);
+        // The bright pass's half-resolution output is the input to mip 0.
+        const uint32_t base_width = m_bright.width();
 
         // -- Blur pyramid ---------------------------------------------
         // Per-level weights fall off linearly toward the coarser mips and
@@ -208,23 +209,17 @@ namespace rendering_engine
             weight_total += static_cast<float>(bloom_mip_count - i);
         }
 
-        m_levels.reserve(bloom_mip_count);
         for (uint32_t i = 0; i < bloom_mip_count; ++i)
         {
-            bloom_level level{};
-            level.width = std::max(1u, base_width >> i);
-            level.height = std::max(1u, base_height >> i);
-
-            level.horizontal_target = create_target(level.width, level.height);
-            level.horizontal_texture = gpu.render_target_color_texture(level.horizontal_target);
-            level.vertical_target = create_target(level.width, level.height);
-            level.vertical_texture = gpu.render_target_color_texture(level.vertical_target);
+            bloom_level& level = m_levels[i];
+            level.width = level.horizontal.width();
+            level.height = level.horizontal.height();
 
             // Horizontal blur samples the previous level's fully blurred
             // mip (or the bright pass for level 0); the per-tap step is
             // that source's texel width, so a smaller target downsamples
             // as it blurs.
-            const gpu::texture horizontal_input = (i == 0) ? m_bright_texture : m_levels[i - 1].vertical_texture;
+            const gpu::texture horizontal_input = (i == 0) ? m_bright.texture() : m_levels[i - 1].vertical.texture();
             const uint32_t source_width = (i == 0) ? base_width : m_levels[i - 1].width;
             level.blur_horizontal_ubo = create_params_ubo({1.0f / static_cast<float>(source_width), 0.0f, 0.0f, 0.0f});
             level.blur_horizontal_bind_group = create_bind_group(horizontal_input, level.blur_horizontal_ubo);
@@ -232,13 +227,11 @@ namespace rendering_engine
             // Vertical blur samples the horizontal result at this level's
             // own resolution.
             level.blur_vertical_ubo = create_params_ubo({0.0f, 1.0f / static_cast<float>(level.height), 0.0f, 0.0f});
-            level.blur_vertical_bind_group = create_bind_group(level.horizontal_texture, level.blur_vertical_ubo);
+            level.blur_vertical_bind_group = create_bind_group(level.horizontal.texture(), level.blur_vertical_ubo);
 
             const float weight = m_settings.strength * static_cast<float>(bloom_mip_count - i) / weight_total;
             level.weight_ubo = create_params_ubo({weight, 0.0f, 0.0f, 0.0f});
-            level.composite_bind_group = create_bind_group(level.vertical_texture, level.weight_ubo);
-
-            m_levels.push_back(level);
+            level.composite_bind_group = create_bind_group(level.vertical.texture(), level.weight_ubo);
         }
     }
 
@@ -273,24 +266,7 @@ namespace rendering_engine
             {
                 gpu.destroy(level.blur_horizontal_ubo);
             }
-            // Each render target owns its colour attachment, so destroying
-            // the target releases the texture too.
-            if (level.vertical_target.valid())
-            {
-                gpu.destroy(level.vertical_target);
-            }
-            if (level.horizontal_target.valid())
-            {
-                gpu.destroy(level.horizontal_target);
-            }
-        }
-        m_levels.clear();
-
-        if (m_bright_target.valid())
-        {
-            gpu.destroy(m_bright_target);
-            m_bright_target = {};
-            m_bright_texture = {};
+            level = bloom_level{level.horizontal, level.vertical};
         }
     }
 
@@ -334,30 +310,59 @@ namespace rendering_engine
         }
     }
 
-    void bloom_pass::resize(uint32_t width, uint32_t height)
+    void bloom_pass::declare_io(pass_io_builder& io) const
     {
-        if (!m_enabled || width == 0 || height == 0)
+        io.read(frame_resources::scene_color, gpu::resource_state::shader_read);
+        io.write(frame_resources::scene_color);
+        io.create(bright_transient, level_desc(0));
+        for (uint32_t i = 0; i < bloom_mip_count; ++i)
         {
-            return;
+            io.create(horizontal_transients[i], level_desc(i));
+            io.create(vertical_transients[i], level_desc(i));
         }
+    }
 
+    bool bloom_pass::follow_pyramid(const transient_pool& transients)
+    {
+        auto& gpu = *m_device;
+        bool changed = m_bright.follow(gpu, transients, bright_transient);
+        bool complete = m_bright.target().valid();
+        for (uint32_t i = 0; i < bloom_mip_count; ++i)
+        {
+            bloom_level& level = m_levels[i];
+            changed = level.horizontal.follow(gpu, transients, horizontal_transients[i]) || changed;
+            changed = level.vertical.follow(gpu, transients, vertical_transients[i]) || changed;
+            complete = complete && level.horizontal.target().valid() && level.vertical.target().valid();
+        }
+        if (!complete)
+        {
+            release_pyramid();
+            return false;
+        }
         // Nothing outside this pass samples the pyramid, and every bind
-        // group that does is rebuilt by create_pyramid, so the old
-        // pyramid can go before the new one is built. The releases are
-        // safe here: resize runs between frames, and a deferred-execution
-        // backend retires the attachments only once the last command
-        // buffer that sampled them has finished.
-        release_pyramid();
-        create_pyramid(width, height);
+        // group that does is rebuilt here. The releases are safe mid-frame:
+        // the device retires them once no command buffer uses them.
+        if (changed || !m_levels[0].composite_bind_group.valid())
+        {
+            release_pyramid();
+            create_pyramid();
+        }
+        return true;
     }
 
     bloom_pass::~bloom_pass()
     {
         auto& gpu = *m_device;
 
-        // The pyramid (bind groups first, then the buffers / targets they
-        // reference), then the threshold resources, then the pipelines.
+        // The pyramid (bind groups first, then the buffers and the targets
+        // they reference), then the threshold resources, then the pipelines.
         release_pyramid();
+        for (bloom_level& level : m_levels)
+        {
+            level.vertical.release(gpu);
+            level.horizontal.release(gpu);
+        }
+        m_bright.release(gpu);
 
         if (m_threshold_bind_group.valid())
         {
@@ -427,6 +432,14 @@ namespace rendering_engine
         {
             return;
         }
+        // The bright-pass target and the pyramid are the frame graph's
+        // transients; a change to them rebuilds the pyramid's bind groups
+        // with the UBOs baked from m_settings.
+        if (!follow_pyramid(*ctx.transients))
+        {
+            m_draws = false;
+            return;
+        }
 
         // Rewrite only the UBO(s) a changed field affects; a caller that
         // never touches frame_context::post leaves every comparison here
@@ -477,7 +490,7 @@ namespace rendering_engine
         // 1. Bright pass: scene colour → half-res threshold target.
         {
             gpu::render_pass_descriptor descriptor{};
-            descriptor.target = m_bright_target;
+            descriptor.target = m_bright.target();
             descriptor.color[0].load = gpu::load_op::clear;
             descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
             descriptor.use_depth = false;
@@ -494,7 +507,7 @@ namespace rendering_engine
         {
             {
                 gpu::render_pass_descriptor descriptor{};
-                descriptor.target = level.horizontal_target;
+                descriptor.target = level.horizontal.target();
                 descriptor.color[0].load = gpu::load_op::clear;
                 descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
                 descriptor.use_depth = false;
@@ -505,7 +518,7 @@ namespace rendering_engine
             }
             {
                 gpu::render_pass_descriptor descriptor{};
-                descriptor.target = level.vertical_target;
+                descriptor.target = level.vertical.target();
                 descriptor.color[0].load = gpu::load_op::clear;
                 descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
                 descriptor.use_depth = false;

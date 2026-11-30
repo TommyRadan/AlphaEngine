@@ -66,8 +66,6 @@ namespace rendering_engine
         layout.entries.push_back(reproj_entry);
         m_layout = gpu.create_bind_group_layout(layout);
 
-        create_target(width, height);
-
         gpu::vertex_buffer_layout vertex_layout{};
         vertex_layout.stride = sizeof(float) * 2;
         vertex_layout.attributes.push_back({0, 2, gpu::scalar_type::float32, 0});
@@ -112,12 +110,7 @@ namespace rendering_engine
             gpu.destroy(m_bind_group);
             m_bind_group = {};
         }
-        if (m_velocity_target.valid())
-        {
-            gpu.destroy(m_velocity_target);
-            m_velocity_target = {};
-            m_velocity_texture = {};
-        }
+        m_velocity.release(gpu);
         if (m_pipeline.valid())
         {
             gpu.destroy(m_pipeline);
@@ -143,46 +136,6 @@ namespace rendering_engine
             gpu.destroy(m_vertex_shader);
             m_vertex_shader = {};
         }
-    }
-
-    void velocity_pass::create_target(uint32_t width, uint32_t height)
-    {
-        auto& gpu = *m_device;
-
-        // Two-channel signed motion needs a float target; the engine has no
-        // RG format, so rgba16f carries the vector in xy and leaves zw at 0.
-        gpu::render_target_descriptor velocity_descriptor{};
-        velocity_descriptor.color = {{gpu::texture_format::rgba16_float}};
-        velocity_descriptor.width = width;
-        velocity_descriptor.height = height;
-        velocity_descriptor.with_depth = false;
-        m_velocity_target = gpu.create_render_target(velocity_descriptor);
-        m_velocity_texture = gpu.render_target_color_texture(m_velocity_target);
-    }
-
-    void velocity_pass::resize(uint32_t width, uint32_t height)
-    {
-        if (!m_enabled || width == 0 || height == 0)
-        {
-            return;
-        }
-        auto& gpu = *m_device;
-
-        // Create the replacement before releasing the old target so the
-        // TAA resolve, which compares the published velocity texture
-        // against the handle it bound, sees a different handle. The
-        // release is safe here: resize runs between frames, and a
-        // deferred-execution backend retires the attachment only once the
-        // last command buffer that sampled it has finished.
-        const gpu::render_target old_target = m_velocity_target;
-        create_target(width, height);
-        if (old_target.valid())
-        {
-            gpu.destroy(old_target);
-        }
-        // The input bind group samples the scene depth, not this target,
-        // so it stays valid; the previous view-projection lives on the
-        // frame context and is unaffected by the target size.
     }
 
     void velocity_pass::rebuild_bind_group(gpu::texture scene_depth)
@@ -225,9 +178,15 @@ namespace rendering_engine
             return;
         }
 
-        // Published every frame, drawn or not: a consumer only samples it on
-        // frames that make this pass draw.
-        ctx.resources->publish(frame_resources::velocity, m_velocity_texture);
+        // The target is the frame graph's transient, new after a resize.
+        // It is published every frame, drawn or not: a consumer only
+        // samples it on frames that make this pass draw.
+        m_velocity.follow(*m_device, *ctx.transients, frame_resources::velocity.name);
+        if (!m_velocity.target().valid())
+        {
+            return;
+        }
+        ctx.resources->publish(frame_resources::velocity, m_velocity.texture());
 
         // Only the TAA resolve and motion blur read the motion vectors;
         // with neither running this frame there is nothing to write.
@@ -287,7 +246,7 @@ namespace rendering_engine
         }
 
         gpu::render_pass_descriptor descriptor{};
-        descriptor.target = m_velocity_target;
+        descriptor.target = m_velocity.target();
         descriptor.color[0].load = gpu::load_op::clear;
         descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 0.0f};
         descriptor.use_depth = false;

@@ -9,6 +9,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/transient_pool.hpp>
 #include <rendering_engine/post_settings.hpp>
 
 namespace rendering_engine
@@ -43,10 +44,12 @@ namespace rendering_engine
      * shared fullscreen-triangle pattern (depth off, no culling, no
      * vertex buffers beyond the @ref fullscreen_triangle_vertices).
      *
-     * The threshold / knee and the per-level composite weights are baked
-     * into per-stage UBOs when the pyramid is built (at construction and
-     * again by @ref resize, from whichever @ref bloom_settings were last
-     * applied) and are live-tunable: @ref record compares
+     * The bright-pass target and the pyramid's textures are the frame
+     * graph's transients, half resolution and down by a power of two per
+     * level. The threshold / knee and the per-level composite weights are
+     * baked into per-stage UBOs when the pyramid is built (whenever the
+     * graph hands the pass new transients, from whichever
+     * @ref bloom_settings were last applied) and are live-tunable: @ref record compares
      * @ref frame_context::post's @c bloom fields against what it last
      * uploaded and rewrites only the UBO(s) a changed field affects. The
      * blur offsets stay static — they depend only on the target
@@ -57,8 +60,7 @@ namespace rendering_engine
      */
     struct bloom_pass : pass
     {
-        // @p width / @p height are the backbuffer dimensions the mip
-        // pyramid is sized against. The HDR image the bright-pass samples
+        // A zero @p width or @p height leaves the pass off. The HDR image the bright-pass samples
         // is not a constructor input: it is looked up every frame
         // (@ref frame_resources::scene_color: the scene colour, or motion
         // blur's output while that runs), and the threshold bind group is
@@ -81,19 +83,10 @@ namespace rendering_engine
             return builtin_passes::bloom;
         }
 
-        void declare_io(pass_io_builder& io) const override
-        {
-            io.read(frame_resources::scene_color, gpu::resource_state::shader_read);
-            io.write(frame_resources::scene_color);
-        }
-
-        // Rebuilds the bright-pass target and the whole blur pyramid (its
-        // targets, per-level texel-step UBOs and bind groups) for the new
-        // drawable size. Every consumer of the pyramid textures is this
-        // pass's own bind groups, so they are rebuilt here directly; the
-        // threshold bind group is rebound by prepare() when the scene
-        // colour handle changes. No-op while the pass is disabled.
-        void resize(uint32_t width, uint32_t height) override;
+        // Reads and composites into the scene colour, and creates the
+        // bright-pass target and the blur pyramid as transients only this
+        // pass uses.
+        void declare_io(pass_io_builder& io) const override;
 
     private:
         // The device this pass creates its resources on and releases them
@@ -106,10 +99,9 @@ namespace rendering_engine
         // feeds both the next level and the composite.
         struct bloom_level
         {
-            gpu::render_target horizontal_target{};
-            gpu::texture horizontal_texture{};
-            gpu::render_target vertical_target{};
-            gpu::texture vertical_texture{};
+            // Targets over the level's two transients.
+            transient_target horizontal{};
+            transient_target vertical{};
 
             gpu::buffer blur_horizontal_ubo{};
             gpu::buffer blur_vertical_ubo{};
@@ -141,8 +133,7 @@ namespace rendering_engine
         gpu::pipeline m_composite_pipeline{};
 
         // Half-resolution bright-pass output; also the input to mip 0.
-        gpu::render_target m_bright_target{};
-        gpu::texture m_bright_texture{};
+        transient_target m_bright{};
         gpu::buffer m_threshold_ubo{};
         gpu::bind_group m_threshold_bind_group{};
 
@@ -152,20 +143,22 @@ namespace rendering_engine
 
         std::vector<bloom_level> m_levels;
 
-        // Resource helpers shared by every stage: an rgba16f target of the
-        // given size, a static vec4 params UBO, and a {texture @0, ubo @1}
-        // bind group on @ref m_io_layout.
-        gpu::render_target create_target(uint32_t width, uint32_t height) const;
+        // Resource helpers shared by every stage: a static vec4 params UBO,
+        // and a {texture @0, ubo @1} bind group on @ref m_io_layout.
         gpu::buffer create_params_ubo(const std::array<float, 4>& values) const;
         gpu::bind_group create_bind_group(gpu::texture input, gpu::buffer ubo) const;
 
-        // Builds the bright-pass target and the blur pyramid (targets,
-        // per-level UBOs and bind groups) for a @p width x @p height
-        // backbuffer. Expects @ref m_levels to be empty and the bright
-        // target to be invalid.
-        void create_pyramid(uint32_t width, uint32_t height);
+        // Follows the frame graph's bright-pass and pyramid transients;
+        // true when every one is there. Builds the per-level UBOs and
+        // bind groups over them when a texture changed (a resize, a
+        // change to the list), the first frame included.
+        bool follow_pyramid(const transient_pool& transients);
 
-        // Releases everything create_pyramid built, bind groups first.
+        // Builds the per-level UBOs and bind groups over the levels'
+        // transients. Expects them released.
+        void create_pyramid();
+
+        // Releases what create_pyramid built, bind groups first.
         void release_pyramid();
 
         // Rebuild the threshold bind group against @p scene_color (this
@@ -176,9 +169,9 @@ namespace rendering_engine
         // The bloom_settings currently baked into m_threshold_ubo and every
         // level's weight_ubo. Starts at the struct's own compiled-in
         // defaults, so a caller that never touches frame_context::post
-        // sees those. create_pyramid bakes the initial UBOs from this (so
-        // a resize rebuilds at whatever was last applied, not the
-        // compiled-in defaults) and record() updates it as it rewrites a
+        // sees those. create_pyramid bakes the UBOs from this (so a
+        // rebuild bakes whatever was last applied, not the compiled-in
+        // defaults) and record() updates it as it rewrites a
         // UBO.
         bloom_settings m_settings{};
 

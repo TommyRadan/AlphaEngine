@@ -47,13 +47,6 @@ namespace
     // after this many frames, keeping the float the shader adds exact.
     constexpr uint64_t noise_frame_period = 64;
 
-    // The march target covers the drawable at half resolution, rounded up
-    // so every full-resolution pixel has the texel of its 2x2 block.
-    uint32_t half_extent(uint32_t full)
-    {
-        return std::max(1u, (full + 1) / 2);
-    }
-
     // Packs the std140 VolumetricFog block: the settings clamped to what
     // the shaders handle, the noise frame offset, and the inverse
     // projection the upsample linearises depth with.
@@ -187,10 +180,10 @@ namespace rendering_engine
         m_composite_pipeline = make_pipeline(m_composite_shader, composite_blend, {m_composite_layout});
 
         // -- Targets --------------------------------------------------
-        // The bind groups are built lazily by prepare(): the march and the
-        // upsample sample the scene depth, which is looked up in the
-        // frame's store and rebound whenever that handle changes.
-        create_targets(width, height);
+        // The march and upsample targets are the frame graph's transients
+        // and the bind groups are built lazily by prepare(): they sample
+        // those and the scene depth, and are rebuilt whenever a handle
+        // changes.
 
         m_enabled = true;
     }
@@ -203,18 +196,8 @@ namespace rendering_engine
         // then the pipelines, layouts and shaders.
         release_bind_groups();
 
-        if (m_upsample_target.valid())
-        {
-            gpu.destroy(m_upsample_target);
-            m_upsample_target = {};
-            m_upsample_texture = {};
-        }
-        if (m_march_target.valid())
-        {
-            gpu.destroy(m_march_target);
-            m_march_target = {};
-            m_march_texture = {};
-        }
+        m_upsample.release(gpu);
+        m_march.release(gpu);
         if (m_composite_pipeline.valid())
         {
             gpu.destroy(m_composite_pipeline);
@@ -269,47 +252,6 @@ namespace rendering_engine
         {
             gpu.destroy(m_vertex_shader);
             m_vertex_shader = {};
-        }
-    }
-
-    void volumetric_fog_pass::create_targets(uint32_t width, uint32_t height)
-    {
-        auto& gpu = *m_device;
-
-        m_march_target = gpu.create_render_target(gpu::render_target_descriptor::single_color(
-            gpu::texture_format::rgba16_float, half_extent(width), half_extent(height)));
-        m_march_texture = gpu.render_target_color_texture(m_march_target);
-
-        m_upsample_target = gpu.create_render_target(
-            gpu::render_target_descriptor::single_color(gpu::texture_format::rgba16_float, width, height));
-        m_upsample_texture = gpu.render_target_color_texture(m_upsample_target);
-    }
-
-    void volumetric_fog_pass::resize(uint32_t width, uint32_t height)
-    {
-        if (!m_enabled || width == 0 || height == 0)
-        {
-            return;
-        }
-        auto& gpu = *m_device;
-
-        // Every consumer of the two targets is one of this pass's own bind
-        // groups, so they go first and the next drawn frame rebuilds them
-        // against the new targets. The releases are safe here: resize runs
-        // between frames, and a deferred-execution backend retires the
-        // attachments only once the last command buffer that used them has
-        // finished.
-        release_bind_groups();
-        const gpu::render_target old_march = m_march_target;
-        const gpu::render_target old_upsample = m_upsample_target;
-        create_targets(width, height);
-        if (old_upsample.valid())
-        {
-            gpu.destroy(old_upsample);
-        }
-        if (old_march.valid())
-        {
-            gpu.destroy(old_march);
         }
     }
 
@@ -370,14 +312,14 @@ namespace rendering_engine
 
         gpu::bind_group_descriptor upsample_descriptor{};
         upsample_descriptor.layout = m_upsample_layout;
-        upsample_descriptor.entries.push_back(texture_entry(0, m_march_texture));
+        upsample_descriptor.entries.push_back(texture_entry(0, m_march.texture()));
         upsample_descriptor.entries.push_back(texture_entry(1, scene_depth));
         upsample_descriptor.entries.push_back(params_entry(2));
         m_upsample_bind_group = gpu.create_bind_group(upsample_descriptor);
 
         gpu::bind_group_descriptor composite_descriptor{};
         composite_descriptor.layout = m_composite_layout;
-        composite_descriptor.entries.push_back(texture_entry(0, m_upsample_texture));
+        composite_descriptor.entries.push_back(texture_entry(0, m_upsample.texture()));
         m_composite_bind_group = gpu.create_bind_group(composite_descriptor);
 
         m_bound_depth = scene_depth;
@@ -420,11 +362,21 @@ namespace rendering_engine
         m_frame_offsets = view->frame_offsets;
         m_target = ctx.resources->get(frame_resources::scene_color).target;
 
+        // Follow the transients: a resize or a change to the list hands
+        // the pass new ones.
+        const bool march_changed = m_march.follow(*m_device, *ctx.transients, march_transient);
+        const bool upsample_changed = m_upsample.follow(*m_device, *ctx.transients, upsample_transient);
+        if (!m_march.target().valid() || !m_upsample.target().valid())
+        {
+            m_draws = false;
+            return;
+        }
+
         upload_params(ctx);
 
-        // Rebind when the scene depth changes (a resize recreates it) or a
-        // resize dropped the groups — the first drawn frame included.
-        if (scene_depth != m_bound_depth || !m_march_bind_group.valid())
+        // Rebind when the scene depth or a transient changes (a resize
+        // recreates them) — the first drawn frame included.
+        if (scene_depth != m_bound_depth || march_changed || upsample_changed || !m_march_bind_group.valid())
         {
             rebuild_bind_groups(scene_depth);
         }
@@ -448,7 +400,7 @@ namespace rendering_engine
         //    full transmittance) only keeps the target in a known state.
         {
             gpu::render_pass_descriptor descriptor{};
-            descriptor.target = m_march_target;
+            descriptor.target = m_march.target();
             descriptor.color[0].load = gpu::load_op::clear;
             descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
             descriptor.use_depth = false;
@@ -464,7 +416,7 @@ namespace rendering_engine
         // 2. Depth-aware upsample to full resolution.
         {
             gpu::render_pass_descriptor descriptor{};
-            descriptor.target = m_upsample_target;
+            descriptor.target = m_upsample.target();
             descriptor.color[0].load = gpu::load_op::clear;
             descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
             descriptor.use_depth = false;
