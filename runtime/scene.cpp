@@ -9,8 +9,37 @@
 
 #include <core/log.hpp>
 
+#if defined(__SANITIZE_ADDRESS__)
+#define ALPHA_NODE_POOL_POISON 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define ALPHA_NODE_POOL_POISON 1
+#endif
+#endif
+
+#if defined(ALPHA_NODE_POOL_POISON)
+#include <sanitizer/asan_interface.h>
+#endif
+
 namespace
 {
+    // Marks the storage of a free node slot unaddressable under
+    // AddressSanitizer (a no-op otherwise), so touching a freed node is
+    // reported even though its page stays allocated.
+    void poison_slot([[maybe_unused]] void* slot, [[maybe_unused]] std::size_t size)
+    {
+#if defined(ALPHA_NODE_POOL_POISON)
+        ASAN_POISON_MEMORY_REGION(slot, size);
+#endif
+    }
+
+    void unpoison_slot([[maybe_unused]] void* slot, [[maybe_unused]] std::size_t size)
+    {
+#if defined(ALPHA_NODE_POOL_POISON)
+        ASAN_UNPOISON_MEMORY_REGION(slot, size);
+#endif
+    }
+
     // Frees the components of @p target and every node below it. The links
     // are left intact so the subtree stays a coherent unit for its owner to
     // release (or reuse).
@@ -59,6 +88,26 @@ runtime::scene::traversal_scope::~traversal_scope()
     }
 }
 
+runtime::scene::node_pool::page::page()
+{
+    for (std::optional<node>& slot : slots)
+    {
+        poison_slot(&slot, sizeof(slot));
+    }
+}
+
+runtime::scene::node_pool::~node_pool()
+{
+    // The pages destroy their slots as they go; every one is free by now.
+    for (const std::unique_ptr<page>& p : m_pages)
+    {
+        for (std::optional<node>& slot : p->slots)
+        {
+            unpoison_slot(&slot, sizeof(slot));
+        }
+    }
+}
+
 runtime::node& runtime::scene::node_pool::allocate(uint32_t& slot)
 {
     if (m_free.empty())
@@ -74,7 +123,9 @@ runtime::node& runtime::scene::node_pool::allocate(uint32_t& slot)
 
     const uint32_t index = m_free.back();
     std::optional<node>& target = cell(index);
+    unpoison_slot(&target, sizeof(target));
     target.emplace();
+    is_live(index) = true;
     // Pop only once the node is in place, so a throwing constructor leaves
     // the slot on the free list.
     m_free.pop_back();
@@ -85,12 +136,14 @@ runtime::node& runtime::scene::node_pool::allocate(uint32_t& slot)
 
 void runtime::scene::node_pool::release(uint32_t slot)
 {
-    std::optional<node>& target = cell(slot);
-    if (!target.has_value())
+    if (!is_live(slot))
     {
         return;
     }
+    std::optional<node>& target = cell(slot);
     target.reset();
+    is_live(slot) = false;
+    poison_slot(&target, sizeof(target));
     m_free.push_back(slot);
     --m_live;
 }
@@ -101,11 +154,11 @@ std::vector<runtime::node*> runtime::scene::node_pool::live() const
     nodes.reserve(m_live);
     for (const std::unique_ptr<page>& p : m_pages)
     {
-        for (std::optional<node>& slot : p->slots)
+        for (std::size_t i = 0; i < k_page_size; ++i)
         {
-            if (slot.has_value())
+            if (p->live[i])
             {
-                nodes.push_back(&*slot);
+                nodes.push_back(&*p->slots[i]);
             }
         }
     }
