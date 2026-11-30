@@ -68,7 +68,7 @@ namespace
     }
 } // namespace
 
-GAME_MODULE()
+GAME_MODULE(fog_demo)
 {
     auto& material = services.renderer->get_phong_material();
     auto& cache = *services.assets;

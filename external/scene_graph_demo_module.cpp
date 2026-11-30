@@ -244,7 +244,7 @@ REFLECT_TYPES()
     registry.register_behavior<orbit_pivot>("orbit_pivot", [] { return std::make_unique<orbit_pivot>(0.0f); });
 }
 
-GAME_MODULE()
+GAME_MODULE(scene_graph_demo)
 {
     runtime::register_mesh_resolver(sphere_key,
                                     [cache = services.assets](const std::string&) { return shared_sphere(*cache); });

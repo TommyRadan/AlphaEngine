@@ -253,7 +253,7 @@ REFLECT_TYPES()
     registry.register_behavior<fly_camera>("fly_camera");
 }
 
-GAME_MODULE()
+GAME_MODULE(camera)
 {
     bind_controls(*services.input);
 

@@ -3,101 +3,65 @@
 
 #include <runtime/game_module.hpp>
 
-#include <cstddef>
-#include <string_view>
-#include <vector>
+#include <utility>
 
 #include <core/log.hpp>
 
-namespace
+bool runtime::game_module_registry::add(std::string name, game_module_bootstrap bootstrap)
 {
-    struct registration
+    if (name.empty() || bootstrap == nullptr)
     {
-        std::string_view name;
-        runtime::game_module_bootstrap bootstrap;
-    };
-
-    // Filled during static initialisation, so a function-local static: it is
-    // constructed on first use, whichever module's initialiser runs first.
-    std::vector<registration>& registrations()
-    {
-        static std::vector<registration> storage;
-        return storage;
+        LOG_WRN("game modules: a module needs a name and a bootstrap; '%s' not added", name.c_str());
+        return false;
     }
-
-    // "external/fog_demo_module.cpp" -> "fog_demo". A view into the source
-    // path, which __FILE__ keeps alive for the whole run.
-    std::string_view module_name(const char* source)
+    if (find(name) != nullptr)
     {
-        constexpr std::string_view suffix = "_module";
-        std::string_view name{source != nullptr ? source : "?"};
-        const std::size_t slash = name.find_last_of("/\\");
-        if (slash != std::string_view::npos)
-        {
-            name.remove_prefix(slash + 1);
-        }
-        const std::size_t dot = name.rfind('.');
-        if (dot != std::string_view::npos && dot != 0)
-        {
-            name.remove_suffix(name.size() - dot);
-        }
-        if (name.size() > suffix.size() && name.ends_with(suffix))
-        {
-            name.remove_suffix(suffix.size());
-        }
-        return name;
+        LOG_WRN("game modules: a module named '%s' is already added; the second is not", name.c_str());
+        return false;
     }
-
-    const registration* find(std::string_view name)
-    {
-        for (const registration& entry : registrations())
-        {
-            if (entry.name == name)
-            {
-                return &entry;
-            }
-        }
-        return nullptr;
-    }
-} // namespace
-
-bool runtime::register_game_module(const char* source, game_module_bootstrap bootstrap)
-{
-    const std::string_view name = module_name(source);
-    if (bootstrap != nullptr && find(name) == nullptr)
-    {
-        registrations().push_back(registration{name, bootstrap});
-    }
+    m_modules.push_back(entry{std::move(name), bootstrap});
     return true;
 }
 
-std::vector<std::string> runtime::game_module_names()
-{
-    std::vector<std::string> names;
-    names.reserve(registrations().size());
-    for (const registration& entry : registrations())
-    {
-        names.emplace_back(entry.name);
-    }
-    return names;
-}
-
-bool runtime::has_game_module(std::string_view name)
+bool runtime::game_module_registry::has(std::string_view name) const noexcept
 {
     return find(name) != nullptr;
 }
 
-bool runtime::install_game_module(std::string_view name, scene& scene, const engine_services& services)
+std::vector<std::string> runtime::game_module_registry::names() const
 {
-    // Copied out, so the entry stays valid even if the bootstrap were to
-    // register another module.
-    const registration* found = find(name);
+    std::vector<std::string> names;
+    names.reserve(m_modules.size());
+    for (const entry& module : m_modules)
+    {
+        names.push_back(module.name);
+    }
+    return names;
+}
+
+bool runtime::game_module_registry::install(std::string_view name, scene& scene, const engine_services& services) const
+{
+    const entry* found = find(name);
     if (found == nullptr)
     {
         return false;
     }
-    const registration entry = *found;
-    LOG_INF("Installing game module: %.*s", static_cast<int>(entry.name.size()), entry.name.data());
-    entry.bootstrap(scene, services);
+    // Copied out, so the bootstrap stays callable even if it were to add a
+    // module to this registry.
+    const game_module_bootstrap bootstrap = found->bootstrap;
+    LOG_INF("Installing game module: %.*s", static_cast<int>(name.size()), name.data());
+    bootstrap(scene, services);
     return true;
+}
+
+const runtime::game_module_registry::entry* runtime::game_module_registry::find(std::string_view name) const noexcept
+{
+    for (const entry& module : m_modules)
+    {
+        if (module.name == name)
+        {
+            return &module;
+        }
+    }
+    return nullptr;
 }

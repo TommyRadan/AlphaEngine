@@ -115,7 +115,7 @@ REFLECT_TYPES()
     registry.register_behavior<ui_quit_button>("ui_quit_button");
 }
 
-GAME_MODULE()
+GAME_MODULE(ui_demo)
 {
     rendering_engine::ui_material& material = services.renderer->get_ui_material();
 

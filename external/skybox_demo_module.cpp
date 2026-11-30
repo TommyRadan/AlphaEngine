@@ -181,7 +181,7 @@ namespace
     }
 } // namespace
 
-GAME_MODULE()
+GAME_MODULE(skybox_demo)
 {
     // Build the IBL environment from the procedural sky; enabling the
     // showcase makes it the scene background + ambient source.

@@ -71,12 +71,12 @@ namespace app
 
         // True when this executable has every game module @p value names;
         // otherwise logs the ones it lacks and the ones it has.
-        bool has_every_module(const project& value)
+        bool has_every_module(const project& value, const runtime::game_module_registry& modules)
         {
             std::string missing;
             for (const std::string& name : value.modules)
             {
-                if (!runtime::has_game_module(name))
+                if (!modules.has(name))
                 {
                     missing += missing.empty() ? name : ", " + name;
                 }
@@ -86,7 +86,7 @@ namespace app
                 return true;
             }
             std::string available;
-            for (const std::string& name : runtime::game_module_names())
+            for (const std::string& name : modules.names())
             {
                 available += available.empty() ? name : ", " + name;
             }
@@ -100,7 +100,8 @@ namespace app
         // Puts the project into the engine, which is up: its startup scene,
         // then its game modules' bootstraps, in the project's order, into the
         // persistent scene, which outlives any scene loaded later.
-        void install_project(runtime::engine& engine, const project& value)
+        void
+        install_project(runtime::engine& engine, const project& value, const runtime::game_module_registry& modules)
         {
             if (!value.startup_scene.empty() &&
                 runtime::load_scene(*engine.scenes, core::os::utf8_path(value.startup_scene)) == nullptr)
@@ -110,7 +111,7 @@ namespace app
             runtime::scene& persistent = engine.scenes->persistent_scene();
             for (const std::string& name : value.modules)
             {
-                runtime::install_game_module(name, persistent, engine.services());
+                modules.install(name, persistent, engine.services());
             }
         }
 
@@ -227,7 +228,7 @@ namespace app
             LOG_ERR("Cannot start: %s", project_error.c_str());
             return EXIT_FAILURE;
         }
-        if (!has_every_module(*selected))
+        if (!has_every_module(*selected, m_modules))
         {
             return EXIT_FAILURE;
         }
@@ -246,7 +247,7 @@ namespace app
         try
         {
             engine.init();
-            install_project(engine, *selected);
+            install_project(engine, *selected, m_modules);
         }
         catch (const std::exception& e)
         {

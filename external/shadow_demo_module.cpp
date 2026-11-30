@@ -130,7 +130,7 @@ REFLECT_TYPES()
     registry.register_behavior<orbiting_sun>("orbiting_sun");
 }
 
-GAME_MODULE()
+GAME_MODULE(shadow_demo)
 {
     runtime::node& demo = scene.create_node("shadow_demo");
     shadow_field* field = runtime::add_behavior<shadow_field>(demo);
