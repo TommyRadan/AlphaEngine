@@ -4,6 +4,8 @@
 target_sources(alpha_platform PRIVATE
     audio_device.cpp
     audio_device.hpp
+    crash_handler.cpp
+    crash_handler.hpp
     dynamic_library.cpp
     dynamic_library.hpp
     platform.cpp

@@ -163,6 +163,13 @@ function(alpha_target_settings target)
     if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
         target_compile_options(${target} PRIVATE -Wformat)
     endif()
+    # An executable exports its symbols (-rdynamic) outside Windows, so the
+    # crash handler's backtrace_symbols names engine functions rather than
+    # bare offsets into the binary.
+    get_target_property(alpha_target_type ${target} TYPE)
+    if(NOT WIN32 AND alpha_target_type STREQUAL "EXECUTABLE")
+        set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
+    endif()
 endfunction()
 
 foreach(target IN ITEMS
@@ -248,6 +255,11 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(SDL3)
 target_link_libraries(alpha_platform PRIVATE SDL3::SDL3-static)
+# The crash handler (platform/crash_handler) symbolises stack traces and
+# writes minidumps through DbgHelp, a Windows system library.
+if(WIN32)
+    target_link_libraries(alpha_platform PRIVATE dbghelp)
+endif()
 # The unit tests call platform's pure SDL translations, whose headers name SDL types.
 target_link_libraries(alpha_tests PRIVATE SDL3::SDL3-static)
 

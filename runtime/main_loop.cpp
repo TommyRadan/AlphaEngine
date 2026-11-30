@@ -5,12 +5,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <core/log.hpp>
-#include <core/os/os.hpp>
 #include <core/settings.hpp>
 #include <core/settings_registry.hpp>
+#include <core/version.hpp>
+#include <platform/crash_handler.hpp>
 #include <platform/platform.hpp>
 #include <platform/window.hpp>
 #include <runtime/engine.hpp>
@@ -62,15 +64,20 @@ namespace
         }
     }
 
-    // The crash hook runs inside a signal handler, so it stays within what is
-    // safe there: one line to stderr. Every logged line is already flushed to
-    // engine.log as it is written, so nothing else is lost.
-    void on_crash(const char* reason)
+    // What a crash report says about the run: the engine's version, how it
+    // was started, and every setting as resolved.
+    std::string crash_report_details(int argc, char* argv[], const core::settings_registry& registry)
     {
-        std::fputs("AlphaEngine: fatal ", stderr);
-        std::fputs(reason, stderr);
-        std::fputs("\n", stderr);
-        std::fflush(stderr);
+        std::string details = "AlphaEngine " + core::version::get_version() + " (built " +
+                              core::version::get_build_date() + ")\ncommand line:";
+        for (int i = 0; i < argc; ++i)
+        {
+            details += ' ';
+            details += argv[i];
+        }
+        details += "\nsettings: ";
+        details += registry.resolved_json().dump(2);
+        return details;
     }
 } // namespace
 
@@ -80,7 +87,9 @@ int main(int argc, char* argv[])
     // SDL's own diagnostics join the log before its first line.
     platform::install_log_sinks(platform::pref_path("AlphaEngine", "AlphaEngine"));
     LOG_INIT(argc, argv);
-    core::os::install_crash_handler(&on_crash);
+    // From here on a crash leaves a report in the preference directory.
+    platform::install_crash_handler(
+        platform::crash_report_options{platform::pref_path("AlphaEngine", "AlphaEngine") / "crashes"});
 
     // Every module declares its own settings section against one shared registry (a fixed order that
     // decides --help's layout and the log lines below; see runtime::register_engine_settings), then
@@ -97,6 +106,7 @@ int main(int argc, char* argv[])
         std::fputs(runtime::settings_help_text(registry).c_str(), stdout);
         return EXIT_SUCCESS;
     }
+    platform::set_crash_report_details(crash_report_details(argc, argv, registry));
 
     LOG_INF("Engine starting: initializing subsystems");
 
