@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file rendering.hpp
+ * @brief What a game draws with: the renderer and its render world, materials, lights and environment probes, cameras,
+ * fog, line strips, point clouds and instanced meshes, and the GPU device they are created on.
+ *
+ * Part of the public API game code includes (alpha/alpha.hpp lists it all).
+ */
+
+#pragma once
+
+#include <rendering_engine/camera/orthographic_camera.hpp>
+#include <rendering_engine/camera/perspective_camera.hpp>
+#include <rendering_engine/fog.hpp>
+#include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/lighting/ambient_light.hpp>
+#include <rendering_engine/lighting/directional_light.hpp>
+#include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/lighting/point_light.hpp>
+#include <rendering_engine/lighting/spot_light.hpp>
+#include <rendering_engine/materials/basic_material.hpp>
+#include <rendering_engine/materials/instanced_material.hpp>
+#include <rendering_engine/materials/line_material.hpp>
+#include <rendering_engine/materials/phong_material.hpp>
+#include <rendering_engine/materials/points_material.hpp>
+#include <rendering_engine/materials/standard_material.hpp>
+#include <rendering_engine/render_world.hpp>
+#include <rendering_engine/renderables/instanced_mesh.hpp>
+#include <rendering_engine/renderables/line.hpp>
+#include <rendering_engine/renderables/points.hpp>
+#include <rendering_engine/renderer.hpp>

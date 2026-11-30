@@ -11,9 +11,13 @@
 #   VISIBLE      the modules it may include from, itself among them
 #   OWNERS       module=directory pairs: which module owns which directory
 #   SOURCES      the absolute paths of the module's sources and headers
+#   INCLUDE_ROOTS  further include directories, relative to SOURCE_ROOT
+#   INCLUDE_ONLY   when not empty, the only directories (relative to
+#                  SOURCE_ROOT) the module may include headers from
 #
 # A quoted include is looked up beside the including file first, then
-# under SOURCE_ROOT; an angle-bracket include under SOURCE_ROOT only. An
+# under SOURCE_ROOT and each of INCLUDE_ROOTS; an angle-bracket include
+# under SOURCE_ROOT and INCLUDE_ROOTS only. An
 # include that names no file there (a standard or third-party header) is
 # not a first-party one and is skipped. STAMP is touched when every include
 # is allowed; otherwise each offending line is reported and the script
@@ -68,6 +72,13 @@ foreach(source IN LISTS SOURCES)
             set(resolved "${source_directory}/${header}")
         elseif(EXISTS "${SOURCE_ROOT}/${header}")
             set(resolved "${SOURCE_ROOT}/${header}")
+        else()
+            foreach(root IN LISTS INCLUDE_ROOTS)
+                if(EXISTS "${SOURCE_ROOT}/${root}/${header}")
+                    set(resolved "${SOURCE_ROOT}/${root}/${header}")
+                    break()
+                endif()
+            endforeach()
         endif()
         if(resolved STREQUAL "" OR IS_DIRECTORY "${resolved}")
             continue()
@@ -76,6 +87,24 @@ foreach(source IN LISTS SOURCES)
         file(RELATIVE_PATH relative "${SOURCE_ROOT}" "${resolved}")
         if(relative MATCHES "^\\.\\./")
             continue()
+        endif()
+
+        if(INCLUDE_ONLY)
+            set(allowed FALSE)
+            foreach(directory IN LISTS INCLUDE_ONLY)
+                string(FIND "${relative}" "${directory}/" position)
+                if(position EQUAL 0)
+                    set(allowed TRUE)
+                endif()
+            endforeach()
+            if(NOT allowed)
+                line_number_of("${source}" "${line}" number)
+                list(JOIN INCLUDE_ONLY ", " include_only_text)
+                message(NOTICE "${source}:${number}: error: ${MODULE} may not include ${relative}: it may include "
+                               "only the headers under ${include_only_text}")
+                math(EXPR violations "${violations} + 1")
+                continue()
+            endif()
         endif()
 
         owner_of("${relative}" owner)

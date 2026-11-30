@@ -2,7 +2,7 @@
 
 This file holds the detail of the unit tests; the root `CLAUDE.md` has the build and checks, the module map, the dependency rules, the conventions and the workflow every change follows.
 
-The unit tests build into one executable, `alpha_tests`, on [doctest](https://github.com/doctest/doctest) (fetched by the root `CMakeLists.txt` and pinned by tag). It links `alpha_world`, which brings the other engine libraries with it, and `alpha_app`, for the project files, and is left out of the default build like the showcases: `cmake --build build --target alpha_tests && ./Binaries/alpha_tests` builds and runs it. doctest's own options apply: `--test-case="scheduler*"` runs the matching cases, `--success` lists every assertion, `--help` lists the rest. The engine logs at `error` while the tests run, since several of them feed it malformed input on purpose; `ALPHAENGINE_LOG_LEVEL` sets another level the way it does for the engine.
+The unit tests build into one executable, `alpha_tests`, on [doctest](https://github.com/doctest/doctest) (fetched by the root `CMakeLists.txt` and pinned by tag). It links `alpha_world`, which brings the other engine libraries with it, and `alpha_app`, for the project files and the public API (`<alpha/...>`), and is left out of the default build like the showcases: `cmake --build build --target alpha_tests && ./Binaries/alpha_tests` builds and runs it. doctest's own options apply: `--test-case="scheduler*"` runs the matching cases, `--success` lists every assertion, `--help` lists the rest. The engine logs at `error` while the tests run, since several of them feed it malformed input on purpose; `ALPHAENGINE_LOG_LEVEL` sets another level the way it does for the engine.
 
 ## Layout
 

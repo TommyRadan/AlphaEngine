@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file scripting.hpp
+ * @brief Lua: the scripted behaviour, @c runtime::lua_behavior.
+ *
+ * Part of the public API game code includes (alpha/alpha.hpp lists it all).
+ */
+
+#pragma once
+
+#include <runtime/scripting/lua_behavior.hpp>
