@@ -52,6 +52,14 @@ namespace rendering_engine
         // bounds fell outside the light's perspective frustum.
         uint32_t spot_shadow_culled{0};
 
+        // The point and spot lights of the camera's view (see
+        // @ref view_lights): those it shades, those culled because their
+        // reach lies outside its frustum, and those dropped over the local
+        // light budget.
+        uint32_t local_lights{0};
+        uint32_t local_lights_culled{0};
+        uint32_t local_lights_dropped{0};
+
         // Draw items submitted this frame (one GPU draw call each).
         uint32_t draw_calls{0};
 

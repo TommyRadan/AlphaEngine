@@ -29,6 +29,7 @@
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
 #include <rendering_engine/passes/post/bloom_pass.hpp>
 #include <rendering_engine/passes/post/fxaa_pass.hpp>
+#include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
 #include <rendering_engine/passes/post/motion_blur_pass.hpp>
 #include <rendering_engine/passes/post/taa_pass.hpp>
 #include <rendering_engine/passes/post/tonemap_pass.hpp>
@@ -340,6 +341,11 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::move(bloom), pass_placement::in(render_stage::post));
     add_pass(std::move(auto_exposure), pass_placement::in(render_stage::post));
     add_pass(std::move(tonemap), pass_placement::in(render_stage::post));
+    // The light cluster heat map, a debug view over the tonemapped image,
+    // stays in the list disabled until a tool turns it on.
+    add_pass(std::make_unique<light_cluster_heatmap_pass>(device, scene_frame_layout),
+             pass_placement::in(render_stage::post));
+    set_pass_enabled(builtin_passes::light_cluster_heatmap, false);
     if (taa)
     {
         add_pass(std::move(taa), pass_placement::in(render_stage::post));

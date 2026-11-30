@@ -102,6 +102,16 @@ namespace editor
             ImGui::Text("Directional: %u", directional);
             ImGui::Text("Point: %u", point);
             ImGui::Text("Spot: %u", spot);
+            ImGui::Text("Point and spot shaded: %u (culled %u, over budget %u)",
+                        stats.local_lights,
+                        stats.local_lights_culled,
+                        stats.local_lights_dropped);
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Local lights the camera's view shades, those whose reach lies outside\n"
+                                  "its frustum, and those dropped as the least relevant over the\n"
+                                  "graphics local_light_budget setting.");
+            }
         }
         ImGui::End();
     }

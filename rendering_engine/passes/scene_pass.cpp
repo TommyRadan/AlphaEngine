@@ -464,6 +464,12 @@ namespace rendering_engine
             m_stats->shadow_culled = shadow != nullptr ? shadow->culled : 0u;
             m_stats->point_shadow_culled = point_shadow != nullptr ? point_shadow->culled : 0u;
             m_stats->spot_shadow_culled = spot_shadow != nullptr ? spot_shadow->culled : 0u;
+            if (ctx.selected_lights != nullptr)
+            {
+                m_stats->local_lights = ctx.selected_lights->local_count();
+                m_stats->local_lights_culled = ctx.selected_lights->local_culled;
+                m_stats->local_lights_dropped = ctx.selected_lights->local_dropped;
+            }
         }
 
         // Upload this frame's blocks and publish the group with their
