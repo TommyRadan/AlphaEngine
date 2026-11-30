@@ -56,8 +56,8 @@ namespace app
         /**
          * @brief Keeps @p argc / @p argv for @ref run and prepares the process
          *        for logging: the platform's log sinks (the @c engine.log
-         *        mirror beside the executable and SDL's own diagnostics), the
-         *        log itself and the crash hook.
+         *        mirror in the per-user preference directory and SDL's own
+         *        diagnostics), the log itself and the crash hook.
          */
         application(int argc, char* argv[]);
 
