@@ -130,6 +130,9 @@ namespace rendering_engine::gpu::backend::vulkan
 
         buffer create_buffer(const buffer_descriptor& descriptor) override;
         texture create_texture(const texture_descriptor& descriptor) override;
+        texture_memory_requirements texture_memory(const texture_descriptor& descriptor) override;
+        memory_heap create_memory_heap(const memory_heap_descriptor& descriptor) override;
+        memory_usage memory_stats() const override;
         void set_texture_anisotropy(float level) override;
         sampler create_sampler(const sampler_descriptor& descriptor) override;
         shader_module create_shader_module(const shader_module_descriptor& descriptor) override;
@@ -150,6 +153,7 @@ namespace rendering_engine::gpu::backend::vulkan
         void destroy(pipeline handle) override;
         void destroy(bind_group handle) override;
         void destroy(query_set handle) override;
+        void destroy(memory_heap handle) override;
 
         void set_debug_name(buffer handle, const char* name) override;
         void set_debug_name(texture handle, const char* name) override;
@@ -466,6 +470,10 @@ namespace rendering_engine::gpu::backend::vulkan
         texture default_texture(texture_dimension dim) const noexcept;
 
     private:
+        // Fills @p record's shape and @p ii from @p descriptor, as
+        // create_texture creates it; false (logged) when it cannot be.
+        bool describe_texture(const texture_descriptor& descriptor, vk_texture& record, VkImageCreateInfo& ii);
+
         void create_default_textures();
         // The per-frame upload buffer and its ring (init), and their
         // release (quit, before the resource tables go).
@@ -558,6 +566,9 @@ namespace rendering_engine::gpu::backend::vulkan
         handle_pool<vk_pipeline> m_pipelines;
         handle_pool<vk_bind_group> m_bind_groups;
         handle_pool<vk_render_target> m_render_targets;
+        handle_pool<vk_memory_heap> m_heaps;
+        // The bytes memory_stats reports, kept as textures and heaps come and go.
+        memory_usage m_memory{};
 
         // The components, in bring-up order. quit shuts them down
         // explicitly (see quit); their destructors release nothing.

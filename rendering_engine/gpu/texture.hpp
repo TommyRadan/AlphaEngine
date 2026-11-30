@@ -67,6 +67,18 @@ namespace rendering_engine::gpu
         // uploaded asset.
         texture_usage usage{texture_usage_default};
 
+        // The memory the texture lives in. Null (the default): memory of
+        // its own, released with it. Otherwise a range of @c heap from
+        // @c heap_offset (a multiple of the alignment
+        // @c device::texture_memory reports, within the heap), which other
+        // textures may share: a frame graph places transient textures
+        // whose lifetimes do not overlap in one heap. Such a texture's
+        // contents are undefined whenever another texture of the heap was
+        // written since it was, so its first use in a frame discards them
+        // (a cleared attachment). The heap must outlive the texture.
+        memory_heap heap{};
+        uint64_t heap_offset{0};
+
         // Per-texture sampler state: the sampler a binding of this
         // texture is sampled through when the bind group names no
         // standalone @ref sampler for it. The backend resolves it at
