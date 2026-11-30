@@ -9,8 +9,9 @@
  * Code marks what it wants measured with @ref PROFILE_SCOPE, which times the enclosing scope as a zone on the
  * calling thread; @ref PROFILE_FRAME marks the start of a frame and @ref PROFILE_THREAD names the calling thread's
  * timeline. The macros compile to nothing unless @c ALPHAENGINE_PROFILING is defined, which the
- * @c ALPHAENGINE_PROFILER CMake option controls (on in Debug configurations by default), so a build without it
- * pays nothing for them. The functions below are always compiled, for the tools and tests that call them directly.
+ * @c ALPHAENGINE_PROFILER CMake option controls (on in the tools configurations, Debug and Development, by default), so
+ * a build without it pays nothing for them. The functions below are always compiled, for the tools and tests that call
+ * them directly.
  *
  * Each thread records into a ring of its own (@ref zones_per_thread zones), allocated the first time it records;
  * once full, the oldest zone is overwritten. A zone is written when it ends, under a lock only the owning thread and

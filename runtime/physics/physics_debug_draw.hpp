@@ -27,7 +27,7 @@ namespace runtime::physics
      * Call it once per frame the wireframe should show, after the physics
      * steps (the editor does, from its overlay's @c end_frame, while its
      * Helpers panel's Physics toggle is on). Like every debug-draw call it
-     * records nothing outside Debug builds.
+     * records nothing outside tools builds.
      */
     void draw_debug(const world& physics, rendering_engine::render_world& target);
 } // namespace runtime::physics

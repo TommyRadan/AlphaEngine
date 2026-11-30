@@ -239,7 +239,7 @@ namespace app
         // through the services it is handed (install_project).
         runtime::engine engine{std::move(engine_settings)};
 #ifdef ALPHAENGINE_HAS_IMGUI
-        // Debug builds draw the editor over every frame.
+        // Tools builds draw the editor over every frame.
         engine.set_overlay(editor::create_overlay());
 #endif
 

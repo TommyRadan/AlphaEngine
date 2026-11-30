@@ -37,7 +37,7 @@ namespace rendering_engine::gpu
         return nullptr;
     }
 
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
     bool device::reload_shader_modules(const std::vector<shader_module_update>& /*updates*/)
     {
         return false;

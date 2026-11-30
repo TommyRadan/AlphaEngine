@@ -41,7 +41,7 @@ namespace app
      * content root and default settings, the user's @c settings.json, the
      * environment and the command line, each overriding the one before (see
      * @c core::load_settings) — and answers @c --help. It constructs the
-     * engine, with the debug editor drawn over it in Debug builds, brings it
+     * engine, with the debug editor drawn over it in tools builds, brings it
      * up, loads the project's startup scene and installs its game modules in
      * the project's order into the persistent scene, then runs the frame loop
      * until a quit is requested and takes everything down again. A failure at

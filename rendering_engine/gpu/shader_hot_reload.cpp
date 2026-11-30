@@ -8,7 +8,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
 #include <algorithm>
 #include <cassert>
 #include <exception>
@@ -22,7 +22,7 @@
 
 namespace rendering_engine::gpu
 {
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
     namespace
     {
         // The reload create_library_shader_module registers with; see
@@ -106,7 +106,7 @@ namespace rendering_engine::gpu
         descriptor.stage = stage;
         descriptor.spirv = compile_library_shader(variant, stage);
         const shader_module module = device.create_shader_module(descriptor);
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
         if (shader_hot_reload* reload = shader_hot_reload::active();
             reload != nullptr && module.valid() && &reload->target_device() == &device)
         {
@@ -123,7 +123,7 @@ namespace rendering_engine::gpu
         return create_library_shader_module(device, variant, stage);
     }
 
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
     shader_hot_reload::shader_hot_reload(device& device, std::filesystem::path root)
         : m_device(&device), m_watcher(std::move(root)), m_last_scan(std::chrono::steady_clock::now())
     {

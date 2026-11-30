@@ -54,7 +54,7 @@ namespace rendering_engine
         struct overlay_renderer;
     }
 
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
     namespace gpu
     {
         struct shader_hot_reload;
@@ -563,8 +563,8 @@ namespace rendering_engine
         // @ref quit. Surfaced via @ref get_gpu_profiler.
         gpu_profiler m_gpu_profiler;
 
-#if _DEBUG
-        // Debug builds: the editor's ground grid, and the batches that draw
+#if defined(ALPHAENGINE_TOOLS)
+        // Tools builds: the editor's ground grid, and the batches that draw
         // the world's debug-draw list, created in @ref init. They draw
         // through mesh proxies over the material library's grid and line
         // materials, so they go (in @ref quit, and by declaration order)
@@ -572,7 +572,7 @@ namespace rendering_engine
         std::unique_ptr<debug_draw::infinite_grid> m_editor_grid;
         std::unique_ptr<debug_draw::line_batches> m_debug_lines;
 
-        // Debug-build shader hot reload over the shader library's
+        // Tools-build shader hot reload over the shader library's
         // override root (see gpu/shader_hot_reload.hpp). Installed in
         // @ref init right after the device, before any pass or template
         // creates a module, so every library module registers with it;

@@ -50,8 +50,8 @@ namespace platform
 
     window_settings::window_settings()
     {
-#ifdef _DEBUG
-        // Debug runs windowed and roomy: a larger canvas leaves space for the
+#ifdef ALPHAENGINE_TOOLS
+        // Tools builds run windowed and roomy: a larger canvas leaves space for the
         // ImGui debug panels (FPS overlay, settings inspector) without
         // crowding the scene.
         width = 1600;

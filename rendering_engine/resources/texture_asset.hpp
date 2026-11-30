@@ -30,7 +30,7 @@ namespace rendering_engine
      * resource lives exactly as long as the last live handle — this is the RAII the bare @c gpu::texture handle does
      * not have on its own. The cache itself keeps only a @c std::weak_ptr, so an asset is freed as soon as every
      * consumer drops it. An asynchronous asset carries the cache's placeholder texture until its decode lands
-     * (@ref state), and a debug build's hot reload swaps in a fresh upload
+     * (@ref state), and a tools build's hot reload swaps in a fresh upload
      * when the file changes on disk. Either way @ref generation moves:
      * consumers that baked @ref texture into a bind group compare it with
      * the generation they built against and rebuild on change (see

@@ -114,7 +114,7 @@ namespace runtime
     namespace engine_order
     {
         // stage::input
-        inline constexpr int debug_draw_expiry = -500; ///< Debug builds: the debug-draw list ages; expired entries go.
+        inline constexpr int debug_draw_expiry = -500; ///< Tools builds: the debug-draw list ages; expired entries go.
         inline constexpr int window_events = -400;     ///< The window pumps OS events onto the event bus.
         inline constexpr int input_frame = -300;       ///< @c core::input latches the frame's cursor motion.
         inline constexpr int event_queue = -200;       ///< The events buffered since the last frame are delivered.
@@ -135,7 +135,7 @@ namespace runtime
 
         // stage::update
         inline constexpr int physics_interpolation = -300; ///< Simulated nodes placed between the last two steps.
-        inline constexpr int script_reload = -200;         ///< Debug builds: changed scripts are reloaded.
+        inline constexpr int script_reload = -200;         ///< Tools builds: changed scripts are reloaded.
         inline constexpr int gltf_spawn = -100;            ///< Pending @c instantiate_gltf_when_ready spawns.
         inline constexpr int scene_update = 0;             ///< Every scene's @c on_update, in hierarchy order.
 

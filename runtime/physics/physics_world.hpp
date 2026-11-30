@@ -105,7 +105,7 @@ namespace runtime::physics
      *
      * **Debug draw.** @ref debug_lines describes every collider — green
      * dynamic (dim when asleep), blue kinematic, grey static, yellow
-     * trigger — and the last step's contact points in red. Debug builds
+     * trigger — and the last step's contact points in red. Tools builds
      * draw it on top of the scene through the debug-draw functions
      * (@ref draw_debug, physics_debug_draw.hpp), which the editor calls
      * every frame while its Helpers panel's Physics toggle is on. The world

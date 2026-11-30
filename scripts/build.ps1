@@ -18,8 +18,9 @@
     auto (default), msvc, or msys2.
 
 .PARAMETER Configuration
-    CMake build configuration. Debug, Release, RelWithDebInfo, MinSizeRel.
-    Defaults to Release.
+    CMake build configuration. Debug, Development, Release, RelWithDebInfo,
+    MinSizeRel. Defaults to Release. Development is optimised and keeps the
+    tools (the editor overlay, the profiler, hot reload) and asserts.
 
 .PARAMETER Clean
     Delete the build directory before configuring.
@@ -36,13 +37,14 @@
 .EXAMPLE
     PS> .\scripts\build.ps1
     PS> .\scripts\build.ps1 -Configuration Debug -Clean
+    PS> .\scripts\build.ps1 -Configuration Development
     PS> .\scripts\build.ps1 -Toolchain msys2
 #>
 [CmdletBinding()]
 param(
     [ValidateSet('auto','msvc','msys2')]
     [string]$Toolchain = 'auto',
-    [ValidateSet('Debug','Release','RelWithDebInfo','MinSizeRel')]
+    [ValidateSet('Debug','Development','Release','RelWithDebInfo','MinSizeRel')]
     [string]$Configuration = 'Release',
     [switch]$Clean,
     [string]$VcpkgRoot = 'C:\vcpkg',

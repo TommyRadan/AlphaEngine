@@ -22,16 +22,17 @@
 #                       run one with `AlphaEngine --project projects/<name>`
 #   *.dll               on Windows, the shared libraries the executable
 #                       loads that are not part of the OS or the GPU driver,
-#                       and in a Release-type configuration the MSVC runtime
+#                       and in every configuration but Debug the MSVC runtime
 #
 # Every path in the folder is relative to the executable, so the folder
 # works wherever it is moved. The GPU driver's Vulkan loader (vulkan-1.dll,
 # libvulkan.so.1) is the system's and never shipped. The Khronos
 # validation layer (VkLayer_khronos_validation.{dll,json}) is copied only by
-# a Debug install, and only when it was staged beside the built executable
-# (the Windows CI job does so): the engine points VK_LAYER_PATH at the
-# executable's directory when it finds the manifest there, so a Debug
-# folder stays debuggable on a machine without the Vulkan SDK, while a
+# a Debug or Development install (the configurations with the tools), and
+# only when it was staged beside the built executable (the Windows CI job
+# does so): the engine points VK_LAYER_PATH at the executable's directory
+# when it finds the manifest there, so such a folder stays debuggable on a
+# machine without the Vulkan SDK, while a
 # Release folder, which is what gets distributed, never carries a
 # development layer.
 #
@@ -89,17 +90,17 @@ if(WIN32)
         RUNTIME DESTINATION .)
 
     # The MSVC runtime (vcruntime, msvcp, ...), which lives in System32 on a
-    # machine that has it and so is excluded above. Only a Release-type
-    # executable uses the redistributable runtime; a Debug one uses the
-    # debug runtime, which is not redistributable and comes with Visual
-    # Studio.
+    # machine that has it and so is excluded above. Every configuration but
+    # Debug (Development included) uses the redistributable runtime; a Debug
+    # executable uses the debug runtime, which is not redistributable and
+    # comes with Visual Studio.
     if(MSVC)
         set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
         include(InstallRequiredSystemLibraries)
         if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
             install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}
                 DESTINATION .
-                CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
+                CONFIGURATIONS Development Release RelWithDebInfo MinSizeRel)
         endif()
     endif()
 else()
@@ -110,7 +111,7 @@ install(FILES
         "$<TARGET_FILE_DIR:AlphaEngine>/VkLayer_khronos_validation.json"
         "$<TARGET_FILE_DIR:AlphaEngine>/${CMAKE_SHARED_LIBRARY_PREFIX}VkLayer_khronos_validation${CMAKE_SHARED_LIBRARY_SUFFIX}"
     DESTINATION .
-    CONFIGURATIONS Debug
+    CONFIGURATIONS Debug Development
     OPTIONAL)
 
 install(FILES "${alpha_install_project_file}" DESTINATION .)

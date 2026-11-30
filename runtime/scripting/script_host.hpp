@@ -11,7 +11,7 @@
  * coroutine; no io, os, package or debug, and no way to load a file or
  * bytecode from a script) plus the engine API (listed in
  * runtime/scripting/lua_behavior.hpp), loads each script once, shares it
- * between the behaviours that run it, and in Debug builds reloads a script
+ * between the behaviours that run it, and in tools builds reloads a script
  * whose file changes on disk.
  *
  * Owned by @ref runtime::engine as @c engine::scripts, with the usual
@@ -39,7 +39,7 @@ namespace runtime
     /**
      * @brief Owns the Lua state and the loaded scripts; see the file notes.
      *
-     * **Hot reload.** In Debug builds the host watches the directory of every
+     * **Hot reload.** In tools builds the host watches the directory of every
      * script it has loaded from a real file (through
      * @c core::os::directory_watcher, polled twice a second of real time by
      * a system of the scheduler's @c update stage, which keeps running while
@@ -66,7 +66,7 @@ namespace runtime
         /**
          * @brief Creates the Lua state, opens its libraries, binds the engine
          *        API — its @c input over @p input and its @c time over
-         *        @p clock, which must outlive @ref quit — and, in Debug
+         *        @p clock, which must outlive @ref quit — and, in tools
          *        builds, adds the system that polls for script changes to
          *        @p systems.
          */

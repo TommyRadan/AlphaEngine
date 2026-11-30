@@ -29,7 +29,7 @@ namespace rendering_engine::debug_draw
      * scene geometry. The proxy sits at the world origin, on
      * @ref layer_editor, with no bounds (it is never culled) and no shadow.
      *
-     * The renderer creates one in Debug builds; the editor's Helpers panel
+     * The renderer creates one in tools builds; the editor's Helpers panel
      * shows and hides it.
      */
     struct infinite_grid

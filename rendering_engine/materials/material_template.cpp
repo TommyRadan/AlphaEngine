@@ -276,7 +276,7 @@ namespace rendering_engine
 
         shader_set shaders{};
 
-        // Created through the library helper so a debug build's hot
+        // Created through the library helper so a tools build's hot
         // reload can swap an edited stage in behind these handles and
         // rebuild every variant built from them in place.
         gpu::shader_variant vertex = m_descriptor.vertex_shader;

@@ -36,7 +36,7 @@ namespace rendering_engine::debug_draw
      *        proxy the debug pass draws last, every depth-tested one in one
      *        scene proxy the scene pass draws with the rest of the world.
      *
-     * The renderer owns one in Debug builds and calls @ref capture at the
+     * The renderer owns one in tools builds and calls @ref capture at the
      * start of every frame, before the frame opens, once everything this
      * frame draws has been recorded. Each batch is one line geometry in
      * world space, at the identity placement, on @ref layer_editor, with no

@@ -232,8 +232,8 @@ namespace rendering_engine::gpu::backend::vulkan
         uint32_t frames_in_flight() const noexcept override;
         uint32_t frame_slot() const noexcept override;
 
-#if defined(_DEBUG)
-        // Debug hot reload (see gpu::device). The new VkShaderModules are
+#if defined(ALPHAENGINE_TOOLS)
+        // Tools-build hot reload (see gpu::device). The new VkShaderModules are
         // created first, then every pipeline built from a replaced module
         // is rebuilt against them — the compute object, and each graphics
         // variant for the render pass, orientation and attachments it was

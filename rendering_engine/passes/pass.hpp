@@ -275,7 +275,7 @@ namespace rendering_engine
          *
          * Called once, when the pass is added to the list; the list checks
          * the order of the declarations whenever it changes (see
-         * @ref pass_list::validate), and debug builds report any publish or
+         * @ref pass_list::validate), and tools builds report any publish or
          * lookup the declarations do not cover. Defaults to declaring
          * nothing — such a pass is recorded in place but invisible to the
          * dependency check.

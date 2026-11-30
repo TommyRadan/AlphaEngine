@@ -190,7 +190,7 @@ TEST_CASE("physics: a body removed between steps leaves the other bodies in thei
     CHECK(fixture.world.body_count() == k_box_count + 1);
 }
 
-TEST_CASE("physics: the debug wireframe records every collider line on top, for one frame, in Debug builds")
+TEST_CASE("physics: the debug wireframe records every collider line on top, for one frame, in tools builds")
 {
     physics_fixture fixture{false};
     fixture.step(30);

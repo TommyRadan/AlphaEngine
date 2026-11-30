@@ -64,6 +64,17 @@
             }
         },
         {
+            "name": "development",
+            "inherits": "linux",
+            "displayName": "Development (optimised, with the tools), GCC (build-development/)",
+            "binaryDir": "${sourceDir}/build-development",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Development",
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
+            }
+        },
+        {
             "name": "release",
             "inherits": "linux",
             "displayName": "Release, GCC (build-release/)",
@@ -89,6 +100,11 @@
         {
             "name": "asan",
             "configurePreset": "asan",
+            "targets": ["AlphaEngine"]
+        },
+        {
+            "name": "development",
+            "configurePreset": "development",
             "targets": ["AlphaEngine"]
         },
         {
