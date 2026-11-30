@@ -87,5 +87,16 @@ namespace rendering_engine
          * rendering-engine init.
          */
         unsigned int parallel_draw_threshold{512};
+
+        /**
+         * @brief Whether the renderer submits each frame as two command buffers instead of one.
+         *
+         * When on, the shadow and scene stages are recorded and submitted first and the post, UI and overlay
+         * stages second, so a frame reaches the GPU in two queue submissions: the first that renders into the
+         * swapchain image waits for its acquire, and the last signals its presentation. Off by default; it
+         * exists to exercise the device's multi-submit frame, which the smoke run checks with it on. Read once
+         * during rendering-engine init.
+         */
+        bool split_submit{false};
     };
 } // namespace rendering_engine

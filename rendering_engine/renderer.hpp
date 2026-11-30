@@ -590,6 +590,10 @@ namespace rendering_engine
         // @ref frame_context::depth_prepass each @ref render.
         bool m_depth_prepass_enabled{false};
 
+        // Whether @ref render submits the frame as two command buffers
+        // (graphics_settings::split_submit), read in @ref init.
+        bool m_split_submit{false};
+
         // Pixel size the two targets above (and, through pass::resize,
         // every pass) are currently built for. @ref on_resize compares
         // against it so a resize event that repeats the live size is a

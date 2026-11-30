@@ -269,7 +269,25 @@ namespace rendering_engine
 
     void pass_list::record(gpu::command_encoder& encoder, const frame_context& ctx, pass_hooks* hooks) const
     {
+        record_range(encoder, ctx, hooks, 0, m_entries.size());
+    }
+
+    size_t pass_list::first_index_of(render_stage stage) const noexcept
+    {
         for (size_t i = 0; i < m_entries.size(); ++i)
+        {
+            if (m_entries[i].stage >= stage)
+            {
+                return i;
+            }
+        }
+        return m_entries.size();
+    }
+
+    void pass_list::record_range(
+        gpu::command_encoder& encoder, const frame_context& ctx, pass_hooks* hooks, size_t first, size_t last) const
+    {
+        for (size_t i = first; i < last && i < m_entries.size(); ++i)
         {
             const entry& e = m_entries[i];
             pass& p = *e.instance;
