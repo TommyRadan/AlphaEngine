@@ -677,6 +677,7 @@ namespace
                 [](const camera_component& c) { return perspective_of(c)->get_field_of_view(); },
                 [](camera_component& c, float value)
                 { dynamic_cast<rendering_engine::perspective_camera&>(*c.get()).set_field_of_view(value); })
+            .angle()
             .when(is_perspective)
             .field(
                 "x_magnification",
@@ -770,11 +771,13 @@ namespace
                 "inner_angle",
                 [](const light_component& c) { return light_as<rendering_engine::spot_light>(c)->inner_angle; },
                 [](light_component& c, float value) { light_as<rendering_engine::spot_light>(c)->inner_angle = value; })
+            .angle()
             .when(is_spot)
             .field(
                 "outer_angle",
                 [](const light_component& c) { return light_as<rendering_engine::spot_light>(c)->outer_angle; },
                 [](light_component& c, float value) { light_as<rendering_engine::spot_light>(c)->outer_angle = value; })
+            .angle()
             .when(is_spot);
     }
 
