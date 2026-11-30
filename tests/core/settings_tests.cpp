@@ -5,6 +5,7 @@
 
 #include <clocale>
 #include <filesystem>
+#include <initializer_list>
 #include <locale>
 #include <map>
 #include <optional>
@@ -97,6 +98,41 @@ namespace
         section.add_flag("strict", &sample_settings::strict)
             .with_cli("--test-strict", core::settings_cli_style::presence);
     }
+
+    // Raises the log level to warnings for its lifetime and collects the warnings logged meanwhile, so a test
+    // can check what a rejected value reported.
+    struct warning_capture
+    {
+        warning_capture()
+        {
+            core::logging::clear_recent_messages();
+        }
+
+        /** @brief Whether a warning logged since construction contains every one of @p parts. */
+        bool logged(std::initializer_list<std::string_view> parts) const
+        {
+            for (const core::logging::record& message : core::logging::recent_messages())
+            {
+                if (message.level != core::logging::verbosity::warn)
+                {
+                    continue;
+                }
+                bool all = true;
+                for (const std::string_view part : parts)
+                {
+                    all = all && message.text.find(part) != std::string::npos;
+                }
+                if (all)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+    private:
+        tests::scoped_log_level m_level{core::logging::verbosity::warn};
+    };
 
     core::settings_command_line_result parse(const core::settings_registry& registry,
                                              const std::vector<const char*>& args)
@@ -244,11 +280,14 @@ TEST_CASE("settings registry: settings.json applies the keys it holds and skips 
         CHECK_FALSE(values.strict);
     }
 
-    SUBCASE("a value outside its field's range is rejected and the earlier value kept")
+    SUBCASE("a value outside its field's range is rejected, not clamped, and the earlier value kept")
     {
+        const warning_capture warnings;
         CHECK(registry.apply_json(R"({"sample": {"count": 0, "scale": 9.0}})"));
         CHECK(values.count == 2);
         CHECK(values.scale == 1.0f);
+        CHECK(warnings.logged({"sample.count=0", "outside [1, 8]", "keeping 2"}));
+        CHECK(warnings.logged({"sample.scale=9", "outside [0.25, 4]", "keeping 1"}));
         CHECK(registry.apply_json(R"({"sample": {"count": 9, "scale": 0.1}})"));
         CHECK(values.count == 2);
         CHECK(values.scale == 1.0f);
@@ -309,6 +348,17 @@ TEST_CASE("settings registry: environment variables are parsed, trimmed and vali
     CHECK(values.label == "trimmed");
     CHECK(values.taste == flavour::strawberry);
 
+    // Out-of-range values are rejected, not clamped, and name the setting, the value and what is kept.
+    {
+        const warning_capture warnings;
+        environment = {{"ALPHAENGINE_TEST_COUNT", "12"}, {"ALPHAENGINE_TEST_SCALE", " 0.1 "}};
+        apply();
+        CHECK(values.count == 7);
+        CHECK(values.scale == 3.0f);
+        CHECK(warnings.logged({"ALPHAENGINE_TEST_COUNT='12'", "sample.count", "outside [1, 8]", "keeping 7"}));
+        CHECK(warnings.logged({"ALPHAENGINE_TEST_SCALE='0.1'", "sample.scale", "outside [0.25, 4]", "keeping 3"}));
+    }
+
     // Unparsable, out-of-range and blank values leave every field as it was.
     environment = {{"ALPHAENGINE_TEST_ENABLED", "perhaps"},
                    {"ALPHAENGINE_TEST_COUNT", "12"},
@@ -348,6 +398,19 @@ TEST_CASE("settings registry: command-line parsing")
         registry.apply_command_line(options);
         CHECK(values.count == 6);
         CHECK(values.taste == flavour::strawberry);
+    }
+
+    SUBCASE("an out-of-range value is rejected, not clamped, and the value from the earlier layers kept")
+    {
+        const warning_capture warnings;
+        values.count = 5;
+        values.scale = 2.0f;
+        const auto options = parse(registry, {"--test-count", "9", "--test-scale=0.1"});
+        registry.apply_command_line(options);
+        CHECK(values.count == 5);
+        CHECK(values.scale == 2.0f);
+        CHECK(warnings.logged({"--test-count='9'", "sample.count", "outside [1, 8]", "ignoring it"}));
+        CHECK(warnings.logged({"--test-scale='0.1'", "sample.scale", "outside [0.25, 4]", "ignoring it"}));
     }
 
     SUBCASE("unknown options, stray arguments and missing values are skipped")
