@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include <rendering_engine/renderables/premade_2d/label.hpp>
+#include <rendering_engine/ui/label.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -81,17 +81,17 @@ namespace
     }
 } // namespace
 
-rendering_engine::label::label(std::shared_ptr<font_asset> font, ui_material* mat, const std::string& text)
+rendering_engine::ui::label::label(std::shared_ptr<font_asset> font, ui_material* mat, const std::string& text)
     : m_font{std::move(font)}, m_batch{mat}, m_text{text},
-      m_rect{rect_transform::anchored(
-          ui_anchor::top_left, ui_anchor::top_left, core::math::vec2{0.0f, 0.0f}, core::math::vec2{0.0f, 0.0f})}
+      m_rect{layout_rect::anchored(
+          anchor::top_left, anchor::top_left, core::math::vec2{0.0f, 0.0f}, core::math::vec2{0.0f, 0.0f})}
 {
     layout();
 }
 
-rendering_engine::label::~label() = default;
+rendering_engine::ui::label::~label() = default;
 
-void rendering_engine::label::set_text(const std::string& text)
+void rendering_engine::ui::label::set_text(const std::string& text)
 {
     if (text == m_text)
     {
@@ -101,31 +101,31 @@ void rendering_engine::label::set_text(const std::string& text)
     layout();
 }
 
-const std::string& rendering_engine::label::get_text() const
+const std::string& rendering_engine::ui::label::get_text() const
 {
     return m_text;
 }
 
-void rendering_engine::label::set_color(const assets::color& color)
+void rendering_engine::ui::label::set_color(const assets::color& color)
 {
     m_color = color;
     m_dirty = true;
     changed();
 }
 
-const assets::color& rendering_engine::label::get_color() const
+const assets::color& rendering_engine::ui::label::get_color() const
 {
     return m_color;
 }
 
-void rendering_engine::label::set_position(const core::math::vec2& position)
+void rendering_engine::ui::label::set_position(const core::math::vec2& position)
 {
     m_rect.position = position;
     m_dirty = true;
     changed();
 }
 
-void rendering_engine::label::set_anchor(const core::math::vec2& anchor)
+void rendering_engine::ui::label::set_anchor(const core::math::vec2& anchor)
 {
     m_rect.anchor_min = anchor;
     m_rect.anchor_max = anchor;
@@ -133,41 +133,41 @@ void rendering_engine::label::set_anchor(const core::math::vec2& anchor)
     changed();
 }
 
-void rendering_engine::label::set_pivot(const core::math::vec2& pivot)
+void rendering_engine::ui::label::set_pivot(const core::math::vec2& pivot)
 {
     m_rect.pivot = pivot;
     m_dirty = true;
     changed();
 }
 
-void rendering_engine::label::set_rotation(float radians)
+void rendering_engine::ui::label::set_rotation(float radians)
 {
     m_rect.rotation = radians;
     m_dirty = true;
     changed();
 }
 
-const rendering_engine::rect_transform& rendering_engine::label::get_rect() const
+const rendering_engine::ui::layout_rect& rendering_engine::ui::label::get_rect() const
 {
     return m_rect;
 }
 
-core::math::vec2 rendering_engine::label::get_size() const
+core::math::vec2 rendering_engine::ui::label::get_size() const
 {
     return m_rect.size;
 }
 
-float rendering_engine::label::get_width() const
+float rendering_engine::ui::label::get_width() const
 {
     return m_rect.size.x;
 }
 
-bool rendering_engine::label::contains(const ui_rect& drawable, const core::math::vec2& point) const
+bool rendering_engine::ui::label::contains(const rect& drawable, const core::math::vec2& point) const
 {
     return m_rect.contains(drawable, point);
 }
 
-void rendering_engine::label::layout()
+void rendering_engine::ui::label::layout()
 {
     m_glyphs.clear();
     m_dirty = true;
@@ -241,7 +241,7 @@ void rendering_engine::label::layout()
     m_rect.size = core::math::vec2{std::ceil(widest), std::ceil(height)};
 }
 
-rendering_engine::ui_element_data rendering_engine::label::capture()
+rendering_engine::ui_element_data rendering_engine::ui::label::capture()
 {
     if (m_font == nullptr)
     {

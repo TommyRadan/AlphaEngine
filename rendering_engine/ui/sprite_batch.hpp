@@ -11,11 +11,11 @@
 #include <core/math/vec2.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/ui_material.hpp>
-#include <rendering_engine/renderables/premade_2d/rect_transform.hpp>
-#include <rendering_engine/renderables/premade_2d/ui_element.hpp>
+#include <rendering_engine/ui/element.hpp>
+#include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui_proxy.hpp>
 
-namespace rendering_engine
+namespace rendering_engine::ui
 {
     /**
      * @brief One textured quad for a @ref sprite_batch, in the terms the
@@ -47,7 +47,7 @@ namespace rendering_engine
      *
      * Quads are queued with @ref add and stay queued until @ref clear, so
      * a batch serves both a retained client that rebuilds its quads only
-     * when it changes (@ref label, @ref pane) and an immediate one that
+     * when it changes (@ref label, @ref panel) and an immediate one that
      * clears and refills it every frame. The quads are grouped by texture
      * in first-use order, and @ref capture hands them over in that order;
      * a texture nothing was queued for since the last @ref clear is dropped
@@ -60,7 +60,7 @@ namespace rendering_engine
      * created earlier. The textures it draws are borrowed: each must stay
      * alive until the quads using it are cleared and captured again.
      */
-    struct sprite_batch : public ui_element
+    struct sprite_batch : public element
     {
         // @p mat is the ui material the quads draw with (not owned; the
         // renderer's lives until renderer::quit).
@@ -83,7 +83,7 @@ namespace rendering_engine
          *        one whose parent is the drawable — resolves correctly.
          */
         void add(gpu::texture texture,
-                 const rect_transform& rect,
+                 const layout_rect& rect,
                  const assets::color& color,
                  const core::math::vec2& uv_min = core::math::vec2{0.0f, 0.0f},
                  const core::math::vec2& uv_max = core::math::vec2{1.0f, 1.0f});
@@ -101,4 +101,4 @@ namespace rendering_engine
         std::vector<ui_quad_group> m_groups;
         std::size_t m_quad_count{0};
     };
-} // namespace rendering_engine
+} // namespace rendering_engine::ui

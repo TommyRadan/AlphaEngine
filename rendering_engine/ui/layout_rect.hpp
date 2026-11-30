@@ -2,7 +2,7 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 /**
- * @file rect_transform.hpp
+ * @file layout_rect.hpp
  * @brief Anchored / stretched UI rects in pixel space and hit-testing them.
  *
  * UI space is the drawable in pixels: (0, 0) at the top-left corner, +x
@@ -16,10 +16,10 @@
 
 #include <core/math/vec2.hpp>
 
-namespace rendering_engine
+namespace rendering_engine::ui
 {
     /** @brief An axis-aligned rect in UI pixels. */
-    struct ui_rect
+    struct rect
     {
         core::math::vec2 min{0.0f, 0.0f};
         core::math::vec2 max{0.0f, 0.0f};
@@ -35,7 +35,7 @@ namespace rendering_engine
     };
 
     /** @brief Named anchor and pivot points, as fractions of a rect. */
-    namespace ui_anchor
+    namespace anchor
     {
         inline constexpr core::math::vec2 top_left{0.0f, 0.0f};
         inline constexpr core::math::vec2 top{0.5f, 0.0f};
@@ -46,7 +46,7 @@ namespace rendering_engine
         inline constexpr core::math::vec2 bottom_left{0.0f, 1.0f};
         inline constexpr core::math::vec2 bottom{0.5f, 1.0f};
         inline constexpr core::math::vec2 bottom_right{1.0f, 1.0f};
-    } // namespace ui_anchor
+    } // namespace anchor
 
     /**
      * @brief Where a UI element sits in its parent rect: anchors, a pivot,
@@ -65,7 +65,7 @@ namespace rendering_engine
      * instead of baking pixels: a top-level element follows the drawable
      * through a resize without being rebuilt.
      */
-    struct rect_transform
+    struct layout_rect
     {
         core::math::vec2 anchor_min{0.0f, 0.0f};
         core::math::vec2 anchor_max{0.0f, 0.0f};
@@ -81,10 +81,10 @@ namespace rendering_engine
          *        pixels large, whose @p pivot sits @p position pixels from
          *        the anchor.
          */
-        static rect_transform anchored(const core::math::vec2& anchor,
-                                       const core::math::vec2& pivot,
-                                       const core::math::vec2& position,
-                                       const core::math::vec2& size);
+        static layout_rect anchored(const core::math::vec2& anchor,
+                                    const core::math::vec2& pivot,
+                                    const core::math::vec2& position,
+                                    const core::math::vec2& size);
 
         /**
          * @brief An element filling its parent between @p anchor_min and
@@ -97,30 +97,30 @@ namespace rendering_engine
          * an element that stretches along one axis only, fill the fields
          * in directly.
          */
-        static rect_transform stretched(const core::math::vec2& anchor_min,
-                                        const core::math::vec2& anchor_max,
-                                        const core::math::vec2& inset_min = core::math::vec2{0.0f, 0.0f},
-                                        const core::math::vec2& inset_max = core::math::vec2{0.0f, 0.0f});
+        static layout_rect stretched(const core::math::vec2& anchor_min,
+                                     const core::math::vec2& anchor_max,
+                                     const core::math::vec2& inset_min = core::math::vec2{0.0f, 0.0f},
+                                     const core::math::vec2& inset_max = core::math::vec2{0.0f, 0.0f});
 
         /** @brief The element's pixel size inside @p parent. */
-        core::math::vec2 resolved_size(const ui_rect& parent) const;
+        core::math::vec2 resolved_size(const rect& parent) const;
 
         /** @brief Where the pivot lands inside @p parent, in pixels. */
-        core::math::vec2 resolved_pivot(const ui_rect& parent) const;
+        core::math::vec2 resolved_pivot(const rect& parent) const;
 
         /** @brief The element's rect inside @p parent, before @ref rotation. */
-        ui_rect resolve(const ui_rect& parent) const;
+        rect resolve(const rect& parent) const;
 
         /**
          * @brief Hit test: whether @p point (pixels, in @p parent's space)
          *        lies on the element, @ref rotation included. Edges follow
-         *        @ref ui_rect::contains.
+         *        @ref rect::contains.
          */
-        bool contains(const ui_rect& parent, const core::math::vec2& point) const;
+        bool contains(const rect& parent, const core::math::vec2& point) const;
     };
 
-    bool operator==(const rect_transform& a, const rect_transform& b);
-    bool operator!=(const rect_transform& a, const rect_transform& b);
+    bool operator==(const layout_rect& a, const layout_rect& b);
+    bool operator!=(const layout_rect& a, const layout_rect& b);
 
     /**
      * @brief Converts @p point from window coordinates (logical points,
@@ -137,5 +137,5 @@ namespace rendering_engine
      * @brief A drawable @p pixel_size pixels large as a UI rect, (0, 0) to
      *        @p pixel_size: the parent of every top-level element.
      */
-    ui_rect drawable_rect(const core::math::vec2& pixel_size);
-} // namespace rendering_engine
+    rect drawable_rect(const core::math::vec2& pixel_size);
+} // namespace rendering_engine::ui

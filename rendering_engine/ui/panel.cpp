@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include <rendering_engine/renderables/premade_2d/pane.hpp>
+#include <rendering_engine/ui/panel.hpp>
 
 #include <cstddef>
 
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/resources/texture_formats.hpp>
 
-rendering_engine::pane::pane(gpu::device& device, ui_material* mat, const core::math::vec2& size)
+rendering_engine::ui::panel::panel(gpu::device& device, ui_material* mat, const core::math::vec2& size)
     : m_device{&device}, m_batch{mat},
-      m_rect{rect_transform::anchored(ui_anchor::top_left, ui_anchor::top_left, core::math::vec2{0.0f, 0.0f}, size)}
+      m_rect{layout_rect::anchored(anchor::top_left, anchor::top_left, core::math::vec2{0.0f, 0.0f}, size)}
 {
 }
 
-rendering_engine::pane::~pane()
+rendering_engine::ui::panel::~panel()
 {
     release_owned_texture();
 }
 
-void rendering_engine::pane::release_owned_texture()
+void rendering_engine::ui::panel::release_owned_texture()
 {
     if (m_owns_texture && m_texture.valid())
     {
@@ -29,19 +29,19 @@ void rendering_engine::pane::release_owned_texture()
     m_owns_texture = false;
 }
 
-void rendering_engine::pane::set_color(const assets::color& color)
+void rendering_engine::ui::panel::set_color(const assets::color& color)
 {
     m_color = color;
     m_dirty = true;
     changed();
 }
 
-const assets::color& rendering_engine::pane::get_color() const
+const assets::color& rendering_engine::ui::panel::get_color() const
 {
     return m_color;
 }
 
-void rendering_engine::pane::set_image(const assets::image& image, assets::color_space space)
+void rendering_engine::ui::panel::set_image(const assets::image& image, assets::color_space space)
 {
     // The proxy still names the old texture until the next extraction
     // captures the quad again; no frame is drawn in between, and the
@@ -73,9 +73,9 @@ void rendering_engine::pane::set_image(const assets::image& image, assets::color
     changed();
 }
 
-void rendering_engine::pane::set_texture(gpu::texture texture,
-                                         const core::math::vec2& uv_min,
-                                         const core::math::vec2& uv_max)
+void rendering_engine::ui::panel::set_texture(gpu::texture texture,
+                                              const core::math::vec2& uv_min,
+                                              const core::math::vec2& uv_max)
 {
     release_owned_texture();
     m_texture = texture;
@@ -85,33 +85,33 @@ void rendering_engine::pane::set_texture(gpu::texture texture,
     changed();
 }
 
-const rendering_engine::rect_transform& rendering_engine::pane::get_rect() const
+const rendering_engine::ui::layout_rect& rendering_engine::ui::panel::get_rect() const
 {
     return m_rect;
 }
 
-void rendering_engine::pane::set_rect(const rect_transform& rect)
+void rendering_engine::ui::panel::set_rect(const layout_rect& rect)
 {
     m_rect = rect;
     m_dirty = true;
     changed();
 }
 
-void rendering_engine::pane::set_position(const core::math::vec2& position)
+void rendering_engine::ui::panel::set_position(const core::math::vec2& position)
 {
     m_rect.position = position;
     m_dirty = true;
     changed();
 }
 
-void rendering_engine::pane::set_size(const core::math::vec2& size)
+void rendering_engine::ui::panel::set_size(const core::math::vec2& size)
 {
     m_rect.size = size;
     m_dirty = true;
     changed();
 }
 
-void rendering_engine::pane::set_anchor(const core::math::vec2& anchor)
+void rendering_engine::ui::panel::set_anchor(const core::math::vec2& anchor)
 {
     m_rect.anchor_min = anchor;
     m_rect.anchor_max = anchor;
@@ -119,26 +119,26 @@ void rendering_engine::pane::set_anchor(const core::math::vec2& anchor)
     changed();
 }
 
-void rendering_engine::pane::set_pivot(const core::math::vec2& pivot)
+void rendering_engine::ui::panel::set_pivot(const core::math::vec2& pivot)
 {
     m_rect.pivot = pivot;
     m_dirty = true;
     changed();
 }
 
-void rendering_engine::pane::set_rotation(float radians)
+void rendering_engine::ui::panel::set_rotation(float radians)
 {
     m_rect.rotation = radians;
     m_dirty = true;
     changed();
 }
 
-bool rendering_engine::pane::contains(const ui_rect& drawable, const core::math::vec2& point) const
+bool rendering_engine::ui::panel::contains(const rect& drawable, const core::math::vec2& point) const
 {
     return m_rect.contains(drawable, point);
 }
 
-rendering_engine::ui_element_data rendering_engine::pane::capture()
+rendering_engine::ui_element_data rendering_engine::ui::panel::capture()
 {
     if (m_dirty)
     {
