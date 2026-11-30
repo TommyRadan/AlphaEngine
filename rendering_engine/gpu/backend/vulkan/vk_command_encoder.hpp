@@ -210,10 +210,7 @@ namespace rendering_engine::gpu::backend::vulkan
         std::unique_ptr<compute_pass_encoder> begin_compute_pass() override;
         void copy_buffer_to_buffer(buffer src, size_t src_offset, buffer dst, size_t dst_offset, size_t size) override;
         void clear_buffer(buffer buffer_handle, size_t offset, size_t size, uint32_t value) override;
-        void barrier(pipeline_stage src_stage,
-                     pipeline_stage dst_stage,
-                     access_flag src_access,
-                     access_flag dst_access) override;
+        void enter_states(std::span<const texture_state_use> uses) override;
         void
         copy_buffer_to_texture(buffer src, size_t src_offset, texture dst, const texture_copy_region& region) override;
         void

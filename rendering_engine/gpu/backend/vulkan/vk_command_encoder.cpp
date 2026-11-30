@@ -4,8 +4,8 @@
 /**
  * @file vk_command_encoder.cpp
  * @brief @c vk_command_encoder: a primary command buffer, the passes
- *        it begins, and the copies, barriers, timestamp queries and
- *        debug groups recorded outside a pass.
+ *        it begins, the declared states it enters, and the copies,
+ *        timestamp queries and debug groups recorded outside a pass.
  */
 
 #include <rendering_engine/gpu/backend/vulkan/vk_command_encoder.hpp>
@@ -181,32 +181,28 @@ namespace rendering_engine::gpu::backend::vulkan
         vkCmdFillBuffer(m_cmd, buf->object, m_device.host_region_offset(*buf) + offset, size, value);
     }
 
-    void vk_command_encoder::barrier(pipeline_stage src_stage,
-                                     pipeline_stage dst_stage,
-                                     access_flag src_access,
-                                     access_flag dst_access)
+    void vk_command_encoder::enter_states(std::span<const texture_state_use> uses)
     {
+        // The holds of the previous call have served their purpose if no
+        // barrier took them since: those textures may rest again.
+        m_states.release_holds();
         if (m_cmd == VK_NULL_HANDLE)
         {
             return;
         }
-        // A global memory dependency on top of the tracked states, for
-        // what the tracker does not see (memory a shader writes through
-        // a resource it only declared for reading). The engine's stage
-        // and access bits translate to the legacy Vulkan bits, which
-        // synchronization2 keeps at the same values; an unspecified
-        // stage waits for or blocks nothing.
-        VkMemoryBarrier2KHR mb{};
-        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2_KHR;
-        mb.srcStageMask = to_vk_pipeline_stage(src_stage);
-        mb.dstStageMask = to_vk_pipeline_stage(dst_stage);
-        mb.srcAccessMask = mb.srcStageMask != 0u ? to_vk_access(src_access) : 0u;
-        mb.dstAccessMask = mb.dstStageMask != 0u ? to_vk_access(dst_access) : 0u;
-        VkDependencyInfoKHR dependency{};
-        dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO_KHR;
-        dependency.memoryBarrierCount = 1;
-        dependency.pMemoryBarriers = &mb;
-        m_device.cmd_pipeline_barrier2()(m_cmd, &dependency);
+        for (const texture_state_use& use : uses)
+        {
+            const vk_texture* tex = m_device.lookup_texture(use.tex);
+            if (tex == nullptr)
+            {
+                continue;
+            }
+            const gpu::texture_track_desc desc = vk_device::track_desc(*tex);
+            if (m_states.use_texture(use.tex.id, desc, {}, use.state))
+            {
+                m_states.hold_texture(use.tex.id, desc, {});
+            }
+        }
     }
 
     void vk_command_encoder::copy_buffer_to_texture(buffer src,
@@ -367,6 +363,7 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
+        m_states.release_holds();
         m_states.rest_all();
         m_device.record_transitions(m_cmd, m_states);
     }
