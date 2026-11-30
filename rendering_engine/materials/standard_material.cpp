@@ -23,7 +23,7 @@ namespace
     //   0  baseColor   (rgb tint, a alpha)
     //   16 emissive    (rgb colour, a intensity)
     //   32 params      (x metalness, y roughness, z opacity, w occlusion strength)
-    //   48 iblParams   (x ibl enabled, y ibl intensity)
+    //   48 iblParams   (x ibl enabled, y ibl intensity, z alpha cutoff)
     // 64 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
     constexpr size_t material_ubo_size = 64;
@@ -419,6 +419,32 @@ namespace rendering_engine
         update_keywords();
     }
 
+    void standard_material::set_alpha_test(bool enabled)
+    {
+        if (m_alpha_test == enabled)
+        {
+            return;
+        }
+        m_alpha_test = enabled;
+        update_keywords();
+    }
+
+    void standard_material::set_alpha_cutoff(float cutoff)
+    {
+        m_alpha_cutoff = cutoff;
+        upload_params();
+    }
+
+    bool standard_material::alpha_test() const
+    {
+        return m_alpha_test;
+    }
+
+    float standard_material::alpha_cutoff() const
+    {
+        return m_alpha_cutoff;
+    }
+
     bool standard_material::has_tangents() const
     {
         return (keywords() & keyword_bit(material_keyword::has_tangents)) != 0;
@@ -444,6 +470,10 @@ namespace rendering_engine
         if (m_skinned)
         {
             mask |= keyword_bit(material_keyword::skinned);
+        }
+        if (m_alpha_test)
+        {
+            mask |= keyword_bit(material_keyword::alpha_test);
         }
         if (m_albedo_map.bound())
         {
@@ -578,6 +608,7 @@ namespace rendering_engine
         // intensity multiplier the shader applies to the ambient term.
         payload[12] = m_environment != nullptr ? 1.0f : 0.0f;
         payload[13] = m_ibl_intensity;
+        payload[14] = m_alpha_cutoff;
 
         device().write_buffer(m_material_ubo, payload.data(), material_ubo_size, 0);
     }

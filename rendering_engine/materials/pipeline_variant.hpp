@@ -131,6 +131,15 @@ namespace rendering_engine
         // keeps a zero keyword mask and the SPIR-V it always had. Set
         // from @ref material_params::fog.
         no_fog = 1u << 10,
+
+        // Alpha-tested (cut-out) surface: the fragment stage discards
+        // where the surface alpha falls below the material's cutoff and
+        // writes the rest fully opaque. A variant with it stays out of the
+        // depth pre-pass (whose depth-only pipelines have no fragment
+        // stage to discard in), and the shadow passes draw its casters
+        // through their alpha-tested pipeline. Only the standard material
+        // sets it.
+        alpha_test = 1u << 11,
     };
 
     constexpr uint32_t keyword_bit(material_keyword keyword)
@@ -138,7 +147,7 @@ namespace rendering_engine
         return static_cast<uint32_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 11;
+    constexpr uint32_t material_keyword_count = 12;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -153,6 +162,7 @@ namespace rendering_engine
         material_keyword::wireframe,
         material_keyword::skinned,
         material_keyword::no_fog,
+        material_keyword::alpha_test,
     };
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
@@ -182,6 +192,8 @@ namespace rendering_engine
             return "SKINNED";
         case material_keyword::no_fog:
             return "NO_FOG";
+        case material_keyword::alpha_test:
+            return "ALPHA_TEST";
         }
         return "";
     }
