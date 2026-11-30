@@ -91,7 +91,7 @@ namespace runtime::physics
         // factory, collision dispatch tables).
         int g_jolt_users = 0;
 
-        void jolt_trace(const char* format, ...)
+        ALPHAENGINE_PRINTF_FORMAT(1, 2) void jolt_trace(const char* format, ...)
         {
             char message[512]{};
             va_list args;
