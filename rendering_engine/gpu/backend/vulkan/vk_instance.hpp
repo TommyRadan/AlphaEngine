@@ -29,7 +29,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // Create the instance at the API version the loader and the
         // backend agree on (1.3), with the window
         // system's extensions, the portability enumeration and
-        // VK_EXT_debug_utils when they are exposed, and in Debug builds
+        // VK_EXT_debug_utils when they are exposed, and in tools builds
         // the Khronos validation layer. Throws when the loader is too
         // old or vkCreateInstance fails.
         void create_instance(const std::vector<const char*>& window_extensions);

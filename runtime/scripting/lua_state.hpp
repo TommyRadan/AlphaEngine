@@ -165,7 +165,7 @@ namespace runtime
         sol::state lua;
         std::map<std::string, std::unique_ptr<scripting::script_class>, std::less<>> scripts;
 
-        /** @brief A directory holding loaded scripts, polled for changes (Debug builds). */
+        /** @brief A directory holding loaded scripts, polled for changes (tools builds). */
         struct watch
         {
             std::string directory;

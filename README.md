@@ -27,7 +27,7 @@ required for them:
 - nlohmann/json (`v3.11.3`)
 - glslang (`15.0.0`)
 - Vulkan Memory Allocator (`v3.4.0`)
-- Dear ImGui (`v1.92.8-docking`, Debug builds only)
+- Dear ImGui (`v1.92.8-docking`, Debug and Development builds only)
 - ImGuizmo
 - Jolt Physics (`v5.6.0`)
 - KTX-Software (`v4.4.2`)
@@ -46,7 +46,13 @@ Vendored under `vendor/`: stb and cgltf.
 .\scripts\build.ps1 -Configuration Debug
 ```
 
-`build.ps1` also takes `-Configuration Release` (the default) and `-Clean`.
+`build.ps1` also takes `-Configuration Release` (the default), `-Configuration
+Development` and `-Clean`.
+
+The configurations: **Debug** is unoptimised, with the tools (the editor
+overlay, the CPU profiler, hot reload, the validation layer) and asserts;
+**Development** is optimised with debug information, with the tools and
+asserts; **Release** is optimised, with neither, and is what ships.
 
 **Linux**
 

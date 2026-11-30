@@ -38,7 +38,7 @@ namespace
     constexpr const char* k_default_category = "engine";
     constexpr const char* k_level_environment_variable = "ALPHAENGINE_LOG_LEVEL";
 
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
     constexpr verbosity k_default_level = verbosity::debug;
 #else
     constexpr verbosity k_default_level = verbosity::info;

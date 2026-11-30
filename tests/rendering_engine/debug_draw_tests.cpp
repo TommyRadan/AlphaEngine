@@ -18,7 +18,7 @@
 
 // The debug-draw list and the shapes the immediate-mode functions record into it run without a GPU: the list is a
 // plain container a default-constructed render_world owns, and the shapes are built through the detail functions,
-// which every build compiles (the public wrappers record only in Debug builds).
+// which every build compiles (the public wrappers record only in tools builds).
 
 namespace
 {
@@ -279,7 +279,7 @@ TEST_CASE("debug draw: an arrow records its shaft and four barbs at the tip")
     CHECK(empty.lines(true).size() == 1);
 }
 
-TEST_CASE("debug draw: the functions record into the world's list in Debug builds only")
+TEST_CASE("debug draw: the functions record into the world's list in tools builds only")
 {
     rendering_engine::render_world world;
     dd::line(world, math::vec3{}, math::vec3{1.0f, 0.0f, 0.0f}, k_white);

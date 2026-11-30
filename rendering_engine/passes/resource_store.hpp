@@ -12,7 +12,7 @@
  * other's type. The names the passes declare through
  * @ref pass_io_builder are the keys' names, so a declared dependency and
  * the value that travels along it are one thing: the pass list validates
- * the order of those names, and a debug build checks every publish and
+ * the order of those names, and a tools build checks every publish and
  * lookup a pass makes against what it declared.
  */
 
@@ -239,7 +239,7 @@ namespace rendering_engine
          *        it declared, or null for none.
          *
          * The pass list sets it around every pass's @c prepare and
-         * @c record. In debug builds a publish under a name the pass did
+         * @c record. In tools builds a publish under a name the pass did
          * not declare as a write, or a lookup of a name it did not declare
          * at all, is reported as an error, once per pass and name, so a
          * declaration cannot drift from what the pass does. The renderer's
@@ -247,7 +247,7 @@ namespace rendering_engine
          */
         void set_declared_access(const char* pass_name, const pass_io_builder* declared) noexcept
         {
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
             m_pass_name = pass_name;
             m_declared = declared;
 #else
@@ -286,7 +286,7 @@ namespace rendering_engine
         // @p type; null otherwise.
         const void* find_slot(std::string_view name, const std::type_info& type) const;
 
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
         // Reports, once per pass and name, an access the current pass did
         // not declare.
         void check_access(std::string_view name, bool publishing) const;

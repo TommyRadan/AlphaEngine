@@ -17,8 +17,8 @@
  * this module; the executable creates the editor and installs it on the
  * engine as its @ref runtime::overlay.
  *
- * Debug builds only: ImGui and ImGuizmo are linked, and
- * @c ALPHAENGINE_HAS_IMGUI defined, for Debug configurations alone (see
+ * Tools builds only: ImGui and ImGuizmo are linked, and
+ * @c ALPHAENGINE_HAS_IMGUI defined, in Debug and Development alone (see
  * the root CMakeLists.txt). Every translation unit of the module
  * compiles to nothing without that macro, so a caller includes this
  * header and calls @ref create_overlay under the same guard.

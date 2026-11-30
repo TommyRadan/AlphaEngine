@@ -9,7 +9,7 @@
  *        @c vk_device::create_overlay_renderer, which builds it.
  *
  * Compiled only when the build links ImGui (@c ALPHAENGINE_HAS_IMGUI,
- * Debug configurations); otherwise the device has no overlay renderer.
+ * tools configurations); otherwise the device has no overlay renderer.
  */
 
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>

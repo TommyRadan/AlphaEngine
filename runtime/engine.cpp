@@ -327,8 +327,8 @@ namespace runtime
         // asset's release) go to and the renderer its glTF materials are
         // built through.
         assets->init(*gpu, *renderer);
-#if _DEBUG
-        // Debug builds reload a texture whose file under the content root
+#if defined(ALPHAENGINE_TOOLS)
+        // Tools builds reload a texture whose file under the content root
         // changes on disk (polled from assets->pump()).
         assets->enable_hot_reload(content_root);
 #endif
@@ -421,7 +421,7 @@ namespace runtime
         // through event_bus::enqueue since the last frame, then upload the
         // asynchronous asset loads whose decodes have landed, so a texture
         // that finished decoding is drawn this frame.
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
         // Before anything records this frame, age what the debug-draw
         // functions recorded by the frame's game time (none while paused)
         // and drop what expired: an entry drawn for no duration was drawn

@@ -2,8 +2,9 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 # The debug editor. Every translation unit compiles to nothing unless
-# ALPHAENGINE_HAS_IMGUI is defined (Debug configurations; see the root
-# CMakeLists.txt, which links ImGui and ImGuizmo for Debug only).
+# ALPHAENGINE_HAS_IMGUI is defined (the tools configurations, Debug and
+# Development; see the root CMakeLists.txt, which links ImGui and ImGuizmo
+# for those only).
 target_sources(alpha_editor PRIVATE
     console_panel.cpp
     debug_visuals.cpp

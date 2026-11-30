@@ -32,13 +32,13 @@
  * with the scene and hidden behind whatever is nearer. All geometry is
  * one-pixel lines in world space.
  *
- * Debug builds only: in any other build @ref enabled is false and every
+ * Tools builds only: in any other build @ref enabled is false and every
  * function compiles to nothing, so calls cost nothing there.
  */
 namespace rendering_engine::debug_draw
 {
-    // Whether the functions below record anything: in Debug builds only.
-#if _DEBUG
+    // Whether the functions below record anything: in tools builds only.
+#if defined(ALPHAENGINE_TOOLS)
     inline constexpr bool enabled = true;
 #else
     inline constexpr bool enabled = false;

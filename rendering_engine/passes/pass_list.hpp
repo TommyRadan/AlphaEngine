@@ -47,8 +47,8 @@ namespace rendering_engine
         post,
         // The game UI, composited over the swapchain.
         ui,
-        // Tool overlays on top of everything: the debug pass in Debug
-        // builds.
+        // Tool overlays on top of everything: the debug pass in tools
+        // builds (Debug and Development).
         overlay,
     };
 

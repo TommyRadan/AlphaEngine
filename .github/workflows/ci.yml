@@ -534,7 +534,7 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
-  # build: Windows MSVC build matrix (Debug + Release), building the default
+  # build: Windows MSVC build matrix (Debug, Development, Release), building the default
   # target (AlphaEngine, with every game module), then the demo target
   # (alpha_demos) and the unit tests (alpha_tests), which the default build
   # leaves out, and running the unit tests. The Vulkan SDK is an
@@ -557,7 +557,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        configuration: [Debug, Release]
+        configuration: [Debug, Development, Release]
     env:
       VULKAN_SDK_VERSION: "1.3.296.0"
       SCCACHE_VERSION: "0.18.0"
@@ -655,9 +655,9 @@ jobs:
           key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: fetchcontent-${{ runner.os }}-
 
-      # Keyed on configuration (this job is always MSVC) so the Debug and
-      # Release legs, which compile different object files, never share or
-      # overwrite each other's cache entry.
+      # Keyed on configuration (this job is always MSVC) so the legs,
+      # which compile different object files, never share or overwrite
+      # each other's cache entry.
       - name: Cache sccache
         uses: actions/cache@v4
         with:
@@ -669,11 +669,12 @@ jobs:
         shell: pwsh
         run: |
           $ciArgs = @()
-          if ('${{ matrix.configuration }}' -eq 'Debug')
+          if ('${{ matrix.configuration }}' -ne 'Release')
           {
-            # /Zi (CMake's default here) shares one PDB via mspdbsrv,
-            # which sccache can't key per object; /Z7 embeds it in each
-            # .obj instead. Release already has no debug-info flag.
+            # /Zi (the default of Debug and Development) shares one PDB
+            # via mspdbsrv, which sccache can't key per object; /Z7
+            # embeds it in each .obj instead. Release has no debug-info
+            # flag.
             $ciArgs = @('-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded')
           }
           cmake -S . -B build `
@@ -724,10 +725,10 @@ jobs:
       # at the executable directory when it spots the bundled manifest,
       # before it creates the GPU device, so dropping these files next
       # to AlphaEngine.exe is enough to enable validation at runtime.
-      # Release builds do not ship the layer — validation is a
-      # debug-time aid.
+      # Release builds do not ship the layer — validation is a tool, for
+      # Debug and Development.
       - name: Stage validation layer
-        if: matrix.configuration == 'Debug'
+        if: matrix.configuration != 'Release'
         shell: pwsh
         run: |
           $sdkBin = "$env:VULKAN_SDK\Bin"
@@ -744,19 +745,21 @@ jobs:
           }
 
       # The install folder and the zip package (cmake/packaging.cmake): the
-      # executable, its project and content, the MSVC runtime in Release,
-      # and the validation layer staged above only in Debug.
+      # executable, its project and content, the MSVC runtime outside
+      # Debug, and the validation layer staged above outside Release.
       - name: Install and package
         shell: pwsh
         run: |
           cmake --install build --prefix install-test
           if ($LASTEXITCODE -ne 0) { throw "cmake --install failed" }
           $expected = @("AlphaEngine.exe", "project.json", "content", "projects\showcase\project.json")
-          if ("${{ matrix.configuration }}" -eq "Debug") {
+          if ("${{ matrix.configuration }}" -ne "Release") {
             $expected += "VkLayer_khronos_validation.json"
           } else {
-            $expected += "vcruntime140.dll"
             if (Test-Path "install-test\VkLayer_khronos_validation.json") { throw "Release install carries the validation layer" }
+          }
+          if ("${{ matrix.configuration }}" -ne "Debug") {
+            $expected += "vcruntime140.dll"
           }
           foreach ($f in $expected) {
             if (-not (Test-Path (Join-Path "install-test" $f))) { throw "Missing install-test\$f" }
@@ -806,7 +809,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        configuration: [Debug, Release]
+        configuration: [Debug, Development, Release]
     env:
       VULKAN_SDK_VERSION: "1.3.296.0"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -857,9 +860,8 @@ jobs:
           key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: fetchcontent-${{ runner.os }}-
 
-      # Keyed on configuration so the Debug and Release legs, which
-      # compile different object files, never share or overwrite each
-      # other's cache entry.
+      # Keyed on configuration so the legs, which compile different
+      # object files, never share or overwrite each other's cache entry.
       - name: Cache ccache
         uses: actions/cache@v4
         with:

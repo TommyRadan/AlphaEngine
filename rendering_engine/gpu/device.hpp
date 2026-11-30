@@ -553,8 +553,8 @@ namespace rendering_engine::gpu
         // a build that does not link ImGui.
         virtual std::unique_ptr<overlay_renderer> create_overlay_renderer();
 
-#if defined(_DEBUG)
-        // -- Shader hot reload (debug builds) ------------------------------
+#if defined(ALPHAENGINE_TOOLS)
+        // -- Shader hot reload (tools builds) ------------------------------
 
         // Swap @c spirv in behind each live module of @p updates, keeping
         // every handle, and rebuild every pipeline created from one of

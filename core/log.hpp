@@ -18,7 +18,7 @@
  * @endcode
  *
  * Levels: messages below the effective level are dropped before formatting. The level is resolved by
- * @ref core::logging::init from the build type (@c debug in Debug builds, @c info otherwise) and the
+ * @ref core::logging::init from the build type (@c debug in tools builds, @c info otherwise) and the
  * @c ALPHAENGINE_LOG_LEVEL environment variable — a level name, optionally followed by per-category overrides,
  * e.g. @c "info,gpu=trace". Level names are case-insensitive.
  *
@@ -80,7 +80,7 @@
 /** @brief Logs a trace message (printf-style): per-frame / per-draw detail, off unless explicitly enabled. */
 #define LOG_TRC(...)                                                                                                   \
     core::logging::message(core::logging::verbosity::trace, LOG_CATEGORY, __FILE__, __LINE__, __VA_ARGS__)
-/** @brief Logs a debug message (printf-style): resource loads, state changes; on by default in Debug builds. */
+/** @brief Logs a debug message (printf-style): resource loads, state changes; on by default in tools builds. */
 #define LOG_DBG(...)                                                                                                   \
     core::logging::message(core::logging::verbosity::debug, LOG_CATEGORY, __FILE__, __LINE__, __VA_ARGS__)
 /** @brief Logs an informational message (printf-style). */

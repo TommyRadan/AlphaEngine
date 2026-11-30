@@ -62,7 +62,7 @@ namespace rendering_engine::gpu::shader_library
             return &*it;
         }
 
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
         // On-disk override state. The root is resolved lazily on the first
         // lookup (environment variable, else the build-time source
         // directory); set_override_root replaces it. Files read from disk
@@ -159,7 +159,7 @@ namespace rendering_engine::gpu::shader_library
 
     std::string_view source(std::string_view path)
     {
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
         if (const std::string* text = override_source(path); text != nullptr)
         {
             return *text;
@@ -174,7 +174,7 @@ namespace rendering_engine::gpu::shader_library
 
     bool contains(std::string_view path)
     {
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
         if (override_source(path) != nullptr)
         {
             return true;
@@ -197,7 +197,7 @@ namespace rendering_engine::gpu::shader_library
 
     void set_override_root(const std::filesystem::path& root)
     {
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
         override_state& state = overrides();
         state.resolved = true;
         state.root = root;
@@ -211,7 +211,7 @@ namespace rendering_engine::gpu::shader_library
 
     void refresh(std::string_view path)
     {
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
         override_state& state = overrides();
         if (const auto cached = state.files.find(path); cached != state.files.end())
         {
@@ -224,7 +224,7 @@ namespace rendering_engine::gpu::shader_library
 
     const std::filesystem::path& override_root()
     {
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
         resolve_override_root();
         return overrides().root;
 #else

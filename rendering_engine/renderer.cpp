@@ -150,8 +150,8 @@ void rendering_engine::renderer::init(const render_services& services)
     m_services = services;
     gpu::device& device = *services.device;
 
-#if _DEBUG
-    // Debug builds watch the directory the shader library reads its
+#if defined(ALPHAENGINE_TOOLS)
+    // Tools builds watch the directory the shader library reads its
     // overrides from (the source tree's shaders/, or
     // ALPHAENGINE_SHADER_DIR) and swap an edited shader into every
     // pipeline built from it. Installed before the passes and templates
@@ -289,7 +289,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // slot 0; it follows the drawable through pass::resize.
     auto ui = std::make_unique<ui_pass>(device, width, height);
     const gpu::bind_group_layout ui_frame_layout = ui->frame_bind_group_layout();
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
     // The debug pass draws the overlay mesh proxies and the editor's ImGui
     // frame on top of the game UI, binding the scene pass's unjittered
     // camera group so the gizmos project without the TAA jitter.
@@ -338,7 +338,7 @@ void rendering_engine::renderer::init(const render_services& services)
     }
     add_pass(std::move(fxaa), pass_placement::in(render_stage::post));
     add_pass(std::move(ui), pass_placement::in(render_stage::ui));
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
     add_pass(std::move(debug), pass_placement::in(render_stage::overlay));
 #endif
 
@@ -357,10 +357,10 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::grading_lut.name);
     rebuild_pass_list();
 
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
     // The editor's ground grid, a mesh proxy the scene pass draws
     // (depth-tested), and the batches the world's debug-draw list is drawn
-    // through (see render). Debug-only, like the debug pass the on-top
+    // through (see render). Tools-only, like the debug pass the on-top
     // lines need.
     m_editor_grid = std::make_unique<debug_draw::infinite_grid>(*this);
     m_debug_lines = std::make_unique<debug_draw::line_batches>(m_world, device, m_materials);
@@ -377,7 +377,7 @@ void rendering_engine::renderer::quit()
     // resizes goes away.
     m_window_resized_subscription.reset();
 
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
     // Nothing reloads during teardown; the modules it tracks go with
     // their owners below.
     m_shader_hot_reload.reset();
@@ -448,7 +448,7 @@ void rendering_engine::renderer::render()
     PROFILE_SCOPE("render");
     auto& gpu = *m_services.device;
 
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
     // Pick up shader edits between frames: a rebuilt pipeline replaces
     // the old one behind its handle before this frame binds anything,
     // and the old objects are released once the frames using them have
@@ -882,7 +882,7 @@ rendering_engine::line_material& rendering_engine::renderer::get_debug_line_mate
 
 rendering_engine::debug_draw::infinite_grid* rendering_engine::renderer::editor_grid() noexcept
 {
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
     return m_editor_grid.get();
 #else
     return nullptr;

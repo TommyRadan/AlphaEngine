@@ -4,15 +4,15 @@
 /**
  * @file shader_hot_reload.hpp
  * @brief Shader modules created from the shader library, and the
- *        debug-build hot reload that keeps them in step with the source
+ *        Tools-build hot reload that keeps them in step with the source
  *        tree.
  *
  * @ref create_library_shader_module is how the renderer turns a library
  * shader into a module: it compiles the variant and creates the module,
- * and in a debug build it also registers the module with the
+ * and in a tools build it also registers the module with the
  * @ref shader_hot_reload installed for the device, if any.
  *
- * The hot reload (debug builds only) watches the directory the shader
+ * The hot reload (tools builds only) watches the directory the shader
  * library's override root points at — the source tree's @c shaders/, or
  * @c ALPHAENGINE_SHADER_DIR — through a polling
  * @ref core::os::directory_watcher, about once a second. When files
@@ -37,7 +37,7 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -56,7 +56,7 @@ namespace rendering_engine::gpu
      * @brief Compile the library shader @p variant for @p stage and create
      *        its module on @p device.
      *
-     * In a debug build, a module created while a @ref shader_hot_reload
+     * In a tools build, a module created while a @ref shader_hot_reload
      * is installed for @p device is registered with it, so an edit of its
      * source (or of anything it includes) reaches the module and every
      * pipeline built from it without a restart.
@@ -69,9 +69,9 @@ namespace rendering_engine::gpu
     /** @brief @ref create_library_shader_module for @p path with no defines. */
     shader_module create_library_shader_module(device& device, std::string_view path, shader_stage stage);
 
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
     /**
-     * @brief Debug-build shader hot reload over one device (see the file
+     * @brief Tools-build shader hot reload over one device (see the file
      *        comment).
      *
      * Constructing one installs it as the reload

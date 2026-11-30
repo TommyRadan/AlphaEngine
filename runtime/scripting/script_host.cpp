@@ -23,7 +23,7 @@ namespace
 {
     namespace scripting = runtime::scripting;
 
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
     constexpr bool k_hot_reload = true;
 #else
     constexpr bool k_hot_reload = false;

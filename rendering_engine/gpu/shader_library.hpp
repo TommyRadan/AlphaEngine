@@ -13,7 +13,7 @@
  * names are what a shader's @c #include directive resolves against, so
  * a shader includes @c "include/fog.glsl" no matter where it lives.
  *
- * Debug builds can additionally read shaders from disk: when an
+ * Tools builds can additionally read shaders from disk: when an
  * override root is set (the @c ALPHAENGINE_SHADER_DIR environment
  * variable, else the source tree's @c shaders/ directory baked in at
  * build time) and @c <root>/<path> exists, its contents win over the
@@ -57,7 +57,7 @@ namespace rendering_engine::gpu::shader_library
 
     /**
      * @brief Set (or, with an empty path, clear) the on-disk override
-     *        root for this process. Debug builds only; a no-op in
+     *        root for this process. Tools builds only; a no-op in
      *        release builds.
      */
     void set_override_root(const std::filesystem::path& root);
@@ -71,7 +71,7 @@ namespace rendering_engine::gpu::shader_library
     /**
      * @brief Forget the on-disk text read for @p path, so the next
      *        lookup reads the file again (or falls back to the embedded
-     *        copy when it is gone). Debug builds only; a no-op in release
+     *        copy when it is gone). Tools builds only; a no-op in release
      *        builds and for a path whose text was never read. Views
      *        returned earlier stay valid: the old text is retired, not
      *        freed.

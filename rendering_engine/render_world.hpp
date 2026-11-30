@@ -322,7 +322,7 @@ namespace rendering_engine
          *        recorded into this world and has not yet expired.
          *
          * The engine ages it once per tick (@ref debug_draw::draw_list::advance);
-         * in Debug builds the renderer draws its segments through its debug
+         * in tools builds the renderer draws its segments through its debug
          * line proxies and the editor draws its text labels. It stays empty
          * in other builds, where the functions compile to nothing.
          */

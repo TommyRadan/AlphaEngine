@@ -30,7 +30,7 @@ namespace rendering_engine
 
     void* resource_store::publish_slot(std::string_view name, const std::type_info& type, std::size_t size)
     {
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
         check_access(name, true);
 #endif
         auto it = m_slots.find(name);
@@ -53,7 +53,7 @@ namespace rendering_engine
 
     const void* resource_store::find_slot(std::string_view name, const std::type_info& type) const
     {
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
         check_access(name, false);
 #endif
         const auto it = m_slots.find(name);
@@ -72,7 +72,7 @@ namespace rendering_engine
         return it->second.storage.get();
     }
 
-#if _DEBUG
+#if defined(ALPHAENGINE_TOOLS)
     void resource_store::check_access(std::string_view name, bool publishing) const
     {
         if (m_declared == nullptr)

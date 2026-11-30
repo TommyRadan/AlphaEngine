@@ -18,15 +18,76 @@ endif()
 
 project(AlphaEngine C CXX)
 
-if(NOT CMAKE_BUILD_TYPE)
+# The build configurations:
+#
+#   Debug        unoptimised (-O0, /Od), with the tools and asserts
+#   Development  optimised with debug information (RelWithDebInfo's flags
+#                without NDEBUG), with the tools and asserts
+#   Release      optimised, with neither (NDEBUG); what gets shipped
+#
+# RelWithDebInfo and MinSizeRel stay available with CMake's own flags and,
+# like Release, without the tools. Development's compiler and linker flags
+# are RelWithDebInfo's with the NDEBUG definition taken out, so assert()
+# and the asserts of the fetched libraries that key on NDEBUG stay on; a
+# multi-config generator (Visual Studio, Ninja Multi-Config) lists it
+# among its configurations, and an imported target with no Development
+# variant resolves to its RelWithDebInfo, then its Release one. project()
+# leaves an empty cache entry for the flags of a configuration CMake does
+# not know, so an empty entry is filled here; one given a value is kept.
+get_property(ALPHAENGINE_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(ALPHAENGINE_MULTI_CONFIG)
+    if(NOT "Development" IN_LIST CMAKE_CONFIGURATION_TYPES)
+        list(APPEND CMAKE_CONFIGURATION_TYPES Development)
+        set(CMAKE_CONFIGURATION_TYPES "${CMAKE_CONFIGURATION_TYPES}" CACHE STRING
+            "The configurations a multi-config generator builds" FORCE)
+    endif()
+elseif(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug)
 endif()
+foreach(lang IN ITEMS C CXX)
+    if("${CMAKE_${lang}_FLAGS_DEVELOPMENT}" STREQUAL "")
+        string(REGEX REPLACE "[-/]D *NDEBUG" "" flags "${CMAKE_${lang}_FLAGS_RELWITHDEBINFO}")
+        string(REGEX REPLACE "  +" " " flags "${flags}")
+        string(STRIP "${flags}" flags)
+        set(CMAKE_${lang}_FLAGS_DEVELOPMENT "${flags}" CACHE STRING
+            "Flags the ${lang} compiler uses in the Development configuration" FORCE)
+    endif()
+endforeach()
+foreach(kind IN ITEMS EXE SHARED MODULE STATIC)
+    if("${CMAKE_${kind}_LINKER_FLAGS_DEVELOPMENT}" STREQUAL "")
+        set(CMAKE_${kind}_LINKER_FLAGS_DEVELOPMENT "${CMAKE_${kind}_LINKER_FLAGS_RELWITHDEBINFO}" CACHE STRING
+            "Linker flags of the Development configuration" FORCE)
+    endif()
+endforeach()
+mark_as_advanced(CMAKE_C_FLAGS_DEVELOPMENT CMAKE_CXX_FLAGS_DEVELOPMENT CMAKE_EXE_LINKER_FLAGS_DEVELOPMENT
+    CMAKE_SHARED_LINKER_FLAGS_DEVELOPMENT CMAKE_MODULE_LINKER_FLAGS_DEVELOPMENT CMAKE_STATIC_LINKER_FLAGS_DEVELOPMENT)
+set(CMAKE_MAP_IMPORTED_CONFIG_DEVELOPMENT RelWithDebInfo Release "")
+# MSVC's debug information: CMake's default gives Debug and RelWithDebInfo
+# a program database (/Zi) and Development nothing, so Development is
+# added to it here; a value given on the command line (CI's Embedded, /Z7)
+# applies to every configuration as it is.
+if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo,Development>:ProgramDatabase>")
+endif()
+
+# The tools: the editor overlay (Dear ImGui and ImGuizmo), the CPU
+# profiler's zones (by default; see ALPHAENGINE_PROFILER below), shader,
+# script and texture hot reload, the validation layer, the debug-draw pass
+# and the editor's ground grid. ALPHAENGINE_TOOLS_ENABLED is the one
+# condition every tools gate of the build uses, a generator expression so
+# a multi-config generator agrees with a single-config one: true in Debug
+# and Development. The ALPHAENGINE_TOOLS definition it adds to alpha_core,
+# public so every module and the code built on them sees it, is the gate
+# the C++ code tests (#if defined(ALPHAENGINE_TOOLS)).
+set(ALPHAENGINE_TOOLS_ENABLED "$<CONFIG:Debug,Development>")
 
 # Add debug definitions and flags. Use generator expressions so this works
 # correctly with multi-config generators (e.g. Visual Studio) where
-# CMAKE_BUILD_TYPE is empty at configure time. With CMP0141 NEW and
-# CMAKE_MSVC_DEBUG_INFORMATION_FORMAT unset, MSVC Debug already gets
-# ProgramDatabase (/Zi) as CMake's own default, so only /Od is added here.
+# CMAKE_BUILD_TYPE is empty at configure time. With CMP0141 NEW, MSVC
+# Debug gets its debug information from CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
+# above, so only /Od is added here. _DEBUG marks the unoptimised Debug
+# configuration alone (MSVC's debug runtime defines it as well); the
+# engine's tools gate is ALPHAENGINE_TOOLS, not _DEBUG.
 add_compile_definitions($<$<CONFIG:Debug>:_DEBUG>)
 if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     add_compile_options($<$<CONFIG:Debug>:/Od>)
@@ -95,7 +156,7 @@ include_directories(${CMAKE_SOURCE_DIR})
 #                   drawing
 #   alpha_world     scenes, nodes, components, physics, animation,
 #                   scripting, serialisation, reflection and the engine
-#   alpha_editor    the ImGui panels and gizmos (Debug; see below)
+#   alpha_editor    the ImGui panels and gizmos (tools builds; see below)
 #   alpha_app       the application: the project it runs, the engine, the
 #                   frame loop and the start-up and shutdown around them
 #
@@ -149,7 +210,7 @@ target_link_libraries(alpha_assets PUBLIC alpha_core)
 target_link_libraries(alpha_render PUBLIC alpha_core alpha_rhi alpha_assets)
 target_link_libraries(alpha_world PUBLIC alpha_core alpha_platform alpha_assets alpha_render)
 target_link_libraries(alpha_editor PUBLIC alpha_world)
-# The application draws the editor over the engine in Debug builds; nothing
+# The application draws the editor over the engine in tools builds; nothing
 # that builds on the application sees the editor's headers.
 target_link_libraries(alpha_app PUBLIC alpha_world PRIVATE alpha_editor)
 target_link_libraries(alpha_game PUBLIC alpha_app)
@@ -242,19 +303,21 @@ endfunction()
 alpha_windows_manifest(AlphaEngine)
 alpha_windows_manifest(alpha_tests)
 
+target_compile_definitions(alpha_core PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_TOOLS>)
+
 # The CPU profiler's zone macros (core/profiler.hpp). "auto" defines
-# ALPHAENGINE_PROFILING for Debug configurations only (a generator
-# expression, so multi-config generators agree), "on" for every
+# ALPHAENGINE_PROFILING in the tools configurations (Debug and
+# Development, ALPHAENGINE_TOOLS_ENABLED), "on" for every
 # configuration and "off" for none; without the definition PROFILE_SCOPE,
 # PROFILE_FRAME and PROFILE_THREAD compile to nothing. The definition is
 # public on alpha_core, so every module that includes the header sees the
 # same value.
 set(ALPHAENGINE_PROFILER "auto" CACHE STRING
-    "CPU profiler zones: auto (Debug configurations), on (every configuration) or off")
+    "CPU profiler zones: auto (Debug and Development), on (every configuration) or off")
 set_property(CACHE ALPHAENGINE_PROFILER PROPERTY STRINGS auto on off)
 string(TOLOWER "${ALPHAENGINE_PROFILER}" ALPHAENGINE_PROFILER_MODE)
 if(ALPHAENGINE_PROFILER_MODE STREQUAL "auto")
-    target_compile_definitions(alpha_core PUBLIC $<$<CONFIG:Debug>:ALPHAENGINE_PROFILING>)
+    target_compile_definitions(alpha_core PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_PROFILING>)
 elseif(ALPHAENGINE_PROFILER_MODE STREQUAL "on")
     target_compile_definitions(alpha_core PUBLIC ALPHAENGINE_PROFILING)
 elseif(NOT ALPHAENGINE_PROFILER_MODE STREQUAL "off")
@@ -286,14 +349,14 @@ file(GENERATE OUTPUT "$<TARGET_FILE_DIR:AlphaEngine>/project.json" CONTENT "${AL
 
 # Shaders — the GLSL sources under shaders/ are embedded into the
 # shader_registry library at build time (see shaders/CMakeLists.txt) and
-# looked up through rendering_engine/gpu/shader_library. Debug builds
-# also know where the source tree's shaders/ directory is so a shader
-# can be edited on disk and picked up at the next launch without a C++
-# rebuild (ALPHAENGINE_SHADER_DIR overrides the location).
+# looked up through rendering_engine/gpu/shader_library. Tools builds
+# (Debug and Development) also know where the source tree's shaders/
+# directory is so a shader can be edited on disk and picked up without a
+# C++ rebuild (ALPHAENGINE_SHADER_DIR overrides the location).
 add_subdirectory(shaders)
 target_link_libraries(alpha_rhi PRIVATE shader_registry)
 target_compile_definitions(alpha_rhi PRIVATE
-    $<$<CONFIG:Debug>:ALPHAENGINE_SHADER_SOURCE_DIR="${CMAKE_SOURCE_DIR}/shaders">)
+    $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_SHADER_SOURCE_DIR="${CMAKE_SOURCE_DIR}/shaders">)
 
 # Threads — the core worker pool (core/job_pool) uses std::thread. MSVC links its
 # threading support implicitly; on Linux this pulls in pthread.
@@ -430,10 +493,11 @@ endif()
 # renderer backend ourselves. The docking branch is pinned by tag so the
 # debug tooling can dock and tear off panels.
 #
-# ImGui is debug-only: it is linked, and the ALPHAENGINE_HAS_IMGUI macro
-# defined, for Debug configurations only, via generator expressions so
-# this also holds for multi-config generators (Visual Studio) where
-# CMAKE_BUILD_TYPE is empty at configure time. Two modules use it: the
+# ImGui is a tool: it is linked, and the ALPHAENGINE_HAS_IMGUI macro
+# defined, in the tools configurations only (Debug and Development,
+# ALPHAENGINE_TOOLS_ENABLED), so this also holds for multi-config
+# generators (Visual Studio) where CMAKE_BUILD_TYPE is empty at configure
+# time. Two modules use it: the
 # editor, which owns the ImGui context and its panels, and alpha_rhi,
 # whose Vulkan backend holds ImGui's Vulkan renderer (the GPU half of
 # the overlay, behind gpu::overlay_renderer, so the editor never names a
@@ -441,7 +505,7 @@ endif()
 # link is the one exception to ImGui belonging to the editor alone, and
 # it is private to alpha_rhi. The macro is public on the editor for the
 # entry point, which installs the editor under it. Release builds never
-# link ImGui, and the editor module (editor/) compiles to nothing.
+# link ImGui, and there the editor module (editor/) compiles to nothing.
 FetchContent_Declare(
     imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
@@ -452,7 +516,7 @@ FetchContent_MakeAvailable(imgui)
 
 # ImGuizmo — the 3D translate/rotate/scale gizmo ImGui itself does not
 # provide, fetched the same way and folded into the same `imgui` static
-# library below so it shares its Debug-only fate: Release never compiles
+# library below so it shares its tools-only fate: Release never compiles
 # or links it either. Only its ImGuizmo.{h,cpp} are used; the repository
 # also ships GraphEditor / ImCurveEdit / ImGradient / ImSequencer /
 # ImVectorEditor, unrelated widget libraries this engine has no editor
@@ -485,10 +549,10 @@ target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/
 # The SDL3 backend needs the SDL headers; the Vulkan backend links
 # against the loader (default Vulkan prototypes).
 target_link_libraries(imgui PUBLIC SDL3::SDL3-static Vulkan::Vulkan)
-target_link_libraries(alpha_editor PRIVATE $<$<CONFIG:Debug>:imgui>)
-target_compile_definitions(alpha_editor PUBLIC $<$<CONFIG:Debug>:ALPHAENGINE_HAS_IMGUI>)
-target_link_libraries(alpha_rhi PRIVATE $<$<CONFIG:Debug>:imgui>)
-target_compile_definitions(alpha_rhi PRIVATE $<$<CONFIG:Debug>:ALPHAENGINE_HAS_IMGUI>)
+target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
+target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
+target_link_libraries(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
+target_compile_definitions(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
 
 # Jolt Physics — fetched and built as a static library behind the engine's
 # physics subsystem (runtime/physics). Jolt keeps its CMake project under

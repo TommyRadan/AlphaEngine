@@ -30,10 +30,10 @@ namespace rendering_engine::debug_draw
      * @ref mesh_description::overlay set that the renderer's
      * @ref line_batches keep.
      *
-     * Only registered in debug builds — the `#if _DEBUG` gate at the
+     * Only registered in tools builds — the `#if defined(ALPHAENGINE_TOOLS)` gate at the
      * registration in @ref renderer::init drops it from release entirely,
      * so the stage costs nothing in shipping configurations. Inside a
-     * debug build it is the @ref render_stage::overlay stage, after the
+     * tools build it is the @ref render_stage::overlay stage, after the
      * UI pass, so debug visuals always read on top of the game UI.
      *
      * The pass owns no GPU resources of its own: the line-based gizmos

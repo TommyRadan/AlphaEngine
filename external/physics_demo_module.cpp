@@ -25,7 +25,7 @@
 // here says what shape anything is — every collider is fitted to the
 // generated box mesh its node draws, the pedestal (a collider alone) is a
 // static body and each crate (a rigidbody alone) a dynamic one. The crates
-// are dropped again every few seconds. Debug builds draw the colliders and
+// are dropped again every few seconds. Tools builds draw the colliders and
 // contacts on top (the overlay's Helpers panel toggles "Physics").
 //
 //   physics_demo    (box_drop: the materials; re-drops the crates)

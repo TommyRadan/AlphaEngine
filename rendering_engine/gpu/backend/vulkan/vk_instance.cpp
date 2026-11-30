@@ -29,8 +29,8 @@ namespace rendering_engine::gpu::backend::vulkan
         constexpr const char* k_portability_enumeration_extension = "VK_KHR_portability_enumeration";
         constexpr VkInstanceCreateFlags k_enumerate_portability_flag = 0x00000001;
 
-#ifdef _DEBUG
-        // Only Debug builds ask for the validation layer.
+#if defined(ALPHAENGINE_TOOLS)
+        // Only tools builds (Debug and Development) ask for the validation layer.
         constexpr const char* k_validation_layer = "VK_LAYER_KHRONOS_validation";
 
         bool layer_available(const char* name)
@@ -179,7 +179,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // whenever the instance exposes it, confirmed first so a
         // missing extension never fails vkCreateInstance.
         m_debug_utils_enabled = instance_extension_available(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
-#ifdef _DEBUG
+#ifdef ALPHAENGINE_TOOLS
         if (layer_available(k_validation_layer))
         {
             // The layer itself may be what provides the extension.
@@ -196,12 +196,12 @@ namespace rendering_engine::gpu::backend::vulkan
             else
             {
                 LOG_WRN("Vulkan validation layer is available but VK_EXT_debug_utils is not; "
-                        "debug-build run will not be validated");
+                        "tools-build run will not be validated");
             }
         }
         else
         {
-            LOG_WRN("Vulkan validation layer not available; debug-build run will not be validated");
+            LOG_WRN("Vulkan validation layer not available; tools-build run will not be validated");
         }
 #endif
         if (m_debug_utils_enabled)

@@ -102,7 +102,7 @@ namespace rendering_engine
      * they are or transcoding Basis Universal content to the best format the
      * device samples (see @c assets::decode_ktx2).
      *
-     * With @ref enable_hot_reload (the engine turns it on in debug builds for
+     * With @ref enable_hot_reload (the engine turns it on in tools builds for
      * the content root) @ref pump also polls a directory watcher: a texture
      * file that changes on disk is decoded again on a worker and its new
      * upload swapped into the live @ref texture_asset, whose
@@ -230,7 +230,7 @@ namespace rendering_engine
          * fails to decode — often one caught half-written — is logged and
          * leaves the previous texture in place; the next change retries. A
          * load still in flight is not reloaded, and removed files are
-         * ignored. The engine enables this for the content root in debug
+         * ignored. The engine enables this for the content root in tools
          * builds; a second call replaces the watched root.
          */
         void enable_hot_reload(const std::filesystem::path& root);

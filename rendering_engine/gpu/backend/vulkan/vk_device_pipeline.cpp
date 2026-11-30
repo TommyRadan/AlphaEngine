@@ -4,7 +4,7 @@
 /**
  * @file vk_device_pipeline.cpp
  * @brief @c vk_device member functions that build graphics / compute
- *        pipelines and their layouts, and the debug-build shader hot
+ *        pipelines and their layouts, and the tools-build shader hot
  *        reload that rebuilds them.
  */
 
@@ -765,7 +765,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_pipelines.remove(handle.id);
     }
 
-#if defined(_DEBUG)
+#if defined(ALPHAENGINE_TOOLS)
     // -- Shader hot reload -------------------------------------------------
 
     bool vk_device::shader_module_live(shader_module module)
