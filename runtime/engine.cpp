@@ -44,8 +44,10 @@ namespace runtime
 {
     namespace
     {
-        // Published by the engine constructor, cleared by its destructor.
-        engine* g_current_engine = nullptr;
+        // Whether an engine is live: set by the constructor, cleared by the
+        // destructor. Only ever read by the constructor, which refuses a
+        // second instance (see engine); nothing reaches the engine through it.
+        bool g_engine_live = false;
 
         rendering_engine::gpu::backend_type to_backend_type(rendering_engine::graphics_backend b)
         {
@@ -144,30 +146,14 @@ namespace runtime
         }
     } // namespace
 
-    engine& current_engine()
-    {
-        if (g_current_engine == nullptr)
-        {
-            // Loud in every configuration: an assert would vanish in Release
-            // and let the caller dereference null. A caller in a destructor
-            // (a module static unwinding after the engine) terminates here,
-            // which is still a clear stack rather than a silent corruption.
-            LOG_FTL("current_engine() called with no live engine");
-            throw std::logic_error{"current_engine() called with no live engine"};
-        }
-        return *g_current_engine;
-    }
-
     engine::engine(engine_settings values)
     {
-        // Install ourselves first so subsystem constructors can observe
-        // the engine.
-        if (g_current_engine != nullptr)
+        if (g_engine_live)
         {
             LOG_FTL("engine: another instance is already live");
             throw std::logic_error{"engine: another instance is already live"};
         }
-        g_current_engine = this;
+        g_engine_live = true;
         // Before the workers start, so the main thread's timeline is the
         // profiler's first.
         PROFILE_THREAD("main");
@@ -236,10 +222,9 @@ namespace runtime
 
     engine::~engine()
     {
-        // Tear down in reverse construction order, then clear the
-        // current-engine pointer last so any destructor side effects
-        // that reach for current_engine() still see a valid engine. The
-        // overlay sits on top of every subsystem, so it goes first.
+        // Tear down in reverse construction order, then let another engine
+        // be constructed. The overlay sits on top of every subsystem, so it
+        // goes first.
         m_overlay.reset();
         scenes.reset();
         scripts.reset();
@@ -262,7 +247,7 @@ namespace runtime
         systems.reset();
         time.reset();
         settings.reset();
-        g_current_engine = nullptr;
+        g_engine_live = false;
     }
 
     void engine::init()

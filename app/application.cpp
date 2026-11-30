@@ -235,9 +235,8 @@ namespace app
         LOG_INF("Engine starting: initializing subsystems");
 
         // Construct the owning engine on the stack around the resolved
-        // settings. Its constructor installs itself as
-        // runtime::current_engine() for the duration of this scope, so every
-        // subsystem can resolve its dependencies through the engine.
+        // settings; it lives for this scope, and the game reaches it only
+        // through the services it is handed (install_project).
         runtime::engine engine{std::move(engine_settings)};
 #ifdef ALPHAENGINE_HAS_IMGUI
         // Debug builds draw the editor over every frame.
