@@ -69,6 +69,13 @@ if(UNIX AND NOT APPLE)
     set_target_properties(AlphaEngine PROPERTIES INSTALL_RPATH "$ORIGIN")
 endif()
 
+# Lets the dependency paths below be matched with forward slashes where
+# CMake knows this policy; an older CMake matches them as the resolver
+# spells them, which the exclusions below accept as well.
+if(POLICY CMP0207)
+    cmake_policy(SET CMP0207 NEW)
+endif()
+
 if(WIN32)
     # The DLLs the executable loads, found at install time by walking its
     # imports and resolving them through PATH: what a MinGW (MSYS2)
