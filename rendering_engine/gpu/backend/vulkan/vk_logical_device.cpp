@@ -18,6 +18,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_check.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_instance.hpp>
+#include <rendering_engine/gpu/backend/vulkan/vk_negotiate.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_physical_device.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
@@ -47,11 +48,16 @@ namespace rendering_engine::gpu::backend::vulkan
         // VkPhysicalDeviceFeatures2 before they are asked for.
         VkPhysicalDeviceFaultFeaturesEXT fault_query{};
         fault_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
+        // The Vulkan 1.2 features say whether the bindless tier's
+        // descriptor indexing is there.
+        VkPhysicalDeviceVulkan12Features vulkan12_query{};
+        vulkan12_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
         VkPhysicalDeviceFeatures2 features2_query{};
         features2_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        features2_query.pNext = &vulkan12_query;
         if (m_physical_device.has_device_fault())
         {
-            features2_query.pNext = &fault_query;
+            vulkan12_query.pNext = &fault_query;
         }
         vkGetPhysicalDeviceFeatures2(m_physical_device.handle(), &features2_query);
         m_device_fault_enabled = m_physical_device.has_device_fault() && fault_query.deviceFault == VK_TRUE;
@@ -141,6 +147,18 @@ namespace rendering_engine::gpu::backend::vulkan
         vulkan12_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
         vulkan12_feature.timelineSemaphore = VK_TRUE;
         vulkan12_feature.pNext = &vulkan13_feature;
+        // The bindless tier (gpu/bindless.hpp) is optional: without
+        // descriptor indexing every resource is still bound through bind
+        // groups.
+        grants.bindless = bindless_features_supported(vulkan12_query);
+        if (grants.bindless)
+        {
+            enable_bindless_features(vulkan12_feature);
+        }
+        else
+        {
+            LOG_WRN("Vulkan feature unavailable on this device: descriptor indexing (no bindless tier)");
+        }
         VkPhysicalDeviceFaultFeaturesEXT fault_feature{};
         fault_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
         fault_feature.deviceFault = VK_TRUE;
@@ -193,7 +211,8 @@ namespace rendering_engine::gpu::backend::vulkan
 
         LOG_INF("Vulkan logical device created (memory_budget: %s, device_fault: %s, "
                 "portability_subset: %s; features: fillModeNonSolid %s, geometryShader %s, tessellationShader %s, "
-                "multiDrawIndirect %s, samplerAnisotropy %s, depthBiasClamp %s, independentBlend %s)",
+                "multiDrawIndirect %s, samplerAnisotropy %s, depthBiasClamp %s, independentBlend %s, "
+                "descriptor indexing %s)",
                 m_memory_budget_enabled ? "on" : "off",
                 m_device_fault_enabled ? "on" : "off",
                 grants.portability_subset ? "on" : "off",
@@ -203,7 +222,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 grants.multi_draw_indirect ? "on" : "off",
                 grants.sampler_anisotropy ? "on" : "off",
                 grants.depth_bias_clamp ? "on" : "off",
-                grants.independent_blend ? "on" : "off");
+                grants.independent_blend ? "on" : "off",
+                grants.bindless ? "on" : "off");
     }
 
     void vk_logical_device::create_allocator()

@@ -6,7 +6,8 @@
  * @brief Device-free decisions the Vulkan backend makes: the
  *        depth-format fallback chains, the swapchain's surface format,
  *        the descriptor-pool budget of each pool in the grow-on-demand
- *        chain and the pool an allocation tries first.
+ *        chain and the pool an allocation tries first, and whether and
+ *        at what size the device carries the bindless tier.
  *
  * Everything here is a pure function over Vulkan's header constants
  * — no @c VkDevice, no loader call — so the backend can resolve its
@@ -98,6 +99,29 @@ namespace rendering_engine::gpu::backend::vulkan
     // the growth cap, so a scene that outgrows the first pool settles
     // into a few large pools instead of a long chain of small ones.
     descriptor_pool_budget descriptor_pool_budget_for(uint32_t pool_index);
+
+    // Whether @p supported (the device's Vulkan 1.2 features) has every
+    // descriptor-indexing feature the bindless tier (gpu/bindless.hpp)
+    // needs: runtime-sized, partially bound arrays of sampled images and
+    // samplers, written after bind and while pending, indexed
+    // non-uniformly.
+    bool bindless_features_supported(const VkPhysicalDeviceVulkan12Features& supported);
+
+    // Turn on, in @p enabled, the features @ref bindless_features_supported checks.
+    void enable_bindless_features(VkPhysicalDeviceVulkan12Features& enabled);
+
+    // The slot counts of the bindless tables.
+    struct bindless_table_sizes
+    {
+        uint32_t textures{0};
+        uint32_t samplers{0};
+    };
+
+    // The engine's preferred table sizes (16384 textures, 1024 samplers)
+    // clamped to what @p properties allows an update-after-bind set and
+    // a single stage to hold, both tables counted against the per-stage
+    // resource limit; zero when the device cannot hold a useful table.
+    bindless_table_sizes bindless_table_sizes_for(const VkPhysicalDeviceVulkan12Properties& properties);
 
     // The bookkeeping of the descriptor-pool chain, by pool index: how
     // many sets each pool holds and whether it has refused an

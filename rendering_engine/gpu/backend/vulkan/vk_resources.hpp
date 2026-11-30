@@ -19,6 +19,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_allocator.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_pipeline_variants.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
+#include <rendering_engine/gpu/bindless.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
@@ -118,6 +119,12 @@ namespace rendering_engine::gpu::backend::vulkan
         // cache, shared with every texture of the same sampling state;
         // the texture does not own it.
         VkSampler default_sampler{VK_NULL_HANDLE};
+
+        // The texture's slot in the device's bindless texture table
+        // (gpu/bindless.hpp): every single-sampled texture that can be
+        // sampled has one while the tier is on; released, deferred,
+        // when the texture is destroyed.
+        bindless_index bindless_slot{invalid_bindless_index};
 
         // The state the image is in between command buffers (see
         // gpu/resource_state.hpp): sampled for every texture that can be

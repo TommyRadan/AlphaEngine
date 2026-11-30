@@ -59,6 +59,13 @@
  * every frame, and every draw or pass that binds a different block of
  * the same shape (a shadow cascade, a cube face).
  *
+ * @subsection binding_model_bindless The bindless tier
+ *
+ * A device with @c device_features::bindless also keeps every sampled
+ * texture and every sampler in device-wide tables that a shader indexes
+ * by number, through one bind group at group 3 (gpu/bindless.hpp). A
+ * pipeline that uses the tier has groups 0 .. 2 for its own bind groups.
+ *
  * @subsection binding_model_backends Backend mapping
  *
  *   - **Vulkan.** A bind group is a descriptor set and its layout a

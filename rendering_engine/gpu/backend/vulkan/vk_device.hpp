@@ -84,6 +84,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 #include <vulkan/vulkan.h>
@@ -159,6 +160,12 @@ namespace rendering_engine::gpu::backend::vulkan
         void write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset) override;
         upload_allocation allocate_upload(size_t size) override;
         buffer upload_buffer() const noexcept override;
+
+        bind_group_layout bindless_bind_group_layout() const noexcept override;
+        bind_group bindless_bind_group() const noexcept override;
+        bindless_index texture_bindless_index(texture texture_handle) const override;
+        bindless_index texture_sampler_bindless_index(texture texture_handle) const override;
+        bindless_index sampler_bindless_index(sampler sampler_handle) const override;
         void write_texture(texture texture_handle, const void* data, size_t size) override;
         bool write_texture_region(texture texture_handle,
                                   const texture_write_region& region,
@@ -464,6 +471,22 @@ namespace rendering_engine::gpu::backend::vulkan
         // release (quit, before the resource tables go).
         void create_upload_buffer();
         void destroy_upload_buffer();
+        // The bindless tier's descriptor set (vk_device_bindless.cpp):
+        // built at init when the device granted descriptor indexing,
+        // released at quit after the resource tables.
+        void create_bindless_tables();
+        void destroy_bindless_tables();
+        // Write @p view into a free slot of the texture table and return
+        // the slot (invalid without the tier or with a full table).
+        bindless_index add_bindless_texture(VkImageView view);
+        // Free a texture's slot once the frames that could read it have
+        // retired (through the deferred-destroy queue).
+        void release_bindless_texture(bindless_index index);
+        // Write a sampler the cache just created into a free slot of the
+        // sampler table; it keeps the slot for the device's lifetime.
+        void add_bindless_sampler(VkSampler sampler);
+        // The sampler-table slot of @p sampler, a sampler-cache entry.
+        bindless_index bindless_slot_of(VkSampler sampler) const;
         // Release every resource still in a table, then empty the
         // tables (quit, with the device idle and the deferred destroys
         // drained). The query sets are vk_query_pool's.
@@ -587,6 +610,23 @@ namespace rendering_engine::gpu::backend::vulkan
         gpu::upload_ring m_upload_ring;
         std::mutex m_upload_mutex;
         bool m_upload_full_reported{false};
+
+        // The bindless tier (gpu/bindless.hpp): one update-after-bind
+        // descriptor set from a pool of its own, registered in the
+        // bind-group tables as m_bindless_layout / m_bindless_group, and
+        // the slot bookkeeping of its two tables. m_bindless_mutex
+        // serialises slot allocation and the writes to the set.
+        VkDescriptorPool m_bindless_pool{VK_NULL_HANDLE};
+        VkDescriptorSet m_bindless_set{VK_NULL_HANDLE};
+        bind_group_layout m_bindless_layout{};
+        bind_group m_bindless_group{};
+        gpu::bindless_slot_allocator m_bindless_textures;
+        gpu::bindless_slot_allocator m_bindless_samplers;
+        // Sampler-table slots by VkSampler (as a 64-bit handle).
+        std::unordered_map<uint64_t, bindless_index> m_sampler_bindless_slots;
+        mutable std::mutex m_bindless_mutex;
+        bool m_bindless_textures_full_reported{false};
+        bool m_bindless_samplers_full_reported{false};
 
         // The level set_texture_anisotropy was given, before the
         // feature and limit clamp create_texture applies.

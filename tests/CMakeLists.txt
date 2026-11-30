@@ -27,6 +27,7 @@ target_sources(alpha_tests PRIVATE
     core/time_tests.cpp
     platform/crash_handler_tests.cpp
     platform/sdl_input_tests.cpp
+    rendering_engine/bindless_tests.cpp
     rendering_engine/debug_draw_tests.cpp
     rendering_engine/draw_sort_tests.cpp
     rendering_engine/draw_state_tests.cpp
