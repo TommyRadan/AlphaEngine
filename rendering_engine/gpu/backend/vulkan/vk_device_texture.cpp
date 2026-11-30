@@ -24,44 +24,26 @@ namespace rendering_engine::gpu::backend::vulkan
 {
     namespace
     {
-        VkSamplerCreateInfo make_sampler_create_info(
-            filter_mode min_f, filter_mode mag_f, mipmap_mode mip_f, address_mode u, address_mode v, address_mode w)
+        // The create info of the sampler @p descriptor names, already
+        // normalized (gpu/sampler_cache.hpp): its anisotropy is clamped
+        // to what the device grants, and a sampler without a mip filter
+        // has the LOD range [0, 0].
+        VkSamplerCreateInfo make_sampler_create_info(const sampler_descriptor& descriptor)
         {
             VkSamplerCreateInfo si{};
             si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-            si.minFilter = to_vk_filter(min_f);
-            si.magFilter = to_vk_filter(mag_f);
-            si.mipmapMode = to_vk_mipmap_mode(mip_f);
-            si.addressModeU = to_vk_address_mode(u);
-            si.addressModeV = to_vk_address_mode(v);
-            si.addressModeW = to_vk_address_mode(w);
-            si.minLod = 0.0f;
-            si.maxLod = (mip_f == mipmap_mode::none) ? 0.0f : VK_LOD_CLAMP_NONE;
-            si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
-            si.anisotropyEnable = VK_FALSE;
-            si.maxAnisotropy = 1.0f;
-            return si;
-        }
-
-        // A standalone sampler carries the full descriptor: the LOD
-        // range and bias, the border colour, anisotropy (gated on the
-        // feature and clamped to the device limit by the caller) and
-        // the shadow-comparison state the texture-baked sampler never
-        // has.
-        VkSamplerCreateInfo make_sampler_create_info(const sampler_descriptor& descriptor, float max_anisotropy)
-        {
-            VkSamplerCreateInfo si = make_sampler_create_info(descriptor.min_filter,
-                                                              descriptor.mag_filter,
-                                                              descriptor.mipmap,
-                                                              descriptor.address_u,
-                                                              descriptor.address_v,
-                                                              descriptor.address_w);
+            si.minFilter = to_vk_filter(descriptor.min_filter);
+            si.magFilter = to_vk_filter(descriptor.mag_filter);
+            si.mipmapMode = to_vk_mipmap_mode(descriptor.mipmap);
+            si.addressModeU = to_vk_address_mode(descriptor.address_u);
+            si.addressModeV = to_vk_address_mode(descriptor.address_v);
+            si.addressModeW = to_vk_address_mode(descriptor.address_w);
             si.minLod = descriptor.lod_min_clamp;
-            si.maxLod = descriptor.mipmap == mipmap_mode::none ? 0.0f : descriptor.lod_max_clamp;
+            si.maxLod = descriptor.lod_max_clamp;
             si.mipLodBias = descriptor.lod_bias;
             si.borderColor = to_vk_border_color(descriptor.border);
-            si.anisotropyEnable = max_anisotropy > 1.0f ? VK_TRUE : VK_FALSE;
-            si.maxAnisotropy = max_anisotropy > 1.0f ? max_anisotropy : 1.0f;
+            si.anisotropyEnable = descriptor.max_anisotropy > 1.0f ? VK_TRUE : VK_FALSE;
+            si.maxAnisotropy = descriptor.max_anisotropy > 1.0f ? descriptor.max_anisotropy : 1.0f;
             si.compareEnable = descriptor.compare_enabled ? VK_TRUE : VK_FALSE;
             si.compareOp = to_vk_compare(descriptor.compare);
             return si;
@@ -269,10 +251,6 @@ namespace rendering_engine::gpu::backend::vulkan
         // handed out.
         const auto release = [&]
         {
-            if (record.default_sampler != VK_NULL_HANDLE)
-            {
-                vkDestroySampler(m_device.handle(), record.default_sampler, nullptr);
-            }
             if (record.view != VK_NULL_HANDLE)
             {
                 vkDestroyImageView(m_device.handle(), record.view, nullptr);
@@ -298,32 +276,16 @@ namespace rendering_engine::gpu::backend::vulkan
             return {};
         }
 
-        // effective_mipmap_filter: a mipmapped texture samples its chain
-        // even when the descriptor left the filter at none (the shared
-        // rule in gpu/texture.hpp), a single-level one never does.
-        VkSamplerCreateInfo si =
-            make_sampler_create_info(descriptor.min_filter,
-                                     descriptor.mag_filter,
-                                     effective_mipmap_filter(record.mip_levels > 1, descriptor.mipmap_filter),
-                                     descriptor.address_u,
-                                     descriptor.address_v,
-                                     descriptor.address_w);
-        if (descriptor.anisotropic)
-        {
-            const float anisotropy =
-                effective_anisotropy(m_texture_anisotropy, m_features.sampler_anisotropy, m_limits.max_anisotropy);
-            si.anisotropyEnable = anisotropy > 1.0f ? VK_TRUE : VK_FALSE;
-            si.maxAnisotropy = anisotropy;
-        }
-        if (!vk_check(vkCreateSampler(m_device.handle(), &si, nullptr, &record.default_sampler),
-                      "vkCreateSampler (texture)"))
-        {
-            // The image is still usable as an attachment and as a copy
-            // target; a bind group that samples it substitutes the
-            // device's fallback sampler (and says so), so a null
-            // sampler never reaches a descriptor.
-            record.default_sampler = VK_NULL_HANDLE;
-        }
+        // The texture's own sampler, shared through the sampler cache
+        // with every texture of the same sampling state. A mipmapped
+        // texture samples its chain even when the descriptor left the
+        // filter at none, a single-level one never does
+        // (effective_mipmap_filter, gpu/texture.hpp). When it fails to
+        // create (logged), the image is still usable as an attachment
+        // and as a copy target, and a bind group that samples it
+        // substitutes the device's fallback sampler.
+        record.default_sampler =
+            cached_sampler(texture_sampler_descriptor(descriptor, record.mip_levels, m_texture_anisotropy));
 
         // Between command buffers a texture rests in the state of the
         // use it is made for: sampled wherever it can be sampled, which
@@ -376,7 +338,6 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         const VkDevice dev = m_device.handle();
         const VmaAllocator allocator = m_device.allocator();
-        const VkSampler sampler = record->default_sampler;
         const VkImageView view = record->view;
         std::vector<VkImageView> extra_views = std::move(record->storage_views);
         extra_views.insert(extra_views.end(), record->attachment_views.begin(), record->attachment_views.end());
@@ -387,12 +348,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // sampled by an in-flight command buffer must outlive the
         // submission that referenced it.
         enqueue_destroy(
-            [dev, allocator, sampler, view, extra_views = std::move(extra_views), image, allocation]
+            [dev, allocator, view, extra_views = std::move(extra_views), image, allocation]
             {
-                if (sampler != VK_NULL_HANDLE)
-                {
-                    vkDestroySampler(dev, sampler, nullptr);
-                }
                 if (view != VK_NULL_HANDLE)
                 {
                     vkDestroyImageView(dev, view, nullptr);
@@ -860,16 +817,46 @@ namespace rendering_engine::gpu::backend::vulkan
             static_cast<double>(effective_anisotropy(level, m_features.sampler_anisotropy, m_limits.max_anisotropy)));
     }
 
+    VkSampler vk_device::cached_sampler(const sampler_descriptor& descriptor)
+    {
+        const sampler_descriptor normalized =
+            normalize_sampler(descriptor, m_features.sampler_anisotropy, m_limits.max_anisotropy);
+        const uint64_t native = m_sampler_cache.acquire(
+            normalized,
+            [this](const sampler_descriptor& key) -> uint64_t
+            {
+                const VkSamplerCreateInfo si = make_sampler_create_info(key);
+                VkSampler object = VK_NULL_HANDLE;
+                if (!vk_check(vkCreateSampler(m_device.handle(), &si, nullptr, &object), "vkCreateSampler"))
+                {
+                    return 0;
+                }
+                LOG_DBG("Vulkan sampler cache: sampler %zu created", m_sampler_cache.size() + 1);
+                return reinterpret_cast<uint64_t>(object);
+            });
+        return reinterpret_cast<VkSampler>(native);
+    }
+
+    void vk_device::destroy_sampler_cache()
+    {
+        if (m_sampler_cache.requests() > 0)
+        {
+            LOG_INF("Vulkan sampler cache: %zu samplers served %llu sampler requests",
+                    m_sampler_cache.size(),
+                    static_cast<unsigned long long>(m_sampler_cache.requests()));
+        }
+        const VkDevice dev = m_device.handle();
+        m_sampler_cache.clear([dev](uint64_t native)
+                              { vkDestroySampler(dev, reinterpret_cast<VkSampler>(native), nullptr); });
+        m_fallback_sampler = VK_NULL_HANDLE;
+    }
+
     sampler vk_device::create_sampler(const sampler_descriptor& descriptor)
     {
         vk_sampler record{};
         record.descriptor = descriptor;
-        // Anisotropy only when the feature was granted, never past the
-        // device's limit; a device without it samples isotropically.
-        const float max_anisotropy =
-            effective_anisotropy(descriptor.max_anisotropy, m_features.sampler_anisotropy, m_limits.max_anisotropy);
-        VkSamplerCreateInfo si = make_sampler_create_info(descriptor, max_anisotropy);
-        if (!vk_check(vkCreateSampler(m_device.handle(), &si, nullptr, &record.object), "vkCreateSampler"))
+        record.object = cached_sampler(descriptor);
+        if (record.object == VK_NULL_HANDLE)
         {
             return {};
         }
@@ -880,22 +867,14 @@ namespace rendering_engine::gpu::backend::vulkan
 
     void vk_device::destroy(sampler handle)
     {
-        auto* record = m_samplers.lookup(handle.id);
-        if (record == nullptr)
+        // The VkSampler belongs to the sampler cache, which keeps it
+        // until quit, so a descriptor set an in-flight command buffer
+        // still binds never names a destroyed sampler; only the handle
+        // is released.
+        if (m_samplers.lookup(handle.id) != nullptr)
         {
-            return;
+            m_samplers.remove(handle.id);
         }
-        // Deferred like every other resource: a sampler named by a
-        // descriptor set the in-flight command buffer still binds must
-        // outlive that submission.
-        const VkDevice dev = m_device.handle();
-        const VkSampler object = record->object;
-        if (object != VK_NULL_HANDLE)
-        {
-            enqueue_destroy([dev, object] { vkDestroySampler(dev, object, nullptr); });
-        }
-        record->object = VK_NULL_HANDLE;
-        m_samplers.remove(handle.id);
     }
 
     VkImageView vk_device::storage_image_view(vk_texture& tex, uint32_t level)

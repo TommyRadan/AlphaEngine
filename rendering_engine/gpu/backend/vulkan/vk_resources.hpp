@@ -112,9 +112,11 @@ namespace rendering_engine::gpu::backend::vulkan
         // Released alongside the texture.
         std::vector<VkImageView> attachment_views;
 
-        // Built-in sampler set from the texture descriptor: sampler
-        // state is part of the texture (see texture_descriptor), so a
-        // caller need not author a separate sampler resource.
+        // The sampler the texture's descriptor asks for (see
+        // texture_descriptor), bound when a bind group names no
+        // standalone sampler for it. An entry of the device's sampler
+        // cache, shared with every texture of the same sampling state;
+        // the texture does not own it.
         VkSampler default_sampler{VK_NULL_HANDLE};
 
         // The state the image is in between command buffers (see
@@ -159,6 +161,9 @@ namespace rendering_engine::gpu::backend::vulkan
 
     struct vk_sampler
     {
+        // An entry of the device's sampler cache, shared by every
+        // sampler handle with the same normalized descriptor; the
+        // handle does not own it.
         VkSampler object{VK_NULL_HANDLE};
         sampler_descriptor descriptor;
     };

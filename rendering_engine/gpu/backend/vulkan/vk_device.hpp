@@ -102,6 +102,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_swapchain.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_transfer.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/sampler_cache.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
@@ -493,9 +494,17 @@ namespace rendering_engine::gpu::backend::vulkan
         // VkPipelines built so far for the caller to destroy.
         std::vector<VkPipeline> cancel_compiles(vk_pipeline& record);
         // The sampler substituted for a texture whose own sampler
-        // failed to create, so a null sampler never reaches a
-        // combined-image-sampler descriptor.
+        // failed to create, so a null sampler never reaches a sampler
+        // descriptor.
         void create_fallback_sampler();
+        // The shared VkSampler for @p descriptor from m_sampler_cache,
+        // created on the first request for its normalized form (see
+        // gpu/sampler_cache.hpp); VK_NULL_HANDLE (logged) when creation
+        // fails. Every sampler the device hands out comes from here.
+        VkSampler cached_sampler(const sampler_descriptor& descriptor);
+        // Destroy every cached VkSampler and log how many requests they
+        // served (quit, once nothing can reference them).
+        void destroy_sampler_cache();
         // Forced rebuild used by every recovery site: re-queries the
         // surface capabilities (never the cached window size — an
         // OS-driven out-of-date arrives without a resize), waits the
@@ -551,6 +560,12 @@ namespace rendering_engine::gpu::backend::vulkan
         std::atomic<uint64_t> m_compiled_while_recording{0};
         std::atomic<uint32_t> m_compiled_this_frame{0};
 
+        // Every native sampler, deduplicated by normalized descriptor.
+        // Textures' own samplers, standalone samplers and the fallback
+        // name its entries without owning them; quit destroys them.
+        gpu::sampler_cache m_sampler_cache;
+
+        // An entry of m_sampler_cache.
         VkSampler m_fallback_sampler{VK_NULL_HANDLE};
 
         // The level set_texture_anisotropy was given, before the

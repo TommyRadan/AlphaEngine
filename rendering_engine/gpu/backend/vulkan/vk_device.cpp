@@ -190,11 +190,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // Every descriptor set was freed above (or belongs to a leaked
         // bind group), so the whole chain goes at once.
         m_descriptors.destroy();
-        if (m_fallback_sampler != VK_NULL_HANDLE)
-        {
-            vkDestroySampler(m_device.handle(), m_fallback_sampler, nullptr);
-            m_fallback_sampler = VK_NULL_HANDLE;
-        }
+        destroy_sampler_cache();
         // The batches' dedicated staging buffers and the ring are VMA
         // allocations, so both go before the allocator, which goes
         // before the device.
