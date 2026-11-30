@@ -347,10 +347,17 @@ namespace runtime
             events->subscribe<core::quit_requested>([this](const core::quit_requested&) { m_quit_requested = true; });
 
         log_registered_types();
+
+        // From here on the log reaches its sinks in batches: every frame
+        // ends with a flush (see tick), and a warning or worse goes out at
+        // once.
+        core::logging::set_buffered(true);
     }
 
     void engine::quit()
     {
+        // The teardown logs line by line again.
+        core::logging::set_buffered(false);
         // Nothing runs a frame from here on; the systems go before the
         // subsystems they call into.
         m_engine_systems.clear();
@@ -607,6 +614,9 @@ namespace runtime
                 events->emit<core::quit_requested>();
             }
         }
+
+        // The frame's log lines reach the sinks together.
+        core::logging::flush();
     }
 
     void engine::broadcast_engine_start()
