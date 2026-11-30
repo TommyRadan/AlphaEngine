@@ -149,7 +149,8 @@ if [ "$run_build" = 1 ]; then
     targets=(AlphaEngine)
     [ "$demos" = 1 ] && targets+=(alpha_demos)
     if cmake --preset "$preset" "${launcher_args[@]}" > "$log_dir/configure-$preset.log" 2>&1; then
-        if ninja -C "$build_dir" -t targets all 2> /dev/null | grep -q '^alpha_tests:' && [ "$run_tests" = 1 ]; then
+        # grep reads the whole list: with pipefail, an early exit (grep -q) would fail ninja on a closed pipe.
+        if ninja -C "$build_dir" -t targets all 2> /dev/null | grep '^alpha_tests:' > /dev/null && [ "$run_tests" = 1 ]; then
             targets+=(alpha_tests)
         fi
         if cmake --build "$build_dir" --target "${targets[@]}" 2>&1 | tee "$log_dir/build-$preset.log" | grep -E 'error|warning:|FAILED' | head -40; [ "${PIPESTATUS[0]}" = 0 ]; then
