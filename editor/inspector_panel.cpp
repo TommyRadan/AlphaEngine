@@ -4,8 +4,9 @@
 /**
  * @file inspector_panel.cpp
  * @brief The Inspector panel: the selected node's name, active flag and
- *        transform, the gizmo controls, and a section per built-in
- *        component it carries.
+ *        transform, the gizmo controls, and a section per component and
+ *        behaviour it carries, drawn from the fields the type registry
+ *        (runtime/reflection.hpp) describes.
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -15,31 +16,32 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
+#include <string>
+#include <typeindex>
+#include <typeinfo>
+#include <variant>
+#include <vector>
 
 #include <imgui.h>
 
+#include <core/log.hpp>
 #include <core/math/math.hpp>
+#include <core/math/quat.hpp>
 #include <core/math/transform.hpp>
-#include <rendering_engine/camera/camera.hpp>
-#include <rendering_engine/camera/orthographic_camera.hpp>
-#include <rendering_engine/camera/perspective_camera.hpp>
-#include <rendering_engine/lighting/directional_light.hpp>
-#include <rendering_engine/lighting/light.hpp>
-#include <rendering_engine/lighting/point_light.hpp>
-#include <rendering_engine/lighting/spot_light.hpp>
-#include <rendering_engine/materials/material.hpp>
-#include <runtime/components/camera_component.hpp>
-#include <runtime/components/light_component.hpp>
-#include <runtime/components/mesh_component.hpp>
+#include <runtime/behavior.hpp>
+#include <runtime/components/behavior_component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/reflection.hpp>
 
 namespace editor
 {
     namespace
     {
-        // Degree <-> radian conversion for the transform / camera / spot
-        // light angle fields, which the engine stores in radians but are
-        // far more legible to edit in degrees.
+        // Degree <-> radian conversion for the transform, rotation and angle
+        // fields, which the engine stores in radians but are far more
+        // legible to edit in degrees.
         constexpr float k_rad_to_deg = 57.295779513082320876798154814105f;
         constexpr float k_deg_to_rad = 0.017453292519943295769236907684886f;
 
@@ -62,191 +64,347 @@ namespace editor
             }
         }
 
-        void draw_inspector(runtime::camera_component& component)
+        bool edit_value(const runtime::type_registry& registry,
+                        const runtime::field_info& field,
+                        runtime::field_value& value);
+
+        // A text field, written back when the edit is committed (Enter or
+        // focus leaving it), so an asset reference is not resolved per key.
+        bool edit_text(const char* label, std::string& text)
         {
-            rendering_engine::camera* camera = component.get();
-            if (camera == nullptr)
+            std::array<char, 256> buffer{};
+            std::snprintf(buffer.data(), buffer.size(), "%s", text.c_str());
+            ImGui::InputText(label, buffer.data(), buffer.size());
+            if (ImGui::IsItemDeactivatedAfterEdit())
             {
-                ImGui::TextDisabled("empty");
-                return;
+                text = buffer.data();
+                return true;
             }
-
-            bool enabled = camera->is_enabled();
-            if (ImGui::Checkbox("Enabled##camera", &enabled))
-            {
-                camera->set_enabled(enabled);
-            }
-            bool main = camera->is_main();
-            if (ImGui::Checkbox("Main##camera", &main))
-            {
-                camera->set_main(main);
-            }
-            int priority = camera->get_priority();
-            if (ImGui::DragInt("Priority##camera", &priority))
-            {
-                camera->set_priority(priority);
-            }
-
-            if (auto* persp = dynamic_cast<rendering_engine::perspective_camera*>(camera))
-            {
-                float fov_deg = persp->get_field_of_view() * k_rad_to_deg;
-                if (ImGui::DragFloat("Field of view", &fov_deg, 0.5f, 1.0f, 179.0f))
-                {
-                    persp->set_field_of_view(fov_deg * k_deg_to_rad);
-                }
-                float near_clip = persp->get_near_clip();
-                if (ImGui::DragFloat("Near##persp", &near_clip, 0.01f, 0.001f, persp->get_far_clip()))
-                {
-                    persp->set_near_clip(near_clip);
-                }
-                float far_clip = persp->get_far_clip();
-                if (ImGui::DragFloat("Far##persp", &far_clip, 1.0f, persp->get_near_clip(), 1000000.0f))
-                {
-                    persp->set_far_clip(far_clip);
-                }
-            }
-            else if (auto* ortho = dynamic_cast<rendering_engine::orthographic_camera*>(camera))
-            {
-                float x_mag = ortho->get_x_magnification();
-                if (ImGui::DragFloat("X magnification", &x_mag, 0.05f))
-                {
-                    ortho->set_x_magnification(x_mag);
-                }
-                float y_mag = ortho->get_y_magnification();
-                if (ImGui::DragFloat("Y magnification", &y_mag, 0.05f))
-                {
-                    ortho->set_y_magnification(y_mag);
-                }
-                float near_clip = ortho->get_near_clip();
-                if (ImGui::DragFloat("Near##ortho", &near_clip, 0.01f))
-                {
-                    ortho->set_near_clip(near_clip);
-                }
-                float far_clip = ortho->get_far_clip();
-                if (ImGui::DragFloat("Far##ortho", &far_clip, 1.0f))
-                {
-                    ortho->set_far_clip(far_clip);
-                }
-            }
+            return false;
         }
 
-        void draw_inspector(runtime::light_component& component)
+        bool edit_enumeration(const runtime::field_info& field, int64_t& value)
         {
-            rendering_engine::light* light = component.get();
-            if (light == nullptr)
-            {
-                ImGui::TextDisabled("empty");
-                return;
-            }
-
-            bool enabled = light->is_enabled();
-            if (ImGui::Checkbox("Enabled##light", &enabled))
-            {
-                light->set_enabled(enabled);
-            }
-            ImGui::ColorEdit3("Color##light", light->color.data());
-            ImGui::DragFloat("Intensity##light", &light->intensity, 0.05f, 0.0f, 1000.0f);
-
-            switch (light->type())
-            {
-            case rendering_engine::light_type::ambient:
-                ImGui::TextDisabled("ambient — no spatial parameters");
-                break;
-            case rendering_engine::light_type::directional:
-            {
-                auto* directional = static_cast<rendering_engine::directional_light*>(light);
-                ImGui::Checkbox("Cast shadow##light", &directional->cast_shadow);
-                break;
-            }
-            case rendering_engine::light_type::point:
-            {
-                auto* point = static_cast<rendering_engine::point_light*>(light);
-                ImGui::DragFloat("Range##light", &point->range, 0.1f, 0.0f, 100000.0f);
-                ImGui::DragFloat("Constant atten.##light", &point->constant_attenuation, 0.01f);
-                ImGui::DragFloat("Linear atten.##light", &point->linear_attenuation, 0.001f);
-                ImGui::DragFloat("Quadratic atten.##light", &point->quadratic_attenuation, 0.001f);
-                ImGui::Checkbox("Cast shadow##light", &point->cast_shadow);
-                break;
-            }
-            case rendering_engine::light_type::spot:
-            {
-                auto* spot = static_cast<rendering_engine::spot_light*>(light);
-                ImGui::DragFloat("Range##light", &spot->range, 0.1f, 0.0f, 100000.0f);
-                ImGui::DragFloat("Constant atten.##light", &spot->constant_attenuation, 0.01f);
-                ImGui::DragFloat("Linear atten.##light", &spot->linear_attenuation, 0.001f);
-                ImGui::DragFloat("Quadratic atten.##light", &spot->quadratic_attenuation, 0.001f);
-                float outer_deg = spot->outer_angle * k_rad_to_deg;
-                if (ImGui::DragFloat("Outer angle##light", &outer_deg, 0.5f, 0.0f, 89.0f))
-                {
-                    spot->outer_angle = outer_deg * k_deg_to_rad;
-                }
-                float inner_deg = spot->inner_angle * k_rad_to_deg;
-                if (ImGui::DragFloat("Inner angle##light", &inner_deg, 0.5f, 0.0f, 89.0f))
-                {
-                    spot->inner_angle = inner_deg * k_deg_to_rad;
-                }
-                ImGui::Checkbox("Cast shadow##light", &spot->cast_shadow);
-                break;
-            }
-            }
-        }
-
-        void draw_inspector(runtime::mesh_component& component)
-        {
-            if (component.is_empty())
-            {
-                ImGui::TextDisabled("empty");
-                return;
-            }
-
-            rendering_engine::material* material = component.material();
-            if (material == nullptr)
-            {
-                ImGui::TextDisabled("no material");
-                return;
-            }
-
-            rendering_engine::material_params params = material->params();
+            const runtime::enum_entry* current = field.find_enumerator(value);
+            const std::string preview = current != nullptr ? current->name : std::to_string(value);
             bool changed = false;
-            changed |= ImGui::Checkbox("Transparent##mat", &params.transparent);
-            changed |= ImGui::SliderFloat("Opacity##mat", &params.opacity, 0.0f, 1.0f);
-            changed |= ImGui::Checkbox("Double-sided##mat", &params.double_sided);
-            static constexpr std::array<const char*, 5> blend_names = {
-                "None", "Normal", "Additive", "Subtractive", "Multiply"};
-            int blend = static_cast<int>(params.blending);
-            if (ImGui::Combo("Blending##mat", &blend, blend_names.data(), static_cast<int>(blend_names.size())))
+            if (ImGui::BeginCombo(field.name.c_str(), preview.c_str()))
             {
-                params.blending = static_cast<rendering_engine::blend_mode>(blend);
-                changed = true;
-            }
-            changed |= ImGui::Checkbox("Wireframe##mat", &params.wireframe);
-            changed |= ImGui::Checkbox("Depth test##mat", &params.depth_test);
-            changed |= ImGui::Checkbox("Depth write##mat", &params.depth_write);
-            changed |= ImGui::Checkbox("Fog##mat", &params.fog);
-            if (changed)
-            {
-                material->set_params(params);
-            }
-
-            if (ImGui::TreeNode("Keywords##mat"))
-            {
-                const uint32_t keywords = material->keywords();
-                for (const rendering_engine::material_keyword keyword : rendering_engine::all_material_keywords)
+                for (const runtime::enum_entry& entry : field.enumerators)
                 {
-                    bool set = (keywords & rendering_engine::keyword_bit(keyword)) != 0;
-                    ImGui::BeginDisabled(true);
-                    ImGui::Checkbox(rendering_engine::keyword_define(keyword), &set);
-                    ImGui::EndDisabled();
+                    const bool selected = entry.value == value;
+                    if (ImGui::Selectable(entry.name.c_str(), selected) && !selected)
+                    {
+                        value = entry.value;
+                        changed = true;
+                    }
                 }
-                ImGui::TreePop();
+                ImGui::EndCombo();
+            }
+            return changed;
+        }
+
+        // An object (a material description): each of its registered type's
+        // fields it carries, in a tree node.
+        bool edit_object(const runtime::type_registry& registry,
+                         const runtime::field_info& field,
+                         runtime::object_value& object)
+        {
+            if (object.empty())
+            {
+                ImGui::LabelText(field.name.c_str(), "none");
+                return false;
+            }
+            const runtime::type_info* type = registry.find(object.type);
+            if (!ImGui::TreeNode(field.name.c_str(), "%s: %s", field.name.c_str(), object.type.c_str()))
+            {
+                return false;
+            }
+            bool changed = false;
+            if (type != nullptr)
+            {
+                for (const runtime::field_info& inner : type->fields)
+                {
+                    for (runtime::field_entry& entry : object.fields)
+                    {
+                        if (entry.name == inner.name)
+                        {
+                            changed |= edit_value(registry, inner, entry.value);
+                        }
+                    }
+                }
+            }
+            ImGui::TreePop();
+            return changed;
+        }
+
+        // Draws an editor for @p value, a value of @p field; true when the
+        // user changed it.
+        bool edit_value(const runtime::type_registry& registry,
+                        const runtime::field_info& field,
+                        runtime::field_value& value)
+        {
+            using runtime::field_kind;
+            const char* label = field.name.c_str();
+            ImGui::PushID(label);
+            bool changed = false;
+            switch (field.kind)
+            {
+            case field_kind::boolean:
+                if (bool* flag = std::get_if<bool>(&value))
+                {
+                    changed = ImGui::Checkbox(label, flag);
+                }
+                break;
+            case field_kind::integer:
+                if (int64_t* number = std::get_if<int64_t>(&value))
+                {
+                    changed = ImGui::DragScalar(label, ImGuiDataType_S64, number, 0.1f);
+                }
+                break;
+            case field_kind::number:
+                if (float* number = std::get_if<float>(&value))
+                {
+                    if (field.angle)
+                    {
+                        float degrees = *number * k_rad_to_deg;
+                        if (ImGui::DragFloat(label, &degrees, 0.5f))
+                        {
+                            *number = degrees * k_deg_to_rad;
+                            changed = true;
+                        }
+                    }
+                    else
+                    {
+                        changed = ImGui::DragFloat(label, number, 0.01f);
+                    }
+                }
+                break;
+            case field_kind::vec2:
+                if (auto* vector = std::get_if<core::math::vec2>(&value))
+                {
+                    changed = ImGui::DragFloat2(label, vector->data(), 0.01f);
+                }
+                break;
+            case field_kind::vec3:
+                if (auto* vector = std::get_if<core::math::vec3>(&value))
+                {
+                    changed = ImGui::DragFloat3(label, vector->data(), 0.01f);
+                }
+                break;
+            case field_kind::vec4:
+                if (auto* vector = std::get_if<core::math::vec4>(&value))
+                {
+                    changed = ImGui::DragFloat4(label, vector->data(), 0.01f);
+                }
+                break;
+            case field_kind::quat:
+                if (auto* rotation = std::get_if<core::math::quat>(&value))
+                {
+                    core::math::vec3 euler = core::math::euler_from_quat(*rotation) * k_rad_to_deg;
+                    if (ImGui::DragFloat3(label, euler.data(), 0.5f))
+                    {
+                        *rotation = core::math::quat_from_euler(euler * k_deg_to_rad);
+                        changed = true;
+                    }
+                }
+                break;
+            case field_kind::color:
+                if (auto* rgb = std::get_if<core::math::vec3>(&value))
+                {
+                    changed = ImGui::ColorEdit3(label, rgb->data());
+                }
+                else if (auto* rgba = std::get_if<core::math::vec4>(&value))
+                {
+                    changed = ImGui::ColorEdit4(label, rgba->data());
+                }
+                break;
+            case field_kind::string:
+            case field_kind::string_id:
+            case field_kind::asset_ref:
+                if (std::string* text = std::get_if<std::string>(&value))
+                {
+                    changed = edit_text(label, *text);
+                }
+                break;
+            case field_kind::enumeration:
+                if (int64_t* number = std::get_if<int64_t>(&value))
+                {
+                    changed = edit_enumeration(field, *number);
+                }
+                break;
+            case field_kind::object:
+                if (auto* object = std::get_if<runtime::object_value>(&value))
+                {
+                    changed = edit_object(registry, field, *object);
+                }
+                break;
+            case field_kind::vec3_list:
+                if (auto* points = std::get_if<std::vector<core::math::vec3>>(&value))
+                {
+                    ImGui::LabelText(label, "%zu points", points->size());
+                }
+                break;
+            case field_kind::handle:
+                break;
+            }
+            ImGui::PopID();
+            return changed;
+        }
+
+        // A field edit on a live component that only a rebuilt component can
+        // take (see runtime::field_info::construct_only).
+        struct pending_rebuild
+        {
+            const runtime::type_info* type{nullptr};
+            const runtime::field_info* field{nullptr};
+            runtime::field_value value;
+        };
+
+        // Draws @p fields of @p object; a changed field is written at once,
+        // through @p services (its scene's), or, for a construct-only one
+        // with @p rebuild given, recorded there (and shown read-only without
+        // it).
+        void draw_fields(const runtime::type_registry& registry,
+                         const runtime::type_info& type,
+                         const std::vector<runtime::field_info>& fields,
+                         void* object,
+                         const runtime::engine_services* services,
+                         std::optional<pending_rebuild>* rebuild)
+        {
+            for (const runtime::field_info& field : fields)
+            {
+                if (!field.has_value() || !field.applies_to(object))
+                {
+                    continue;
+                }
+                const bool read_only = field.construct_only && rebuild == nullptr;
+                runtime::field_value value = field.get(object);
+                ImGui::BeginDisabled(read_only);
+                const bool changed = edit_value(registry, field, value);
+                ImGui::EndDisabled();
+                if (!changed)
+                {
+                    continue;
+                }
+                if (field.construct_only)
+                {
+                    *rebuild = pending_rebuild{&type, &field, std::move(value)};
+                }
+                else if (!field.set(object, value, services))
+                {
+                    LOG_WRN("editor: %s.%s did not take the edited value", type.name.c_str(), field.name.c_str());
+                }
+            }
+        }
+
+        // Replaces @p owner's component of @p edit's type with a copy of it
+        // that takes the edited value: what a construct-only field needs.
+        void rebuild_component(runtime::node& owner, const pending_rebuild& edit)
+        {
+            const void* original = edit.type->find(owner);
+            const runtime::engine_services* services = runtime::services_of(owner);
+            if (original == nullptr)
+            {
+                return;
+            }
+            const bool attached = edit.type->attach(owner,
+                                                    [&](void* copy)
+                                                    {
+                                                        edit.type->copy(original, copy, services);
+                                                        return edit.field->set(copy, edit.value, services);
+                                                    });
+            if (!attached)
+            {
+                LOG_WRN(
+                    "editor: %s.%s did not take the edited value", edit.type->name.c_str(), edit.field->name.c_str());
+            }
+        }
+
+        void draw_behaviors(const runtime::type_registry& registry,
+                            runtime::behavior_component& holder,
+                            const runtime::engine_services* services)
+        {
+            for (std::size_t i = 0; i < holder.size(); ++i)
+            {
+                runtime::behavior* logic = holder.at(i);
+                const runtime::type_info* type = registry.find(std::type_index{typeid(*logic)});
+                ImGui::PushID(static_cast<int>(i));
+                const char* name = type != nullptr ? type->name.c_str() : typeid(*logic).name();
+                if (ImGui::CollapsingHeader(name, ImGuiTreeNodeFlags_DefaultOpen))
+                {
+                    if (type == nullptr)
+                    {
+                        ImGui::TextDisabled("not registered: no fields to show");
+                    }
+                    else
+                    {
+                        void* object = dynamic_cast<void*>(logic);
+                        // A behaviour cannot be rebuilt in place among its
+                        // node's others, so its construct-only fields (a
+                        // script path) are shown read-only.
+                        draw_fields(registry, *type, type->fields, object, services, nullptr);
+                        draw_fields(registry, *type, type->extra_fields(object), object, services, nullptr);
+                    }
+                }
+                ImGui::PopID();
+            }
+        }
+
+        void draw_components(runtime::node& node)
+        {
+            const runtime::type_registry& registry = runtime::default_type_registry();
+            const runtime::engine_services* services = runtime::services_of(node);
+            std::optional<pending_rebuild> rebuild;
+            for (const std::type_index& component_type : node.component_types())
+            {
+                if (component_type == std::type_index{typeid(runtime::behavior_component)})
+                {
+                    if (runtime::behavior_component* holder = node.get_component<runtime::behavior_component>())
+                    {
+                        draw_behaviors(registry, *holder, services);
+                    }
+                    continue;
+                }
+                const runtime::type_info* type = registry.find(component_type);
+                if (type == nullptr || type->category != runtime::type_category::component)
+                {
+                    ImGui::PushID(component_type.name());
+                    if (ImGui::CollapsingHeader(component_type.name()))
+                    {
+                        ImGui::TextDisabled("not registered: no fields to show");
+                    }
+                    ImGui::PopID();
+                    continue;
+                }
+                ImGui::PushID(type->name.c_str());
+                if (ImGui::CollapsingHeader(type->name.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+                {
+                    void* object = type->find(node);
+                    if (type->placeholder_reason)
+                    {
+                        const std::string reason = type->placeholder_reason(object);
+                        if (!reason.empty())
+                        {
+                            ImGui::TextDisabled("no data form: %s", reason.c_str());
+                        }
+                    }
+                    draw_fields(registry, *type, type->fields, object, services, &rebuild);
+                }
+                ImGui::PopID();
+            }
+            // After the walk over the components, which a rebuild reorders.
+            if (rebuild.has_value())
+            {
+                rebuild_component(node, *rebuild);
             }
         }
     } // namespace
 
-    // The selected node's name, active flag and transform, plus a
-    // hand-written section per built-in component it carries. Kept in
-    // the editor rather than on the components so release builds carry
-    // none of this.
+    // The selected node's name, active flag and transform, plus a section
+    // per component and behaviour it carries, drawn from the type registry.
+    // Kept in the editor rather than on the components so release builds
+    // carry none of this.
     void editor_layer::draw_inspector_window()
     {
         if (!m_show.inspector)
@@ -288,27 +446,8 @@ namespace editor
                 draw_transform_section(node.transform);
                 draw_gizmo_controls();
 
-                if (runtime::camera_component* camera = node.get_component<runtime::camera_component>())
-                {
-                    if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
-                    {
-                        draw_inspector(*camera);
-                    }
-                }
-                if (runtime::light_component* light = node.get_component<runtime::light_component>())
-                {
-                    if (ImGui::CollapsingHeader("Light", ImGuiTreeNodeFlags_DefaultOpen))
-                    {
-                        draw_inspector(*light);
-                    }
-                }
-                if (runtime::mesh_component* mesh = node.get_component<runtime::mesh_component>())
-                {
-                    if (ImGui::CollapsingHeader("Mesh", ImGuiTreeNodeFlags_DefaultOpen))
-                    {
-                        draw_inspector(*mesh);
-                    }
-                }
+                ImGui::SeparatorText("Components");
+                draw_components(node);
             }
         }
         ImGui::End();
