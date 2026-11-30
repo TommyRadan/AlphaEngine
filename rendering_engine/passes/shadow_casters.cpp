@@ -14,6 +14,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace
@@ -34,6 +35,26 @@ namespace
     // The slot a skinned caster's per-draw group binds at (set 1 in the
     // skinned shadow stage).
     constexpr uint32_t skin_slot = 1;
+
+    // Locations shared with shaders/passes/shadow_alpha.vert.glsl, and the
+    // texture coordinate's offset in every record a standard material
+    // reads (each starts with a position and a uv).
+    constexpr uint32_t alpha_uv_location = 1;
+    constexpr auto alpha_uv_offset = static_cast<uint32_t>(offsetof(assets::vertex_position_uv_normal, uv));
+    static_assert(offsetof(assets::vertex_position_uv_normal_tangent, uv) == alpha_uv_offset);
+
+    // Slot of the caster's per-material group under the alpha-tested
+    // pipeline (the light group is at 0).
+    constexpr uint32_t alpha_material_slot = 1;
+
+    // Whether @p item is a single draw the alpha-tested pipeline can cut
+    // out: its material is alpha-tested, rigid, and has a per-material
+    // group to bind.
+    bool cuts_out(const rendering_engine::draw_item& item)
+    {
+        return item.mat != nullptr && !item.instance_buffer.valid() && item.mat->is_alpha_tested() &&
+               !item.mat->is_skinned() && item.mat->per_material_bind_group().valid();
+    }
 } // namespace
 
 namespace rendering_engine
@@ -163,14 +184,103 @@ namespace rendering_engine
         }
     }
 
+    alpha_tested_shadow_pipeline make_alpha_tested_shadow_pipeline(gpu::bind_group_layout light_layout,
+                                                                   const gpu::depth_state& depth,
+                                                                   const gpu::blend_state& blend,
+                                                                   const gpu::rasterizer_state& rasterizer,
+                                                                   const gpu::depth_bias_state& depth_bias)
+    {
+        alpha_tested_shadow_pipeline alpha{};
+        alpha.light_layout = light_layout;
+        alpha.depth = depth;
+        alpha.blend = blend;
+        alpha.rasterizer = rasterizer;
+        alpha.depth_bias = depth_bias;
+        return alpha;
+    }
+
+    void prepare_alpha_tested_shadow_pipeline(gpu::device& device,
+                                              alpha_tested_shadow_pipeline& alpha,
+                                              const draw_item& item)
+    {
+        if (!cuts_out(item) || alpha.material_layout.valid())
+        {
+            return;
+        }
+
+        if (!alpha.vertex_shader.valid())
+        {
+            alpha.vertex_shader =
+                gpu::create_library_shader_module(device, "passes/shadow_alpha.vert.glsl", gpu::shader_stage::vertex);
+        }
+        if (!alpha.fragment_shader.valid())
+        {
+            alpha.fragment_shader =
+                gpu::create_library_shader_module(device, "passes/shadow_alpha.frag.glsl", gpu::shader_stage::fragment);
+        }
+
+        // Slot 0: position and uv, stride supplied per draw like the
+        // single-draw pipeline's.
+        gpu::vertex_buffer_layout vertex_layout{};
+        vertex_layout.stride = 0;
+        vertex_layout.attributes.push_back({position_location, 3, gpu::scalar_type::float32, 0});
+        vertex_layout.attributes.push_back({alpha_uv_location, 2, gpu::scalar_type::float32, alpha_uv_offset});
+
+        alpha.material_layout = item.mat->get_template().per_material_layout();
+
+        gpu::pipeline_descriptor pipeline_descriptor{};
+        pipeline_descriptor.vertex_shader = alpha.vertex_shader;
+        pipeline_descriptor.fragment_shader = alpha.fragment_shader;
+        pipeline_descriptor.vertex_buffers.push_back(vertex_layout);
+        pipeline_descriptor.depth = alpha.depth;
+        pipeline_descriptor.blend = alpha.blend;
+        pipeline_descriptor.rasterizer = alpha.rasterizer;
+        pipeline_descriptor.depth_bias = alpha.depth_bias;
+        pipeline_descriptor.bind_group_layouts.push_back(alpha.light_layout);
+        pipeline_descriptor.bind_group_layouts.push_back(alpha.material_layout);
+        pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
+        alpha.pipeline = device.create_pipeline(pipeline_descriptor);
+    }
+
+    void destroy_alpha_tested_shadow_pipeline(gpu::device& device, alpha_tested_shadow_pipeline& alpha)
+    {
+        if (alpha.pipeline.valid())
+        {
+            device.destroy(alpha.pipeline);
+            alpha.pipeline = {};
+        }
+        if (alpha.fragment_shader.valid())
+        {
+            device.destroy(alpha.fragment_shader);
+            alpha.fragment_shader = {};
+        }
+        if (alpha.vertex_shader.valid())
+        {
+            device.destroy(alpha.vertex_shader);
+            alpha.vertex_shader = {};
+        }
+        alpha.material_layout = {};
+    }
+
     shadow_caster_dispatch::shadow_caster_dispatch(gpu::render_pass_encoder& encoder,
                                                    gpu::pipeline single_pipeline,
                                                    gpu::pipeline instanced_pipeline,
                                                    gpu::pipeline skinned_pipeline,
-                                                   gpu::bind_group light_bind_group)
+                                                   gpu::bind_group light_bind_group,
+                                                   const alpha_tested_shadow_pipeline* alpha)
         : m_encoder(encoder), m_single_pipeline(single_pipeline), m_instanced_pipeline(instanced_pipeline),
-          m_skinned_pipeline(skinned_pipeline), m_light_bind_group(light_bind_group)
+          m_skinned_pipeline(skinned_pipeline), m_light_bind_group(light_bind_group), m_alpha(alpha)
     {
+    }
+
+    gpu::pipeline shadow_caster_dispatch::alpha_tested_pipeline(const draw_item& item) const
+    {
+        if (m_alpha == nullptr || !m_alpha->pipeline.valid() || !cuts_out(item) ||
+            item.mat->get_template().per_material_layout() != m_alpha->material_layout)
+        {
+            return {};
+        }
+        return m_alpha->pipeline;
     }
 
     void shadow_caster_dispatch::draw(const draw_item& item)
@@ -200,13 +310,31 @@ namespace rendering_engine
 
         // Switch pipelines only when the item kind changes; the light group
         // is re-bound with it since every pipeline takes it at slot 0.
-        const gpu::pipeline wanted =
-            instanced ? m_instanced_pipeline : (skinned ? m_skinned_pipeline : m_single_pipeline);
+        // A skinned caster keeps the skinned pipeline; only a rigid single
+        // draw can take the alpha-tested one.
+        const gpu::pipeline alpha_tested = instanced || skinned ? gpu::pipeline{} : alpha_tested_pipeline(item);
+        gpu::pipeline wanted = instanced ? m_instanced_pipeline : (skinned ? m_skinned_pipeline : m_single_pipeline);
+        if (alpha_tested.valid())
+        {
+            wanted = alpha_tested;
+        }
         if (wanted != m_bound_pipeline)
         {
             m_encoder.set_pipeline(wanted);
             m_encoder.set_bind_group(0, m_light_bind_group);
             m_bound_pipeline = wanted;
+            m_bound_material_group = {};
+        }
+        if (alpha_tested.valid())
+        {
+            // The caster's own material group: its cutoff, opacity and
+            // albedo map.
+            const gpu::bind_group material_group = item.mat->per_material_bind_group();
+            if (material_group != m_bound_material_group)
+            {
+                m_encoder.set_bind_group(alpha_material_slot, material_group);
+                m_bound_material_group = material_group;
+            }
         }
 
         m_encoder.set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);

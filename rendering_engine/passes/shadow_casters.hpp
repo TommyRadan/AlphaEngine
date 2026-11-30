@@ -94,6 +94,62 @@ namespace rendering_engine
     void destroy_skinned_shadow_pipeline(gpu::device& device, skinned_shadow_pipeline& skinned);
 
     /**
+     * @brief The alpha-tested twin of a shadow pass's depth-only pipeline.
+     *
+     * A caster whose material is alpha-tested (@ref material::is_alpha_tested,
+     * the standard material's @c ALPHA_TEST variant) is cut out of the
+     * shadow map as the scene pass cuts it out of the image: this pipeline
+     * reads the texture coordinate beside the position
+     * (@c shaders/passes/shadow_alpha.vert.glsl) and discards in a fragment
+     * stage below the material's cutoff (@c shadow_alpha.frag.glsl). It
+     * binds the light group at slot 0 and the caster's own per-material
+     * group at slot 1, so it is built against that group's layout: on the
+     * first alpha-tested caster a pass meets (@ref
+     * prepare_alpha_tested_shadow_pipeline), not at construction. Its
+     * depth, blend, rasterizer and depth-bias state are the pass's
+     * single-draw pipeline's, so cut-out casters rasterize like every
+     * other one.
+     */
+    struct alpha_tested_shadow_pipeline
+    {
+        gpu::bind_group_layout light_layout{};
+        gpu::depth_state depth{};
+        gpu::blend_state blend{};
+        gpu::rasterizer_state rasterizer{};
+        gpu::depth_bias_state depth_bias{};
+
+        gpu::shader_module vertex_shader{};
+        gpu::shader_module fragment_shader{};
+
+        // The per-material layout @ref pipeline was built against; a
+        // caster whose material binds another layout casts opaque.
+        gpu::bind_group_layout material_layout{};
+        gpu::pipeline pipeline{};
+    };
+
+    // Records the state the alpha-tested pipeline is built with; the
+    // caller passes the same state as its single-draw pipeline. Builds
+    // nothing on the device yet.
+    alpha_tested_shadow_pipeline make_alpha_tested_shadow_pipeline(gpu::bind_group_layout light_layout,
+                                                                   const gpu::depth_state& depth,
+                                                                   const gpu::blend_state& blend,
+                                                                   const gpu::rasterizer_state& rasterizer,
+                                                                   const gpu::depth_bias_state& depth_bias);
+
+    // Makes @p alpha ready to draw @p item when it is an alpha-tested
+    // caster: builds the shaders on first use and the pipeline against the
+    // per-material layout of the item's material (once; a second layout
+    // is not built and its casters cast opaque). Called from a pass's
+    // prepare, for every caster it collects; a no-op for any other item.
+    void prepare_alpha_tested_shadow_pipeline(gpu::device& device,
+                                              alpha_tested_shadow_pipeline& alpha,
+                                              const draw_item& item);
+
+    // Releases the pipeline and its shaders on @p device; no-op for
+    // invalid handles.
+    void destroy_alpha_tested_shadow_pipeline(gpu::device& device, alpha_tested_shadow_pipeline& alpha);
+
+    /**
      * @brief Records caster draw items into an open shadow render pass.
      *
      * Picks the single-draw, the instanced or the skinned pipeline per item
@@ -104,7 +160,10 @@ namespace rendering_engine
      * indirect command, else with the item's own counts and geometry
      * offsets. A single draw pushes its PerDraw block (@ref push_per_draw),
      * the very block the scene pass does, and a skinned one also binds its
-     * joint palette group at slot 1. Items that carry neither a
+     * joint palette group at slot 1. A rigid single draw whose material is
+     * alpha-tested draws with the alpha-tested pipeline when one was
+     * prepared for its material's layout, with its per-material group at
+     * slot 1. Items that carry neither a
      * PerDraw block nor an instance stream have no model matrix to cast
      * with, and skinned items without a palette group nothing to pose
      * them by; both are skipped.
@@ -116,16 +175,26 @@ namespace rendering_engine
                                gpu::pipeline single_pipeline,
                                gpu::pipeline instanced_pipeline,
                                gpu::pipeline skinned_pipeline,
-                               gpu::bind_group light_bind_group);
+                               gpu::bind_group light_bind_group,
+                               const alpha_tested_shadow_pipeline* alpha = nullptr);
 
         void draw(const draw_item& item);
 
     private:
+        // The alpha-tested pipeline, when @p item is a single draw it can
+        // cut out; invalid otherwise.
+        gpu::pipeline alpha_tested_pipeline(const draw_item& item) const;
+
         gpu::render_pass_encoder& m_encoder;
         gpu::pipeline m_single_pipeline{};
         gpu::pipeline m_instanced_pipeline{};
         gpu::pipeline m_skinned_pipeline{};
         gpu::bind_group m_light_bind_group{};
+        const alpha_tested_shadow_pipeline* m_alpha{nullptr};
+
+        // The per-material group bound at slot 1 under the alpha-tested
+        // pipeline; invalid while none is.
+        gpu::bind_group m_bound_material_group{};
 
         // The pipeline currently set on the encoder; invalid until the
         // first draw.
