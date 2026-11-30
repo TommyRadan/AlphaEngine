@@ -305,7 +305,9 @@ namespace rendering_engine
             constexpr size_t bias_offset = splits_offset + 4;
             constexpr size_t params_offset = bias_offset + 4;
             constexpr size_t blend_offset = params_offset + 4;
-            const int cascades = shadow->cascade_count;
+            // Bounded by the arrays it indexes, which GCC's
+            // -Wstringop-overflow cannot otherwise prove.
+            const int cascades = std::min(shadow->cascade_count, max_shadow_cascades);
             for (int cascade = 0; cascade < cascades; ++cascade)
             {
                 const auto lane = static_cast<size_t>(cascade);

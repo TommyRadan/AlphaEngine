@@ -22,14 +22,16 @@ namespace rendering_engine::gpu::backend::vulkan
 {
     namespace
     {
-        constexpr const char* k_validation_layer = "VK_LAYER_KHRONOS_validation";
-
         // Spelled out rather than taken from the header so the build
         // does not depend on a Vulkan SDK new enough to define them:
         // VK_KHR_portability_enumeration arrived in header 1.3.216.
         // The flag value is VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR.
         constexpr const char* k_portability_enumeration_extension = "VK_KHR_portability_enumeration";
         constexpr VkInstanceCreateFlags k_enumerate_portability_flag = 0x00000001;
+
+#ifdef _DEBUG
+        // Only Debug builds ask for the validation layer.
+        constexpr const char* k_validation_layer = "VK_LAYER_KHRONOS_validation";
 
         bool layer_available(const char* name)
         {
@@ -54,6 +56,7 @@ namespace rendering_engine::gpu::backend::vulkan
             }
             return false;
         }
+#endif
 
         // Whether the instance (or, with @p layer, that layer) exposes
         // the extension @p name. Every instance extension the backend
