@@ -29,6 +29,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/draw_state_tests.cpp
     rendering_engine/gltf_material_tests.cpp
     rendering_engine/graphics_settings_tests.cpp
+    rendering_engine/pipeline_formats_tests.cpp
     rendering_engine/pipeline_variant_tests.cpp
     rendering_engine/resource_state_tests.cpp
     rendering_engine/ui_paint_order_tests.cpp

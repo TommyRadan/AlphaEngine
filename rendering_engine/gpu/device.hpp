@@ -29,6 +29,11 @@
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
+namespace core
+{
+    struct job_pool;
+}
+
 namespace rendering_engine::gpu
 {
     // Backends supported by @ref create_device. The engine picks one
@@ -182,8 +187,33 @@ namespace rendering_engine::gpu
         virtual sampler create_sampler(const sampler_descriptor& descriptor) = 0;
         virtual shader_module create_shader_module(const shader_module_descriptor& descriptor) = 0;
         virtual bind_group_layout create_bind_group_layout(const bind_group_layout_descriptor& descriptor) = 0;
+        // A graphics pipeline. Its native variants are compiled ahead of
+        // the draw: for every set of @c pipeline_descriptor::attachments,
+        // or, when it names none, for every entry of the pre-warm list it
+        // fits (@ref pipeline_prewarms_for), asynchronously on the job
+        // pool when one is set. A pass that binds it into formats still
+        // compiling finishes that compile itself; one that binds it into
+        // formats nothing named compiles the variant then.
         virtual pipeline create_pipeline(const pipeline_descriptor& descriptor) = 0;
         virtual pipeline create_compute_pipeline(const compute_pipeline_descriptor& descriptor) = 0;
+
+        // Add @p formats to the pre-warm list: the attachment formats the
+        // passes that draw pipelines they do not create (material
+        // pipelines) render into. Every live pipeline that names no
+        // formats of its own and fits them (@ref pipeline_prewarms_for)
+        // is compiled for them, and so is every such pipeline created
+        // later. Adding a set already on the list does nothing.
+        virtual void prewarm_attachment_formats(const attachment_formats& formats) = 0;
+
+        // The job pool ahead-of-draw compiles run on; null (the default)
+        // compiles them on the calling thread, still ahead of the draw.
+        // The pool must outlive the device's use of it: set null before
+        // the pool goes, which finishes every compile it was handed.
+        virtual void set_pipeline_compile_jobs(core::job_pool* jobs) = 0;
+
+        // Counters of the graphics pipeline variants compiled so far
+        // (see @ref pipeline_compile_stats).
+        virtual pipeline_compile_stats compile_stats() const = 0;
         virtual bind_group create_bind_group(const bind_group_descriptor& descriptor) = 0;
 
         // A set of timestamp queries (see @ref query_set_descriptor).

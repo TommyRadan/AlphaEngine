@@ -76,15 +76,12 @@ namespace rendering_engine::gpu::backend::vulkan
         m_pipelines.for_each(
             [&](vk_pipeline& p)
             {
-                for (auto& v : p.graphics_variants)
+                for (VkPipeline object : cancel_compiles(p))
                 {
-                    if (v.object != VK_NULL_HANDLE)
-                    {
-                        vkDestroyPipeline(m_device.handle(), v.object, nullptr);
-                        v.object = VK_NULL_HANDLE;
-                    }
+                    vkDestroyPipeline(m_device.handle(), object, nullptr);
                 }
-                p.graphics_variants.clear();
+                p.graphics_variants.reset();
+                p.build_inputs.reset();
                 if (p.compute_object != VK_NULL_HANDLE)
                 {
                     vkDestroyPipeline(m_device.handle(), p.compute_object, nullptr);

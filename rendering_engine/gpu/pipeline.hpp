@@ -9,11 +9,13 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
@@ -106,6 +108,122 @@ namespace rendering_engine::gpu
         uint32_t size{0};
     };
 
+    // The attachments of a render pass as a graphics pipeline sees
+    // them: their formats and sample count, nothing about their extent,
+    // images, mips, layers or load / store ops. A backend compiles one
+    // native pipeline per set a pipeline draws into (on Vulkan, through
+    // VkPipelineRenderingCreateInfo; D3D12 and Metal key their pipeline
+    // states the same way), so every target with the same formats — each
+    // shadow cascade, cube face and bloom mip, a resized target — shares
+    // it. Build one with @ref of (an off-screen target) or
+    // @ref backbuffer (the window's), so two equal sets compare equal.
+    struct attachment_formats
+    {
+        // Colour attachment formats in location order; entries past
+        // @c color_count are ignored. With @c swapchain set, the one
+        // colour attachment is the window's backbuffer and @c color[0]
+        // is ignored: its format is the device's choice.
+        std::array<texture_format, max_color_attachments> color{};
+        uint32_t color_count{0};
+
+        // Whether the pass renders with a depth attachment
+        // (@c render_pass_descriptor::use_depth on a target that has
+        // one), and its format; with @c swapchain set the depth is the
+        // backbuffer's and @c depth is ignored.
+        bool has_depth{false};
+        texture_format depth{texture_format::depth24};
+
+        // Samples per pixel of every attachment.
+        uint32_t sample_count{1};
+
+        // The attachments are the window's backbuffer
+        // (@c device::swapchain_target).
+        bool swapchain{false};
+
+        // The formats a pass over a target of @p descriptor renders
+        // into, with its depth only when @p use_depth. An imported
+        // attachment's own format is the caller's to fill in (the
+        // descriptor's format is ignored for it).
+        static attachment_formats of(const render_target_descriptor& descriptor, bool use_depth)
+        {
+            attachment_formats formats{};
+            formats.color_count = static_cast<uint32_t>(
+                descriptor.color.size() < max_color_attachments ? descriptor.color.size() : max_color_attachments);
+            for (uint32_t i = 0; i < formats.color_count; ++i)
+            {
+                formats.color[i] = descriptor.color[i].format;
+            }
+            formats.has_depth = use_depth && descriptor.with_depth;
+            formats.depth = formats.has_depth ? descriptor.depth.format : texture_format::depth24;
+            formats.sample_count = descriptor.sample_count;
+            return formats;
+        }
+
+        // A pass over the window's backbuffer, with its depth plane when
+        // @p use_depth.
+        static attachment_formats backbuffer(bool use_depth)
+        {
+            attachment_formats formats{};
+            formats.color_count = 1;
+            formats.has_depth = use_depth;
+            formats.swapchain = true;
+            return formats;
+        }
+
+        // A depth-only pass (a shadow map, a depth pre-pass) into
+        // @p depth_format.
+        static attachment_formats depth_only(texture_format depth_format, uint32_t sample_count = 1)
+        {
+            attachment_formats formats{};
+            formats.has_depth = true;
+            formats.depth = depth_format;
+            formats.sample_count = sample_count;
+            return formats;
+        }
+
+        // A pass over one colour attachment of @p color_format, with an
+        // optional depth attachment of @p depth_format.
+        static attachment_formats single_color(texture_format color_format,
+                                               bool with_depth = false,
+                                               texture_format depth_format = texture_format::depth24)
+        {
+            attachment_formats formats{};
+            formats.color[0] = color_format;
+            formats.color_count = 1;
+            formats.has_depth = with_depth;
+            formats.depth = with_depth ? depth_format : texture_format::depth24;
+            return formats;
+        }
+    };
+
+    // Equality over what a pipeline compiles against: the colour formats
+    // up to the count (none for the backbuffer, whose format the device
+    // picks), the depth format when there is one, the sample count and
+    // whether the attachments are the backbuffer.
+    constexpr bool same_attachment_formats(const attachment_formats& a, const attachment_formats& b)
+    {
+        if (a.color_count != b.color_count || a.has_depth != b.has_depth || a.sample_count != b.sample_count ||
+            a.swapchain != b.swapchain)
+        {
+            return false;
+        }
+        if (!a.swapchain)
+        {
+            for (uint32_t i = 0; i < a.color_count && i < max_color_attachments; ++i)
+            {
+                if (a.color[i] != b.color[i])
+                {
+                    return false;
+                }
+            }
+            if (a.has_depth && a.depth != b.depth)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Pipeline state object: every piece of GPU state that a
     // backend can bake at create time lives here. Bound to a
     // @c render_pass_encoder by handle; binding does not consult any
@@ -153,6 +271,15 @@ namespace rendering_engine::gpu
         // draws into; 1 for the single-sampled targets the engine uses.
         uint32_t sample_count{1};
 
+        // The attachment formats the pipeline draws into, which the
+        // device compiles it for when it is created, on the job pool
+        // (@c device::set_pipeline_compile_jobs), ahead of its first
+        // draw. Empty: the device's pre-warm list decides (see
+        // @ref pipeline_prewarms_for). A pass whose formats neither
+        // names still draws, but compiles the pipeline while it records,
+        // which @c device::compile_stats counts.
+        std::vector<attachment_formats> attachments;
+
         // Bind-group layouts referenced by this pipeline. The index
         // into this vector is the slot number passed to
         // @c render_pass_encoder::set_bind_group.
@@ -178,5 +305,31 @@ namespace rendering_engine::gpu
         // index into this vector is the slot number passed to
         // @c compute_pass_encoder::set_bind_group.
         std::vector<bind_group_layout> bind_group_layouts;
+    };
+
+    // Whether a pipeline that names no attachment formats of its own is
+    // compiled ahead for @p formats, an entry of the device's pre-warm
+    // list (@c device::prewarm_attachment_formats): the sample counts
+    // agree, and the pipeline has a fragment stage exactly when the
+    // formats have a colour attachment, so a depth-only variant (a
+    // depth pre-pass's) is compiled for the depth-only entries and a
+    // shading variant for the colour ones.
+    constexpr bool pipeline_prewarms_for(const pipeline_descriptor& descriptor, const attachment_formats& formats)
+    {
+        return descriptor.attachments.empty() && descriptor.sample_count == formats.sample_count &&
+               descriptor.fragment_shader.valid() == (formats.color_count > 0);
+    }
+
+    // What a device has compiled of its graphics pipelines: the variants
+    // compiled ahead of their first draw, from the pipelines' own
+    // attachment formats or the pre-warm list, and those a pass compiled
+    // while it recorded because nothing had named its formats, in total
+    // and since @c begin_frame. The second is what warm-up leaves
+    // behind; after it, and across a resize, it stays at zero.
+    struct pipeline_compile_stats
+    {
+        uint64_t compiled_ahead{0};
+        uint64_t compiled_while_recording{0};
+        uint32_t compiled_while_recording_this_frame{0};
     };
 } // namespace rendering_engine::gpu

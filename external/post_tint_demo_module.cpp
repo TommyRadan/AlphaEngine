@@ -110,6 +110,8 @@ namespace
             pipeline.blend.write_mask = gpu::color_write_red | gpu::color_write_green | gpu::color_write_blue;
             pipeline.rasterizer.cull = gpu::cull_mode::none;
             pipeline.bind_group_layouts.push_back(m_layout);
+            // It draws over the HDR scene colour (rgba16f), without depth.
+            pipeline.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba16_float)};
             m_pipeline = device.create_pipeline(pipeline);
         }
 

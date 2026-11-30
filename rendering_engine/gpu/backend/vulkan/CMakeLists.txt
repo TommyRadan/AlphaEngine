@@ -37,6 +37,7 @@ target_sources(alpha_rhi PRIVATE
     vk_physical_device.hpp
     vk_pipeline_cache.cpp
     vk_pipeline_cache.hpp
+    vk_pipeline_variants.hpp
     vk_query_pool.cpp
     vk_query_pool.hpp
     vk_resources.hpp

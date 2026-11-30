@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_command_encoder.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_negotiate.hpp>
@@ -122,6 +123,36 @@ namespace rendering_engine::gpu::backend::vulkan
             // may still be destroyed, which is all that follows.
             m_device.check_queue_result(vkDeviceWaitIdle(m_device.handle()), "vkDeviceWaitIdle (quit)");
         }
+        // No pipeline variant is compiled from here on: one in progress
+        // on a compile job is waited out, and a job that has not run
+        // finds its variant retired.
+        m_pipelines.for_each(
+            [&](vk_pipeline& record)
+            {
+                if (record.graphics_variants == nullptr)
+                {
+                    return;
+                }
+                vk_graphics_variant_table& table = *record.graphics_variants;
+                const uint32_t n = table.count.load(std::memory_order_acquire);
+                for (uint32_t i = 0; i < n; ++i)
+                {
+                    const std::lock_guard<std::mutex> lock(table.slots[i]->build_mutex);
+                    table.slots[i]->ready.store(true, std::memory_order_release);
+                }
+            });
+        const pipeline_compile_stats compiles = compile_stats();
+        LOG_INF("vk_device: %llu graphics pipeline variant(s) compiled ahead of the draw, %llu while recording",
+                static_cast<unsigned long long>(compiles.compiled_ahead),
+                static_cast<unsigned long long>(compiles.compiled_while_recording));
+        // The jobs still queued hold this device; let them run out (each
+        // finds its variant retired) before the device can go.
+        if (m_compile_jobs != nullptr)
+        {
+            m_compile_jobs->wait_idle();
+            m_compile_jobs = nullptr;
+        }
+        m_prewarm_formats.clear();
         // Every pipeline this run built is in the cache by now; write it
         // out before anything is torn down.
         m_pipeline_cache.save_and_destroy(m_device.handle(), m_device.device_lost());
@@ -365,6 +396,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // for the old surface format stays valid for any later swapchain
         // that shares it.
         auto* swap = m_render_targets.lookup(m_swapchain_target.id);
+        const VkFormat previous_format = m_swapchain.surface_format();
 
         if (!m_swapchain.create_swapchain(caps, extent))
         {
@@ -379,6 +411,14 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             swap->width = m_swapchain.extent().width;
             swap->height = m_swapchain.extent().height;
+        }
+        // A new surface format is new attachment formats for every
+        // backbuffer entry a pipeline or the pre-warm list names;
+        // compile those ahead too. The same format, the usual case,
+        // compiles nothing.
+        if (m_swapchain.surface_format() != previous_format)
+        {
+            m_pipelines.for_each([&](vk_pipeline& record) { schedule_ahead_compiles(record); });
         }
         m_swapchain.resume();
         return true;
@@ -549,6 +589,11 @@ namespace rendering_engine::gpu::backend::vulkan
             // recording is dropped by submit and end_frame raises the
             // loss.
             return;
+        }
+        const uint32_t compiled_last_frame = m_compiled_this_frame.exchange(0, std::memory_order_relaxed);
+        if (compiled_last_frame != 0)
+        {
+            LOG_DBG("vk_device: the last frame compiled %u pipeline variant(s) while recording", compiled_last_frame);
         }
         // Wait for the frame that last recorded into this slot, before
         // anything is written for the new one (see vk_frame::begin).

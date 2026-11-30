@@ -47,17 +47,24 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        // Graphics pipelines materialise lazily, per attachment formats, from
-        // the stored descriptor (graphics_pipeline_for), so a module a
-        // caller releases right after create_pipeline may still be
-        // needed by a variant built later in the same frame. Deferring
-        // the destroy to the next frame-top drain, like every other
-        // resource, keeps that build valid.
+        // Graphics pipeline variants are compiled from the module after
+        // create_pipeline returns — by a compile job on the job pool, or
+        // lazily by graphics_pipeline_for for formats nothing named — so
+        // a module a caller releases right after create_pipeline may
+        // still be needed. Deferring the destroy to the next frame-top
+        // drain, like every other resource, keeps a build later in the
+        // same frame valid, and the drain first runs every compile job
+        // that has not, so none reads the module after it is gone.
         const VkDevice dev = m_device.handle();
         const VkShaderModule object = record->object;
         if (object != VK_NULL_HANDLE)
         {
-            enqueue_destroy([dev, object] { vkDestroyShaderModule(dev, object, nullptr); });
+            enqueue_destroy(
+                [this, dev, object]
+                {
+                    finish_pending_compiles();
+                    vkDestroyShaderModule(dev, object, nullptr);
+                });
         }
         record->object = VK_NULL_HANDLE;
         m_shader_modules.remove(handle.id);

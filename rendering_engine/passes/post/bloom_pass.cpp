@@ -118,6 +118,9 @@ namespace rendering_engine
             descriptor.blend = blend;
             descriptor.rasterizer = rasterizer;
             descriptor.bind_group_layouts.push_back(m_io_layout);
+            // Every bloom draw renders into an rgba16f image without depth:
+            // a mip of the chain or the HDR scene colour.
+            descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba16_float)};
             return gpu.create_pipeline(descriptor);
         };
 

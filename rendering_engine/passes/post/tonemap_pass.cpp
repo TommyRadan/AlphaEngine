@@ -141,6 +141,8 @@ namespace rendering_engine
             pipeline_descriptor.blend = blend;
             pipeline_descriptor.rasterizer = rasterizer;
             pipeline_descriptor.bind_group_layouts.push_back(m_input_layout);
+            // It resolves into the rgba8 LDR target, without depth.
+            pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba8_unorm)};
             m_pipelines[variant] = gpu.create_pipeline(pipeline_descriptor);
         }
     }
