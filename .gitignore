@@ -35,3 +35,6 @@ CTestTestfile.cmake
 /Binaries/
 imgui.ini
 
+# Claude Code: per-user settings and agent worktrees (the shared .claude/ files are committed)
+.claude/settings.local.json
+.claude/worktrees/
