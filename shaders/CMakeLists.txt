@@ -15,6 +15,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/bindless.glsl
     include/brdf.glsl
     include/constants.glsl
+    include/coordinates.glsl
     include/depth_utils.glsl
     include/fog.glsl
     include/ibl_common.glsl
