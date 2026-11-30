@@ -250,46 +250,93 @@ void runtime::scene::quit()
 
 void runtime::scene::fixed_update()
 {
+    // With no type that has the hook there is nothing to dispatch, and the
+    // walk waits for whoever needs it next.
+    if (!components.has_fixed_update_hooks())
+    {
+        return;
+    }
     // on_fixed_update hooks may not restructure the lists walked here; the
     // scope makes the immediate APIs assert (debug) or defer (release). What
     // they queue waits for apply_deferred, after the fixed step.
     traversal_scope traversal{this};
-    walk();
-    components.fixed_update_visited(m_walk_stamp);
+    const uint64_t stamp = current_walk();
+    components.fixed_update_visited(stamp, ++g_update_stamp);
 }
 
 void runtime::scene::update()
 {
+    if (!components.has_update_hooks())
+    {
+        return;
+    }
     // As fixed_update: the hooks' structural changes wait for apply_deferred.
     traversal_scope traversal{this};
-    walk();
+    const uint64_t stamp = current_walk();
 
     // on_update runs one component type at a time, each a pass over that
     // type's pool, to the components whose owner the walk stamped, in walk
     // order. Components bridge to shared subsystems (renderer registries, the
     // light list, per-draw GPU buffers), none of which are thread-safe, so
     // this stays on the main thread too.
-    components.update_visited(m_walk_stamp);
+    components.update_visited(stamp, ++g_update_stamp);
 }
 
 void runtime::scene::propagate_transforms()
 {
     traversal_scope traversal{this};
-    walk();
+    const uint64_t stamp = current_walk();
+
+    // Nothing moved or re-linked anywhere since the latest pass over this
+    // same walk: every matrix it settled still stands.
+    const uint64_t epoch = node::change_epoch();
+    if (epoch == m_settled_epoch && stamp == m_settled_walk)
+    {
+        return;
+    }
+
+    // Parents come before their children in the walk, so each node finds
+    // its parent already settled and checks one level: a node recomputes
+    // when its own pose changed or its parent took a new matrix, which
+    // carries a move down the subtree below it and no further.
+    for (const node* target : m_walk_nodes)
+    {
+        target->settle_world();
+    }
+    m_settled_epoch = epoch;
+    m_settled_walk = stamp;
+}
+
+uint64_t runtime::scene::current_walk()
+{
+    // Which nodes the walk reaches, and in which order, depends only on the
+    // links and the active flags, so a walk stands until one of them changes
+    // somewhere.
+    // A node is unlinked, which moves the structure version, before it can
+    // be retired and freed, so m_walk_nodes, which is read only after this
+    // check, never names a freed node: a list taken before a retirement is
+    // rebuilt here without being read.
+    const uint64_t structure = node::structure_version();
+    if (m_walk_stamp == 0 || structure != m_walked_structure)
+    {
+        walk();
+        m_walked_structure = structure;
+    }
+    return m_walk_stamp;
 }
 
 void runtime::scene::walk()
 {
-    // One serial depth-first walk settles every world matrix, parents before
-    // children, and stamps the nodes it reaches (effectively active, linked
-    // under the root) with their place in the walk.
+    // One serial depth-first walk lists the nodes it reaches (effectively
+    // active, linked under the root), parents before children, and stamps
+    // each with its place in the walk.
     const uint64_t stamp = ++g_update_stamp;
-    uint32_t order = 0;
-    propagate(root, stamp, order);
+    m_walk_nodes.clear();
+    visit(root, stamp);
     m_walk_stamp = stamp;
 }
 
-void runtime::scene::propagate(node& target, uint64_t stamp, uint32_t& order)
+void runtime::scene::visit(node& target, uint64_t stamp)
 {
     // A disabled node — or one under a disabled ancestor — freezes its whole
     // subtree: it is not stamped, so none of its components update.
@@ -298,11 +345,11 @@ void runtime::scene::propagate(node& target, uint64_t stamp, uint32_t& order)
         return;
     }
     target.m_visit.stamp = stamp;
-    target.m_visit.order = order++;
-    target.settle_world();
+    target.m_visit.order = static_cast<uint32_t>(m_walk_nodes.size());
+    m_walk_nodes.push_back(&target);
     for (node* child : target.children())
     {
-        propagate(*child, stamp, order);
+        visit(*child, stamp);
     }
 }
 
