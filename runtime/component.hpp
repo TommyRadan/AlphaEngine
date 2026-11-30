@@ -9,9 +9,10 @@
  * @ref component_handle values that index pools owned by the scene's
  * @ref component_store. This is the "subsystem pools the storage, the entity
  * holds a handle" model — one @ref core::pool per component type,
- * keyed by @c std::type_index. Component types are plain structs; any default
- * + copy/move-constructible struct can be used as a component without
- * registering it anywhere first.
+ * indexed by the type's @ref runtime::component_type_id. Component types are
+ * plain structs; any default + copy/move-constructible struct can be used as
+ * a component without registering it anywhere first: its id is handed out
+ * the first time it is named.
  *
  * Each pool also records which node owns every live component, so the scene
  * can walk one type's pool as a unit — dispatching @c on_fixed_update and
@@ -31,7 +32,6 @@
 #include <type_traits>
 #include <typeindex>
 #include <typeinfo>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -46,12 +46,41 @@ namespace runtime
     template<typename C, typename... Rest>
     struct component_view;
 
+    namespace detail
+    {
+        // Hands @p type the next free component type id; see component_type_id.
+        uint32_t register_component_type(std::type_index type);
+    } // namespace detail
+
+    /**
+     * @brief The process-wide id of component type @c C: a small integer,
+     *        dense from 0, handed out the first time @c C is named.
+     *
+     * What a @ref component_store indexes its pools by and a @ref node its
+     * components by, so finding a node's @c C, or the pool of @c C, is an
+     * array lookup rather than a search. Thread-safe; stable for the life of
+     * the process, but not across runs (it follows the order types are first
+     * used), so it is never saved.
+     */
+    template<typename C>
+    uint32_t component_type_id() noexcept
+    {
+        static const uint32_t id = detail::register_component_type(std::type_index(typeid(C)));
+        return id;
+    }
+
+    /**
+     * @brief The type a @ref component_type_id stands for, or @c typeid(void)
+     *        for an id no type has been given.
+     */
+    std::type_index component_type_info(uint32_t id);
+
     /**
      * @brief Untyped handle into a @ref component_store pool.
      *
      * Mirrors @ref core::pool_handle but drops the type tag so a
      * @ref node can hold handles to components of different types in one list;
-     * the store re-types it on access using the component's @c std::type_index.
+     * the store re-types it on access using the component's @ref component_type_id.
      * A default-constructed handle (@c generation == 0) is invalid.
      */
     struct component_handle
@@ -93,7 +122,10 @@ namespace runtime
      * here. Type-erased so the store needs no compile-time list of component
      * types — a pool is created lazily the first time a given type is added,
      * and the order in which types first appear is the order the per-type
-     * @c on_fixed_update and @c on_update dispatches run them in.
+     * @c on_fixed_update and @c on_update dispatches run them in. Pools are
+     * found by @ref component_type_id, and their storage never moves, so a
+     * pointer to a component stays valid until that component is removed,
+     * whatever is added meanwhile.
      *
      * Destroying the store dispatches @c on_destroy to every component still
      * alive in it (in pool slot order) before their values are destroyed, so a
@@ -148,15 +180,15 @@ namespace runtime
         template<typename C>
         void remove(component_handle handle) noexcept
         {
-            erase(std::type_index(typeid(C)), handle);
+            erase(component_type_id<C>(), handle);
         }
 
         /** @brief Number of live @c C components in this store. */
         template<typename C>
         std::size_t count() const noexcept
         {
-            auto it = m_pools.find(std::type_index(typeid(C)));
-            return it != m_pools.end() ? static_cast<const typed_pool<C>&>(*it->second).data.size() : 0;
+            const pool_base* typed = pool_at(component_type_id<C>());
+            return typed != nullptr ? static_cast<const typed_pool<C>&>(*typed).data.size() : 0;
         }
 
         /**
@@ -197,15 +229,14 @@ namespace runtime
          * @brief Type-erased erase used by @ref node teardown.
          *
          * Lets a node free its components without naming each type — it only
-         * keeps the @c std::type_index recorded when the component was added.
+         * keeps the @ref component_type_id recorded when the component was added.
          * Dispatches the component's @c on_destroy first, if it defines one.
          */
-        void erase(std::type_index type, component_handle handle) noexcept
+        void erase(uint32_t type, component_handle handle) noexcept
         {
-            auto it = m_pools.find(type);
-            if (it != m_pools.end())
+            if (pool_base* typed = pool_at(type))
             {
-                it->second->erase(handle);
+                typed->erase(handle);
             }
         }
 
@@ -221,18 +252,14 @@ namespace runtime
          * move). Returns an invalid handle if @p handle is stale; returns
          * @p handle unchanged when @p target is this store.
          */
-        component_handle migrate(std::type_index type, component_handle handle, component_store& target)
+        component_handle migrate(uint32_t type, component_handle handle, component_store& target)
         {
             if (&target == this)
             {
                 return handle;
             }
-            auto it = m_pools.find(type);
-            if (it == m_pools.end())
-            {
-                return component_handle{};
-            }
-            return it->second->migrate(handle, target);
+            pool_base* typed = pool_at(type);
+            return typed != nullptr ? typed->migrate(handle, target) : component_handle{};
         }
 
         /**
@@ -242,12 +269,11 @@ namespace runtime
          * The scene's own per-frame update does not come through here — it
          * runs each type's pool as a unit via @ref update_visited.
          */
-        void update(std::type_index type, component_handle handle, node& owner) noexcept
+        void update(uint32_t type, component_handle handle, node& owner) noexcept
         {
-            auto it = m_pools.find(type);
-            if (it != m_pools.end())
+            if (pool_base* typed = pool_at(type))
             {
-                it->second->update(handle, owner);
+                typed->update(handle, owner);
             }
         }
 
@@ -309,12 +335,11 @@ namespace runtime
          * defines one, so components that own external state (a render
          * proxy) can show or hide it when a subtree is enabled/disabled.
          */
-        void set_active(std::type_index type, component_handle handle, node& owner, bool active) noexcept
+        void set_active(uint32_t type, component_handle handle, node& owner, bool active) noexcept
         {
-            auto it = m_pools.find(type);
-            if (it != m_pools.end())
+            if (pool_base* typed = pool_at(type))
             {
-                it->second->set_active(handle, owner, active);
+                typed->set_active(handle, owner, active);
             }
         }
 
@@ -597,43 +622,51 @@ namespace runtime
         }
 
         // Type-erased clone / attach used by node's clone path.
-        component_handle
-        clone_into(std::type_index type, component_handle handle, component_store& target, owner_record owner)
+        component_handle clone_into(uint32_t type, component_handle handle, component_store& target, owner_record owner)
         {
-            auto it = m_pools.find(type);
-            return it != m_pools.end() ? it->second->clone_into(handle, target, owner) : component_handle{};
+            pool_base* typed = pool_at(type);
+            return typed != nullptr ? typed->clone_into(handle, target, owner) : component_handle{};
         }
 
-        void attach(std::type_index type, component_handle handle, node& owner)
+        void attach(uint32_t type, component_handle handle, node& owner)
         {
-            auto it = m_pools.find(type);
-            if (it != m_pools.end())
+            if (pool_base* typed = pool_at(type))
             {
-                it->second->attach(handle, owner);
+                typed->attach(handle, owner);
             }
         }
 
         template<typename C>
         typed_pool<C>* find_pool() noexcept
         {
-            auto it = m_pools.find(std::type_index(typeid(C)));
-            return it != m_pools.end() ? static_cast<typed_pool<C>*>(it->second.get()) : nullptr;
+            return static_cast<typed_pool<C>*>(pool_at(component_type_id<C>()));
         }
 
         template<typename C>
         typed_pool<C>& pool_for()
         {
-            std::type_index key{typeid(C)};
-            auto it = m_pools.find(key);
-            if (it == m_pools.end())
+            const uint32_t type = component_type_id<C>();
+            if (type >= m_pools.size())
             {
-                it = m_pools.emplace(key, std::make_unique<typed_pool<C>>()).first;
-                m_pool_order.push_back(it->second.get());
+                m_pools.resize(static_cast<std::size_t>(type) + 1);
             }
-            return static_cast<typed_pool<C>&>(*it->second);
+            std::unique_ptr<pool_base>& slot = m_pools[type];
+            if (slot == nullptr)
+            {
+                slot = std::make_unique<typed_pool<C>>();
+                m_pool_order.push_back(slot.get());
+            }
+            return static_cast<typed_pool<C>&>(*slot);
         }
 
-        std::unordered_map<std::type_index, std::unique_ptr<pool_base>> m_pools;
+        pool_base* pool_at(uint32_t type) const noexcept
+        {
+            return type < m_pools.size() ? m_pools[type].get() : nullptr;
+        }
+
+        // Indexed by component_type_id; null where this store has no pool
+        // for the type.
+        std::vector<std::unique_ptr<pool_base>> m_pools;
         // The same pools in the order their types first appeared: the
         // per-type update order.
         std::vector<pool_base*> m_pool_order;

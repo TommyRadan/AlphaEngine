@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <functional>
 #include <string>
+#include <typeindex>
+#include <utility>
 #include <vector>
 
 #include <core/math/vec3.hpp>
@@ -83,6 +85,27 @@ namespace
             log->push_back(std::string{active ? "show:" : "hide:"} + tag);
         }
     };
+
+    // One distinct component type per N, to give a node many types at once.
+    template<int N>
+    struct numbered_component
+    {
+        int value{N};
+    };
+
+    template<int... N>
+    void add_numbered(runtime::node& owner, std::integer_sequence<int, N...>)
+    {
+        (owner.add_component(numbered_component<N>{}), ...);
+    }
+
+    template<int... N>
+    bool all_numbered_found(runtime::node& owner, std::integer_sequence<int, N...>)
+    {
+        return ((owner.get_component<numbered_component<N>>() != nullptr &&
+                 owner.get_component<numbered_component<N>>()->value == N) &&
+                ...);
+    }
 
     std::size_t count_of(const event_log& log, const std::string& entry)
     {
@@ -460,4 +483,59 @@ TEST_CASE("scene: quit destroys every node's components once")
     }
     CHECK(count_of(log, "destroy:parent") == 1);
     CHECK(count_of(log, "destroy:child") == 1);
+}
+
+TEST_CASE("scene: component type ids are dense, stable and name their type")
+{
+    const uint32_t first = runtime::component_type_id<numbered_component<100>>();
+    const uint32_t second = runtime::component_type_id<numbered_component<101>>();
+    CHECK(first != second);
+    CHECK(runtime::component_type_id<numbered_component<100>>() == first);
+    CHECK(runtime::component_type_info(first) == std::type_index{typeid(numbered_component<100>)});
+    CHECK(runtime::component_type_info(second) == std::type_index{typeid(numbered_component<101>)});
+    CHECK(runtime::component_type_info(0xffffffffu) == std::type_index{typeid(void)});
+}
+
+TEST_CASE("scene: a node with many component types finds each one by its type and keeps their order")
+{
+    scene_fixture fixture;
+    runtime::node& owner = fixture.node("owner");
+    const auto many = std::make_integer_sequence<int, 40>{};
+    add_numbered(owner, many);
+    CHECK(all_numbered_found(owner, many));
+    CHECK(owner.component_types().size() == 40);
+    CHECK(owner.component_types().front() == std::type_index{typeid(numbered_component<0>)});
+    CHECK_FALSE(owner.has_component<lifetime_component>());
+    CHECK(owner.get_component<lifetime_component>() == nullptr);
+
+    // Removing one leaves the others where they were; replacing one moves it to the end of the order.
+    owner.remove_component<numbered_component<7>>();
+    CHECK_FALSE(owner.has_component<numbered_component<7>>());
+    CHECK(owner.get_component<numbered_component<7>>() == nullptr);
+    CHECK(owner.get_component<numbered_component<8>>()->value == 8);
+    owner.add_component(numbered_component<3>{33});
+    CHECK(owner.get_component<numbered_component<3>>()->value == 33);
+    const std::vector<std::type_index> types = owner.component_types();
+    CHECK(types.size() == 39);
+    CHECK(types.back() == std::type_index{typeid(numbered_component<3>)});
+    CHECK(std::count(types.begin(), types.end(), std::type_index{typeid(numbered_component<3>)}) == 1);
+
+    // A node without any of them finds none.
+    runtime::node& other = fixture.node("other");
+    CHECK(other.get_component<numbered_component<39>>() == nullptr);
+    CHECK_FALSE(other.has_component<numbered_component<0>>());
+}
+
+TEST_CASE("scene: a component stays at its address while many more of its type are added")
+{
+    scene_fixture fixture;
+    runtime::node& first = fixture.node("first");
+    numbered_component<0>* address = first.add_component(numbered_component<0>{42});
+    REQUIRE(address != nullptr);
+    for (int i = 0; i < 2000; ++i)
+    {
+        fixture.node("more").add_component(numbered_component<0>{i});
+    }
+    CHECK(first.get_component<numbered_component<0>>() == address);
+    CHECK(address->value == 42);
 }
