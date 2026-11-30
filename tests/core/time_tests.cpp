@@ -152,3 +152,42 @@ TEST_CASE("time: the scaled delta is the real delta times the scale in effect at
     clock.perform_tick();
     CHECK(clock.delta_time() == doctest::Approx(clock.unscaled_delta_time() * 4.0));
 }
+
+TEST_CASE("time: a fixed frame time makes every tick after the first advance the clock by exactly that step")
+{
+    core::time clock = make_clock(0.25);
+    clock.set_fixed_frame_time(0.125);
+    CHECK(clock.fixed_frame_time() == 0.125);
+
+    clock.perform_tick();
+    CHECK(clock.total_time() == 0.0);
+    CHECK(clock.unscaled_delta_time() == 0.0);
+
+    for (int tick = 0; tick < 4; ++tick)
+    {
+        clock.perform_tick();
+    }
+    CHECK(clock.unscaled_delta_time() == 0.125);
+    CHECK(clock.delta_time() == 0.125);
+    CHECK(clock.total_time() == 0.5);
+
+    clock.set_time_scale(0.5);
+    clock.perform_tick();
+    CHECK(clock.unscaled_delta_time() == 0.125);
+    CHECK(clock.delta_time() == 0.0625);
+    CHECK(clock.total_time() == 0.625);
+}
+
+TEST_CASE("time: a zero, negative or NaN fixed frame time restores real time")
+{
+    core::time clock = make_clock(0.25);
+    clock.set_fixed_frame_time(0.5);
+    clock.set_fixed_frame_time(0.0);
+    CHECK(clock.fixed_frame_time() == 0.0);
+    clock.set_fixed_frame_time(0.5);
+    clock.set_fixed_frame_time(-1.0);
+    CHECK(clock.fixed_frame_time() == 0.0);
+    clock.set_fixed_frame_time(0.5);
+    clock.set_fixed_frame_time(std::numeric_limits<double>::quiet_NaN());
+    CHECK(clock.fixed_frame_time() == 0.0);
+}
