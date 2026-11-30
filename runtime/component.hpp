@@ -196,10 +196,11 @@ namespace runtime
          *
          * @p fn takes either @c (node&, C&) — called for each component a
          * node owns — or @c (C&) — called for every component, owned or
-         * not. Slot order is neither insertion nor hierarchy order. @p fn must
-         * not add a @c C (that may grow the pool under the walk); removing
-         * one is fine. @ref runtime::scene::each wraps this in a traversal
-         * so the node APIs enforce that.
+         * not. Slot order is neither insertion nor hierarchy order. @p fn may
+         * add a @c C — the pool's storage never moves — which the walk may or
+         * may not reach, depending on the slot it lands in; removing one is
+         * fine. @ref runtime::scene::each wraps this in a traversal so the
+         * node APIs defer what must wait for it.
          */
         template<typename C, typename Fn>
         void each(Fn&& fn)
@@ -285,13 +286,14 @@ namespace runtime
          * pool and calls @c on_update on every component whose owner the walk
          * stamped with @p stamp (see @ref visit_mark), owners ordered as the
          * walk met them: parents before children, siblings in insertion
-         * order. Types without the hook cost nothing.
+         * order. Types without the hook cost nothing. A component a hook adds
+         * during the dispatch is skipped until the next walk.
          */
         void update_visited(uint64_t stamp)
         {
-            // Indexed rather than range-for: a new type cannot appear during a
-            // traversal (add_component defers), but the loop stays correct if
-            // one ever does.
+            const dispatch_scope dispatch{*this, stamp};
+            // Indexed rather than range-for: a hook may add a component of a
+            // type this store has no pool for yet.
             for (std::size_t i = 0; i < m_pool_order.size(); ++i)
             {
                 m_pool_order[i]->update_visited(stamp);
@@ -305,6 +307,7 @@ namespace runtime
          */
         void fixed_update_visited(uint64_t stamp)
         {
+            const dispatch_scope dispatch{*this, stamp};
             for (std::size_t i = 0; i < m_pool_order.size(); ++i)
             {
                 m_pool_order[i]->fixed_update_visited(stamp);
@@ -324,7 +327,7 @@ namespace runtime
         {
             if (typed_pool<C>* typed = find_pool<C>())
             {
-                typed->visit(stamp, fn);
+                typed->visit(stamp, fn, false);
             }
         }
 
@@ -353,11 +356,37 @@ namespace runtime
 
         // Who owns a pooled component: the node, and where that node's
         // update-walk mark lives. Both null for a component added straight
-        // to the store (@ref add).
+        // to the store (@ref add). @c born is the stamp of the hook dispatch
+        // the component was added during, 0 outside one: the dispatches of
+        // that walk skip it.
         struct owner_record
         {
             node* owner{nullptr};
             const visit_mark* visit{nullptr};
+            uint64_t born{0};
+        };
+
+        // Marks a per-type hook dispatch of the walk stamped @p stamp in
+        // progress, so components inserted meanwhile are born in it.
+        struct dispatch_scope
+        {
+            dispatch_scope(component_store& store, uint64_t stamp) noexcept
+                : m_store{store}, m_outer{store.m_dispatch_stamp}
+            {
+                m_store.m_dispatch_stamp = stamp;
+            }
+
+            ~dispatch_scope()
+            {
+                m_store.m_dispatch_stamp = m_outer;
+            }
+
+            dispatch_scope(const dispatch_scope&) = delete;
+            dispatch_scope& operator=(const dispatch_scope&) = delete;
+
+        private:
+            component_store& m_store;
+            uint64_t m_outer;
         };
 
         struct pool_base
@@ -526,9 +555,10 @@ namespace runtime
             }
 
             // Calls fn(node&, C&) on every component whose owner the walk
-            // stamped with @p stamp, in walk order.
+            // stamped with @p stamp, in walk order; with @p skip_born, not on
+            // one added during that walk's hook dispatch.
             template<typename Fn>
-            void visit(uint64_t stamp, Fn& fn)
+            void visit(uint64_t stamp, Fn& fn, bool skip_born)
             {
                 // Borrow the scratch list (a hook that re-enters the walk
                 // finds it empty rather than reshuffled under us).
@@ -541,7 +571,7 @@ namespace runtime
                 for (auto it = data.begin(); it != data.end(); ++it)
                 {
                     const owner_record record = owner_at(it.handle().index);
-                    if (record.visit != nullptr && record.visit->stamp == stamp)
+                    if (record.visit != nullptr && record.visit->stamp == stamp && !(skip_born && record.born == stamp))
                     {
                         pending.push_back(ordered_handle{record.visit->order, it.handle()});
                     }
@@ -573,7 +603,7 @@ namespace runtime
                 if constexpr (requires(C& c, node& n) { c.on_update(n); })
                 {
                     auto hook = [](node& owner, C& c) { c.on_update(owner); };
-                    visit(stamp, hook);
+                    visit(stamp, hook, true);
                 }
                 else
                 {
@@ -586,7 +616,7 @@ namespace runtime
                 if constexpr (requires(C& c, node& n) { c.on_fixed_update(n); })
                 {
                     auto hook = [](node& owner, C& c) { c.on_fixed_update(owner); };
-                    visit(stamp, hook);
+                    visit(stamp, hook, true);
                 }
                 else
                 {
@@ -617,6 +647,7 @@ namespace runtime
         {
             typed_pool<C>& typed = pool_for<C>();
             auto h = typed.data.insert(std::move(value));
+            owner.born = m_dispatch_stamp;
             typed.set_owner(h.index, owner);
             return component_handle{h.index, h.generation};
         }
@@ -671,5 +702,7 @@ namespace runtime
         // per-type update order.
         std::vector<pool_base*> m_pool_order;
         runtime::scene* m_scene{nullptr};
+        // The walk whose per-type hook dispatch is running, 0 outside one.
+        uint64_t m_dispatch_stamp{0};
     };
 } // namespace runtime

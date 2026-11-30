@@ -66,13 +66,20 @@ namespace runtime
      * @c on_active_changed (from @ref set_active) — the node, child and
      * component lists being iterated must not change.
      * The immediate APIs (@ref add, @ref remove, @ref set_active,
-     * @ref add_component, @ref remove_component, @ref remove_all_components)
-     * detect that case through the owning @ref runtime::scene: in debug
+     * @ref remove_component, @ref remove_all_components, and
+     * @ref add_component when it would replace a component the node already
+     * has) detect that case through the owning @ref runtime::scene: in debug
      * builds they assert; in release builds they log an error and apply the
      * call at the scene's next @ref runtime::scene::apply_deferred instead. Code that
      * needs to mutate the tree from a hook should say so explicitly with the
      * scene's @c destroy_node / @c defer_remove_component / @c defer_reparent
      * / @c defer_set_active, reached via @ref scene.
+     *
+     * **Adding components during a traversal** is legal: component storage
+     * never moves, so a hook can create a node (@c scene::create_node) and
+     * give it components and a behaviour in the same call, or give a new
+     * component to an existing node. A component added during a walk first
+     * runs its @c on_fixed_update / @c on_update on the next walk.
      */
     struct node
     {
@@ -270,11 +277,18 @@ namespace runtime
         /**
          * @brief Adds (or replaces) the @c C component on this node.
          *
-         * Stores @p value in the scene's pool for @c C and records its handle.
-         * Replaces any existing @c C on this node. Returns a pointer to the
-         * pooled component, or @c nullptr if the node has no store yet — or if
-         * called during a traversal, in which case (release builds) the add is
-         * applied at the scene's next @c scene::apply_deferred instead.
+         * Stores @p value in the scene's pool for @c C and records its handle,
+         * then dispatches @c on_attach. Returns a pointer to the pooled
+         * component, which stays valid until the component is removed, or
+         * @c nullptr if the node has no store yet.
+         *
+         * Callable from inside a traversal (a hook): the component is attached
+         * at once and first updated on the next walk. Replacing an existing
+         * @c C is the exception, since the component being replaced may be
+         * the one whose hook is running: from inside a traversal that asserts
+         * in debug builds, and in release builds returns @c nullptr and
+         * applies the replacement at the scene's next
+         * @c scene::apply_deferred.
          */
         template<typename C>
         C* add_component(C value)
@@ -285,7 +299,7 @@ namespace runtime
                 return nullptr;
             }
 
-            if (reject_during_traversal("add_component"))
+            if (has_component<C>() && reject_during_traversal("add_component (replacing a component)"))
             {
                 // Release builds apply the add once the traversal has unwound.
                 // The value is boxed so the command stays copyable (as
