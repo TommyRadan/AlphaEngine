@@ -330,3 +330,150 @@ TEST_CASE("event_bus: quit drops every listener and queued event")
     bus.emit<ping>(0);
     CHECK(calls == 0);
 }
+
+TEST_CASE("event_bus: listeners removed in any order leave the rest firing in subscription order")
+{
+    constexpr int k_listener_count = 64;
+    core::event_bus bus;
+    std::vector<int> calls;
+    std::vector<core::subscription> tokens;
+    for (int i = 0; i < k_listener_count; ++i)
+    {
+        tokens.push_back(bus.subscribe<ping>([&calls, i](const ping&) { calls.push_back(i); }));
+    }
+
+    // Every third listener goes, back to front, then the first and the last.
+    for (int i = k_listener_count - 1; i >= 0; i -= 3)
+    {
+        tokens[static_cast<std::size_t>(i)].reset();
+    }
+    tokens.front().reset();
+    tokens.back().reset();
+
+    std::vector<int> expected;
+    for (int i = 0; i < k_listener_count; ++i)
+    {
+        if (static_cast<bool>(tokens[static_cast<std::size_t>(i)]))
+        {
+            expected.push_back(i);
+        }
+    }
+    bus.emit<ping>(0);
+    CHECK(calls == expected);
+
+    // Listeners added afterwards reuse the freed slots and still fire after every older one.
+    calls.clear();
+    const core::subscription late_first = bus.subscribe<ping>([&](const ping&) { calls.push_back(100); });
+    const core::subscription late_second = bus.subscribe<ping>([&](const ping&) { calls.push_back(101); });
+    expected.push_back(100);
+    expected.push_back(101);
+    bus.emit<ping>(0);
+    CHECK(calls == expected);
+}
+
+TEST_CASE("event_bus: an id whose slot was reused unsubscribes nothing")
+{
+    core::event_bus bus;
+    int first_calls = 0;
+    int second_calls = 0;
+    core::subscription first = bus.subscribe<ping>([&](const ping&) { ++first_calls; });
+    const std::uint64_t stale = first.id();
+    first.reset();
+
+    const core::subscription second = bus.subscribe<ping>([&](const ping&) { ++second_calls; });
+    CHECK(second.id() != stale);
+    bus.unsubscribe(stale);
+    bus.unsubscribe(0);
+
+    bus.emit<ping>(0);
+    CHECK(first_calls == 0);
+    CHECK(second_calls == 1);
+}
+
+TEST_CASE("event_bus: removing many listeners one at a time leaves none behind")
+{
+    constexpr int k_listener_count = 10000;
+    core::event_bus bus;
+    int calls = 0;
+    std::vector<core::subscription> tokens;
+    tokens.reserve(k_listener_count);
+    for (int i = 0; i < k_listener_count; ++i)
+    {
+        tokens.push_back(bus.subscribe<ping>([&](const ping&) { ++calls; }));
+    }
+    bus.emit<ping>(0);
+    CHECK(calls == k_listener_count);
+
+    // Front to back, the order a scene tears its behaviours down in.
+    for (core::subscription& token : tokens)
+    {
+        token.reset();
+    }
+    calls = 0;
+    bus.emit<ping>(0);
+    CHECK(calls == 0);
+}
+
+TEST_CASE("event_bus: queued events of several types keep their payloads and their order")
+{
+    struct message
+    {
+        std::string text;
+        std::vector<int> values;
+    };
+
+    core::event_bus bus;
+    std::vector<std::string> calls;
+    const core::subscription on_ping =
+        bus.subscribe<ping>([&](const ping& e) { calls.push_back("ping:" + std::to_string(e.value)); });
+    const core::subscription on_message = bus.subscribe<message>(
+        [&](const message& e) { calls.push_back(e.text + ":" + std::to_string(e.values.size())); });
+
+    bus.enqueue<message>(std::string(100, 'a'), std::vector<int>{1, 2, 3});
+    bus.enqueue<ping>(1);
+    bus.enqueue<message>("short", std::vector<int>{});
+    bus.enqueue<ping>(2);
+    bus.flush();
+
+    CHECK(calls == std::vector<std::string>{std::string(100, 'a') + ":3", "ping:1", "short:0", "ping:2"});
+}
+
+TEST_CASE("event_bus: a flush called from a listener during a flush does nothing")
+{
+    core::event_bus bus;
+    std::vector<int> seen;
+    const core::subscription on_ping = bus.subscribe<ping>(
+        [&](const ping& e)
+        {
+            seen.push_back(e.value);
+            bus.flush();
+        });
+
+    bus.enqueue<ping>(1);
+    bus.enqueue<ping>(2);
+    bus.flush();
+    CHECK(seen == std::vector<int>{1, 2});
+}
+
+TEST_CASE("event_bus: an event type first used inside a flush is queued for the next one")
+{
+    core::event_bus bus;
+    std::vector<std::string> calls;
+    core::subscription on_pong;
+    const core::subscription on_ping = bus.subscribe<ping>(
+        [&](const ping&)
+        {
+            calls.push_back("ping");
+            if (!on_pong)
+            {
+                on_pong = bus.subscribe<pong>([&](const pong&) { calls.push_back("pong"); });
+            }
+            bus.enqueue<pong>(0);
+        });
+
+    bus.enqueue<ping>(0);
+    bus.flush();
+    CHECK(calls == std::vector<std::string>{"ping"});
+    bus.flush();
+    CHECK(calls == std::vector<std::string>{"ping", "pong"});
+}
