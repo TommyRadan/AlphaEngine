@@ -157,4 +157,51 @@ namespace rendering_engine::gpu::backend::vulkan
         budget.storage_images = k_base_storage_images * scale;
         return budget;
     }
+
+    uint32_t descriptor_pool_occupancy::add_pool()
+    {
+        m_pools.emplace_back();
+        return static_cast<uint32_t>(m_pools.size() - 1);
+    }
+
+    bool descriptor_pool_occupancy::may_allocate(uint32_t index) const
+    {
+        return index < m_pools.size() && !m_pools[index].refused;
+    }
+
+    void descriptor_pool_occupancy::on_allocated(uint32_t index)
+    {
+        if (index < m_pools.size())
+        {
+            ++m_pools[index].live_sets;
+        }
+    }
+
+    void descriptor_pool_occupancy::on_refused(uint32_t index)
+    {
+        if (index < m_pools.size())
+        {
+            m_pools[index].refused = true;
+        }
+    }
+
+    bool descriptor_pool_occupancy::on_freed(uint32_t index)
+    {
+        if (index >= m_pools.size())
+        {
+            return false;
+        }
+        pool_state& pool = m_pools[index];
+        if (pool.live_sets > 0)
+        {
+            --pool.live_sets;
+        }
+        pool.refused = false;
+        return pool.live_sets == 0;
+    }
+
+    uint32_t descriptor_pool_occupancy::live_sets(uint32_t index) const
+    {
+        return index < m_pools.size() ? m_pools[index].live_sets : 0;
+    }
 } // namespace rendering_engine::gpu::backend::vulkan

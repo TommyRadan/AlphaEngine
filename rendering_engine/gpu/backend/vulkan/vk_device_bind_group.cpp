@@ -189,9 +189,7 @@ namespace rendering_engine::gpu::backend::vulkan
                         "invalid");
                 for (uint32_t freed = 0; freed < set_index; ++freed)
                 {
-                    vk_check(
-                        vkFreeDescriptorSets(m_device.handle(), record.pools[freed], 1, &record.descriptor_sets[freed]),
-                        "vkFreeDescriptorSets");
+                    m_descriptors.free_descriptor_set(record.descriptor_sets[freed], record.pools[freed]);
                 }
                 return {};
             }
@@ -387,7 +385,7 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        VkDevice dev = m_device.handle();
+        vk_descriptor_allocator* descriptors = &m_descriptors;
         // Each set goes back to the pool it was allocated from, which
         // need not be the chain's current pool.
         const std::array<VkDescriptorPool, k_max_frames_in_flight> pools = record->pools;
@@ -395,17 +393,14 @@ namespace rendering_engine::gpu::backend::vulkan
         const uint32_t set_count = record->set_count;
         // Same deferred-destroy rationale as in destroy(buffer): the
         // descriptor sets might still be referenced by an in-flight
-        // command buffer.
+        // command buffer. The allocator outlives the deferred-destroy
+        // queue, which quit drains before destroying the pool chain.
         enqueue_destroy(
-            [dev, pools, sets, set_count]
+            [descriptors, pools, sets, set_count]
             {
                 for (uint32_t set_index = 0; set_index < set_count; ++set_index)
                 {
-                    if (sets[set_index] != VK_NULL_HANDLE && pools[set_index] != VK_NULL_HANDLE)
-                    {
-                        vk_check(vkFreeDescriptorSets(dev, pools[set_index], 1, &sets[set_index]),
-                                 "vkFreeDescriptorSets");
-                    }
+                    descriptors->free_descriptor_set(sets[set_index], pools[set_index]);
                 }
             });
         record->descriptor_sets.fill(VK_NULL_HANDLE);

@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <vector>
 
 #include <rendering_engine/gpu/backend/vulkan/vk_negotiate.hpp>
@@ -15,6 +16,36 @@ namespace
     {
         return VkSurfaceFormatKHR{format, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
     }
+
+    // A pool chain under the descriptor allocator's strategy, with each
+    // pool holding @c capacity sets: the newest pool first, then each
+    // older pool that has not refused since a set was freed to it, and
+    // a new pool only when every one refuses. Returns the pool index.
+    struct simulated_chain
+    {
+        uint32_t capacity{4};
+        vulkan::descriptor_pool_occupancy occupancy;
+
+        uint32_t allocate()
+        {
+            for (uint32_t index = occupancy.pool_count(); index-- > 0;)
+            {
+                if (!occupancy.may_allocate(index))
+                {
+                    continue;
+                }
+                if (occupancy.live_sets(index) < capacity)
+                {
+                    occupancy.on_allocated(index);
+                    return index;
+                }
+                occupancy.on_refused(index);
+            }
+            const uint32_t fresh = occupancy.add_pool();
+            occupancy.on_allocated(fresh);
+            return fresh;
+        }
+    };
 } // namespace
 
 TEST_CASE("vulkan swapchain: the surface format prefers UNORM in the sRGB-nonlinear colour space")
@@ -66,4 +97,68 @@ TEST_CASE("vulkan swapchain: only the _SRGB formats encode on store")
     CHECK(vulkan::is_srgb_format(VK_FORMAT_A8B8G8R8_SRGB_PACK32));
     CHECK_FALSE(vulkan::is_srgb_format(VK_FORMAT_B8G8R8A8_UNORM));
     CHECK_FALSE(vulkan::is_srgb_format(VK_FORMAT_A2B10G10R10_UNORM_PACK32));
+}
+
+TEST_CASE("vulkan descriptor pools: a pool that refused is retried once a set is freed to it")
+{
+    vulkan::descriptor_pool_occupancy occupancy;
+    const uint32_t pool = occupancy.add_pool();
+    CHECK(occupancy.may_allocate(pool));
+    occupancy.on_allocated(pool);
+    occupancy.on_allocated(pool);
+    CHECK(occupancy.live_sets(pool) == 2u);
+
+    occupancy.on_refused(pool);
+    CHECK_FALSE(occupancy.may_allocate(pool));
+
+    CHECK_FALSE(occupancy.on_freed(pool));
+    CHECK(occupancy.may_allocate(pool));
+    CHECK(occupancy.live_sets(pool) == 1u);
+
+    // The last set back reports the pool empty, so it can be reset.
+    CHECK(occupancy.on_freed(pool));
+    CHECK(occupancy.live_sets(pool) == 0u);
+
+    CHECK_FALSE(occupancy.may_allocate(7));
+    occupancy.clear();
+    CHECK(occupancy.pool_count() == 0u);
+}
+
+TEST_CASE("vulkan descriptor pools: churn reuses freed sets instead of growing the chain")
+{
+    simulated_chain chain;
+
+    // A steady state of ten live sets, e.g. the bind groups a resize
+    // rebuilds, then fifty rounds that free them all and allocate them
+    // again: the chain never grows past what the peak needed.
+    std::vector<uint32_t> live;
+    for (int set = 0; set < 10; ++set)
+    {
+        live.push_back(chain.allocate());
+    }
+    const uint32_t steady_pools = chain.occupancy.pool_count();
+    CHECK(steady_pools == 3u);
+
+    for (int round = 0; round < 50; ++round)
+    {
+        // Rebuilds allocate the new set before the old one is freed (the
+        // old one is still referenced by an in-flight frame).
+        std::vector<uint32_t> next;
+        for (const uint32_t pool : live)
+        {
+            next.push_back(chain.allocate());
+            chain.occupancy.on_freed(pool);
+        }
+        live = next;
+        CHECK(chain.occupancy.pool_count() == steady_pools);
+    }
+    const uint32_t final_pools = chain.occupancy.pool_count();
+    CHECK(final_pools == steady_pools);
+
+    uint32_t total = 0;
+    for (uint32_t index = 0; index < final_pools; ++index)
+    {
+        total += chain.occupancy.live_sets(index);
+    }
+    CHECK(total == 10u);
 }
