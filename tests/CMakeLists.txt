@@ -17,6 +17,7 @@ target_sources(alpha_tests PRIVATE
     core/input_tests.cpp
     core/os_tests.cpp
     core/pool_tests.cpp
+    core/profiler_tests.cpp
     core/settings_tests.cpp
     core/time_tests.cpp
     platform/sdl_input_tests.cpp
