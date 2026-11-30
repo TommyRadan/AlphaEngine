@@ -284,9 +284,14 @@ namespace rendering_engine
          * Called once, when the pass is added to the list; the list checks
          * the order of the declarations whenever it changes (see
          * @ref pass_list::validate), and tools builds report any publish or
-         * lookup the declarations do not cover. Defaults to declaring
-         * nothing — such a pass is recorded in place but invisible to the
-         * dependency check.
+         * lookup the declarations do not cover. A declaration of a texture
+         * resource can name the state the pass first uses it in
+         * (@c io.read(frame_resources::scene_color,
+         * gpu::resource_state::shader_read)): the list moves it there
+         * before the pass records. A pass whose writes nothing that runs
+         * reads is culled, unless it declares @ref pass_io_builder::side_effects.
+         * Defaults to declaring nothing — such a pass is recorded in place,
+         * never culled, but invisible to the dependency check.
          */
         virtual void declare_io(pass_io_builder& io) const
         {

@@ -7,13 +7,18 @@
  *        in it.
  *
  * The renderer owns one @ref pass_list; every pass enters it through
- * @ref renderer::add_pass with a @ref pass_placement. Every frame the list
- * prepares its enabled passes in order, then records them in that order,
- * and whenever it changes it validates the resources each pass declares
- * through @ref pass::declare_io. It does not reorder, allocate, alias or
- * cull anything, and derives no barriers — resource ownership stays with
- * the renderer and the passes, and synchronisation with the render-pass
- * implicit transitions plus the precise barriers the gpu backend emits.
+ * @ref renderer::add_pass with a @ref pass_placement. Whenever it changes
+ * the list validates the resources each pass declares through
+ * @ref pass::declare_io and compiles the declarations into a frame graph
+ * (frame_graph.hpp): the enabled passes whose work reaches the frame's
+ * output run, the rest are culled. Every frame it prepares the passes that
+ * run in order, then records them in that order, each after handing the
+ * encoder the states its declarations need its resources in
+ * (@ref gpu::command_encoder::enter_states), so the barrier that opens a
+ * pass comes from what the passes declare and the backend's tracking of
+ * what they record, never from a pass. It does not reorder, allocate or
+ * alias anything: resource ownership stays with the renderer and the
+ * passes.
  */
 
 #pragma once
@@ -25,6 +30,7 @@
 #include <string_view>
 #include <vector>
 
+#include <rendering_engine/passes/frame_graph.hpp>
 #include <rendering_engine/passes/pass.hpp>
 
 namespace rendering_engine
@@ -157,12 +163,33 @@ namespace rendering_engine
          * @brief Enables or disables the pass named @p name; false when
          *        there is none. A disabled pass keeps its place, is still
          *        resized and validated, but is neither prepared nor
-         *        recorded, so it publishes nothing.
+         *        recorded, so it publishes nothing, and the passes that
+         *        only fed it are culled.
          */
         bool set_enabled(std::string_view name, bool enabled);
 
         /// Whether a pass named @p name is in the list and enabled.
         bool enabled(std::string_view name) const;
+
+        /**
+         * @brief Whether the pass named @p name runs: it is enabled and
+         *        not culled, as of the last @ref compile.
+         */
+        bool runs(std::string_view name) const;
+
+        /**
+         * @brief Compile the declarations into the frame graph the next
+         *        frames run (see frame_graph.hpp), logging the passes it
+         *        culls whenever that set changes. @ref prepare compiles
+         *        first when the list changed since the last compile.
+         */
+        void compile();
+
+        /// The frame graph of the last @ref compile, index for index with the list.
+        const compiled_graph& graph() const noexcept
+        {
+            return m_graph;
+        }
 
         /**
          * @brief Validate the declared dependencies.
@@ -180,17 +207,22 @@ namespace rendering_engine
         bool validate() const;
 
         /**
-         * @brief Run every enabled pass's @ref pass::prepare in order.
+         * @brief Run the @ref pass::prepare of every pass that runs, in
+         *        order, compiling the list first when it changed.
          *
          * The producer-before-consumer walk of the frame's per-pass
          * state: a pass looks up what the passes before it published in
-         * @p ctx's store. Called once per frame before @ref record.
+         * @p ctx's store. Around each pass the list resolves the textures
+         * of its declarations with a GPU state — a read before the pass
+         * prepares, a write after — for @ref record to hand the encoder.
+         * Called once per frame before @ref record.
          */
-        void prepare(const frame_context& ctx) const;
+        void prepare(const frame_context& ctx);
 
         /**
-         * @brief Record every enabled pass into @p encoder in order, after
-         *        @ref prepare.
+         * @brief Record every pass that runs into @p encoder in order,
+         *        after @ref prepare, each after the states its
+         *        declarations resolved to (@ref gpu::command_encoder::enter_states).
          *
          * Each pass is wrapped in a debug group carrying its name (so a
          * graphics debugger shows the frame as a tree of passes) and, when
@@ -245,6 +277,9 @@ namespace rendering_engine
             // profiler's zones, which outlive the pass.
             const char* zone_name{nullptr};
             bool enabled{true};
+            // This frame's textures of the declarations with a GPU state,
+            // resolved by prepare for record.
+            std::vector<gpu::texture_state_use> entry_states;
         };
 
         // Index of the pass named @p name, or size() when there is none.
@@ -252,5 +287,10 @@ namespace rendering_engine
 
         std::vector<entry> m_entries;
         std::vector<std::string> m_external;
+        compiled_graph m_graph;
+        // The list changed since the last compile.
+        bool m_graph_dirty{true};
+        // The culled passes the last compile logged, to log only changes.
+        std::string m_logged_culled;
     };
 } // namespace rendering_engine

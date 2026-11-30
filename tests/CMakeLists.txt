@@ -33,6 +33,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/debug_draw_tests.cpp
     rendering_engine/draw_sort_tests.cpp
     rendering_engine/draw_state_tests.cpp
+    rendering_engine/frame_graph_tests.cpp
     rendering_engine/gltf_material_tests.cpp
     rendering_engine/graphics_settings_tests.cpp
     rendering_engine/light_selection_tests.cpp

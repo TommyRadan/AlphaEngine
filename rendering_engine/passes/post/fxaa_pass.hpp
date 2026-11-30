@@ -85,8 +85,8 @@ namespace rendering_engine
         // the TAA resolve replaces it while one is published.
         void declare_io(pass_io_builder& io) const override
         {
-            io.read(frame_resources::ldr_color);
-            io.read_optional(frame_resources::taa_resolve);
+            io.read(frame_resources::ldr_color, gpu::resource_state::shader_read);
+            io.read_optional(frame_resources::taa_resolve, gpu::resource_state::shader_read);
             io.write(frame_resources::swapchain);
         }
 

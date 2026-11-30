@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <deque>
+#include <string>
+#include <vector>
+
+#include <rendering_engine/passes/frame_graph.hpp>
+
+using rendering_engine::compile_frame_graph;
+using rendering_engine::compiled_graph;
+using rendering_engine::graph_pass;
+using rendering_engine::pass_io_builder;
+using rendering_engine::planned_transition;
+using rendering_engine::gpu::resource_state;
+
+namespace
+{
+    // A list of passes under construction: each pass's declarations live as long as the list.
+    struct test_list
+    {
+        std::deque<pass_io_builder> declarations;
+        std::vector<graph_pass> passes;
+        std::vector<std::string> imported{"swapchain"};
+
+        pass_io_builder& add(std::string_view name, bool enabled = true)
+        {
+            pass_io_builder& io = declarations.emplace_back();
+            passes.push_back({name, enabled, &io});
+            return io;
+        }
+
+        compiled_graph compile() const
+        {
+            return compile_frame_graph(passes, imported);
+        }
+    };
+} // namespace
+
+TEST_CASE("frame graph: a pass whose output nothing reads is culled")
+{
+    test_list list;
+    list.add("scene").write("color");
+    list.add("unused").write("velocity");
+    auto& out = list.add("present");
+    out.read("color");
+    out.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    CHECK(graph.runs == std::vector<bool>{true, false, true});
+    CHECK(graph.culled == std::vector<bool>{false, true, false});
+    CHECK(graph.culled_count() == 1);
+}
+
+TEST_CASE("frame graph: disabling the only reader culls the passes that feed it")
+{
+    test_list list;
+    list.add("scene").write("color");
+    auto& velocity = list.add("velocity");
+    velocity.read("color");
+    velocity.write("velocity");
+    auto& taa = list.add("taa", false);
+    taa.read("velocity");
+    taa.read("color");
+    taa.write("resolve");
+    auto& out = list.add("present");
+    out.read("color");
+    out.read_optional("resolve");
+    out.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    CHECK(graph.runs == std::vector<bool>{true, false, false, true});
+    // A disabled pass is not culled: it was never going to run.
+    CHECK(graph.culled == std::vector<bool>{false, true, false, false});
+}
+
+TEST_CASE("frame graph: a pass that declares nothing or declares side effects is never culled")
+{
+    test_list list;
+    list.add("silent");
+    list.add("readback").side_effects();
+    list.passes.push_back({"undeclared", true, nullptr});
+
+    const compiled_graph graph = list.compile();
+    CHECK(graph.runs == std::vector<bool>{true, true, true});
+    CHECK(graph.culled_count() == 0);
+}
+
+TEST_CASE("frame graph: a write that does not read the resource ends the need for earlier producers")
+{
+    test_list list;
+    list.add("early").write("color");
+    list.add("clear").write("color");
+    auto& blend = list.add("blend");
+    blend.read("color");
+    blend.write("color");
+    auto& out = list.add("present");
+    out.read("color");
+    out.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    CHECK(graph.runs == std::vector<bool>{false, true, true, true});
+}
+
+TEST_CASE("frame graph: an unordered read keeps another pass's writer, but not the reader's own history")
+{
+    test_list list;
+    auto& prepass = list.add("prepass");
+    prepass.read_unordered("view");
+    prepass.write("depth");
+    auto& scene = list.add("scene");
+    scene.read_optional("depth");
+    scene.write("view");
+    scene.write("color");
+    auto& history = list.add("history");
+    history.read("color");
+    history.read_unordered("history");
+    history.write("history");
+    auto& out = list.add("present");
+    out.read("color");
+    out.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    CHECK(graph.runs == std::vector<bool>{true, true, false, true});
+}
+
+TEST_CASE("frame graph: a pass kept for an unordered read keeps what it reads")
+{
+    test_list list;
+    list.add("source").write("a");
+    auto& user = list.add("user");
+    user.read("a");
+    user.write("b");
+    auto& out = list.add("present");
+    out.read_unordered("b");
+    out.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    CHECK(graph.runs == std::vector<bool>{true, true, true});
+}
+
+TEST_CASE("frame graph: each pass enters with its declared states and the frame ends at rest")
+{
+    test_list list;
+    auto& scene = list.add("scene");
+    scene.write("color", resource_state::render_target);
+    scene.write("depth", resource_state::depth_write);
+    auto& sky = list.add("skybox");
+    sky.read("color");
+    sky.write("color", resource_state::render_target);
+    auto& tonemap = list.add("tonemap");
+    tonemap.read("color", resource_state::shader_read);
+    tonemap.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    CHECK(graph.barriers[0] == std::vector<planned_transition>{
+                                   {"color", resource_state::shader_read, resource_state::render_target},
+                                   {"depth", resource_state::shader_read, resource_state::depth_write},
+                               });
+    // The skybox loads the colour the scene pass drew, write after write;
+    // the depth it does not declare goes back to rest on the way in.
+    CHECK(graph.barriers[1] == std::vector<planned_transition>{
+                                   {"color", resource_state::render_target, resource_state::render_target},
+                                   {"depth", resource_state::depth_write, resource_state::shader_read},
+                               });
+    CHECK(graph.barriers[2] == std::vector<planned_transition>{
+                                   {"color", resource_state::render_target, resource_state::shader_read},
+                               });
+    CHECK(graph.final_barrier.empty());
+}
+
+TEST_CASE("frame graph: a culled pass plans no barrier and leaves nothing to rest")
+{
+    test_list list;
+    list.add("scene").write("color", resource_state::render_target);
+    list.add("unused").write("velocity", resource_state::render_target);
+    auto& out = list.add("present");
+    out.read("color", resource_state::shader_read);
+    out.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    CHECK(graph.barriers[1].empty());
+    CHECK(graph.barriers[2] == std::vector<planned_transition>{
+                                   {"color", resource_state::render_target, resource_state::shader_read},
+                               });
+    CHECK(graph.final_barrier.empty());
+}
+
+TEST_CASE("frame graph: a state the last pass declares returns to rest at the end of the frame")
+{
+    test_list list;
+    auto& out = list.add("present");
+    out.write("swapchain");
+    out.write("ui_mask", resource_state::render_target);
+
+    const compiled_graph graph = list.compile();
+    CHECK(graph.final_barrier == std::vector<planned_transition>{
+                                     {"ui_mask", resource_state::render_target, resource_state::shader_read},
+                                 });
+}

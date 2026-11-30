@@ -88,7 +88,7 @@ namespace rendering_engine
 
         void declare_io(pass_io_builder& io) const override
         {
-            io.read(frame_resources::scene_color);
+            io.read(frame_resources::scene_color, gpu::resource_state::shader_read);
             io.write(frame_resources::exposure);
         }
 

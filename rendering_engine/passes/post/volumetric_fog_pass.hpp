@@ -95,13 +95,13 @@ namespace rendering_engine
             // The march samples the scene depth and, through the scene
             // pass's per-frame group, the three shadow maps; the composite
             // blends over the scene colour, reading it through the blend.
-            io.read(frame_resources::scene_depth);
+            io.read(frame_resources::scene_depth, gpu::resource_state::shader_read);
             io.read_optional(frame_resources::scene_view);
             io.read_optional(frame_resources::directional_shadow);
             io.read_optional(frame_resources::point_shadow);
             io.read_optional(frame_resources::spot_shadow);
             io.read(frame_resources::scene_color);
-            io.write(frame_resources::scene_color);
+            io.write(frame_resources::scene_color, gpu::resource_state::render_target);
         }
 
         // Recreates the half-resolution march target and the

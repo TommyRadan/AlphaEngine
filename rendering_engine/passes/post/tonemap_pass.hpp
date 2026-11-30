@@ -94,10 +94,10 @@ namespace rendering_engine
 
         void declare_io(pass_io_builder& io) const override
         {
-            io.read(frame_resources::scene_color);
-            io.read_optional(frame_resources::exposure);
-            io.read_optional(frame_resources::grading_lut);
-            io.write(frame_resources::ldr_color);
+            io.read(frame_resources::scene_color, gpu::resource_state::shader_read);
+            io.read_optional(frame_resources::exposure, gpu::resource_state::shader_read);
+            io.read_optional(frame_resources::grading_lut, gpu::resource_state::shader_read);
+            io.write(frame_resources::ldr_color, gpu::resource_state::render_target);
         }
 
     private:

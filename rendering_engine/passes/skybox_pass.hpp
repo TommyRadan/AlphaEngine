@@ -53,13 +53,13 @@ namespace rendering_engine
         void declare_io(pass_io_builder& io) const override
         {
             io.read(frame_resources::scene_color);
-            io.write(frame_resources::scene_color);
+            io.write(frame_resources::scene_color, gpu::resource_state::render_target);
             // Depth is loaded for the less-equal test and stored back
             // (writes are off, but the attachment round-trips through the
             // pass), so declare it on both sides: the graph then orders
             // any depth consumer after the sky has been composited.
             io.read(frame_resources::scene_depth);
-            io.write(frame_resources::scene_depth);
+            io.write(frame_resources::scene_depth, gpu::resource_state::depth_write);
         }
 
     private:
