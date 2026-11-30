@@ -22,49 +22,6 @@
 
 namespace editor
 {
-    namespace
-    {
-        // True once @p target is found under @p node's subtree; used by
-        // validate_selection to drop a selection whose node has since
-        // been destroyed, without the Hierarchy panel needing to be open.
-        bool node_exists(runtime::node& node, const runtime::node* target)
-        {
-            if (&node == target)
-            {
-                return true;
-            }
-            for (runtime::node* child : node.children())
-            {
-                if (node_exists(*child, target))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-    } // namespace
-
-    // Clears m_selected_node once its node is no longer reachable
-    // from any loaded scene's root, so the Inspector never reads a
-    // freed node. Run once per frame regardless of which (if any)
-    // debug panel is visible.
-    void editor_layer::validate_selection()
-    {
-        if (m_selected_node == nullptr)
-        {
-            return;
-        }
-        auto& scenes = *m_engine->scenes;
-        for (std::size_t i = 0; i < scenes.scene_count(); ++i)
-        {
-            if (node_exists(scenes.scene_at(i).root, m_selected_node))
-            {
-                return;
-            }
-        }
-        m_selected_node = nullptr;
-    }
-
     // One row of the tree, recursing into children when expanded.
     void editor_layer::draw_node_row(runtime::node& node)
     {
@@ -74,7 +31,7 @@ namespace editor
         {
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
         }
-        if (&node == m_selected_node)
+        if (node.handle() == m_selection)
         {
             flags |= ImGuiTreeNodeFlags_Selected;
         }
@@ -99,7 +56,7 @@ namespace editor
         }
         if (ImGui::IsItemClicked())
         {
-            m_selected_node = &node;
+            m_selection = node.handle();
         }
 
         if (open && !is_leaf)

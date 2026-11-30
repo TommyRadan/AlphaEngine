@@ -257,17 +257,18 @@ namespace editor
         ImGui::SetNextWindowSize(ImVec2{320.0f, 420.0f}, ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Inspector", &m_show.inspector))
         {
-            if (m_selected_node == nullptr)
+            runtime::node* selected = m_selection.get();
+            if (selected == nullptr)
             {
                 ImGui::TextDisabled("no node selected");
             }
             else
             {
-                runtime::node& node = *m_selected_node;
+                runtime::node& node = *selected;
 
-                if (m_inspector.name_node != &node)
+                if (m_inspector.name_node != node.handle())
                 {
-                    m_inspector.name_node = &node;
+                    m_inspector.name_node = node.handle();
                     std::snprintf(
                         m_inspector.name_buffer.data(), m_inspector.name_buffer.size(), "%s", node.name().c_str());
                 }

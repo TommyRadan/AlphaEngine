@@ -200,7 +200,8 @@ namespace editor
     // edit to its transform.
     void editor_layer::draw_gizmo(ImGuiID dockspace_id)
     {
-        if (m_selected_node == nullptr)
+        runtime::node* selected = m_selection.get();
+        if (selected == nullptr)
         {
             return;
         }
@@ -219,7 +220,7 @@ namespace editor
         ImGuizmo::SetDrawlist(ImGui::GetForegroundDrawList());
         ImGuizmo::SetRect(central->Pos.x, central->Pos.y, central->Size.x, central->Size.y);
 
-        runtime::node& node = *m_selected_node;
+        runtime::node& node = *selected;
         core::math::mat4 world = node.world_matrix();
         const core::math::mat4 view = rendering_engine::view_matrix_from_world(rig.camera->world_matrix(*rig.owner));
         const core::math::mat4 projection = cam->get_projection_matrix();
