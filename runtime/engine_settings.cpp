@@ -41,13 +41,33 @@ namespace runtime
                 .with_cli("--fail-on-error", core::settings_cli_style::presence)
                 .with_help("  --fail-on-error          exit non-zero if any [ERR] line is logged, not only "
                            "[FTL]\n");
+            diagnostics_section.add_text("screenshot", &diagnostics_settings::screenshot_path)
+                .with_env("ALPHAENGINE_SCREENSHOT")
+                .with_cli("--screenshot")
+                .with_help("  --screenshot <file.png>  write the tonemapped image of one frame (see "
+                           "--screenshot-frame)\n");
+            diagnostics_section
+                .add_count("screenshot_frame", &diagnostics_settings::screenshot_frame, 0, 1'000'000'000u)
+                .with_env("ALPHAENGINE_SCREENSHOT_FRAME")
+                .with_cli("--screenshot-frame")
+                .with_help("  --screenshot-frame <n>   frame --screenshot captures (0 = the last of --frames, the "
+                           "default)\n");
+            diagnostics_section.add_text("stats_out", &diagnostics_settings::stats_path)
+                .with_env("ALPHAENGINE_STATS_OUT")
+                .with_cli("--stats-out")
+                .with_help("  --stats-out <file>       write each frame's passes, draw statistics and timings "
+                           "as JSON Lines\n");
             diagnostics_section.set_log_resolved(
                 [](const diagnostics_settings& s)
                 {
-                    LOG_INF("Diagnostics settings: frames=%u%s fail_on_error=%s",
+                    LOG_INF("Diagnostics settings: frames=%u%s fail_on_error=%s screenshot='%s' (frame %u) "
+                            "stats_out='%s'",
                             s.frame_limit,
                             s.frame_limit == 0 ? " (run forever)" : "",
-                            core::on_off(s.fail_on_error));
+                            core::on_off(s.fail_on_error),
+                            s.screenshot_path.c_str(),
+                            s.screenshot_frame,
+                            s.stats_path.c_str());
                 });
         }
 
@@ -58,11 +78,19 @@ namespace runtime
                 .with_env("ALPHAENGINE_TIME_SCALE")
                 .with_cli("--time-scale")
                 .with_help("  --time-scale <s>         game time scale: 1 real time (the default), 0 paused\n");
+            section.add_number("frame_time", &time_settings::frame_time, 0.0f, 1.0f)
+                .with_env("ALPHAENGINE_FRAME_TIME")
+                .with_cli("--frame-time")
+                .with_help("  --frame-time <seconds>   advance the clock by this much per frame, for reproducible "
+                           "runs (0 = real time, the default)\n");
             section.set_log_resolved(
-                [](const time_settings& s) {
-                    LOG_INF("Time settings resolved: scale=%.3f%s",
+                [](const time_settings& s)
+                {
+                    LOG_INF("Time settings resolved: scale=%.3f%s frame_time=%.6f%s",
                             static_cast<double>(s.scale),
-                            s.scale <= 0.0f ? " (paused)" : "");
+                            s.scale <= 0.0f ? " (paused)" : "",
+                            static_cast<double>(s.frame_time),
+                            s.frame_time <= 0.0f ? " (real time)" : "");
                 });
         }
 

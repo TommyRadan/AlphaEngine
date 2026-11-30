@@ -942,6 +942,21 @@ const rendering_engine::gpu_profiler& rendering_engine::renderer::get_gpu_profil
     return m_gpu_profiler;
 }
 
+uint32_t rendering_engine::renderer::target_width() const
+{
+    return m_target_width;
+}
+
+uint32_t rendering_engine::renderer::target_height() const
+{
+    return m_target_height;
+}
+
+std::vector<std::string> rendering_engine::renderer::pass_names() const
+{
+    return m_passes.pass_names();
+}
+
 rendering_engine::gpu::texture rendering_engine::renderer::scene_color_texture() const
 {
     return m_scene_color_texture;

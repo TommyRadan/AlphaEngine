@@ -36,7 +36,16 @@ core::time::time(double fixed_delta_time, int max_steps_per_frame)
 
 void core::time::perform_tick()
 {
-    const clock::time_point now = clock::now();
+    clock::time_point now = clock::now();
+    if (m_fixed_frame_time > 0.0)
+    {
+        // A synthetic clock: the first tick sits at the start, every later
+        // one exactly one fixed frame after the previous.
+        now = m_frame_count == 0
+                  ? m_start
+                  : m_previous_tick +
+                        std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(m_fixed_frame_time));
+    }
 
     if (m_frame_count == 0)
     {
@@ -125,6 +134,17 @@ void core::time::set_time_scale(double scale)
 bool core::time::is_paused() const
 {
     return m_time_scale <= 0.0;
+}
+
+void core::time::set_fixed_frame_time(double seconds)
+{
+    // Written as !(x > 0) so a NaN counts as 0 along with negatives.
+    m_fixed_frame_time = !(seconds > 0.0) ? 0.0 : seconds;
+}
+
+double core::time::fixed_frame_time() const
+{
+    return m_fixed_frame_time;
 }
 
 void core::time::set_paused(bool paused)

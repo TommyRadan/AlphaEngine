@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#define LOG_CATEGORY "capture"
+
+#include <runtime/frame_capture.hpp>
+
+#include <assets/png_encode.hpp>
+#include <core/log.hpp>
+#include <core/os/os.hpp>
+#include <core/time.hpp>
+#include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/texture.hpp>
+#include <rendering_engine/renderer.hpp>
+#include <runtime/engine_settings.hpp>
+#include <runtime/scheduler.hpp>
+
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+void runtime::frame_capture::init(const diagnostics_settings& settings)
+{
+    m_screenshot_path = settings.screenshot_path;
+    m_screenshot_frame = settings.screenshot_frame != 0 ? settings.screenshot_frame : settings.frame_limit;
+    if (!m_screenshot_path.empty() && m_screenshot_frame == 0)
+    {
+        LOG_WRN("--screenshot needs --screenshot-frame or --frames to know which frame to capture; none will be "
+                "written");
+        m_screenshot_path.clear();
+    }
+
+    m_stats_path = settings.stats_path;
+    if (!m_stats_path.empty())
+    {
+        m_stats.open(core::os::utf8_path(m_stats_path), std::ios::out | std::ios::trunc);
+        if (!m_stats)
+        {
+            LOG_ERR("Cannot open the statistics file '%s'", m_stats_path.c_str());
+            m_stats_path.clear();
+        }
+    }
+}
+
+void runtime::frame_capture::after_frame(unsigned int frame_number,
+                                         rendering_engine::renderer& renderer,
+                                         const scheduler& systems,
+                                         const core::time& clock,
+                                         double render_ms)
+{
+    if (m_stats.is_open())
+    {
+        nlohmann::json line;
+        line["frame"] = frame_number;
+        line["clock"] = {{"total", clock.total_time()}, {"delta", clock.unscaled_delta_time()}};
+
+        nlohmann::json passes = nlohmann::json::array();
+        for (const std::string& name : renderer.pass_names())
+        {
+            passes.push_back({{"name", name}, {"enabled", renderer.pass_enabled(name)}});
+        }
+        line["passes"] = std::move(passes);
+
+        const rendering_engine::render_stats& stats = renderer.get_render_stats();
+        line["draws"] = {
+            {"scene_renderables", stats.scene_renderables},
+            {"submitted", stats.submitted},
+            {"culled", stats.culled},
+            {"shadow_culled", stats.shadow_culled},
+            {"point_shadow_culled", stats.point_shadow_culled},
+            {"spot_shadow_culled", stats.spot_shadow_culled},
+            {"draw_calls", stats.draw_calls},
+            {"instances", stats.instances},
+            {"triangles", stats.triangles},
+            {"lines", stats.lines},
+            {"points", stats.points},
+            {"vertices", stats.vertices},
+        };
+
+        nlohmann::json stages = nlohmann::json::object();
+        const auto& stage_timings = systems.stage_timings();
+        for (std::size_t i = 0; i < stage_timings.size(); ++i)
+        {
+            stages[stage_name(static_cast<stage>(i))] = stage_timings[i].milliseconds;
+        }
+        nlohmann::json gpu_passes = nlohmann::json::object();
+        const rendering_engine::gpu_profiler& profiler = renderer.get_gpu_profiler();
+        for (const rendering_engine::gpu_pass_timing& timing : profiler.timings())
+        {
+            gpu_passes[timing.name] = timing.gpu_ms;
+        }
+        line["timing"] = {{"cpu_stages_ms", std::move(stages)},
+                          {"cpu_render_ms", render_ms},
+                          {"gpu_frame_ms", profiler.enabled() ? nlohmann::json(profiler.frame_gpu_ms()) : nullptr},
+                          {"gpu_passes_ms", std::move(gpu_passes)}};
+
+        m_stats << line.dump() << '\n';
+        if (!m_stats)
+        {
+            LOG_ERR("Cannot write the statistics file '%s'", m_stats_path.c_str());
+            m_stats.close();
+        }
+    }
+
+    if (!m_screenshot_path.empty() && frame_number == m_screenshot_frame)
+    {
+        write_screenshot(renderer, frame_number);
+    }
+}
+
+void runtime::frame_capture::write_screenshot(rendering_engine::renderer& renderer, unsigned int frame_number)
+{
+    namespace gpu = rendering_engine::gpu;
+
+    const std::uint32_t width = renderer.target_width();
+    const std::uint32_t height = renderer.target_height();
+    gpu::texture_copy_region region{};
+    region.width = width;
+    region.height = height;
+    std::vector<std::uint8_t> pixels(gpu::texture_region_bytes(gpu::texture_format::rgba8_unorm, region));
+    if (width == 0 || height == 0 ||
+        !renderer.device().read_texture(renderer.ldr_color_texture(), region, pixels.data(), pixels.size()))
+    {
+        LOG_ERR("Cannot read back frame %u for the screenshot", frame_number);
+        return;
+    }
+
+    // The RHI renders an off-screen target bottom row first (only a swapchain
+    // target gets the negative-viewport flip), so the rows are reversed to
+    // put the top of the image first. The alpha channel is not part of the
+    // picture and is made opaque.
+    const std::size_t row_bytes = static_cast<std::size_t>(width) * 4u;
+    std::vector<std::uint8_t> image(pixels.size());
+    for (std::uint32_t y = 0; y < height; ++y)
+    {
+        const std::uint8_t* source = pixels.data() + static_cast<std::size_t>(height - 1u - y) * row_bytes;
+        std::uint8_t* target = image.data() + static_cast<std::size_t>(y) * row_bytes;
+        for (std::size_t x = 0; x < row_bytes; x += 4)
+        {
+            target[x + 0] = source[x + 0];
+            target[x + 1] = source[x + 1];
+            target[x + 2] = source[x + 2];
+            target[x + 3] = 255;
+        }
+    }
+
+    const std::vector<std::uint8_t> png = assets::encode_png_rgba8(image.data(), width, height);
+    std::string error;
+    if (!core::os::write_file(core::os::utf8_path(m_screenshot_path), png.data(), png.size(), &error))
+    {
+        LOG_ERR("Cannot write the screenshot '%s': %s", m_screenshot_path.c_str(), error.c_str());
+        return;
+    }
+    LOG_INF("Wrote frame %u (%ux%u) to '%s'", frame_number, width, height, m_screenshot_path.c_str());
+}
+
+void runtime::frame_capture::quit()
+{
+    if (m_stats.is_open())
+    {
+        m_stats.flush();
+        m_stats.close();
+    }
+}

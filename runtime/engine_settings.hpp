@@ -64,6 +64,32 @@ namespace runtime
          * @c ALPHAENGINE_FAIL_ON_ERROR or @c --fail-on-error (a presence-only flag on the command line).
          */
         bool fail_on_error{false};
+
+        /**
+         * @brief Where to write a PNG of one rendered frame's tonemapped image (the renderer's LDR target: the
+         *        scene after the post chain, before TAA / FXAA and before the UI and debug overlays). Empty (the
+         *        default) writes none. The frame is @ref screenshot_frame, or the last frame of a run limited by
+         *        @ref frame_limit. Set from @c diagnostics.screenshot in settings.json, @c ALPHAENGINE_SCREENSHOT or
+         *        @c --screenshot.
+         */
+        std::string screenshot_path;
+
+        /**
+         * @brief The 1-based rendered frame @ref screenshot_path captures; 0 (the default) means the last frame of a
+         *        run limited by @ref frame_limit. Set from @c diagnostics.screenshot_frame in settings.json,
+         *        @c ALPHAENGINE_SCREENSHOT_FRAME or @c --screenshot-frame.
+         */
+        unsigned int screenshot_frame{0};
+
+        /**
+         * @brief Where to write one JSON object per rendered frame (JSON Lines): the frame number, the render
+         *        passes in recording order with their enabled state, the renderer's draw statistics, and a
+         *        @c timing object with the CPU stage and GPU pass times. Everything outside @c timing is
+         *        reproducible for a run with a fixed frame time, so two runs compare by value. Empty (the default)
+         *        writes none. Set from @c diagnostics.stats_out in settings.json, @c ALPHAENGINE_STATS_OUT or
+         *        @c --stats-out.
+         */
+        std::string stats_path;
     };
 
     /**
@@ -81,6 +107,14 @@ namespace runtime
          *        @c --time-scale.
          */
         float scale{1.0f};
+
+        /**
+         * @brief Seconds the clock advances per frame, in place of the wall-clock time between frames; 0 (the
+         *        default) follows real time. A fixed frame time makes a run reproducible: the same frame count
+         *        gives the same game and render time, so screenshots and statistics of two runs can be compared.
+         *        Set from @c time.frame_time in settings.json, @c ALPHAENGINE_FRAME_TIME or @c --frame-time.
+         */
+        float frame_time{0.0f};
     };
 
     /**
