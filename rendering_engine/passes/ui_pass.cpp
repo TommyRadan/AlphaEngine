@@ -4,7 +4,6 @@
 #include <rendering_engine/passes/ui_pass.hpp>
 
 #include <algorithm>
-#include <functional>
 
 #include <core/math/mat4.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -12,6 +11,7 @@
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/materials/ui_material.hpp>
+#include <rendering_engine/renderables/draw_state.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace rendering_engine
@@ -114,25 +114,11 @@ namespace rendering_engine
         }
 
         m_target = ctx.resources->get(frame_resources::swapchain);
+        // Kept in paint order, unsorted: an element created later paints
+        // over the ones before it whatever material each draws with, and
+        // only adjacent draws that share a pipeline and a material instance
+        // share binds (see @ref record).
         m_items.assign(ctx.ui_draws.begin(), ctx.ui_draws.end());
-        // Sorted by (pipeline, material instance) so instances sharing
-        // a pipeline sit together; the per-material group is rebound
-        // when the instance changes, not only when the pipeline does.
-        // The sort is stable, so the draws of one material keep the
-        // paint order: an element whose proxy was created later paints
-        // on top.
-        std::stable_sort(m_items.begin(),
-                         m_items.end(),
-                         [](const draw_item& a, const draw_item& b)
-                         {
-                             const uint64_t pipeline_a = a.mat->pipeline().id;
-                             const uint64_t pipeline_b = b.mat->pipeline().id;
-                             if (pipeline_a != pipeline_b)
-                             {
-                                 return pipeline_a < pipeline_b;
-                             }
-                             return std::less<const material*>{}(a.mat, b.mat);
-                         });
     }
 
     void ui_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
@@ -149,14 +135,14 @@ namespace rendering_engine
 
         auto pass_encoder = encoder.begin_render_pass(descriptor);
 
-        uint64_t last_pipeline_id = 0;
-        const material* last_material = nullptr;
+        draw_state_tracker tracker;
         for (const auto& item : m_items)
         {
-            const uint64_t pid = item.mat->pipeline().id;
-            if (pid != last_pipeline_id)
+            const gpu::pipeline pipeline = item.mat->pipeline();
+            const draw_state_change change = tracker.advance(pipeline.id, item.mat);
+            if (change.pipeline)
             {
-                pass_encoder->set_pipeline(item.mat->pipeline());
+                pass_encoder->set_pipeline(pipeline);
                 // Every pipeline built on the ui template reads the
                 // UiFrame group at slot 0; a material with some other
                 // per-frame layout gets nothing bound there by this pass.
@@ -164,16 +150,10 @@ namespace rendering_engine
                 {
                     pass_encoder->set_bind_group(0, m_frame_bind_group);
                 }
-                last_pipeline_id = pid;
-                last_material = nullptr;
             }
-            if (item.mat != last_material)
+            if (change.material && item.mat->per_material_bind_group().valid())
             {
-                if (item.mat->per_material_bind_group().valid())
-                {
-                    pass_encoder->set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
-                }
-                last_material = item.mat;
+                pass_encoder->set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
             }
 
             // The per-draw data pushed or bound, as in the scene pass: a
