@@ -80,6 +80,51 @@ namespace assets::mesh_generators
         {
             return value < minimum ? minimum : value;
         }
+
+        // The shapes below with every segment count raised to the fewest
+        // that still close a valid surface, so a zero count never divides by
+        // zero. generate() builds and cache_key() names the guarded shape,
+        // so a raised count shares the cache entry of the count it becomes.
+        capsule guarded(capsule shape)
+        {
+            shape.cap_segments = at_least(shape.cap_segments, 1);
+            shape.radial_segments = at_least(shape.radial_segments, 3);
+            return shape;
+        }
+
+        cubed_sphere guarded(cubed_sphere shape)
+        {
+            shape.subdivisions = at_least(shape.subdivisions, 1);
+            return shape;
+        }
+
+        cylinder guarded(cylinder shape)
+        {
+            shape.radial_segments = at_least(shape.radial_segments, 3);
+            shape.height_segments = at_least(shape.height_segments, 1);
+            return shape;
+        }
+
+        plane guarded(plane shape)
+        {
+            shape.width_segments = at_least(shape.width_segments, 1);
+            shape.height_segments = at_least(shape.height_segments, 1);
+            return shape;
+        }
+
+        sphere guarded(sphere shape)
+        {
+            shape.stacks = at_least(shape.stacks, 2);
+            shape.slices = at_least(shape.slices, 3);
+            return shape;
+        }
+
+        torus guarded(torus shape)
+        {
+            shape.radial_segments = at_least(shape.radial_segments, 3);
+            shape.tubular_segments = at_least(shape.tubular_segments, 3);
+            return shape;
+        }
     } // namespace
 
     cylinder
@@ -265,8 +310,9 @@ namespace assets::mesh_generators
         return with_tangents(vertices, std::move(indices));
     }
 
-    mesh_data generate(const capsule& shape)
+    mesh_data generate(const capsule& requested)
     {
+        const capsule shape = guarded(requested);
         const float half_length = 0.5f * shape.length;
 
         const unsigned int columns = shape.radial_segments + 1;
@@ -458,8 +504,9 @@ namespace assets::mesh_generators
         return with_tangents(vertices, std::move(indices));
     }
 
-    mesh_data generate(const cubed_sphere& shape)
+    mesh_data generate(const cubed_sphere& requested)
     {
+        const cubed_sphere shape = guarded(requested);
         const unsigned int n = shape.subdivisions;
         const unsigned int rows = n + 1;
         const unsigned int verts_per_face = rows * rows;
@@ -516,8 +563,9 @@ namespace assets::mesh_generators
         return with_tangents(vertices, std::move(indices));
     }
 
-    mesh_data generate(const cylinder& shape)
+    mesh_data generate(const cylinder& requested)
     {
+        const cylinder shape = guarded(requested);
         std::vector<vertex_position_uv_normal> vertices;
         std::vector<uint32_t> indices;
 
@@ -644,8 +692,9 @@ namespace assets::mesh_generators
         return with_tangents(vertices, std::move(indices));
     }
 
-    mesh_data generate(const plane& shape)
+    mesh_data generate(const plane& requested)
     {
+        const plane shape = guarded(requested);
         const unsigned int columns = shape.width_segments + 1;
         const unsigned int rows = shape.height_segments + 1;
 
@@ -890,8 +939,9 @@ namespace assets::mesh_generators
         return with_tangents(vertices, std::move(indices));
     }
 
-    mesh_data generate(const sphere& shape)
+    mesh_data generate(const sphere& requested)
     {
+        const sphere shape = guarded(requested);
         const unsigned int rings = shape.stacks + 1;
         const unsigned int columns = shape.slices + 1;
 
@@ -949,8 +999,9 @@ namespace assets::mesh_generators
         return with_tangents(vertices, std::move(indices));
     }
 
-    mesh_data generate(const torus& shape)
+    mesh_data generate(const torus& requested)
     {
+        const torus shape = guarded(requested);
         // One extra ring/column of vertices so UVs and the seam wrap cleanly.
         const unsigned int rings = shape.radial_segments + 1;
         const unsigned int columns = shape.tubular_segments + 1;
@@ -1023,8 +1074,9 @@ namespace assets::mesh_generators
                cache_key_number(at_least(shape.depth_segments, 1)) + ":" + record_name();
     }
 
-    std::string cache_key(const capsule& shape)
+    std::string cache_key(const capsule& requested)
     {
+        const capsule shape = guarded(requested);
         return "capsule:" + cache_key_number(shape.radius) + ":" + cache_key_number(shape.length) + ":" +
                cache_key_number(shape.cap_segments) + "x" + cache_key_number(shape.radial_segments) + ":" +
                record_name();
@@ -1032,24 +1084,27 @@ namespace assets::mesh_generators
 
     std::string cache_key(const circle& shape)
     {
-        return "circle:" + cache_key_number(shape.radius) + ":" + cache_key_number(shape.segments) + ":" +
+        return "circle:" + cache_key_number(shape.radius) + ":" + cache_key_number(at_least(shape.segments, 3)) + ":" +
                cache_key_number(shape.theta_start) + ":" + cache_key_number(shape.theta_length) + ":" + record_name();
     }
 
-    std::string cache_key(const cubed_sphere& shape)
+    std::string cache_key(const cubed_sphere& requested)
     {
+        const cubed_sphere shape = guarded(requested);
         return "cubed_sphere:" + std::to_string(shape.subdivisions) + ":" + record_name();
     }
 
-    std::string cache_key(const cylinder& shape)
+    std::string cache_key(const cylinder& requested)
     {
+        const cylinder shape = guarded(requested);
         return "cylinder:" + cache_key_number(shape.radius_top) + ":" + cache_key_number(shape.radius_bottom) + ":" +
                cache_key_number(shape.height) + ":" + cache_key_number(shape.radial_segments) + ":" +
                cache_key_number(shape.height_segments) + ":" + cache_key_number(shape.open_ended) + ":" + record_name();
     }
 
-    std::string cache_key(const plane& shape)
+    std::string cache_key(const plane& requested)
     {
+        const plane shape = guarded(requested);
         return "plane:" + cache_key_number(shape.width) + "x" + cache_key_number(shape.height) + ":" +
                cache_key_number(shape.width_segments) + "x" + cache_key_number(shape.height_segments) + ":" +
                record_name();
@@ -1081,17 +1136,20 @@ namespace assets::mesh_generators
     std::string cache_key(const ring& shape)
     {
         return "ring:" + cache_key_number(shape.inner_radius) + ":" + cache_key_number(shape.outer_radius) + ":" +
-               cache_key_number(shape.theta_segments) + ":" + cache_key_number(shape.phi_segments) + ":" +
-               cache_key_number(shape.theta_start) + ":" + cache_key_number(shape.theta_length) + ":" + record_name();
+               cache_key_number(at_least(shape.theta_segments, 3)) + ":" +
+               cache_key_number(at_least(shape.phi_segments, 1)) + ":" + cache_key_number(shape.theta_start) + ":" +
+               cache_key_number(shape.theta_length) + ":" + record_name();
     }
 
-    std::string cache_key(const sphere& shape)
+    std::string cache_key(const sphere& requested)
     {
+        const sphere shape = guarded(requested);
         return "sphere:" + std::to_string(shape.stacks) + "x" + std::to_string(shape.slices) + ":" + record_name();
     }
 
-    std::string cache_key(const torus& shape)
+    std::string cache_key(const torus& requested)
     {
+        const torus shape = guarded(requested);
         return "torus:" + cache_key_number(shape.radius) + ":" + cache_key_number(shape.tube) + ":" +
                cache_key_number(shape.radial_segments) + "x" + cache_key_number(shape.tubular_segments) + ":" +
                cache_key_number(shape.arc) + ":" + record_name();

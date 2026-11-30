@@ -71,7 +71,8 @@ namespace assets::mesh_generators
      * @ref cap_segments rings sweep each hemisphere and @ref radial_segments
      * columns go around the axis; the body is cut along the axis into
      * @ref radial_segments segments as well. UVs wrap around the axis and run
-     * along it in proportion to the surface distance.
+     * along it in proportion to the surface distance. Fewer than 1 cap
+     * segment count as 1, fewer than 3 radial segments as 3.
      */
     struct capsule
     {
@@ -104,6 +105,7 @@ namespace assets::mesh_generators
      * 1.4x there). Each face takes the full [0, 1] UV square in the cube-map
      * convention (u to the right seen from outside, v down), so it pairs
      * naturally with cube-map textures, which it samples by its normal.
+     * Fewer than 1 subdivision counts as 1.
      */
     struct cubed_sphere
     {
@@ -118,7 +120,8 @@ namespace assets::mesh_generators
      * @ref height_segments rows with smooth normals following the slope
      * between the two radii. Unless @ref open_ended, each end is closed by a
      * flat fan; an end whose radius is 0 gets none, so a zero
-     * @ref radius_top makes a cone (see @ref cone).
+     * @ref radius_top makes a cone (see @ref cone). Fewer than 3 radial
+     * segments count as 3, fewer than 1 height segment as 1.
      */
     struct cylinder
     {
@@ -141,7 +144,7 @@ namespace assets::mesh_generators
      * @brief A flat rectangle in the XY plane facing +Z, centred on the
      *        origin: @ref width along X, @ref height along Y, a grid of
      *        @ref width_segments x @ref height_segments quads with UVs
-     *        spanning [0, 1] across it.
+     *        spanning [0, 1] across it. A segment count below 1 counts as 1.
      */
     struct plane
     {
@@ -210,7 +213,8 @@ namespace assets::mesh_generators
      *
      * The normal is the position. Texturing is well-behaved away from the
      * poles; near them the UVs pinch while the normals stay smooth (a
-     * @ref cubed_sphere has no poles).
+     * @ref cubed_sphere has no poles). Fewer than 2 stacks count as 2, fewer
+     * than 3 slices as 3.
      */
     struct sphere
     {
@@ -224,7 +228,8 @@ namespace assets::mesh_generators
      *
      * @ref radial_segments cut the tube's cross-section and
      * @ref tubular_segments the main ring, which sweeps @ref arc radians (a
-     * full ring at @c two_pi).
+     * full ring at @c two_pi). Fewer than 3 segments of either kind count
+     * as 3.
      */
     struct torus
     {

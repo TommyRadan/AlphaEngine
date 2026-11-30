@@ -17,9 +17,6 @@
 #include <core/math/math.hpp>
 #include <core/math/vec3.hpp>
 
-// Every generator is checked at sizes of one segment or more: a zero segment count is not a supported input for
-// every shape.
-
 namespace
 {
     namespace shapes = assets::mesh_generators;
@@ -200,6 +197,38 @@ TEST_CASE("mesh generators: shapes at other sizes and segment counts are well fo
     check_well_formed(shapes::generate(shapes::sphere{2, 3}));
     check_well_formed(shapes::generate(shapes::torus{2.0f, 0.25f, 3, 5, core::math::pi}), winding::unchecked);
     check_well_formed(shapes::generate(shapes::icosahedron(3.0f, 2)));
+}
+
+TEST_CASE("mesh generators: zero segment counts are raised to the fewest that build a valid shape")
+{
+    check_well_formed(shapes::generate(shapes::box{1.0f, 1.0f, 1.0f, 0, 0, 0}));
+    check_well_formed(shapes::generate(shapes::capsule{0.5f, 1.0f, 0, 0}), winding::unchecked);
+    check_well_formed(shapes::generate(shapes::circle{1.0f, 0}));
+    check_well_formed(shapes::generate(shapes::cubed_sphere{0}));
+    check_well_formed(shapes::generate(shapes::cylinder{1.0f, 1.0f, 1.0f, 0, 0}));
+    check_well_formed(shapes::generate(shapes::cone(1.0f, 1.0f, 0, 0)), winding::unchecked);
+    check_well_formed(shapes::generate(shapes::plane{1.0f, 1.0f, 0, 0}));
+    check_well_formed(shapes::generate(shapes::ring{0.5f, 1.0f, 0, 0}));
+    check_well_formed(shapes::generate(shapes::sphere{0, 0}));
+    check_well_formed(shapes::generate(shapes::torus{1.0f, 0.4f, 0, 0}), winding::unchecked);
+
+    // Each raised count builds and names the same geometry as the minimum it is raised to.
+    const auto same = [](const auto& raised, const auto& minimum)
+    {
+        CHECK(shapes::cache_key(raised) == shapes::cache_key(minimum));
+        const assets::mesh_data a = shapes::generate(raised);
+        const assets::mesh_data b = shapes::generate(minimum);
+        CHECK(a.vertex_bytes == b.vertex_bytes);
+        CHECK(a.indices == b.indices);
+    };
+    same(shapes::capsule{0.5f, 1.0f, 0, 0}, shapes::capsule{0.5f, 1.0f, 1, 3});
+    same(shapes::circle{1.0f, 0}, shapes::circle{1.0f, 3});
+    same(shapes::cubed_sphere{0}, shapes::cubed_sphere{1});
+    same(shapes::cylinder{1.0f, 2.0f, 1.0f, 0, 0}, shapes::cylinder{1.0f, 2.0f, 1.0f, 3, 1});
+    same(shapes::plane{1.0f, 1.0f, 0, 0}, shapes::plane{1.0f, 1.0f, 1, 1});
+    same(shapes::ring{0.5f, 1.0f, 0, 0}, shapes::ring{0.5f, 1.0f, 3, 1});
+    same(shapes::sphere{0, 1}, shapes::sphere{2, 3});
+    same(shapes::torus{1.0f, 0.4f, 0, 0}, shapes::torus{1.0f, 0.4f, 3, 3});
 }
 
 TEST_CASE("mesh generators: a box has a grid of vertices per face and the extents it was asked for")
