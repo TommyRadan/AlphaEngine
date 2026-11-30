@@ -8,13 +8,10 @@
 
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <iterator>
-#include <memory>
-#include <optional>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -23,6 +20,7 @@
 #include <core/string_id.hpp>
 #include <runtime/component.hpp>
 #include <runtime/node.hpp>
+#include <runtime/node_handle.hpp>
 
 namespace rendering_engine
 {
@@ -32,6 +30,7 @@ namespace rendering_engine
 namespace runtime
 {
     struct engine_services;
+    struct scene_manager;
 
     /**
      * @brief A scene: owns its nodes, the component store they draw from and
@@ -41,15 +40,19 @@ namespace runtime
      * is loaded). Brings itself up and down with the same @ref init / @ref quit
      * shape as the other subsystems.
      *
-     * **Nodes.** @ref create_node allocates a node in the scene's node pool —
-     * fixed-size pages, so its address is stable for its whole life — names
-     * it, and links it under a parent (the root by default). @ref destroy_node
-     * retires a node and everything below it at the next deferred-command
-     * drain (see Deferred commands below). What
-     * is still alive when the scene quits is freed then, while the renderer
-     * the components unwind against is still up, so no node outlives the
-     * engine. A node constructed directly (a stack node, a test fixture) can
-     * still be linked in; it stays owned by its caller.
+     * **Nodes.** @ref create_node allocates a node in the process-wide node
+     * pool — fixed-size pages, so its address is stable for its whole life —
+     * names it, links it under a parent (the root by default) and makes this
+     * scene its owner. @ref destroy_node retires a node and everything below
+     * it at the next deferred-command drain (see Deferred commands below).
+     * What the scene still owns when it quits is freed then, while the
+     * renderer the components unwind against is still up, so no node
+     * outlives the engine. A scene-owned node always belongs to the scene it
+     * is linked into: linking it under a node of another scene (@ref node::add,
+     * @ref defer_reparent) moves its ownership, and its subtree's, to that
+     * scene, so unloading the scene it came from leaves it alone. A node
+     * constructed directly (a stack node, a test fixture) can still be
+     * linked in; it stays owned by its caller.
      *
      * **Walks.** @ref fixed_update, @ref update and @ref propagate_transforms
      * each walk the tree once, depth-first, to settle every world matrix and
@@ -70,7 +73,12 @@ namespace runtime
      * @ref destroy_node, @ref defer_remove_component, @ref defer_reparent or
      * @ref defer_set_active (or the raw @ref defer) and applied, in the order
      * queued, by @ref apply_deferred, which the engine's scheduler calls after
-     * every fixed step and after the update (see runtime/scheduler.hpp).
+     * every fixed step and after the update (see runtime/scheduler.hpp). A
+     * destroyed node is unlinked and loses its components when its command
+     * runs, but its memory goes back only once the drain is over — under a
+     * @ref scene_manager, once every loaded scene has drained — so a later
+     * command that still names it, in this scene's queue or another's,
+     * touches a live (if detached) node.
      * Creating a node and adding components need no deferral: a hook can
      * spawn a node with its components and behaviour in one go (see
      * @ref create_node); what it adds first runs on the next walk.
@@ -107,10 +115,15 @@ namespace runtime
         int m_traversal_depth{0};
         std::vector<std::function<void()>> m_pending;
         std::unordered_map<core::string_id, std::vector<node*>> m_name_index;
-        // Scene-owned nodes whose destroy command has run; freed once the
-        // drain that ran it has finished, so a later command in the same
-        // drain that still names one touches live (if detached) memory.
-        std::vector<node*> m_doomed;
+        // Nodes this scene owns whose destroy command has run; freed once
+        // every queue that could still name one has drained (this scene's,
+        // or every scene's under a scene manager). Held as handles: a node
+        // whose ownership moved on after it was retired is freed by the
+        // scene that owns it by then, and one already freed reads as gone.
+        std::vector<node_handle> m_doomed;
+        // Every node this scene owns, in no particular order; each one's
+        // place here is recorded beside it in the node pool.
+        std::vector<node*> m_owned;
 
     public:
         scene();
@@ -194,7 +207,9 @@ namespace runtime
          * The node lives at a stable address until @ref destroy_node (or the
          * scene quits). It is scoped to this scene immediately, so it can
          * reach the deferred queue and @ref find sees it, and it takes
-         * components and a behaviour at once, even from inside a hook. If
+         * components and a behaviour at once, even from inside a hook. When
+         * @p parent belongs to another scene, the node is that scene's once
+         * it is linked (see the class notes). If
          * @p parent's scene is mid-traversal the link itself is deferred to
          * the next @ref apply_deferred, so the node is first walked — and its
          * components first updated — on the walk after that.
@@ -208,7 +223,8 @@ namespace runtime
          * When the command runs the node is unlinked from its parent, every
          * component in the subtree is freed (dispatching @c on_destroy), and
          * every scene-owned node in the subtree is freed once the drain is
-         * over. A descendant with its own pending destroy is left to it; a
+         * over (under a @ref scene_manager, once every scene has drained).
+         * A descendant with its own pending destroy is left to it; a
          * caller-owned descendant is orphaned (it has already lost its
          * components). @p target reports @ref node::is_destroy_pending until
          * it is gone, and a second request for it is ignored. A node owned by
@@ -315,7 +331,9 @@ namespace runtime
          *        detach to world space when @p new_parent is @c nullptr.
          *
          * Applied through @ref node::add / @ref node::remove, so an ancestor
-         * cycle is rejected (with an error logged) at that point.
+         * cycle is rejected (with an error logged) at that point. Moving a
+         * scene-owned node under a node of another scene moves its ownership
+         * there with it.
          */
         void defer_reparent(node& target, node* new_parent);
 
@@ -327,10 +345,12 @@ namespace runtime
          *        any a command queues while running, then frees the nodes the
          *        destroy commands retired.
          *
-         * Run through the scene manager by the engine's scheduler after
-         * every fixed step and after the update; callable directly from
-         * outside a traversal (e.g. after a batch of explicit deferrals).
-         * Logs an error and leaves the queue untouched if a traversal is in
+         * Callable directly from outside a traversal (e.g. after a batch of
+         * explicit deferrals). The engine's scheduler drains through
+         * @ref scene_manager::apply_deferred instead, which drains every
+         * loaded scene before freeing any retired node, so a command one
+         * scene holds never outlives a node another scene retired. Logs an
+         * error and leaves the queue untouched if a traversal is in
          * progress.
          */
         void apply_deferred();
@@ -414,65 +434,7 @@ namespace runtime
 
     private:
         friend struct node;
-
-        /**
-         * @brief Storage for scene-owned nodes: fixed-size pages that never
-         *        move, so a node keeps its address for its whole life.
-         *
-         * Freed slots are recycled; the pages themselves are kept until the
-         * scene dies.
-         */
-        struct node_pool
-        {
-            node_pool() = default;
-            node_pool(const node_pool&) = delete;
-            node_pool& operator=(const node_pool&) = delete;
-            node_pool(node_pool&&) = delete;
-            node_pool& operator=(node_pool&&) = delete;
-            ~node_pool();
-
-            /** @brief Constructs a node in a free slot and reports the slot. */
-            node& allocate(uint32_t& slot);
-
-            /** @brief Destroys the node in @p slot and frees the slot. */
-            void release(uint32_t slot);
-
-            /** @brief Every live node, in slot order. */
-            std::vector<node*> live() const;
-
-            std::size_t size() const noexcept
-            {
-                return m_live;
-            }
-
-        private:
-            static constexpr std::size_t k_page_size = 64;
-
-            // Under AddressSanitizer a free slot is poisoned, so a command
-            // that still names a freed node is reported as a use after free;
-            // whether a slot is live is kept beside it for that reason.
-            struct page
-            {
-                page();
-
-                std::array<std::optional<node>, k_page_size> slots;
-                std::array<bool, k_page_size> live{};
-            };
-
-            bool& is_live(uint32_t slot) const noexcept
-            {
-                return m_pages[slot / k_page_size]->live[slot % k_page_size];
-            }
-
-            std::optional<node>& cell(uint32_t slot) const noexcept
-            {
-                return m_pages[slot / k_page_size]->slots[slot % k_page_size];
-            }
-
-            std::vector<std::unique_ptr<page>> m_pages;
-            std::vector<uint32_t> m_free;
-            std::size_t m_live{0};
-        };
+        friend struct scene_manager;
 
         // Name index maintenance, driven by node on every change of name or
         // of scene.
@@ -489,14 +451,29 @@ namespace runtime
         // Unlinks @p target and frees the components of its subtree.
         void unlink_and_strip(node& target);
 
-        // Queues the scene-owned nodes of @p target's subtree for freeing,
-        // children before parents.
+        // Queues the scene-owned nodes of @p target's subtree for freeing by
+        // their owning scene, children before parents.
         void collect_doomed(node& target);
 
-        // Frees what collect_doomed queued.
+        // Frees what collect_doomed queued here.
         void free_doomed();
 
-        // Destroys a node this scene owns and recycles its slot.
+        // Runs the queued commands, round after round, until the queue is
+        // quiet. False when a traversal is in progress or the commands kept
+        // re-queueing, in which case nothing retired may be freed yet.
+        bool drain_commands();
+
+        // Records this scene as the owner of @p target, a pooled node.
+        void adopt(node& target);
+
+        // Drops @p target, a node this scene owns, from its owned list.
+        void disown(node& target);
+
+        // Moves the ownership of @p target, a pooled node another scene owns,
+        // to this scene; called as the node is linked into this scene.
+        void take_ownership(node& target);
+
+        // Destroys a node this scene owns and recycles its pool slot.
         void free_node(node& target);
 
         // Teardown shared by quit and the destructor.
@@ -505,10 +482,6 @@ namespace runtime
         // Copies @p source's subtree (components, children, flags) onto the
         // fresh node @p copy.
         void clone_contents(node& source, node& copy);
-
-        // Declared after root so it is destroyed first; empty by then, as
-        // release_all has already freed every node in it.
-        node_pool m_nodes;
 
         // The render_world this scene's components attach to; see @ref world.
         rendering_engine::render_world* m_world{nullptr};

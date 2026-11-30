@@ -69,7 +69,10 @@ namespace runtime
      * The scenes update in load order, the persistent scene first: every
      * walk (@ref fixed_update, @ref update, @ref propagate_transforms) and
      * every drain (@ref apply_deferred) goes through them in that order, so
-     * the order hooks run in across scenes is fixed too.
+     * the order hooks run in across scenes is fixed too. A node belongs to
+     * the scene it is linked into (moving it into another scene moves its
+     * ownership, see @c runtime::scene), and a node destroyed in one scene is
+     * freed only once every scene has drained.
      *
      * Main-thread-only.
      */
@@ -121,9 +124,16 @@ namespace runtime
         void propagate_transforms();
 
         /**
-         * @brief Applies every loaded scene's deferred commands
-         *        (@c scene::apply_deferred), then the unloads requested
+         * @brief Applies every loaded scene's deferred commands, then frees
+         *        the nodes they retired, then the unloads requested
          *        meanwhile.
+         *
+         * Every scene drains (a scene with an unload pending included),
+         * round after round while a command queues on a scene that has
+         * already drained, before any scene frees a node its destroy
+         * commands retired: a command one scene holds may name a node that
+         * another scene destroyed earlier in the drain, and it finds the
+         * node detached but alive.
          */
         void apply_deferred();
 
