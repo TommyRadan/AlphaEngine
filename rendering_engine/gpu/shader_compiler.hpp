@@ -52,7 +52,7 @@ namespace rendering_engine::gpu
     struct shader_compile_options
     {
         /** @brief Definitions injected ahead of the source as @c #define name value. */
-        shader_defines defines;
+        shader_defines defines{};
 
         /**
          * @brief Name used in diagnostics (and glslang's @c #line
@@ -69,7 +69,7 @@ namespace rendering_engine::gpu
     struct shader_variant
     {
         std::string path;
-        shader_defines defines;
+        shader_defines defines{};
     };
 
     /**
