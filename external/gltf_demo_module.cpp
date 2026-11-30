@@ -13,7 +13,10 @@
  * one standard_material per glTF material) and, once it is ready,
  * instantiated with runtime::instantiate_gltf_when_ready, which rotates the
  * +Y-up file into the engine's +Z-up world. A directional key light plus a
- * dim ambient fill light it. The @c gltf_showcase behaviour on the demo's
+ * dim ambient fill light it; once it has spawned, a ground plane under its
+ * bounds and a shadow-casting point and spot light either side of it, sized
+ * to those bounds, show the shadows it casts in all three shadow passes (a
+ * skinned model's too, posed as it animates). The @c gltf_showcase behaviour on the demo's
  * root node owns the model and, on the first frame after it spawned with a
  * camera rendering, puts that camera in front of the model's bounds looking
  * at its centre; WASD / mouse-look take over from there.
@@ -21,16 +24,23 @@
 
 #include "api/game_module.hpp"
 
+#include <assets/color.hpp>
+#include <assets/mesh_generators.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/lighting/ambient_light.hpp>
 #include <rendering_engine/lighting/directional_light.hpp>
+#include <rendering_engine/lighting/point_light.hpp>
+#include <rendering_engine/lighting/spot_light.hpp>
+#include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/light_component.hpp>
+#include <runtime/components/mesh_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/gltf_instantiate.hpp>
 #include <runtime/scene.hpp>
@@ -139,8 +149,13 @@ namespace
         {
             m_spawn = runtime::instantiate_gltf_when_ready(m_asset,
                                                            root,
-                                                           [this](const std::vector<runtime::node*>&) {
+                                                           [this, &root](const std::vector<runtime::node*>&)
+                                                           {
                                                                m_has_bounds = compute_bounds(m_asset->model, m_bounds);
+                                                               if (m_has_bounds)
+                                                               {
+                                                                   stage(root);
+                                                               }
                                                            });
         }
 
@@ -186,7 +201,62 @@ namespace
         }
 
     private:
+        // Puts a ground plane under the model's bounds and a shadow-casting
+        // point light and spot light in front of it, left and right, all
+        // scaled to the bounds, as children of @p root.
+        void stage(runtime::node& root)
+        {
+            runtime::scene* scene = root.scene();
+            if (scene == nullptr)
+            {
+                return;
+            }
+            runtime::engine& engine = runtime::current_engine();
+            const math::vec3 center = m_bounds.center();
+            const float radius = std::max(math::length(m_bounds.extents()), 0.05f);
+
+            m_ground_material = engine.renderer->create_standard_material();
+            m_ground_material->set_base_color(assets::color{110, 112, 118, 255});
+            m_ground_material->set_metalness(0.0f);
+            m_ground_material->set_roughness(0.95f);
+            runtime::node& ground = scene->create_node("ground", &root);
+            ground.set_world_position(math::vec3{center.x, center.y, m_bounds.min.z});
+            const float ground_size = radius * 8.0f;
+            ground.add_component(
+                runtime::mesh_component{m_ground_material.get(),
+                                        engine.assets->get_or_create_mesh(assets::mesh_generators::plane{
+                                            .width = ground_size, .height = ground_size})});
+
+            // The attenuation scales with the model, so the lights fall off
+            // over the same share of it whatever its size.
+            const float falloff = 1.0f / (radius * radius);
+
+            auto lamp_light = std::make_unique<rendering_engine::point_light>();
+            lamp_light->color = math::vec3{1.0f, 0.75f, 0.5f};
+            lamp_light->intensity = 6.0f;
+            lamp_light->range = radius * 6.0f;
+            lamp_light->quadratic_attenuation = falloff;
+            lamp_light->cast_shadow = true;
+            runtime::node& lamp = scene->create_node("lamp", &root);
+            lamp.set_world_position(center + radius * math::vec3{-1.2f, -0.5f, 0.8f});
+            lamp.add_component(runtime::light_component{std::move(lamp_light)});
+
+            auto spot_light = std::make_unique<rendering_engine::spot_light>();
+            spot_light->color = math::vec3{0.55f, 0.7f, 1.0f};
+            spot_light->intensity = 10.0f;
+            spot_light->range = radius * 8.0f;
+            spot_light->quadratic_attenuation = falloff;
+            spot_light->outer_angle = 0.7f;
+            spot_light->inner_angle = 0.5f;
+            spot_light->cast_shadow = true;
+            runtime::node& spot = scene->create_node("spot", &root);
+            spot.set_world_position(center + radius * math::vec3{1.4f, -0.7f, 1.5f});
+            spot.look_at(center);
+            spot.add_component(runtime::light_component{std::move(spot_light)});
+        }
+
         std::shared_ptr<rendering_engine::gltf_asset> m_asset;
+        std::unique_ptr<rendering_engine::standard_material> m_ground_material;
         runtime::system_registration m_spawn;
         math::aabb m_bounds{};
         bool m_has_bounds{false};
