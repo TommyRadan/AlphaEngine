@@ -11,7 +11,9 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include <assets/vertex.hpp>
 #include <core/math/aabb.hpp>
@@ -78,6 +80,12 @@ namespace rendering_engine
         // collider fitting) read it without touching the GPU buffers. A zero box for empty geometry
         // (which draws nothing anyway).
         core::math::aabb bounds{};
+
+        // For skinned geometry (@c assets::vertex_format::position_uv_normal_tangent_skin),
+        // the bind-pose box of the vertices each joint-palette entry moves
+        // (see @c assets::compute_joint_bounds), from which a skinned mesh
+        // proxy's box under its current palette is derived; empty otherwise.
+        std::vector<std::optional<core::math::aabb>> joint_bounds;
 
         // The structural key @ref asset_cache::get_or_create_mesh cached the
         // asset under, or empty for one made outside the cache. It names the

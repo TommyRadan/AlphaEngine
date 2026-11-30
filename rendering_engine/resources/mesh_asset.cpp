@@ -6,6 +6,7 @@
 #include <utility>
 
 #include <assets/mesh_data.hpp>
+#include <assets/skin_bounds.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
 
@@ -60,6 +61,10 @@ namespace rendering_engine
         {
             asset->bounds = *computed;
         }
+
+        // Skinned geometry moves away from its bind-pose box; the per-joint
+        // boxes bound it under any palette.
+        asset->joint_bounds = assets::compute_joint_bounds(data);
 
         if (!data.indices.empty())
         {
