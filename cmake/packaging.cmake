@@ -76,10 +76,10 @@ if(WIN32)
     # The OS's own DLLs and the Vulkan loader, which comes with the GPU
     # driver, are left out.
     install(TARGETS AlphaEngine
-        RUNTIME DESTINATION .
         RUNTIME_DEPENDENCIES
-            PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-" "^vulkan-1\\.dll$"
-            POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]" "[/\\\\][Ss][Yy][Ss][Ww][Oo][Ww]64[/\\\\]")
+            PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-" "^[Vv][Uu][Ll][Kk][Aa][Nn]-1\\.[Dd][Ll][Ll]$"
+            POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]" "[/\\\\][Ss][Yy][Ss][Ww][Oo][Ww]64[/\\\\]"
+        RUNTIME DESTINATION .)
 
     # The MSVC runtime (vcruntime, msvcp, ...), which lives in System32 on a
     # machine that has it and so is excluded above. Only a Release-type
