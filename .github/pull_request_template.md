@@ -16,7 +16,7 @@ Closes #<!-- issue number; use "Refs #N" for an earlier PR of a split issue -->
 
 ## Equivalence
 
-<!-- For a rendering, physics or behaviour change: what stays the same, and the evidence (draw counts, captured frames, timings before and after). Write "n/a" otherwise. -->
+<!-- For a rendering, physics or behaviour change: what stays the same, and the evidence (draw counts, captured frames, timings before and after; `scripts/compare_capture.py dir <before> <after>` prints all three). Write "n/a" otherwise. -->
 
 ## Out of scope
 

@@ -19,6 +19,9 @@
 #   --preset <name>  configure / build preset from CMakePresets.json (default: debug)
 #   --frames <n>     smoke-run length in frames (default: 300, as in CI)
 #   --demos          also build and smoke-run every alpha_demo_* executable
+#   --capture <dir>  also write a reproducible capture into <dir>: a screenshot and the
+#                    per-frame statistics of each executable run, at a fixed 1/60 s frame
+#                    time; compare two with scripts/compare_capture.py dir <a> <b>
 #   --no-tidy        skip clang-tidy
 #   --no-tests       skip the unit tests
 #   --no-smoke       skip the smoke runs
@@ -40,6 +43,7 @@ fix=0
 preset=debug
 frames=300
 demos=0
+capture_dir=""
 run_tidy=1
 run_tests=1
 run_smoke=1
@@ -53,6 +57,7 @@ while [ $# -gt 0 ]; do
         --preset) preset=$2; shift ;;
         --frames) frames=$2; shift ;;
         --demos) demos=1 ;;
+        --capture) capture_dir=$2; shift ;;
         --no-tidy) run_tidy=0 ;;
         --no-tests) run_tests=0 ;;
         --no-smoke) run_smoke=0 ;;
@@ -80,7 +85,7 @@ fi
 summary=()
 failed=0
 record() { # name status [detail]
-    summary+=("$(printf '%-24s %-5s %s' "$1" "$2" "${3:-}")")
+    summary+=("$(printf '%-30s %-5s %s' "$1" "$2" "${3:-}")")
     if [ "$2" = FAIL ]; then failed=1; fi
 }
 section() { printf '\n==== %s ====\n' "$1"; }
@@ -244,6 +249,32 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     fi
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"
+fi
+
+# ---- capture ------------------------------------------------------------
+capture() { # executable
+    local exe=$1 name
+    name=$(basename "$exe")
+    if VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
+        xvfb-run -a "$exe" --width 640 --height 360 --frames "$frames" --frame-time 0.0166667 --fail-on-error \
+        --screenshot "$capture_dir/$name.png" --stats-out "$capture_dir/$name.jsonl" > "$log_dir/capture-$name.log" 2>&1; then
+        record "capture $name" pass "${capture_dir%/}/$name.{png,jsonl}"
+    else
+        grep -E '\[ERR\]|\[FTL\]' "$log_dir/capture-$name.log" | head -10
+        record "capture $name" FAIL "see build-logs/capture-$name.log"
+    fi
+}
+if [ -n "$capture_dir" ] && [ "$built" = 1 ]; then
+    section "capture"
+    mkdir -p "$capture_dir"
+    capture ./Binaries/AlphaEngine
+    if [ "$demos" = 1 ]; then
+        for exe in Binaries/alpha_demo_*; do
+            [ -x "$exe" ] && capture "./$exe"
+        done
+    fi
+elif [ -n "$capture_dir" ]; then
+    record "capture" skip "nothing built"
 fi
 
 # ---- summary ------------------------------------------------------------
