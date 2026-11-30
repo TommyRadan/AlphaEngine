@@ -3,9 +3,11 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 
 #include <core/time.hpp>
 
@@ -190,4 +192,47 @@ TEST_CASE("time: a zero, negative or NaN fixed frame time restores real time")
     clock.set_fixed_frame_time(0.5);
     clock.set_fixed_frame_time(std::numeric_limits<double>::quiet_NaN());
     CHECK(clock.fixed_frame_time() == 0.0);
+}
+
+TEST_CASE("time: a tick after a stall reports at most the maximum delta")
+{
+    core::time clock;
+    CHECK(clock.max_delta_time() == core::time::default_max_delta_time);
+
+    // A sixteenth of a second, exact in binary; the stall below is longer than three of them.
+    constexpr double max_delta = 1.0 / 16.0;
+    clock.set_max_delta_time(max_delta);
+    CHECK(clock.max_delta_time() == max_delta);
+    clock.set_time_scale(2.0);
+
+    clock.perform_tick();
+    std::this_thread::sleep_for(std::chrono::milliseconds{200});
+    clock.perform_tick();
+    CHECK(clock.unscaled_delta_time() == max_delta);
+    CHECK(clock.delta_time() == 2.0 * max_delta);
+    // The FPS reading still follows the measured frame time.
+    CHECK(clock.current_fps() < 1.0f / static_cast<float>(max_delta));
+}
+
+TEST_CASE("time: set_max_delta_time ignores a maximum that is not positive")
+{
+    core::time clock;
+    clock.set_max_delta_time(0.5);
+    clock.set_max_delta_time(0.0);
+    clock.set_max_delta_time(-1.0);
+    clock.set_max_delta_time(std::numeric_limits<double>::quiet_NaN());
+    CHECK(clock.max_delta_time() == 0.5);
+}
+
+TEST_CASE("time: a fixed frame time longer than the maximum delta is not clamped")
+{
+    core::time clock = make_clock(0.25);
+    clock.set_max_delta_time(0.25);
+    clock.set_fixed_frame_time(0.5);
+
+    clock.perform_tick();
+    clock.perform_tick();
+    clock.perform_tick();
+    CHECK(clock.unscaled_delta_time() == 0.5);
+    CHECK(clock.total_time() == 1.0);
 }

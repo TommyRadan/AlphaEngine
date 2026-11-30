@@ -27,7 +27,12 @@ namespace core
      * The very first tick reports a zero delta: there is no earlier frame to
      * measure from, and counting from construction would fold the whole engine
      * bring-up into frame one. From the second tick on, the delta is the
-     * wall-clock time since the previous tick.
+     * wall-clock time since the previous tick, clamped to
+     * @ref max_delta_time (a quarter second by default): after a stall, a
+     * debugger break or a long hitch the frame reports that maximum, so
+     * per-frame updates, animation and audio take one bounded step instead
+     * of jumping by the whole pause. @ref current_fps and @ref average_fps
+     * still read the measured time.
      *
      * **Time scale.** @ref delta_time is the game's delta: the real time
      * scaled by @ref time_scale, which is 1 by default, slows the game down
@@ -53,6 +58,9 @@ namespace core
     {
         /** @brief Largest time scale @ref set_time_scale accepts. */
         static constexpr double max_time_scale = 100.0;
+
+        /** @brief The @ref max_delta_time a clock starts with, in seconds. */
+        static constexpr double default_max_delta_time = 0.25;
 
         /**
          * @param fixed_delta_time   Length of one fixed update step, in
@@ -88,9 +96,20 @@ namespace core
 
         /**
          * @brief Real time between the last two ticks, in seconds, whatever
-         *        the time scale. Zero before the second tick.
+         *        the time scale, clamped to @ref max_delta_time unless a
+         *        fixed frame time is set. Zero before the second tick.
          */
         double unscaled_delta_time() const;
+
+        /** @brief The longest real time one tick reports, in seconds (see the class note). */
+        double max_delta_time() const;
+
+        /**
+         * @brief Sets the longest real time one tick reports, in seconds;
+         *        applies from the next tick. A value that is not greater
+         *        than zero (or a NaN) is ignored.
+         */
+        void set_max_delta_time(double seconds);
 
         /** @brief Real seconds from this clock's construction to the latest tick. */
         double total_time() const;
@@ -147,7 +166,9 @@ namespace core
          * With a fixed frame time the first tick reports a total time of 0
          * and the n-th tick a total of (n - 1) × @p seconds, so a run with
          * the same frame count produces the same game time on every
-         * machine: reproducible captures and comparisons rely on it.
+         * machine: reproducible captures and comparisons rely on it. The
+         * step is not clamped to @ref max_delta_time: it is chosen, not a
+         * stall.
          */
         void set_fixed_frame_time(double seconds);
 
@@ -200,7 +221,9 @@ namespace core
         clock::time_point m_previous_tick; // the clock reading at the last tick
         uint32_t m_frame_count;
         double m_delta_time;          // scaled
-        double m_unscaled_delta_time; // real
+        double m_unscaled_delta_time; // real, clamped to m_max_delta_time
+        double m_max_delta_time;
+        double m_measured_delta_time; // real, unclamped, for the FPS readings
         double m_total_time;
         double m_average_delta_time; // exponential moving average of m_unscaled_delta_time
         double m_fixed_delta_time;

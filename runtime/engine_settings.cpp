@@ -83,14 +83,20 @@ namespace runtime
                 .with_cli("--frame-time")
                 .with_help("  --frame-time <seconds>   advance the clock by this much per frame, for reproducible "
                            "runs (0 = real time, the default)\n");
+            section.add_number("max_delta", &time_settings::max_delta, 0.001f, 10.0f)
+                .with_env("ALPHAENGINE_TIME_MAX_DELTA")
+                .with_cli("--time-max-delta")
+                .with_help("  --time-max-delta <s>     longest frame delta in seconds, after a stall (default "
+                           "0.25)\n");
             section.set_log_resolved(
                 [](const time_settings& s)
                 {
-                    LOG_INF("Time settings resolved: scale=%.3f%s frame_time=%.6f%s",
+                    LOG_INF("Time settings resolved: scale=%.3f%s frame_time=%.6f%s max_delta=%.3f s",
                             static_cast<double>(s.scale),
                             s.scale <= 0.0f ? " (paused)" : "",
                             static_cast<double>(s.frame_time),
-                            s.frame_time <= 0.0f ? " (real time)" : "");
+                            s.frame_time <= 0.0f ? " (real time)" : "",
+                            static_cast<double>(s.max_delta));
                 });
         }
 
