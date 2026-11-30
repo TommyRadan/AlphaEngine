@@ -20,6 +20,7 @@
 #include <core/math/transform.hpp>
 #include <core/string_id.hpp>
 #include <runtime/component.hpp>
+#include <runtime/node_handle.hpp>
 
 namespace runtime
 {
@@ -255,6 +256,16 @@ namespace runtime
         bool is_destroy_pending() const noexcept;
 
         /**
+         * @brief A generational weak reference to this node, for code that
+         *        keeps the node across frames without owning it.
+         *
+         * Every call returns the same handle; it reads as empty once the node
+         * has been destroyed, even if a later node reuses its slot or its
+         * address (see @ref node_handle).
+         */
+        node_handle handle() const noexcept;
+
+        /**
          * @brief A shared cell that holds this node's address while the node
          *        lives and is cleared when it is destroyed.
          *
@@ -468,6 +479,9 @@ namespace runtime
         // Written by the scene's walks; read by the store's per-type hook
         // dispatches and each_visited through the owner record.
         visit_mark m_visit;
+
+        // This node's slot in the process-wide node registry; see handle.
+        node_handle m_handle;
 
         // See lifetime_cell; null until first requested.
         std::shared_ptr<node*> m_lifetime;

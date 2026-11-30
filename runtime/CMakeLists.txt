@@ -16,6 +16,8 @@ target_sources(alpha_world PRIVATE
     gltf_instantiate.hpp
     node.cpp
     node.hpp
+    node_handle.cpp
+    node_handle.hpp
     overlay.hpp
     reflection.cpp
     reflection.hpp
