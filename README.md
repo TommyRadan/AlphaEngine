@@ -87,6 +87,10 @@ with the validation layer. Besides the packages above it needs
 --help` lists its options, and `CMakePresets.json` names the Linux build
 configurations (`cmake --preset debug`).
 
+`scripts/check.sh --capture <dir>` also writes a reproducible screenshot and
+per-frame statistics of each executable it runs, and
+`scripts/compare_capture.py dir <a> <b>` compares two such captures.
+
 ## License
 
 MIT. See [LICENSE](./LICENSE).
