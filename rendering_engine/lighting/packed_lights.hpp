@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file packed_lights.hpp
+ * @brief The GPU layouts of a view's lights: a small uniform block for the
+ *        ambient term, the counts and the directional lights, and a storage
+ *        buffer of local (point and spot) lights.
+ */
+
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include <rendering_engine/lighting/light_selection.hpp>
+
+namespace rendering_engine
+{
+    // std140 mirror of one directional light entry (32 bytes). Every
+    // member is vec4-aligned so the C++ layout matches the shared
+    // @c DirectionalLight GLSL struct byte-for-byte.
+    struct gpu_directional_light
+    {
+        float direction[4]; // xyz normalized direction, w unused
+        float color[4];     // rgb radiance pre-multiplied by intensity, a unused
+    };
+
+    // std430 mirror of one entry of the local-light storage buffer (80
+    // bytes), shared by point and spot lights. A point light leaves
+    // @c direction and @c cone zero. The cone term (x cos(outer angle),
+    // y cos(inner angle)) is evaluated in the shared lighting include so
+    // every consumer applies it the same way.
+    struct gpu_local_light
+    {
+        float position[4];    // xyz world position, w unused
+        float direction[4];   // xyz normalized direction (spot), w unused
+        float color[4];       // rgb radiance pre-multiplied by intensity, a unused
+        float attenuation[4]; // x range, y constant, z linear, w quadratic
+        float cone[4];        // x cos(outer angle), y cos(inner angle) (spot), zw unused
+    };
+    static_assert(sizeof(gpu_local_light) == 80, "gpu_local_light mirrors the std430 LocalLight struct");
+
+    // std140 mirror of the per-frame @c Lights block bound in set 0 at
+    // binding @c shader_bindings::lights. The layout it must match in GLSL
+    // (shaders/include/lights.glsl) is:
+    //
+    //   layout(set = 0, binding = BINDING_LIGHTS, std140) uniform Lights
+    //   {
+    //       vec4 ambient;                                // rgb sum, a unused
+    //       ivec4 counts;                                // x directional, y point, z spot
+    //       DirectionalLight directional[MAX_DIRECTIONAL];
+    //   } u_lights;
+    //
+    // The point and spot lights live in the local-light storage buffer
+    // (binding @c shader_bindings::local_lights), the points first and then
+    // the spots: point i is entry i, spot i is entry counts.y + i.
+    struct gpu_lights
+    {
+        float ambient[4];
+
+        int32_t directional_count;
+        int32_t point_count;
+        int32_t spot_count;
+        int32_t pad0;
+
+        gpu_directional_light directional[max_directional_lights];
+    };
+
+    // Packs @p lights into @p out (fully overwritten) and @p local (resized
+    // to the view's local light count): the ambient sum, the directional
+    // lights and the counts into the block, the point lights and then the
+    // spot lights, each in the selection's order, into the local entries.
+    void pack_lights(const view_lights& lights, gpu_lights& out, std::vector<gpu_local_light>& local);
+} // namespace rendering_engine

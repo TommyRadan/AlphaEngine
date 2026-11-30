@@ -109,7 +109,9 @@ namespace rendering_engine
         float outer_angle{0.523598776f};
 
         // Whether the light renders a shadow map (directional, point and
-        // spot); only the first caster of each kind is honoured.
+        // spot); one caster of each kind is honoured: the first directional
+        // one, and the view's most relevant point and spot ones (see
+        // @ref view_lights).
         bool cast_shadow{false};
     };
 

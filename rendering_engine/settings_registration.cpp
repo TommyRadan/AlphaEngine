@@ -146,6 +146,14 @@ namespace rendering_engine
             .with_help("  --parallel-draw-threshold <n>\n"
                        "                           draws above which the scene pass records in parallel\n"
                        "                           on vulkan (and per recording chunk); 0 disables\n");
+        graphics_section
+            .add_count("local_light_budget",
+                       &graphics_settings::local_light_budget,
+                       1,
+                       graphics_settings::max_local_light_budget)
+            .with_env("ALPHAENGINE_LOCAL_LIGHT_BUDGET")
+            .with_cli("--local-light-budget")
+            .with_help("  --local-light-budget <n>  most point and spot lights a view shades with\n");
         graphics_section.add_flag("split_submit", &graphics_settings::split_submit)
             .with_env("ALPHAENGINE_SPLIT_SUBMIT")
             .with_cli("--split-submit", core::settings_cli_style::presence)
@@ -154,13 +162,14 @@ namespace rendering_engine
             [](const graphics_settings& s)
             {
                 LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s depth_prepass=%s anisotropy=%u "
-                        "frames_in_flight=%u parallel_draw_threshold=%u split_submit=%s",
+                        "frames_in_flight=%u parallel_draw_threshold=%u local_light_budget=%u split_submit=%s",
                         graphics_backend_name(s.backend),
                         core::on_off(s.temporal_aa),
                         core::on_off(s.depth_prepass),
                         s.anisotropy,
                         s.frames_in_flight,
                         s.parallel_draw_threshold,
+                        s.local_light_budget,
                         core::on_off(s.split_submit));
             });
 

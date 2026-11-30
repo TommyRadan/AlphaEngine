@@ -69,19 +69,20 @@ void main()
 
     for (int i = 0; i < u_lights.counts.y; ++i)
     {
-        vec3 toLight = u_lights.point[i].position.xyz - worldPosition;
+        LocalLight light = point_light(i);
+        vec3 toLight = light.position.xyz - worldPosition;
         float dist = length(toLight);
-        float range = u_lights.point[i].attenuation.x;
+        float range = light.attenuation.x;
         if (range > 0.0 && dist > range)
         {
             continue;
         }
         vec3 L = toLight / max(dist, 0.0001);
-        float constant = u_lights.point[i].attenuation.y;
-        float linear = u_lights.point[i].attenuation.z;
-        float quadratic = u_lights.point[i].attenuation.w;
+        float constant = light.attenuation.y;
+        float linear = light.attenuation.z;
+        float quadratic = light.attenuation.w;
         float atten = 1.0 / (constant + linear * dist + quadratic * dist * dist);
-        vec3 radiance = u_lights.point[i].color.rgb * atten;
+        vec3 radiance = light.color.rgb * atten;
         float nDotL = max(dot(N, L), 0.0);
         result += nDotL * radiance * diffuseAlbedo;
         if (nDotL > 0.0)
@@ -94,15 +95,16 @@ void main()
 
     for (int i = 0; i < u_lights.counts.z; ++i)
     {
-        vec3 toLight = u_lights.spot[i].position.xyz - worldPosition;
+        LocalLight light = spot_light(i);
+        vec3 toLight = light.position.xyz - worldPosition;
         float dist = length(toLight);
         vec3 L = toLight / max(dist, 0.0001);
-        float atten = spot_attenuation(i, L, dist);
+        float atten = spot_attenuation(light, L, dist);
         if (atten <= 0.0)
         {
             continue;
         }
-        vec3 radiance = u_lights.spot[i].color.rgb * atten;
+        vec3 radiance = light.color.rgb * atten;
         float shadow = spot_shadow(worldPosition, i, N, L);
         float nDotL = max(dot(N, L), 0.0);
         result += shadow * nDotL * radiance * diffuseAlbedo;

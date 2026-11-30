@@ -19,6 +19,7 @@
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu_profiler.hpp>
+#include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/mesh_draws.hpp>
 #include <rendering_engine/passes/pass_list.hpp>
@@ -634,6 +635,13 @@ namespace rendering_engine
         // order; refilled by every @ref render and published as
         // frame_context::lights.
         std::vector<const light_proxy*> m_frame_lights;
+
+        // The lights the active camera's view shades with, selected from
+        // @ref m_frame_lights by every @ref render and published as
+        // frame_context::selected_lights; held to @ref m_local_light_budget
+        // local lights, read from the graphics settings at init.
+        view_lights m_view_lights;
+        uint32_t m_local_light_budget{1};
 
         // The frame's mesh draws, rebuilt by every @ref render from the
         // world's mesh proxies and published as frame_context::scene_draws
