@@ -24,6 +24,7 @@
 #include <rendering_engine/mesh_draws.hpp>
 #include <rendering_engine/passes/pass_list.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
+#include <rendering_engine/passes/transient_pool.hpp>
 #include <rendering_engine/post_settings.hpp>
 #include <rendering_engine/render_services.hpp>
 #include <rendering_engine/render_stats.hpp>
@@ -550,6 +551,10 @@ namespace rendering_engine
         // references nothing it could outlive; @ref quit clears it with
         // the passes.
         resource_store m_resources;
+        // The frame graph's transient textures, allocated for the compiled
+        // list at the target size before a frame opens and published into
+        // m_resources every frame.
+        transient_pool m_transients;
 
         // Set by @ref add_pass and @ref remove_pass; @ref render validates
         // the list and resizes the GPU profiler before the next frame.

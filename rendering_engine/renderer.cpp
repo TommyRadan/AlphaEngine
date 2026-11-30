@@ -403,6 +403,10 @@ void rendering_engine::renderer::quit()
     // registered — and what they published; the passes own per-frame
     // bind-group layouts referenced by the materials' pipelines.
     m_passes.clear();
+    if (m_services.device != nullptr)
+    {
+        m_transients.release(*m_services.device);
+    }
     m_resources.clear();
     m_pass_list_changed = false;
     m_overlay = nullptr;
@@ -484,6 +488,14 @@ void rendering_engine::renderer::render()
     // is unchanged.
     update_grading_lut();
 
+    // The frame graph of a list changed between frames (a pass enabled or
+    // disabled) and the transients it allocates, at the target size: a
+    // change creates them anew before the frame opens, so the passes see
+    // new handles in this frame's store and rebuild what they built over
+    // the old ones, which the device releases once no frame uses them.
+    m_passes.compile_if_changed();
+    m_transients.update(gpu, m_passes.graph().transients, m_target_width, m_target_height);
+
     // Open the device frame before anything below touches GPU-visible
     // memory. The device blocks here until the frame that last recorded
     // into this frame's slot has finished and then frees the resources
@@ -557,6 +569,7 @@ void rendering_engine::renderer::render()
     ctx.overlay = m_overlay;
     ctx.world = &m_world;
     ctx.resources = &m_resources;
+    ctx.transients = &m_transients;
     ctx.viewport_width = m_target_width;
     ctx.viewport_height = m_target_height;
     ctx.frame_index = m_frame_index;

@@ -212,6 +212,16 @@ namespace rendering_engine
         }
     }
 
+    bool pass_list::compile_if_changed()
+    {
+        if (!m_graph_dirty)
+        {
+            return false;
+        }
+        compile();
+        return true;
+    }
+
     bool pass_list::validate() const
     {
         // A resource is "produced" once an imported external declares it or
@@ -302,10 +312,7 @@ namespace rendering_engine
 
     void pass_list::prepare(const frame_context& ctx)
     {
-        if (m_graph_dirty)
-        {
-            compile();
-        }
+        compile_if_changed();
         std::vector<gpu::texture> textures;
         // The textures of @p e's declarations of @p access kind with a GPU
         // state, as the store holds them now.

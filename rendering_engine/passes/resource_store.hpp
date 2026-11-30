@@ -34,6 +34,7 @@
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
+#include <rendering_engine/gpu/types.hpp>
 
 namespace rendering_engine
 {
@@ -104,6 +105,34 @@ namespace rendering_engine
     template<typename T>
     void lookup_textures(const resource_store& store, std::string_view name, std::vector<gpu::texture>& out);
 
+    /**
+     * @brief A texture the frame graph allocates for the frame: the shape
+     *        of a transient a pass creates (@ref pass_io_builder::create).
+     *
+     * Its extent follows the view: the view's width and height divided by
+     * 2^@ref shift, rounded down (or up with @ref round_up), and at least
+     * one texel. It can be sampled and attached, is sampled linearly with
+     * clamped edges like a render target's own attachment, and its
+     * contents do not survive the frame: other transients may share its
+     * memory outside its lifetime, so its first use in a frame clears it.
+     */
+    struct transient_texture_desc
+    {
+        gpu::texture_format format{gpu::texture_format::rgba16_float};
+        uint32_t shift{0};
+        bool round_up{false};
+
+        /// The extent along an axis of @p view_extent texels.
+        constexpr uint32_t extent(uint32_t view_extent) const noexcept
+        {
+            const uint32_t divisor = 1u << shift;
+            const uint32_t value = round_up ? (view_extent + divisor - 1) / divisor : view_extent / divisor;
+            return value > 0 ? value : 1;
+        }
+
+        bool operator==(const transient_texture_desc&) const = default;
+    };
+
     /// One resource a pass declares, and how it uses it.
     struct resource_use
     {
@@ -117,6 +146,10 @@ namespace rendering_engine
         // How the pass list finds those textures in the frame's store;
         // null when the declaration names no typed key.
         texture_lookup textures{nullptr};
+        // A transient the pass creates (a write), which the frame graph
+        // allocates and hands to the pass before it prepares.
+        bool transient{false};
+        transient_texture_desc transient_desc{};
     };
 
     /**
@@ -208,6 +241,40 @@ namespace rendering_engine
         }
 
         /**
+         * @brief A transient texture the pass creates, under @p key: the
+         *        frame graph allocates it for the frames the pass runs and
+         *        hands it to the pass (@ref transient_pool::texture, through
+         *        @c frame_context::transients); the pass publishes it under
+         *        @p key itself when it produces it, and the passes after it
+         *        read it as any other resource. It lives from the pass to
+         *        the last pass that reads this version of @p key: up to,
+         *        not including, the next pass that writes @p key without
+         *        reading it. @p state is the state the pass first uses the
+         *        published value in, as for @ref write.
+         */
+        template<typename T>
+        void create(const resource_key<T>& key,
+                    const transient_texture_desc& desc,
+                    gpu::resource_state state = gpu::resource_state::render_target)
+        {
+            add(key.name, resource_access::write, state, &lookup_textures<T>);
+            m_uses.back().transient = true;
+            m_uses.back().transient_desc = desc;
+        }
+
+        /**
+         * @brief A transient texture the pass creates under @p name and
+         *        uses only itself (a pass's intermediate target): it lives
+         *        for the pass alone, unless a later pass declares it.
+         */
+        void create(std::string_view name, const transient_texture_desc& desc)
+        {
+            add(name, resource_access::write, gpu::resource_state::undefined, nullptr);
+            m_uses.back().transient = true;
+            m_uses.back().transient_desc = desc;
+        }
+
+        /**
          * @brief Marks the pass as having effects outside the declared
          *        resources (a readback, a capture), so the frame graph
          *        never culls it.
@@ -238,7 +305,7 @@ namespace rendering_engine
     private:
         void add(std::string_view resource, resource_access access, gpu::resource_state state, texture_lookup textures)
         {
-            m_uses.push_back({std::string{resource}, access, state, textures});
+            m_uses.push_back({std::string{resource}, access, state, textures, false, {}});
         }
 
         std::vector<resource_use> m_uses;
