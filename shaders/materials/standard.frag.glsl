@@ -65,21 +65,39 @@ layout(set = 2, binding = BINDING_MATERIAL_PARAMS, std140) uniform Material
 
 // Every map slot is declared so the per-material layout is the same for
 // every variant; a variant only samples the ones its keywords name.
-layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP) uniform sampler2D albedoMap;
-layout(set = 2, binding = BINDING_MATERIAL_NORMAL_MAP) uniform sampler2D normalMap;
+layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP) uniform texture2D albedoMap_texture;
+layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP + BINDING_SAMPLER_OFFSET) uniform sampler albedoMap_sampler;
+#define albedoMap sampler2D(albedoMap_texture, albedoMap_sampler)
+layout(set = 2, binding = BINDING_MATERIAL_NORMAL_MAP) uniform texture2D normalMap_texture;
+layout(set = 2, binding = BINDING_MATERIAL_NORMAL_MAP + BINDING_SAMPLER_OFFSET) uniform sampler normalMap_sampler;
+#define normalMap sampler2D(normalMap_texture, normalMap_sampler)
 // The metalness slot also carries the packed ORM map (USE_ORM_MAP).
-layout(set = 2, binding = BINDING_MATERIAL_METALNESS_MAP) uniform sampler2D metalnessMap;
-layout(set = 2, binding = BINDING_MATERIAL_ROUGHNESS_MAP) uniform sampler2D roughnessMap;
-layout(set = 2, binding = BINDING_MATERIAL_EMISSIVE_MAP) uniform sampler2D emissiveMap;
-layout(set = 2, binding = BINDING_MATERIAL_OCCLUSION_MAP) uniform sampler2D occlusionMap;
+layout(set = 2, binding = BINDING_MATERIAL_METALNESS_MAP) uniform texture2D metalnessMap_texture;
+layout(set = 2, binding = BINDING_MATERIAL_METALNESS_MAP + BINDING_SAMPLER_OFFSET) uniform sampler metalnessMap_sampler;
+#define metalnessMap sampler2D(metalnessMap_texture, metalnessMap_sampler)
+layout(set = 2, binding = BINDING_MATERIAL_ROUGHNESS_MAP) uniform texture2D roughnessMap_texture;
+layout(set = 2, binding = BINDING_MATERIAL_ROUGHNESS_MAP + BINDING_SAMPLER_OFFSET) uniform sampler roughnessMap_sampler;
+#define roughnessMap sampler2D(roughnessMap_texture, roughnessMap_sampler)
+layout(set = 2, binding = BINDING_MATERIAL_EMISSIVE_MAP) uniform texture2D emissiveMap_texture;
+layout(set = 2, binding = BINDING_MATERIAL_EMISSIVE_MAP + BINDING_SAMPLER_OFFSET) uniform sampler emissiveMap_sampler;
+#define emissiveMap sampler2D(emissiveMap_texture, emissiveMap_sampler)
+layout(set = 2, binding = BINDING_MATERIAL_OCCLUSION_MAP) uniform texture2D occlusionMap_texture;
+layout(set = 2, binding = BINDING_MATERIAL_OCCLUSION_MAP + BINDING_SAMPLER_OFFSET) uniform sampler occlusionMap_sampler;
+#define occlusionMap sampler2D(occlusionMap_texture, occlusionMap_sampler)
 
 // Image-based lighting: the diffuse irradiance cube, the
 // prefiltered specular cube (the skybox mip chain), and the
 // split-sum environment BRDF table. Sampled only when
 // u_material.iblParams.x is set.
-layout(set = 2, binding = BINDING_MATERIAL_IRRADIANCE_MAP) uniform samplerCube irradianceMap;
-layout(set = 2, binding = BINDING_MATERIAL_PREFILTERED_MAP) uniform samplerCube prefilteredMap;
-layout(set = 2, binding = BINDING_MATERIAL_BRDF_LUT) uniform sampler2D brdfLut;
+layout(set = 2, binding = BINDING_MATERIAL_IRRADIANCE_MAP) uniform textureCube irradianceMap_texture;
+layout(set = 2, binding = BINDING_MATERIAL_IRRADIANCE_MAP + BINDING_SAMPLER_OFFSET) uniform sampler irradianceMap_sampler;
+#define irradianceMap samplerCube(irradianceMap_texture, irradianceMap_sampler)
+layout(set = 2, binding = BINDING_MATERIAL_PREFILTERED_MAP) uniform textureCube prefilteredMap_texture;
+layout(set = 2, binding = BINDING_MATERIAL_PREFILTERED_MAP + BINDING_SAMPLER_OFFSET) uniform sampler prefilteredMap_sampler;
+#define prefilteredMap samplerCube(prefilteredMap_texture, prefilteredMap_sampler)
+layout(set = 2, binding = BINDING_MATERIAL_BRDF_LUT) uniform texture2D brdfLut_texture;
+layout(set = 2, binding = BINDING_MATERIAL_BRDF_LUT + BINDING_SAMPLER_OFFSET) uniform sampler brdfLut_sampler;
+#define brdfLut sampler2D(brdfLut_texture, brdfLut_sampler)
 
 vec3 shading_normal()
 {

@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // Bright-pass: extract pixels above the threshold with a soft knee.
 // params packs (threshold, knee, 2*knee, 1/(4*knee)) so the knee curve
 // costs no per-pixel divides. The original colour is preserved and
@@ -12,7 +14,9 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D sceneColor;
+layout(set = 0, binding = 0) uniform texture2D sceneColor_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler sceneColor_sampler;
+#define sceneColor sampler2D(sceneColor_texture, sceneColor_sampler)
 
 layout(set = 0, binding = 1, std140) uniform Threshold
 {

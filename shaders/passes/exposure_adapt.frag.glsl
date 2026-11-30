@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // Auto exposure (auto_exposure_pass), stage 3: eye adaptation, drawn into
 // a 1 x 1 target. The last reduction level is 4 x 4, so four bilinear taps
 // at the quarter points average it (and so the whole frame); the ratio of
@@ -27,8 +29,12 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D luminance;
-layout(set = 0, binding = 1) uniform sampler2D history;
+layout(set = 0, binding = 0) uniform texture2D luminance_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler luminance_sampler;
+#define luminance sampler2D(luminance_texture, luminance_sampler)
+layout(set = 0, binding = 1) uniform texture2D history_texture;
+layout(set = 0, binding = 1 + BINDING_SAMPLER_OFFSET) uniform sampler history_sampler;
+#define history sampler2D(history_texture, history_sampler)
 
 // std140, 32 bytes, mirroring auto_exposure_pass's params block:
 //     0   vec4 range  x min EV100, y max EV100, z compensation in stops,

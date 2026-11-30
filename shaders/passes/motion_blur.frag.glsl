@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // Camera motion blur (motion_blur_pass), drawn over the shared fullscreen
 // triangle into a full-resolution rgba16f target the rest of the HDR post
 // chain (bloom, auto exposure, tonemap) then reads instead of the scene
@@ -20,8 +22,12 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D sceneColor;
-layout(set = 0, binding = 1) uniform sampler2D velocity;
+layout(set = 0, binding = 0) uniform texture2D sceneColor_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler sceneColor_sampler;
+#define sceneColor sampler2D(sceneColor_texture, sceneColor_sampler)
+layout(set = 0, binding = 1) uniform texture2D velocity_texture;
+layout(set = 0, binding = 1 + BINDING_SAMPLER_OFFSET) uniform sampler velocity_sampler;
+#define velocity sampler2D(velocity_texture, velocity_sampler)
 
 // std140, 32 bytes, mirroring motion_blur_pass's params block:
 //     0   vec4 blur   x shutter scale, y max radius in pixels, z tap count,

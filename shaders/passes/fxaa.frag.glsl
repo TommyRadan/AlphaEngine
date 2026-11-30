@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // The canonical compact FXAA (Timothy Lottes, NVIDIA whitepaper),
 // operating on the gamma-encoded LDR image tonemap leaves behind. A 3x3
 // luma neighbourhood around the centre texel chooses the edge direction;
@@ -19,7 +21,9 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D ldrColor;
+layout(set = 0, binding = 0) uniform texture2D ldrColor_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler ldrColor_sampler;
+#define ldrColor sampler2D(ldrColor_texture, ldrColor_sampler)
 
 layout(set = 0, binding = 1, std140) uniform Fxaa
 {

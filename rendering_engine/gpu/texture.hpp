@@ -221,9 +221,9 @@ namespace rendering_engine::gpu
         // returned instead of the depth value — the @c sampler2DShadow /
         // @c samplerCubeShadow contract. Maps to @c compareEnable /
         // @c compareOp on the Vulkan sampler. A standalone sampler
-        // reaches the shader through the combined-image-sampler of the
-        // texture bound at the same binding number in the same bind
-        // group, so the two entries belong together.
+        // pairs with the texture bound at the same binding number in the
+        // same bind group: it fills that texture slot's sampler binding
+        // (@c sampler_binding in bind_group.hpp).
         bool compare_enabled{false};
         compare_function compare{compare_function::less_equal};
 

@@ -34,6 +34,13 @@
 
 namespace rendering_engine::gpu::shader_bindings
 {
+    // The distance from a texture's binding number to the binding of the
+    // sampler it is read through, equal to gpu::sampler_binding_offset
+    // (bind_group.hpp). Every shader declares a texture at binding b as a
+    // textureXX at b plus a sampler at b + BINDING_SAMPLER_OFFSET and
+    // combines the two where it samples, pass-private pipelines included.
+    constexpr uint32_t sampler_offset = 32;
+
     // Set 0, owned by the scene pass: the per-view view_globals block
     // (camera matrices, viewport, clock, jitter and fog), the packed
     // lights, the directional and omni shadow data and their depth maps

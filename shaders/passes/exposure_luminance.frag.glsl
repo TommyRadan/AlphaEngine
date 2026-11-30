@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // Auto exposure (auto_exposure_pass), stage 1: meters the HDR image
 // tonemap is about to map into a small LUMINANCE_SIZE x LUMINANCE_SIZE
 // target, the first level of the reduction to one average. Each output
@@ -22,7 +24,9 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D hdrColor;
+layout(set = 0, binding = 0) uniform texture2D hdrColor_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler hdrColor_sampler;
+#define hdrColor sampler2D(hdrColor_texture, hdrColor_sampler)
 
 // The pass bakes its target size in; the fallback only keeps the file
 // compiling on its own.

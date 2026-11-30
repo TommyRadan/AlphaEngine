@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // A selectable tonemap curve followed by an explicit gamma-2.2 encode.
 // The LDR target and the swapchain are plain UNORM images (no sRGB
 // format, so no encode on store), so the framebuffer is treated as linear
@@ -29,7 +31,9 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D sceneColor;
+layout(set = 0, binding = 0) uniform texture2D sceneColor_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler sceneColor_sampler;
+#define sceneColor sampler2D(sceneColor_texture, sceneColor_sampler)
 
 // The std140 { float, int, float, int } block fills the 16-byte minimum;
 // exposure sits at offset 0, op at 4, gradingIntensity at 8 and
@@ -46,7 +50,9 @@ layout(set = 0, binding = 1, std140) uniform Tonemap
 // The N^2 x N strip LUT (see rendering_engine::color_grading_settings):
 // N slices of N x N texels side by side, red across a slice, green down
 // it (row 0, the image's top row, is green 0) and blue slice by slice.
-layout(set = 0, binding = 2) uniform sampler2D gradingLut;
+layout(set = 0, binding = 2) uniform texture2D gradingLut_texture;
+layout(set = 0, binding = 2 + BINDING_SAMPLER_OFFSET) uniform sampler gradingLut_sampler;
+#define gradingLut sampler2D(gradingLut_texture, gradingLut_sampler)
 
 // Trilinear lookup of @p color (display-referred, [0, 1]) in the strip:
 // the hardware filters red and green bilinearly inside a slice, with the
@@ -68,7 +74,9 @@ vec3 apply_grading_lut(vec3 color)
 #ifdef USE_AUTO_EXPOSURE
 // auto_exposure_pass's adaptation result: r = adapted EV100, g = log2 of
 // the exposure to apply.
-layout(set = 0, binding = 3) uniform sampler2D adaptedExposure;
+layout(set = 0, binding = 3) uniform texture2D adaptedExposure_texture;
+layout(set = 0, binding = 3 + BINDING_SAMPLER_OFFSET) uniform sampler adaptedExposure_sampler;
+#define adaptedExposure sampler2D(adaptedExposure_texture, adaptedExposure_sampler)
 #endif
 
 // Krzysztof Narkowicz's ACES filmic approximation.

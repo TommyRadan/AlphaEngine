@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // Reconstructs each pixel's previous-frame screen position from depth.
 // The depth was rasterised with the projection offset by this frame's
 // temporal-AA jitter, so the pixel's clip-space point (NDC xy from the
@@ -24,7 +26,9 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 0) uniform texture2D sceneDepth_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler sceneDepth_sampler;
+#define sceneDepth sampler2D(sceneDepth_texture, sceneDepth_sampler)
 
 layout(set = 0, binding = 1, std140) uniform Reprojection
 {

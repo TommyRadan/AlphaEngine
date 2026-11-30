@@ -96,13 +96,12 @@ namespace rendering_engine
         // The directional cascades are one depth array read through a
         // comparison sampler (sampler2DArrayShadow in the shaders): the
         // texture entry says so, so a device that substitutes a
-        // placeholder for an unset slot picks an array, and the sampler
-        // shares its binding number (Vulkan folds it into that texture's
-        // combined image sampler).
+        // placeholder for an unset slot picks an array, and the bind
+        // group's comparison sampler shares its binding number, which
+        // pairs it with this texture (see gpu/bind_group.hpp).
         gpu::bind_group_layout_entry shadow_map_entry{shadow_map_binding, gpu::binding_kind::texture};
         shadow_map_entry.dimension = gpu::texture_dimension::d2_array;
         frame_layout_descriptor.entries.push_back(shadow_map_entry);
-        frame_layout_descriptor.entries.push_back({shadow_map_binding, gpu::binding_kind::sampler});
         frame_layout_descriptor.entries.push_back({point_shadow_binding, gpu::binding_kind::uniform_buffer});
         // The omni shadow is a depth cube (samplerCube in the shaders), so
         // the layout says so and a device that substitutes a placeholder

@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // Separable Gaussian. offset.xy is the per-tap texel step along the blur
 // axis (horizontal or vertical), baked from the source texture's texel
 // size. Nine taps (centre + four mirrored pairs) with the standard
@@ -12,7 +14,9 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D src;
+layout(set = 0, binding = 0) uniform texture2D src_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler src_sampler;
+#define src sampler2D(src_texture, src_sampler)
 
 layout(set = 0, binding = 1, std140) uniform Blur
 {

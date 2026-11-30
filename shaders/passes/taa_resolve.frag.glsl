@@ -3,6 +3,8 @@
 
 #version 450
 
+#include "include/bindings.glsl"
+
 // The temporal resolve. The current jittered frame is blended with last
 // frame's accumulated result; because the projection jitter moves the
 // sub-pixel sample location every frame, that blend converges to a
@@ -27,9 +29,15 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D currentColor;
-layout(set = 0, binding = 1) uniform sampler2D historyColor;
-layout(set = 0, binding = 2) uniform sampler2D velocity;
+layout(set = 0, binding = 0) uniform texture2D currentColor_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler currentColor_sampler;
+#define currentColor sampler2D(currentColor_texture, currentColor_sampler)
+layout(set = 0, binding = 1) uniform texture2D historyColor_texture;
+layout(set = 0, binding = 1 + BINDING_SAMPLER_OFFSET) uniform sampler historyColor_sampler;
+#define historyColor sampler2D(historyColor_texture, historyColor_sampler)
+layout(set = 0, binding = 2) uniform texture2D velocity_texture;
+layout(set = 0, binding = 2 + BINDING_SAMPLER_OFFSET) uniform sampler velocity_sampler;
+#define velocity sampler2D(velocity_texture, velocity_sampler)
 
 layout(set = 0, binding = 3, std140) uniform Taa
 {

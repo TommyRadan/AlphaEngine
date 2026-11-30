@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <vector>
 
+#include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/sampler_cache.hpp>
+#include <rendering_engine/gpu/shader_bindings.hpp>
 
 namespace gpu = rendering_engine::gpu;
 
@@ -181,4 +183,12 @@ TEST_CASE("sampler cache: a failed creation is not cached")
     CHECK(cache.acquire(gpu::sampler_descriptor{}, failing) == 0);
     CHECK(attempts == 2);
     CHECK(cache.size() == 0);
+}
+
+TEST_CASE("binding model: a texture's sampler binding sits past every slot number")
+{
+    CHECK(gpu::sampler_binding(0) == gpu::sampler_binding_offset);
+    CHECK(gpu::sampler_binding(gpu::max_binding_number - 1) >= gpu::max_binding_number);
+    CHECK(gpu::shader_bindings::sampler_offset == gpu::sampler_binding_offset);
+    CHECK(gpu::shader_bindings::volumetric_fog_depth < gpu::max_binding_number);
 }

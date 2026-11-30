@@ -3,23 +3,75 @@
 
 /**
  * @file bind_group.hpp
- * @brief Typed binding tables — the per-draw resource binding model.
+ * @brief The portable binding model: bind-group layouts, bind groups and
+ *        the limits every backend meets.
  *
- * Layouts identify slots purely by binding number; the engine ships
- * SPIR-V with explicit @c layout(set, binding) decorations, so no
- * reflection happens at create-pipeline time.
+ * @section binding_model The binding model
  *
- * The supported value kinds are intentionally narrow: a single
- * @c uniform_buffer kind for plain-data uniforms (a UBO managed by the
- * caller), plus @c texture and @c sampler.
+ * A pipeline reads its resources through up to @ref max_bind_groups bind
+ * groups plus one push-constant block of at most
+ * @c min_push_constants_size (128) bytes (pipeline.hpp). A bind group is
+ * an immutable table of resources written once from a
+ * @ref bind_group_descriptor against a @ref bind_group_layout, and bound
+ * whole with @c set_bind_group at the group index the pipeline's layout
+ * list gives it. Its slots are identified by binding number, which the
+ * shader names with explicit @c layout(set, binding) decorations, so no
+ * reflection happens at pipeline creation. Every number in a layout is
+ * below @ref max_binding_number.
  *
- * A buffer binding may cover a sub-range of its buffer (@ref
- * binding_value::offset / @ref binding_value::size), and a uniform-buffer
- * slot whose layout entry sets @ref bind_group_layout_entry::has_dynamic_offset
- * takes an extra offset at bind time (@c render_pass_encoder::set_bind_group's
- * @c dynamic_offsets), so one bind group over one large buffer can serve
- * many draws that each read their own slice. Vulkan binds such a slot as
- * a @c VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC descriptor.
+ * The slot kinds (@ref binding_kind) are the ones every target API can
+ * express directly:
+ *   - @c uniform_buffer: a std140 constant block over a range of a
+ *     buffer, static or, with @ref bind_group_layout_entry::has_dynamic_offset,
+ *     taking a byte offset at bind time so one group over one large
+ *     buffer serves many draws that each read their own slice;
+ *   - @c storage_buffer: a std430 read or read-write buffer range;
+ *   - @c texture: a sampled image, read through a separate sampler;
+ *   - @c sampler: the sampler state a @c texture slot is read through;
+ *   - @c storage_texture: one mip level of an image, read and written
+ *     without a sampler.
+ *
+ * @subsection binding_model_samplers Textures and samplers
+ *
+ * Textures and samplers are bound separately, never as combined
+ * image-samplers, because neither D3D12 nor Metal has a combined object.
+ * A @c texture slot at binding @c b owns two shader bindings: the sampled
+ * image at @c b and its sampler at @ref sampler_binding (@c b) =
+ * @c b + @ref sampler_binding_offset. The shader declares both and
+ * combines them at the point of use (GLSL @c sampler2D(tex, smp)), and a
+ * layout declares only the @c texture entry: the sampler binding comes
+ * with it. The sampler written there is the standalone sampler the bind
+ * group gives at the same binding number (a @c sampler entry, for state
+ * a texture cannot carry, such as depth comparison), or else the
+ * texture's own sampling state (@c texture_descriptor). Either way it is
+ * a shared object from the backend's sampler cache (sampler_cache.hpp),
+ * so the number of native samplers follows the number of distinct
+ * sampling states, not the number of textures.
+ *
+ * @subsection binding_model_backends Backend mapping
+ *
+ *   - **Vulkan.** A bind group is a descriptor set and its layout a
+ *     descriptor-set layout; the group index is the set number. Uniform
+ *     buffers are @c UNIFORM_BUFFER (@c UNIFORM_BUFFER_DYNAMIC with a
+ *     dynamic offset) descriptors, storage buffers @c STORAGE_BUFFER,
+ *     textures @c SAMPLED_IMAGE at @c b plus @c SAMPLER at
+ *     @c sampler_binding(b), storage textures @c STORAGE_IMAGE. Push
+ *     constants are a @c VkPushConstantRange.
+ *   - **D3D12.** A bind group is a pair of descriptor tables in the root
+ *     signature: one CBV/SRV/UAV table (uniform buffers as CBVs at
+ *     @c b(N), textures and read-only storage as SRVs at @c t(N),
+ *     storage textures and writable storage as UAVs at @c u(N)) and one
+ *     sampler table (@c s(N)), with the group index as the register
+ *     space. A dynamic uniform buffer is a root CBV whose GPU address
+ *     moves per bind. The push-constant block is root constants. The
+ *     sampler-binding offset is the one DXC applies with
+ *     @c -fvk-s-shift when it compiles HLSL to SPIR-V, so one numbering
+ *     serves both.
+ *   - **Metal.** A bind group is an argument buffer at the buffer index
+ *     of its group, with textures, samplers and buffer addresses as its
+ *     members; a dynamic offset is applied with @c setBufferOffset on the
+ *     argument buffer's buffers, and the push-constant block is
+ *     @c setBytes.
  */
 
 #pragma once
@@ -33,6 +85,24 @@
 
 namespace rendering_engine::gpu
 {
+    /// @brief The most bind groups a pipeline may use: indices 0 .. 3.
+    constexpr uint32_t max_bind_groups = 4;
+
+    /// @brief The distance from a @c texture slot's binding number to its
+    ///        sampler's (see @ref binding_model_samplers).
+    constexpr uint32_t sampler_binding_offset = 32;
+
+    /// @brief Every binding number a layout declares is below this, so a
+    ///        sampler binding never collides with another slot.
+    constexpr uint32_t max_binding_number = sampler_binding_offset;
+
+    /// @brief The shader binding of the sampler a @c texture slot at
+    ///        @p texture_binding is read through.
+    constexpr uint32_t sampler_binding(uint32_t texture_binding)
+    {
+        return texture_binding + sampler_binding_offset;
+    }
+
     // What a single binding entry stores.
     enum class binding_kind
     {

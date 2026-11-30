@@ -7,9 +7,12 @@
 // texel, written into an imageCube (z = face).
 
 #include "include/ibl_common.glsl"
+#include "include/bindings.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
-layout(set = 0, binding = 0) uniform samplerCube envMap;
+layout(set = 0, binding = 0) uniform textureCube envMap_texture;
+layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler envMap_sampler;
+#define envMap samplerCube(envMap_texture, envMap_sampler)
 layout(rgba16f, set = 0, binding = 1) uniform writeonly imageCube outIrradiance;
 
 void main()
