@@ -92,7 +92,7 @@ namespace rendering_engine::ui
         std::size_t quad_count() const;
 
         /** @brief The queued quads, one group per texture in first-use order. */
-        ui_element_data capture() override;
+        ui_element_data capture_quads() override;
 
     private:
         ui_quad_group& group_for(gpu::texture texture);

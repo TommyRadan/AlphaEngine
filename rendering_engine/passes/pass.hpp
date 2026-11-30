@@ -20,6 +20,7 @@
 #include <rendering_engine/passes/resource_store.hpp>
 #include <rendering_engine/post_settings.hpp>
 #include <rendering_engine/render_proxies.hpp>
+#include <rendering_engine/ui_draws.hpp>
 
 namespace rendering_engine
 {
@@ -97,9 +98,9 @@ namespace rendering_engine
         std::span<const mesh_draw> overlay_draws{};
 
         // The UI proxies' draws, one per quad group, in paint order, built
-        // once per frame (see @ref ui_draw_builder): what the UI pass
-        // sorts and draws.
-        std::span<const draw_item> ui_draws{};
+        // once per frame (see @ref ui_draw_builder), each with the clip
+        // its element draws under: what the UI pass draws, in order.
+        std::span<const ui_draw> ui_draws{};
 
         // The tool overlay (the editor's Dear ImGui frame) the debug pass
         // records after the overlay draws, or null for none; set through

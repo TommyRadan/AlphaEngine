@@ -10,10 +10,12 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/ui_material.hpp>
+#include <rendering_engine/ui_clip.hpp>
 
 namespace rendering_engine
 {
@@ -30,8 +32,8 @@ namespace rendering_engine
     };
 
     /**
-     * @brief What a UI element draws: its quad groups, drawn in order, and
-     *        the ui material they draw with.
+     * @brief What a UI element draws: its quad groups, drawn in order, the
+     *        ui material they draw with and the rect they are clipped to.
      */
     struct ui_element_data
     {
@@ -39,6 +41,9 @@ namespace rendering_engine
         // material) keeps it alive while a proxy names it.
         ui_material* mat{nullptr};
         std::vector<ui_quad_group> groups;
+        // The rect every group is clipped to, as a scissor; none draws
+        // over the whole drawable.
+        std::optional<ui_clip> clip;
     };
 
     /**

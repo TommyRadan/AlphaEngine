@@ -28,6 +28,8 @@
 #   scene_graph_demo  a parent / child node hierarchy of orbiting spheres
 #                 around a point light
 #   skybox_demo   a procedural sky and an IBL-lit sphere grid
+#   ui_clip_demo  a scroll view: coloured UI rows scrolling through a
+#                 viewport they are clipped to
 target_sources(alpha_game PRIVATE
     camera_module.cpp
     exit_module.cpp
@@ -42,6 +44,7 @@ target_sources(alpha_game PRIVATE
     scene_graph_demo_module.cpp
     shadow_demo_module.cpp
     skybox_demo_module.cpp
+    ui_clip_demo_module.cpp
     ui_demo_module.cpp
 )
 

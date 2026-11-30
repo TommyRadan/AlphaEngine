@@ -164,7 +164,7 @@ float rendering_engine::ui::label::get_width() const
 
 bool rendering_engine::ui::label::contains(const rect& drawable, const core::math::vec2& point) const
 {
-    return m_rect.contains(drawable, point);
+    return m_rect.contains(drawable, point) && clip_contains(drawable, point);
 }
 
 void rendering_engine::ui::label::layout()
@@ -241,7 +241,7 @@ void rendering_engine::ui::label::layout()
     m_rect.size = core::math::vec2{std::ceil(widest), std::ceil(height)};
 }
 
-rendering_engine::ui_element_data rendering_engine::ui::label::capture()
+rendering_engine::ui_element_data rendering_engine::ui::label::capture_quads()
 {
     if (m_font == nullptr)
     {

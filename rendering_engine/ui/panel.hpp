@@ -89,7 +89,7 @@ namespace rendering_engine::ui
         bool contains(const rect& drawable, const core::math::vec2& point) const;
 
         /** @brief The panel's quad, rebuilt first if a setter changed it. */
-        ui_element_data capture() override;
+        ui_element_data capture_quads() override;
 
     private:
         void release_owned_texture();

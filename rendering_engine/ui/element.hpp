@@ -9,14 +9,17 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
+#include <core/math/vec2.hpp>
+#include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui_proxy.hpp>
 
 namespace rendering_engine::ui
 {
     /**
      * @brief Something the UI pass draws: quads grouped by texture, in the
-     *        drawable's pixel space.
+     *        drawable's pixel space, optionally clipped to a rect.
      *
      * An element holds what it draws on the CPU and answers @ref capture
      * with it. Whoever owns it (a @c runtime::ui_element_component) keeps a
@@ -24,6 +27,10 @@ namespace rendering_engine::ui
      * @ref capture into that proxy whenever @ref revision moved, so a change
      * made to an element reaches the frame after it, and the renderer never
      * reads the element itself.
+     *
+     * A clip (@ref set_clip) keeps only the element's pixels inside a rect
+     * of the drawable, as the UI pass's scissor: the viewport of a scroll
+     * view, whose content elements all share its clip and move under it.
      */
     struct element
     {
@@ -33,11 +40,37 @@ namespace rendering_engine::ui
         element& operator=(const element&) = delete;
 
         /**
-         * @brief What the element draws: its quad groups in paint order and
-         *        the ui material they draw with. May first bring the quads
-         *        up to date with the element's settings.
+         * @brief What the element draws: its quad groups in paint order, the
+         *        ui material they draw with and its clip. May first bring
+         *        the quads up to date with the element's settings.
          */
-        virtual ui_element_data capture() = 0;
+        ui_element_data capture();
+
+        /**
+         * @brief Clips the element to @p clip, a rect placed in the drawable
+         *        like a top-level element (see @ref layout_rect::as_clip;
+         *        its rotation is ignored). Pixels outside it are not drawn,
+         *        and @ref clip_contains answers false for points there.
+         */
+        void set_clip(const layout_rect& clip);
+
+        /** @brief Draws the element unclipped again. */
+        void clear_clip();
+
+        /** @brief The rect the element is clipped to, if any. */
+        const std::optional<layout_rect>& get_clip() const noexcept
+        {
+            return m_clip;
+        }
+
+        /**
+         * @brief Whether @p point (UI pixels) lies inside the element's clip
+         *        resolved against @p drawable; always true while it has
+         *        none. A hit test of a clipped element checks this as well,
+         *        so a widget scrolled out of its viewport takes no clicks.
+         *        Edges follow @ref rect::contains.
+         */
+        bool clip_contains(const rect& drawable, const core::math::vec2& point) const;
 
         /**
          * @brief Advances whenever @ref capture would answer differently, so
@@ -51,6 +84,12 @@ namespace rendering_engine::ui
     protected:
         element() = default;
 
+        /**
+         * @brief The element's quad groups and material, for @ref capture,
+         *        which adds the clip.
+         */
+        virtual ui_element_data capture_quads() = 0;
+
         // Advances @ref revision after a change to what the element draws.
         void changed() noexcept
         {
@@ -59,5 +98,6 @@ namespace rendering_engine::ui
 
     private:
         uint64_t m_revision{1};
+        std::optional<layout_rect> m_clip;
     };
 } // namespace rendering_engine::ui

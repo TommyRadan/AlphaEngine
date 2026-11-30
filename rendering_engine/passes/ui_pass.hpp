@@ -9,7 +9,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
-#include <rendering_engine/renderables/draw_item.hpp>
+#include <rendering_engine/ui_draws.hpp>
 
 namespace rendering_engine
 {
@@ -19,7 +19,10 @@ namespace rendering_engine
      *        (@ref frame_context::ui_draws, built from the UI proxies in
      *        paint order), and dispatches them in that order, binding a
      *        pipeline or a material only when it differs from the
-     *        previous draw's.
+     *        previous draw's. A draw whose element is clipped records
+     *        under the scissor its clip resolves to on the drawable
+     *        (@ref resolve_scissor), set only when it differs from the
+     *        previous draw's; a clip that covers no pixel skips the draw.
      *        @ref record runs no event listener.
      *
      * Owns the UI's per-frame state: the @c UiFrame block the
@@ -88,7 +91,7 @@ namespace rendering_engine
 
         // Reused across frames so the underlying allocation persists.
         // Copied by prepare(), drawn by record().
-        std::vector<draw_item> m_items;
+        std::vector<ui_draw> m_items;
 
         // The swapchain target this frame composites over, looked up by
         // prepare().

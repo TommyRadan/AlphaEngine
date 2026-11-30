@@ -99,7 +99,7 @@ namespace rendering_engine::ui
         return m_quad_count;
     }
 
-    ui_element_data sprite_batch::capture()
+    ui_element_data sprite_batch::capture_quads()
     {
         // A texture nothing was queued for since the last clear has no
         // draw, and leaves the first-use order.

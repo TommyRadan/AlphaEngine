@@ -80,7 +80,7 @@ namespace rendering_engine::ui
         bool contains(const rect& drawable, const core::math::vec2& point) const;
 
         /** @brief The glyph quads, rebuilt first if the text, colour or placement changed. */
-        ui_element_data capture() override;
+        ui_element_data capture_quads() override;
 
     private:
         // One glyph's quad and atlas rect, in pixels from the block's

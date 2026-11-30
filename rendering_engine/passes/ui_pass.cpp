@@ -121,8 +121,23 @@ namespace rendering_engine
         auto pass_encoder = encoder.begin_render_pass(descriptor);
 
         draw_state_tracker tracker;
-        for (const auto& item : m_items)
+        // The pass begins with the scissor over the whole target.
+        const ui_scissor whole = full_scissor(m_width, m_height);
+        ui_scissor scissor = whole;
+        for (const ui_draw& draw : m_items)
         {
+            const ui_scissor wanted = draw.clip ? resolve_scissor(*draw.clip, m_width, m_height) : whole;
+            if (wanted.empty())
+            {
+                continue;
+            }
+            if (wanted != scissor)
+            {
+                pass_encoder->set_scissor(wanted.x, wanted.y, wanted.width, wanted.height);
+                scissor = wanted;
+            }
+
+            const draw_item& item = draw.item;
             const gpu::pipeline pipeline = item.mat->pipeline();
             const draw_state_change change = tracker.advance(pipeline.id, item.mat);
             if (change.pipeline)
