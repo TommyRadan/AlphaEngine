@@ -155,17 +155,24 @@ namespace core
      * Physical state (which keys / buttons are down, the cursor position and motion, each connected gamepad's
      * axis values) is kept live from the raw @c core::event_bus input events @ref platform::window already
      * emits — this subsystem never touches the OS itself, and never sees input the debug overlay is capturing,
-     * because @c platform::window withholds those events from every listener the same way while it does.
+     * because @c platform::window withholds those events from every listener the same way while it does (all
+     * but key and mouse-button releases, which always come through so nothing stays down). A key or button
+     * reports a pressed edge only on its up → down transition and a released edge only on down → up, so an OS
+     * key repeat (@ref key_down::m_repeat) or a release of a key never seen pressed reports nothing. Keys are
+     * read by physical position (@ref key_down::m_key_code), so a binding does not move with the layout.
      *
      * **Players and devices.** Every player has its own action and axis state, evaluated only from the devices
      * currently assigned to it. The keyboard and the mouse are single, global devices: each belongs to exactly
      * one player at a time (both player 0 by default; see @ref assign_keyboard / @ref assign_mouse). A gamepad
-     * is identified by its platform joystick instance id; connecting one assigns it to the player @ref
-     * assign_gamepad last put it with, or, failing that, the lowest-indexed player with no gamepad yet, or
-     * leaves it unassigned (logged) when every player already has one. Disconnecting a gamepad unassigns it,
-     * releasing whatever it was holding down for its player, but remembers the player for next time (an
-     * explicit @ref unassign_gamepad forgets it instead). Every reassignment — connect, disconnect, or an
-     * explicit call — broadcasts @ref gamepad_assignment_changed on the bus @ref init was handed.
+     * is identified by its platform joystick instance id while connected, and its player is remembered by its
+     * device key (@ref gamepad_connected::m_device_key), since a reconnected pad gets a new instance id.
+     * Connecting one assigns it to the first free player that device was last put with, or, failing that,
+     * the player that most recently lost its gamepad to a disconnect if that player is still free, or the
+     * lowest-indexed player with no gamepad yet, or leaves it unassigned (logged) when every player already
+     * has one. Disconnecting a gamepad unassigns it, releasing whatever it was holding down for its player,
+     * but remembers the player for next time (an explicit @ref unassign_gamepad forgets it instead). Every
+     * reassignment — connect, disconnect, or an explicit call — broadcasts @ref gamepad_assignment_changed on the
+     * bus @ref init was handed.
      *
      * **Bindings.** @ref bind_action / @ref bind_axis register one name's bindings for every player alike (a
      * `input.bindings` entry from settings.json replaces them for every player too); @ref rebind_action / @ref
@@ -244,8 +251,8 @@ namespace core
         bool assign_gamepad(std::uint32_t gamepad_id, int player);
 
         /** @brief Unassigns @p gamepad_id from its player, if any, and forgets that pairing (unlike a
-         *         disconnect, a later reconnect of this id starts unassigned again). A no-op, silently, when
-         *         @p gamepad_id has no player. */
+         *         disconnect, a later reconnect of the device is not steered back to that player). A no-op,
+         *         silently, when @p gamepad_id has no player. */
         void unassign_gamepad(std::uint32_t gamepad_id);
 
         /** @brief The player @p gamepad_id currently drives, or @ref k_no_player. */
@@ -473,6 +480,9 @@ namespace core
         void mark_gamepad_button_edge(int player, gamepad_button_code code, bool pressed);
 
         void set_gamepad_owner(std::uint32_t gamepad_id, int previous_player, int player);
+        void forget_remembered_gamepad(const std::string& device_key, int player);
+        int gamepad_target_player(const std::string& device_key) const;
+        bool player_has_gamepad(int player) const;
         const gamepad_device_state* gamepad_device_for_player(int player) const;
 
         void try_capture_listen_from_key(key_code code, bool pressed);
@@ -510,7 +520,13 @@ namespace core
 
         std::unordered_map<std::uint32_t, gamepad_device_state> m_gamepad_devices;
         std::unordered_map<std::uint32_t, int> m_gamepad_owner;
-        std::unordered_map<std::uint32_t, int> m_gamepad_last_player;
+        // The device key of each connected gamepad, by instance id (absent when the platform reported none).
+        std::unordered_map<std::uint32_t, std::string> m_gamepad_device_keys;
+        // Which player each device was last put with, oldest first: at most one entry per player, and two pads
+        // of one model with no serial share a device key, so a key can appear once for each of their players.
+        std::vector<std::pair<std::string, int>> m_remembered_gamepad_players;
+        // The player that most recently lost its gamepad to a disconnect and has not had one since.
+        int m_last_gamepad_lost_player{k_no_player};
 
         event_bus* m_bus{nullptr};
 

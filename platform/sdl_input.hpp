@@ -4,10 +4,12 @@
 /**
  * @file sdl_input.hpp
  * @brief Pure translation of SDL input identifiers into the engine's
- *        @ref core::key_code / mouse / gamepad enums.
+ *        @ref core::key_code / mouse / gamepad enums, and back to a key's
+ *        display name.
  *
  * Kept apart from @ref platform::window so the mapping needs no
- * window or video subsystem and can be unit-tested headless. Every
+ * window or video subsystem and can be unit-tested headless (only
+ * @ref key_display_name reads the active keyboard layout). Every
  * function is total: an SDL value the engine has no name for maps to the
  * matching @c unknown enumerator (or @c std::nullopt for mouse buttons)
  * rather than being cast through.
@@ -17,19 +19,47 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_scancode.h>
 
 #include <core/event.hpp>
 
 namespace platform::sdl_input
 {
     /**
-     * @brief Maps an SDL keycode (@c SDL_KeyboardEvent::key) to the engine
-     *        key. Keys without an engine name yield @ref core::key_code::unknown.
+     * @brief Maps an SDL scancode (@c SDL_KeyboardEvent::scancode, the
+     *        physical key position) to the engine key named after the key at
+     *        that position on a US QWERTY keyboard. Gameplay input reads keys
+     *        this way, so bindings do not move with the keyboard layout.
+     *        Keys without an engine name yield @ref core::key_code::unknown.
      */
-    core::key_code to_key_code(SDL_Keycode key) noexcept;
+    core::key_code scancode_to_key_code(SDL_Scancode scancode) noexcept;
+
+    /**
+     * @brief Maps an SDL keycode (@c SDL_KeyboardEvent::key, the key the
+     *        active layout puts at the pressed position) to the engine key,
+     *        for text and UI. Keys without an engine name yield
+     *        @ref core::key_code::unknown.
+     */
+    core::key_code keycode_to_key_code(SDL_Keycode key) noexcept;
+
+    /**
+     * @brief The scancode of the physical position @p code names: the
+     *        inverse of @ref scancode_to_key_code, @c SDL_SCANCODE_UNKNOWN for
+     *        @ref core::key_code::unknown.
+     */
+    SDL_Scancode key_code_to_scancode(core::key_code code) noexcept;
+
+    /**
+     * @brief The name to show for the physical key @p code under the active
+     *        keyboard layout (the key at the W position reads "Z" on AZERTY),
+     *        through @c SDL_GetKeyFromScancode; empty for
+     *        @ref core::key_code::unknown.
+     */
+    std::string key_display_name(core::key_code code);
 
     /**
      * @brief Maps an SDL mouse button index (@c SDL_BUTTON_LEFT ...) to the

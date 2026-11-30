@@ -26,12 +26,13 @@ namespace core
      * @brief Keyboard key identifiers.
      *
      * Values are engine-owned and dense: the window layer translates the
-     * platform keycode into this enum and reports any key it has no name
-     * for as @ref key_code::unknown rather than casting it through. Keys
-     * are identified by their keycode (the label on the key under the
-     * active layout), not by physical position. Left- and right-hand
-     * modifiers are distinct so a caller can tell them apart or treat
-     * them alike.
+     * platform key into this enum and reports any key it has no name for
+     * as @ref key_code::unknown rather than casting it through. A key is
+     * named after the label it carries on a US QWERTY keyboard; whether a
+     * value means the physical position or the active layout's label
+     * depends on the field it is read from (see @ref key_down). Left- and
+     * right-hand modifiers are distinct so a caller can tell them apart or
+     * treat them alike.
      */
     enum class key_code
     {
@@ -237,21 +238,33 @@ namespace core
     };
 
     /**
-     * @brief Key release. @ref m_key_code is the released key, or
-     *        @ref key_code::unknown for a key the engine does not name.
+     * @brief Key release. The fields name the key the way @ref key_down's do.
      */
     struct key_up
     {
-        key_code m_key_code;
+        key_code m_key_code;                           /**< The physical key, as on @ref key_down. */
+        key_code m_layout_key_code{key_code::unknown}; /**< The layout's key, as on @ref key_down. */
     };
 
     /**
-     * @brief Key press (repeats while held). @ref m_key_code is the pressed
-     *        key, or @ref key_code::unknown for a key the engine does not name.
+     * @brief Key press.
+     *
+     * @ref m_key_code is the physical key position, named after the key at
+     * that position on a US QWERTY keyboard, so a gameplay binding stays on
+     * the same physical keys under AZERTY, Dvorak or any other layout.
+     * @ref m_layout_key_code is the key the active layout puts there (the
+     * label the user sees), for text and UI shortcuts. Either is
+     * @ref key_code::unknown for a key the engine does not name.
+     *
+     * Holding a key repeats the event at the OS repeat rate with
+     * @ref m_repeat set; core::input ignores those, so a held key reports
+     * one press.
      */
     struct key_down
     {
         key_code m_key_code;
+        key_code m_layout_key_code{key_code::unknown};
+        bool m_repeat{false}; /**< True for an OS key-repeat of a key already held. */
     };
 
     /**
@@ -368,6 +381,12 @@ namespace core
     struct gamepad_connected
     {
         std::uint32_t m_id; /**< Platform joystick instance id, unique for the session. */
+        /**
+         * Identifies the physical device across a disconnect, where @ref m_id
+         * does not (the platform never reuses an instance id): its GUID, plus
+         * its serial number when the device reports one. Empty when unknown.
+         */
+        std::string m_device_key{};
     };
 
     /** @brief The gamepad with id @ref m_id was disconnected. */

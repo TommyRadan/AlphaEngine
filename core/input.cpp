@@ -563,7 +563,9 @@ namespace core
 
         m_gamepad_devices.clear();
         m_gamepad_owner.clear();
-        m_gamepad_last_player.clear();
+        m_gamepad_device_keys.clear();
+        m_remembered_gamepad_players.clear();
+        m_last_gamepad_lost_player = k_no_player;
 
         m_bus = nullptr;
 
@@ -640,7 +642,24 @@ namespace core
         {
             m_gamepad_owner[gamepad_id] = player;
             m_players[static_cast<std::size_t>(player)].assigned_gamepad = gamepad_id;
-            m_gamepad_last_player[gamepad_id] = player;
+            if (m_last_gamepad_lost_player == player)
+            {
+                m_last_gamepad_lost_player = k_no_player;
+            }
+
+            // Remember the player by device, so the pad finds it again after a reconnect: the player now
+            // remembers this device alone, and the device no longer remembers the player it moved away from.
+            const auto key_it = m_gamepad_device_keys.find(gamepad_id);
+            if (key_it != m_gamepad_device_keys.end())
+            {
+                std::erase_if(m_remembered_gamepad_players,
+                              [player](const std::pair<std::string, int>& entry) { return entry.second == player; });
+                if (previous_player != k_no_player)
+                {
+                    forget_remembered_gamepad(key_it->second, previous_player);
+                }
+                m_remembered_gamepad_players.emplace_back(key_it->second, player);
+            }
         }
         else
         {
@@ -695,7 +714,49 @@ namespace core
         }
         const int player = it->second;
         set_gamepad_owner(gamepad_id, player, k_no_player);
-        m_gamepad_last_player.erase(gamepad_id);
+        const auto key_it = m_gamepad_device_keys.find(gamepad_id);
+        if (key_it != m_gamepad_device_keys.end())
+        {
+            forget_remembered_gamepad(key_it->second, player);
+        }
+    }
+
+    void input::forget_remembered_gamepad(const std::string& device_key, int player)
+    {
+        std::erase_if(m_remembered_gamepad_players,
+                      [&device_key, player](const std::pair<std::string, int>& entry)
+                      { return entry.second == player && entry.first == device_key; });
+    }
+
+    bool input::player_has_gamepad(int player) const
+    {
+        return m_players[static_cast<std::size_t>(player)].assigned_gamepad.has_value();
+    }
+
+    int input::gamepad_target_player(const std::string& device_key) const
+    {
+        if (!device_key.empty())
+        {
+            for (const auto& [remembered_key, player] : m_remembered_gamepad_players)
+            {
+                if (remembered_key == device_key && valid_player(player) && !player_has_gamepad(player))
+                {
+                    return player;
+                }
+            }
+        }
+        if (valid_player(m_last_gamepad_lost_player) && !player_has_gamepad(m_last_gamepad_lost_player))
+        {
+            return m_last_gamepad_lost_player;
+        }
+        for (int i = 0; i < max_players(); ++i)
+        {
+            if (!player_has_gamepad(i))
+            {
+                return i;
+            }
+        }
+        return k_no_player;
     }
 
     int input::gamepad_player(std::uint32_t gamepad_id) const noexcept
@@ -1531,7 +1592,9 @@ namespace core
 
     void input::on_key_down(const key_down& event)
     {
-        if (event.m_key_code == key_code::unknown)
+        // An OS repeat, or a press of a key already down, is not a new press.
+        if (event.m_key_code == key_code::unknown || event.m_repeat ||
+            m_keys[static_cast<std::size_t>(event.m_key_code)])
         {
             return;
         }
@@ -1542,7 +1605,8 @@ namespace core
 
     void input::on_key_up(const key_up& event)
     {
-        if (event.m_key_code == key_code::unknown)
+        // A release of a key never seen pressed (one pressed while the keyboard was captured) is no edge.
+        if (event.m_key_code == key_code::unknown || !m_keys[static_cast<std::size_t>(event.m_key_code)])
         {
             return;
         }
@@ -1552,16 +1616,24 @@ namespace core
 
     void input::on_mouse_key_down(const mouse_key_down& event)
     {
-        m_mouse_buttons[static_cast<std::size_t>(event.m_key_code)] = true;
         m_mouse_position = core::math::vec2{event.m_x, event.m_y};
+        if (m_mouse_buttons[static_cast<std::size_t>(event.m_key_code)])
+        {
+            return;
+        }
+        m_mouse_buttons[static_cast<std::size_t>(event.m_key_code)] = true;
         try_capture_listen_from_mouse_button(event.m_key_code, true);
         mark_mouse_edge(m_mouse_player, event.m_key_code, true);
     }
 
     void input::on_mouse_key_up(const mouse_key_up& event)
     {
-        m_mouse_buttons[static_cast<std::size_t>(event.m_key_code)] = false;
         m_mouse_position = core::math::vec2{event.m_x, event.m_y};
+        if (!m_mouse_buttons[static_cast<std::size_t>(event.m_key_code)])
+        {
+            return;
+        }
+        m_mouse_buttons[static_cast<std::size_t>(event.m_key_code)] = false;
         mark_mouse_edge(m_mouse_player, event.m_key_code, false);
     }
 
@@ -1579,25 +1651,12 @@ namespace core
     void input::on_gamepad_connected(const gamepad_connected& event)
     {
         m_gamepad_devices[event.m_id] = gamepad_device_state{};
+        if (!event.m_device_key.empty())
+        {
+            m_gamepad_device_keys[event.m_id] = event.m_device_key;
+        }
 
-        int target = k_no_player;
-        const auto remembered = m_gamepad_last_player.find(event.m_id);
-        if (remembered != m_gamepad_last_player.end() && valid_player(remembered->second) &&
-            !m_players[static_cast<std::size_t>(remembered->second)].assigned_gamepad.has_value())
-        {
-            target = remembered->second;
-        }
-        else
-        {
-            for (int i = 0; i < max_players(); ++i)
-            {
-                if (!m_players[static_cast<std::size_t>(i)].assigned_gamepad.has_value())
-                {
-                    target = i;
-                    break;
-                }
-            }
-        }
+        const int target = gamepad_target_player(event.m_device_key);
 
         if (target == k_no_player)
         {
@@ -1643,8 +1702,10 @@ namespace core
             }
 
             set_gamepad_owner(event.m_id, player, k_no_player);
+            m_last_gamepad_lost_player = player;
         }
         m_gamepad_devices.erase(event.m_id);
+        m_gamepad_device_keys.erase(event.m_id);
     }
 
     void input::on_gamepad_button(const gamepad_button& event)
@@ -1658,7 +1719,12 @@ namespace core
         {
             return;
         }
-        device_it->second.buttons[static_cast<std::size_t>(event.m_button)] = event.m_pressed;
+        bool& down = device_it->second.buttons[static_cast<std::size_t>(event.m_button)];
+        if (down == event.m_pressed)
+        {
+            return;
+        }
+        down = event.m_pressed;
 
         try_capture_listen_from_gamepad_button(event.m_id, event.m_button, event.m_pressed);
 

@@ -8,7 +8,7 @@ The unit tests build into one executable, `alpha_tests`, on [doctest](https://gi
 
 - `main.cpp` — the entry point: sets the log level and runs doctest.
 - `support/` — what the tests share: `temporary_directory` (a scratch directory removed afterwards), `scoped_environment_variable`, `scoped_log_level` and `read_file`, all in namespace `tests`.
-- `core/`, `runtime/`, `assets/` — one `<area>_tests.cpp` per area of the module of the same name (`core/pool_tests.cpp`, `runtime/scheduler_tests.cpp`, ...), listed in `tests/CMakeLists.txt`.
+- `core/`, `platform/`, `runtime/`, `assets/` — one `<area>_tests.cpp` per area of the module of the same name (`core/pool_tests.cpp`, `runtime/scheduler_tests.cpp`, ...), listed in `tests/CMakeLists.txt`. `platform/` covers only the pure SDL translations of `platform/sdl_input.hpp`, which is why `alpha_tests` also links SDL3.
 
 The target is a module of the include check (`cmake/module_includes.cmake`) like the engine libraries: a test includes engine headers by their path from the source root (`<runtime/scene.hpp>`), its own helpers the same way (`<tests/support/test_support.hpp>`), and nothing from a module `alpha_world` does not reach (the editor, a game module).
 
