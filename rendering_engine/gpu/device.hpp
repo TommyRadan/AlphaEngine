@@ -393,7 +393,7 @@ namespace rendering_engine::gpu
         virtual void begin_frame() = 0;
 
         // Close the frame opened by @ref begin_frame, after the frame's
-        // encoder has been submitted. The device presents the swapchain
+        // encoders have been submitted. The device presents the swapchain
         // image it acquired for this frame here and rolls its per-frame
         // bookkeeping. Work submitted outside a begin_frame / end_frame
         // bracket (start-up uploads, the IBL prefilter) needs no
@@ -410,7 +410,11 @@ namespace rendering_engine::gpu
         virtual std::unique_ptr<command_encoder> create_command_encoder() = 0;
 
         // Submit the encoder's recorded work for execution. After
-        // this call the encoder is consumed.
+        // this call the encoder is consumed. A frame may submit several
+        // encoders; they execute in the order they were submitted, and
+        // each may render into the swapchain image (the device waits
+        // for the image before the first that does and presents after
+        // the last).
         virtual void submit(std::unique_ptr<command_encoder> encoder) = 0;
 
         // -- Overlay ------------------------------------------------------

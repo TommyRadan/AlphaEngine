@@ -230,6 +230,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_target_width = target->width;
         m_target_height = target->height;
         m_y_flipped = target->is_swapchain;
+        m_is_swapchain = target->is_swapchain;
         m_secondary_contents = descriptor.parallel;
         device.note_render_pass_opened(target->is_swapchain, use_depth);
 
@@ -303,6 +304,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_target_width = primary.m_target_width;
         m_target_height = primary.m_target_height;
         m_y_flipped = primary.m_y_flipped;
+        m_is_swapchain = primary.m_is_swapchain;
         m_secondary = true;
         if (cmd == VK_NULL_HANDLE)
         {

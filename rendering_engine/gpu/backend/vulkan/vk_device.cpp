@@ -497,6 +497,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // The command buffer is owned by the frame pool, not the
         // encoder, so every early return below simply leaves it for the
         // pool reset at the next begin_frame.
+        const bool uses_image = vk_enc->uses_swapchain_image();
         VkCommandBuffer cmd = vk_enc->release_command_buffer();
         encoder.reset();
         if (cmd == VK_NULL_HANDLE)
@@ -513,20 +514,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // copies visible to this command buffer. A failed flush is
         // logged there; the frame still runs.
         m_transfer.flush_transfer_batch();
-
-        if (!m_swapchain.have_current_image())
-        {
-            m_frame.submit_without_image(cmd);
-            return;
-        }
-        if (!m_frame.submit_with_image(cmd, m_swapchain.render_finished()))
-        {
-            // Nothing signals the render-finished semaphore now, so the
-            // frame is not presented (the present would wait forever on
-            // it).
-            return;
-        }
-        m_swapchain.note_submitted(m_frame.frame_slot());
+        m_frame.submit(cmd, uses_image && m_swapchain.have_current_image());
     }
 
     void vk_device::flush_pending_destroys()
@@ -607,6 +595,14 @@ namespace rendering_engine::gpu::backend::vulkan
         if (!m_initialised)
         {
             return;
+        }
+        // The frame's last command buffer signals the acquired image's
+        // render-finished semaphore, which the present waits.
+        const VkSemaphore render_finished =
+            m_swapchain.have_current_image() ? m_swapchain.render_finished() : VK_NULL_HANDLE;
+        if (m_frame.end_frame_submissions(render_finished))
+        {
+            m_swapchain.note_submitted(m_frame.frame_slot());
         }
         m_swapchain.present();
 

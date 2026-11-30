@@ -3,9 +3,9 @@
 
 /**
  * @file vk_frame.cpp
- * @brief @c vk_frame: the frame slots, their fences and command pools,
- *        the queue submissions of the frame's work and the deferred
- *        destroys they gate.
+ * @brief @c vk_frame: the frame slots and their command pools, the
+ *        queue submissions of the frame's work, the timeline semaphore
+ *        that tracks them and the deferred destroys it gates.
  */
 
 #include <rendering_engine/gpu/backend/vulkan/vk_frame.hpp>
@@ -44,6 +44,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_in_frame = false;
         m_submit_serial = 0;
         m_completed_submit_serial = 0;
+        m_slot_serial.fill(0);
     }
 
     void vk_frame::create_command_pools()
@@ -95,24 +96,32 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         VkSemaphoreCreateInfo si{};
         si.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-        VkFenceCreateInfo fi{};
-        fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
         // The render-finished semaphores live with the swapchain (one per
-        // image); the per-slot image-available semaphores and in-flight
-        // fences are owned here.
+        // image); the per-slot image-available semaphores and the
+        // timeline are owned here.
         for (uint32_t slot = 0; slot < m_frames_in_flight; ++slot)
         {
             if (!vk_check(vkCreateSemaphore(m_device.handle(), &si, nullptr, &m_image_available[slot]),
-                          "vkCreateSemaphore (image-available)") ||
-                !vk_check(vkCreateFence(m_device.handle(), &fi, nullptr, &m_in_flight_fences[slot]),
-                          "vkCreateFence (in-flight)"))
+                          "vkCreateSemaphore (image-available)"))
             {
                 throw std::runtime_error{"vk sync objects"};
             }
         }
-        m_in_flight_fence_armed.fill(false);
-        m_fence_submit_serial.fill(0);
+        VkSemaphoreTypeCreateInfo type{};
+        type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+        type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+        type.initialValue = 0;
+        VkSemaphoreCreateInfo ti{};
+        ti.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        ti.pNext = &type;
+        if (!vk_check(vkCreateSemaphore(m_device.handle(), &ti, nullptr, &m_timeline), "vkCreateSemaphore (timeline)"))
+        {
+            m_timeline = VK_NULL_HANDLE;
+            throw std::runtime_error{"vk sync objects"};
+        }
+        m_slot_serial.fill(0);
+        m_submit_serial = 0;
+        m_completed_submit_serial = 0;
     }
 
     void vk_frame::destroy_sync_objects()
@@ -128,41 +137,58 @@ namespace rendering_engine::gpu::backend::vulkan
                 vkDestroySemaphore(m_device.handle(), m_image_available[slot], nullptr);
                 m_image_available[slot] = VK_NULL_HANDLE;
             }
-            if (m_in_flight_fences[slot] != VK_NULL_HANDLE)
-            {
-                vkDestroyFence(m_device.handle(), m_in_flight_fences[slot], nullptr);
-                m_in_flight_fences[slot] = VK_NULL_HANDLE;
-            }
         }
-        m_in_flight_fence_armed.fill(false);
+        if (m_timeline != VK_NULL_HANDLE)
+        {
+            vkDestroySemaphore(m_device.handle(), m_timeline, nullptr);
+            m_timeline = VK_NULL_HANDLE;
+        }
+        m_slot_serial.fill(0);
     }
 
     void vk_frame::reset()
     {
-        m_in_flight_fence_armed.fill(false);
-        m_fence_submit_serial.fill(0);
+        m_slot_serial.fill(0);
         m_submit_serial = 0;
         m_completed_submit_serial = 0;
         m_frame_slot = 0;
         m_frames_in_flight = 1;
         m_in_frame = false;
+        m_held = VK_NULL_HANDLE;
+        m_held_uses_image = false;
+        m_image_wait_pending = false;
     }
 
     bool vk_frame::begin()
     {
         m_in_frame = true;
-        // Block until the command buffer of the frame that last used
-        // this slot — frames_in_flight frames ago — has finished
-        // executing. This runs before the renderer records anything for
-        // the new frame, so every host write that follows — this slot's
-        // regions of the per-frame camera / light / shadow UBOs, instance
-        // re-uploads — lands in memory the GPU is no longer reading.
-        // Waiting lazily at the first swapchain pass instead, after every
-        // off-screen pass had already written its UBOs, would race those
-        // host writes against the GPU's reads. The fence is only waited
-        // when a submission armed it: after a failed submit nothing would
-        // ever signal it.
-        return wait_slot_fence(m_frame_slot);
+        m_held = VK_NULL_HANDLE;
+        m_held_uses_image = false;
+        m_image_wait_pending = false;
+        // Block until the frame that last used this slot —
+        // frames_in_flight frames ago — has finished executing. This
+        // runs before the renderer records anything for the new frame,
+        // so every host write that follows — this slot's regions of the
+        // per-frame camera / light / shadow UBOs, instance re-uploads —
+        // lands in memory the GPU is no longer reading. Waiting lazily
+        // at the first swapchain pass instead, after every off-screen
+        // pass had already written its UBOs, would race those host
+        // writes against the GPU's reads.
+        if (!wait_slot(m_frame_slot))
+        {
+            return false;
+        }
+        // Whatever else has completed by now retires with it, so the
+        // deferred destroys of the other slot's frame need not wait for
+        // that slot's next turn.
+        uint64_t value = 0;
+        if (m_timeline != VK_NULL_HANDLE &&
+            m_device.check_queue_result(vkGetSemaphoreCounterValue(m_device.handle(), m_timeline, &value),
+                                        "vkGetSemaphoreCounterValue"))
+        {
+            m_completed_submit_serial = std::max(m_completed_submit_serial, value);
+        }
+        return !m_device.device_lost();
     }
 
     void vk_frame::end()
@@ -181,7 +207,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_frame_stats = {};
         ++m_frame_index;
         // The next frame records into the next slot; its begin_frame
-        // waits that slot's fence.
+        // waits for the frame that last used that slot.
         m_frame_slot = (m_frame_slot + 1) % m_frames_in_flight;
         m_in_frame = false;
     }
@@ -189,118 +215,171 @@ namespace rendering_engine::gpu::backend::vulkan
     void vk_frame::abandon_frame() noexcept
     {
         m_in_frame = false;
+        m_held = VK_NULL_HANDLE;
+        m_held_uses_image = false;
+        m_image_wait_pending = false;
     }
 
-    void vk_frame::submit_without_image(VkCommandBuffer cmd)
+    void vk_frame::note_image_acquired() noexcept
     {
-        // No swapchain image this frame: either work submitted
-        // outside a frame bracket (the IBL prefilter at start-up)
-        // or a frame whose passes never reached the swapchain. It
-        // runs on the current slot's fence like a frame submission,
-        // with no semaphores and no present: the next begin_frame
-        // of that slot waits for it before the pool reset and the
-        // deferred-destroy drain, so the command buffer is not
-        // reused and nothing it references (the IBL scaffold is
-        // destroyed right after its submit) is freed while it
-        // executes. A fence still armed by an earlier such
-        // submission is waited first — for that one submission, not
-        // the whole queue.
-        const uint32_t slot = m_frame_slot;
-        VkFence fence = m_in_flight_fences[slot];
-        if (!wait_slot_fence(slot))
+        m_image_wait_pending = true;
+    }
+
+    bool vk_frame::queue_submit(VkCommandBuffer cmd, bool wait_image, VkSemaphore render_finished, uint64_t serial)
+    {
+        // The acquire's semaphore is waited where the image is first
+        // written: the colour-attachment stage, which the barrier that
+        // moves the image out of the presentation layout starts from.
+        VkSemaphoreSubmitInfoKHR wait{};
+        wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR;
+        wait.semaphore = m_image_available[m_frame_slot];
+        wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT_KHR;
+
+        // Both signals cover everything the submission (and, in queue
+        // order, every earlier one) executed.
+        std::array<VkSemaphoreSubmitInfoKHR, 2> signals{};
+        uint32_t signal_count = 0;
+        if (render_finished != VK_NULL_HANDLE)
         {
+            VkSemaphoreSubmitInfoKHR& signal = signals[signal_count++];
+            signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR;
+            signal.semaphore = render_finished;
+            signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR;
+        }
+        if (serial != 0)
+        {
+            VkSemaphoreSubmitInfoKHR& signal = signals[signal_count++];
+            signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR;
+            signal.semaphore = m_timeline;
+            signal.value = serial;
+            signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR;
+        }
+
+        VkCommandBufferSubmitInfoKHR buffer{};
+        buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO_KHR;
+        buffer.commandBuffer = cmd;
+
+        VkSubmitInfo2KHR si{};
+        si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2_KHR;
+        si.waitSemaphoreInfoCount = wait_image ? 1u : 0u;
+        si.pWaitSemaphoreInfos = &wait;
+        si.commandBufferInfoCount = cmd != VK_NULL_HANDLE ? 1u : 0u;
+        si.pCommandBufferInfos = &buffer;
+        si.signalSemaphoreInfoCount = signal_count;
+        si.pSignalSemaphoreInfos = signals.data();
+        return m_device.check_queue_result(
+            m_device.queue_submit2()(m_device.graphics_queue(), 1, &si, VK_NULL_HANDLE), "vkQueueSubmit2");
+    }
+
+    void vk_frame::submit(VkCommandBuffer cmd, bool uses_image)
+    {
+        if (!m_in_frame)
+        {
+            // Work submitted outside a frame bracket (the IBL prefilter
+            // at start-up) runs on a serial of its own, which the
+            // current slot's next begin waits for before its pool reset
+            // and its deferred-destroy drain, so the command buffer is
+            // not reused and nothing it references (the IBL scaffold is
+            // destroyed right after its submit) is freed while it
+            // executes.
+            const uint64_t serial = m_submit_serial + 1;
+            if (queue_submit(cmd, false, VK_NULL_HANDLE, serial))
+            {
+                m_submit_serial = serial;
+                m_slot_serial[m_frame_slot] = serial;
+            }
             return;
         }
-        if (!vk_check(vkResetFences(m_device.handle(), 1, &fence), "vkResetFences (no-image)"))
+        if (m_held != VK_NULL_HANDLE)
         {
-            return;
+            // Not the frame's last command buffer any more: queued with
+            // no signal. When it is the frame's first to render into the
+            // acquired image, it waits the image's semaphore.
+            const bool wait_image = m_held_uses_image && m_image_wait_pending;
+            if (queue_submit(m_held, wait_image, VK_NULL_HANDLE, 0) && wait_image)
+            {
+                m_image_wait_pending = false;
+            }
         }
-        VkSubmitInfo si{};
-        si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        si.commandBufferCount = 1;
-        si.pCommandBuffers = &cmd;
-        if (m_device.check_queue_result(vkQueueSubmit(m_device.graphics_queue(), 1, &si, fence),
-                                        "vkQueueSubmit (no-image)"))
-        {
-            m_in_flight_fence_armed[slot] = true;
-            m_fence_submit_serial[slot] = ++m_submit_serial;
-        }
+        m_held = cmd;
+        m_held_uses_image = uses_image;
     }
 
-    bool vk_frame::submit_with_image(VkCommandBuffer cmd, VkSemaphore render_finished)
+    bool vk_frame::end_frame_submissions(VkSemaphore render_finished)
     {
-        const uint32_t slot = m_frame_slot;
-        VkFence fence = m_in_flight_fences[slot];
-        // begin_frame already waited this slot's fence for the frame
-        // that last used it, so it is signaled and idle unless a
-        // no-image submission armed it again this frame. Reset it
-        // here, right before the one submission that signals it again,
-        // rather than at acquire time: a reset at acquire time would
-        // leave the fence unsignaled whenever the acquire fails
-        // (out-of-date swapchain), and the next begin_frame would then
-        // block forever.
-        if (!wait_slot_fence(slot))
+        if (!m_in_frame)
         {
             return false;
         }
-        if (!vk_check(vkResetFences(m_device.handle(), 1, &fence), "vkResetFences"))
+        // The frame's serial: what its deferred destroys were stamped
+        // with (see enqueue_destroy) and what the slot's next begin
+        // waits for. A frame that recorded nothing still signals it, so
+        // its destroys retire on time; an image it acquired and never
+        // drew to is waited for here, leaving the semaphore unsignalled
+        // for the next acquire, and not presented.
+        const VkCommandBuffer cmd = m_held;
+        const bool uses_image = m_held_uses_image;
+        m_held = VK_NULL_HANDLE;
+        m_held_uses_image = false;
+        if (m_device.device_lost())
         {
             return false;
         }
-
-        const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        VkSubmitInfo si{};
-        si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        si.waitSemaphoreCount = 1;
-        si.pWaitSemaphores = &m_image_available[slot];
-        si.pWaitDstStageMask = &wait_stage;
-        si.commandBufferCount = 1;
-        si.pCommandBuffers = &cmd;
-        si.signalSemaphoreCount = 1;
-        si.pSignalSemaphores = &render_finished;
-        if (!m_device.check_queue_result(vkQueueSubmit(m_device.graphics_queue(), 1, &si, fence), "vkQueueSubmit"))
+        const bool wait_image = m_image_wait_pending;
+        const bool present = render_finished != VK_NULL_HANDLE && (uses_image || !wait_image);
+        const uint64_t serial = m_submit_serial + 1;
+        if (!queue_submit(cmd, wait_image, present ? render_finished : VK_NULL_HANDLE, serial))
         {
-            // Nothing signals the fence or the render-finished
-            // semaphore now: the fence stays disarmed so the next
-            // begin_frame does not wait on it forever.
+            // Nothing signals the render-finished semaphore or the
+            // serial now: the slot keeps waiting for nothing newer, and
+            // the image is not presented (the present would wait
+            // forever).
             return false;
         }
-        m_in_flight_fence_armed[slot] = true;
-        m_fence_submit_serial[slot] = ++m_submit_serial;
-        return true;
+        m_image_wait_pending = false;
+        m_submit_serial = serial;
+        m_slot_serial[m_frame_slot] = serial;
+        return present;
     }
 
-    bool vk_frame::wait_slot_fence(uint32_t slot)
+    bool vk_frame::wait_slot(uint32_t slot)
     {
-        if (slot >= k_max_frames_in_flight || !m_in_flight_fence_armed[slot])
+        if (slot >= k_max_frames_in_flight)
         {
             return true;
         }
-        // Disarmed before the wait: after a failure nothing would ever
-        // signal it, and a lost device is done anyway.
-        m_in_flight_fence_armed[slot] = false;
-        if (!m_device.check_queue_result(
-                vkWaitForFences(m_device.handle(), 1, &m_in_flight_fences[slot], VK_TRUE, UINT64_MAX),
-                "vkWaitForFences"))
+        const uint64_t serial = m_slot_serial[slot];
+        if (serial == 0 || serial <= m_completed_submit_serial || m_timeline == VK_NULL_HANDLE)
+        {
+            return true;
+        }
+        VkSemaphoreWaitInfo wi{};
+        wi.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+        wi.semaphoreCount = 1;
+        wi.pSemaphores = &m_timeline;
+        wi.pValues = &serial;
+        if (!m_device.check_queue_result(vkWaitSemaphores(m_device.handle(), &wi, UINT64_MAX), "vkWaitSemaphores"))
         {
             return false;
         }
         // The queue completes submissions in order, so this one
         // retiring proves every earlier one retired too.
-        m_completed_submit_serial = std::max(m_completed_submit_serial, m_fence_submit_serial[slot]);
+        m_completed_submit_serial = std::max(m_completed_submit_serial, serial);
         return true;
     }
 
     void vk_frame::note_device_idle()
     {
-        m_in_flight_fence_armed.fill(false);
         m_completed_submit_serial = std::max(m_completed_submit_serial, m_submit_serial);
     }
 
     void vk_frame::note_device_drained()
     {
         note_device_idle();
-        m_completed_submit_serial = UINT64_MAX;
+        if (m_held == VK_NULL_HANDLE)
+        {
+            m_completed_submit_serial = UINT64_MAX;
+        }
     }
 
     void vk_frame::wait_slot_before_host_write()
@@ -308,11 +387,10 @@ namespace rendering_engine::gpu::backend::vulkan
         if (!m_in_frame)
         {
             // Between frames the current slot's region still belongs to
-            // the frame that last recorded into the slot until its fence
-            // retires — the wait begin_frame would do next, brought
-            // forward. It disarms the fence, so the frame's own wait is
-            // then free.
-            wait_slot_fence(m_frame_slot);
+            // the frame that last recorded into the slot until it
+            // completes — the wait begin_frame would do next, brought
+            // forward.
+            wait_slot(m_frame_slot);
         }
     }
 
@@ -325,7 +403,7 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         slot.next = 0;
         // The secondaries of this slot's frame were executed by its
-        // primary, so the same fence wait proved them complete.
+        // primary, so the same wait proved them complete.
         for (frame_command_slot::lane& lane : slot.lanes)
         {
             if (lane.pool != VK_NULL_HANDLE)

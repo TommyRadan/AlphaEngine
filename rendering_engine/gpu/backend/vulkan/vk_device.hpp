@@ -168,28 +168,29 @@ namespace rendering_engine::gpu::backend::vulkan
         std::unique_ptr<command_encoder> create_command_encoder() override;
         // Queue the encoder's command buffer, after flushing the open
         // transfer batch ahead of it so every upload recorded so far
-        // lands first in queue order. Inside a frame that has acquired
-        // a swapchain image the submission waits the slot's
-        // image-available semaphore, signals that image's
-        // render-finished semaphore and the slot's in-flight fence, and
-        // leaves the present to end_frame. Outside a frame (or in a
-        // frame whose passes never reached the swapchain) the work is
-        // queued on the current slot's fence alone — no semaphores, no
-        // present, no idle wait — and the next begin_frame of that slot
-        // waits for it like a frame.
+        // lands first in queue order. Inside a frame the buffer is one
+        // of the frame's submissions (see vk_frame::submit): the first
+        // that renders into the acquired swapchain image waits its
+        // image-available semaphore, and the frame's last, which
+        // end_frame queues, signals the image's render-finished
+        // semaphore and the frame's serial on the timeline. Outside a
+        // frame the work is queued at once on a serial of its own — no
+        // binary semaphores, no present, no idle wait — and the next
+        // begin_frame of the current slot waits for it like a frame.
         void submit(std::unique_ptr<command_encoder> encoder) override;
 
-        // Frame boundary. begin_frame waits the in-flight fence of the
-        // frame's slot — armed by the frame that last recorded into it,
-        // frames_in_flight() frames ago — reclaims every transfer batch
+        // Frame boundary. begin_frame waits on the timeline for the
+        // frame that last recorded into the frame's slot,
+        // frames_in_flight() frames ago, reclaims every transfer batch
         // that has completed, resets the slot's command pool and drains
         // the deferred destroys whose submission has retired, so every
         // host write the renderer makes afterwards lands in memory the
         // GPU is done with. It does not acquire an image; while the
         // swapchain is suspended it polls the surface and rebuilds as
-        // soon as the extent is usable again. end_frame presents the
-        // image acquired this frame (when submit queued work against
-        // it), rebuilds the swapchain if the present reported it out of
+        // soon as the extent is usable again. end_frame queues the
+        // frame's last submission, presents the image acquired this
+        // frame (when that submission signalled its render-finished
+        // semaphore), rebuilds the swapchain if the present reported it out of
         // date or suboptimal, and advances to the next slot.
         void begin_frame() override;
         void end_frame() override;
