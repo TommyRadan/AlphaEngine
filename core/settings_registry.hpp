@@ -74,19 +74,19 @@ namespace core
         settings_value_kind kind{settings_value_kind::flag};
 
         // Exactly one of these is engaged, matching `kind`.
-        std::function<bool&(void*)> flag_ref;
-        std::function<unsigned int&(void*)> count_ref;
-        std::function<float&(void*)> number_ref;
-        std::function<std::string&(void*)> text_ref;
+        std::function<bool&(void*)> flag_ref{};
+        std::function<unsigned int&(void*)> count_ref{};
+        std::function<float&(void*)> number_ref{};
+        std::function<std::string&(void*)> text_ref{};
 
         // `choice` only: `choice_validate` is pure (no instance) so the command line can validate a value
         // before the file/environment layers have run; `choice_apply` assumes a validated name.
-        std::function<bool(std::string_view)> choice_validate;
-        std::function<void(void*, std::string_view)> choice_apply;
-        std::function<std::string(const void*)> choice_get;
+        std::function<bool(std::string_view)> choice_validate{};
+        std::function<void(void*, std::string_view)> choice_apply{};
+        std::function<std::string(const void*)> choice_get{};
         /** @brief The phrase completing "settings: <key>='<value>' is not ...", e.g. "one of windowed|fullscreen|
          *         borderless" or "a supported graphics backend (vulkan)". `choice` only. */
-        std::string choice_phrase;
+        std::string choice_phrase{};
 
         // `count` / `number` only: the inclusive range every layer accepts. A value outside it is rejected, not
         // clamped: the layer logs a warning naming the setting, the value and the range, and the field keeps the
@@ -97,19 +97,19 @@ namespace core
         float number_max{0.0f};
 
         /** @brief e.g. "ALPHAENGINE_WIDTH"; unset means the field has no environment variable. */
-        std::optional<std::string> env_name;
+        std::optional<std::string> env_name{};
 
         /** @brief The generic `--flag` name (@ref settings_cli_style::value or ::presence), unset when the field
          *         is JSON/environment-only or reached only through @ref choice_flags. */
-        std::optional<std::string> cli_flag;
+        std::optional<std::string> cli_flag{};
         settings_cli_style cli_style{settings_cli_style::none};
         /** @brief Exclusive flags for a @c choice field (see @ref settings_choice_flag); empty for every other
          *         field and for a choice field reached through a generic `--flag <value>` instead. */
-        std::vector<settings_choice_flag> choice_flags;
+        std::vector<settings_choice_flag> choice_flags{};
 
         /** @brief Pre-formatted, verbatim `--help` text for this field (its own trailing newline included), or
          *         empty when the field has no command-line surface. */
-        std::string help_line;
+        std::string help_line{};
 
         // -- Fluent configuration, chained onto the reference add_field / typed_section's add_* methods
         // return. Every field starts JSON-only; these add the optional environment and command-line surface.
