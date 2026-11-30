@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#pragma once
+
+#include <fstream>
+#include <string>
+
+namespace core
+{
+    struct time;
+} // namespace core
+
+namespace rendering_engine
+{
+    struct renderer;
+} // namespace rendering_engine
+
+namespace runtime
+{
+    struct diagnostics_settings;
+    struct scheduler;
+
+    /**
+     * @brief Writes what the diagnostics settings ask of a run's rendered frames: a PNG of one frame
+     *        (@c --screenshot, @c --screenshot-frame) and one JSON line of statistics per frame (@c --stats-out).
+     *
+     * Owned by @ref engine, which calls @ref after_frame once per rendered frame, right after the renderer. The
+     * screenshot is the renderer's tonemapped LDR target, read back synchronously, so it waits for the GPU once.
+     * Each statistics line holds the frame number, the clock, the render passes in recording order with their
+     * enabled state, the renderer's draw statistics, and a @c timing object with the CPU time of every scheduler
+     * stage and of the render call and the GPU time of every pass. Everything outside @c timing is reproducible
+     * when the clock runs on a fixed frame time (@c --frame-time), which is what @c scripts/compare_capture.py
+     * compares. A file that cannot be written is logged as an error and skipped.
+     */
+    class frame_capture
+    {
+    public:
+        /** @brief Reads @p settings and opens the statistics file, if one is asked for. */
+        void init(const diagnostics_settings& settings);
+
+        /**
+         * @brief Records rendered frame @p frame_number (1-based): its statistics line and, when it is the
+         *        screenshot's frame, the screenshot.
+         *
+         * @param render_ms CPU time of the frame's @c renderer::render call, in milliseconds.
+         */
+        void after_frame(unsigned int frame_number,
+                         rendering_engine::renderer& renderer,
+                         const scheduler& systems,
+                         const core::time& clock,
+                         double render_ms);
+
+        /** @brief Flushes and closes the statistics file. Safe to call more than once. */
+        void quit();
+
+    private:
+        void write_screenshot(rendering_engine::renderer& renderer, unsigned int frame_number);
+
+        std::string m_screenshot_path;
+        unsigned int m_screenshot_frame{0};
+        std::ofstream m_stats;
+        std::string m_stats_path;
+    };
+} // namespace runtime

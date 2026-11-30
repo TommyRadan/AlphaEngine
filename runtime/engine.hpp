@@ -62,6 +62,7 @@ namespace rendering_engine
 } // namespace rendering_engine
 namespace runtime
 {
+    class frame_capture;
     struct overlay;
     struct scene_manager;
 } // namespace runtime
@@ -183,8 +184,11 @@ namespace runtime
         // Owns the bus listener that sets m_quit_requested; dropped before the
         // bus is torn down so the [this] capture never outlives the engine.
         core::subscription m_quit_subscription;
-        // Frames rendered so far, for diagnostics.frame_limit.
+        // Frames rendered so far, for diagnostics.frame_limit and the capture.
         unsigned int m_frames_rendered{0};
+        // Writes the screenshot and the per-frame statistics the diagnostics
+        // settings ask for (see frame_capture).
+        std::unique_ptr<runtime::frame_capture> m_capture;
         // Debug builds: the line helper drawing the physics world's
         // colliders, alive while both the world and the renderer are up.
         std::unique_ptr<runtime::physics::debug_draw> m_physics_debug;

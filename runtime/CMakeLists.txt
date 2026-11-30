@@ -8,6 +8,8 @@ target_sources(alpha_world PRIVATE
     engine.hpp
     engine_settings.cpp
     engine_settings.hpp
+    frame_capture.cpp
+    frame_capture.hpp
     game_module.cpp
     game_module.hpp
     gltf_instantiate.cpp

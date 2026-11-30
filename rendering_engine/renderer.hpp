@@ -370,6 +370,17 @@ namespace rendering_engine
         const gpu_profiler& get_gpu_profiler() const;
 
         /**
+         * @brief Pixel width and height of the renderer's targets (the HDR
+         *        scene colour and the LDR target, @ref ldr_color_texture), the
+         *        drawable size they were last built for; 0 before @ref init.
+         */
+        uint32_t target_width() const;
+        uint32_t target_height() const;
+
+        /** @brief Names of every pass in the list, in recording order, enabled or not (see @ref pass_enabled). */
+        std::vector<std::string> pass_names() const;
+
+        /**
          * @brief Off-screen HDR scene-colour texture the scene pass renders
          *        into: post lighting, skybox, volumetric fog and bloom,
          *        pre-tonemap (while motion blur runs, bloom lands in the

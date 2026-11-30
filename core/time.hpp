@@ -139,6 +139,22 @@ namespace core
         bool is_paused() const;
 
         /**
+         * @brief Makes every tick after the first advance the clock by
+         *        exactly @p seconds instead of the wall-clock time since the
+         *        previous tick; 0 (the default) restores real time. A
+         *        negative or NaN value counts as 0.
+         *
+         * With a fixed frame time the first tick reports a total time of 0
+         * and the n-th tick a total of (n - 1) × @p seconds, so a run with
+         * the same frame count produces the same game time on every
+         * machine: reproducible captures and comparisons rely on it.
+         */
+        void set_fixed_frame_time(double seconds);
+
+        /** @brief The fixed frame time in seconds, or 0 when the clock follows real time. */
+        double fixed_frame_time() const;
+
+        /**
          * @brief Pauses the game (time scale 0) or resumes it at the last
          *        positive scale it ran at (1 if it never ran at another);
          *        applies from the next tick. Pausing a paused clock and
@@ -192,5 +208,6 @@ namespace core
         double m_time_scale;
         double m_resume_time_scale; // the scale set_paused(false) restores
         int m_max_steps_per_frame;
+        double m_fixed_frame_time{0.0}; // 0 = follow the wall clock
     };
 } // namespace core

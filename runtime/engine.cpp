@@ -3,6 +3,7 @@
 
 #include <runtime/engine.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <stdexcept>
@@ -30,6 +31,7 @@
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/engine_settings.hpp>
+#include <runtime/frame_capture.hpp>
 #include <runtime/game_module.hpp>
 #include <runtime/overlay.hpp>
 #include <runtime/physics/physics_debug_draw.hpp>
@@ -176,6 +178,7 @@ namespace runtime
         settings = std::make_unique<engine_settings>(std::move(values));
         time = std::make_unique<core::time>();
         time->set_time_scale(static_cast<double>(settings->time.scale));
+        time->set_fixed_frame_time(static_cast<double>(settings->time.frame_time));
         // The frame's schedule; the engine adds its own systems in init(),
         // once every subsystem they run is up.
         systems = std::make_unique<runtime::scheduler>(*time);
@@ -304,6 +307,8 @@ namespace runtime
         render.shadows = &settings->shadows;
         render.post = &settings->post;
         renderer->init(render);
+        m_capture = std::make_unique<runtime::frame_capture>();
+        m_capture->init(settings->diagnostics);
         // The overlay draws through the window, the device and the
         // renderer's debug pass, all live from here on.
         if (m_overlay != nullptr)
@@ -364,6 +369,11 @@ namespace runtime
         // through.
         m_physics_debug.reset();
         physics->quit();
+        if (m_capture != nullptr)
+        {
+            m_capture->quit();
+            m_capture.reset();
+        }
         // Scene teardown is where the bulk of the asset handles drop; reclaim
         // the index slots they leave behind before the cache itself goes.
         const std::size_t swept = assets->collect_unused();
@@ -561,11 +571,19 @@ namespace runtime
         {
             systems->run_render_extract();
             // The device presents the frame at the end of renderer->render().
+            const auto render_start = std::chrono::steady_clock::now();
             renderer->render();
+            const double render_ms =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - render_start).count();
 
             // Counts rendered frames only, so a run stuck minimized never reaches its limit.
+            ++m_frames_rendered;
+            if (m_capture)
+            {
+                m_capture->after_frame(m_frames_rendered, *renderer, *systems, *time, render_ms);
+            }
             const unsigned int frame_limit = settings->diagnostics.frame_limit;
-            if (frame_limit != 0 && ++m_frames_rendered >= frame_limit)
+            if (frame_limit != 0 && m_frames_rendered >= frame_limit)
             {
                 LOG_INF("Frame limit of %u reached; requesting quit", frame_limit);
                 events->emit<core::quit_requested>();

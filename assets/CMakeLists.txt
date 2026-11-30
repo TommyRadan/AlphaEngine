@@ -18,6 +18,8 @@ target_sources(alpha_assets PRIVATE
     mesh_data.hpp
     mesh_generators.cpp
     mesh_generators.hpp
+    png_encode.cpp
+    png_encode.hpp
     tangent.cpp
     tangent.hpp
     texture_decode.cpp
