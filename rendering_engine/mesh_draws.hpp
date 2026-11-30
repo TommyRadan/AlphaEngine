@@ -46,8 +46,8 @@ namespace rendering_engine
         draw_item item{};
 
         // World bounds, meaningful only when @ref bounded; a proxy without
-        // bounds (or one whose material skins its vertices, which the bind
-        // pose would not bound) is never culled.
+        // bounds is never culled. A proxy whose material skins its vertices
+        // is bounded by @ref skinned_bounds, not by its bind-pose box.
         core::math::aabb bounds{};
         bool bounded{false};
 
@@ -64,6 +64,18 @@ namespace rendering_engine
         // an instanced one has instances to draw.
         bool drawable{false};
     };
+
+    /**
+     * @brief World box of a skinned proxy's geometry under its current joint
+     *        palette (@ref mesh_proxy::joints).
+     *
+     * The box @c assets::compute_skinned_bounds derives from the geometry's
+     * per-joint bind-pose boxes (@ref mesh_asset::joint_bounds), placed by
+     * the proxy's world matrix: conservative, so it never clips the posed
+     * mesh. False, leaving @p bounds alone, when the proxy has no geometry,
+     * no palette, or geometry without per-joint boxes.
+     */
+    bool skinned_bounds(const mesh_proxy& proxy, core::math::aabb& bounds);
 
     /**
      * @brief Builds the frame's @ref mesh_draw lists from a world's mesh
