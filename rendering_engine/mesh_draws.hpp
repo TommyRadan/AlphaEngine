@@ -54,9 +54,8 @@ namespace rendering_engine
         // The proxy's layer bits.
         uint32_t layer_mask{0};
 
-        // Whether the shadow passes draw it as an occluder (never while its
-        // material skins: the depth-only shadow pipelines have no skinned
-        // variant).
+        // Whether the shadow passes draw it as an occluder (a skinned one
+        // through their skinned depth-only pipeline).
         bool casts_shadow{false};
 
         // Whether @ref item is a draw: the proxy is visible, has geometry, a

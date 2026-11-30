@@ -487,8 +487,8 @@ namespace rendering_engine
         // editor-only helper never reaches a gameplay camera that has
         // narrowed its mask. One with world bounds is then tested against
         // the camera frustum and skipped when it lies wholly outside; one
-        // with no bounds (fullscreen effects, gizmos, skinned meshes) is
-        // always collected. The frustum is the camera's unjittered one —
+        // with no bounds (fullscreen effects, gizmos) is always collected.
+        // The frustum is the camera's unjittered one —
         // the TAA offset is a sub-pixel shift that no plane test could
         // tell apart. A survivor that has nothing to draw this frame (a
         // hidden helper, missing geometry) still counts as submitted.

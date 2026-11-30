@@ -399,12 +399,16 @@ namespace rendering_engine
         // Instanced casters rasterize with the same state through the
         // pipeline that reads their per-instance transform stream.
         m_instanced = create_instanced_shadow_pipeline(*m_device, m_light_layout, depth, blend, rasterizer, depth_bias);
+        // Skinned casters through the pipeline that poses them by their
+        // joint palette.
+        m_skinned = create_skinned_shadow_pipeline(*m_device, m_light_layout, depth, blend, rasterizer, depth_bias);
     }
 
     shadow_pass::~shadow_pass()
     {
         auto& gpu = *m_device;
         destroy_instanced_shadow_pipeline(*m_device, m_instanced);
+        destroy_skinned_shadow_pipeline(*m_device, m_skinned);
         if (m_pipeline.valid())
         {
             gpu.destroy(m_pipeline);
@@ -655,7 +659,7 @@ namespace rendering_engine
             // vertex strides are absorbed by the per-draw stride override.
             const uint32_t bit = 1u << static_cast<uint32_t>(cascade);
             shadow_caster_dispatch dispatch(
-                *pass_encoder, m_pipeline, m_instanced.pipeline, m_light_bind_groups[cascade]);
+                *pass_encoder, m_pipeline, m_instanced.pipeline, m_skinned.pipeline, m_light_bind_groups[cascade]);
             for (const auto& range : m_casters)
             {
                 if ((range.cascades & bit) == 0)

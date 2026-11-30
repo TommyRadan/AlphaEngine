@@ -35,6 +35,7 @@
 #include <span>
 
 #include <core/math/mat4.hpp>
+#include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 
@@ -99,6 +100,13 @@ namespace rendering_engine
     // A dynamic storage buffer for a skinned draw's joint palette with
     // room for @p joint_count matrices (at least one).
     gpu::buffer create_joint_buffer(gpu::device& device, size_t joint_count);
+
+    // The layout of a skinned draw's per-draw group: the joint palette, a
+    // storage buffer the vertex stage reads at
+    // @c shader_bindings::per_draw_joints. The standard material's skinning
+    // variants and the skinned shadow pipelines both build their per-draw
+    // slot from it, so a skinned draw's one group binds to either.
+    gpu::bind_group_layout_descriptor skinned_per_draw_layout_descriptor();
 
     // The per-draw bind group of a skinning variant: the joint palette
     // @p joints at @c shader_bindings::per_draw_joints, against @p layout.
