@@ -157,9 +157,9 @@ void runtime::node::update_subtree()
 
     if (m_store != nullptr)
     {
-        for (const component_entry& entry : m_components)
+        for (const uint32_t type : m_component_order)
         {
-            m_store->update(entry.type, entry.handle, *this);
+            m_store->update(type, component_handle_of(type), *this);
         }
     }
 
@@ -173,7 +173,7 @@ void runtime::node::set_store(component_store* store)
 {
     if (store != m_store)
     {
-        if (m_store != nullptr && !m_components.empty())
+        if (m_store != nullptr && !m_component_order.empty())
         {
             if (store == nullptr)
             {
@@ -182,9 +182,9 @@ void runtime::node::set_store(component_store* store)
             }
             else
             {
-                for (component_entry& entry : m_components)
+                for (const uint32_t type : m_component_order)
                 {
-                    entry.handle = m_store->migrate(entry.type, entry.handle, *store);
+                    m_component_index[type] = m_store->migrate(type, m_component_index[type], *store);
                 }
             }
         }
@@ -229,7 +229,7 @@ runtime::node_handle runtime::node::handle() const noexcept
 
 void runtime::node::remove_all_components()
 {
-    if (m_components.empty())
+    if (m_component_order.empty())
     {
         return;
     }
@@ -244,10 +244,10 @@ void runtime::node::remove_all_components()
 std::vector<std::type_index> runtime::node::component_types() const
 {
     std::vector<std::type_index> types;
-    types.reserve(m_components.size());
-    for (const component_entry& entry : m_components)
+    types.reserve(m_component_order.size());
+    for (const uint32_t type : m_component_order)
     {
-        types.push_back(entry.type);
+        types.push_back(component_type_info(type));
     }
     return types;
 }
@@ -258,21 +258,21 @@ void runtime::node::copy_components_from(node& source)
     {
         return;
     }
-    for (const component_entry& entry : source.m_components)
+    for (const uint32_t type : source.m_component_order)
     {
         component_handle handle = source.m_store->clone_into(
-            entry.type, entry.handle, *m_store, component_store::owner_record{this, &m_visit});
+            type, source.component_handle_of(type), *m_store, component_store::owner_record{this, &m_visit});
         if (!handle.valid())
         {
             continue;
         }
         // Record first, then attach, then hide if disabled: the order
         // add_component uses, so on_attach sees the node as it will be.
-        m_components.push_back(component_entry{entry.type, handle});
-        m_store->attach(entry.type, handle, *this);
+        record_component(type, handle);
+        m_store->attach(type, handle, *this);
         if (!m_effective_active)
         {
-            m_store->set_active(entry.type, handle, *this, false);
+            m_store->set_active(type, handle, *this, false);
         }
     }
 }
@@ -281,12 +281,33 @@ void runtime::node::release_components()
 {
     if (m_store != nullptr)
     {
-        for (const component_entry& entry : m_components)
+        for (const uint32_t type : m_component_order)
         {
-            m_store->erase(entry.type, entry.handle);
+            m_store->erase(type, component_handle_of(type));
         }
     }
-    m_components.clear();
+    m_component_order.clear();
+    m_component_index.clear();
+}
+
+void runtime::node::record_component(uint32_t type, component_handle handle)
+{
+    if (type >= m_component_index.size())
+    {
+        m_component_index.resize(static_cast<std::size_t>(type) + 1);
+    }
+    m_component_index[type] = handle;
+    m_component_order.push_back(type);
+}
+
+void runtime::node::forget_component(uint32_t type)
+{
+    if (type < m_component_index.size())
+    {
+        m_component_index[type] = component_handle{};
+    }
+    m_component_order.erase(std::remove(m_component_order.begin(), m_component_order.end(), type),
+                            m_component_order.end());
 }
 
 const core::string_id& runtime::node::name() const noexcept
@@ -412,9 +433,9 @@ void runtime::node::refresh_active(bool parent_effective)
 
     if (m_store != nullptr)
     {
-        for (const component_entry& entry : m_components)
+        for (const uint32_t type : m_component_order)
         {
-            m_store->set_active(entry.type, entry.handle, *this, effective);
+            m_store->set_active(type, component_handle_of(type), *this, effective);
         }
     }
 

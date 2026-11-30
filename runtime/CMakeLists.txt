@@ -3,6 +3,7 @@
 
 target_sources(alpha_world PRIVATE
     behavior.hpp
+    component.cpp
     component.hpp
     engine.cpp
     engine.hpp

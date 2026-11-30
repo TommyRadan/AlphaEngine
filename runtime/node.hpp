@@ -45,7 +45,9 @@ namespace runtime
      * component's lifetime — destroying the node, or calling
      * @ref remove_component, frees the pooled storage — while the store (the
      * subsystem) owns the *data*. This keeps component data contiguous in its
-     * subsystem and lets nodes stay small.
+     * subsystem and lets nodes stay small. The handles are indexed by
+     * @ref component_type_id, so @ref get_component and @ref has_component
+     * are an array lookup, however many components the node carries.
      *
      * **Ownership.** Nodes are normally owned by a scene: create them with
      * @c scene::create_node, retire them with @c scene::destroy_node, and
@@ -294,9 +296,10 @@ namespace runtime
             }
 
             remove_component<C>();
+            const uint32_t type = component_type_id<C>();
             component_handle handle =
                 m_store->insert<C>(std::move(value), component_store::owner_record{this, &m_visit});
-            m_components.push_back(component_entry{std::type_index(typeid(C)), handle});
+            record_component(type, handle);
 
             C* component = m_store->get<C>(handle);
             // Components that bridge to a subsystem (e.g. creating a render
@@ -316,7 +319,7 @@ namespace runtime
             // component so it matches the subtree's visibility.
             if (!m_effective_active)
             {
-                m_store->set_active(std::type_index(typeid(C)), handle, *this, false);
+                m_store->set_active(type, handle, *this, false);
             }
             return component;
         }
@@ -329,30 +332,15 @@ namespace runtime
             {
                 return nullptr;
             }
-            std::type_index type{typeid(C)};
-            for (const component_entry& entry : m_components)
-            {
-                if (entry.type == type)
-                {
-                    return m_store->get<C>(entry.handle);
-                }
-            }
-            return nullptr;
+            const component_handle handle = component_handle_of(component_type_id<C>());
+            return handle.valid() ? m_store->get<C>(handle) : nullptr;
         }
 
         /** @brief True when this node carries a @c C component. */
         template<typename C>
         bool has_component() const noexcept
         {
-            std::type_index type{typeid(C)};
-            for (const component_entry& entry : m_components)
-            {
-                if (entry.type == type)
-                {
-                    return true;
-                }
-            }
-            return false;
+            return component_handle_of(component_type_id<C>()).valid();
         }
 
         /**
@@ -374,19 +362,13 @@ namespace runtime
                 return;
             }
 
-            std::type_index type{typeid(C)};
-            for (auto it = m_components.begin(); it != m_components.end(); ++it)
+            const uint32_t type = component_type_id<C>();
+            const component_handle handle = component_handle_of(type);
+            if (m_store != nullptr)
             {
-                if (it->type == type)
-                {
-                    if (m_store != nullptr)
-                    {
-                        m_store->remove<C>(it->handle);
-                    }
-                    m_components.erase(it);
-                    return;
-                }
+                m_store->remove<C>(handle);
             }
+            forget_component(type);
         }
 
         /**
@@ -413,11 +395,17 @@ namespace runtime
         // pool slot, name and visit bookkeeping.
         friend struct scene;
 
-        struct component_entry
+        // The handle of this node's component of type @p type (a
+        // component_type_id), or an invalid one when it has none.
+        component_handle component_handle_of(uint32_t type) const noexcept
         {
-            std::type_index type;
-            component_handle handle;
-        };
+            return type < m_component_index.size() ? m_component_index[type] : component_handle{};
+        }
+
+        // Records / drops the component of type @p type in both the index
+        // and the order list.
+        void record_component(uint32_t type, component_handle handle);
+        void forget_component(uint32_t type);
 
         // Recomputes effective-active from @p parent_effective, dispatching
         // on_active_changed to this node's components when it flips, and recurses
@@ -452,7 +440,11 @@ namespace runtime
         node* m_parent;
         std::vector<node*> m_children;
         component_store* m_store;
-        std::vector<component_entry> m_components;
+        // Component type ids in the order the components were added; the
+        // handles live in m_component_index, indexed by type id (invalid
+        // where the node has no component of that type).
+        std::vector<uint32_t> m_component_order;
+        std::vector<component_handle> m_component_index;
         core::string_id m_name;
 
         // Scene-pool ownership (see owning_scene); m_pool_slot is meaningful
