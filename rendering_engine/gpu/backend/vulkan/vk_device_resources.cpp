@@ -51,22 +51,11 @@ namespace rendering_engine::gpu::backend::vulkan
 
     void vk_device::create_fallback_sampler()
     {
-        VkSamplerCreateInfo si{};
-        si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-        si.minFilter = VK_FILTER_LINEAR;
-        si.magFilter = VK_FILTER_LINEAR;
-        si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-        si.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-        si.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-        si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-        si.minLod = 0.0f;
-        si.maxLod = VK_LOD_CLAMP_NONE;
-        si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
-        si.maxAnisotropy = 1.0f;
-        if (!vk_check(vkCreateSampler(m_device.handle(), &si, nullptr, &m_fallback_sampler),
-                      "vkCreateSampler (fallback)"))
+        sampler_descriptor descriptor{};
+        descriptor.mipmap = mipmap_mode::linear;
+        m_fallback_sampler = cached_sampler(descriptor);
+        if (m_fallback_sampler == VK_NULL_HANDLE)
         {
-            m_fallback_sampler = VK_NULL_HANDLE;
             throw std::runtime_error{"vkCreateSampler (fallback) failed"};
         }
     }
@@ -111,23 +100,11 @@ namespace rendering_engine::gpu::backend::vulkan
                     s.object = VK_NULL_HANDLE;
                 }
             });
-        m_samplers.for_each(
-            [&](vk_sampler& s)
-            {
-                if (s.object != VK_NULL_HANDLE)
-                {
-                    vkDestroySampler(m_device.handle(), s.object, nullptr);
-                    s.object = VK_NULL_HANDLE;
-                }
-            });
+        m_samplers.for_each([&](vk_sampler& s) { s.object = VK_NULL_HANDLE; });
         m_textures.for_each(
             [&](vk_texture& t)
             {
-                if (t.default_sampler != VK_NULL_HANDLE)
-                {
-                    vkDestroySampler(m_device.handle(), t.default_sampler, nullptr);
-                    t.default_sampler = VK_NULL_HANDLE;
-                }
+                t.default_sampler = VK_NULL_HANDLE;
                 if (t.view != VK_NULL_HANDLE)
                 {
                     vkDestroyImageView(m_device.handle(), t.view, nullptr);

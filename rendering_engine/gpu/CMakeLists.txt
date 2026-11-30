@@ -16,6 +16,8 @@ target_sources(alpha_rhi PRIVATE
     render_target.hpp
     resource_state.cpp
     resource_state.hpp
+    sampler_cache.cpp
+    sampler_cache.hpp
     shader.hpp
     shader_bindings.hpp
     shader_compiler.cpp

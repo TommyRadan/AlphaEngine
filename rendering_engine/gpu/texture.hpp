@@ -67,12 +67,14 @@ namespace rendering_engine::gpu
         // uploaded asset.
         texture_usage usage{texture_usage_default};
 
-        // Per-texture sampler state. The backend bakes these onto the
-        // texture object at create time so a texture is fully
-        // configured by its descriptor and sampled correctly when its
-        // binding carries no separate @ref sampler. A standalone
-        // sampler bound to the same binding number (@c binding_kind::sampler)
-        // overrides this state for that draw.
+        // Per-texture sampler state: the sampler a binding of this
+        // texture is sampled through when the bind group names no
+        // standalone @ref sampler for it. The backend resolves it at
+        // create time to a shared sampler from its sampler cache
+        // (@c texture_sampler_descriptor in sampler_cache.hpp), so
+        // textures with the same state share one native sampler. A
+        // standalone sampler bound to the same binding number
+        // (@c binding_kind::sampler) overrides it for that group.
         filter_mode min_filter{filter_mode::linear};
         filter_mode mag_filter{filter_mode::linear};
         mipmap_mode mipmap_filter{mipmap_mode::none};
@@ -224,6 +226,9 @@ namespace rendering_engine::gpu
         // group, so the two entries belong together.
         bool compare_enabled{false};
         compare_function compare{compare_function::less_equal};
+
+        // Field-wise equality, the key equality of @c sampler_cache.
+        bool operator==(const sampler_descriptor&) const = default;
     };
 
     // A sub-rectangle of one mip level and one layer of a 2D or 2D-array
