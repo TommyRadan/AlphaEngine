@@ -503,8 +503,10 @@ namespace runtime
             [this](const frame_time&) { scenes->propagate_transforms(); });
 
         // Audio, from the settled poses; independent of the drawable, so it
-        // keeps playing while the window is minimized. The mixer runs on
-        // real time and plays its voices at the time scale.
+        // keeps being fed while the window is minimized. The poses, the time
+        // scale and every other change reach the mixer through its command
+        // queue; it mixes on the audio device's own thread, on real time,
+        // and plays its voices at the time scale.
         add(stage::audio,
             "audio_poses",
             order::audio_poses,
@@ -517,8 +519,8 @@ namespace runtime
                     *scenes, [](node& owner, audio_source_component& source) { source.sync(owner); });
             });
         add(stage::audio,
-            "audio_mix",
-            order::audio_mix,
+            "audio_sync",
+            order::audio_sync,
             always,
             [this](const frame_time& frame)
             {
