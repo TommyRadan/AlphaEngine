@@ -114,7 +114,15 @@ namespace runtime
         // every node leaving the scene drops out of the name index.
         int m_traversal_depth{0};
         std::vector<std::function<void()>> m_pending;
-        std::unordered_map<core::string_id, std::vector<node*>> m_name_index;
+        // The nodes sharing one name, as a list threaded through the nodes
+        // (node::m_name_prev / m_name_next), oldest first, so a node leaves
+        // it in O(1).
+        struct name_chain
+        {
+            node* first{nullptr};
+            node* last{nullptr};
+        };
+        std::unordered_map<core::string_id, name_chain> m_name_index;
         // Nodes this scene owns whose destroy command has run; freed once
         // every queue that could still name one has drained (this scene's,
         // or every scene's under a scene manager). Held as handles: a node

@@ -53,6 +53,7 @@ target_sources(alpha_tests PRIVATE
     runtime/scene_serializer_tests.cpp
     runtime/scene_tests.cpp
     runtime/scheduler_tests.cpp
+    runtime/transform_hierarchy_tests.cpp
 )
 
 # The repository root, where a test finds the project files under projects/.
