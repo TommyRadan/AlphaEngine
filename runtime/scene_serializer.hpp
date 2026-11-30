@@ -34,8 +34,10 @@
  * (w, x, y, z). Each component entry names a type registered in
  * @ref runtime::default_type_registry and its fields, encoded by kind
  * (runtime/reflection.hpp): numbers, booleans and strings as themselves,
- * vectors / colours / quaternions as arrays, enumerations by name, objects
- * (a material) as @c {"type", "fields"}. A behaviour is an entry like any
+ * vectors / colours / quaternions as arrays, a list of points as an array
+ * of them, enumerations by name, objects (a material) as
+ * @c {"type", "fields"}; a handle field (an animator's skeleton) has no
+ * data form and is not written. A behaviour is an entry like any
  * other, named by its registered behaviour type. The fields one object
  * carries beyond its type's (@c type_info::instance_fields — a scripted
  * behaviour's properties) are written into the same @c "fields" object and
