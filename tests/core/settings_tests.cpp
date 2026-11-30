@@ -573,3 +573,26 @@ TEST_CASE("load_settings: --help stops before any layer is applied")
     CHECK(result.help_requested);
     CHECK(values.count == 2);
 }
+
+TEST_CASE("load_settings: base layers apply in order, above the defaults and below settings.json")
+{
+    tests::temporary_directory directory;
+    directory.write_file("settings.json", R"({"sample": {"label": "file"}})");
+    const tests::scoped_environment_variable count{"ALPHAENGINE_TEST_COUNT", std::nullopt};
+    const tests::scoped_environment_variable label{"ALPHAENGINE_TEST_LABEL", std::nullopt};
+    const tests::scoped_environment_variable scale{"ALPHAENGINE_TEST_SCALE", std::nullopt};
+
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    // The count comes from the second layer, which overrides the first; the label from the settings file, which
+    // overrides both layers; the scale keeps its compiled default.
+    const std::vector<std::string> layers = {R"({"sample": {"count": 4, "label": "first layer"}})",
+                                             R"({"sample": {"count": 5, "label": "second layer"}})"};
+    const char* argv[] = {"alpha_tests", nullptr};
+    core::load_settings(registry, 1, const_cast<char* const*>(argv), [&] { return directory.path(); }, layers);
+    CHECK(values.count == 5);
+    CHECK(values.label == "file");
+    CHECK(values.scale == 1.0f);
+}
