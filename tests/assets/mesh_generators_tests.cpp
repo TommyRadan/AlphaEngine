@@ -34,16 +34,10 @@ namespace
         return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
     }
 
-    enum class winding
-    {
-        checked,
-        unchecked,
-    };
-
     // What every generated mesh must be: whole records of the tangent format, indexed triangles that only name
-    // vertices that exist, finite attributes, unit normals and bounds around every vertex; with
-    // winding::checked, also triangles wound counter-clockwise seen from the side their normals face.
-    void check_well_formed(const assets::mesh_data& mesh, winding order = winding::checked)
+    // vertices that exist, finite attributes, unit normals, bounds around every vertex and triangles wound
+    // counter-clockwise seen from the side their normals face.
+    void check_well_formed(const assets::mesh_data& mesh)
     {
         REQUIRE(mesh.format == assets::vertex_format::position_uv_normal_tangent);
         REQUIRE(mesh.vertex_stride == sizeof(record));
@@ -85,10 +79,6 @@ namespace
         }
         CHECK(outside == 0);
 
-        if (order == winding::unchecked)
-        {
-            return;
-        }
         std::size_t inward = 0;
         for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
         {
@@ -139,8 +129,7 @@ TEST_CASE("mesh generators: every shape at its defaults is well formed")
     }
     SUBCASE("capsule")
     {
-        // Wound clockwise seen from outside, unlike the other shapes, so its winding is not checked.
-        check_well_formed(shapes::generate(shapes::capsule{}), winding::unchecked);
+        check_well_formed(shapes::generate(shapes::capsule{}));
     }
     SUBCASE("circle")
     {
@@ -156,8 +145,7 @@ TEST_CASE("mesh generators: every shape at its defaults is well formed")
     }
     SUBCASE("cone")
     {
-        // The side wall's normals do not follow its slope, so its winding is not checked against them.
-        check_well_formed(shapes::generate(shapes::cone()), winding::unchecked);
+        check_well_formed(shapes::generate(shapes::cone()));
     }
     SUBCASE("plane")
     {
@@ -173,8 +161,7 @@ TEST_CASE("mesh generators: every shape at its defaults is well formed")
     }
     SUBCASE("torus")
     {
-        // Wound clockwise seen from outside, unlike the other shapes, so its winding is not checked.
-        check_well_formed(shapes::generate(shapes::torus{}), winding::unchecked);
+        check_well_formed(shapes::generate(shapes::torus{}));
     }
     SUBCASE("platonic solids")
     {
@@ -188,29 +175,29 @@ TEST_CASE("mesh generators: every shape at its defaults is well formed")
 TEST_CASE("mesh generators: shapes at other sizes and segment counts are well formed")
 {
     check_well_formed(shapes::generate(shapes::box{0.5f, 3.0f, 2.0f, 3, 1, 4}));
-    check_well_formed(shapes::generate(shapes::capsule{0.25f, 2.0f, 1, 3}), winding::unchecked);
+    check_well_formed(shapes::generate(shapes::capsule{0.25f, 2.0f, 1, 3}));
     check_well_formed(shapes::generate(shapes::circle{2.0f, 3, 0.0f, core::math::pi}));
     check_well_formed(shapes::generate(shapes::cubed_sphere{1}));
     check_well_formed(shapes::generate(shapes::cylinder{0.5f, 2.0f, 3.0f, 3, 4, true}));
     check_well_formed(shapes::generate(shapes::plane{3.0f, 0.5f, 7, 1}));
     check_well_formed(shapes::generate(shapes::ring{0.25f, 2.0f, 5, 3, 0.5f, core::math::pi}));
     check_well_formed(shapes::generate(shapes::sphere{2, 3}));
-    check_well_formed(shapes::generate(shapes::torus{2.0f, 0.25f, 3, 5, core::math::pi}), winding::unchecked);
+    check_well_formed(shapes::generate(shapes::torus{2.0f, 0.25f, 3, 5, core::math::pi}));
     check_well_formed(shapes::generate(shapes::icosahedron(3.0f, 2)));
 }
 
 TEST_CASE("mesh generators: zero segment counts are raised to the fewest that build a valid shape")
 {
     check_well_formed(shapes::generate(shapes::box{1.0f, 1.0f, 1.0f, 0, 0, 0}));
-    check_well_formed(shapes::generate(shapes::capsule{0.5f, 1.0f, 0, 0}), winding::unchecked);
+    check_well_formed(shapes::generate(shapes::capsule{0.5f, 1.0f, 0, 0}));
     check_well_formed(shapes::generate(shapes::circle{1.0f, 0}));
     check_well_formed(shapes::generate(shapes::cubed_sphere{0}));
     check_well_formed(shapes::generate(shapes::cylinder{1.0f, 1.0f, 1.0f, 0, 0}));
-    check_well_formed(shapes::generate(shapes::cone(1.0f, 1.0f, 0, 0)), winding::unchecked);
+    check_well_formed(shapes::generate(shapes::cone(1.0f, 1.0f, 0, 0)));
     check_well_formed(shapes::generate(shapes::plane{1.0f, 1.0f, 0, 0}));
     check_well_formed(shapes::generate(shapes::ring{0.5f, 1.0f, 0, 0}));
     check_well_formed(shapes::generate(shapes::sphere{0, 0}));
-    check_well_formed(shapes::generate(shapes::torus{1.0f, 0.4f, 0, 0}), winding::unchecked);
+    check_well_formed(shapes::generate(shapes::torus{1.0f, 0.4f, 0, 0}));
 
     // Each raised count builds and names the same geometry as the minimum it is raised to.
     const auto same = [](const auto& raised, const auto& minimum)
@@ -264,6 +251,56 @@ TEST_CASE("mesh generators: a plane is a flat grid facing +z")
     const core::math::aabb bounds = bounds_of(plane);
     CHECK(bounds.min == core::math::vec3{-2.0f, -1.0f, 0.0f});
     CHECK(bounds.max == core::math::vec3{2.0f, 1.0f, 0.0f});
+}
+
+TEST_CASE("mesh generators: a cylinder's side wall has its top radius at the top and meets its caps")
+{
+    const float half_height = 1.5f;
+    const assets::mesh_data mesh = shapes::generate(shapes::cylinder{0.5f, 2.0f, 2.0f * half_height, 8, 3});
+    check_well_formed(mesh);
+
+    // Every vertex at the top lies within the top radius, every vertex at the bottom on or within the bottom
+    // radius, and both rims are reached.
+    float top_reach = 0.0f;
+    float bottom_reach = 0.0f;
+    for (const record& vertex : records_of(mesh))
+    {
+        const float reach = std::sqrt(vertex.pos.x * vertex.pos.x + vertex.pos.z * vertex.pos.z);
+        if (std::abs(vertex.pos.y - half_height) < 1.0e-5f)
+        {
+            top_reach = std::max(top_reach, reach);
+        }
+        else if (std::abs(vertex.pos.y + half_height) < 1.0e-5f)
+        {
+            bottom_reach = std::max(bottom_reach, reach);
+        }
+    }
+    CHECK(top_reach == doctest::Approx(0.5f).epsilon(1.0e-4));
+    CHECK(bottom_reach == doctest::Approx(2.0f).epsilon(1.0e-4));
+
+    // A cone has its apex at the top, its base at the bottom, and side normals that face upwards.
+    const assets::mesh_data cone = shapes::generate(shapes::cone(1.0f, 2.0f));
+    check_well_formed(cone);
+    std::size_t wide_top = 0;
+    std::size_t downward_side = 0;
+    for (const record& vertex : records_of(cone))
+    {
+        const float reach = std::sqrt(vertex.pos.x * vertex.pos.x + vertex.pos.z * vertex.pos.z);
+        if (vertex.pos.y > 0.999f && reach > 1.0e-5f)
+        {
+            ++wide_top;
+        }
+        // The side wall's normals are the only ones neither straight up nor straight down.
+        if (std::abs(vertex.normal.y) < 0.999f && vertex.normal.y <= 0.0f)
+        {
+            ++downward_side;
+        }
+    }
+    CHECK(wide_top == 0);
+    CHECK(downward_side == 0);
+    const core::math::aabb bounds = bounds_of(cone);
+    CHECK(bounds.min.y == doctest::Approx(-1.0f));
+    CHECK(bounds.max.y == doctest::Approx(1.0f));
 }
 
 TEST_CASE("mesh generators: the sphere-like shapes lie on their sphere")
