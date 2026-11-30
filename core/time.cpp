@@ -20,8 +20,9 @@ namespace
 
 core::time::time(double fixed_delta_time, int max_steps_per_frame)
     : m_start{clock::now()}, m_previous_tick{m_start}, m_frame_count{0}, m_delta_time{0}, m_unscaled_delta_time{0},
-      m_total_time{0}, m_average_delta_time{0}, m_fixed_delta_time{fixed_delta_time}, m_accumulator{0},
-      m_time_scale{1.0}, m_resume_time_scale{1.0}, m_max_steps_per_frame{max_steps_per_frame}
+      m_max_delta_time{default_max_delta_time}, m_measured_delta_time{0}, m_total_time{0}, m_average_delta_time{0},
+      m_fixed_delta_time{fixed_delta_time}, m_accumulator{0}, m_time_scale{1.0}, m_resume_time_scale{1.0},
+      m_max_steps_per_frame{max_steps_per_frame}
 {
     // Written as !(x > 0) so a NaN step is rejected along with zero and negatives.
     if (!(fixed_delta_time > 0.0))
@@ -52,16 +53,20 @@ void core::time::perform_tick()
         // First frame: nothing precedes it, and measuring from construction
         // would report the whole engine bring-up as one enormous frame.
         m_unscaled_delta_time = 0.0;
+        m_measured_delta_time = 0.0;
     }
     else
     {
-        m_unscaled_delta_time = std::chrono::duration<double>(now - m_previous_tick).count();
+        const double measured = std::chrono::duration<double>(now - m_previous_tick).count();
+        m_measured_delta_time = measured;
+        // A fixed frame time is a chosen step, not a stall: it is not clamped,
+        // so the delta stays in step with the total time.
+        m_unscaled_delta_time = m_fixed_frame_time > 0.0 ? measured : std::min(measured, m_max_delta_time);
         // Seed the average with the first real frame time rather than ramping
         // up from zero, then blend each new sample in.
-        m_average_delta_time =
-            m_average_delta_time > 0.0
-                ? m_average_delta_time + k_average_weight * (m_unscaled_delta_time - m_average_delta_time)
-                : m_unscaled_delta_time;
+        m_average_delta_time = m_average_delta_time > 0.0
+                                   ? m_average_delta_time + k_average_weight * (measured - m_average_delta_time)
+                                   : measured;
     }
     m_delta_time = m_unscaled_delta_time * m_time_scale;
     m_total_time = std::chrono::duration<double>(now - m_start).count();
@@ -80,6 +85,21 @@ double core::time::unscaled_delta_time() const
     return m_unscaled_delta_time;
 }
 
+double core::time::max_delta_time() const
+{
+    return m_max_delta_time;
+}
+
+void core::time::set_max_delta_time(double seconds)
+{
+    // Written as !(x > 0) so a NaN is ignored along with zero and negatives.
+    if (!(seconds > 0.0))
+    {
+        return;
+    }
+    m_max_delta_time = seconds;
+}
+
 double core::time::total_time() const
 {
     return m_total_time;
@@ -92,11 +112,11 @@ uint32_t core::time::frame_count() const
 
 float core::time::current_fps() const
 {
-    if (m_unscaled_delta_time < k_min_fps_delta)
+    if (m_measured_delta_time < k_min_fps_delta)
     {
         return 0.0f;
     }
-    return static_cast<float>(1.0 / m_unscaled_delta_time);
+    return static_cast<float>(1.0 / m_measured_delta_time);
 }
 
 float core::time::average_fps() const

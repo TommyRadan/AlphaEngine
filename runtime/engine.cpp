@@ -179,6 +179,7 @@ namespace runtime
         time = std::make_unique<core::time>();
         time->set_time_scale(static_cast<double>(settings->time.scale));
         time->set_fixed_frame_time(static_cast<double>(settings->time.frame_time));
+        time->set_max_delta_time(static_cast<double>(settings->time.max_delta));
         // The frame's schedule; the engine adds its own systems in init(),
         // once every subsystem they run is up.
         systems = std::make_unique<runtime::scheduler>(*time);

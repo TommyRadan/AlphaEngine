@@ -13,6 +13,7 @@
 #include <string>
 
 #include <core/input.hpp>
+#include <core/time.hpp>
 #include <platform/window_settings.hpp>
 #include <rendering_engine/camera/camera_settings.hpp>
 #include <rendering_engine/graphics_settings.hpp>
@@ -115,6 +116,14 @@ namespace runtime
          *        Set from @c time.frame_time in settings.json, @c ALPHAENGINE_FRAME_TIME or @c --frame-time.
          */
         float frame_time{0.0f};
+
+        /**
+         * @brief The longest real time, in seconds, one frame reports (@c core::time::max_delta_time): after a
+         *        stall, a debugger break or a long hitch, per-frame updates, animation and audio take one step of at
+         *        most this long instead of jumping by the whole pause. Set from @c time.max_delta in settings.json,
+         *        @c ALPHAENGINE_TIME_MAX_DELTA or @c --time-max-delta.
+         */
+        float max_delta{static_cast<float>(core::time::default_max_delta_time)};
     };
 
     /**
