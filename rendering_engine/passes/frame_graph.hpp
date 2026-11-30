@@ -23,6 +23,13 @@
  * history) is kept too, unless that reader is the pass itself. Every other
  * enabled pass is culled: neither prepared nor recorded.
  *
+ * @par Transients
+ * A texture a running pass creates (@ref pass_io_builder::create) lives
+ * from that pass to the last running pass that reads that version of its
+ * name, the versions ending at a pass that writes the name without
+ * reading it; a pass that reads the name unordered keeps it alive for the
+ * whole frame. A culled or disabled creator allocates nothing.
+ *
  * @par Barriers
  * A use declared with a GPU state (@ref resource_use::state) is the state
  * the pass needs the resource's textures in when it starts. Every kept pass
@@ -66,9 +73,22 @@ namespace rendering_engine
         bool operator==(const planned_transition&) const = default;
     };
 
+    /// A transient texture of the compiled graph and its lifetime, in pass indices.
+    struct graph_transient
+    {
+        std::string name;
+        transient_texture_desc desc{};
+        size_t first{0};
+        size_t last{0};
+
+        bool operator==(const graph_transient&) const = default;
+    };
+
     /// What @ref compile_frame_graph decided, index for index with its input.
     struct compiled_graph
     {
+        /// The transients the passes that run create, in the order they are created.
+        std::vector<graph_transient> transients;
         /// Whether each pass runs: enabled and not culled.
         std::vector<bool> runs;
         /// Whether each pass was culled: enabled, but nothing kept reads what it writes.

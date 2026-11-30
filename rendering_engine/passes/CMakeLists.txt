@@ -29,6 +29,10 @@ target_sources(alpha_render PRIVATE
     skybox_pass.hpp
     spot_shadow_pass.cpp
     spot_shadow_pass.hpp
+    transient_aliasing.cpp
+    transient_aliasing.hpp
+    transient_pool.cpp
+    transient_pool.hpp
     ui_pass.cpp
     ui_pass.hpp
     view_globals.cpp
