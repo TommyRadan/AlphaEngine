@@ -828,20 +828,20 @@ namespace assets
                 description.occlusion_strength = material.occlusion_texture.scale;
             }
 
-            // What the renderer's standard material does not take, named
-            // once per material so a dull-looking import is not a mystery.
-            if (material.alpha_mode != cgltf_alpha_mode_opaque)
+            switch (material.alpha_mode)
             {
-                LOG_WRN("gltf: material '%s' of '%s' is not opaque; alpha blending / masking is not imported",
-                        description.name.c_str(),
-                        ctx.path_name());
+            case cgltf_alpha_mode_mask:
+                description.alpha_mode = gltf_alpha_mode::mask;
+                break;
+            case cgltf_alpha_mode_blend:
+                description.alpha_mode = gltf_alpha_mode::blend;
+                break;
+            default:
+                description.alpha_mode = gltf_alpha_mode::opaque;
+                break;
             }
-            if (material.double_sided)
-            {
-                LOG_WRN("gltf: material '%s' of '%s' is double-sided; the imported material culls back faces",
-                        description.name.c_str(),
-                        ctx.path_name());
-            }
+            description.alpha_cutoff = material.alpha_cutoff;
+            description.double_sided = material.double_sided != 0;
             return description;
         }
 

@@ -12,6 +12,7 @@
 
 #include <assets/gltf_importer.hpp>
 #include <assets/vertex.hpp>
+#include <core/log.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -64,6 +65,32 @@ namespace
     "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]
 })";
         return text;
+    }
+
+    // The triangle above with the materials in @p materials_json (a JSON array), its primitive drawn with the
+    // first.
+    std::string triangle_with_materials_gltf(const std::string& materials_json)
+    {
+        std::string text = triangle_gltf();
+        text.replace(text.find(R"("indices": 1})"), std::strlen(R"("indices": 1})"), R"("indices": 1, "material": 0})");
+        text.erase(text.rfind('}'));
+        text += R"(,
+    "materials": )" +
+                materials_json + "\n}";
+        return text;
+    }
+
+    // Whether the log ring holds a warning from the glTF importer.
+    bool importer_warned()
+    {
+        for (const core::logging::record& message : core::logging::recent_messages())
+        {
+            if (message.level >= core::logging::verbosity::warn && message.text.find("gltf:") != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 } // namespace
 
@@ -149,4 +176,38 @@ TEST_CASE("gltf importer: a model and its image file load from a directory with 
     REQUIRE(image.pixels.has_value());
     CHECK(image.pixels->get_width() == 1);
     CHECK(image.pixels->get_height() == 1);
+}
+
+TEST_CASE("gltf importer: alpha mode, alpha cutoff and double-sided are carried without a warning")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.write_file("alpha.gltf", triangle_with_materials_gltf(R"([
+        {"name": "leaves", "alphaMode": "MASK", "alphaCutoff": 0.25, "doubleSided": true},
+        {"name": "glass", "alphaMode": "BLEND"},
+        {"name": "fence", "alphaMode": "MASK"},
+        {"name": "stone"}
+    ])"));
+
+    core::logging::clear_recent_messages();
+    const assets::gltf_document document = assets::import_gltf(file);
+    CHECK_FALSE(importer_warned());
+
+    REQUIRE(document.materials.size() == 4);
+    const assets::gltf_material& leaves = document.materials[0];
+    CHECK(leaves.alpha_mode == assets::gltf_alpha_mode::mask);
+    CHECK(leaves.alpha_cutoff == doctest::Approx(0.25f));
+    CHECK(leaves.double_sided);
+
+    const assets::gltf_material& glass = document.materials[1];
+    CHECK(glass.alpha_mode == assets::gltf_alpha_mode::blend);
+    CHECK_FALSE(glass.double_sided);
+
+    // alphaCutoff defaults to 0.5 when a masked material names none.
+    const assets::gltf_material& fence = document.materials[2];
+    CHECK(fence.alpha_mode == assets::gltf_alpha_mode::mask);
+    CHECK(fence.alpha_cutoff == doctest::Approx(0.5f));
+
+    const assets::gltf_material& stone = document.materials[3];
+    CHECK(stone.alpha_mode == assets::gltf_alpha_mode::opaque);
+    CHECK_FALSE(stone.double_sided);
 }

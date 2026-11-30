@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <assets/gltf_importer.hpp>
+#include <rendering_engine/materials/pipeline_variant.hpp>
 
 namespace rendering_engine
 {
@@ -128,4 +129,16 @@ namespace rendering_engine
      * document the model keeps.
      */
     gltf_model upload_gltf(assets::gltf_document document, asset_cache& cache, renderer& renderer);
+
+    /**
+     * @brief The base material parameters a glTF material description asks
+     *        for: no back-face culling for a double-sided material, and
+     *        straight alpha blending (the transparent queue) for
+     *        @c alphaMode BLEND. The rest keep their defaults.
+     *
+     * @c alphaMode MASK is no parameter: @ref upload_gltf turns it into the
+     * standard material's alpha test (@ref standard_material::set_alpha_test)
+     * with the description's cutoff, and the material stays opaque.
+     */
+    material_params gltf_material_params(const assets::gltf_material& description);
 } // namespace rendering_engine

@@ -117,6 +117,9 @@ namespace rendering_engine
             material->set_roughness(std::clamp(description.roughness_factor, 0.0f, 1.0f));
             material->set_emissive(to_color(description.emissive_factor));
             material->set_emissive_intensity(std::max(description.emissive_strength, 0.0f));
+            material->set_params(gltf_material_params(description));
+            material->set_alpha_test(description.alpha_mode == assets::gltf_alpha_mode::mask);
+            material->set_alpha_cutoff(description.alpha_cutoff);
 
             // Each map binds the cache's texture, shared with the model's
             // textures and followed by a debug hot reload.
@@ -168,6 +171,18 @@ namespace rendering_engine
             return mesh != nullptr && mesh->format == assets::vertex_format::position_uv_normal_tangent_skin;
         }
     } // namespace
+
+    material_params gltf_material_params(const assets::gltf_material& description)
+    {
+        material_params params{};
+        params.double_sided = description.double_sided;
+        if (description.alpha_mode == assets::gltf_alpha_mode::blend)
+        {
+            params.transparent = true;
+            params.blending = blend_mode::normal;
+        }
+        return params;
+    }
 
     gltf_model upload_gltf(assets::gltf_document document, asset_cache& cache, renderer& renderer)
     {

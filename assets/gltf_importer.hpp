@@ -148,6 +148,17 @@ namespace assets
      * roughness / B metallic layout; its R channel is the occlusion only
      * when @ref occlusion_texture samples the same image.
      */
+    // How a glTF material's alpha is read (the material's @c alphaMode):
+    // ignored (@c opaque), compared with @ref gltf_material::alpha_cutoff
+    // to cut the surface out (@c mask), or blended over what is behind it
+    // (@c blend).
+    enum class gltf_alpha_mode
+    {
+        opaque,
+        mask,
+        blend,
+    };
+
     struct gltf_material
     {
         std::string name;
@@ -174,6 +185,14 @@ namespace assets
 
         // occlusionTexture.strength; 1 without an occlusion texture.
         float occlusion_strength{1.0f};
+
+        // alphaMode, and alphaCutoff (0.5 unless the file names one; read
+        // only for @c mask).
+        gltf_alpha_mode alpha_mode{gltf_alpha_mode::opaque};
+        float alpha_cutoff{0.5f};
+
+        // doubleSided: both faces are drawn, so back faces are not culled.
+        bool double_sided{false};
     };
 
     /**
