@@ -427,6 +427,9 @@ namespace runtime
             node_pool() = default;
             node_pool(const node_pool&) = delete;
             node_pool& operator=(const node_pool&) = delete;
+            node_pool(node_pool&&) = delete;
+            node_pool& operator=(node_pool&&) = delete;
+            ~node_pool();
 
             /** @brief Constructs a node in a free slot and reports the slot. */
             node& allocate(uint32_t& slot);
@@ -445,10 +448,21 @@ namespace runtime
         private:
             static constexpr std::size_t k_page_size = 64;
 
+            // Under AddressSanitizer a free slot is poisoned, so a command
+            // that still names a freed node is reported as a use after free;
+            // whether a slot is live is kept beside it for that reason.
             struct page
             {
+                page();
+
                 std::array<std::optional<node>, k_page_size> slots;
+                std::array<bool, k_page_size> live{};
             };
+
+            bool& is_live(uint32_t slot) const noexcept
+            {
+                return m_pages[slot / k_page_size]->live[slot % k_page_size];
+            }
 
             std::optional<node>& cell(uint32_t slot) const noexcept
             {
