@@ -93,14 +93,6 @@ namespace runtime
         }
     }
 
-    rigidbody_component rigidbody_component::clone() const
-    {
-        rigidbody_component copy{state().settings};
-        copy.m_state->linear_velocity = state().linear_velocity;
-        copy.m_state->angular_velocity = state().angular_velocity;
-        return copy;
-    }
-
     physics::rigidbody_settings rigidbody_component::settings() const
     {
         return state().settings;

@@ -61,16 +61,6 @@ namespace runtime
          */
         void on_active_changed(node& owner, bool active);
 
-        /**
-         * @brief A new, unattached listener component, for @c scene::clone.
-         *
-         * The copy attaches like any new listener when its cloned node is
-         * added to the tree (so, as the most recently attached, it wins a
-         * tie) and starts enabled; the cloned node's active state then
-         * applies as usual.
-         */
-        audio_listener_component clone() const;
-
         /** @brief Whether this component currently holds a listener registration. */
         bool is_attached() const noexcept
         {

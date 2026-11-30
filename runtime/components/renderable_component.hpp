@@ -48,8 +48,8 @@ namespace runtime
      *
      * The source is ready to draw once built (its geometry is uploaded when
      * set). Move-only, and not cloneable (a source cannot be copied
-     * generically): a clone of the node leaves it off, with the store's
-     * warning.
+     * generically): a clone of the node leaves a populated one off, with a
+     * warning (its registered @c uncopyable_reason).
      */
     struct renderable_component
     {

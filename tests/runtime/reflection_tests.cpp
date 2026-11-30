@@ -3,6 +3,8 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -11,14 +13,43 @@
 
 #include <nlohmann/json.hpp>
 
+#include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
+#include <rendering_engine/camera/orthographic_camera.hpp>
+#include <rendering_engine/camera/perspective_camera.hpp>
+#include <rendering_engine/lighting/ambient_light.hpp>
+#include <rendering_engine/lighting/directional_light.hpp>
+#include <rendering_engine/lighting/point_light.hpp>
+#include <rendering_engine/lighting/spot_light.hpp>
+#include <runtime/animation/animation_clip.hpp>
+#include <runtime/animation/skeleton.hpp>
+#include <runtime/components/animator_component.hpp>
+#include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_source_component.hpp>
+#include <runtime/components/behavior_component.hpp>
+#include <runtime/components/camera_component.hpp>
+#include <runtime/components/collider_component.hpp>
+#include <runtime/components/light_component.hpp>
+#include <runtime/components/mesh_component.hpp>
+#include <runtime/components/renderable_component.hpp>
+#include <runtime/components/rigidbody_component.hpp>
+#include <runtime/components/ui_element_component.hpp>
+#include <runtime/engine.hpp>
+#include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
+#include <runtime/scripting/lua_behavior.hpp>
+#include <runtime/scripting/script_host.hpp>
+#include <tests/support/test_support.hpp>
 
-// The registry's field model: fields held as a shared resource, handle fields and lists of points, and how a
-// scene file carries them.
+// The registry's field model (native copies, fields held as a shared resource, handle fields, lists of points)
+// and, through it, the clone, save and load of every built-in component. The built-in components reach the
+// engine as they attach, so those cases construct a runtime::engine without initialising it — no window, GPU
+// device, audio device or physics system comes up — and bring up only its scenes (and its script host, for a
+// scripted behaviour).
 
 namespace
 {
@@ -71,12 +102,73 @@ namespace
         runtime::scene scene;
     };
 
+    // An engine constructed but not initialised, with its scenes up (and its script host, for a scripted
+    // behaviour): what a built-in component reaches as it attaches.
+    struct engine_fixture
+    {
+        engine_fixture()
+        {
+            engine.scripts->init(*engine.systems, *engine.input, *engine.time);
+            engine.scenes->init();
+        }
+
+        ~engine_fixture()
+        {
+            engine.scenes->quit();
+            engine.scripts->quit();
+        }
+
+        engine_fixture(const engine_fixture&) = delete;
+        engine_fixture& operator=(const engine_fixture&) = delete;
+
+        runtime::scene& scene()
+        {
+            return engine.scenes->persistent_scene();
+        }
+
+        runtime::engine engine{runtime::engine_settings{}};
+    };
+
     // The component entries @p target saves as.
     nlohmann::json saved_components(runtime::node& target)
     {
         const nlohmann::json document = nlohmann::json::parse(runtime::save_subtree(target).to_string());
         return document["nodes"][0]["components"];
     }
+
+    // Saves @p source, loads it under the scene root, and checks that the copy saves the same; then clones it
+    // and checks the same of the clone. Returns the saved entries.
+    nlohmann::json check_round_trip(runtime::scene& scene, runtime::node& source)
+    {
+        const runtime::prefab_document saved = runtime::save_subtree(source);
+        const nlohmann::json entries = saved_components(source);
+        for (const nlohmann::json& entry : entries)
+        {
+            CHECK_MESSAGE(!entry.contains("placeholder"), entry.dump());
+        }
+
+        const auto parsed = runtime::scene_document::parse(saved.to_string());
+        REQUIRE(parsed.has_value());
+        const std::vector<runtime::node*> loaded = runtime::instantiate(*parsed, scene.root);
+        REQUIRE(loaded.size() == 1);
+        CHECK(saved_components(*loaded.front()) == entries);
+
+        runtime::node& copy = scene.clone(source);
+        CHECK(saved_components(copy) == entries);
+        return entries;
+    }
+
+    constexpr const char* k_property_script = R"(
+local tuned = {
+    properties = {
+        speed = 1.5,
+        label = "default",
+        offset = vec3(0, 0, 0),
+    },
+}
+
+return tuned
+)";
 } // namespace
 
 REFLECT_TYPES()
@@ -102,6 +194,30 @@ REFLECT_TYPES()
         .when([](const resource_component& c) { return c.has_extra; })
         .uncopyable_reason([](const resource_component& c) -> std::string
                            { return c.copyable ? "" : "the test says it cannot be copied"; });
+}
+
+TEST_CASE("reflection: a clone shares a field held as a resource, copies handles, and resolves nothing")
+{
+    scene_fixture fixture;
+    runtime::node& source = fixture.scene.create_node(core::string_id{"source"});
+    resource_component original;
+    original.resource = std::make_shared<shared_resource>(shared_resource{"stone"});
+    original.opaque = std::make_shared<const int>(7);
+    original.points = {{1.0f, 2.0f, 3.0f}, {-0.5f, 0.25f, 1.0f / 3.0f}};
+    original.has_extra = true;
+    original.extra = 0.75f;
+    source.add_component(original);
+
+    g_resolved = 0;
+    runtime::node& copy = fixture.scene.clone(source);
+    const resource_component* cloned = copy.get_component<resource_component>();
+    REQUIRE(cloned != nullptr);
+    CHECK(cloned->resource == original.resource);
+    CHECK(cloned->opaque == original.opaque);
+    CHECK(cloned->points == original.points);
+    CHECK(cloned->has_extra);
+    CHECK(cloned->extra == 0.75f);
+    CHECK(g_resolved == 0);
 }
 
 TEST_CASE("reflection: a handle field is neither saved nor loaded, and a resource field resolves on load")
@@ -135,4 +251,315 @@ TEST_CASE("reflection: a handle field is neither saved nor loaded, and a resourc
     CHECK(restored->opaque == nullptr);
     CHECK(restored->points == original.points);
     CHECK(g_resolved == 1);
+}
+
+TEST_CASE("reflection: a component that cannot be copied is left off the clone")
+{
+    scene_fixture fixture;
+    runtime::node& source = fixture.scene.create_node(core::string_id{"source"});
+    resource_component original;
+    original.copyable = false;
+    source.add_component(original);
+
+    runtime::node& copy = fixture.scene.clone(source);
+    CHECK_FALSE(copy.has_component<resource_component>());
+}
+
+TEST_CASE("reflection: every built-in component type is registered under its scene-file name")
+{
+    const runtime::type_registry& registry = runtime::default_type_registry();
+    const std::vector<std::pair<const char*, std::type_index>> expected = {
+        {"camera", typeid(runtime::camera_component)},
+        {"light", typeid(runtime::light_component)},
+        {"mesh", typeid(runtime::mesh_component)},
+        {"renderable", typeid(runtime::renderable_component)},
+        {"ui_element", typeid(runtime::ui_element_component)},
+        {"animator", typeid(runtime::animator_component)},
+        {"rigidbody", typeid(runtime::rigidbody_component)},
+        {"collider", typeid(runtime::collider_component)},
+        {"audio_source", typeid(runtime::audio_source_component)},
+        {"audio_listener", typeid(runtime::audio_listener_component)},
+        {"lua_behavior", typeid(runtime::lua_behavior)},
+    };
+    for (const auto& [name, type] : expected)
+    {
+        const runtime::type_info* by_name = registry.find(name);
+        REQUIRE_MESSAGE(by_name != nullptr, name);
+        CHECK(registry.find(type) == by_name);
+    }
+}
+
+TEST_CASE("reflection: every built-in component saves, loads and clones to the same fields")
+{
+    namespace re = rendering_engine;
+    using builder = std::function<void(runtime::node&)>;
+    const std::vector<std::pair<const char*, builder>> cases = {
+        {"perspective camera",
+         [](runtime::node& n)
+         {
+             runtime::camera_component camera{std::make_unique<re::perspective_camera>(1.1f, 1.5f, 0.25f, 300.0f)};
+             camera.get()->set_priority(3);
+             camera.get()->set_main(true);
+             camera.offset().set_position(core::math::vec3{0.5f, 1.0f, -2.0f});
+             camera.offset().set_quaternion_exact(core::math::quat{0.5f, 0.5f, 0.5f, 0.5f});
+             camera.offset().set_scale(core::math::vec3{1.0f, 2.0f, 1.0f});
+             n.add_component(std::move(camera));
+         }},
+        {"orthographic camera",
+         [](runtime::node& n)
+         {
+             auto ortho = std::make_unique<re::orthographic_camera>();
+             ortho->set_x_magnification(4.0f);
+             ortho->set_y_magnification(2.5f);
+             ortho->set_near_clip(0.5f);
+             ortho->set_far_clip(64.0f);
+             n.add_component(runtime::camera_component{std::move(ortho)});
+         }},
+        {"ambient light",
+         [](runtime::node& n)
+         {
+             auto light = std::make_unique<re::ambient_light>();
+             light->color = core::math::vec3{0.1f, 0.2f, 0.3f};
+             light->intensity = 0.4f;
+             n.add_component(runtime::light_component{std::move(light)});
+         }},
+        {"directional light",
+         [](runtime::node& n)
+         {
+             auto light = std::make_unique<re::directional_light>();
+             light->intensity = 3.0f;
+             light->cast_shadow = true;
+             n.add_component(runtime::light_component{std::move(light)});
+         }},
+        {"point light",
+         [](runtime::node& n)
+         {
+             auto light = std::make_unique<re::point_light>();
+             light->range = 12.0f;
+             light->constant_attenuation = 0.5f;
+             light->linear_attenuation = 0.125f;
+             light->quadratic_attenuation = 0.0625f;
+             light->cast_shadow = true;
+             n.add_component(runtime::light_component{std::move(light)});
+         }},
+        {"spot light",
+         [](runtime::node& n)
+         {
+             auto light = std::make_unique<re::spot_light>();
+             light->color = core::math::vec3{1.0f, 0.5f, 0.25f};
+             light->range = 20.0f;
+             light->inner_angle = 0.25f;
+             light->outer_angle = 0.5f;
+             light->cast_shadow = true;
+             n.add_component(runtime::light_component{std::move(light)});
+         }},
+        {"empty mesh", [](runtime::node& n) { n.add_component(runtime::mesh_component{}); }},
+        {"empty renderable", [](runtime::node& n) { n.add_component(runtime::renderable_component{}); }},
+        {"empty ui element", [](runtime::node& n) { n.add_component(runtime::ui_element_component{}); }},
+        {"empty animator", [](runtime::node& n) { n.add_component(runtime::animator_component{}); }},
+        {"dynamic rigidbody",
+         [](runtime::node& n)
+         {
+             runtime::physics::rigidbody_settings settings;
+             settings.mass = 2.5f;
+             settings.friction = 0.25f;
+             settings.restitution = 0.5f;
+             settings.linear_damping = 0.125f;
+             settings.angular_damping = 0.75f;
+             settings.gravity_scale = 0.5f;
+             runtime::rigidbody_component body{settings};
+             body.set_linear_velocity(core::math::vec3{1.0f, 2.0f, 3.0f});
+             body.set_angular_velocity(core::math::vec3{0.0f, 0.5f, 0.0f});
+             n.add_component(std::move(body));
+         }},
+        {"kinematic rigidbody",
+         [](runtime::node& n)
+         {
+             runtime::physics::rigidbody_settings settings;
+             settings.type = runtime::physics::body_type::kinematic_body;
+             n.add_component(runtime::rigidbody_component{settings});
+         }},
+        {"box collider",
+         [](runtime::node& n)
+         {
+             runtime::physics::collider_settings settings;
+             settings.fit_to_mesh = false;
+             settings.half_extents = core::math::vec3{1.0f, 2.0f, 0.5f};
+             settings.center = core::math::vec3{0.0f, 1.0f, 0.0f};
+             settings.is_trigger = true;
+             n.add_component(runtime::collider_component{settings});
+         }},
+        {"capsule collider",
+         [](runtime::node& n)
+         {
+             runtime::physics::collider_settings settings;
+             settings.shape = runtime::physics::collider_shape::capsule;
+             settings.fit_to_mesh = false;
+             settings.radius = 0.25f;
+             settings.half_height = 0.75f;
+             n.add_component(runtime::collider_component{settings});
+         }},
+        {"convex hull collider",
+         [](runtime::node& n)
+         {
+             n.add_component(runtime::collider_component::convex_hull(
+                 {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f / 3.0f}}));
+         }},
+        {"stereo audio source",
+         [](runtime::node& n)
+         {
+             runtime::audio_source_component::config settings;
+             settings.gain = 0.5f;
+             settings.pitch = 1.25f;
+             settings.loop = true;
+             settings.pan = -0.25f;
+             n.add_component(runtime::audio_source_component{settings});
+         }},
+        {"spatial audio source",
+         [](runtime::node& n)
+         {
+             runtime::audio_source_component::config settings;
+             settings.spatial = true;
+             settings.play_on_attach = true;
+             settings.min_distance = 2.0f;
+             settings.max_distance = 40.0f;
+             settings.rolloff = 0.5f;
+             n.add_component(runtime::audio_source_component{settings});
+         }},
+        {"audio listener", [](runtime::node& n) { n.add_component(runtime::audio_listener_component{}); }},
+    };
+
+    for (const auto& [name, build] : cases)
+    {
+        CAPTURE(name);
+        engine_fixture fixture;
+        runtime::node& source = fixture.scene().create_node(core::string_id{"source"});
+        build(source);
+        const nlohmann::json entries = check_round_trip(fixture.scene(), source);
+        CHECK(entries.size() == 1);
+    }
+}
+
+TEST_CASE("reflection: a clone of a light keeps every setting of its kind")
+{
+    engine_fixture fixture;
+    runtime::node& source = fixture.scene().create_node(core::string_id{"lamp"});
+    auto spot = std::make_unique<rendering_engine::spot_light>();
+    spot->color = core::math::vec3{0.25f, 0.5f, 1.0f};
+    spot->intensity = 4.0f;
+    spot->range = 9.0f;
+    spot->linear_attenuation = 0.2f;
+    spot->inner_angle = 0.3f;
+    spot->outer_angle = 0.6f;
+    spot->cast_shadow = true;
+    source.add_component(runtime::light_component{std::move(spot)});
+
+    runtime::node& copy = fixture.scene().clone(source);
+    const runtime::light_component* light = copy.get_component<runtime::light_component>();
+    REQUIRE(light != nullptr);
+    const auto* cloned = dynamic_cast<const rendering_engine::spot_light*>(light->get());
+    REQUIRE(cloned != nullptr);
+    CHECK(cloned->color == core::math::vec3{0.25f, 0.5f, 1.0f});
+    CHECK(cloned->intensity == 4.0f);
+    CHECK(cloned->range == 9.0f);
+    CHECK(cloned->linear_attenuation == 0.2f);
+    CHECK(cloned->inner_angle == 0.3f);
+    CHECK(cloned->outer_angle == 0.6f);
+    CHECK(cloned->cast_shadow);
+}
+
+TEST_CASE("reflection: a clone of an animator shares its rig and copies its state machine")
+{
+    engine_fixture fixture;
+    auto skeleton = std::make_shared<const runtime::animation::skeleton>(
+        std::vector<runtime::animation::skeleton_joint>{runtime::animation::skeleton_joint{}});
+    auto clip = std::make_shared<const runtime::animation::animation_clip>(
+        "idle", std::vector<runtime::animation::joint_track>{});
+    runtime::animator_component animator{skeleton, {clip}};
+    REQUIRE(animator.add_state("idle", 0));
+    REQUIRE(animator.add_state("rest", 0, runtime::playback::once));
+    REQUIRE(animator.add_transition("idle", "tired", "rest", 0.0f));
+    REQUIRE(animator.set_state("idle"));
+
+    runtime::node& source = fixture.scene().create_node(core::string_id{"rigged"});
+    source.add_component(std::move(animator));
+
+    runtime::node& copy = fixture.scene().clone(source);
+    runtime::animator_component* cloned = copy.get_component<runtime::animator_component>();
+    REQUIRE(cloned != nullptr);
+    CHECK(cloned->skeleton() == skeleton);
+    REQUIRE(cloned->clips().size() == 1);
+    CHECK(cloned->clips().front() == clip);
+    CHECK(cloned->current_state() == "idle");
+    CHECK(cloned->trigger("tired"));
+    CHECK(cloned->current_state() == "rest");
+
+    // A populated animator has no data form yet: a save keeps it as a placeholder.
+    CHECK(saved_components(source)[0].contains("placeholder"));
+}
+
+TEST_CASE("reflection: a clone of a scripted behaviour runs the same script with the same property values")
+{
+    tests::temporary_directory directory;
+    const std::string script = directory.write_file("tuned.lua", k_property_script).string();
+
+    engine_fixture fixture;
+    runtime::node& source = fixture.scene().create_node(core::string_id{"tuned"});
+    auto* original = runtime::add_behavior<runtime::lua_behavior>(source, *fixture.engine.scripts, script);
+    REQUIRE(original != nullptr);
+    REQUIRE(original->is_loaded());
+    REQUIRE(original->set_property("speed", runtime::field_value{4.25f}));
+    REQUIRE(original->set_property("label", runtime::field_value{std::string{"tuned"}}));
+    REQUIRE(original->set_property("offset", runtime::field_value{core::math::vec3{1.0f, 2.0f, 3.0f}}));
+
+    runtime::node& copy = fixture.scene().clone(source);
+    const runtime::behavior_component* holder = copy.get_component<runtime::behavior_component>();
+    REQUIRE(holder != nullptr);
+    REQUIRE(holder->size() == 1);
+    const auto* cloned = dynamic_cast<const runtime::lua_behavior*>(holder->at(0));
+    REQUIRE(cloned != nullptr);
+    CHECK(cloned != original);
+    CHECK(cloned->script() == original->script());
+    CHECK(saved_components(copy) == saved_components(source));
+    const std::optional<runtime::field_value> speed = cloned->property("speed");
+    REQUIRE(speed.has_value());
+    CHECK(std::get<float>(*speed) == 4.25f);
+
+    // A load into the same scene, through the same services, gives the same behaviour.
+    const auto parsed = runtime::scene_document::parse(runtime::save_subtree(source).to_string());
+    REQUIRE(parsed.has_value());
+    const std::vector<runtime::node*> loaded = runtime::instantiate(*parsed, fixture.scene().root);
+    REQUIRE(loaded.size() == 1);
+    CHECK(saved_components(*loaded.front()) == saved_components(copy));
+}
+
+TEST_CASE("reflection: a camera made with its scene's services keeps their field of view through a clone and a load")
+{
+    engine_fixture fixture;
+    // Not the compiled default, so a factory that missed the scene's services would show.
+    fixture.engine.settings->camera.field_of_view = 1.25f;
+
+    const runtime::type_info* camera_type = runtime::default_type_registry().find("camera");
+    REQUIRE(camera_type != nullptr);
+    runtime::node& source = fixture.scene().create_node(core::string_id{"eye"});
+    REQUIRE(camera_type->attach(source, nullptr));
+    auto field_of_view = [](runtime::node& target)
+    {
+        const runtime::camera_component* camera = target.get_component<runtime::camera_component>();
+        REQUIRE(camera != nullptr);
+        const auto* perspective = dynamic_cast<const rendering_engine::perspective_camera*>(camera->get());
+        REQUIRE(perspective != nullptr);
+        return perspective->get_field_of_view();
+    };
+    CHECK(field_of_view(source) == 1.25f);
+
+    runtime::node& copy = fixture.scene().clone(source);
+    CHECK(field_of_view(copy) == 1.25f);
+
+    const auto parsed = runtime::scene_document::parse(runtime::save_subtree(source).to_string());
+    REQUIRE(parsed.has_value());
+    const std::vector<runtime::node*> loaded = runtime::instantiate(*parsed, fixture.scene().root);
+    REQUIRE(loaded.size() == 1);
+    CHECK(field_of_view(*loaded.front()) == 1.25f);
+    CHECK(saved_components(copy) == saved_components(*loaded.front()));
 }

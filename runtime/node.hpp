@@ -444,7 +444,9 @@ namespace runtime
         void defer(std::function<void()> command);
 
         // Gives this (fresh) node a copy of every component on @p source that
-        // its type can copy, dispatching on_attach as add_component would.
+        // can be copied, dispatching on_attach as add_component would: a
+        // registered type through its reflected fields (type_info::copy), any
+        // other through its clone() or copy constructor.
         void copy_components_from(node& source);
 
         // Moves this node in or out of its scene's name index; called around

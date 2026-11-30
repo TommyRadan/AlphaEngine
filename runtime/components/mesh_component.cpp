@@ -41,22 +41,6 @@ runtime::mesh_component::mesh_component(std::shared_ptr<rendering_engine::materi
 {
 }
 
-runtime::mesh_component runtime::mesh_component::clone() const
-{
-    if (!m_drawn)
-    {
-        return mesh_component{};
-    }
-    if (m_private)
-    {
-        LOG_WRN("runtime::mesh_component::clone: a privately uploaded mesh cannot be copied; the clone draws nothing");
-        return mesh_component{};
-    }
-    mesh_component copy{m_material, m_mesh};
-    copy.m_owned_material = m_owned_material;
-    return copy;
-}
-
 std::optional<core::math::aabb> runtime::mesh_component::local_bounds() const
 {
     if (!m_drawn)

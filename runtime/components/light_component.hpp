@@ -88,17 +88,6 @@ namespace runtime
          */
         void on_active_changed(node& owner, bool active);
 
-        /**
-         * @brief A new component owning a light of the same kind and settings
-         *        (colour, intensity, attenuation, cone and shadow casting),
-         *        for @c scene::clone.
-         *
-         * The copy has no proxy, same as a fresh light_component; @ref
-         * on_attach creates one when the copy's node gets it, and the cloned
-         * node's active state then applies as usual.
-         */
-        light_component clone() const;
-
         /** @brief The owned light's settings, or @c nullptr for an empty component. */
         rendering_engine::light* get() const noexcept
         {

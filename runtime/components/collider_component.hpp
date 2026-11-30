@@ -77,8 +77,6 @@ namespace runtime
         void on_destroy();
         /** @brief Takes the body out of (or back into) the simulation with its node. */
         void on_active_changed(node& owner, bool active);
-        /** @brief A component with the same settings, for @c scene::clone. Listeners are not copied. */
-        collider_component clone() const;
 
         physics::collider_settings settings() const;
         /** @brief Replaces the shape and trigger flag; applied at the next step. */
