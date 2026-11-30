@@ -49,6 +49,14 @@
  * - Transitions whose subresources are adjacent mips of one layer, then
  *   identical mip runs of adjacent layers, are merged into one range.
  *
+ * @par Holds
+ * A use can be held (@ref resource_state_tracker::hold_texture): until
+ * the next @ref resource_state_tracker::take, @ref
+ * resource_state_tracker::rest_all leaves it where it is. A frame graph
+ * declares the state a pass enters each resource in and holds it, so the
+ * rest that opens the pass's first render pass returns everything else
+ * and keeps those, all in the one barrier the take issues.
+ *
  * @par Queue ownership
  * Each subresource has an owning queue (@ref queue_kind). A resource
  * handed to another queue family (async compute, a transfer queue) is
@@ -65,6 +73,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace rendering_engine::gpu
@@ -297,9 +306,20 @@ namespace rendering_engine::gpu
             uint64_t key, resource_state initial, resource_state resting, queue_kind from, resource_state state);
 
         /**
+         * @brief Keep @p range of texture @p key in the state it is in
+         *        through every @ref rest_all until the next @ref take or
+         *        @ref release_holds. Returns false, holding nothing, when
+         *        the range is empty or outside the texture.
+         */
+        bool hold_texture(uint64_t key, const texture_track_desc& desc, subresource_range range);
+
+        /// Drop every hold before the next @ref take does.
+        void release_holds() noexcept;
+
+        /**
          * @brief Return every subresource and buffer the command buffer
          *        moved out of its resting state back to it, except what
-         *        this queue has released.
+         *        this queue has released and what is held.
          */
         void rest_all();
 
@@ -310,7 +330,7 @@ namespace rendering_engine::gpu
          * @brief The transitions recorded since the last call, in the
          *        order they have to be issued: one barrier per batch.
          *        Transitions that order nothing (a read to the same read
-         *        state) are dropped.
+         *        state) are dropped. Releases every hold.
          */
         std::vector<transition_batch> take();
 
@@ -333,6 +353,8 @@ namespace rendering_engine::gpu
             // m_record_batch, valid while that batch is m_batch.
             uint32_t record{0};
             uint32_t record_batch{UINT32_MAX};
+            // Kept out of rest_all until the next take (see hold_texture).
+            bool held{false};
         };
 
         struct texture_entry
@@ -382,6 +404,8 @@ namespace rendering_engine::gpu
         std::unordered_map<uint64_t, texture_entry> m_textures;
         std::unordered_map<uint64_t, buffer_entry> m_buffers;
         std::vector<record> m_records;
+        // The texture subresources held, as (key, subresource index).
+        std::vector<std::pair<uint64_t, uint32_t>> m_held;
         // The barrier batch new records go into; an ownership transfer
         // opens a new one so no batch holds two transitions of one
         // subresource.

@@ -303,3 +303,47 @@ TEST_CASE("resource state: reset forgets every resource")
     CHECK_FALSE(tracker.has_pending());
     CHECK(tracker.texture_state(k_texture, 0, 0) == resource_state::undefined);
 }
+
+TEST_CASE("resource state: a held texture stays in its state through a rest until the next take")
+{
+    resource_state_tracker tracker;
+    tracker.use_texture(k_texture, sampled(), {}, resource_state::render_target);
+    tracker.use_texture(k_other_texture, sampled(), {}, resource_state::render_target);
+    tracker.take();
+
+    // The held texture moves into its new state; the rest that follows
+    // returns only the other one, in the same batch.
+    tracker.use_texture(k_texture, sampled(), {}, resource_state::storage);
+    REQUIRE(tracker.hold_texture(k_texture, sampled(), {}));
+    tracker.rest_all();
+    const auto transitions = single_batch(tracker.take());
+    REQUIRE(transitions.size() == 2);
+    CHECK(tracker.texture_state(k_texture, 0, 0) == resource_state::storage);
+    CHECK(tracker.texture_state(k_other_texture, 0, 0) == resource_state::shader_read);
+
+    // The take released the hold: the next rest returns it too.
+    tracker.rest_all();
+    const auto rested = single_batch(tracker.take());
+    REQUIRE(rested.size() == 1);
+    CHECK(rested[0].key == k_texture);
+    CHECK(rested[0].before == resource_state::storage);
+    CHECK(rested[0].after == resource_state::shader_read);
+}
+
+TEST_CASE("resource state: releasing the holds lets a rest return what was held")
+{
+    resource_state_tracker tracker;
+    tracker.use_texture(k_texture, sampled(), {}, resource_state::render_target);
+    tracker.hold_texture(k_texture, sampled(), {});
+    tracker.release_holds();
+    tracker.rest_all();
+    // Moved out and back within one batch: nothing to issue.
+    CHECK(tracker.take().empty());
+    CHECK(tracker.texture_state(k_texture, 0, 0) == resource_state::shader_read);
+}
+
+TEST_CASE("resource state: holding a range outside the texture holds nothing")
+{
+    resource_state_tracker tracker;
+    CHECK_FALSE(tracker.hold_texture(k_texture, sampled(), single_subresource(1, 0)));
+}
