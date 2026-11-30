@@ -2,10 +2,12 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -44,6 +46,22 @@ namespace
 
     // Buffered lines past which the buffer is written out before the next flush point.
     constexpr std::size_t k_buffer_limit = std::size_t{64} * 1024;
+
+    // Category names the per-category level cache (see level_for) holds, and how many slots a lookup probes.
+    constexpr std::size_t k_level_cache_size = 64;
+    constexpr std::size_t k_level_cache_probes = 4;
+
+    // One cached category: its name, by address (the LOG_CATEGORY literal of a translation unit), and a stamp that
+    // packs the generation of the overrides it was resolved against with the level it resolved to.
+    struct level_cache_entry
+    {
+        std::atomic<const char*> category{nullptr};
+        std::atomic<std::uint64_t> stamp{0};
+    };
+
+    // The level part of a cache stamp: 0 for "no override, use the global level", else the override plus one.
+    constexpr std::uint64_t k_stamp_level_bits = 8;
+    constexpr std::uint64_t k_stamp_level_mask = (std::uint64_t{1} << k_stamp_level_bits) - 1;
 
     // Writes @p text to the process's standard error with the OS's own write call, below the C library's stream
     // lock, which a crashing thread may hold.
@@ -96,12 +114,16 @@ namespace
         // Told about every level change (see set_level_observer).
         std::atomic<core::logging::level_observer> level_observer{nullptr};
 
-        // Level filter. The global level is read on every message without a lock; the per-category overrides are
-        // consulted (under level_mutex) only while at least one exists.
+        // Level filter. The global level is read on every message without a lock. While at least one per-category
+        // override exists, a message's category is looked up in level_cache, also without a lock; only a category
+        // the cache has not seen since the overrides last changed takes level_mutex to compare names. Changing the
+        // overrides bumps category_generation, which every cached entry carries, so stale entries stop matching.
         std::atomic<verbosity> global_level{k_default_level};
         std::atomic<bool> has_category_levels{false};
         std::mutex level_mutex;
         std::vector<std::pair<std::string, verbosity>> category_levels;
+        std::atomic<std::uint32_t> category_generation{1};
+        std::array<level_cache_entry, k_level_cache_size> level_cache;
 
         // Bounded ring of the most recent messages for an in-engine console.
         std::mutex ring_mutex;
@@ -529,6 +551,7 @@ void core::logging::set_category_level(const char* category, verbosity level)
         {
             s.category_levels.emplace_back(category, level);
         }
+        s.category_generation.fetch_add(1);
         s.has_category_levels.store(true, std::memory_order_relaxed);
     }
     notify_level_observer();
@@ -540,6 +563,7 @@ void core::logging::clear_category_levels()
     {
         std::lock_guard<std::mutex> lock{s.level_mutex};
         s.category_levels.clear();
+        s.category_generation.fetch_add(1);
         s.has_category_levels.store(false, std::memory_order_relaxed);
     }
     notify_level_observer();
@@ -548,18 +572,70 @@ void core::logging::clear_category_levels()
 core::logging::verbosity core::logging::level_for(const char* category)
 {
     auto& s = state();
-    if (category != nullptr && s.has_category_levels.load(std::memory_order_relaxed))
+    if (category == nullptr || !s.has_category_levels.load(std::memory_order_relaxed))
     {
-        std::lock_guard<std::mutex> lock{s.level_mutex};
-        for (const auto& [name, level] : s.category_levels)
+        return s.global_level.load(std::memory_order_relaxed);
+    }
+
+    const auto decode = [&s](std::uint64_t stamp)
+    {
+        const std::uint64_t encoded = stamp & k_stamp_level_mask;
+        return encoded == 0 ? s.global_level.load(std::memory_order_relaxed)
+                            : static_cast<verbosity>(static_cast<int>(encoded) - 1);
+    };
+
+    // The fast path: the category's address, hashed into the cache. An entry is read as stamp, name, stamp, and
+    // trusted only when both stamps agree and carry the current generation, so a concurrent writer (which zeroes
+    // the stamp, writes the name, then the new stamp) is never half-seen with a level that is not the name's.
+    const auto address = reinterpret_cast<std::uintptr_t>(category);
+    const std::size_t home = static_cast<std::size_t>((address >> 3) * 0x9E3779B97F4A7C15ull >> 32);
+    std::uint32_t generation = s.category_generation.load();
+    for (std::size_t probe = 0; probe < k_level_cache_probes; ++probe)
+    {
+        const level_cache_entry& entry = s.level_cache[(home + probe) & (k_level_cache_size - 1)];
+        const std::uint64_t before = entry.stamp.load();
+        const char* const name = entry.category.load();
+        const std::uint64_t after = entry.stamp.load();
+        if (name == category && before == after && (before >> k_stamp_level_bits) == generation)
         {
-            if (name == category)
-            {
-                return level;
-            }
+            return decode(before);
+        }
+        if (name == nullptr)
+        {
+            break;
         }
     }
-    return s.global_level.load(std::memory_order_relaxed);
+
+    // The slow path: compare the names under the lock, then cache the answer for this address.
+    std::lock_guard<std::mutex> lock{s.level_mutex};
+    generation = s.category_generation.load();
+    std::uint64_t encoded = 0;
+    for (const auto& [name, level] : s.category_levels)
+    {
+        if (name == category)
+        {
+            encoded = static_cast<std::uint64_t>(level) + 1;
+            break;
+        }
+    }
+    const std::uint64_t stamp = (static_cast<std::uint64_t>(generation) << k_stamp_level_bits) | encoded;
+    level_cache_entry* target = nullptr;
+    for (std::size_t probe = 0; probe < k_level_cache_probes && target == nullptr; ++probe)
+    {
+        level_cache_entry& entry = s.level_cache[(home + probe) & (k_level_cache_size - 1)];
+        const char* const name = entry.category.load();
+        if (name == category || name == nullptr || (entry.stamp.load() >> k_stamp_level_bits) != generation)
+        {
+            target = &entry;
+        }
+    }
+    if (target != nullptr)
+    {
+        target->stamp.store(0);
+        target->category.store(category);
+        target->stamp.store(stamp);
+    }
+    return decode(stamp);
 }
 
 bool core::logging::is_enabled(verbosity level, const char* category)

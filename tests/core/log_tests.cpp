@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <core/log.hpp>
 #include <tests/support/test_support.hpp>
@@ -87,6 +88,25 @@ namespace
     {
         return text.find(part) != std::string::npos;
     }
+
+    // Clears the per-category overrides and restores the global level when a test ends.
+    struct scoped_category_levels
+    {
+        scoped_category_levels() : m_level{core::logging::level()} {}
+
+        ~scoped_category_levels()
+        {
+            core::logging::clear_category_levels();
+        }
+
+        scoped_category_levels(const scoped_category_levels&) = delete;
+        scoped_category_levels& operator=(const scoped_category_levels&) = delete;
+        scoped_category_levels(scoped_category_levels&&) = delete;
+        scoped_category_levels& operator=(scoped_category_levels&&) = delete;
+
+    private:
+        tests::scoped_log_level m_level;
+    };
 } // namespace
 
 TEST_CASE("log: an unbuffered line reaches the sinks and is flushed as it is logged")
@@ -146,4 +166,61 @@ TEST_CASE("log: the crash path writes out the buffered lines")
     core::logging::flush_after_crash();
     CHECK(contains(captured.lines.text, "last words"));
     CHECK(captured.lines.flushes >= 1);
+}
+
+TEST_CASE("log: a category override applies by name, whatever the address of the name")
+{
+    scoped_category_levels restore;
+    core::logging::set_level(verbosity::info);
+    core::logging::set_category_level("log_gpu", verbosity::trace);
+
+    const std::string same_name{"log_gpu"};
+    CHECK(core::logging::level_for("log_gpu") == verbosity::trace);
+    CHECK(core::logging::level_for(same_name.c_str()) == verbosity::trace);
+    CHECK(core::logging::level_for("log_other") == verbosity::info);
+    // Looked up twice, so the second answer comes from the cache.
+    CHECK(core::logging::level_for("log_gpu") == verbosity::trace);
+    CHECK(core::logging::level_for("log_other") == verbosity::info);
+    CHECK(core::logging::is_enabled(verbosity::trace, "log_gpu"));
+    CHECK_FALSE(core::logging::is_enabled(verbosity::debug, "log_other"));
+}
+
+TEST_CASE("log: a cached category follows later changes to its override and to the global level")
+{
+    scoped_category_levels restore;
+    core::logging::set_level(verbosity::info);
+    core::logging::set_category_level("log_cached", verbosity::warn);
+    CHECK(core::logging::level_for("log_cached") == verbosity::warn);
+    CHECK(core::logging::level_for("log_plain") == verbosity::info);
+
+    core::logging::set_category_level("log_cached", verbosity::debug);
+    CHECK(core::logging::level_for("log_cached") == verbosity::debug);
+
+    // A category with no override reads the global level, even when cached before the change.
+    core::logging::set_level(verbosity::error);
+    CHECK(core::logging::level_for("log_plain") == verbosity::error);
+
+    core::logging::clear_category_levels();
+    CHECK(core::logging::level_for("log_cached") == verbosity::error);
+}
+
+TEST_CASE("log: many categories resolve correctly past the size of the level cache")
+{
+    scoped_category_levels restore;
+    core::logging::set_level(verbosity::info);
+    core::logging::set_category_level("log_cat_7", verbosity::trace);
+
+    std::vector<std::string> names;
+    for (int i = 0; i < 200; ++i)
+    {
+        names.push_back("log_cat_" + std::to_string(i));
+    }
+    for (int round = 0; round < 2; ++round)
+    {
+        for (const std::string& name : names)
+        {
+            const verbosity expected = name == "log_cat_7" ? verbosity::trace : verbosity::info;
+            CHECK(core::logging::level_for(name.c_str()) == expected);
+        }
+    }
 }
