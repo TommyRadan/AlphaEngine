@@ -253,16 +253,12 @@ void main()
         if (index < u_lights.counts.y)
         {
             int i = index;
-            float range = light.attenuation.x;
-            if (range > 0.0 && dist > range)
+            float atten = local_light_falloff(light, dist);
+            if (atten <= 0.0)
             {
                 continue;
             }
             vec3 L = toLight / max(dist, 0.0001);
-            float constant = light.attenuation.y;
-            float linear = light.attenuation.z;
-            float quadratic = light.attenuation.w;
-            float atten = 1.0 / (constant + linear * dist + quadratic * dist * dist);
             vec3 radiance = light.color.rgb * atten;
             float shadow = point_shadow(worldPosition, i, N, L);
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0);

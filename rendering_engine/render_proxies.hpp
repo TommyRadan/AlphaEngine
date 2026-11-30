@@ -94,11 +94,12 @@ namespace rendering_engine
         // the passes normalize it.
         core::math::vec3 direction{0.0f, 0.0f, -1.0f};
 
-        // Distance past which a point or spot light contributes nothing; 0
-        // means no hard cutoff.
+        // Distance at which a point or spot light's falloff is windowed to
+        // nothing (see shaders/include/lights.glsl); 0 means no range.
         float range{0.0f};
 
-        // Point and spot attenuation: 1 / (constant + linear*d + quadratic*d*d).
+        // Point and spot attenuation: 1 / (constant + linear*d + quadratic*d*d),
+        // times the range window.
         float constant_attenuation{1.0f};
         float linear_attenuation{0.0f};
         float quadratic_attenuation{1.0f};
