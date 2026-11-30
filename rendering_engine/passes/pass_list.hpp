@@ -201,6 +201,21 @@ namespace rendering_engine
          */
         void record(gpu::command_encoder& encoder, const frame_context& ctx, pass_hooks* hooks = nullptr) const;
 
+        /**
+         * @brief Record the passes from index @p first up to, not
+         *        including, @p last into @p encoder, as @ref record does
+         *        for the whole list; the hooks see the passes' indices in
+         *        the whole list.
+         */
+        void record_range(gpu::command_encoder& encoder,
+                          const frame_context& ctx,
+                          pass_hooks* hooks,
+                          size_t first,
+                          size_t last) const;
+
+        /// Index of the first pass in @p stage or a later stage, or size() when there is none.
+        size_t first_index_of(render_stage stage) const noexcept;
+
         /** @brief Calls @ref pass::resize on every pass, in order, enabled or not. */
         void resize(uint32_t width, uint32_t height) const;
 

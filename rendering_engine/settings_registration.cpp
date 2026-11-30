@@ -146,17 +146,22 @@ namespace rendering_engine
             .with_help("  --parallel-draw-threshold <n>\n"
                        "                           draws above which the scene pass records in parallel\n"
                        "                           on vulkan (and per recording chunk); 0 disables\n");
+        graphics_section.add_flag("split_submit", &graphics_settings::split_submit)
+            .with_env("ALPHAENGINE_SPLIT_SUBMIT")
+            .with_cli("--split-submit", core::settings_cli_style::presence)
+            .with_help("  --split-submit           submit each frame as two command buffers\n");
         graphics_section.set_log_resolved(
             [](const graphics_settings& s)
             {
                 LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s depth_prepass=%s anisotropy=%u "
-                        "frames_in_flight=%u parallel_draw_threshold=%u",
+                        "frames_in_flight=%u parallel_draw_threshold=%u split_submit=%s",
                         graphics_backend_name(s.backend),
                         core::on_off(s.temporal_aa),
                         core::on_off(s.depth_prepass),
                         s.anisotropy,
                         s.frames_in_flight,
-                        s.parallel_draw_threshold);
+                        s.parallel_draw_threshold,
+                        core::on_off(s.split_submit));
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);

@@ -225,6 +225,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // can flip it at runtime.
     auto depth_pre = std::make_unique<depth_prepass>(device);
     m_depth_prepass_enabled = graphics.depth_prepass;
+    m_split_submit = graphics.split_submit;
     // The material library below is built against the same per-frame
     // layout the scene pass binds at slot 0, and so is the volumetric
     // fog's march.
@@ -571,12 +572,25 @@ void rendering_engine::renderer::render()
     }
 
     // One encoder records the pass list in order — each pass in a debug
-    // group and between the profiler's timestamps — then submits.
+    // group and between the profiler's timestamps — then submits. With
+    // split_submit the shadow and scene stages go in a first encoder,
+    // submitted before the rest of the list is recorded into a second.
     auto encoder = gpu.create_command_encoder();
     m_gpu_profiler.begin_frame(*encoder);
     {
         PROFILE_SCOPE("passes record");
-        m_passes.record(*encoder, ctx, &m_gpu_profiler);
+        if (m_split_submit)
+        {
+            const size_t split = m_passes.first_index_of(render_stage::post);
+            m_passes.record_range(*encoder, ctx, &m_gpu_profiler, 0, split);
+            gpu.submit(std::move(encoder));
+            encoder = gpu.create_command_encoder();
+            m_passes.record_range(*encoder, ctx, &m_gpu_profiler, split, m_passes.size());
+        }
+        else
+        {
+            m_passes.record(*encoder, ctx, &m_gpu_profiler);
+        }
     }
     m_gpu_profiler.end_frame(*encoder);
     {
