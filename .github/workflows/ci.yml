@@ -42,13 +42,18 @@ env:
 # compiled objects at per-translation-unit granularity instead.
 
 jobs:
+  # The Linux jobs run on ubuntu-24.04, not ubuntu-latest: the format,
+  # naming and Clang build checks are written against clang-format 18,
+  # clang-tidy 18 and Clang 18 with libc++, and a newer image puts newer
+  # tools first on the path, which format differently and link libc++
+  # against a libunwind the image does not install.
   # ---------------------------------------------------------------------------
   # clang-format: style gate. Runs on Ubuntu with a pinned LLVM version so the
   # formatting output is deterministic. This job does not compile.
   # ---------------------------------------------------------------------------
   format:
     name: clang-format
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -109,7 +114,7 @@ jobs:
   # ---------------------------------------------------------------------------
   tidy:
     name: clang-tidy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -173,7 +178,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build-linux:
     name: build (linux-${{ matrix.compiler }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -284,7 +289,7 @@ jobs:
   # ---------------------------------------------------------------------------
   smoke:
     name: smoke (linux vulkan ${{ matrix.name }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
