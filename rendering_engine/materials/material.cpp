@@ -58,8 +58,16 @@ namespace rendering_engine
         // transparent queue), and a transparent key never writes depth
         // anyway. A variant that skips the test or the write must not be
         // pre-passed either: depth it never writes in the scene pass
-        // would otherwise start occluding other surfaces.
-        return m_template->descriptor().depth_prepass && !m_params.transparent && m_key.depth_test && m_key.depth_write;
+        // would otherwise start occluding other surfaces. An alpha-tested
+        // variant discards in its fragment stage, which the depth-only
+        // twin does not have, so it lays down its own depth instead.
+        return m_template->descriptor().depth_prepass && !m_params.transparent && m_key.depth_test &&
+               m_key.depth_write && !is_alpha_tested();
+    }
+
+    bool material::is_alpha_tested() const
+    {
+        return (m_key.keywords & keyword_bit(material_keyword::alpha_test)) != 0;
     }
 
     gpu::pipeline material::depth_prepass_pipeline(bool mirrored)

@@ -65,9 +65,16 @@ namespace rendering_engine
         // of the scene pass: the bound variant is in the opaque queue
         // (not @c transparent, so unblended), depth-tested and
         // depth-writing, and the template allows it
-        // (@ref material_template_descriptor::depth_prepass). Anything
-        // else keeps drawing with @ref pipeline in the scene pass alone.
+        // (@ref material_template_descriptor::depth_prepass), and not
+        // alpha-tested (@ref is_alpha_tested). Anything else keeps drawing
+        // with @ref pipeline in the scene pass alone.
         bool draws_in_depth_prepass() const;
+
+        // Whether the bound variant is alpha-tested (the @c ALPHA_TEST
+        // keyword): its fragment stage discards below the material's
+        // cutoff, so the shadow passes cast it through their alpha-tested
+        // pipeline, which binds @ref per_material_bind_group.
+        bool is_alpha_tested() const;
 
         // The depth-only twin of @ref pipeline(bool) the depth pre-pass
         // draws this instance with (@ref depth_prepass_variant): the same

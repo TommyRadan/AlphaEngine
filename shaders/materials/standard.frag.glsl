@@ -29,6 +29,8 @@
 //   WIREFRAME          unlit base colour, for the line-rasterized view
 //   NO_FOG             skip the fog blend (the material's fog flag is
 //                      off); the default variant is fogged
+//   ALPHA_TEST         discard where the surface alpha falls below the
+//                      cutoff (iblParams.z) and write the rest opaque
 // A variant without a keyword carries no sampling code for that map.
 
 #include "include/bindings.glsl"
@@ -58,7 +60,7 @@ layout(set = 2, binding = BINDING_MATERIAL_PARAMS, std140) uniform Material
     vec4 baseColor;
     vec4 emissive;  // rgb colour, a intensity
     vec4 params;    // x metalness, y roughness, z opacity, w occlusion strength
-    vec4 iblParams; // x enabled, y intensity
+    vec4 iblParams; // x enabled, y intensity, z alpha cutoff (ALPHA_TEST)
 } u_material;
 
 // Every map slot is declared so the per-material layout is the same for
@@ -150,9 +152,23 @@ void main()
     albedo *= albedoSample.rgb;
     alpha *= albedoSample.a;
 #endif
+#ifdef ALPHA_TEST
+    // Cut out: what passes the cutoff is fully opaque (glTF MASK). The
+    // discard itself waits for the end of the shader, so every implicit-
+    // derivative texture lookup and the dFdx / dFdy of the specular
+    // anti-aliasing run with the whole quad still active.
+    bool cutOut = alpha < u_material.iblParams.z;
+    alpha = 1.0;
+#endif
 
 #ifdef WIREFRAME
     // Edges read best flat: the tint alone, no lighting or fog.
+#ifdef ALPHA_TEST
+    if (cutOut)
+    {
+        discard;
+    }
+#endif
     fragColor = vec4(albedo, alpha);
     return;
 #endif
@@ -260,6 +276,12 @@ void main()
     vec3 color = ambient + Lo + emissive;
 #ifndef NO_FOG
     color = apply_fog(color, worldPosition, cameraPosition);
+#endif
+#ifdef ALPHA_TEST
+    if (cutOut)
+    {
+        discard;
+    }
 #endif
     fragColor = vec4(color, alpha);
 }

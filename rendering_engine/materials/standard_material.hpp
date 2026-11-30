@@ -195,6 +195,25 @@ namespace rendering_engine
         // selects the pipeline. Off by default.
         void set_skinned(bool enabled);
 
+        // Whether the surface is alpha-tested (cut out): on, the fragment
+        // stage discards where the surface alpha (the base colour's alpha
+        // times the albedo map's, times @ref material_params::opacity)
+        // falls below @ref set_alpha_cutoff, writes the rest fully opaque,
+        // and the shadow passes cut the caster out the same way. The
+        // instance rebinds to the @c ALPHA_TEST variant. Off by default;
+        // for a blended surface use @ref material_params::transparent
+        // instead.
+        void set_alpha_test(bool enabled);
+
+        // The alpha below which an alpha-tested surface is discarded (the
+        // glTF @c alphaCutoff); 0.5 by default. Read only while
+        // @ref set_alpha_test is on. Lives in the parameter block, so a
+        // change rebinds nothing.
+        void set_alpha_cutoff(float cutoff);
+
+        bool alpha_test() const;
+        float alpha_cutoff() const;
+
         // Whether the shaders currently sample each map (the keyword in
         // effect, not just whether an image was bound).
         bool has_tangents() const;
@@ -214,16 +233,16 @@ namespace rendering_engine
         void on_params_changed() override;
 
     private:
-        // Derive the keyword set from the bound maps and the tangent
-        // flag, and rebind the variant if it changed.
+        // Derive the keyword set from the bound maps and the tangent,
+        // skinning and alpha-test flags, and rebind the variant if it changed.
         void update_keywords();
 
         // (Re)create the per-material bind group against the current map
         // handles, then push the latest params into the UBO.
         void rebuild_bind_group();
 
-        // Push the PBR scalars, opacity and the IBL flags into the per-
-        // material UBO.
+        // Push the PBR scalars, opacity, the IBL flags and the alpha
+        // cutoff into the per-material UBO.
         void upload_params();
 
         assets::color m_base_color{255, 255, 255, 255};
@@ -235,6 +254,8 @@ namespace rendering_engine
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};
+        bool m_alpha_test{false};
+        float m_alpha_cutoff{0.5f};
 
         // One bound map: a private upload the instance owns, or a shared
         // cache texture it samples through the asset's current handle.
