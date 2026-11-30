@@ -19,6 +19,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/depth_utils.glsl
     include/fog.glsl
     include/ibl_common.glsl
+    include/light_clusters.glsl
     include/lights.glsl
     include/per_draw.glsl
     include/per_frame.glsl
@@ -51,6 +52,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/ibl_brdf_lut.comp.glsl
     passes/ibl_irradiance.comp.glsl
     passes/ibl_prefilter.comp.glsl
+    passes/light_clusters.comp.glsl
     passes/motion_blur.frag.glsl
     passes/shadow.vert.glsl
     passes/shadow_alpha.frag.glsl

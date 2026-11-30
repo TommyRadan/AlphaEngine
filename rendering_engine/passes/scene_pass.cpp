@@ -35,6 +35,12 @@ namespace rendering_engine
         constexpr uint32_t lights_binding = gpu::shader_bindings::lights;
         constexpr uint32_t local_lights_binding = gpu::shader_bindings::local_lights;
 
+        // The light cluster pass's grid and lists, which the lit materials
+        // walk for their fragment's cluster.
+        constexpr uint32_t light_cluster_params_binding = gpu::shader_bindings::light_cluster_params;
+        constexpr uint32_t light_clusters_binding = gpu::shader_bindings::light_clusters;
+        constexpr uint32_t light_cluster_indices_binding = gpu::shader_bindings::light_cluster_indices;
+
         // Directional shadow data shares the per-frame group.
         constexpr uint32_t shadow_map_binding = gpu::shader_bindings::shadow_map;
         constexpr uint32_t shadow_binding = gpu::shader_bindings::shadow;
@@ -112,6 +118,9 @@ namespace rendering_engine
         frame_layout_descriptor.entries.push_back(frame_block(view_globals_binding));
         frame_layout_descriptor.entries.push_back(frame_block(lights_binding));
         frame_layout_descriptor.entries.push_back({local_lights_binding, gpu::binding_kind::storage_buffer});
+        frame_layout_descriptor.entries.push_back({light_cluster_params_binding, gpu::binding_kind::uniform_buffer});
+        frame_layout_descriptor.entries.push_back({light_clusters_binding, gpu::binding_kind::storage_buffer});
+        frame_layout_descriptor.entries.push_back({light_cluster_indices_binding, gpu::binding_kind::storage_buffer});
         frame_layout_descriptor.entries.push_back(frame_block(shadow_binding));
         // The directional cascades are one depth array read through a
         // comparison sampler (sampler2DArrayShadow in the shaders): the
@@ -159,7 +168,8 @@ namespace rendering_engine
         return m_frame_layout;
     }
 
-    void scene_pass::update_frame_bind_groups(const directional_shadow_data* shadow,
+    void scene_pass::update_frame_bind_groups(const light_cluster_data& clusters,
+                                              const directional_shadow_data* shadow,
                                               const point_shadow_data* point_shadow,
                                               const spot_shadow_data* spot_shadow)
     {
@@ -175,7 +185,8 @@ namespace rendering_engine
         const gpu::texture spot_shadow_map = spot_shadow != nullptr ? spot_shadow->map : gpu::texture{};
         if (m_frame_bind_group.valid() && shadow_map == m_bound_shadow_map &&
             shadow_sampler == m_bound_shadow_sampler && point_shadow_map == m_bound_point_shadow_map &&
-            spot_shadow_map == m_bound_spot_shadow_map)
+            spot_shadow_map == m_bound_spot_shadow_map && clusters.params == m_bound_clusters.params &&
+            clusters.clusters == m_bound_clusters.clusters && clusters.indices == m_bound_clusters.indices)
         {
             return;
         }
@@ -209,6 +220,21 @@ namespace rendering_engine
         local_lights_slot.kind = gpu::binding_kind::storage_buffer;
         local_lights_slot.buffer_value = m_local_lights_buffer;
         frame_bind_group_descriptor.entries.push_back(local_lights_slot);
+
+        const auto cluster_slot = [](uint32_t binding, gpu::binding_kind kind, gpu::buffer buffer)
+        {
+            gpu::binding_value value{};
+            value.binding = binding;
+            value.kind = kind;
+            value.buffer_value = buffer;
+            return value;
+        };
+        frame_bind_group_descriptor.entries.push_back(
+            cluster_slot(light_cluster_params_binding, gpu::binding_kind::uniform_buffer, clusters.params));
+        frame_bind_group_descriptor.entries.push_back(
+            cluster_slot(light_clusters_binding, gpu::binding_kind::storage_buffer, clusters.clusters));
+        frame_bind_group_descriptor.entries.push_back(
+            cluster_slot(light_cluster_indices_binding, gpu::binding_kind::storage_buffer, clusters.indices));
 
         gpu::binding_value shadow_slot{};
         shadow_slot.binding = shadow_binding;
@@ -271,6 +297,7 @@ namespace rendering_engine
         m_bound_shadow_sampler = shadow_sampler;
         m_bound_point_shadow_map = point_shadow_map;
         m_bound_spot_shadow_map = spot_shadow_map;
+        m_bound_clusters = clusters;
     }
 
     void scene_pass::upload_frame_blocks(const frame_context& ctx,
@@ -423,7 +450,7 @@ namespace rendering_engine
         // The per-frame group exists from the first prepare on, camera or
         // not: the depth pre-pass, this pass and the passes that bind it
         // later in the frame all read it.
-        update_frame_bind_groups(shadow, point_shadow, spot_shadow);
+        update_frame_bind_groups(resources.get(frame_resources::light_clusters), shadow, point_shadow, spot_shadow);
 
         // Reset this frame's stats up front. The mesh proxy count is known
         // regardless of whether a camera is attached; the draw totals stay

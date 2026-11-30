@@ -207,6 +207,27 @@ namespace rendering_engine
     };
 
     /**
+     * @brief The light clusters of the view, as the light cluster pass
+     *        assigned them this frame (see @c lighting/light_clusters.hpp):
+     *        the buffers the scene pass binds in its per-frame group for
+     *        the lit materials.
+     */
+    struct light_cluster_data
+    {
+        // The grid's parameters (the LightClusterParams uniform block).
+        gpu::buffer params{};
+
+        // Each cluster's offset and count in @ref indices (uvec2).
+        gpu::buffer clusters{};
+
+        // The light-index list: each cluster's local light indices.
+        gpu::buffer indices{};
+
+        // The local lights the clusters were assigned from.
+        uint32_t light_count{0};
+    };
+
+    /**
      * @brief The keys of the renderer's and the built-in passes' resources.
      *
      * A custom pass looks these up and declares them like the built-in
@@ -268,6 +289,9 @@ namespace rendering_engine
         // depth down, holding the depth-only target it clears and fills:
         // the scene pass then loads that depth instead of clearing it.
         inline constexpr resource_key<gpu::render_target> depth_prepass{"depth_prepass"};
+
+        // The light cluster pass's lists, which the scene pass binds.
+        inline constexpr resource_key<light_cluster_data> light_clusters{"light_clusters"};
 
         // The scene pass's view (see @ref scene_view_data).
         inline constexpr resource_key<scene_view_data> scene_view{"scene_view"};

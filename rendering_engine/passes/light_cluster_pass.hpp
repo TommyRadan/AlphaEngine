@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include <core/math/vec4.hpp>
+#include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/lighting/light_clusters.hpp>
+#include <rendering_engine/passes/frame_resources.hpp>
+#include <rendering_engine/passes/pass.hpp>
+
+namespace rendering_engine
+{
+    /**
+     * @brief The view's light clusters, assigned on the GPU every frame
+     *        (clustered forward lighting; see @c lighting/light_clusters.hpp).
+     *
+     * A compute pass at the head of the scene stage. Its @ref prepare
+     * writes the cluster grid's parameters for the active camera (its view
+     * and unjittered projection) and the bounding spheres of the view's
+     * local lights (@ref frame_context::selected_lights, in the order the
+     * scene pass packs them: the points, then the spots); its @ref record
+     * dispatches @c shaders/passes/light_clusters.comp.glsl, one
+     * invocation per cluster, which lists every light whose sphere meets
+     * the cluster's view-space box. It publishes the parameters and the
+     * two lists as @ref frame_resources::light_clusters, which the scene
+     * pass binds in its per-frame group so the lit materials loop over
+     * their fragment's cluster only.
+     *
+     * The buffers are the view's: one set per view, sized for
+     * @ref light_cluster_count clusters of up to
+     * min(@ref max_lights_per_cluster, the local light budget) lights
+     * each. The lists are written by the dispatch and read by the scene's
+     * fragment stages later in the same command buffer: the render pass
+     * that opens next returns them to their resting read state, which
+     * orders the reads after the writes. Without a camera the pass keeps
+     * the last view's grid, as the scene pass keeps its view.
+     */
+    struct light_cluster_pass : pass
+    {
+        // @p local_light_budget is the most local lights a view selects
+        // (@c graphics_settings::local_light_budget), which sizes the
+        // bounds buffer and the per-cluster capacity.
+        light_cluster_pass(gpu::device& device, uint32_t local_light_budget);
+        ~light_cluster_pass() override;
+
+        light_cluster_pass(const light_cluster_pass&) = delete;
+        light_cluster_pass& operator=(const light_cluster_pass&) = delete;
+
+        void prepare(const frame_context& ctx) override;
+        void record(gpu::command_encoder& encoder, const frame_context& ctx) override;
+
+        const char* name() const override
+        {
+            return builtin_passes::light_clusters;
+        }
+
+        void declare_io(pass_io_builder& io) const override
+        {
+            io.write(frame_resources::light_clusters);
+        }
+
+    private:
+        gpu::device* m_device{nullptr};
+
+        uint32_t m_local_light_budget{1};
+        uint32_t m_lights_per_cluster{1};
+
+        gpu::shader_module m_shader{};
+        gpu::bind_group_layout m_layout{};
+        gpu::pipeline m_pipeline{};
+        gpu::bind_group m_bind_group{};
+
+        // The grid's parameters (rewritten every frame), the lights'
+        // bounding spheres (as far as this frame's lights reach), and the
+        // two lists the dispatch writes.
+        gpu::buffer m_params{};
+        gpu::buffer m_bounds{};
+        gpu::buffer m_clusters{};
+        gpu::buffer m_indices{};
+
+        // The last parameters built from a camera, written again on a
+        // frame without one.
+        gpu_light_cluster_params m_last_params{};
+
+        // Scratch for the bounds, reused across frames.
+        std::vector<core::math::vec4> m_bound_spheres;
+    };
+} // namespace rendering_engine

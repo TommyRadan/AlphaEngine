@@ -10,6 +10,8 @@ target_sources(alpha_render PRIVATE
     environment_probe.hpp
     light.cpp
     light.hpp
+    light_clusters.cpp
+    light_clusters.hpp
     light_selection.cpp
     light_selection.hpp
     packed_lights.cpp

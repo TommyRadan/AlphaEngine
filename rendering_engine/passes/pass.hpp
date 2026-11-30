@@ -43,6 +43,7 @@ namespace rendering_engine
         inline constexpr const char* shadow = "shadow";
         inline constexpr const char* point_shadow = "point_shadow";
         inline constexpr const char* spot_shadow = "spot_shadow";
+        inline constexpr const char* light_clusters = "light_clusters";
         inline constexpr const char* depth_prepass = "depth_prepass";
         inline constexpr const char* scene = "scene";
         inline constexpr const char* skybox = "skybox";

@@ -100,6 +100,16 @@ namespace rendering_engine::gpu::shader_bindings
     // 26 are spent by the volumetric fog above, so this resumes at 27.
     constexpr uint32_t local_lights = 27;
 
+    // Set 0, published by the light cluster pass and bound by the scene
+    // pass: the cluster grid's parameters, each cluster's offset and count
+    // in the light-index list, and that list. The cluster pass's compute
+    // kernel binds the same three, plus the local lights' bounding spheres
+    // it assigns from, in a set 0 of its own at these numbers.
+    constexpr uint32_t light_cluster_params = 28;
+    constexpr uint32_t light_clusters = 29;
+    constexpr uint32_t light_cluster_indices = 30;
+    constexpr uint32_t light_cluster_bounds = 31;
+
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to
     // gpu::bindless_group, bindless_texture_binding and
