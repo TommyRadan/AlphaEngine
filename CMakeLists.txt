@@ -162,13 +162,28 @@ target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app)
 # core/log.hpp), so -Wformat validates every LOG_* call site's
 # conversions against its arguments. MSVC has no equivalent outside
 # /analyze.
+# Compiler warnings for the first-party targets: -Wall -Wextra and a few
+# more on GCC / Clang, /W4 on MSVC. The fetched dependencies are not
+# configured through alpha_target_settings and keep their own flags.
+# ALPHAENGINE_WARNINGS_AS_ERRORS turns every warning into an error
+# (-Werror, /WX); CI builds with it on, so a new warning fails the job.
+option(ALPHAENGINE_WARNINGS_AS_ERRORS "Treat compiler warnings in first-party targets as errors" OFF)
+
 function(alpha_target_settings target)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
         target_compile_options(${target} PRIVATE -stdlib=libc++)
         target_link_options(${target} PRIVATE -stdlib=libc++)
     endif()
-    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-        target_compile_options(${target} PRIVATE -Wformat)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        target_compile_options(${target} PRIVATE /W4)
+        if(ALPHAENGINE_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wformat=2 -Wnon-virtual-dtor -Woverloaded-virtual)
+        if(ALPHAENGINE_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
     endif()
     # An executable exports its symbols (-rdynamic) outside Windows, so the
     # crash handler's backtrace_symbols names engine functions rather than
@@ -346,7 +361,7 @@ target_link_libraries(alpha_rhi PRIVATE
 
 # stb and cgltf — vendored single-header libraries behind the CPU asset
 # module's image, font and glTF decoders.
-target_include_directories(alpha_assets PRIVATE ${VENDOR_ROOT}stb/ ${VENDOR_ROOT}cgltf/)
+target_include_directories(alpha_assets SYSTEM PRIVATE ${VENDOR_ROOT}stb/ ${VENDOR_ROOT}cgltf/)
 
 # Vulkan — the GPU backend at rendering_engine/gpu/backend/vulkan/
 # links against the loader from the system Vulkan SDK.
@@ -701,6 +716,26 @@ target_link_libraries(alpha_tests PRIVATE Vulkan::Headers)
 if(APPLE)
     target_link_libraries(alpha_platform PRIVATE "-framework CoreFoundation -framework IOKit -framework CoreVideo")
 endif(APPLE)
+
+# The fetched libraries' headers are system headers to the engine
+# targets (-isystem, /external:I), so the first-party warning flags of
+# alpha_target_settings report only first-party code. A target made by
+# the dependency's own CMake carries plain include directories; listing
+# them as system ones as well switches the include flag.
+function(alpha_system_includes)
+    foreach(dependency IN LISTS ARGN)
+        get_target_property(aliased ${dependency} ALIASED_TARGET)
+        if(aliased)
+            set(dependency ${aliased})
+        endif()
+        get_target_property(directories ${dependency} INTERFACE_INCLUDE_DIRECTORIES)
+        if(directories)
+            set_property(TARGET ${dependency} APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES ${directories})
+        endif()
+    endforeach()
+endfunction()
+alpha_system_includes(SDL3::SDL3-static glm::glm nlohmann_json::nlohmann_json glslang::glslang glslang::SPIRV
+    glslang::glslang-default-resource-limits GPUOpen::VulkanMemoryAllocator imgui ktx_read doctest::doctest)
 
 # Every module's sources and links are in place: add the include checks.
 alpha_add_module_include_checks()
