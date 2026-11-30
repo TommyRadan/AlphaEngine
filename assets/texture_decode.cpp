@@ -4,6 +4,7 @@
 #include <assets/texture_decode.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <memory>
@@ -54,12 +55,28 @@ namespace assets
 
         // libktx builds the Basis transcoder's tables on first use behind an
         // unguarded static, so concurrent first transcodes on two workers
-        // would race. Transcodes (and ASTC decodes) are serialised instead;
-        // they are short next to the file read and inflate around them.
-        std::mutex& transcode_mutex()
+        // would race. Transcodes are serialised only until one has succeeded,
+        // which has built the tables (an early failure, on a malformed file,
+        // may return before it does); from then on every worker transcodes
+        // at once, and the release / acquire pair on the flag makes the
+        // tables visible to them. Each ASTC decode has a decoder context of
+        // its own and runs unserialised throughout.
+        std::atomic<bool> g_transcoder_ready{false};
+
+        KTX_error_code transcode_basis(ktxTexture2* texture, ktx_transcode_fmt_e target)
         {
-            static std::mutex mutex;
-            return mutex;
+            if (g_transcoder_ready.load(std::memory_order_acquire))
+            {
+                return ktxTexture2_TranscodeBasis(texture, target, 0);
+            }
+            static std::mutex first_transcode;
+            const std::lock_guard<std::mutex> lock{first_transcode};
+            const KTX_error_code result = ktxTexture2_TranscodeBasis(texture, target, 0);
+            if (result == KTX_SUCCESS)
+            {
+                g_transcoder_ready.store(true, std::memory_order_release);
+            }
+            return result;
         }
 
         [[noreturn]] void fail(const std::string& label, const std::string& reason)
@@ -273,11 +290,7 @@ namespace assets
         {
             const ktx_transcode_fmt_e target =
                 transcode_target(ktxTexture2_GetNumComponents(texture.get()), space, support);
-            KTX_error_code result = KTX_SUCCESS;
-            {
-                const std::lock_guard<std::mutex> lock{transcode_mutex()};
-                result = ktxTexture2_TranscodeBasis(texture.get(), target, 0);
-            }
+            const KTX_error_code result = transcode_basis(texture.get(), target);
             if (result != KTX_SUCCESS)
             {
                 fail(label, "Basis Universal transcode failed (" + error_text(result) + ")");
@@ -299,11 +312,7 @@ namespace assets
                          ? "the device cannot sample " + format_name(*format, space)
                          : "VkFormat " + std::to_string(texture->vkFormat) + " is not a format the engine uploads");
             }
-            KTX_error_code result = KTX_SUCCESS;
-            {
-                const std::lock_guard<std::mutex> lock{transcode_mutex()};
-                result = ktxTexture2_DecodeAstc(texture.get());
-            }
+            const KTX_error_code result = ktxTexture2_DecodeAstc(texture.get());
             format = file_format(texture->vkFormat);
             if (result != KTX_SUCCESS || !format.has_value() || is_block_compressed(*format))
             {
