@@ -8,27 +8,26 @@
 
 namespace
 {
-    // Source of world-matrix stamps (see transform::get_world_version).
-    // Starts at 1: a version of 0 means "never computed".
-    std::atomic<uint64_t> next_world_version{1};
+    // Source of local-pose stamps (see transform::get_version). Starts at
+    // 1, so no transform ever holds 0.
+    std::atomic<uint64_t> next_version{1};
 
-    uint64_t take_world_version()
+    uint64_t take_version()
     {
-        return next_world_version.fetch_add(1, std::memory_order_relaxed);
+        return next_version.fetch_add(1, std::memory_order_relaxed);
     }
 } // namespace
 
 core::transform::transform()
     : m_is_transform_matrix_dirty{true}, m_position{0.0f, 0.0f, 0.0f}, m_rotation{0.0f, 0.0f, 0.0f}, m_quaternion{},
-      m_scale{1.0f, 1.0f, 1.0f}, m_parent{nullptr}, m_local_version{1}, m_world_version{0}, m_seen_local_version{0},
-      m_seen_parent_world_version{0}
+      m_scale{1.0f, 1.0f, 1.0f}, m_version{take_version()}
 {
 }
 
 void core::transform::mark_local_dirty()
 {
     m_is_transform_matrix_dirty = true;
-    ++m_local_version;
+    m_version = take_version();
 }
 
 void core::transform::set_position(const core::math::vec3& position)
@@ -149,53 +148,13 @@ core::math::mat4 core::transform::get_transform_matrix() const
     return m_transform_matrix;
 }
 
-core::math::mat4 core::transform::get_world_matrix() const
+uint64_t core::transform::get_version() const
 {
-    const core::math::mat4 local = get_transform_matrix();
-
-    if (m_parent == nullptr)
-    {
-        // Recompute only when the local transform changed (or the cache was
-        // last built against a parent, i.e. just detached).
-        if (m_world_version == 0 || m_seen_local_version != m_local_version || m_seen_parent_world_version != 0)
-        {
-            m_world_matrix = local;
-            m_seen_local_version = m_local_version;
-            m_seen_parent_world_version = 0;
-            m_world_version = take_world_version();
-        }
-        return m_world_matrix;
-    }
-
-    // Resolve the parent first; this advances the parent's world version if any
-    // ancestor moved, so the comparison below catches the change.
-    const core::math::mat4 parent_world = m_parent->get_world_matrix();
-    if (m_world_version == 0 || m_seen_local_version != m_local_version ||
-        m_seen_parent_world_version != m_parent->m_world_version)
-    {
-        m_world_matrix = parent_world * local;
-        m_seen_local_version = m_local_version;
-        m_seen_parent_world_version = m_parent->m_world_version;
-        m_world_version = take_world_version();
-    }
-    return m_world_matrix;
+    return m_version;
 }
 
-uint64_t core::transform::get_world_version() const
+uint64_t core::transform::latest_version() noexcept
 {
-    // Resolving the matrix brings the stamp up to date with the inputs.
-    (void)get_world_matrix();
-    return m_world_version;
-}
-
-void core::transform::set_parent(const transform* parent)
-{
-    m_parent = parent;
-    // Re-parenting changes the world inputs; force a world recompute next query.
-    ++m_local_version;
-}
-
-const core::transform* core::transform::get_parent() const
-{
-    return m_parent;
+    // The counter holds the next stamp to hand out.
+    return next_version.load(std::memory_order_relaxed) - 1;
 }

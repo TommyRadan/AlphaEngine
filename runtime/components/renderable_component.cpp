@@ -57,10 +57,10 @@ void runtime::renderable_component::extract(const node& owner)
         m_described_revision = revision;
     }
 
-    const uint64_t version = owner.transform.get_world_version();
+    const uint64_t version = owner.world_version();
     if (version != m_placed_version)
     {
-        m_world->set_mesh_world(m_proxy, owner.transform.get_world_matrix());
+        m_world->set_mesh_world(m_proxy, owner.world_matrix());
         m_placed_version = version;
     }
 }
@@ -73,8 +73,8 @@ void runtime::renderable_component::create_proxy(const node& owner)
     }
     // The first extraction captures an instanced source's records into the
     // new proxy's empty snapshot.
-    m_proxy = m_world->create_mesh(m_source->describe(), owner.transform.get_world_matrix());
-    m_placed_version = owner.transform.get_world_version();
+    m_proxy = m_world->create_mesh(m_source->describe(), owner.world_matrix());
+    m_placed_version = owner.world_version();
     m_described_revision = 0;
 }
 

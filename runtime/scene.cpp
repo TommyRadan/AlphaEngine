@@ -299,7 +299,7 @@ void runtime::scene::propagate(node& target, uint64_t stamp, uint32_t& order)
     }
     target.m_visit.stamp = stamp;
     target.m_visit.order = order++;
-    (void)target.transform.get_world_matrix();
+    target.settle_world();
     for (node* child : target.children())
     {
         propagate(*child, stamp, order);

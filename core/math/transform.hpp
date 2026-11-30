@@ -56,33 +56,26 @@ namespace core
         core::math::vec3 get_right() const;
         core::math::vec3 get_up() const;
 
-        // Local transform matrix: translate * rotate * scale, ignoring any parent.
+        // Local transform matrix: translate * rotate * scale. A transform
+        // knows no parent: the scene graph's nodes compose the world matrix
+        // (runtime::node::world_matrix).
         core::math::mat4 get_transform_matrix() const;
-        // World-space matrix. When a parent is set this is
-        // @c parent->get_world_matrix() * local; otherwise it equals the local
-        // matrix. The result is cached and only recomputed when this transform's
-        // local components change or an ancestor's world matrix advances, so a
-        // static hierarchy costs no repeated matrix multiplies.
-        core::math::mat4 get_world_matrix() const;
 
-        // A stamp of the world matrix: resolves the cache as
-        // @ref get_world_matrix does and returns the stamp the result was
-        // computed under, which changes exactly when the matrix is
-        // recomputed. Stamps come from one process-wide counter, so a stamp
-        // names one computed matrix on whichever transform holds it (a
-        // copied transform carries the matrix along with it), and a caller
-        // may key data derived from the matrix (the renderables' per-draw
-        // block) on the stamp alone.
-        uint64_t get_world_version() const;
+        // A stamp of the local pose, which changes whenever any setter
+        // runs. Stamps come from one process-wide counter, so a stamp names
+        // one pose on whichever transform holds it (a copied transform
+        // carries its stamp along), and a caller may key data derived from
+        // the pose on the stamp alone.
+        uint64_t get_version() const;
 
-        // Parents this transform under @p parent so @ref get_world_matrix composes
-        // the parent chain. Non-owning; pass @c nullptr to detach back to world space.
-        // The scene graph keeps these links in sync with its node hierarchy.
-        void set_parent(const transform* parent);
-        const transform* get_parent() const;
+        // The latest stamp any transform in the process has taken: when it
+        // has not moved, no local pose anywhere has changed. What a
+        // hierarchy that caches world matrices checks before it re-reads
+        // the local poses its cache was built from.
+        static uint64_t latest_version() noexcept;
 
     private:
-        // Bumps the local-change version and marks the local matrix dirty.
+        // Takes a fresh version stamp and marks the local matrix dirty.
         void mark_local_dirty();
 
         mutable core::math::mat4 m_transform_matrix;
@@ -93,17 +86,7 @@ namespace core
         core::math::quat m_quaternion;
         core::math::vec3 m_scale;
 
-        const transform* m_parent;
-
-        // World-matrix cache. @ref m_local_version bumps on any local change;
-        // @ref m_world_version takes a fresh process-wide stamp whenever
-        // @ref m_world_matrix is recomputed, so children can detect that this
-        // transform moved. The two "seen" counters record the inputs the
-        // cache was last built from.
-        mutable core::math::mat4 m_world_matrix;
-        mutable uint64_t m_local_version;
-        mutable uint64_t m_world_version;
-        mutable uint64_t m_seen_local_version;
-        mutable uint64_t m_seen_parent_world_version;
+        // See get_version.
+        uint64_t m_version;
     };
 } // namespace core

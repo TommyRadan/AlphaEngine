@@ -4,14 +4,33 @@
 #include <runtime/node.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 
 #include <runtime/scene.hpp>
 
+namespace
+{
+    // Source of world-matrix stamps (see node::world_version). Starts at 1:
+    // a stamp of 0 means "recompute".
+    std::atomic<uint64_t> g_next_world_version{1};
+
+    // Counts the changes of parent of every node in the process.
+    std::atomic<uint64_t> g_link_changes{0};
+
+    // Moves whenever any local pose or any parent link in the process
+    // changes: while it stands still, a world matrix checked at it is still
+    // current. Both counters only grow, so their sum moves with either.
+    uint64_t change_epoch() noexcept
+    {
+        return core::transform::latest_version() + g_link_changes.load(std::memory_order_relaxed);
+    }
+} // namespace
+
 runtime::node::node()
     : m_parent{nullptr}, m_child_holes{0}, m_sibling_index{0}, m_name_prev{nullptr}, m_name_next{nullptr},
-      m_store{nullptr}, m_owning_scene{nullptr}, m_pool_slot{0}, m_active{true}, m_effective_active{true},
-      m_destroy_pending{false}
+      m_store{nullptr}, m_owning_scene{nullptr}, m_pool_slot{0}, m_world_version{0}, m_seen_local_version{0},
+      m_seen_parent_version{0}, m_world_checked{0}, m_active{true}, m_effective_active{true}, m_destroy_pending{false}
 {
     m_handle = node_registry::acquire(*this);
 }
@@ -43,7 +62,7 @@ runtime::node::~node()
     for (node* child : children)
     {
         child->m_parent = nullptr;
-        child->transform.set_parent(nullptr);
+        child->invalidate_world();
         child->refresh_active(true);
     }
 }
@@ -80,7 +99,7 @@ void runtime::node::add(node& child)
     child.detach_from_parent();
 
     child.m_parent = this;
-    child.transform.set_parent(&transform);
+    child.invalidate_world();
     // The subtree draws its components from this scene's store. A child that
     // already carries components in another store has them moved across.
     if (m_store != nullptr && child.m_store != m_store)
@@ -131,7 +150,7 @@ void runtime::node::detach_from_parent()
     m_parent->m_children[m_sibling_index] = nullptr;
     ++m_parent->m_child_holes;
     m_parent = nullptr;
-    transform.set_parent(nullptr);
+    invalidate_world();
 }
 
 runtime::node* runtime::node::parent() const noexcept
@@ -166,7 +185,60 @@ void runtime::node::compact_children() const noexcept
 
 core::math::mat4 runtime::node::world_matrix() const
 {
-    return transform.get_world_matrix();
+    settle_world();
+    return m_world;
+}
+
+uint64_t runtime::node::world_version() const
+{
+    settle_world();
+    return m_world_version;
+}
+
+void runtime::node::settle_world() const
+{
+    // Nothing anywhere has changed since this node was last checked: its
+    // cache, and every ancestor's, still stands.
+    const uint64_t epoch = change_epoch();
+    if (m_world_checked == epoch && m_world_version != 0)
+    {
+        return;
+    }
+
+    const uint64_t local_version = transform.get_version();
+    if (m_parent == nullptr)
+    {
+        if (m_world_version == 0 || m_seen_local_version != local_version || m_seen_parent_version != 0)
+        {
+            m_world = transform.get_transform_matrix();
+            m_seen_local_version = local_version;
+            m_seen_parent_version = 0;
+            m_world_version = g_next_world_version.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    else
+    {
+        // The parent first: it takes a fresh stamp if it, or an ancestor,
+        // moved, which the comparison below catches. A parent checked at
+        // this epoch already (the propagation pass goes parents first)
+        // returns at once.
+        m_parent->settle_world();
+        if (m_world_version == 0 || m_seen_local_version != local_version ||
+            m_seen_parent_version != m_parent->m_world_version)
+        {
+            m_world = m_parent->m_world * transform.get_transform_matrix();
+            m_seen_local_version = local_version;
+            m_seen_parent_version = m_parent->m_world_version;
+            m_world_version = g_next_world_version.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    m_world_checked = epoch;
+}
+
+void runtime::node::invalidate_world() noexcept
+{
+    m_world_version = 0;
+    g_link_changes.fetch_add(1, std::memory_order_relaxed);
 }
 
 void runtime::node::update_subtree()
