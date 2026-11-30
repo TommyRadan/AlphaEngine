@@ -13,6 +13,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <rendering_engine/gpu/backend/vulkan/vk_resources.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
 
@@ -26,7 +27,7 @@ namespace rendering_engine::gpu::backend::vulkan
     // secondary-buffer contents: it records no draw itself (a draw-level
     // call on it is reported once and dropped), hands out secondaries
     // through begin_secondary — each a secondary command buffer from the
-    // recording lane's pool, begun with the pass and framebuffer as
+    // recording lane's pool, begun with the pass's attachment formats as
     // inheritance and the viewport / scissor a fresh pass sets, so any
     // thread can record its chunk while the main thread waits on the
     // fork — and splices them back in order with execute_secondary,
@@ -91,16 +92,14 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return m_in_pass && !m_secondary_contents ? m_cmd : VK_NULL_HANDLE;
         }
-        // The render pass this encoder is recording into, or null unless
-        // one is open. Lets an overlay that records into this same pass
-        // (Dear ImGui's Vulkan backend) rebuild its own pipeline exactly
-        // when the pass it draws into changes, by comparing against the
-        // pass it last built for, rather than re-deriving the pass's
-        // load/store arguments itself and hoping they still match what
-        // the owning pass begins.
-        VkRenderPass open_render_pass() const noexcept
+        // The attachment formats of the open pass, or null unless one is
+        // open. Lets an overlay that records into this same pass (Dear
+        // ImGui's Vulkan backend) rebuild its own pipeline exactly when
+        // the formats it draws into change, by comparing against the
+        // formats it last built for.
+        const vk_rendering_formats* open_rendering_formats() const noexcept
         {
-            return m_in_pass ? m_render_pass : VK_NULL_HANDLE;
+            return m_in_pass ? &m_formats : nullptr;
         }
         // The pass is open on the acquired swapchain image.
         bool renders_swapchain_image() const noexcept
@@ -127,17 +126,13 @@ namespace rendering_engine::gpu::backend::vulkan
 
         vk_device& m_device;
         VkCommandBuffer m_cmd{VK_NULL_HANDLE};
-        VkRenderPass m_render_pass{VK_NULL_HANDLE};
-        // The framebuffer the pass was begun with; a secondary inherits
-        // it and a primary checks a secondary against it.
-        VkFramebuffer m_framebuffer{VK_NULL_HANDLE};
-        // Generation of m_render_pass (see vk_render_target::variant);
-        // part of the pipeline-cache key passed to graphics_pipeline_for.
-        uint64_t m_render_pass_generation{0};
-        // What a pipeline built against the open pass must match: the
-        // colour attachments it blends into and the sample count.
-        uint32_t m_color_count{0};
-        VkSampleCountFlagBits m_samples{VK_SAMPLE_COUNT_1_BIT};
+        // The attachment formats of the open pass: what a pipeline bound
+        // in it is compiled against (the key passed to
+        // graphics_pipeline_for) and what a secondary inherits.
+        vk_rendering_formats m_formats{};
+        // The primary a secondary was begun from; the primary checks a
+        // secondary against it before executing it.
+        const vk_render_pass_encoder* m_primary{nullptr};
         uint32_t m_target_width{0};
         uint32_t m_target_height{0};
         pipeline m_pipeline_handle{};
@@ -145,7 +140,7 @@ namespace rendering_engine::gpu::backend::vulkan
         bool m_in_pass{false};
         // True only when the active render pass writes to the
         // swapchain. The encoder applies a negative-height viewport
-        // and asks for a Y-flipped pipeline variant in this mode;
+        // and the descriptor's front face in this mode;
         // off-screen targets render in Vulkan-natural orientation
         // so a downstream sampler (tonemap) sees its texels at the
         // bottom-left texCoord origin the fullscreen shaders expect.

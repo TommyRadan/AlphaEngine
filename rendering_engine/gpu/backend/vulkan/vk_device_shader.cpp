@@ -47,7 +47,7 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return;
         }
-        // Graphics pipelines materialise lazily, per render pass, from
+        // Graphics pipelines materialise lazily, per attachment formats, from
         // the stored descriptor (graphics_pipeline_for), so a module a
         // caller releases right after create_pipeline may still be
         // needed by a variant built later in the same frame. Deferring

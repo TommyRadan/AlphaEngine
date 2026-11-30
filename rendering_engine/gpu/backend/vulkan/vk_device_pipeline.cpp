@@ -125,19 +125,18 @@ namespace rendering_engine::gpu::backend::vulkan
                    a.write_mask == b.write_mask;
         }
 
-        // Build a graphics VkPipeline against a specific render
-        // pass. The caller (vk_device::graphics_pipeline_for) holds
-        // the pipeline_descriptor and pipeline layout — this function
-        // is the per-render-pass instantiation. @p color_count and
-        // @p samples describe the pass's attachments.
+        // Build a graphics VkPipeline for dynamic rendering into
+        // attachments of @p formats. The caller (vk_device::
+        // graphics_pipeline_for) holds the pipeline_descriptor and
+        // pipeline layout — this function is the per-format
+        // instantiation.
         VkPipeline build_graphics_pipeline(vk_device& device,
                                            const pipeline_descriptor& descriptor,
                                            VkPipelineLayout layout,
-                                           VkRenderPass render_pass,
-                                           bool y_flipped,
-                                           uint32_t color_count,
-                                           VkSampleCountFlagBits samples)
+                                           const vk_rendering_formats& formats)
         {
+            const uint32_t color_count = formats.color_count;
+            const VkSampleCountFlagBits samples = formats.samples;
             // A stage whose feature the device did not grant cannot be
             // part of a pipeline (vkCreateGraphicsPipelines would be
             // rejected outright); the gap itself was logged once at
@@ -236,23 +235,10 @@ namespace rendering_engine::gpu::backend::vulkan
                 rs.polygonMode = VK_POLYGON_MODE_FILL;
             }
             rs.cullMode = to_vk_cull_mode(descriptor.rasterizer.cull);
+            // Dynamic (VK_DYNAMIC_STATE_FRONT_FACE): the encoder sets it
+            // after each bind, reversed for a target rendered through a
+            // positive-height viewport (see vk_pipeline::front_face).
             rs.frontFace = to_vk_front_face(descriptor.rasterizer.front);
-            // Caller intent is "CCW = front" in math-Y-up (world Z up
-            // ⇒ NDC +Y). Swapchain targets render through a
-            // negative-height viewport, which keeps that NDC winding
-            // intact in framebuffer space — so the direct
-            // CCW → VK_FRONT_FACE_COUNTER_CLOCKWISE mapping from
-            // to_vk_front_face is what we want. Off-screen targets
-            // render through Vulkan's default viewport, which has
-            // framebuffer Y pointing the opposite way to the Y-up NDC
-            // the engine produces; that single reflection flips
-            // every triangle's screen-space winding, so the off-screen
-            // variant inverts the front-face enum to compensate.
-            if (!y_flipped)
-            {
-                rs.frontFace =
-                    rs.frontFace == VK_FRONT_FACE_CLOCKWISE ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
-            }
             rs.lineWidth = 1.0f;
             // Depth bias in the rasteriser: the constant is in
             // resolvable depth steps, the slope scales the polygon's
@@ -263,9 +249,9 @@ namespace rendering_engine::gpu::backend::vulkan
             rs.depthBiasSlopeFactor = descriptor.depth_bias.slope;
             rs.depthBiasClamp = features.depth_bias_clamp ? descriptor.depth_bias.clamp : 0.0f;
 
-            // The multisample state must match the render pass's
-            // attachments; a pipeline declared for another count draws
-            // at the pass's count and says so once.
+            // The multisample state must match the pass's attachments; a
+            // pipeline declared for another count draws at the pass's
+            // count and says so.
             const VkSampleCountFlagBits declared = to_vk_sample_count(descriptor.sample_count);
             if (declared != samples)
             {
@@ -328,18 +314,30 @@ namespace rendering_engine::gpu::backend::vulkan
             // the stride is dynamic (core 1.3) and the encoder supplies
             // it through @c vkCmdBindVertexBuffers2. The stencil
             // reference is dynamic on every pipeline so one pipeline
-            // serves any mask value.
-            const std::array<VkDynamicState, 4> dyn_states{VK_DYNAMIC_STATE_VIEWPORT,
+            // serves any mask value, and so is the front face, so one
+            // pipeline serves targets of either orientation.
+            const std::array<VkDynamicState, 5> dyn_states{VK_DYNAMIC_STATE_VIEWPORT,
                                                            VK_DYNAMIC_STATE_SCISSOR,
                                                            VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-                                                           VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE};
+                                                           VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE,
+                                                           VK_DYNAMIC_STATE_FRONT_FACE};
             VkPipelineDynamicStateCreateInfo dyn{};
             dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
             dyn.dynamicStateCount = static_cast<uint32_t>(dyn_states.size());
             dyn.pDynamicStates = dyn_states.data();
 
+            // The attachments the pipeline renders into under dynamic
+            // rendering: nothing but their formats and sample count.
+            VkPipelineRenderingCreateInfo rendering{};
+            rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+            rendering.colorAttachmentCount = color_count;
+            rendering.pColorAttachmentFormats = formats.color.data();
+            rendering.depthAttachmentFormat = formats.depth;
+            rendering.stencilAttachmentFormat = formats.stencil;
+
             VkGraphicsPipelineCreateInfo gpi{};
             gpi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+            gpi.pNext = &rendering;
             gpi.stageCount = static_cast<uint32_t>(stages.size());
             gpi.pStages = stages.data();
             gpi.pVertexInputState = &vi;
@@ -352,7 +350,7 @@ namespace rendering_engine::gpu::backend::vulkan
             gpi.pColorBlendState = &cb;
             gpi.pDynamicState = &dyn;
             gpi.layout = layout;
-            gpi.renderPass = render_pass;
+            gpi.renderPass = VK_NULL_HANDLE;
 
             VkPipeline result = VK_NULL_HANDLE;
             const VkResult r =
@@ -383,56 +381,44 @@ namespace rendering_engine::gpu::backend::vulkan
             return {};
         }
 
-        // Defer VkPipeline creation to the first render-pass that
-        // binds it; we don't yet know which render pass(es) the
-        // caller will use this pipeline against. graphics_pipeline_for
-        // builds and caches a variant on demand.
+        record.front_face = to_vk_front_face(descriptor.rasterizer.front);
+
+        // Defer VkPipeline creation to the first pass that binds it; the
+        // attachment formats it will draw into are not known yet.
+        // graphics_pipeline_for builds and caches a variant on demand.
         pipeline h{};
         h.id = m_pipelines.insert(record);
         return h;
     }
 
-    VkPipeline vk_device::graphics_pipeline_for(pipeline handle,
-                                                VkRenderPass render_pass,
-                                                uint64_t render_pass_generation,
-                                                bool y_flipped,
-                                                uint32_t color_count,
-                                                VkSampleCountFlagBits samples)
+    VkPipeline vk_device::graphics_pipeline_for(pipeline handle, const vk_rendering_formats& formats)
     {
         auto* record = m_pipelines.lookup(handle.id);
-        if (record == nullptr || record->is_compute || render_pass == VK_NULL_HANDLE)
+        if (record == nullptr || record->is_compute)
         {
             return VK_NULL_HANDLE;
         }
         // The secondary encoders of a parallel render pass bind from
         // several threads at once, and the first bind of a pipeline
-        // against a pass appends to its variant cache, so the lookup and
-        // the build are serialised here. The cache is otherwise touched
-        // (retired, rebuilt, destroyed) on the main thread alone, outside
+        // into new formats appends to its variant cache, so the lookup
+        // and the build are serialised here. The cache is otherwise
+        // touched (rebuilt, destroyed) on the main thread alone, outside
         // any fork.
         const std::lock_guard<std::mutex> lock(m_pipeline_variant_mutex);
-        // The generation is part of the key: a retired render pass's
-        // variants are purged with it (see
-        // vk_render_pass_cache::retire_render_pass_variants),
-        // and a new pass that happens to reuse the handle value carries
-        // a new generation, so it can never match a stale entry.
         for (const auto& v : record->graphics_variants)
         {
-            if (v.render_pass == render_pass && v.render_pass_generation == render_pass_generation &&
-                v.y_flipped == y_flipped && v.object != VK_NULL_HANDLE)
+            if (v.formats == formats && v.object != VK_NULL_HANDLE)
             {
                 return v.object;
             }
         }
-        VkPipeline pipe = build_graphics_pipeline(
-            *this, record->descriptor, record->layout, render_pass, y_flipped, color_count, samples);
+        VkPipeline pipe = build_graphics_pipeline(*this, record->descriptor, record->layout, formats);
         if (pipe == VK_NULL_HANDLE)
         {
             LOG_ERR("vk_device::graphics_pipeline_for: vkCreateGraphicsPipelines failed");
             return VK_NULL_HANDLE;
         }
-        record->graphics_variants.push_back(
-            {render_pass, render_pass_generation, pipe, y_flipped, color_count, samples});
+        record->graphics_variants.push_back({formats, pipe});
         return pipe;
     }
 
@@ -622,8 +608,8 @@ namespace rendering_engine::gpu::backend::vulkan
         };
 
         // 3. Rebuild every pipeline built from a replaced module: the
-        //    compute object, and each graphics variant for the render
-        //    pass, orientation and attachments it was built for.
+        //    compute object, and each graphics variant for the
+        //    attachment formats it was built for.
         struct rebuilt_graphics
         {
             vk_pipeline* record{nullptr};
@@ -666,13 +652,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 rebuilt_graphics rebuilt{&record, {}};
                 for (const auto& variant : record.graphics_variants)
                 {
-                    const VkPipeline object = build_graphics_pipeline(*this,
-                                                                      record.descriptor,
-                                                                      record.layout,
-                                                                      variant.render_pass,
-                                                                      variant.y_flipped,
-                                                                      variant.color_count,
-                                                                      variant.samples);
+                    const VkPipeline object =
+                        build_graphics_pipeline(*this, record.descriptor, record.layout, variant.formats);
                     if (object == VK_NULL_HANDLE)
                     {
                         failed = true;
@@ -755,7 +736,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 }
             });
         LOG_DBG("vk_device: hot reload replaced %zu shader module(s) used by %zu graphics pipeline(s) (%zu "
-                "render-pass variant(s) rebuilt; the rest build on first bind) and rebuilt %zu compute pipeline(s)",
+                "format variant(s) rebuilt; the rest build on first bind) and rebuilt %zu compute pipeline(s)",
                 staged.size(),
                 graphics.size(),
                 variant_count,
