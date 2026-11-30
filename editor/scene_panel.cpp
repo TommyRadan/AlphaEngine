@@ -88,6 +88,7 @@ namespace editor
                                   "casters skipped by the spot shadow pass.");
             }
             ImGui::Text("Draw calls: %u", stats.draw_calls);
+            ImGui::Text("Binds: %u pipelines, %u materials", stats.pipeline_binds, stats.material_binds);
             ImGui::Text("Instances: %u", stats.instances);
             ImGui::Text("Triangles: %llu", static_cast<unsigned long long>(stats.triangles));
             ImGui::Text("Lines: %llu  Points: %llu",
