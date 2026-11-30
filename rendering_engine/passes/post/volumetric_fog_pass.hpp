@@ -9,6 +9,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/transient_pool.hpp>
 
 namespace rendering_engine
 {
@@ -102,23 +103,22 @@ namespace rendering_engine
             io.read_optional(frame_resources::spot_shadow);
             io.read(frame_resources::scene_color);
             io.write(frame_resources::scene_color, gpu::resource_state::render_target);
+            // The march at half resolution, rounded up so every
+            // full-resolution pixel has the texel of its 2x2 block, and the
+            // full-resolution upsample, both rgba16f, which only this pass
+            // uses.
+            io.create(march_transient, {gpu::texture_format::rgba16_float, 1, true});
+            io.create(upsample_transient, {gpu::texture_format::rgba16_float, 0, false});
         }
 
-        // Recreates the half-resolution march target and the
-        // full-resolution upsample target at the new drawable size (new
-        // before old) and drops the bind groups that referenced them;
-        // the next enabled record() rebuilds them. No-op while the pass
-        // is disabled.
-        void resize(uint32_t width, uint32_t height) override;
+        // The names of the pass's transients.
+        static constexpr const char* march_transient = "volumetric_fog_march";
+        static constexpr const char* upsample_transient = "volumetric_fog_upsample";
 
     private:
         // The device this pass creates its resources on and releases them
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
-
-        // Allocates the march target at ceil(size / 2) and the upsample
-        // target at @p width x @p height, both rgba16f without depth.
-        void create_targets(uint32_t width, uint32_t height);
 
         // Releases the three bind groups and forgets the depth they were
         // built against, so the next enabled record() rebuilds them.
@@ -160,10 +160,9 @@ namespace rendering_engine
         gpu::pipeline m_upsample_pipeline{};
         gpu::pipeline m_composite_pipeline{};
 
-        gpu::render_target m_march_target{};
-        gpu::texture m_march_texture{};
-        gpu::render_target m_upsample_target{};
-        gpu::texture m_upsample_texture{};
+        // Targets over the frame graph's march and upsample transients.
+        transient_target m_march{};
+        transient_target m_upsample{};
 
         gpu::bind_group m_march_bind_group{};
         gpu::bind_group m_upsample_bind_group{};
