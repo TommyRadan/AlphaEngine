@@ -1,0 +1,5 @@
+# Two checks are off for the unit tests:
+#   performance-inefficient-vector-operation  a test fills small vectors once; their speed is not what it checks
+#   bugprone-integer-division                 tests lay bodies and nodes out on grids by integer row and column
+InheritParentConfig: true
+Checks: '-performance-inefficient-vector-operation,-bugprone-integer-division'
