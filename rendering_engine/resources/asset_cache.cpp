@@ -4,6 +4,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <exception>
 #include <initializer_list>
@@ -280,6 +281,7 @@ namespace rendering_engine
         for (const auto& job : abandoned)
         {
             job->abandon();
+            job->release_closures();
         }
         m_reloading.clear();
         m_compressed_support.reset();
@@ -369,6 +371,18 @@ namespace rendering_engine
             m_placeholder = make_asset(device(), upload_image(device(), pixel, assets::color_space::linear));
         }
         return m_placeholder;
+    }
+
+    asset_cache::pending_job::~pending_job()
+    {
+        assert(((complete == nullptr && abandon == nullptr) || std::this_thread::get_id() == owner) &&
+               "asset_cache: a pending job still holding its asset died off the thread that queued it");
+    }
+
+    void asset_cache::pending_job::release_closures()
+    {
+        complete = nullptr;
+        abandon = nullptr;
     }
 
     void asset_cache::submit(const std::shared_ptr<pending_job>& job)
@@ -557,6 +571,7 @@ namespace rendering_engine
         for (const auto& job : completed)
         {
             job->complete();
+            job->release_closures();
         }
 
         if (m_watcher != nullptr)
