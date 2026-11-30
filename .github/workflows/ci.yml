@@ -177,6 +177,8 @@ jobs:
   # — see the smoke job below for that — so this job proves that the tree
   # compiles, links and passes its unit tests on both Linux toolchains;
   # with only the MSVC matrix a Linux-only breakage would keep CI green.
+  # Every build job configures with ALPHAENGINE_WARNINGS_AS_ERRORS, so a
+  # compiler warning in first-party code fails it.
   # ---------------------------------------------------------------------------
   build-linux:
     name: build (linux-${{ matrix.compiler }})
@@ -256,6 +258,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             ${{ matrix.cmake_args }}
 
       - name: Build engine, demos and unit tests
@@ -372,6 +375,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             ${{ matrix.cmake_args }}
 
       - name: Build engine and unit tests
@@ -576,6 +580,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=cl `
             -DCMAKE_C_COMPILER_LAUNCHER=sccache `
             -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON `
             @ciArgs
           if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
 
