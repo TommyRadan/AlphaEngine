@@ -14,7 +14,7 @@
 #include <utility>
 
 #include <rendering_engine/render_proxies.hpp>
-#include <rendering_engine/renderables/premade_2d/ui_element.hpp>
+#include <rendering_engine/ui/element.hpp>
 
 namespace rendering_engine
 {
@@ -26,11 +26,11 @@ namespace runtime
     struct node;
 
     /**
-     * @brief Gives a node a UI element — a @c pane, a @c label, a
-     *        @c sprite_batch — drawn by the UI pass in the drawable's pixel
+     * @brief Gives a node a UI element — a @c ui::panel, a
+     *        @c ui::label, a @c ui::sprite_batch — drawn by the UI pass in the drawable's pixel
      *        space.
      *
-     * Owns the @ref rendering_engine::ui_element on the heap and the
+     * Owns the @ref rendering_engine::ui::element on the heap and the
      * @ref rendering_engine::ui_proxy the renderer draws it through, which
      * lives in @c owner.scene()->world() and is named by a handle.
      * @ref on_attach creates the proxy, over every UI element created before
@@ -53,7 +53,7 @@ namespace runtime
 
         /** @brief Takes ownership of @p element, which gets its proxy on attach. */
         template<typename E>
-            requires std::derived_from<E, rendering_engine::ui_element>
+            requires std::derived_from<E, rendering_engine::ui::element>
         explicit ui_element_component(std::unique_ptr<E> element) : m_element{std::move(element)}
         {
         }
@@ -75,7 +75,7 @@ namespace runtime
         void extract(const node& owner);
 
         /** @brief The owned element, or @c nullptr for an empty component. */
-        rendering_engine::ui_element* get() const noexcept
+        rendering_engine::ui::element* get() const noexcept
         {
             return m_element.get();
         }
@@ -97,7 +97,7 @@ namespace runtime
         void create_proxy();
         void destroy_proxy();
 
-        std::unique_ptr<rendering_engine::ui_element> m_element;
+        std::unique_ptr<rendering_engine::ui::element> m_element;
 
         // The world the proxy lives in (the owning scene's) and the proxy.
         rendering_engine::render_world* m_world{nullptr};

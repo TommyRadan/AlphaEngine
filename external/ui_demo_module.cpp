@@ -9,10 +9,10 @@
 #include <core/subscription.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/gpu/device.hpp>
-#include <rendering_engine/renderables/premade_2d/label.hpp>
-#include <rendering_engine/renderables/premade_2d/pane.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
+#include <rendering_engine/ui/label.hpp>
+#include <rendering_engine/ui/panel.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine.hpp>
 
@@ -20,7 +20,7 @@
 #include <exception>
 #include <memory>
 
-// A small quit button pinned to the bottom-right corner: a translucent pane
+// A small quit button pinned to the bottom-right corner: a translucent panel
 // that lights up under the cursor and quits when clicked, captioned "Esc"
 // when ALPHAENGINE_UI_FONT names a TrueType font to set it in.
 namespace
@@ -33,10 +33,10 @@ namespace
     constexpr assets::color hover_color{200, 60, 50, 220};
 
     /**
-     * The quit button's behaviour: recolours the pane its node draws under
+     * The quit button's behaviour: recolours the panel its node draws under
      * the cursor and quits the engine when it is clicked.
      *
-     * The pane and its caption are UI element components, on the button's
+     * The panel and its caption are UI element components, on the button's
      * node and a child of it, created with the node; the mouse input they
      * react to is only listened for while the behaviour is enabled,
      * subscribed in on_enable and dropped in on_disable, the same way
@@ -61,17 +61,17 @@ namespace
         }
 
     private:
-        // The pane the button's node draws, or null without one.
-        rendering_engine::pane* button() const
+        // The panel the button's node draws, or null without one.
+        rendering_engine::ui::panel* button() const
         {
             const auto* element = owner().get_component<runtime::ui_element_component>();
-            return element != nullptr ? element->get_as<rendering_engine::pane>() : nullptr;
+            return element != nullptr ? element->get_as<rendering_engine::ui::panel>() : nullptr;
         }
 
         bool is_over_button(float x, float y) const
         {
-            const rendering_engine::pane* pane = button();
-            if (pane == nullptr)
+            const rendering_engine::ui::panel* panel = button();
+            if (panel == nullptr)
             {
                 return false;
             }
@@ -80,18 +80,18 @@ namespace
             const platform::window_extent pixels = window.pixel_size();
             const math::vec2 window_size{static_cast<float>(logical.width), static_cast<float>(logical.height)};
             const math::vec2 pixel_size{static_cast<float>(pixels.width), static_cast<float>(pixels.height)};
-            return pane->contains(rendering_engine::drawable_rect(pixel_size),
-                                  rendering_engine::window_to_pixels(math::vec2{x, y}, window_size, pixel_size));
+            return panel->contains(rendering_engine::ui::drawable_rect(pixel_size),
+                                   rendering_engine::ui::window_to_pixels(math::vec2{x, y}, window_size, pixel_size));
         }
 
         void update_hover(const core::mouse_move& event)
         {
             const bool hovered = is_over_button(event.m_x, event.m_y);
-            rendering_engine::pane* pane = button();
-            if (pane != nullptr && hovered != m_hovered)
+            rendering_engine::ui::panel* panel = button();
+            if (panel != nullptr && hovered != m_hovered)
             {
                 m_hovered = hovered;
-                pane->set_color(hovered ? hover_color : idle_color);
+                panel->set_color(hovered ? hover_color : idle_color);
             }
         }
 
@@ -121,9 +121,9 @@ GAME_MODULE()
     auto& eng = runtime::current_engine();
     rendering_engine::ui_material& material = eng.renderer->get_ui_material();
 
-    auto face = std::make_unique<rendering_engine::pane>(*eng.gpu, &material, button_size);
-    face->set_anchor(rendering_engine::ui_anchor::bottom_right);
-    face->set_pivot(rendering_engine::ui_anchor::bottom_right);
+    auto face = std::make_unique<rendering_engine::ui::panel>(*eng.gpu, &material, button_size);
+    face->set_anchor(rendering_engine::ui::anchor::bottom_right);
+    face->set_pivot(rendering_engine::ui::anchor::bottom_right);
     face->set_position(-button_margin);
     face->set_color(idle_color);
     runtime::node& button = scene.create_node("ui_quit_button");
@@ -138,10 +138,10 @@ GAME_MODULE()
     try
     {
         auto caption =
-            std::make_unique<rendering_engine::label>(eng.assets->load_font(font_path, 18.0f), &material, "Esc");
+            std::make_unique<rendering_engine::ui::label>(eng.assets->load_font(font_path, 18.0f), &material, "Esc");
         // Centred on the button: same anchor, pivot at the text's centre.
-        caption->set_anchor(rendering_engine::ui_anchor::bottom_right);
-        caption->set_pivot(rendering_engine::ui_anchor::center);
+        caption->set_anchor(rendering_engine::ui::anchor::bottom_right);
+        caption->set_pivot(rendering_engine::ui::anchor::center);
         caption->set_position(-(button_margin + button_size * 0.5f));
         // A child created after the button, so the caption paints over it.
         scene.create_node("caption", &button).add_component(runtime::ui_element_component{std::move(caption)});

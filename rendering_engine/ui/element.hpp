@@ -2,7 +2,7 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 /**
- * @file ui_element.hpp
+ * @file element.hpp
  * @brief Base of the 2D UI widgets a scene node draws on top of the frame.
  */
 
@@ -12,7 +12,7 @@
 
 #include <rendering_engine/ui_proxy.hpp>
 
-namespace rendering_engine
+namespace rendering_engine::ui
 {
     /**
      * @brief Something the UI pass draws: quads grouped by texture, in the
@@ -25,12 +25,12 @@ namespace rendering_engine
      * made to an element reaches the frame after it, and the renderer never
      * reads the element itself.
      */
-    struct ui_element
+    struct element
     {
-        virtual ~ui_element() = default;
+        virtual ~element() = default;
 
-        ui_element(const ui_element&) = delete;
-        ui_element& operator=(const ui_element&) = delete;
+        element(const element&) = delete;
+        element& operator=(const element&) = delete;
 
         /**
          * @brief What the element draws: its quad groups in paint order and
@@ -49,7 +49,7 @@ namespace rendering_engine
         }
 
     protected:
-        ui_element() = default;
+        element() = default;
 
         // Advances @ref revision after a change to what the element draws.
         void changed() noexcept
@@ -60,4 +60,4 @@ namespace rendering_engine
     private:
         uint64_t m_revision{1};
     };
-} // namespace rendering_engine
+} // namespace rendering_engine::ui

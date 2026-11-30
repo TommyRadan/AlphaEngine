@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include <rendering_engine/renderables/premade_2d/sprite_batch.hpp>
+#include <rendering_engine/ui/sprite_batch.hpp>
 
 #include <cmath>
 
-namespace rendering_engine
+namespace rendering_engine::ui
 {
     sprite_batch::sprite_batch(ui_material* mat) : m_material{mat} {}
 
@@ -67,12 +67,12 @@ namespace rendering_engine
     }
 
     void sprite_batch::add(gpu::texture texture,
-                           const rect_transform& rect,
+                           const layout_rect& rect,
                            const assets::color& color,
                            const core::math::vec2& uv_min,
                            const core::math::vec2& uv_max)
     {
-        // Each corner of a rect_transform sits (t - pivot) * resolved size
+        // Each corner of a layout_rect sits (t - pivot) * resolved size
         // from its pivot, t being 0 at the min edge and 1 at the max edge;
         // the resolved size is the anchor span times the drawable plus
         // rect.size, which splits into the anchor and pixel parts below.
@@ -110,4 +110,4 @@ namespace rendering_engine
         data.groups = m_groups;
         return data;
     }
-} // namespace rendering_engine
+} // namespace rendering_engine::ui

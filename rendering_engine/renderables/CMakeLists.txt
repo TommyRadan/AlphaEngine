@@ -17,5 +17,3 @@ target_sources(alpha_render PRIVATE
     vertex_format_check.cpp
     vertex_format_check.hpp
 )
-
-add_subdirectory(premade_2d)

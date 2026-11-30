@@ -29,7 +29,7 @@ namespace rendering_engine
     // corner sits @c corner_anchor * size + corner_offset from the pivot,
     // turned about it by @c rotation (cos, sin; positive turns clockwise
     // on screen). @c corner_anchor is non-zero only on the stretched axes
-    // of a rect whose anchors differ (see @ref rect_transform). The
+    // of a rect whose anchors differ (see @c ui::layout_rect). The
     // fragment is @c texture(uv) * color.
     struct ui_vertex
     {

@@ -9,15 +9,18 @@
 
 #include <assets/color.hpp>
 #include <core/math/vec2.hpp>
-#include <rendering_engine/renderables/premade_2d/rect_transform.hpp>
-#include <rendering_engine/renderables/premade_2d/sprite_batch.hpp>
-#include <rendering_engine/renderables/premade_2d/ui_element.hpp>
+#include <rendering_engine/ui/element.hpp>
+#include <rendering_engine/ui/layout_rect.hpp>
+#include <rendering_engine/ui/sprite_batch.hpp>
 
 namespace rendering_engine
 {
     struct font_asset;
     struct ui_material;
+} // namespace rendering_engine
 
+namespace rendering_engine::ui
+{
     /**
      * @brief A block of text drawn from a font's glyph atlas in one draw call.
      *
@@ -33,13 +36,13 @@ namespace rendering_engine
      * is redone only when the text changes, and the quads only when the
      * text, colour or placement does; where the block lands is resolved
      * in the vertex shader from its anchor and the live drawable size.
-     * The placement is a @ref rect_transform whose size is the laid-out
+     * The placement is a @ref layout_rect whose size is the laid-out
      * block (@ref get_size): the pivot is a fraction of the block, so a
      * centred pivot centres the text on its position. It starts at the
      * drawable's top-left corner, pivot top-left, in opaque white. A
      * @c runtime::ui_element_component draws it.
      */
-    struct label : public ui_element
+    struct label : public element
     {
         // @p font supplies the atlas and metrics and is held for the
         // label's lifetime; @p mat is the ui material (not owned).
@@ -56,13 +59,13 @@ namespace rendering_engine
         void set_color(const assets::color& color);
         const assets::color& get_color() const;
 
-        // Placement; see @ref rect_transform. @ref set_anchor pins both
+        // Placement; see @ref layout_rect. @ref set_anchor pins both
         // anchors to @p anchor (text does not stretch).
         void set_position(const core::math::vec2& position);
         void set_anchor(const core::math::vec2& anchor);
         void set_pivot(const core::math::vec2& pivot);
         void set_rotation(float radians);
-        const rect_transform& get_rect() const;
+        const layout_rect& get_rect() const;
 
         /** @brief Pixel size of the laid-out block: the widest line by the lines' extent. */
         core::math::vec2 get_size() const;
@@ -74,7 +77,7 @@ namespace rendering_engine
          *        in UI pixels (a mouse position goes through
          *        @ref window_to_pixels first), lies on it.
          */
-        bool contains(const ui_rect& drawable, const core::math::vec2& point) const;
+        bool contains(const rect& drawable, const core::math::vec2& point) const;
 
         /** @brief The glyph quads, rebuilt first if the text, colour or placement changed. */
         ui_element_data capture() override;
@@ -96,7 +99,7 @@ namespace rendering_engine
         std::shared_ptr<font_asset> m_font;
         sprite_batch m_batch;
         std::string m_text;
-        rect_transform m_rect;
+        layout_rect m_rect;
         assets::color m_color{255, 255, 255, 255};
         std::vector<glyph_quad> m_glyphs;
         // Whether the batch's quads are out of date.
@@ -105,4 +108,4 @@ namespace rendering_engine
         // rather than on every layout.
         bool m_warned_missing_glyph{false};
     };
-} // namespace rendering_engine
+} // namespace rendering_engine::ui
