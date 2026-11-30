@@ -1,0 +1,8 @@
+# The image and glTF decoders compile the vendored stb_image and cgltf
+# implementations into their own translation units, so the analyzer's
+# leak check follows paths from first-party code into those libraries'
+# allocations and reports their internals; clang-tidy keeps a
+# diagnostic whose path touches a first-party file even when it ends in
+# a system header. First-party code here owns memory through RAII.
+InheritParentConfig: true
+Checks: '-clang-analyzer-unix.Malloc'
