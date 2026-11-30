@@ -3,6 +3,7 @@
 
 target_sources(alpha_render PRIVATE
     draw_item.hpp
+    draw_state.hpp
     instanced_mesh.cpp
     instanced_mesh.hpp
     line.cpp

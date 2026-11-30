@@ -55,6 +55,18 @@ namespace rendering_engine
         // Draw items submitted this frame (one GPU draw call each).
         uint32_t draw_calls{0};
 
+        // Pipelines the scene pass's shading walk binds this frame: one per
+        // run of adjacent draws that share a pipeline, counted over the
+        // serial walk (a parallel walk binds again at the start of every
+        // chunk).
+        uint32_t pipeline_binds{0};
+
+        // Per-material groups the scene pass's shading walk binds this
+        // frame: one per run of adjacent draws that share a pipeline and a
+        // material instance, for the instances that carry a group, counted
+        // over the serial walk like @ref pipeline_binds.
+        uint32_t material_binds{0};
+
         // Total instances drawn across every draw item (a non-instanced
         // draw counts as one).
         uint32_t instances{0};

@@ -20,6 +20,7 @@
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
+#include <rendering_engine/renderables/draw_state.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace rendering_engine
@@ -601,6 +602,17 @@ namespace rendering_engine
             m_stats->submitted = submitted;
             m_stats->culled = culled;
             m_stats->draw_calls = static_cast<uint32_t>(m_items.size());
+            // The binds a serial walk of the shading pass issues (see
+            // @ref dispatch); a parallel walk adds a pipeline and a
+            // material bind per chunk after the first.
+            draw_state_tracker tracker;
+            for (std::size_t i = 0; i < m_items.size(); ++i)
+            {
+                const draw_state_change change = tracker.advance(m_pipelines[i].shading.id, m_items[i].mat);
+                m_stats->pipeline_binds += change.pipeline ? 1u : 0u;
+                m_stats->material_binds +=
+                    change.material && m_items[i].mat->per_material_bind_group().valid() ? 1u : 0u;
+            }
             for (const auto& item : m_items)
             {
                 const uint32_t instances = item.instance_count == 0 ? 1u : item.instance_count;
@@ -733,8 +745,7 @@ namespace rendering_engine
 
     void scene_pass::dispatch(gpu::render_pass_encoder& pass_encoder, draw_phase phase, size_t first, size_t last) const
     {
-        uint64_t last_pipeline_id = 0;
-        const material* last_material = nullptr;
+        draw_state_tracker tracker;
         bool first_iter = true;
         for (size_t i = first; i < last && i < m_items.size(); ++i)
         {
@@ -749,7 +760,13 @@ namespace rendering_engine
                 continue;
             }
 
-            if (pipeline.id != last_pipeline_id)
+            // A new pipeline invalidates the per-material binding even
+            // when the instance is unchanged; otherwise the per-material
+            // group follows the instance, not the pipeline: several
+            // instances of one template share a pipeline but each carries
+            // its own parameter block.
+            const draw_state_change change = tracker.advance(pipeline.id, item.mat);
+            if (change.pipeline)
             {
                 pass_encoder.set_pipeline(pipeline);
 
@@ -765,22 +782,10 @@ namespace rendering_engine
                     pass_encoder.set_bind_group(0, m_frame_bind_group);
                     first_iter = false;
                 }
-                last_pipeline_id = pipeline.id;
-                // A new pipeline invalidates the per-material binding
-                // even when the instance is unchanged.
-                last_material = nullptr;
             }
-
-            // The per-material group follows the instance, not the
-            // pipeline: several instances of one template share a
-            // pipeline but each carries its own parameter block.
-            if (item.mat != last_material)
+            if (change.material && item.mat->per_material_bind_group().valid())
             {
-                if (item.mat->per_material_bind_group().valid())
-                {
-                    pass_encoder.set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
-                }
-                last_material = item.mat;
+                pass_encoder.set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
             }
 
             // Instanced draws keep their per-instance data in a vertex
