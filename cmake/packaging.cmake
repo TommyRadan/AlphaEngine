@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# The install rules and the CPack configuration of the stock AlphaEngine
+# executable. Included from the root CMakeLists.txt after every target
+# and every fetched dependency is defined, so the CPack configuration
+# written here is the one the `package` target and `cpack` read (several
+# dependencies include CPack in their own directories).
+#
+# `cmake --install <build>` stages a self-contained folder, laid out flat
+# because the executable finds what it runs beside itself (see
+# app/application.hpp and runtime::engine::init):
+#
+#   AlphaEngine[.exe]   the executable
+#   project.json        the project it runs with no arguments: a copy of
+#                       ALPHAENGINE_INSTALL_PROJECT with its content root
+#                       rewritten to the content/ directory beside it
+#   content/            that project's content root
+#   projects/<name>/    every project of the source tree, at the same depth
+#                       below content/'s parent as in the source tree, so
+#                       their "../../content" content roots still resolve;
+#                       run one with `AlphaEngine --project projects/<name>`
+#   *.dll               on Windows, the shared libraries the executable
+#                       loads that are not part of the OS or the GPU driver,
+#                       and in a Release-type configuration the MSVC runtime
+#
+# Every path in the folder is relative to the executable, so the folder
+# works wherever it is moved. The GPU driver's Vulkan loader (vulkan-1.dll,
+# libvulkan.so.1) is the system's and never shipped. The Khronos
+# validation layer (VkLayer_khronos_validation.{dll,json}) is copied only by
+# a Debug install, and only when it was staged beside the built executable
+# (the Windows CI job does so): the engine points VK_LAYER_PATH at the
+# executable's directory when it finds the manifest there, so a Debug
+# folder stays debuggable on a machine without the Vulkan SDK, while a
+# Release folder, which is what gets distributed, never carries a
+# development layer.
+#
+# `cmake --build <build> --target package` (or `cpack` in the build
+# directory) zips the same folder as AlphaEngine-<version>-<system>.zip.
+
+set(ALPHAENGINE_INSTALL_PROJECT "${CMAKE_SOURCE_DIR}/projects/showcase/project.json" CACHE FILEPATH
+    "Project file the installed AlphaEngine runs when none is named; its content root is installed as content/")
+
+# A distributable folder, not a system-wide install: without a prefix given
+# on the command line it goes under the build directory.
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+    set(CMAKE_INSTALL_PREFIX "${CMAKE_BINARY_DIR}/install" CACHE PATH "Install directory" FORCE)
+endif()
+
+# The default project, with its content root rewritten relative to the
+# installed project.json.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ALPHAENGINE_INSTALL_PROJECT}")
+file(READ "${ALPHAENGINE_INSTALL_PROJECT}" alpha_install_project)
+string(JSON alpha_install_content_root ERROR_VARIABLE alpha_install_json_error
+    GET "${alpha_install_project}" content_root)
+if(alpha_install_json_error)
+    set(alpha_install_content_root "content")
+endif()
+get_filename_component(alpha_install_project_dir "${ALPHAENGINE_INSTALL_PROJECT}" DIRECTORY)
+cmake_path(ABSOLUTE_PATH alpha_install_content_root BASE_DIRECTORY "${alpha_install_project_dir}" NORMALIZE)
+string(JSON alpha_install_project SET "${alpha_install_project}" content_root "\"content\"")
+set(alpha_install_project_file "${CMAKE_BINARY_DIR}/install-staging/project.json")
+file(GENERATE OUTPUT "${alpha_install_project_file}" CONTENT "${alpha_install_project}\n")
+
+# The executable finds nothing through its RPATH today (every dependency
+# but the system's is linked statically); $ORIGIN keeps a shared library
+# installed beside it loadable once one is.
+if(UNIX AND NOT APPLE)
+    set_target_properties(AlphaEngine PROPERTIES INSTALL_RPATH "$ORIGIN")
+endif()
+
+if(WIN32)
+    # The DLLs the executable loads, found at install time by walking its
+    # imports and resolving them through PATH: what a MinGW (MSYS2)
+    # toolchain links dynamically, and any shared dependency added later.
+    # The OS's own DLLs and the Vulkan loader, which comes with the GPU
+    # driver, are left out.
+    install(TARGETS AlphaEngine
+        RUNTIME DESTINATION .
+        RUNTIME_DEPENDENCIES
+            PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-" "^vulkan-1\\.dll$"
+            POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]" "[/\\\\][Ss][Yy][Ss][Ww][Oo][Ww]64[/\\\\]")
+
+    # The MSVC runtime (vcruntime, msvcp, ...), which lives in System32 on a
+    # machine that has it and so is excluded above. Only a Release-type
+    # executable uses the redistributable runtime; a Debug one uses the
+    # debug runtime, which is not redistributable and comes with Visual
+    # Studio.
+    if(MSVC)
+        set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+        include(InstallRequiredSystemLibraries)
+        if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+            install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}
+                DESTINATION .
+                CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
+        endif()
+    endif()
+else()
+    install(TARGETS AlphaEngine RUNTIME DESTINATION .)
+endif()
+
+install(FILES
+        "$<TARGET_FILE_DIR:AlphaEngine>/VkLayer_khronos_validation.json"
+        "$<TARGET_FILE_DIR:AlphaEngine>/${CMAKE_SHARED_LIBRARY_PREFIX}VkLayer_khronos_validation${CMAKE_SHARED_LIBRARY_SUFFIX}"
+    DESTINATION .
+    CONFIGURATIONS Debug
+    OPTIONAL)
+
+install(FILES "${alpha_install_project_file}" DESTINATION .)
+install(DIRECTORY "${alpha_install_content_root}/" DESTINATION content)
+install(DIRECTORY "${CMAKE_SOURCE_DIR}/projects/" DESTINATION projects)
+
+set(CPACK_PACKAGE_NAME "AlphaEngine")
+set(CPACK_PACKAGE_VENDOR "Tomislav Radanovic")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AlphaEngine real-time 3D engine")
+set(CPACK_PACKAGE_VERSION_MAJOR 0)
+set(CPACK_PACKAGE_VERSION_MINOR 0)
+set(CPACK_PACKAGE_VERSION_PATCH 1)
+set(CPACK_PACKAGE_VERSION "${CPACK_PACKAGE_VERSION_MAJOR}.${CPACK_PACKAGE_VERSION_MINOR}.${CPACK_PACKAGE_VERSION_PATCH}")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
+set(CPACK_GENERATOR "ZIP")
+set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CMAKE_SYSTEM_NAME}")
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
+set(CPACK_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}/packages")
+set(CPACK_VERBATIM_VARIABLES ON)
+include(CPack)
