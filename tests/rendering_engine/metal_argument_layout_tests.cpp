@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <optional>
+#include <string>
+
+#include <rendering_engine/gpu/backend/metal/mtl_argument_layout.hpp>
+
+namespace
+{
+    namespace gpu = rendering_engine::gpu;
+    namespace metal = rendering_engine::gpu::backend::metal;
+
+    gpu::bind_group_layout_entry entry(uint32_t binding, gpu::binding_kind kind, bool dynamic = false)
+    {
+        gpu::bind_group_layout_entry result{};
+        result.binding = binding;
+        result.kind = kind;
+        result.has_dynamic_offset = dynamic;
+        return result;
+    }
+} // namespace
+
+TEST_CASE("metal argument layout: slots take members in binding order, a texture two")
+{
+    gpu::bind_group_layout_descriptor descriptor{};
+    descriptor.entries = {entry(3, gpu::binding_kind::storage_buffer),
+                          entry(1, gpu::binding_kind::texture),
+                          entry(0, gpu::binding_kind::uniform_buffer),
+                          entry(1, gpu::binding_kind::sampler),
+                          entry(5, gpu::binding_kind::storage_texture)};
+    std::string error;
+    const std::optional<metal::argument_layout> layout = metal::make_argument_layout(descriptor, error);
+    REQUIRE(layout.has_value());
+    REQUIRE(layout->slots.size() == 4);
+    CHECK(layout->member_count == 5);
+
+    CHECK(layout->slots[0].binding == 0);
+    CHECK(layout->slots[0].member == 0);
+    CHECK(layout->slots[1].binding == 1);
+    CHECK(layout->slots[1].kind == gpu::binding_kind::texture);
+    CHECK(layout->slots[1].member == 1);
+    CHECK(layout->slots[1].sampler_member == 2);
+    CHECK(layout->slots[2].binding == 3);
+    CHECK(layout->slots[2].member == 3);
+    CHECK(layout->slots[3].binding == 5);
+    CHECK(layout->slots[3].member == 4);
+}
+
+TEST_CASE("metal argument layout: dynamic offsets are numbered within the group, up to eight")
+{
+    gpu::bind_group_layout_descriptor descriptor{};
+    descriptor.entries = {entry(2, gpu::binding_kind::uniform_buffer, true),
+                          entry(0, gpu::binding_kind::uniform_buffer, true),
+                          entry(1, gpu::binding_kind::storage_buffer)};
+    std::string error;
+    std::optional<metal::argument_layout> layout = metal::make_argument_layout(descriptor, error);
+    REQUIRE(layout.has_value());
+    CHECK(layout->dynamic_count == 2);
+    CHECK(layout->slots[0].dynamic_offset);
+    CHECK(layout->slots[0].dynamic_index == 0);
+    CHECK_FALSE(layout->slots[1].dynamic_offset);
+    CHECK(layout->slots[2].dynamic_index == 1);
+
+    descriptor.entries.clear();
+    for (uint32_t binding = 0; binding <= metal::max_dynamic_offsets_per_group; ++binding)
+    {
+        descriptor.entries.push_back(entry(binding, gpu::binding_kind::uniform_buffer, true));
+    }
+    layout = metal::make_argument_layout(descriptor, error);
+    CHECK_FALSE(layout.has_value());
+    CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("metal argument layout: an empty layout has no members")
+{
+    std::string error;
+    const std::optional<metal::argument_layout> layout = metal::make_argument_layout({}, error);
+    REQUIRE(layout.has_value());
+    CHECK(layout->member_count == 0);
+    CHECK(layout->slots.empty());
+}
