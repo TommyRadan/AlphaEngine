@@ -633,6 +633,20 @@ function input.mouse_position() end
 function input.mouse_delta() end
 ---@return number
 function input.mouse_wheel_delta() end
+--- Registers an action for every player; settings.json's input.bindings still replaces the list.
+---@param name string
+---@param bindings string[] binding strings: "key:w", "mouse_button:left", "gamepad_button:south", "gamepad_axis:left_y-"
+function input.bind_action(name, bindings) end
+--- Registers an axis for every player; settings.json's input.bindings still replaces the list.
+---@param name string
+---@param bindings (string|{ [1]: string, dead_zone: number?, scale: number? })[] "gamepad_axis:right_x", "key_pair:a,d"
+function input.bind_axis(name, bindings) end
+--- The mouse-look scale of the settings, radians per point of cursor travel.
+---@return number
+function input.mouse_sensitivity() end
+--- Whether the settings reverse the mouse-look pitch.
+---@return boolean
+function input.mouse_reversed() end
 ---@return integer
 function input.max_players() end
 ---@param index integer
@@ -657,6 +671,10 @@ function input.mouse_player() end
 ---@field paused boolean
 ---@type time
 time = {}
+
+engine = {}
+--- Asks the engine to quit, as closing the window does; the frame loop ends after the frame.
+function engine.quit() end
 
 log = {}
 ---@param ... any

@@ -253,6 +253,50 @@ TEST_CASE("input: a key-pair axis reads -1, 0 or +1 and a gamepad axis applies i
     CHECK(input.get_axis("move_x") == doctest::Approx(1.0f));
 }
 
+TEST_CASE("input: binding strings parse into the bindings they name, case-insensitively")
+{
+    const std::optional<core::action_binding> key = core::parse_action_binding("Key:W");
+    REQUIRE(key.has_value());
+    CHECK(key->source == core::action_source::key);
+    CHECK(key->key_value == core::key_code::w);
+
+    const std::optional<core::action_binding> stick = core::parse_action_binding("gamepad_axis:left_y-");
+    REQUIRE(stick.has_value());
+    CHECK(stick->source == core::action_source::gamepad_axis);
+    CHECK(stick->gamepad_axis_value == core::gamepad_axis_code::left_y);
+    CHECK(stick->sign == core::axis_sign::negative);
+
+    const std::optional<core::axis_binding> pair = core::parse_axis_binding("key_pair:a,d");
+    REQUIRE(pair.has_value());
+    CHECK(pair->source == core::axis_source::key_pair);
+    CHECK(pair->negative_key == core::key_code::a);
+    CHECK(pair->positive_key == core::key_code::d);
+
+    // An action string is not an axis, nor the other way round, and nonsense is neither.
+    CHECK_FALSE(core::parse_axis_binding("key:w").has_value());
+    CHECK_FALSE(core::parse_action_binding("key_pair:a,d").has_value());
+    CHECK_FALSE(core::parse_action_binding("key:no_such_key").has_value());
+    CHECK_FALSE(core::parse_action_binding("w").has_value());
+}
+
+TEST_CASE("input: an action bound from a list of bindings works as one bound from a braced list")
+{
+    input_fixture fixture{1};
+    core::input& input = fixture.input;
+    const std::vector<core::action_binding> bindings{*core::parse_action_binding("key:w"),
+                                                     *core::parse_action_binding("key:up")};
+    input.bind_action("forward", std::span<const core::action_binding>{bindings});
+    const std::vector<core::axis_binding> axes{*core::parse_axis_binding("key_pair:a,d")};
+    input.bind_axis("strafe", std::span<const core::axis_binding>{axes});
+
+    CHECK_FALSE(input.is_action_down("forward"));
+    fixture.press(core::key_code::up);
+    CHECK(input.is_action_down("forward"));
+    fixture.release(core::key_code::up);
+    fixture.press(core::key_code::d);
+    CHECK(input.get_axis("strafe") == 1.0f);
+}
+
 TEST_CASE("input: connected gamepads go to the lowest free player, and a reconnect to the player it had")
 {
     input_fixture fixture{2};
