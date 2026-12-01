@@ -32,10 +32,21 @@ namespace rendering_engine
         const std::span<const mesh_proxy> proxies = world.meshes();
         m_scene_draws.clear();
         m_overlay_draws.clear();
-        m_records.clear();
         m_joint_matrices.clear();
         m_scene_draws.reserve(proxies.size());
-        m_records.reserve(proxies.size());
+
+        // What the world changed since the last build marks those proxies'
+        // records stale; every other record is kept as it is unless the
+        // walk below finds another reason to rebuild it.
+        const bool all_changed = world.all_meshes_changed();
+        for (const mesh_proxy_handle changed : world.changed_meshes())
+        {
+            if (changed.index < m_resources.size() && m_resources[changed.index].generation == changed.generation)
+            {
+                m_resources[changed.index].record_stale = true;
+            }
+        }
+        world.clear_changed_meshes();
 
         for (std::size_t position = 0; position < proxies.size(); ++position)
         {
@@ -47,6 +58,7 @@ namespace rendering_engine
             if (handle.index >= m_resources.size())
             {
                 m_resources.resize(static_cast<std::size_t>(handle.index) + 1);
+                m_records.reserve_slots(m_resources.size());
             }
             proxy_resources& resources = m_resources[handle.index];
             if (resources.generation != handle.generation)
@@ -67,6 +79,20 @@ namespace rendering_engine
             draw.bounded = proxy.cull_bounded;
             draw.proxy_index = handle.index;
             draw.casts_shadow = source.casts_shadow;
+
+            // The slot's record, rebuilt when it may have changed (see the
+            // class note); a skinned one only for a draw, below, since its
+            // palettes go into this frame's joint buffer.
+            const uint32_t slot = handle.index;
+            const bool rebuild = !resources.record_built || resources.record_stale || all_changed ||
+                                 (m_records.at(slot).flags & draw_data_flags::moved) != 0;
+            if (rebuild && !skinned)
+            {
+                const core::math::mat4& previous_world = proxy.has_history ? proxy.previous_world : proxy.world;
+                m_records.write(slot, make_draw_data(proxy.world, proxy.normal, previous_world));
+                resources.record_built = true;
+                resources.record_stale = false;
+            }
 
             bool drawable = proxy.visible && source.mat != nullptr && geometry != nullptr &&
                             geometry->vertex_buffer.valid() && proxy.format_ok;
@@ -92,11 +118,8 @@ namespace rendering_engine
             item.first_index = geometry->first_index;
             item.vertex_offset = geometry->base_vertex;
 
-            // The draw's record: its placement, and for a skinned draw where
-            // its palette lands in the joint buffer. An instanced draw's
-            // record is a placeholder its shaders do not read.
-            const core::math::mat4& previous_world = proxy.has_history ? proxy.previous_world : proxy.world;
-            gpu_draw_data record = make_draw_data(proxy.world, proxy.normal, previous_world);
+            // An instanced draw's record is a placeholder its shaders do not
+            // read: its transforms travel in its per-instance stream.
             if (source.instanced)
             {
                 // One indexed-indirect draw over the shared geometry: the
@@ -118,16 +141,22 @@ namespace rendering_engine
                 item.mirrored = proxy.mirrored;
                 if (skinned)
                 {
+                    // Its placement, and where its palettes land in this
+                    // frame's joint buffer.
+                    const core::math::mat4& previous_world = proxy.has_history ? proxy.previous_world : proxy.world;
+                    gpu_draw_data record = make_draw_data(proxy.world, proxy.normal, previous_world);
                     drawable = append_joints(proxy, resources, record);
+                    if (drawable)
+                    {
+                        m_records.write(slot, record);
+                        resources.record_built = true;
+                        resources.record_stale = false;
+                    }
                 }
             }
-            if (drawable)
-            {
-                item.draw_index = static_cast<uint32_t>(m_records.size());
-                m_records.push_back(record);
-            }
+            item.draw_index = slot;
             draw.drawable = drawable;
-            draw.moved = drawable && !source.instanced && (record.flags & draw_data_flags::moved) != 0;
+            draw.moved = drawable && !source.instanced && (m_records.at(slot).flags & draw_data_flags::moved) != 0;
         }
 
         // What every proxy is drawn with this frame is the next frame's
@@ -326,11 +355,19 @@ namespace rendering_engine
             return true;
         };
 
-        bool rebuilt = ensure(m_draws_buffer, m_draws_capacity, m_records.size(), sizeof(gpu_draw_data));
-        rebuilt = ensure(m_joints_buffer, m_joints_capacity, m_joint_matrices.size(), joint_matrix_size) || rebuilt;
+        const bool draws_grown =
+            ensure(m_draws_buffer, m_draws_capacity, m_records.slot_count(), sizeof(gpu_draw_data));
+        const bool joints_grown =
+            ensure(m_joints_buffer, m_joints_capacity, m_joint_matrices.size(), joint_matrix_size);
+        const bool rebuilt = draws_grown || joints_grown;
         if (!m_draws_buffer.valid() || !m_joints_buffer.valid())
         {
             return false;
+        }
+        if (draws_grown)
+        {
+            // A new buffer holds none of the records yet.
+            m_records.mark_all();
         }
 
         if (rebuilt || !m_draw_group.valid())
@@ -354,9 +391,17 @@ namespace rendering_engine
             m_draw_group = device.create_bind_group(descriptor);
         }
 
-        if (!m_records.empty())
+        // Only the records that changed, in merged runs: a gap of a few
+        // clean records is cheaper to rewrite than to split a write over.
+        constexpr uint32_t merge_gap = 8;
+        m_records.take_dirty_ranges(m_dirty_ranges, merge_gap);
+        const std::span<const gpu_draw_data> records = m_records.records();
+        for (const draw_record_table::range& dirty : m_dirty_ranges)
         {
-            device.write_buffer(m_draws_buffer, m_records.data(), m_records.size() * sizeof(gpu_draw_data), 0);
+            device.write_buffer(m_draws_buffer,
+                                records.data() + dirty.begin,
+                                static_cast<size_t>(dirty.end - dirty.begin) * sizeof(gpu_draw_data),
+                                static_cast<size_t>(dirty.begin) * sizeof(gpu_draw_data));
         }
         if (!m_joint_matrices.empty())
         {
@@ -375,6 +420,7 @@ namespace rendering_engine
         m_resources.clear();
         m_scene_draws.clear();
         m_overlay_draws.clear();
+        m_records = draw_record_table{};
         if (m_draw_group.valid())
         {
             device.destroy(m_draw_group);

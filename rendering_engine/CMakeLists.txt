@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_render PRIVATE
+    draw_records.cpp
+    draw_records.hpp
     fog.hpp
     graphics_settings.cpp
     graphics_settings.hpp
