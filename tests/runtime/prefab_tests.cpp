@@ -314,6 +314,61 @@ TEST_CASE("prefab: a clone of an instance is an instance of the same prefab")
     }
 }
 
+namespace
+{
+    // Instantiates the prefab at @p reference under its node from its first update, as a script's hook would.
+    struct prefab_spawner
+    {
+        std::string reference;
+        runtime::node* spawned{nullptr};
+        bool linked_at_once{false};
+
+        void on_update(runtime::node& self)
+        {
+            if (spawned == nullptr)
+            {
+                spawned = runtime::instantiate_prefab(reference, self);
+                linked_at_once = spawned != nullptr && spawned->parent() != nullptr;
+            }
+        }
+    };
+} // namespace
+
+TEST_CASE("prefab: an instance made from inside a scene walk is linked, and its disabled nodes disabled, at the drain")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path prefab = directory.path() / "crate.prefab.json";
+    {
+        scene_fixture builder;
+        runtime::node& root = builder.scene.create_node("crate");
+        root.add_component(prefab_part{.label = "wood"});
+        runtime::node& lamp = builder.scene.create_node("lamp", &root);
+        lamp.add_component(prefab_part{.label = "bulb"});
+        lamp.set_active(false);
+        REQUIRE(runtime::save_subtree(root).write(prefab));
+    }
+
+    scene_fixture level;
+    runtime::node& spawner_node = level.scene.create_node("spawner");
+    spawner_node.add_component(prefab_spawner{.reference = core::os::path_to_utf8(prefab)});
+    level.scene.update();
+
+    const auto* spawner = spawner_node.get_component<prefab_spawner>();
+    REQUIRE(spawner != nullptr);
+    REQUIRE(spawner->spawned != nullptr);
+    runtime::node& instance = *spawner->spawned;
+    CHECK_FALSE(spawner->linked_at_once);
+    CHECK(part_of(instance).label == "wood");
+    CHECK(instance.get_component<runtime::prefab_instance_component>() != nullptr);
+
+    level.scene.apply_deferred();
+    CHECK(instance.parent() == &spawner_node);
+    runtime::node& lamp = child_named(instance, "lamp");
+    CHECK(part_of(lamp).label == "bulb");
+    CHECK_FALSE(lamp.is_active());
+    CHECK(instance.is_active());
+}
+
 TEST_CASE("prefab: overrides a prefab no longer has, a missing prefab and a nested prefab are skipped")
 {
     tests::temporary_directory directory;
