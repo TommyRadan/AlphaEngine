@@ -158,6 +158,16 @@ namespace rendering_engine::gpu::backend::vulkan
         // The bindless tier (gpu/bindless.hpp) is optional: without
         // descriptor indexing every resource is still bound through bind
         // groups.
+        // Draw-count indirect is core in 1.2 but optional (MoltenVK has
+        // none); without it the culled draws are issued as zero-instance
+        // records instead.
+        grants.draw_indirect_count = vulkan12_query.drawIndirectCount == VK_TRUE;
+        vulkan12_feature.drawIndirectCount = grants.draw_indirect_count ? VK_TRUE : VK_FALSE;
+        if (!grants.draw_indirect_count)
+        {
+            LOG_WRN("Vulkan feature unavailable on this device: drawIndirectCount (culled indirect draws are issued "
+                    "as zero-instance records)");
+        }
         grants.bindless = bindless_features_supported(vulkan12_query);
         if (grants.bindless)
         {
@@ -222,21 +232,23 @@ namespace rendering_engine::gpu::backend::vulkan
             m_device_fault_enabled = m_get_device_fault_info != nullptr;
         }
 
-        LOG_INF("Vulkan logical device created (memory_budget: %s, device_fault: %s, "
-                "portability_subset: %s; features: fillModeNonSolid %s, geometryShader %s, tessellationShader %s, "
-                "multiDrawIndirect %s, samplerAnisotropy %s, depthBiasClamp %s, independentBlend %s, "
-                "descriptor indexing %s)",
-                m_memory_budget_enabled ? "on" : "off",
-                m_device_fault_enabled ? "on" : "off",
-                grants.portability_subset ? "on" : "off",
-                grants.fill_mode_non_solid ? "on" : "off",
-                grants.geometry_shader ? "on" : "off",
-                grants.tessellation_shader ? "on" : "off",
-                grants.multi_draw_indirect ? "on" : "off",
-                grants.sampler_anisotropy ? "on" : "off",
-                grants.depth_bias_clamp ? "on" : "off",
-                grants.independent_blend ? "on" : "off",
-                grants.bindless ? "on" : "off");
+        LOG_INF(
+            "Vulkan logical device created (memory_budget: %s, device_fault: %s, "
+            "portability_subset: %s; features: fillModeNonSolid %s, geometryShader %s, tessellationShader %s, "
+            "multiDrawIndirect %s, drawIndirectCount %s, samplerAnisotropy %s, depthBiasClamp %s, independentBlend %s, "
+            "descriptor indexing %s)",
+            m_memory_budget_enabled ? "on" : "off",
+            m_device_fault_enabled ? "on" : "off",
+            grants.portability_subset ? "on" : "off",
+            grants.fill_mode_non_solid ? "on" : "off",
+            grants.geometry_shader ? "on" : "off",
+            grants.tessellation_shader ? "on" : "off",
+            grants.multi_draw_indirect ? "on" : "off",
+            grants.draw_indirect_count ? "on" : "off",
+            grants.sampler_anisotropy ? "on" : "off",
+            grants.depth_bias_clamp ? "on" : "off",
+            grants.independent_blend ? "on" : "off",
+            grants.bindless ? "on" : "off");
     }
 
     void vk_logical_device::create_allocator()
