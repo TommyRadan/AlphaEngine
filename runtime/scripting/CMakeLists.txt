@@ -11,5 +11,6 @@ target_sources(alpha_world PRIVATE
     physics_bindings.cpp
     script_host.cpp
     script_host.hpp
+    ui_bindings.cpp
     world_bindings.cpp
 )

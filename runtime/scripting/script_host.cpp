@@ -797,6 +797,22 @@ void runtime::script_host::state::drop_listeners(const lua_behavior& owner)
     {
         std::erase_if(list, [&owner](const listener& entry) { return entry.owner == &owner; });
     }
+    for (widget_callbacks& entry : widgets)
+    {
+        if (entry.click_owner == &owner)
+        {
+            entry.click_owner = nullptr;
+            entry.on_click = sol::object{};
+        }
+        if (entry.hover_owner == &owner)
+        {
+            entry.hover_owner = nullptr;
+            entry.on_hover = sol::object{};
+        }
+    }
+    std::erase_if(widgets,
+                  [](const widget_callbacks& entry)
+                  { return entry.click_owner == nullptr && entry.hover_owner == nullptr; });
 }
 
 void runtime::script_host::state::emit(std::string_view name, const sol::object& payload)
@@ -966,9 +982,11 @@ void runtime::script_host::init(const engine_services& services)
     scripting::bind_math(lua);
     m_state->events = services.events;
     m_state->physics = services.physics;
+    m_state->window = services.window;
     scripting::bind_world(lua, *services.input, *services.time);
     scripting::bind_physics(*m_state);
     scripting::bind_events(*m_state);
+    scripting::bind_ui(*m_state);
 
     if constexpr (k_hot_reload)
     {
@@ -1013,6 +1031,7 @@ void runtime::script_host::quit()
         script->behaviors.clear();
     }
     m_state->listeners.clear();
+    m_state->widgets.clear();
     m_state.reset();
 }
 

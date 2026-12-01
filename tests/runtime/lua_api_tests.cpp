@@ -613,3 +613,27 @@ return {}
     REQUIRE(early != nullptr);
     CHECK_FALSE(early->is_loaded());
 }
+
+TEST_CASE("lua: a node without a widget has no ui, and a widget needs a running renderer")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* builder = fixture.attach("builder", "builder.lua", R"(
+local builder = { properties = { none = false, refused = "" } }
+function builder:on_start()
+    self.none = self.node:ui() == nil
+    local ok, message = pcall(function() self.node:add_panel({ size = vec2(10, 10) }) end)
+    if not ok then
+        self.refused = message
+    end
+end
+return builder
+)");
+    REQUIRE(builder != nullptr);
+
+    fixture.frame();
+
+    CHECK_FALSE(builder->has_failed());
+    CHECK(flag(*builder, "none"));
+    // The engine was never brought up, so there is no renderer to draw a widget through.
+    CHECK(text(*builder, "refused").find("cannot draw UI") != std::string::npos);
+}

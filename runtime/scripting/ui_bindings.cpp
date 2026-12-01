@@ -1,0 +1,563 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file ui_bindings.cpp
+ * @brief UI widgets for scripts: panels and labels on nodes, with click and
+ *        hover callbacks (runtime/scripting/lua_behavior.hpp lists the API).
+ *
+ * A widget is the UI element a node's @ref runtime::ui_element_component
+ * draws; a script holds it as a handle over the node, which finds the
+ * element again on every use. The click and hover callbacks belong to the
+ * behaviour whose hook set them, as event subscriptions do, and are called
+ * from the mouse events the engine's event bus delivers in the input stage,
+ * so they keep working while the game is paused.
+ */
+
+#define LOG_CATEGORY "script"
+
+#include <runtime/scripting/lua_state.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <assets/color.hpp>
+#include <core/event.hpp>
+#include <core/event_engine.hpp>
+#include <core/math/math.hpp>
+#include <platform/window.hpp>
+#include <rendering_engine/renderer.hpp>
+#include <rendering_engine/resources/asset_cache.hpp>
+#include <rendering_engine/ui/label.hpp>
+#include <rendering_engine/ui/layout_rect.hpp>
+#include <rendering_engine/ui/panel.hpp>
+#include <runtime/components/ui_element_component.hpp>
+#include <runtime/node.hpp>
+
+namespace
+{
+    namespace math = core::math;
+    namespace ui = rendering_engine::ui;
+    using runtime::scripting::node_ref;
+    using runtime::scripting::raise;
+
+    std::string label_of(const runtime::node& target)
+    {
+        return target.name().empty() ? std::string{"<unnamed>"} : std::string{target.name().view()};
+    }
+
+    /** @brief A widget as a script holds it: the node whose UI element it is. */
+    struct widget_ref
+    {
+        node_ref owner;
+
+        ui::element& resolve() const
+        {
+            runtime::node& target = owner.resolve();
+            const auto* component = target.get_component<runtime::ui_element_component>();
+            if (component == nullptr || component->get() == nullptr)
+            {
+                raise("node '" + label_of(target) + "' has no UI widget any more");
+            }
+            return *component->get();
+        }
+
+        ui::panel* panel() const
+        {
+            return dynamic_cast<ui::panel*>(&resolve());
+        }
+
+        ui::label* label() const
+        {
+            return dynamic_cast<ui::label*>(&resolve());
+        }
+
+        ui::panel& panel(const char* field) const
+        {
+            ui::panel* found = panel();
+            if (found == nullptr)
+            {
+                raise(std::string{"only a panel has a "} + field);
+            }
+            return *found;
+        }
+
+        ui::label& label(const char* field) const
+        {
+            ui::label* found = label();
+            if (found == nullptr)
+            {
+                raise(std::string{"only a label has a "} + field);
+            }
+            return *found;
+        }
+
+        // The element's layout, for reading back what was set.
+        const ui::layout_rect& rect() const
+        {
+            if (const ui::panel* found = panel())
+            {
+                return found->get_rect();
+            }
+            if (const ui::label* found = label())
+            {
+                return found->get_rect();
+            }
+            raise("this widget has no layout to read");
+        }
+    };
+
+    std::uint8_t to_byte(float channel)
+    {
+        return static_cast<std::uint8_t>(std::lround(std::clamp(channel, 0.0f, 1.0f) * 255.0f));
+    }
+
+    assets::color to_color(const math::vec4& value)
+    {
+        return assets::color{to_byte(value.x), to_byte(value.y), to_byte(value.z), to_byte(value.w)};
+    }
+
+    math::vec4 from_color(const assets::color& value)
+    {
+        return math::vec4{static_cast<float>(value.r) / 255.0f,
+                          static_cast<float>(value.g) / 255.0f,
+                          static_cast<float>(value.b) / 255.0f,
+                          static_cast<float>(value.a) / 255.0f};
+    }
+
+    // An anchor or pivot as a script gives it: a vec2 of fractions, or a name ("top_left", "center", ...).
+    math::vec2 anchor_of(const sol::object& value, const char* what)
+    {
+        if (value.is<math::vec2>())
+        {
+            return value.as<math::vec2>();
+        }
+        if (value.get_type() == sol::type::string)
+        {
+            const std::string name = value.as<std::string>();
+            const std::pair<const char*, math::vec2> named[] = {
+                {"top_left", ui::anchor::top_left},
+                {"top", ui::anchor::top},
+                {"top_right", ui::anchor::top_right},
+                {"left", ui::anchor::left},
+                {"center", ui::anchor::center},
+                {"right", ui::anchor::right},
+                {"bottom_left", ui::anchor::bottom_left},
+                {"bottom", ui::anchor::bottom},
+                {"bottom_right", ui::anchor::bottom_right},
+            };
+            for (const auto& [anchor_name, anchor] : named)
+            {
+                if (name == anchor_name)
+                {
+                    return anchor;
+                }
+            }
+            raise(std::string{"'"} + name + "' is not a named " + what +
+                  " (top_left, top, top_right, left, center, right, bottom_left, bottom, bottom_right)");
+        }
+        raise(std::string{"a "} + what + " is a vec2 or a name such as \"top_left\"");
+    }
+
+    // Applies the layout and colour fields @p props names to @p element, a panel or a label.
+    template<typename E>
+    void apply_common(E& element, const sol::table& props)
+    {
+        if (const sol::object anchor = props["anchor"]; anchor.valid() && anchor.get_type() != sol::type::lua_nil)
+        {
+            element.set_anchor(anchor_of(anchor, "anchor"));
+        }
+        if (const sol::object pivot = props["pivot"]; pivot.valid() && pivot.get_type() != sol::type::lua_nil)
+        {
+            element.set_pivot(anchor_of(pivot, "pivot"));
+        }
+        if (const sol::optional<math::vec2> position = props["position"])
+        {
+            element.set_position(*position);
+        }
+        if (const sol::optional<double> rotation = props["rotation"])
+        {
+            element.set_rotation(static_cast<float>(*rotation));
+        }
+        if (const sol::optional<math::vec4> color = props["color"])
+        {
+            element.set_color(to_color(*color));
+        }
+    }
+
+    // The services of @p target's scene, with a renderer and a device to draw a widget through; an error otherwise.
+    const runtime::engine_services& ui_services(const runtime::node& target)
+    {
+        const runtime::engine_services* services = runtime::services_of(target);
+        // The window opens before the device and the renderer come up, and only in a running engine.
+        if (services == nullptr || services->renderer == nullptr || services->gpu == nullptr ||
+            services->assets == nullptr || services->window == nullptr || services->window->sdl_window() == nullptr)
+        {
+            raise("node '" + label_of(target) + "' belongs to no scene of a running engine, so it cannot draw UI");
+        }
+        return *services;
+    }
+
+    void require_no_widget(runtime::node& target)
+    {
+        if (target.has_component<runtime::ui_element_component>())
+        {
+            raise("node '" + label_of(target) + "' already has a UI widget");
+        }
+    }
+
+    widget_ref attach(runtime::node& target, std::unique_ptr<ui::element> element)
+    {
+        if (target.add_component(runtime::ui_element_component{std::move(element)}) == nullptr)
+        {
+            raise("node '" + label_of(target) + "' cannot hold a UI widget");
+        }
+        return widget_ref{runtime::scripting::make_node_ref(target)};
+    }
+
+    // The callbacks of the widget on @p node, created when missing.
+    runtime::script_host::state::widget_callbacks& callbacks_of(runtime::script_host::state& host,
+                                                                const runtime::node_handle& node)
+    {
+        const auto found = std::find_if(host.widgets.begin(),
+                                        host.widgets.end(),
+                                        [&node](const runtime::script_host::state::widget_callbacks& entry)
+                                        { return entry.node == node; });
+        if (found != host.widgets.end())
+        {
+            return *found;
+        }
+        host.widgets.push_back(runtime::script_host::state::widget_callbacks{node});
+        return host.widgets.back();
+    }
+
+    // Whether the widget of @p target lies under the window point @p point.
+    bool under(const runtime::script_host::state& host, runtime::node& target, const math::vec2& point)
+    {
+        if (host.window == nullptr || !target.is_effective_active())
+        {
+            return false;
+        }
+        const auto* component = target.get_component<runtime::ui_element_component>();
+        if (component == nullptr || component->get() == nullptr)
+        {
+            return false;
+        }
+        const platform::window_extent logical = host.window->size();
+        const platform::window_extent pixels = host.window->pixel_size();
+        const math::vec2 window_size{static_cast<float>(logical.width), static_cast<float>(logical.height)};
+        const math::vec2 pixel_size{static_cast<float>(pixels.width), static_cast<float>(pixels.height)};
+        const ui::rect drawable = ui::drawable_rect(pixel_size);
+        const math::vec2 at = ui::window_to_pixels(point, window_size, pixel_size);
+        if (const auto* panel = component->get_as<ui::panel>())
+        {
+            return panel->contains(drawable, at);
+        }
+        if (const auto* label = component->get_as<ui::label>())
+        {
+            return label->contains(drawable, at);
+        }
+        return false;
+    }
+
+    // Calls @p function of @p owner with @p args, stopping @p owner on an error.
+    void call_callback(runtime::script_host::state& host,
+                       runtime::lua_behavior& owner,
+                       const sol::object& function,
+                       std::span<const sol::object> args,
+                       const char* what)
+    {
+        if (owner.has_failed())
+        {
+            return;
+        }
+        runtime::lua_behavior* previous = host.running;
+        host.running = &owner;
+        std::string error;
+        const bool succeeded = host.call_function(function, args, error);
+        host.running = previous;
+        if (!succeeded)
+        {
+            runtime::script_host::state::fail(owner, what, error);
+        }
+    }
+
+    // Runs @p visit on each widget's callbacks, by node, over the list as it is now: a callback may add or remove
+    // callbacks. Drops the entries whose node is gone.
+    template<typename Visit>
+    void each_widget(runtime::script_host::state& host, Visit visit)
+    {
+        std::erase_if(host.widgets,
+                      [](const runtime::script_host::state::widget_callbacks& entry)
+                      { return entry.node.get() == nullptr; });
+        std::vector<runtime::node_handle> nodes;
+        nodes.reserve(host.widgets.size());
+        for (const auto& entry : host.widgets)
+        {
+            nodes.push_back(entry.node);
+        }
+        for (const runtime::node_handle& node : nodes)
+        {
+            runtime::node* target = node.get();
+            const auto found = std::find_if(host.widgets.begin(),
+                                            host.widgets.end(),
+                                            [&node](const runtime::script_host::state::widget_callbacks& entry)
+                                            { return entry.node == node; });
+            if (target != nullptr && found != host.widgets.end())
+            {
+                visit(*target, *found);
+            }
+        }
+    }
+
+    void bind_widget(sol::table& types, runtime::script_host::state* host)
+    {
+        sol::usertype<widget_ref> type = types.new_usertype<widget_ref>("widget", sol::no_constructor);
+        type["valid"] = [](const widget_ref& self)
+        {
+            runtime::node* target = self.owner.get();
+            const auto* component =
+                target != nullptr ? target->get_component<runtime::ui_element_component>() : nullptr;
+            return component != nullptr && component->get() != nullptr;
+        };
+        type["node"] = sol::readonly_property([](const widget_ref& self) { return self.owner; });
+        type["kind"] = sol::readonly_property(
+            [](const widget_ref& self) -> std::string
+            {
+                if (self.panel() != nullptr)
+                {
+                    return "panel";
+                }
+                return self.label() != nullptr ? "label" : "element";
+            });
+        type["text"] =
+            sol::property([](const widget_ref& self) { return self.label("text").get_text(); },
+                          [](const widget_ref& self, const std::string& text) { self.label("text").set_text(text); });
+        type["font_size"] =
+            sol::property([](const widget_ref& self) { return self.label("font_size").get_font_size(); },
+                          [](const widget_ref& self, float size)
+                          {
+                              if (!(size > 0.0f))
+                              {
+                                  raise("a font size is positive");
+                              }
+                              self.label("font_size").set_font_size(size);
+                          });
+        type["width"] = sol::readonly_property([](const widget_ref& self) { return self.label("width").get_width(); });
+        type["color"] = sol::property(
+            [](const widget_ref& self)
+            {
+                if (const ui::panel* panel = self.panel())
+                {
+                    return from_color(panel->get_color());
+                }
+                return from_color(self.label("color").get_color());
+            },
+            [](const widget_ref& self, const math::vec4& color)
+            {
+                if (ui::panel* panel = self.panel())
+                {
+                    panel->set_color(to_color(color));
+                    return;
+                }
+                self.label("color").set_color(to_color(color));
+            });
+        type["size"] =
+            sol::property([](const widget_ref& self) { return self.panel("size").get_rect().size; },
+                          [](const widget_ref& self, const math::vec2& size) { self.panel("size").set_size(size); });
+        type["position"] = sol::property([](const widget_ref& self) { return self.rect().position; },
+                                         [](const widget_ref& self, const math::vec2& position)
+                                         {
+                                             if (ui::panel* panel = self.panel())
+                                             {
+                                                 panel->set_position(position);
+                                                 return;
+                                             }
+                                             self.label("position").set_position(position);
+                                         });
+        type["anchor"] = sol::property([](const widget_ref& self) { return self.rect().anchor_min; },
+                                       [](const widget_ref& self, const sol::object& anchor)
+                                       {
+                                           const math::vec2 value = anchor_of(anchor, "anchor");
+                                           if (ui::panel* panel = self.panel())
+                                           {
+                                               panel->set_anchor(value);
+                                               return;
+                                           }
+                                           self.label("anchor").set_anchor(value);
+                                       });
+        type["pivot"] = sol::property([](const widget_ref& self) { return self.rect().pivot; },
+                                      [](const widget_ref& self, const sol::object& pivot)
+                                      {
+                                          const math::vec2 value = anchor_of(pivot, "pivot");
+                                          if (ui::panel* panel = self.panel())
+                                          {
+                                              panel->set_pivot(value);
+                                              return;
+                                          }
+                                          self.label("pivot").set_pivot(value);
+                                      });
+        type["rotation"] = sol::property([](const widget_ref& self) { return self.rect().rotation; },
+                                         [](const widget_ref& self, float radians)
+                                         {
+                                             if (ui::panel* panel = self.panel())
+                                             {
+                                                 panel->set_rotation(radians);
+                                                 return;
+                                             }
+                                             self.label("rotation").set_rotation(radians);
+                                         });
+        // Callbacks: a function, or nil to clear it. They belong to the behaviour whose hook sets them.
+        const auto set_callback = [host](const widget_ref& self, const sol::object& function, bool click)
+        {
+            runtime::node& target = self.owner.resolve();
+            if (host->running == nullptr)
+            {
+                raise("a widget's callbacks are set from a hook (on_start, say), so they have a behaviour to "
+                      "belong to");
+            }
+            if (function.get_type() != sol::type::function && function.get_type() != sol::type::lua_nil)
+            {
+                raise("a widget callback is a function, or nil to clear it");
+            }
+            runtime::script_host::state::widget_callbacks& entry = callbacks_of(*host, target.handle());
+            sol::object& slot = click ? entry.on_click : entry.on_hover;
+            runtime::lua_behavior*& owner = click ? entry.click_owner : entry.hover_owner;
+            slot = function;
+            owner = function.get_type() == sol::type::function ? host->running : nullptr;
+            if (!click)
+            {
+                entry.hovered = false;
+            }
+        };
+        type["on_click"] = [set_callback](const widget_ref& self, const sol::object& function)
+        { set_callback(self, function, true); };
+        type["on_hover"] = [set_callback](const widget_ref& self, const sol::object& function)
+        { set_callback(self, function, false); };
+        type[sol::meta_function::equal_to] = [](const widget_ref& a, const widget_ref& b)
+        { return a.owner.handle == b.owner.handle; };
+    }
+} // namespace
+
+void runtime::scripting::bind_ui(script_host::state& host)
+{
+    script_host::state* owner = &host;
+    sol::table types = host.lua.registry()["alphaengine.script_types"];
+    bind_widget(types, owner);
+    sol::usertype<node_ref> node_type = types["node"];
+
+    node_type["add_panel"] = [](const node_ref& self, sol::optional<sol::table> props)
+    {
+        runtime::node& target = self.resolve();
+        require_no_widget(target);
+        const engine_services& services = ui_services(target);
+        math::vec2 size{100.0f, 100.0f};
+        if (props)
+        {
+            if (const sol::optional<math::vec2> given = (*props)["size"])
+            {
+                size = *given;
+            }
+        }
+        auto panel = std::make_unique<ui::panel>(*services.gpu, &services.renderer->get_ui_material(), size);
+        if (props)
+        {
+            apply_common(*panel, *props);
+        }
+        return attach(target, std::move(panel));
+    };
+    node_type["add_label"] = [](const node_ref& self, const sol::table& props)
+    {
+        runtime::node& target = self.resolve();
+        require_no_widget(target);
+        const engine_services& services = ui_services(target);
+        const sol::optional<std::string> font = props["font"];
+        if (!font)
+        {
+            raise("a label names its font file under 'font'");
+        }
+        const float font_size = static_cast<float>(props.get_or("font_size", 16.0));
+        if (!(font_size > 0.0f))
+        {
+            raise("a font size is positive");
+        }
+        std::shared_ptr<rendering_engine::font_asset> face;
+        try
+        {
+            face = services.assets->load_font(*font);
+        }
+        catch (const std::exception& error)
+        {
+            raise("font '" + *font + "' did not load: " + error.what());
+        }
+        auto label = std::make_unique<ui::label>(std::move(face),
+                                                 &services.renderer->get_ui_text_material(),
+                                                 font_size,
+                                                 props.get_or<std::string>("text", ""));
+        apply_common(*label, props);
+        return attach(target, std::move(label));
+    };
+    node_type["ui"] = [](const node_ref& self) -> sol::optional<widget_ref>
+    {
+        const auto* component = self.resolve().get_component<runtime::ui_element_component>();
+        if (component == nullptr || component->get() == nullptr)
+        {
+            return sol::nullopt;
+        }
+        return widget_ref{self};
+    };
+
+    if (host.events == nullptr)
+    {
+        return;
+    }
+    host.bus_subscriptions.push_back(host.events->subscribe<core::mouse_move>(
+        [owner](const core::mouse_move& event)
+        {
+            const math::vec2 point{event.m_x, event.m_y};
+            each_widget(*owner,
+                        [&](runtime::node& target, script_host::state::widget_callbacks& entry)
+                        {
+                            if (entry.hover_owner == nullptr)
+                            {
+                                return;
+                            }
+                            const bool hovered = under(*owner, target, point);
+                            if (hovered == entry.hovered)
+                            {
+                                return;
+                            }
+                            entry.hovered = hovered;
+                            const sol::object function = entry.on_hover;
+                            lua_behavior* behavior = entry.hover_owner;
+                            const sol::object args[] = {sol::make_object(owner->lua, hovered)};
+                            call_callback(*owner, *behavior, function, args, "a widget's on_hover");
+                        });
+        }));
+    host.bus_subscriptions.push_back(host.events->subscribe<core::mouse_key_down>(
+        [owner](const core::mouse_key_down& event)
+        {
+            if (event.m_key_code != core::mouse_key_code::left)
+            {
+                return;
+            }
+            const math::vec2 point{event.m_x, event.m_y};
+            each_widget(*owner,
+                        [&](runtime::node& target, script_host::state::widget_callbacks& entry)
+                        {
+                            if (entry.click_owner == nullptr || !under(*owner, target, point))
+                            {
+                                return;
+                            }
+                            const sol::object function = entry.on_click;
+                            lua_behavior* behavior = entry.click_owner;
+                            call_callback(*owner, *behavior, function, {}, "a widget's on_click");
+                        });
+        }));
+}
