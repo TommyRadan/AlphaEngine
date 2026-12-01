@@ -75,19 +75,19 @@ namespace rendering_engine::gpu::shader_bindings
     // shadow resources above, so this is the next free number.
     constexpr uint32_t material_occlusion_map = 21;
 
-    // Set 0 as well: the spot-light shadow data (the first shadowing
-    // spot light's perspective map). 9-21 are spent by the shadow /
-    // material resources above, so this resumes at 22.
-    constexpr uint32_t spot_shadow = 22;
-    constexpr uint32_t spot_shadow_map = 23;
+    // Set 0 as well: the local-light shadow tiles (a storage buffer, one
+    // entry per tile) and the depth atlas they are rendered into. 9-21 are
+    // spent by the shadow / material resources above, so this resumes at 22.
+    constexpr uint32_t local_shadow_tiles = 22;
+    constexpr uint32_t local_shadow_atlas = 23;
 
     // Set 1, the draw-data group every 3D material and shadow pipeline
     // binds (renderables/draw_data.hpp): the frame's draw records, one per
     // draw, indexed by the draw index each draw pushes, and the frame's
     // joint palettes (one mat4 per palette entry, std430), which a skinned
     // draw's record points into. Storage buffers rather than UBOs, so
-    // neither has a fixed cap. Binding 1 was unused; 22 and 23 are spent by
-    // the spot shadow resources above, so the palettes resume at 24.
+    // neither has a fixed cap. Binding 1 is free in set 0; 22 and 23 are
+    // spent by the local shadow resources above, so the palettes resume at 24.
     constexpr uint32_t draws = 1;
     constexpr uint32_t per_draw_joints = 24;
 

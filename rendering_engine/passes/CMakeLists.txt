@@ -15,6 +15,8 @@ target_sources(alpha_render PRIVATE
     gpu_culling.hpp
     light_cluster_pass.cpp
     light_cluster_pass.hpp
+    local_shadow_pass.cpp
+    local_shadow_pass.hpp
     motion_vectors.cpp
     motion_vectors.hpp
     pass.hpp
@@ -39,8 +41,6 @@ target_sources(alpha_render PRIVATE
     shadow_settings.hpp
     skybox_pass.cpp
     skybox_pass.hpp
-    spot_shadow_pass.cpp
-    spot_shadow_pass.hpp
     transient_aliasing.cpp
     transient_aliasing.hpp
     transient_pool.cpp

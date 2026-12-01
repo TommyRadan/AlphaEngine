@@ -48,9 +48,16 @@ namespace rendering_engine
         // six faces (a caster outside every face counts six times).
         uint32_t point_shadow_culled{0};
 
-        // Shadow casters skipped by the spot shadow pass because their
-        // bounds fell outside the light's perspective frustum.
-        uint32_t spot_shadow_culled{0};
+        // Caster / tile pairs skipped by the local shadow pass because the
+        // caster's bounds fell outside the tile's light frustum (a caster
+        // outside every tile counts once per tile).
+        uint32_t local_shadow_culled{0};
+
+        // The point and spot lights of the camera's view that cast through
+        // the shadow atlas, and the shadow-casting ones that got no tile
+        // (past the count the settings allow, or with no room left).
+        uint32_t local_shadows{0};
+        uint32_t local_shadows_dropped{0};
 
         // The point and spot lights of the camera's view (see
         // @ref view_lights): those it shades, those culled because their

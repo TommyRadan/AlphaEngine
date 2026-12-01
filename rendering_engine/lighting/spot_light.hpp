@@ -37,11 +37,12 @@ namespace rendering_engine
         // penumbra to a hard edge.
         float inner_angle{0.349065850f}; // 20 degrees
 
-        // When true this light renders a shadow map from its point of view
-        // and the lit materials sample it to occlude its contribution. Only
-        // one spot light casts: the view's most relevant shadow-casting one
-        // (see rendering_engine::view_lights); the rest light without
-        // casting.
+        // When true this light renders its depth from its point of view into
+        // a tile of the shadow atlas and the lit materials sample it to
+        // occlude its contribution. The view's most relevant shadow-casting
+        // spot lights cast, as many as the shadow settings allow and the
+        // atlas holds (see rendering_engine::view_lights); the rest light
+        // without casting.
         bool cast_shadow{false};
     };
 } // namespace rendering_engine

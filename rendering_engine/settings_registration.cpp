@@ -30,6 +30,9 @@ namespace rendering_engine
         constexpr float k_max_shadow_distance = 10000.0f;
         constexpr float k_max_shadow_bias = 0.1f;
         constexpr float k_max_shadow_slope_bias = 16.0f;
+        constexpr unsigned int k_min_shadow_atlas_size = 512;
+        constexpr unsigned int k_max_shadow_atlas_size = 16384;
+        constexpr unsigned int k_min_shadow_tile_size = 32;
 
         constexpr float k_max_exposure = 64.0f;
         constexpr float k_max_bloom_threshold = 64.0f;
@@ -254,17 +257,47 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_SHADOW_PCF_KERNEL")
             .with_cli("--shadow-pcf-kernel")
             .with_help("  --shadow-pcf-kernel <n>  hardware pcf taps per side, 1 to 8\n");
+        shadows_section
+            .add_count("atlas_size", &shadow_settings::atlas_size, k_min_shadow_atlas_size, k_max_shadow_atlas_size)
+            .with_env("ALPHAENGINE_SHADOW_ATLAS_SIZE")
+            .with_cli("--shadow-atlas-size")
+            .with_help("  --shadow-atlas-size <n>  texels per side of the point and spot shadow atlas\n");
+        shadows_section
+            .add_count(
+                "spot_tile_size", &shadow_settings::spot_tile_size, k_min_shadow_tile_size, k_max_shadow_atlas_size)
+            .with_env("ALPHAENGINE_SHADOW_SPOT_TILE_SIZE")
+            .with_cli("--shadow-spot-tile-size")
+            .with_help("  --shadow-spot-tile-size <n>  atlas tile edge of the most relevant spot light\n");
+        shadows_section
+            .add_count(
+                "min_tile_size", &shadow_settings::min_tile_size, k_min_shadow_tile_size, k_max_shadow_atlas_size)
+            .with_env("ALPHAENGINE_SHADOW_MIN_TILE_SIZE")
+            .with_cli("--shadow-min-tile-size")
+            .with_help("  --shadow-min-tile-size <n>   smallest atlas tile a shadowed light gets\n");
+        shadows_section
+            .add_count("max_shadowed_spot_lights",
+                       &shadow_settings::max_shadowed_spot_lights,
+                       0,
+                       shadow_settings::max_spot_shadow_count)
+            .with_env("ALPHAENGINE_SHADOWED_SPOT_LIGHTS")
+            .with_cli("--shadowed-spot-lights")
+            .with_help("  --shadowed-spot-lights <n>   spot lights a view shadows, 0 to 8\n");
         shadows_section.set_log_resolved(
             [](const shadow_settings& s)
             {
                 LOG_INF(
-                    "Shadow settings: resolution=%u distance=%.1f cascades=%u bias=%.5f slope_bias=%.2f pcf_kernel=%u",
+                    "Shadow settings: resolution=%u distance=%.1f cascades=%u bias=%.5f slope_bias=%.2f pcf_kernel=%u "
+                    "atlas=%u spot_tile=%u min_tile=%u spots=%u",
                     s.resolution,
                     static_cast<double>(s.distance),
                     s.cascade_count,
                     static_cast<double>(s.bias),
                     static_cast<double>(s.slope_bias),
-                    s.pcf_kernel);
+                    s.pcf_kernel,
+                    s.atlas_size,
+                    s.spot_tile_size,
+                    s.min_tile_size,
+                    s.max_shadowed_spot_lights);
             });
     }
 

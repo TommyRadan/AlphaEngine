@@ -126,7 +126,7 @@ namespace editor
             {"HDR scene colour", renderer.scene_color_texture()},
             {"Scene depth", renderer.scene_depth_texture()},
             {"LDR colour (tonemapped)", renderer.ldr_color_texture()},
-            {"Spot shadow map", renderer.spot_shadow_map()},
+            {"Shadow atlas", renderer.shadow_atlas()},
             {"Velocity", renderer.velocity_texture()},
             {"IBL BRDF LUT", renderer.environment_brdf_lut()},
         };

@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -276,4 +277,12 @@ TEST_CASE("light selection: the packed lights put the points first, then the spo
     CHECK(local[1].position[0] == 1.0f);
     CHECK(local[1].color[0] == 2.0f);
     CHECK(local[1].cone[0] < local[1].cone[1]);
+    CHECK(local[0].position[3] == -1.0f);
+    CHECK(local[1].position[3] == -1.0f);
+
+    // The spot light's shadow tile reaches its entry, after the point light.
+    const std::array<rendering_engine::local_shadow_light, 2> shadows{{{1, 3}, {9, 4}}};
+    rendering_engine::set_shadow_tiles(shadows, local);
+    CHECK(local[0].position[3] == -1.0f);
+    CHECK(local[1].position[3] == 3.0f);
 }

@@ -11,8 +11,10 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
+#include <core/math/mat4.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
 
 namespace rendering_engine
@@ -33,13 +35,34 @@ namespace rendering_engine
     // every consumer applies it the same way.
     struct gpu_local_light
     {
-        float position[4];    // xyz world position, w unused
+        float position[4];    // xyz world position, w the first shadow tile (-1 for none)
         float direction[4];   // xyz normalized direction (spot), w unused
         float color[4];       // rgb radiance pre-multiplied by intensity, a unused
         float attenuation[4]; // x range, y constant, z linear, w quadratic
         float cone[4];        // x cos(outer angle), y cos(inner angle) (spot), zw unused
     };
     static_assert(sizeof(gpu_local_light) == 80, "gpu_local_light mirrors the std430 LocalLight struct");
+
+    // std430 mirror of one tile of the local-light shadow atlas (96 bytes),
+    // an entry of the storage buffer the local shadow pass fills and the
+    // lit shaders index by a light's first shadow tile
+    // (@c gpu_local_light::position w).
+    struct gpu_shadow_tile
+    {
+        core::math::mat4 view_projection{}; // the light-space view-projection the tile was rendered with
+        float rect[4]{};                    // the tile in atlas texture coordinates: xy its corner, zw its size
+        float params[4]{};                  // x the receiver depth bias, y the atlas texel size, zw unused
+    };
+    static_assert(sizeof(gpu_shadow_tile) == 96, "gpu_shadow_tile mirrors the std430 ShadowTile struct");
+
+    // A local light that casts through the atlas: its index among the
+    // packed local lights (point i at i, spot i after the points) and the
+    // index of its first tile in the tiles buffer.
+    struct local_shadow_light
+    {
+        uint32_t local_index{0};
+        int32_t first_tile{-1};
+    };
 
     // std140 mirror of the per-frame @c Lights block bound in set 0 at
     // binding @c shader_bindings::lights. The layout it must match in GLSL
@@ -70,6 +93,11 @@ namespace rendering_engine
     // Packs @p lights into @p out (fully overwritten) and @p local (resized
     // to the view's local light count): the ambient sum, the directional
     // lights and the counts into the block, the point lights and then the
-    // spot lights, each in the selection's order, into the local entries.
+    // spot lights, each in the selection's order, into the local entries,
+    // none of them with a shadow tile.
     void pack_lights(const view_lights& lights, gpu_lights& out, std::vector<gpu_local_light>& local);
+
+    // Gives each of @p shadows' lights in @p local its first shadow tile;
+    // an index past @p local is ignored.
+    void set_shadow_tiles(std::span<const local_shadow_light> shadows, std::span<gpu_local_light> local) noexcept;
 } // namespace rendering_engine

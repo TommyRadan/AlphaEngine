@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// Shadow lookups against the directional, omni and spot shadow maps the
-// scene pass binds in set 0. Every function returns 1.0 for fully lit and
-// 0.0 for fully shadowed, and only the caster light index is ever
-// occluded: every other light returns 1.0.
+// Shadow lookups against the directional and omni shadow maps and the
+// local-light shadow atlas the scene pass binds in set 0. Every function
+// returns 1.0 for fully lit and 0.0 for fully shadowed, and only a light
+// with a shadow is ever occluded: every other light returns 1.0.
 #ifndef AE_SHADOWS_GLSL
 #define AE_SHADOWS_GLSL
 
 #include "include/bindings.glsl"
 #include "include/coordinates.glsl"
+#include "include/lights.glsl"
 #include "include/per_frame.glsl"
 
 // Upper bounds of the directional cascades and of the PCF kernel's taps
@@ -63,18 +64,63 @@ layout(set = 0, binding = BINDING_POINT_SHADOW_MAP) uniform textureCube pointSha
 layout(set = 0, binding = BINDING_POINT_SHADOW_MAP + BINDING_SAMPLER_OFFSET) uniform sampler pointShadowMap_sampler;
 #define pointShadowMap samplerCube(pointShadowMap_texture, pointShadowMap_sampler)
 
-// Spot-light shadow data, also owned by the scene pass: a single
-// perspective map for the view's most relevant shadow-casting spot light. params:
-// x enabled, y bias, z caster spot-light index.
-layout(set = 0, binding = BINDING_SPOT_SHADOW, std140) uniform SpotShadow
+// The local-light shadow atlas, also owned by the scene pass: one depth
+// texture whose square tiles each hold one light's view (a spot light's
+// perspective map), and a storage buffer with an entry per tile, which a
+// shadowed local light names its first of in its packed entry
+// (LocalLight.position.w, -1 for none). Mirrors
+// rendering_engine::gpu_shadow_tile (lighting/packed_lights.hpp):
+//     viewProj  the light-space view-projection the tile was rendered with
+//     rect      the tile in atlas texture coordinates: xy corner, zw size
+//     params    x the receiver depth bias, y the atlas texel size
+struct ShadowTile
 {
-    mat4 lightViewProj;
+    mat4 viewProj;
+    vec4 rect;
     vec4 params;
-} u_spot_shadow;
+};
 
-layout(set = 0, binding = BINDING_SPOT_SHADOW_MAP) uniform texture2D spotShadowMap_texture;
-layout(set = 0, binding = BINDING_SPOT_SHADOW_MAP + BINDING_SAMPLER_OFFSET) uniform sampler spotShadowMap_sampler;
-#define spotShadowMap sampler2D(spotShadowMap_texture, spotShadowMap_sampler)
+layout(set = 0, binding = BINDING_LOCAL_SHADOW_TILES, std430) readonly buffer ShadowTiles
+{
+    ShadowTile shadow_tiles[];
+};
+
+layout(set = 0, binding = BINDING_LOCAL_SHADOW_ATLAS) uniform texture2D shadowAtlas_texture;
+layout(set = 0, binding = BINDING_LOCAL_SHADOW_ATLAS + BINDING_SAMPLER_OFFSET) uniform sampler shadowAtlas_sampler;
+#define shadowAtlas sampler2D(shadowAtlas_texture, shadowAtlas_sampler)
+
+// The first shadow tile of a packed local light, or -1 for none.
+int local_shadow_tile(LocalLight light)
+{
+    return int(light.position.w);
+}
+
+// Where worldPosition lands in tile `tile`: the atlas texture coordinate in
+// xy and the depth the tile compares against in z, or a depth past 1 for a
+// point outside the tile's view (lit).
+vec3 shadow_tile_coord(ShadowTile tile, vec3 worldPosition)
+{
+    vec4 lightClip = tile.viewProj * vec4(worldPosition, 1.0);
+    vec3 proj = lightClip.xyz / lightClip.w;
+    // NDC xy in [-1, 1] -> the tile's UV; the depth is already in [0, 1].
+    vec2 uv = ndc_to_uv(proj.xy);
+    if (proj.z > 1.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
+    {
+        return vec3(0.0, 0.0, 2.0);
+    }
+    return vec3(tile.rect.xy + uv * tile.rect.zw, proj.z);
+}
+
+// One depth tap of the atlas at uv, kept on the texel centres inside the
+// tile so a kernel at the tile's edge repeats its edge texels instead of
+// reading a neighbouring tile.
+float shadow_atlas_depth(ShadowTile tile, vec2 uv)
+{
+    float half_texel = 0.5 * tile.params.y;
+    vec2 lo = tile.rect.xy + half_texel;
+    vec2 hi = tile.rect.xy + tile.rect.zw - half_texel;
+    return texture(shadowAtlas, clamp(uv, lo, hi)).r;
+}
 
 // The shadow term of one cascade for the fragment at worldPosition, with
 // slope = 1 - dot(N, L) scaling the cascade's receiver bias. The kernel
@@ -247,31 +293,31 @@ float point_shadow(vec3 worldPosition, int lightIndex, vec3 N, vec3 L)
 }
 
 // Spot shadow term for the fragment at worldPosition, lit by spot light
-// lightIndex along L with shading normal N: the spot's perspective
-// projection, divided through, and a 5x5 PCF kernel against its map.
+// lightIndex along L with shading normal N: the light's tile of the atlas,
+// if it has one, through its perspective projection, with a 5x5 PCF kernel
+// one tile texel apart.
 float spot_shadow(vec3 worldPosition, int lightIndex, vec3 N, vec3 L)
 {
-    if (u_spot_shadow.params.x == 0.0 || lightIndex != int(u_spot_shadow.params.z))
+    int tileIndex = local_shadow_tile(spot_light(lightIndex));
+    if (tileIndex < 0)
     {
         return 1.0;
     }
-    vec4 lightClip = u_spot_shadow.lightViewProj * vec4(worldPosition, 1.0);
-    vec3 proj = lightClip.xyz / lightClip.w;
-    // NDC xy in [-1, 1] -> map UV; the depth is already in [0, 1].
-    proj.xy = ndc_to_uv(proj.xy);
-    if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0)
+    ShadowTile tile = shadow_tiles[tileIndex];
+    vec3 coord = shadow_tile_coord(tile, worldPosition);
+    if (coord.z > 1.0)
     {
         return 1.0;
     }
-    float bias = max(u_spot_shadow.params.y * (1.0 - dot(N, L)), u_spot_shadow.params.y * 0.1);
-    vec2 texelSize = 1.0 / vec2(textureSize(spotShadowMap, 0));
+    float bias = max(tile.params.x * (1.0 - dot(N, L)), tile.params.x * 0.1);
+    float texel = tile.params.y;
     float lit = 0.0;
     for (int x = -2; x <= 2; ++x)
     {
         for (int y = -2; y <= 2; ++y)
         {
-            float closest = texture(spotShadowMap, proj.xy + vec2(x, y) * texelSize).r;
-            lit += (proj.z - bias > closest) ? 0.0 : 1.0;
+            float closest = shadow_atlas_depth(tile, coord.xy + vec2(x, y) * texel);
+            lit += (coord.z - bias > closest) ? 0.0 : 1.0;
         }
     }
     return lit / 25.0;

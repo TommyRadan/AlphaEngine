@@ -4,7 +4,8 @@
 #version 450
 
 // Depth-only stage for skinned casters, shared by the directional shadow
-// pass, each face of the omni shadow pass and the spot shadow pass. The
+// pass, each face of the omni shadow pass and each tile of the local-light
+// shadow atlas. The
 // skinned twin of shadow.vert.glsl: the vertex is moved by the caster's
 // joint palette in the draw-data group (set 1) exactly as the standard
 // material's SKINNED variant moves it (include/per_draw.glsl), then placed
