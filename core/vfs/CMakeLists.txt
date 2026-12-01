@@ -4,6 +4,8 @@
 target_sources(alpha_core PRIVATE
     archive.cpp
     archive.hpp
+    async_io.cpp
+    async_io.hpp
     directory_mount.cpp
     directory_mount.hpp
     vfs.cpp

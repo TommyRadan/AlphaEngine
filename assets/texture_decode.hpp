@@ -129,6 +129,21 @@ namespace assets
     decode_texture_file(const std::filesystem::path& path, color_space space, const compressed_format_support& support);
 
     /**
+     * @brief Decodes a texture file already read into memory: @p size bytes
+     *        at @p bytes, read from @p path, whose extension picks the
+     *        decoder as @ref decode_texture_file does.
+     *
+     * What an asynchronous load runs on the worker pool once the I/O thread
+     * has read the file. Throws @c std::runtime_error (after logging) when
+     * the bytes cannot be decoded.
+     */
+    decoded_texture decode_texture_bytes(const std::byte* bytes,
+                                         std::size_t size,
+                                         const std::filesystem::path& path,
+                                         color_space space,
+                                         const compressed_format_support& support);
+
+    /**
      * @brief Decodes the KTX2 container in @p bytes (@p size bytes, named
      *        @p label in the log) through libktx.
      *

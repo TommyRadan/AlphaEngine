@@ -39,7 +39,8 @@ namespace core
 namespace core
 {
     struct job_pool;
-}
+    class async_io;
+} // namespace core
 namespace core
 {
     struct time;
@@ -178,6 +179,9 @@ namespace runtime
         // stage. Paced by the clock above, so it goes before it.
         std::unique_ptr<runtime::scheduler> systems;
         std::unique_ptr<core::job_pool> jobs;
+        // The I/O thread: file reads through the VFS that block on the disk
+        // rather than on the workers above, served by priority.
+        std::unique_ptr<core::async_io> io;
         std::unique_ptr<core::event_bus> events;
         // No rendering dependency (the platform's playback device, opened
         // independently of the window), so it lives here as a

@@ -19,6 +19,7 @@
 #include <core/os/os.hpp>
 #include <core/profiler.hpp>
 #include <core/time.hpp>
+#include <core/vfs/async_io.hpp>
 #include <core/vfs/vfs.hpp>
 #include <platform/audio_device.hpp>
 #include <platform/platform.hpp>
@@ -175,6 +176,9 @@ namespace runtime
         // subsystem can hand it work during init or per frame. Its threads
         // idle until the first job is dispatched.
         jobs = std::make_unique<core::job_pool>();
+        // The I/O thread reads through the process-wide VFS; it waits for
+        // its first request, so it is up before anything that reads.
+        io = std::make_unique<core::async_io>(core::default_vfs());
         events = std::make_unique<core::event_bus>();
         // The mixer plays and decodes through the platform's audio device.
         audio = std::make_unique<core::audio>(std::make_unique<platform::sdl_audio_output>(),
@@ -192,6 +196,9 @@ namespace runtime
         // cache (it is destroyed after it, below), and the cache waits for
         // its in-flight decodes before it goes.
         assets->set_jobs(jobs.get());
+        // ...after reading their files on the I/O thread, which outlives the
+        // cache too.
+        assets->set_io(io.get());
         // The built-in materials inside @c renderer are deferred
         // until init() because they build shader modules and pipelines
         // on the device, which needs the window to be live first.
@@ -207,6 +214,7 @@ namespace runtime
                                      .time = time.get(),
                                      .systems = systems.get(),
                                      .jobs = jobs.get(),
+                                     .io = io.get(),
                                      .events = events.get(),
                                      .audio = audio.get(),
                                      .input = input.get(),
@@ -242,6 +250,9 @@ namespace runtime
         audio.reset();
         m_quit_subscription.reset();
         events.reset();
+        // Cancels the reads it has not started and joins the I/O thread; a
+        // completion it runs may hand work to the pool, which is still up.
+        io.reset();
         // Joins the worker threads. Every per-frame job is forked and joined
         // within tick(), so nothing is in flight by the time we get here.
         jobs.reset();
