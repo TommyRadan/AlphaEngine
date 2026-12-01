@@ -32,8 +32,12 @@ namespace rendering_engine
 
     class depth_pyramid;
 
-    /** @brief Views one cull plan can test against (a cube's six faces fit). */
-    constexpr uint32_t max_cull_views = 8;
+    /**
+     * @brief Views one cull plan can test against: as many as the local
+     *        shadow pass renders atlas tiles at most
+     *        (@c max_local_shadow_tiles).
+     */
+    constexpr uint32_t max_cull_views = 32;
 
     /**
      * @brief Which test a culling dispatch runs (see @ref gpu_culling).
