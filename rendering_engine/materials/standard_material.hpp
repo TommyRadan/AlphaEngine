@@ -205,6 +205,9 @@ namespace rendering_engine
         // Off by default.
         void set_instanced(bool enabled);
 
+        // Whether the instance draws instanced geometry (@ref set_instanced).
+        bool instanced() const;
+
         // Whether the surface is alpha-tested (cut out): on, the fragment
         // stage discards where the surface alpha (the base colour's alpha
         // times the albedo map's, times @ref material_params::opacity)

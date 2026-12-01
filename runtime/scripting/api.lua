@@ -329,7 +329,7 @@ function node:add_model(model, on_spawned) end
 ---@class instances_props
 ---@field mesh asset a mesh (assets.mesh)
 ---@field count integer
----@field material material an "instanced" material
+---@field material material an "instanced" material, or a "standard" one with set("instanced", true)
 
 --- Many copies of one mesh in one instanced draw; instances run from 1 to count.
 ---@class instances
@@ -560,7 +560,8 @@ function assets.path_of(guid) end
 local material = {}
 --- A parameter the template declares, or a built-in template's own setting (a standard material's
 --- base_color, metalness, roughness, emissive, ...; a phong material's diffuse, specular, shininess; a basic,
---- line or instanced material's color; a points material's color, size and size_attenuation): a number, a boolean, a vec2,
+--- line or instanced material's color; a points material's color, size and size_attenuation; a standard
+--- material's instanced flag): a number, a boolean, a vec2,
 --- vec3 or vec4, or a colour as a vec3 or vec4.
 ---@param name string
 ---@param value number|boolean|vec2|vec3|vec4
