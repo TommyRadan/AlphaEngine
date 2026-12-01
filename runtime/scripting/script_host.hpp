@@ -69,7 +69,16 @@ namespace runtime
          * @p services must name the scheduler, the input and the clock; the
          * settings, when named, give the scripts' budgets
          * (@c engine_settings::scripting), and are the defaults otherwise.
-         * Every subsystem named must outlive @ref quit.
+         * The scene manager, the asset cache, the asset database and the
+         * audio mixer, when named, back the @c scenes, @c prefab and
+         * @c assets tables; @p services itself is kept and read on every
+         * use, so it must outlive @ref quit, as must every subsystem named.
+         *
+         * **Scene loads.** A scene load a script asks for (@c scenes.load)
+         * waits for a system of the scheduler's @c update stage that runs
+         * after the deferred commands (@c engine_order::script_scene_loads),
+         * also while the game is paused, since a load replaces scenes that
+         * may be in the middle of a walk when it is asked for.
          *
          * **Budgets.** One call into a script — a hook, or a script's
          * top-level code as it loads — may run at most
@@ -97,5 +106,6 @@ namespace runtime
     private:
         std::unique_ptr<state> m_state;
         system_registration m_reload_poll;
+        system_registration m_scene_loads;
     };
 } // namespace runtime

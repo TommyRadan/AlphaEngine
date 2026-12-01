@@ -9,6 +9,7 @@ target_sources(alpha_world PRIVATE
     lua_state.hpp
     math_bindings.cpp
     physics_bindings.cpp
+    scene_bindings.cpp
     script_host.cpp
     script_host.hpp
     ui_bindings.cpp

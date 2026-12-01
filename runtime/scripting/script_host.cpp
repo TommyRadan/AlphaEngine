@@ -983,10 +983,25 @@ void runtime::script_host::init(const engine_services& services)
     m_state->events = services.events;
     m_state->physics = services.physics;
     m_state->window = services.window;
+    m_state->services = &services;
     scripting::bind_world(lua, *services.input, *services.time);
     scripting::bind_physics(*m_state);
     scripting::bind_events(*m_state);
     scripting::bind_ui(*m_state);
+    scripting::bind_scenes(*m_state);
+
+    // Runs while paused too: a pause menu may load a level.
+    m_scene_loads = systems.add(
+        stage::update,
+        "script_scene_loads",
+        [this](const frame_time&)
+        {
+            if (m_state)
+            {
+                m_state->apply_scene_loads();
+            }
+        },
+        system_options{.order = engine_order::script_scene_loads, .while_paused = true});
 
     if constexpr (k_hot_reload)
     {
@@ -1004,16 +1019,13 @@ void runtime::script_host::init(const engine_services& services)
             },
             system_options{.order = engine_order::script_reload, .while_paused = true});
     }
-    else
-    {
-        (void)systems;
-    }
 }
 
 void runtime::script_host::quit()
 {
     LOG_INF("Quit Script Host");
     m_reload_poll.reset();
+    m_scene_loads.reset();
     if (!m_state)
     {
         return;
@@ -1032,6 +1044,7 @@ void runtime::script_host::quit()
     }
     m_state->listeners.clear();
     m_state->widgets.clear();
+    m_state->scene_loads.clear();
     m_state.reset();
 }
 

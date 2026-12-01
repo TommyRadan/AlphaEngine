@@ -138,6 +138,7 @@ namespace runtime
         inline constexpr int script_reload = -200;         ///< Tools builds: changed scripts are reloaded.
         inline constexpr int gltf_spawn = -100;            ///< Pending @c instantiate_gltf_when_ready spawns.
         inline constexpr int scene_update = 0;             ///< Every scene's @c on_update, in hierarchy order.
+        inline constexpr int script_scene_loads = 1100;    ///< The scene loads scripts asked for, after the drain.
 
         // stage::animation
         inline constexpr int animation = 0; ///< Every animator writes its pose, between the last two steps.
