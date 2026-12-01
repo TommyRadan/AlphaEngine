@@ -34,7 +34,9 @@
 #include <filesystem>
 #include <mutex>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
@@ -560,6 +562,7 @@ namespace rendering_engine::gpu::backend::metal
             pool->release();
             return {};
         }
+        record.compute_shader = descriptor.compute_shader;
         record.workgroup_size = info.workgroup_size;
         record.needs_buffer_sizes = info.needs_buffer_sizes;
         MTL::ComputePipelineDescriptor* const state = MTL::ComputePipelineDescriptor::alloc()->init();
@@ -645,6 +648,140 @@ namespace rendering_engine::gpu::backend::metal
     {
         return m_compile_stats;
     }
+
+#if defined(ALPHAENGINE_TOOLS)
+    bool mtl_device::shader_module_live(shader_module module)
+    {
+        return m_shader_modules.lookup(module.id) != nullptr;
+    }
+
+    bool mtl_device::reload_shader_modules(const std::vector<shader_module_update>& updates)
+    {
+        // The new code of every live module, as the modules it replaces.
+        std::unordered_map<uint64_t, mtl_shader_module> replaced;
+        for (const shader_module_update& update : updates)
+        {
+            if (const mtl_shader_module* module = m_shader_modules.lookup(update.module.id);
+                module != nullptr && !update.spirv.empty())
+            {
+                replaced[update.module.id] = mtl_shader_module{module->stage, update.spirv};
+            }
+        }
+        if (replaced.empty())
+        {
+            return true;
+        }
+        const auto module_of = [&](shader_module handle) -> const mtl_shader_module*
+        {
+            const auto found = replaced.find(handle.id);
+            return found != replaced.end() ? &found->second : m_shader_modules.lookup(handle.id);
+        };
+
+        // Build every affected pipeline's new functions and compute states
+        // first; nothing changes unless all of them build.
+        struct rebuilt
+        {
+            mtl_pipeline* record{nullptr};
+            MTL::Function* vertex{nullptr};
+            MTL::Function* fragment{nullptr};
+            MTL::ComputePipelineState* compute_state{nullptr};
+        };
+        std::vector<rebuilt> pipelines;
+        bool ok = true;
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        m_pipelines.for_each(
+            [&](mtl_pipeline& record)
+            {
+                if (!ok)
+                {
+                    return;
+                }
+                const bool affected = record.compute ? replaced.count(record.compute_shader.id) != 0
+                                                     : replaced.count(record.descriptor.vertex_shader.id) != 0 ||
+                                                           replaced.count(record.descriptor.fragment_shader.id) != 0;
+                if (!affected)
+                {
+                    return;
+                }
+                rebuilt entry{&record};
+                msl_shader info{};
+                if (record.compute)
+                {
+                    MTL::Function* const function =
+                        make_function(*module_of(record.compute_shader), record.groups, &info);
+                    if (function != nullptr)
+                    {
+                        MTL::ComputePipelineDescriptor* const state = MTL::ComputePipelineDescriptor::alloc()->init();
+                        state->setComputeFunction(function);
+                        NS::Error* error = nullptr;
+                        entry.compute_state =
+                            m_device->newComputePipelineState(state, MTL::PipelineOptionNone, nullptr, &error);
+                        if (entry.compute_state == nullptr)
+                        {
+                            LOG_ERR("metal: a reloaded compute pipeline did not build: %s", error_text(error));
+                        }
+                        state->release();
+                        function->release();
+                    }
+                    ok = entry.compute_state != nullptr;
+                }
+                else
+                {
+                    entry.vertex = make_function(*module_of(record.descriptor.vertex_shader), record.groups, &info);
+                    if (record.descriptor.fragment_shader.valid())
+                    {
+                        entry.fragment =
+                            make_function(*module_of(record.descriptor.fragment_shader), record.groups, &info);
+                    }
+                    ok = entry.vertex != nullptr &&
+                         (entry.fragment != nullptr || !record.descriptor.fragment_shader.valid());
+                }
+                pipelines.push_back(entry);
+            });
+        if (!ok)
+        {
+            for (rebuilt& entry : pipelines)
+            {
+                release_deferred(entry.vertex);
+                release_deferred(entry.fragment);
+                release_deferred(entry.compute_state);
+            }
+            pool->release();
+            LOG_ERR("metal: the shader reload was not applied; the pipelines keep their code");
+            return false;
+        }
+
+        for (auto& [id, module] : replaced)
+        {
+            m_shader_modules.lookup(id)->spirv = std::move(module.spirv);
+        }
+        for (rebuilt& entry : pipelines)
+        {
+            mtl_pipeline& record = *entry.record;
+            if (record.compute)
+            {
+                release_deferred(record.compute_state);
+                record.compute_state = entry.compute_state;
+                continue;
+            }
+            // The variants the pipeline had are rebuilt against the new functions.
+            std::vector<mtl_pipeline_variant> variants = std::move(record.variants);
+            record.variants.clear();
+            release_deferred(record.vertex);
+            release_deferred(record.fragment);
+            record.vertex = entry.vertex;
+            record.fragment = entry.fragment;
+            for (mtl_pipeline_variant& variant : variants)
+            {
+                release_deferred(variant.state);
+                compile_variant(record, variant.formats, variant.strides);
+            }
+        }
+        pool->release();
+        LOG_INF("metal: reloaded %zu shader module(s), rebuilt %zu pipeline(s)", replaced.size(), pipelines.size());
+        return true;
+    }
+#endif
 
     // -- The binary archive ----------------------------------------------------------
 
