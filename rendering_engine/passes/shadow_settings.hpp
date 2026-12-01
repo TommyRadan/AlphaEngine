@@ -23,7 +23,9 @@ namespace rendering_engine
      * its @ref max_shadowed_point_lights most relevant point lights six, one per cube face. The first light of
      * each kind gets tiles of edge @ref spot_tile_size or @ref point_tile_size, the next two half of it, the
      * four after them a quarter and so on, never below @ref min_tile_size; a light that finds no room at its
-     * edge takes smaller tiles, and one that fits nowhere, or is past the count, is lit unshadowed.
+     * edge takes smaller tiles, and one that fits nowhere, or is past the count, is lit unshadowed. A tile
+     * whose light and casters did not change since the frame before is not rendered again while
+     * @ref cache_static_tiles is set.
      */
     struct shadow_settings
     {
@@ -87,5 +89,11 @@ namespace rendering_engine
 
         /** @brief Point lights a view shadows at most, 0 to @ref max_point_shadow_count. */
         unsigned int max_shadowed_point_lights{4};
+
+        /**
+         * @brief Whether an atlas tile whose light and casters stayed as they were keeps the depth it holds
+         *        instead of being rendered again (see @c shadow_tile_cache).
+         */
+        bool cache_static_tiles{true};
     };
 } // namespace rendering_engine

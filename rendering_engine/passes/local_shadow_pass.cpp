@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 
 #include <core/profiler.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
@@ -18,6 +19,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/passes/gpu_culling.hpp>
+#include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
@@ -123,6 +125,7 @@ namespace rendering_engine
         gpu::device* device;
         shadow_culling culling;
         shadow_atlas_assignment assignment;
+        shadow_tile_cache cache;
         gpu::buffer tiles{};
 
         // This frame's lights with a tile, for publish().
@@ -151,6 +154,7 @@ namespace rendering_engine
         m_point_tile_size = std::clamp(settings.point_tile_size, m_min_tile_size, m_atlas_size);
         m_max_spot_lights = std::min(settings.max_shadowed_spot_lights, shadow_settings::max_spot_shadow_count);
         m_max_point_lights = std::min(settings.max_shadowed_point_lights, shadow_settings::max_point_shadow_count);
+        m_cache_tiles = settings.cache_static_tiles;
 
         // The atlas, sampled by the lit materials with nearest, clamped
         // sampling (they run their own PCF over raw depth, kept inside each
@@ -224,6 +228,32 @@ namespace rendering_engine
         create_pipelines(m_spot_pipelines, rasterizer, depth_bias);
         rasterizer.cull = gpu::cull_mode::back;
         create_pipelines(m_point_pipelines, rasterizer, depth_bias);
+
+        // The tile clear: the fullscreen triangle, no groups, the far depth
+        // written over whatever the tile held.
+        gpu::buffer_descriptor clear_vertices{};
+        clear_vertices.size = fullscreen_triangle_vertices.size() * sizeof(float);
+        clear_vertices.usage = gpu::buffer_usage_vertex;
+        clear_vertices.hint = gpu::buffer_usage_hint::static_data;
+        clear_vertices.initial_data = fullscreen_triangle_vertices.data();
+        m_clear_vertices = gpu.create_buffer(clear_vertices);
+        gpu::vertex_buffer_layout clear_layout{};
+        clear_layout.stride = sizeof(float) * 2;
+        clear_layout.attributes.push_back({0, 2, gpu::scalar_type::float32, 0});
+        m_clear_shader =
+            gpu::create_library_shader_module(gpu, "passes/shadow_clear.vert.glsl", gpu::shader_stage::vertex);
+        gpu::pipeline_descriptor clear_descriptor{};
+        clear_descriptor.vertex_shader = m_clear_shader;
+        clear_descriptor.vertex_buffers.push_back(clear_layout);
+        clear_descriptor.depth.test_enabled = true;
+        clear_descriptor.depth.write_enabled = true;
+        clear_descriptor.depth.compare = gpu::compare_function::always;
+        clear_descriptor.blend.enabled = false;
+        clear_descriptor.rasterizer.cull = gpu::cull_mode::none;
+        clear_descriptor.rasterizer.front = gpu::front_face::counter_clockwise;
+        clear_descriptor.rasterizer.polygon = gpu::polygon_mode::fill;
+        clear_descriptor.attachments = {gpu::attachment_formats::depth_only(gpu::texture_format::depth32_float)};
+        m_clear_pipeline = gpu.create_pipeline(clear_descriptor);
     }
 
     void local_shadow_pass::create_pipelines(caster_pipelines& out,
@@ -284,6 +314,21 @@ namespace rendering_engine
         auto& gpu = *m_device;
         destroy_pipelines(m_spot_pipelines);
         destroy_pipelines(m_point_pipelines);
+        if (m_clear_pipeline.valid())
+        {
+            gpu.destroy(m_clear_pipeline);
+            m_clear_pipeline = {};
+        }
+        if (m_clear_shader.valid())
+        {
+            gpu.destroy(m_clear_shader);
+            m_clear_shader = {};
+        }
+        if (m_clear_vertices.valid())
+        {
+            gpu.destroy(m_clear_vertices);
+            m_clear_vertices = {};
+        }
         if (m_light_bind_group.valid())
         {
             gpu.destroy(m_light_bind_group);
@@ -352,7 +397,6 @@ namespace rendering_engine
         entry.params[2] = far_plane;
 
         m_tile_entries.push_back(entry);
-        m_view_projections.push_back(view_projection);
         m_tiles.push_back(view);
     }
 
@@ -364,14 +408,26 @@ namespace rendering_engine
         auto& gpu = *m_device;
         m_culled = 0;
         m_tiles.clear();
-        m_view_projections.clear();
         m_tile_entries.clear();
         m_items.clear();
         m_item_bounds.clear();
         m_item_bounded.clear();
+        m_item_changed.clear();
+        m_item_proxies.clear();
         m_culling->begin();
+        m_tile_kept.clear();
+        m_tile_view.clear();
+        m_tiles_kept = 0;
         state.light_count = 0;
         state.unshadowed = 0;
+
+        // The atlas holds this view's tiles only when this view drew into it
+        // last; otherwise none of them can be kept.
+        if (m_atlas_writer != &state || !m_cache_tiles)
+        {
+            state.cache.invalidate();
+        }
+        m_atlas_writer = &state;
 
         // The view's shadow-casting point and spot lights, the most relevant
         // first, up to the count the settings allow of each kind: a spot
@@ -452,6 +508,7 @@ namespace rendering_engine
         }
         if (m_tiles.empty())
         {
+            state.cache.end_frame();
             publish(ctx, state);
             return;
         }
@@ -492,6 +549,8 @@ namespace rendering_engine
                 m_items.push_back(draw.item);
                 m_item_bounds.push_back(draw.bounds);
                 m_item_bounded.push_back(draw.bounded ? 1 : 0);
+                m_item_changed.push_back(draw.changed ? 1 : 0);
+                m_item_proxies.push_back(draw.proxy_index);
                 prepare_alpha_tested_shadow_pipeline(*m_device, m_spot_pipelines.alpha_tested, draw.item);
                 prepare_alpha_tested_shadow_pipeline(*m_device, m_point_pipelines.alpha_tested, draw.item);
             }
@@ -499,15 +558,22 @@ namespace rendering_engine
 
         // Cull every gathered caster against each tile's frustum: only the
         // casters whose bounds touch it can rasterize into the tile, so
-        // each tile draws those alone, in order, as one culling view.
+        // each tile draws those alone, in order, as one culling view. A
+        // tile whose view and casters are what it last drew keeps its depth
+        // and draws nothing.
         if (m_tile_items.size() < m_tiles.size())
         {
             m_tile_items.resize(m_tiles.size());
         }
+        m_tile_kept.assign(m_tiles.size(), 0);
+        m_tile_view.assign(m_tiles.size(), 0);
+        m_drawn_view_projections.clear();
         for (std::size_t t = 0; t < m_tiles.size(); ++t)
         {
             std::vector<uint32_t>& reaching = m_tile_items[t];
             reaching.clear();
+            uint64_t signature = shadow_signature_seed;
+            bool changed = false;
             for (std::size_t i = 0; i < m_items.size(); ++i)
             {
                 if (m_item_bounded[i] != 0 && !m_tiles[t].frustum.intersects(m_item_bounds[i]))
@@ -516,10 +582,21 @@ namespace rendering_engine
                     continue;
                 }
                 reaching.push_back(static_cast<uint32_t>(i));
+                signature = shadow_caster_signature(signature, caster_words(i));
+                changed = changed || m_item_changed[i] != 0;
             }
+            if (m_cache_tiles && state.cache.keep(m_tiles[t].tile, m_tiles[t].view_projection, signature, changed))
+            {
+                m_tile_kept[t] = 1;
+                ++m_tiles_kept;
+                continue;
+            }
+            m_tile_view[t] = static_cast<uint32_t>(m_drawn_view_projections.size());
+            m_drawn_view_projections.push_back(m_tiles[t].view_projection);
             m_culling->add_view(m_items, reaching, m_item_bounds, m_item_bounded, &m_tiles[t].pipelines->alpha_tested);
         }
-        m_culling->upload(m_view_projections);
+        state.cache.end_frame();
+        m_culling->upload(m_drawn_view_projections);
         publish(ctx, state);
     }
 
@@ -535,21 +612,40 @@ namespace rendering_engine
         published.lights = state.lights;
         published.unshadowed = state.unshadowed;
         published.culled = m_culled;
+        published.tiles_kept = m_tiles_kept;
+        published.tiles_rendered = static_cast<uint32_t>(m_tiles.size()) - m_tiles_kept;
         ctx.resources->publish(frame_resources::local_shadows, published);
+    }
+
+    std::array<uint64_t, 6> local_shadow_pass::caster_words(std::size_t item) const noexcept
+    {
+        // What names the depth a caster draws: its proxy and record, the
+        // geometry it draws from (buffers, ranges, instances), its
+        // material, which picks the pipeline and an alpha test, and its
+        // winding.
+        const draw_item& draw = m_items[item];
+        return {(static_cast<uint64_t>(m_item_proxies[item]) << 32) | draw.draw_index,
+                draw.vertex_buffer.id ^ (draw.index_buffer.id << 1),
+                (static_cast<uint64_t>(draw.first_index) << 32) | static_cast<uint32_t>(draw.vertex_offset),
+                (static_cast<uint64_t>(draw.index_count) << 32) | draw.vertex_count,
+                draw.instance_buffer.id ^ (static_cast<uint64_t>(draw.instance_count) << 40),
+                static_cast<uint64_t>(reinterpret_cast<std::uintptr_t>(draw.mat)) ^
+                    (draw.mirrored ? 1ull << 63 : 0ull)};
     }
 
     void local_shadow_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
     {
-        // Always open the pass so the atlas is cleared even on frames
-        // without a shadowed light; the lit shaders look a tile up only for
-        // a light this frame's prepare gave one.
+        // The atlas is cleared as a whole when no tile keeps its depth (and
+        // on frames without a shadowed light, which then hold no tile);
+        // otherwise it is loaded and every tile drawn is cleared on its own,
+        // so the kept ones stay as they were.
         gpu::render_pass_descriptor descriptor{};
         descriptor.target = m_target;
         descriptor.use_depth = true;
-        descriptor.depth.load = gpu::load_op::clear;
+        descriptor.depth.load = m_tiles_kept == 0 ? gpu::load_op::clear : gpu::load_op::load;
         descriptor.depth.clear_depth = 1.0f;
 
-        if (!m_tiles.empty())
+        if (m_tiles.size() > m_tiles_kept)
         {
             m_culling->cull(encoder);
         }
@@ -557,11 +653,21 @@ namespace rendering_engine
 
         for (std::size_t t = 0; t < m_tiles.size(); ++t)
         {
+            if (m_tile_kept[t] != 0)
+            {
+                continue;
+            }
             const tile_view& tile = m_tiles[t];
             const auto x = static_cast<int>(tile.tile.x);
             const auto y = static_cast<int>(tile.tile.y);
             const auto size = static_cast<int>(tile.tile.size);
             pass_encoder->set_viewport(x, y, size, size);
+            if (m_tiles_kept != 0)
+            {
+                pass_encoder->set_pipeline(m_clear_pipeline);
+                pass_encoder->set_vertex_buffer(0, m_clear_vertices, 0, 0);
+                pass_encoder->draw(3);
+            }
 
             const caster_pipelines& pipelines = *tile.pipelines;
             shadow_caster_dispatch dispatch(*pass_encoder,
@@ -573,7 +679,7 @@ namespace rendering_engine
                                             &pipelines.alpha_tested);
             if (m_culling->active())
             {
-                m_culling->draw_view(dispatch, m_items, static_cast<uint32_t>(t));
+                m_culling->draw_view(dispatch, m_items, m_tile_view[t]);
                 continue;
             }
             for (const uint32_t item : m_tile_items[t])

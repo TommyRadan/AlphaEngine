@@ -3,9 +3,11 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
+#include <core/math/math.hpp>
 #include <rendering_engine/passes/shadow_atlas.hpp>
 
 using rendering_engine::shadow_atlas_allocator;
@@ -224,4 +226,60 @@ TEST_CASE("shadow atlas assignment: a new atlas size frees every tile")
     CHECK(assignment.allocator().free_area() == 2048u * 2048u);
     assignment.assign(requests, grants);
     CHECK(grants[0].tiles[0] == shadow_atlas_tile{0, 0, 1024});
+}
+
+TEST_CASE("shadow tile cache: a tile is kept while its view and casters stay the same")
+{
+    using rendering_engine::shadow_tile_cache;
+    namespace math = core::math;
+
+    shadow_tile_cache cache;
+    const shadow_atlas_tile tile{0, 0, 512};
+    const math::mat4 view =
+        math::look_at(math::vec3{0.0f, 0.0f, 5.0f}, math::vec3{0.0f, 0.0f, 0.0f}, math::vec3{1.0f, 0.0f, 0.0f});
+    const std::array<uint64_t, 2> caster{7, 9};
+    const uint64_t casters = rendering_engine::shadow_caster_signature(rendering_engine::shadow_signature_seed, caster);
+
+    // Never drawn: rendered.
+    CHECK_FALSE(cache.keep(tile, view, casters, false));
+    cache.end_frame();
+    // Drawn the frame before with the same view and casters: kept.
+    CHECK(cache.keep(tile, view, casters, false));
+    cache.end_frame();
+    // A caster changed: rendered again, then kept.
+    CHECK_FALSE(cache.keep(tile, view, casters, true));
+    cache.end_frame();
+    CHECK(cache.keep(tile, view, casters, false));
+    cache.end_frame();
+
+    // Another view (the light moved) or other casters: rendered.
+    const math::mat4 moved =
+        math::look_at(math::vec3{0.0f, 1.0f, 5.0f}, math::vec3{0.0f, 0.0f, 0.0f}, math::vec3{1.0f, 0.0f, 0.0f});
+    CHECK_FALSE(cache.keep(tile, moved, casters, false));
+    cache.end_frame();
+    CHECK_FALSE(cache.keep(tile, moved, rendering_engine::shadow_signature_seed, false));
+    cache.end_frame();
+
+    // A frame the tile is not shown forgets it, and so does invalidate.
+    CHECK(cache.keep(tile, moved, rendering_engine::shadow_signature_seed, false));
+    cache.end_frame();
+    cache.end_frame();
+    CHECK(cache.size() == 0);
+    CHECK_FALSE(cache.keep(tile, moved, rendering_engine::shadow_signature_seed, false));
+    cache.end_frame();
+    cache.invalidate();
+    CHECK_FALSE(cache.keep(tile, moved, rendering_engine::shadow_signature_seed, false));
+}
+
+TEST_CASE("shadow tile cache: the caster signature tells casters and their order apart")
+{
+    using rendering_engine::shadow_caster_signature;
+    const uint64_t seed = rendering_engine::shadow_signature_seed;
+    const std::array<uint64_t, 1> a{1};
+    const std::array<uint64_t, 1> b{2};
+    const uint64_t ab = shadow_caster_signature(shadow_caster_signature(seed, a), b);
+    const uint64_t ba = shadow_caster_signature(shadow_caster_signature(seed, b), a);
+    CHECK(ab != ba);
+    CHECK(ab == shadow_caster_signature(shadow_caster_signature(seed, a), b));
+    CHECK(shadow_caster_signature(seed, a) != seed);
 }

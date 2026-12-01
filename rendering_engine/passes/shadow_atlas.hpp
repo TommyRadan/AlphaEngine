@@ -5,8 +5,9 @@
  * @file shadow_atlas.hpp
  * @brief The tiles of the local-light shadow atlas: a buddy allocator of
  *        square power-of-two tiles and the per-view assignment of tiles to
- *        the shadowed point and spot lights, stable from frame to frame.
- *        Device-free and unit-tested.
+ *        the shadowed point and spot lights, stable from frame to frame,
+ *        and the record of what each tile holds, which says whether a
+ *        tile must be rendered again. Device-free and unit-tested.
  */
 
 #pragma once
@@ -15,6 +16,8 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+
+#include <core/math/mat4.hpp>
 
 namespace rendering_engine
 {
@@ -176,6 +179,72 @@ namespace rendering_engine
         shadow_atlas_allocator m_allocator;
         std::vector<held> m_held;
     };
+
+    /**
+     * @brief What a tile of the atlas was last rendered with, which decides
+     *        whether the depth it holds can be kept.
+     *
+     * A tile holds a light's view of its casters. When the tile is the same
+     * rectangle of the atlas, its view-projection is the same and the
+     * casters reaching it are the same draws, none of which changed since
+     * the frame before (no new placement, description, pose or instances),
+     * the depth it holds is what rendering it again would write, so the
+     * pass keeps it instead. Each frame the pass asks @ref keep for every
+     * tile it shows, with a signature of the casters reaching it
+     * (@ref shadow_caster_signature), then @ref end_frame forgets every
+     * tile it did not ask about; @ref invalidate forgets them all (another
+     * view drew over the atlas, or the atlas was never drawn).
+     */
+    class shadow_tile_cache
+    {
+    public:
+        /**
+         * @brief Whether @p tile still holds the view @p view_projection of
+         *        casters with signature @p casters, as it did at the end of
+         *        the last frame, and none of them changed
+         *        (@p casters_changed false). Records the tile's view and
+         *        casters either way, for the next frame.
+         */
+        bool keep(const shadow_atlas_tile& tile,
+                  const core::math::mat4& view_projection,
+                  uint64_t casters,
+                  bool casters_changed);
+
+        /** @brief Forgets the tiles @ref keep was not asked about since the last call. */
+        void end_frame();
+
+        /** @brief Forgets every tile: none is kept next frame. */
+        void invalidate() noexcept;
+
+        /** @brief The tiles the cache remembers. */
+        std::size_t size() const noexcept
+        {
+            return m_entries.size();
+        }
+
+    private:
+        struct entry
+        {
+            shadow_atlas_tile tile{};
+            core::math::mat4 view_projection{};
+            uint64_t casters{0};
+            bool seen{false};
+        };
+
+        std::vector<entry> m_entries;
+    };
+
+    /**
+     * @brief Folds one caster into a tile's caster signature
+     *        (@ref shadow_tile_cache::keep): @p signature for the casters
+     *        before it, and what names the caster's draw, from its proxy to
+     *        the geometry and material it draws with. Start from
+     *        @ref shadow_signature_seed.
+     */
+    uint64_t shadow_caster_signature(uint64_t signature, std::span<const uint64_t> caster) noexcept;
+
+    /** @brief The signature of a tile no caster reaches. */
+    inline constexpr uint64_t shadow_signature_seed = 0xcbf29ce484222325ull;
 
     /**
      * @brief The tile edge the shadowed light of rank @p rank among the

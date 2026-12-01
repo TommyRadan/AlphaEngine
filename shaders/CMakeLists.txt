@@ -65,6 +65,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/object_velocity.frag.glsl
     passes/object_velocity.vert.glsl
     passes/shadow.vert.glsl
+    passes/shadow_clear.vert.glsl
     passes/shadow_alpha.frag.glsl
     passes/shadow_alpha.vert.glsl
     passes/shadow_instanced.vert.glsl

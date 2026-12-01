@@ -55,6 +55,11 @@ namespace rendering_engine
         uint32_t local_shadows{0};
         uint32_t local_shadows_dropped{0};
 
+        // The shadow atlas's tiles rendered this frame, and those that kept
+        // their depth because their light and casters stayed as they were.
+        uint32_t local_shadow_tiles_rendered{0};
+        uint32_t local_shadow_tiles_kept{0};
+
         // The point and spot lights of the camera's view (see
         // @ref view_lights): those it shades, those culled because their
         // reach lies outside its frustum, and those dropped over the local
