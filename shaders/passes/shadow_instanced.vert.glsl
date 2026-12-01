@@ -4,8 +4,7 @@
 #version 450
 
 // Depth-only stage for instanced casters, shared by the directional shadow
-// pass, each face of the omni shadow pass and each tile of the local-light
-// shadow atlas. The
+// pass and each tile of the local-light shadow atlas. The
 // instanced twin of shadow.vert.glsl: the model matrix arrives as four
 // vec4 attributes from the per-instance stream instanced_mesh binds at
 // vertex slot 1 (the same record materials/instanced.vert.glsl reads; the

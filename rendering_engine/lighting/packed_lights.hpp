@@ -51,7 +51,7 @@ namespace rendering_engine
     {
         core::math::mat4 view_projection{}; // the light-space view-projection the tile was rendered with
         float rect[4]{};                    // the tile in atlas texture coordinates: xy its corner, zw its size
-        float params[4]{};                  // x the receiver depth bias, y the atlas texel size, zw unused
+        float params[4]{};                  // x the receiver depth bias, y the atlas texel size, z the far plane
     };
     static_assert(sizeof(gpu_shadow_tile) == 96, "gpu_shadow_tile mirrors the std430 ShadowTile struct");
 

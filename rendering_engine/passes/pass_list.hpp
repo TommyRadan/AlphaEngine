@@ -41,8 +41,8 @@ namespace rendering_engine
      */
     enum class render_stage : uint8_t
     {
-        // Light-space depth the scene samples: the directional and omni
-        // shadow maps and the spot lights' shadow atlas.
+        // Light-space depth the scene samples: the directional shadow
+        // cascades and the point and spot lights' shadow atlas.
         shadow,
         // The HDR scene target: the depth pre-pass, the scene pass and the
         // skybox.

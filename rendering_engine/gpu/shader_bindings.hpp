@@ -43,15 +43,12 @@ namespace rendering_engine::gpu::shader_bindings
 
     // Set 0, owned by the scene pass: the per-view view_globals block
     // (camera matrices, viewport, clock, jitter and fog), the lights block
-    // (ambient, counts and directional lights), the directional and omni
-    // shadow data and their depth maps (the omni map is one depth cube,
-    // sampled as a samplerCube).
+    // (ambient, counts and directional lights) and the directional shadow
+    // data and its depth array.
     constexpr uint32_t per_frame = 0;
     constexpr uint32_t lights = 2;
     constexpr uint32_t shadow_map = 9;
     constexpr uint32_t shadow = 10;
-    constexpr uint32_t point_shadow = 14;
-    constexpr uint32_t point_shadow_map = 15;
 
     // Set 2, owned by each material: the params block and up to five
     // sampled maps. Materials with a single map (phong's diffuse, points'
@@ -71,8 +68,7 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t material_brdf_lut = 13;
 
     // Set 2: the ambient-occlusion map, which doubles as the packed
-    // occlusion / roughness / metallic (ORM) map. 14-20 are the omni
-    // shadow resources above, so this is the next free number.
+    // occlusion / roughness / metallic (ORM) map.
     constexpr uint32_t material_occlusion_map = 21;
 
     // Set 2 of a template drawing by index (materials/material_template.hpp):
@@ -87,8 +83,8 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t material_slot_location = 15;
 
     // Set 0 as well: the local-light shadow tiles (a storage buffer, one
-    // entry per tile) and the depth atlas they are rendered into. 9-21 are
-    // spent by the shadow / material resources above, so this resumes at 22.
+    // entry per tile) and the depth atlas they are rendered into, at 22 and
+    // 23, past the shadow and material resources above.
     constexpr uint32_t local_shadow_tiles = 22;
     constexpr uint32_t local_shadow_atlas = 23;
 

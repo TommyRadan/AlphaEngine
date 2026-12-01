@@ -50,7 +50,6 @@ namespace rendering_engine
     namespace builtin_passes
     {
         inline constexpr const char* shadow = "shadow";
-        inline constexpr const char* point_shadow = "point_shadow";
         inline constexpr const char* local_shadow = "local_shadow";
         inline constexpr const char* light_clusters = "light_clusters";
         inline constexpr const char* depth_prepass = "depth_prepass";

@@ -89,9 +89,8 @@ namespace rendering_engine
      * storage buffer and the light cluster pass's grid and lists, all in
      * slot 0;
      * plus the directional cascade block and its depth array with the
-     * comparison sampler, the omni shadow block and cube, and the
-     * local-light shadow atlas with the storage buffer of its tiles, at the
-     * numbers in gpu/shader_bindings.hpp).
+     * comparison sampler, and the local-light shadow atlas with the storage
+     * buffer of its tiles, at the numbers in gpu/shader_bindings.hpp).
      * The matching lit materials read the layout via
      * @ref frame_bind_group_layout so the pipeline and the runtime bind
      * group agree on slot shape. Every frame the pass publishes the layout
@@ -108,7 +107,7 @@ namespace rendering_engine
     {
         // The shadow passes that run ahead of this one publish their maps
         // and fits (@ref frame_resources::directional_shadow,
-        // @c point_shadow, @c local_shadows): the maps (and the directional
+        // @c local_shadows): the maps (and the directional
         // comparison sampler, and the atlas's tiles buffer) go into the
         // per-frame bind group, rebuilt if one of them changes, and the
         // fitted matrices, biases and caster indices are uploaded each
@@ -165,7 +164,6 @@ namespace rendering_engine
         void declare_io(pass_io_builder& io) const override
         {
             io.read_optional(frame_resources::directional_shadow);
-            io.read_optional(frame_resources::point_shadow);
             io.read_optional(frame_resources::local_shadows);
             // The lit materials shade each fragment with its cluster's
             // lights, so the clusters must be assigned first.
@@ -241,7 +239,6 @@ namespace rendering_engine
         void update_frame_bind_groups(view_state& state,
                                       const light_cluster_data& clusters,
                                       const directional_shadow_data* shadow,
-                                      const point_shadow_data* point_shadow,
                                       const local_shadow_data* local_shadows);
 
         // Uploads this frame's view_globals (and its unjittered overlay
@@ -252,7 +249,6 @@ namespace rendering_engine
         void upload_frame_blocks(view_state& state,
                                  const frame_context& ctx,
                                  const directional_shadow_data* shadow,
-                                 const point_shadow_data* point_shadow,
                                  const local_shadow_data* local_shadows);
 
         // The chunks a dispatch of @p draw_count items is cut into: 1 (a
@@ -306,12 +302,12 @@ namespace rendering_engine
 
         // The per-frame layout, created at construction. Each view keeps
         // a group over it (view_state), built by the view's first
-        // prepare() and released with the view. The group's four uniform
+        // prepare() and released with the view. The group's three uniform
         // blocks are slices of the device's upload buffer that prepare()
         // uploads every frame: the @ref view_globals block (camera
         // matrices, viewport, clock, jitter and fog) at binding 0, the
-        // packed @ref gpu_lights block at binding 2, and the directional and
-        // omni shadow blocks. It also holds the view's local lights buffer,
+        // packed @ref gpu_lights block at binding 2, and the directional
+        // shadow block. It also holds the view's local lights buffer,
         // the light cluster pass's buffers for the view, the shadow maps
         // and the local shadow atlas's tiles. The group is bound at slot 0 with
         // @ref m_frame_offsets.
@@ -325,7 +321,7 @@ namespace rendering_engine
         gpu::bind_group m_frame_bind_group{};
 
         // This frame's block offsets, in binding order (view_globals,
-        // lights, directional and omni shadow).
+        // lights and directional shadow).
         std::array<uint32_t, scene_frame_block_count> m_frame_offsets{};
 
         // The same offsets with the view block unjittered, for passes that

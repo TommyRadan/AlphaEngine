@@ -3,11 +3,11 @@
 
 #version 450
 
-// Depth-only stage shared by the directional shadow pass, each face of
-// the omni shadow pass and each tile of the local-light shadow atlas: the
-// caster's world position through the light's view-projection. The caster's model
-// matrix comes from its record in the draw-data buffer (set 1), the one
-// the scene pass reads for it.
+// Depth-only stage shared by the directional shadow pass and each tile of
+// the local-light shadow atlas: the caster's world position through the
+// light's view-projection. The caster's model matrix comes from its
+// record in the draw-data buffer (set 1), the one the scene pass reads
+// for it.
 
 #include "include/per_draw.glsl"
 

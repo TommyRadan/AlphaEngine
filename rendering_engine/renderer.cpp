@@ -30,7 +30,6 @@
 #include <rendering_engine/passes/light_cluster_pass.hpp>
 #include <rendering_engine/passes/local_shadow_pass.hpp>
 #include <rendering_engine/passes/pass.hpp>
-#include <rendering_engine/passes/point_shadow_pass.hpp>
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
 #include <rendering_engine/passes/post/bloom_pass.hpp>
 #include <rendering_engine/passes/post/fxaa_pass.hpp>
@@ -225,12 +224,11 @@ void rendering_engine::renderer::init(const render_services& services)
     //
     // The shadow passes cull the frame's mesh draws, like the scene pass,
     // and size their maps and biases from the shadow settings, fixed at
-    // startup: the directional cascades, the view's most relevant
-    // shadow-casting point light's cube and the atlas of its shadowed spot
-    // lights, which the scene pass samples the same frame.
+    // startup: the directional cascades and the atlas of the view's
+    // shadowed point and spot lights, which the scene pass samples the same
+    // frame.
     const shadow_settings shadow_config = services.shadows != nullptr ? *services.shadows : shadow_settings{};
     auto shadow = std::make_unique<shadow_pass>(device, shadow_config, graphics.gpu_culling);
-    auto point_shadow = std::make_unique<point_shadow_pass>(device, shadow_config, graphics.gpu_culling);
     auto local_shadow = std::make_unique<local_shadow_pass>(device, shadow_config, graphics.gpu_culling);
     // Above the parallel draw threshold the scene pass records its draws
     // from the job pool's workers (Vulkan only); 0 keeps it serial.
@@ -335,7 +333,6 @@ void rendering_engine::renderer::init(const render_services& services)
     // these stages and names (builtin_passes), and disables or removes
     // built-in ones, without an edit here.
     add_pass(std::move(shadow), pass_placement::in(render_stage::shadow));
-    add_pass(std::move(point_shadow), pass_placement::in(render_stage::shadow));
     add_pass(std::move(local_shadow), pass_placement::in(render_stage::shadow));
     // The light clusters head the scene stage: every lit material the
     // scene pass draws walks its fragment's cluster.

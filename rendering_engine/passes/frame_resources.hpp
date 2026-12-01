@@ -41,8 +41,8 @@ namespace rendering_engine
     // (SHADOW_MAX_CASCADES in shaders/include/shadows.glsl).
     constexpr int max_shadow_cascades = static_cast<int>(shadow_settings::max_cascade_count);
 
-    // Six faces of the omni shadow cube, in cube-map face order: +X, -X,
-    // +Y, -Y, +Z, -Z (the order of @c gpu::cube_face).
+    // The six cube faces a point light's shadow is rendered in, one atlas
+    // tile each, in the order +X, -X, +Y, -Y, +Z, -Z.
     constexpr int point_shadow_face_count = 6;
 
     /// A colour render target and its colour attachment, sampleable once drawn.
@@ -88,7 +88,7 @@ namespace rendering_engine
      *        that draw with the same camera, lights and shadows.
      */
     /// @brief The uniform blocks of the scene's per-frame group, each a dynamic slot.
-    constexpr size_t scene_frame_block_count = 4;
+    constexpr size_t scene_frame_block_count = 3;
 
     struct scene_view_data
     {
@@ -102,8 +102,8 @@ namespace rendering_engine
         gpu::bind_group frame_group{};
 
         // The dynamic offsets that bind @ref frame_group to this frame's
-        // blocks, in binding order (view_globals, lights, directional and
-        // omni shadow): the view with the temporal-AA jitter the
+        // blocks, in binding order (view_globals, lights and directional
+        // shadow): the view with the temporal-AA jitter the
         // scene was rasterised with.
         std::array<uint32_t, scene_frame_block_count> frame_offsets{};
 
@@ -160,46 +160,19 @@ namespace rendering_engine
         uint32_t culled{0};
     };
 
-    /**
-     * @brief This frame's omni (point-light) shadow: the depth cube and the
-     *        face matrices the lit shaders compare against.
-     */
-    struct point_shadow_data
-    {
-        // The depth cube map; stable for the producing pass's lifetime.
-        gpu::texture map{};
-
-        // Whether a shadow-casting point light was found; everything below
-        // is meaningful only then.
-        bool active{false};
-
-        // Index of the caster in the packed point-light array.
-        int light_index{-1};
-
-        // The six faces' light-space view-projections, in cube-map face
-        // order.
-        std::array<core::math::mat4, point_shadow_face_count> face_view_projection{};
-
-        // The caster's world position, and the faces' near / far planes the
-        // lit shader reconstructs a face's stored depth from.
-        core::math::vec3 light_position{0.0f, 0.0f, 0.0f};
-        float near_plane{0.0f};
-        float far_plane{0.0f};
-
-        // Base depth-comparison bias the lit shader slope-scales.
-        float depth_bias{0.0f};
-
-        // Caster / face pairs culled this frame, for the render stats.
-        uint32_t culled{0};
-    };
-
     /** @brief Upper bound of the local lights one view shadows through the atlas. */
-    constexpr uint32_t max_local_shadow_lights = shadow_settings::max_spot_shadow_count;
+    constexpr uint32_t max_local_shadow_lights =
+        shadow_settings::max_spot_shadow_count + shadow_settings::max_point_shadow_count;
+
+    /** @brief Upper bound of the atlas tiles one view renders: a tile per spot light, six per point light. */
+    constexpr uint32_t max_local_shadow_tiles =
+        shadow_settings::max_spot_shadow_count +
+        shadow_settings::max_point_shadow_count * static_cast<uint32_t>(point_shadow_face_count);
 
     /**
      * @brief This frame's local-light shadows: the depth atlas, the tiles
-     *        the view's shadowed spot lights were rendered into, and which
-     *        packed local light each tile set belongs to.
+     *        the view's shadowed point and spot lights were rendered into,
+     *        and which packed local light each tile set belongs to.
      */
     struct local_shadow_data
     {
@@ -334,7 +307,6 @@ namespace rendering_engine
         // The shadow passes' maps and fits, which the scene pass binds and
         // uploads for the lit materials.
         inline constexpr resource_key<directional_shadow_data> directional_shadow{"directional_shadow"};
-        inline constexpr resource_key<point_shadow_data> point_shadow{"point_shadow"};
         inline constexpr resource_key<local_shadow_data> local_shadows{"local_shadows"};
 
         // Published by the depth pre-pass on a frame it lays the opaque

@@ -5,8 +5,8 @@
 
 // PBR metal/roughness surface: Cook-Torrance direct lighting for the
 // packed directional lights and the point and spot lights of the
-// fragment's light cluster (with the directional, omni
-// and spot caster shadows), image-based ambient from the environment
+// fragment's light cluster (with the directional shadow and the point and
+// spot lights' atlas shadows), image-based ambient from the environment
 // tables when one is attached, emissive, and distance fog. The
 // per-frame, lights, shadow, fog and BRDF code is shared with
 // phong_material through the includes.
