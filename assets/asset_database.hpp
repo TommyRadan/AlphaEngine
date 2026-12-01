@@ -201,7 +201,11 @@ namespace assets
          */
         std::optional<std::string> cooked_path_of(std::string_view path) const;
 
-        /** @brief Whether the last @ref scan read an asset manifest: the root holds cooked content. */
+        /**
+         * @brief Whether the last @ref scan read an asset manifest: the root
+         *        holds cooked content, as a directory or as an archive
+         *        (core/vfs/archive.hpp) whose manifest the scan reads inside it.
+         */
         bool cooked() const noexcept
         {
             return m_cooked;
@@ -228,6 +232,10 @@ namespace assets
     private:
         // Fills the map from the asset manifest at @p path; false when it cannot be read.
         bool read_manifest(const std::filesystem::path& path);
+        // Fills the map from the asset manifest inside the archive @p archive.
+        bool read_archived_manifest(const std::filesystem::path& archive);
+        // Fills the map from the manifest @p text, named @p label in the log.
+        bool parse_manifest(const std::string& text, const std::string& label);
 
         std::filesystem::path m_root;
         bool m_writable;

@@ -34,8 +34,11 @@
  * cooked without them: a texture @c compression other than @c "none"
  * (Basis Universal / ASTC / BC encoding is a later step), and a model
  * @c scale other than 1. Shader variants, mesh optimisation and LODs, font
- * atlases, audio encoding and a packed archive are later steps too; their
- * assets are copied as they are.
+ * atlases and audio encoding are later steps too; their assets are copied
+ * as they are.
+ *
+ * @ref cook_project can pack the cooked content root into one archive
+ * (core/vfs/archive.hpp), which the engine mounts in place of a directory.
  */
 
 #pragma once
@@ -74,13 +77,27 @@ namespace assets
      */
     cook_report cook_content(const std::filesystem::path& source_root, const std::filesystem::path& output_root);
 
+    /** @brief How @ref cook_project writes its output. */
+    struct cook_options
+    {
+        /**
+         * @brief Pack the cooked content into @c <output>/content.apak, an
+         *        archive the engine mounts (core/vfs/archive.hpp), instead of
+         *        leaving it as the directory @c <output>/content; the
+         *        project file's @c content_root then names the archive.
+         */
+        bool archive{false};
+    };
+
     /**
      * @brief Cooks the project whose file is @p project (a @c project.json,
      *        or the directory holding one) into @p output_directory: its
      *        content root into @c <output>/content and a copy of the project
      *        file, @c <output>/project.json, whose @c content_root is
      *        @c "content", so @c AlphaEngine @c --project @c <output> runs the
-     *        cooked build.
+     *        cooked build. With @ref cook_options::archive the content is
+     *        packed into @c <output>/content.apak and the directory removed,
+     *        and @c content_root names the archive.
      *
      * Reads only the project's @c content_root (relative to the project
      * file, @c "content" by default); every other key is copied as it is.
@@ -90,5 +107,6 @@ namespace assets
      */
     bool cook_project(const std::filesystem::path& project,
                       const std::filesystem::path& output_directory,
-                      cook_report* report = nullptr);
+                      cook_report* report = nullptr,
+                      const cook_options& options = {});
 } // namespace assets

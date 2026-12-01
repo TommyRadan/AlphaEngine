@@ -177,9 +177,10 @@ namespace app
             }
         }
 
-        if (std::error_code root_error; !std::filesystem::is_directory(result.content_root, root_error))
+        if (std::error_code root_error; !std::filesystem::is_directory(result.content_root, root_error) &&
+                                        !std::filesystem::is_regular_file(result.content_root, root_error))
         {
-            LOG_WRN("Project %s: the content root %s is not a directory",
+            LOG_WRN("Project %s: the content root %s is neither a directory nor an archive",
                     file_text.c_str(),
                     core::os::path_to_utf8(result.content_root).c_str());
         }
