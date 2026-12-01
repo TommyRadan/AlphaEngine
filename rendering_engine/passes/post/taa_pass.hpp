@@ -46,7 +46,7 @@ namespace rendering_engine
      * resolution does not reach, each frame's sample weighted by how close
      * it fell to the output pixel (@ref upsample_weight).
      *
-     * The resolve (shaders/passes/taa_resolve.frag.glsl, its maths in
+     * The resolve (shaders/passes/taa_resolve.hlsl, its maths in
      * @c taa_resolve_math.hpp and @c temporal_upscaler.hpp) dilates the
      * motion vectors to the closest depth of each pixel's 3x3 neighbourhood
      * (of render texels), fetches the reprojected history through a

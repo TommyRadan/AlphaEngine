@@ -41,9 +41,9 @@ namespace
         tint_pass(gpu::device& device, const core::math::vec3& color) : m_device(&device)
         {
             m_vertex_shader =
-                gpu::create_library_shader_module(device, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
+                gpu::create_library_shader_module(device, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
             m_fragment_shader =
-                gpu::create_library_shader_module(device, "passes/tint.frag.glsl", gpu::shader_stage::fragment);
+                gpu::create_library_shader_module(device, "passes/tint.hlsl", gpu::shader_stage::fragment);
 
             gpu::buffer_descriptor vertices{};
             vertices.size = rendering_engine::fullscreen_triangle_vertices.size() * sizeof(float);

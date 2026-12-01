@@ -48,7 +48,7 @@ namespace rendering_engine
      *
      * Two optional stages ride on the same draw, each selected per frame
      * by picking one of four pipeline variants (the @c USE_AUTO_EXPOSURE /
-     * @c USE_COLOR_GRADING keywords of @c shaders/passes/tonemap.frag.glsl)
+     * @c USE_COLOR_GRADING keywords of @c shaders/passes/tonemap.hlsl)
      * rather than by a runtime branch, so an effect that is off costs
      * nothing:
      *

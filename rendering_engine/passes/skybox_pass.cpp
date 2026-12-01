@@ -34,9 +34,8 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
 
-        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/skybox.vert.glsl", gpu::shader_stage::vertex);
-        m_fragment_shader =
-            gpu::create_library_shader_module(gpu, "passes/skybox.frag.glsl", gpu::shader_stage::fragment);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/skybox.hlsl", gpu::shader_stage::vertex);
+        m_fragment_shader = gpu::create_library_shader_module(gpu, "passes/skybox.hlsl", gpu::shader_stage::fragment);
 
         gpu::buffer_descriptor vb_descriptor{};
         vb_descriptor.size = fullscreen_triangle_vertices.size() * sizeof(float);

@@ -20,7 +20,7 @@
 
 namespace
 {
-    // The blur is shaders/passes/motion_blur.frag.glsl, drawn over the
+    // The blur is shaders/passes/motion_blur.hlsl, drawn over the
     // shared fullscreen triangle. std140 lays its params block out as two
     // vec4s: blur {shutter scale, max radius in pixels, tap count, noise
     // frame offset} and frame {width, height, 1/width, 1/height}.
@@ -106,10 +106,9 @@ namespace rendering_engine
             return;
         }
 
-        m_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
         m_fragment_shader =
-            gpu::create_library_shader_module(gpu, "passes/motion_blur.frag.glsl", gpu::shader_stage::fragment);
+            gpu::create_library_shader_module(gpu, "passes/motion_blur.hlsl", gpu::shader_stage::fragment);
 
         gpu::buffer_descriptor vb_descriptor{};
         vb_descriptor.size = fullscreen_triangle_vertices.size() * sizeof(float);

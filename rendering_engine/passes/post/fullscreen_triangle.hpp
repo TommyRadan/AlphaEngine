@@ -8,7 +8,7 @@
  * A single oversized triangle covers the entire screen; its clipped
  * extent inside the viewport is the full [-1, 1] NDC quad, so a fragment
  * shader sees every pixel exactly once. The matching vertex stage is
- * @c shaders/passes/fullscreen.vert.glsl, which reads these three
+ * @c shaders/passes/fullscreen.hlsl, which reads these three
  * vertices through @c layout(location = 0) in vec2 and emits UVs in
  * [0, 1] with the origin at the top left, the texture coordinate of the
  * same point of every target (gpu/coordinate_convention.hpp).

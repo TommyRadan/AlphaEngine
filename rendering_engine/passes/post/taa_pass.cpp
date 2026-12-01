@@ -165,10 +165,9 @@ namespace rendering_engine
             return;
         }
 
-        m_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
         m_resolve_shader =
-            gpu::create_library_shader_module(gpu, "passes/taa_resolve.frag.glsl", gpu::shader_stage::fragment);
+            gpu::create_library_shader_module(gpu, "passes/taa_resolve.hlsl", gpu::shader_stage::fragment);
 
         gpu::buffer_descriptor vb_descriptor{};
         vb_descriptor.size = fullscreen_triangle_vertices.size() * sizeof(float);

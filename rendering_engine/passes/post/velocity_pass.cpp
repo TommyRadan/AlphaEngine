@@ -28,7 +28,7 @@
 
 namespace
 {
-    // The reprojection is shaders/passes/velocity.frag.glsl, drawn over the
+    // The reprojection is shaders/passes/velocity.hlsl, drawn over the
     // shared fullscreen triangle: each pixel's previous-frame UV is
     // reconstructed from the scene depth through the baked
     // prevViewProj * inverse(curViewProj) matrix, after the frame's
@@ -54,7 +54,7 @@ namespace
     constexpr size_t reproj_ubo_size = sizeof(reprojection_block);
 
     // Vertex attribute locations of the object pipelines, shared with
-    // shaders/passes/object_velocity.vert.glsl and the standard material's
+    // shaders/passes/object_velocity.hlsl and the standard material's
     // skinning variant.
     constexpr uint32_t position_location = 0;
     constexpr uint32_t joints_location = 4;
@@ -97,10 +97,8 @@ namespace rendering_engine
             return;
         }
 
-        m_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
-        m_fragment_shader =
-            gpu::create_library_shader_module(gpu, "passes/velocity.frag.glsl", gpu::shader_stage::fragment);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
+        m_fragment_shader = gpu::create_library_shader_module(gpu, "passes/velocity.hlsl", gpu::shader_stage::fragment);
 
         gpu::buffer_descriptor vb_descriptor{};
         vb_descriptor.size = fullscreen_triangle_vertices.size() * sizeof(float);
@@ -153,13 +151,11 @@ namespace rendering_engine
         // The object pipelines, rigid and skinned.
         m_draw_layout = gpu.create_bind_group_layout(draw_data_layout_descriptor());
         m_object_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/object_velocity.vert.glsl", gpu::shader_stage::vertex);
+            gpu::create_library_shader_module(gpu, "passes/object_velocity.hlsl", gpu::shader_stage::vertex);
         m_skinned_object_vertex_shader = gpu::create_library_shader_module(
-            gpu,
-            gpu::shader_variant{"passes/object_velocity.vert.glsl", {{"SKINNED", "1"}}},
-            gpu::shader_stage::vertex);
+            gpu, gpu::shader_variant{"passes/object_velocity.hlsl", {{"SKINNED", "1"}}}, gpu::shader_stage::vertex);
         m_object_fragment_shader =
-            gpu::create_library_shader_module(gpu, "passes/object_velocity.frag.glsl", gpu::shader_stage::fragment);
+            gpu::create_library_shader_module(gpu, "passes/object_velocity.hlsl", gpu::shader_stage::fragment);
         m_object_pipeline = create_object_pipeline(m_object_vertex_shader, false);
         m_skinned_object_pipeline = create_object_pipeline(m_skinned_object_vertex_shader, true);
 

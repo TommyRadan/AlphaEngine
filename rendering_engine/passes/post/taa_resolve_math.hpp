@@ -4,7 +4,7 @@
 /**
  * @file taa_resolve_math.hpp
  * @brief The maths of the temporal-AA resolve, mirrored by
- *        shaders/passes/taa_resolve.frag.glsl.
+ *        shaders/passes/taa_resolve.hlsl.
  *
  * Device-free so it is unit-testable. Per pixel, the resolve:
  *

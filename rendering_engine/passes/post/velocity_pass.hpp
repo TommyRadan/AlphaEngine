@@ -47,11 +47,11 @@ namespace rendering_engine
      * drawn over it, in the same render pass, through two pipelines of the
      * pass's own (rigid and skinned, like the shadow passes' casters): each
      * vertex is placed by its draw record's current and previous model
-     * matrix (and palette; shaders/passes/object_velocity.vert.glsl), and
+     * matrix (and palette; shaders/passes/object_velocity.hlsl), and
      * the fragment writes the difference of the two unjittered projections
      * where it is the surface the scene depth holds — compared in the
      * fragment stage, since the pass has no depth attachment of its own
-     * (object_velocity.frag.glsl, @ref object_fragment_visible). Only opaque,
+     * (object_velocity.hlsl, @ref object_fragment_visible). Only opaque,
      * depth-writing, triangle draws the camera's layers and frustum keep
      * qualify; an instanced draw keeps no per-instance history and moves
      * with the camera, as do lines, points and transparent surfaces. The

@@ -19,10 +19,9 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
 
-        m_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
-        m_fragment_shader = gpu::create_library_shader_module(
-            gpu, "passes/light_cluster_heatmap.frag.glsl", gpu::shader_stage::fragment);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
+        m_fragment_shader =
+            gpu::create_library_shader_module(gpu, "passes/light_cluster_heatmap.hlsl", gpu::shader_stage::fragment);
 
         gpu::buffer_descriptor vertex_descriptor{};
         vertex_descriptor.size = fullscreen_triangle_vertices.size() * sizeof(float);
