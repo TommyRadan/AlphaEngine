@@ -329,3 +329,49 @@ TEST_CASE("mesh generators: cache keys tell shapes apart and repeat for equal on
     CHECK(shapes::cache_key(shapes::plane{}) != shapes::cache_key(shapes::circle{}));
     CHECK(shapes::cache_key(shapes::cylinder{}) != shapes::cache_key(shapes::cone()));
 }
+
+TEST_CASE("mesh generators: a cache key builds the geometry it names again")
+{
+    const auto same_geometry = [](const std::string& key, const assets::mesh_data& expected)
+    {
+        CAPTURE(key);
+        const std::optional<assets::mesh_data> rebuilt = shapes::generate_from_cache_key(key);
+        REQUIRE(rebuilt.has_value());
+        CHECK(rebuilt->vertex_bytes == expected.vertex_bytes);
+        CHECK(rebuilt->indices == expected.indices);
+    };
+    const auto check_shape = [&same_geometry](const auto& shape)
+    { same_geometry(shapes::cache_key(shape), shapes::generate(shape)); };
+
+    check_shape(shapes::box{});
+    check_shape(shapes::box{2.5f, 0.125f, 1e-3f, 3, 1, 2});
+    check_shape(shapes::capsule{0.3f, 1.7f, 4, 9});
+    check_shape(shapes::circle{2.0f, 7, 0.25f, 1.5f});
+    check_shape(shapes::cubed_sphere{5});
+    check_shape(shapes::cylinder{});
+    check_shape(shapes::cone(0.5f, 2.0f, 12, 3));
+    check_shape(shapes::cylinder{1.0f, 0.5f, 3.0f, 8, 2, true});
+    check_shape(shapes::plane{.width = 30.0f, .height = 30.0f});
+    check_shape(shapes::ring{0.25f, 1.25f, 9, 2, -0.5f, 3.0f});
+    check_shape(shapes::sphere{});
+    check_shape(shapes::sphere{8, 16});
+    check_shape(shapes::torus{2.0f, 0.1f, 5, 30, 4.0f});
+}
+
+TEST_CASE("mesh generators: a key no generator spells builds nothing")
+{
+    CHECK_FALSE(shapes::generate_from_cache_key("").has_value());
+    CHECK_FALSE(shapes::generate_from_cache_key("sphere").has_value());
+    CHECK_FALSE(shapes::generate_from_cache_key("unit_cube").has_value());
+    CHECK_FALSE(shapes::generate_from_cache_key("teapot:1:position_uv_normal_tangent").has_value());
+    // The wrong vertex record, a parameter missing or extra, a stray character.
+    CHECK_FALSE(shapes::generate_from_cache_key("sphere:8x16:position_uv_normal").has_value());
+    CHECK_FALSE(shapes::generate_from_cache_key("sphere:8:position_uv_normal_tangent").has_value());
+    CHECK_FALSE(shapes::generate_from_cache_key("sphere:8x16x2:position_uv_normal_tangent").has_value());
+    CHECK_FALSE(shapes::generate_from_cache_key("sphere:8x16q:position_uv_normal_tangent").has_value());
+    // A key spelled differently from what cache_key writes for the same shape: a raised count, extra zeros.
+    CHECK_FALSE(shapes::generate_from_cache_key("sphere:1x16:position_uv_normal_tangent").has_value());
+    CHECK_FALSE(shapes::generate_from_cache_key("plane:1.0x1:1x1:position_uv_normal_tangent").has_value());
+    // A polyhedron's key only digests its base tables.
+    CHECK_FALSE(shapes::generate_from_cache_key(shapes::cache_key(shapes::icosahedron())).has_value());
+}
