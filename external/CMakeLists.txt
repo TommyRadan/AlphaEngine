@@ -37,6 +37,8 @@
 #   skybox_demo   a procedural sky and an IBL-lit sphere grid
 #   ui_clip_demo  a scroll view: coloured UI rows scrolling through a
 #                 viewport they are clipped to
+#   views_demo    several cameras per frame: a security camera rendering
+#                 into a texture a monitor shows, and a split screen
 target_sources(alpha_game PRIVATE
     camera_module.cpp
     custom_material_demo_module.cpp
@@ -57,6 +59,7 @@ target_sources(alpha_game PRIVATE
     skybox_demo_module.cpp
     ui_clip_demo_module.cpp
     ui_demo_module.cpp
+    views_demo_module.cpp
 )
 
 # What the demo projects run on: AlphaEngine, which links every demo module.

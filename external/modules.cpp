@@ -33,6 +33,7 @@ void register_shadow_demo_module(runtime::game_module_registry& registry);
 void register_skybox_demo_module(runtime::game_module_registry& registry);
 void register_ui_clip_demo_module(runtime::game_module_registry& registry);
 void register_ui_demo_module(runtime::game_module_registry& registry);
+void register_views_demo_module(runtime::game_module_registry& registry);
 
 void app::register_modules(application& application)
 {
@@ -55,4 +56,5 @@ void app::register_modules(application& application)
     register_skybox_demo_module(registry);
     register_ui_clip_demo_module(registry);
     register_ui_demo_module(registry);
+    register_views_demo_module(registry);
 }
