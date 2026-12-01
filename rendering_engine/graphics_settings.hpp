@@ -77,6 +77,17 @@ namespace rendering_engine
          */
         bool depth_prepass{false};
 
+        /**
+         * @brief Whether the scene and shadow passes cull their batchable draws on the GPU.
+         *
+         * When on, the scene pass and the shadow passes hand their opaque, indexed draws to a compute pass that
+         * tests them against each view (and, for the scene without the depth pre-pass, against a depth pyramid
+         * of what the frame drew first: two-phase occlusion culling) and draws each run of draws that binds the
+         * same state as one draw-count indirect call (@c rendering_engine::gpu_culling). On by default; a device
+         * without compute or indirect draws draws directly whatever this says.
+         */
+        bool gpu_culling{true};
+
         /** @brief Upper bound of @ref anisotropy, the most samples any desktop GPU's anisotropic filter takes. */
         static constexpr unsigned int max_anisotropy = 16;
 
