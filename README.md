@@ -37,6 +37,11 @@ required for them:
 
 Vendored under `vendor/`: stb and cgltf.
 
+DXC, the HLSL compiler, comes from the Vulkan SDK where the SDK has it
+(the LunarG SDK on Windows and macOS); otherwise CMake downloads a pinned
+prebuilt Linux x86-64 release (`v1.8.2505.1`, checked against its SHA-256;
+see `cmake/dxc.cmake`).
+
 ## Building
 
 **Windows**

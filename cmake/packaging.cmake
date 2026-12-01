@@ -114,6 +114,10 @@ install(FILES
     CONFIGURATIONS Debug Development
     OPTIONAL)
 
+# The shader compiler's library, which the executable loads from its own
+# directory to compile shaders at run time (see cmake/dxc.cmake).
+install(FILES "$<TARGET_FILE_DIR:AlphaEngine>/${alpha_dxc_library_name}" DESTINATION .)
+
 install(FILES "${alpha_install_project_file}" DESTINATION .)
 install(DIRECTORY "${alpha_install_content_root}/" DESTINATION content)
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/projects/" DESTINATION projects)

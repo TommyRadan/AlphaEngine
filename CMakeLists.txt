@@ -485,6 +485,10 @@ target_include_directories(alpha_assets SYSTEM PRIVATE ${VENDOR_ROOT}stb/ ${VEND
 find_package(Vulkan REQUIRED)
 target_link_libraries(alpha_rhi PRIVATE Vulkan::Vulkan)
 
+# DXC — HLSL to SPIR-V for the shader compiler, from the Vulkan SDK or a
+# pinned release (see cmake/dxc.cmake).
+include(dxc)
+
 # Vulkan Memory Allocator — header-only, fetched from upstream and
 # pinned by release tag like the other dependencies. Its CMakeLists
 # exports the GPUOpen::VulkanMemoryAllocator interface target (an
