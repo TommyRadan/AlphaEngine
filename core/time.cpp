@@ -69,6 +69,14 @@ void core::time::perform_tick()
                                    : measured;
     }
     m_delta_time = m_unscaled_delta_time * m_time_scale;
+    m_stepping = m_step_requested && m_time_scale <= 0.0;
+    m_step_requested = false;
+    if (m_stepping)
+    {
+        // Exactly one fixed step: the accumulator holds less than a step
+        // before it, so it drains this one and keeps its remainder.
+        m_delta_time = m_fixed_delta_time;
+    }
     m_total_time = std::chrono::duration<double>(now - m_start).count();
 
     m_previous_tick = now;
@@ -135,7 +143,17 @@ double core::time::fixed_delta_time() const
 
 double core::time::time_scale() const
 {
-    return m_time_scale;
+    return m_stepping ? 1.0 : m_time_scale;
+}
+
+void core::time::step()
+{
+    m_step_requested = m_time_scale <= 0.0;
+}
+
+bool core::time::is_stepping() const
+{
+    return m_stepping;
 }
 
 void core::time::set_time_scale(double scale)

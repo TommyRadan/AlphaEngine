@@ -143,7 +143,11 @@ namespace core
         /** @brief Length of one fixed update step, in seconds. */
         double fixed_delta_time() const;
 
-        /** @brief The game time scale: 1 is real time, 0 is paused. */
+        /**
+         * @brief The game time scale: 1 is real time, 0 is paused. Reads 1
+         *        for the one tick a @ref step runs, while the clock stays
+         *        paused.
+         */
         double time_scale() const;
 
         /**
@@ -154,8 +158,21 @@ namespace core
          */
         void set_time_scale(double scale);
 
-        /** @brief True while the time scale is 0. */
+        /** @brief True while the time scale is 0, a @ref step's tick included. */
         bool is_paused() const;
+
+        /**
+         * @brief While paused, makes the next tick advance the game by exactly
+         *        one fixed step: its scaled delta is @ref fixed_delta_time and
+         *        @ref time_scale reads 1 for that tick, so the scheduler runs
+         *        one fixed step and one update of the game, then the clock is
+         *        paused again. Does nothing on a running clock. Two calls
+         *        before a tick still make one step.
+         */
+        void step();
+
+        /** @brief True for a tick a @ref step runs. */
+        bool is_stepping() const;
 
         /**
          * @brief Makes every tick after the first advance the clock by
@@ -229,7 +246,9 @@ namespace core
         double m_fixed_delta_time;
         double m_accumulator;
         double m_time_scale;
-        double m_resume_time_scale; // the scale set_paused(false) restores
+        double m_resume_time_scale;   // the scale set_paused(false) restores
+        bool m_step_requested{false}; // step() was called since the last tick
+        bool m_stepping{false};       // this tick is a step's
         int m_max_steps_per_frame;
         double m_fixed_frame_time{0.0}; // 0 = follow the wall clock
     };
