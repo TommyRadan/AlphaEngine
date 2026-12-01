@@ -402,9 +402,24 @@ runtime::scripting::field_from_lua(const field_info& field, const sol::object& v
             return field_value{value.as<math::vec3>()};
         }
         return field_value{math_from_lua<math::vec4>(value, where, "vec3 or vec4 colour")};
+    case field_kind::asset_ref:
+        if (value.is<asset_handle>())
+        {
+            const asset_handle& handle = value.as<const asset_handle&>();
+            if (!field.asset_type.empty() && handle.kind != field.asset_type)
+            {
+                raise(where + " names a " + field.asset_type + " asset, not the " + handle.kind + " asset '" +
+                      handle.reference + "'");
+            }
+            return field_value{handle.reference};
+        }
+        if (type != sol::type::string)
+        {
+            raise(where + " is a string or an asset handle, not a " + lua_type_name(value));
+        }
+        return field_value{value.as<std::string>()};
     case field_kind::string:
     case field_kind::string_id:
-    case field_kind::asset_ref:
         if (type != sol::type::string)
         {
             raise(where + " is a string, not a " + lua_type_name(value));

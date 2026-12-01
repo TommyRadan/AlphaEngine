@@ -477,10 +477,24 @@ void runtime::scripting::bind_ui(script_host::state& host)
         runtime::node& target = self.resolve();
         require_no_widget(target);
         const engine_services& services = ui_services(target);
-        const sol::optional<std::string> font = props["font"];
+        const sol::object font_value = props["font"];
+        sol::optional<std::string> font;
+        if (font_value.is<runtime::scripting::asset_handle>())
+        {
+            const auto& handle = font_value.as<const runtime::scripting::asset_handle&>();
+            if (handle.kind != "font")
+            {
+                raise("a label's 'font' is a font, not a " + handle.kind);
+            }
+            font = handle.reference;
+        }
+        else if (font_value.get_type() == sol::type::string)
+        {
+            font = font_value.as<std::string>();
+        }
         if (!font)
         {
-            raise("a label names its font file under 'font'");
+            raise("a label names its font under 'font': a font file's path or a font asset");
         }
         const float font_size = static_cast<float>(props.get_or("font_size", 16.0));
         if (!(font_size > 0.0f))

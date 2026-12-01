@@ -38,6 +38,7 @@ extern "C"
 #include <string_view>
 #include <vector>
 
+#include <core/guid.hpp>
 #include <core/os/directory_watcher.hpp>
 #include <core/subscription.hpp>
 #include <runtime/node_handle.hpp>
@@ -128,6 +129,26 @@ namespace runtime
             node_ref owner;
             /** @brief The type, registered with @ref default_type_registry (which never frees an entry). */
             const type_info* type{nullptr};
+        };
+
+        /**
+         * @brief An asset as a script holds it (@c assets.texture and its
+         *        siblings): what it is, how a component field names it, and,
+         *        once loaded, a share of the asset that keeps it resident for
+         *        as long as the handle lives.
+         */
+        struct asset_handle
+        {
+            /** @brief @c "mesh", @c "texture", @c "audio" or @c "font": the asset type a field names (@c
+             * field_info::asset_type). */
+            std::string kind;
+            /** @brief The reference an asset field takes: a VFS path, or a mesh's reference. */
+            std::string reference;
+            /** @brief The GUID of the file, when the asset database knows it. */
+            std::optional<core::guid> guid;
+            /** @brief The loaded asset; null when nothing was loaded (no renderer to load a mesh, texture or font on).
+             */
+            std::shared_ptr<const void> resource;
         };
 
         /** @brief @p value, a value of @p field, as a Lua value: an enumerator by name, an object as a table. */
@@ -232,6 +253,9 @@ namespace runtime
          *        type. After @ref bind_world.
          */
         void bind_scenes(script_host::state& host);
+
+        /** @brief Registers the @c assets table and the asset handle type over @p host's asset subsystems. */
+        void bind_assets(script_host::state& host);
 
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);

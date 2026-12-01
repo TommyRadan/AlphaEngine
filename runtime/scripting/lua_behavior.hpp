@@ -133,6 +133,17 @@
  *   hierarchy, and a disabled one is disabled, at the scene's next drain,
  *   and their scripts start on the next update. A missing file is an
  *   error.
+ * - @c assets — @c texture(path_or_guid[, { linear = true }]),
+ *   @c font(path_or_guid), @c audio(path_or_guid) and @c mesh(reference)
+ *   (a procedural shape's key or @c "gltf:<model file>#mesh<i>/prim<j>")
+ *   return an asset handle, checked to exist (and, for a file the asset
+ *   database knows, to be of that kind); @c guid_of(path) and
+ *   @c path_of(guid) (@c nil when the database does not know it). A handle
+ *   has @c kind, @c path (what a field takes), @c guid (@c nil when the
+ *   database does not know the file) and @c loaded; it keeps its asset
+ *   loaded while it lives (a mesh, texture or font loads only in an engine
+ *   that renders), and a component field naming an asset of its kind, or a
+ *   label's @c font, takes it in place of a path.
  * - components by type — @c node:add_component(type[, fields]) adds a
  *   component of the type registered under the name @p type (the name a
  *   scene file uses: @c "light", @c "camera", @c "mesh", @c "rigidbody",

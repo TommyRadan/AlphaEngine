@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <variant>
@@ -641,6 +642,36 @@ return builder
 
 namespace
 {
+    // A tenth of a second of 16-bit mono silence as a WAV file's bytes.
+    std::string silent_wav()
+    {
+        constexpr std::uint32_t k_rate = 8000;
+        constexpr std::uint32_t k_samples = k_rate / 10;
+        constexpr std::uint32_t k_data = k_samples * 2;
+        std::string bytes;
+        const auto put = [&bytes](std::uint32_t value, int size)
+        {
+            for (int index = 0; index < size; ++index)
+            {
+                bytes.push_back(static_cast<char>((value >> (8 * index)) & 0xffu));
+            }
+        };
+        bytes += "RIFF";
+        put(36 + k_data, 4);
+        bytes += "WAVEfmt ";
+        put(16, 4);
+        put(1, 2);
+        put(1, 2);
+        put(k_rate, 4);
+        put(k_rate * 2, 4);
+        put(2, 2);
+        put(16, 2);
+        bytes += "data";
+        put(k_data, 4);
+        bytes.append(k_data, '\0');
+        return bytes;
+    }
+
     // Runs one frame of the scheduler, which holds only the script host's systems: the scene loads scripts asked for.
     void run_update_systems(engine_fixture& fixture)
     {
@@ -730,4 +761,44 @@ return spawner
     CHECK(text(*spawner, "name") == "lamp");
     CHECK(flag(*spawner, "bulb"));
     CHECK(text(*spawner, "refused").find("no prefab file 'missing.prefab.json'") != std::string::npos);
+}
+
+TEST_CASE("lua: an asset handle names and holds its asset, and a field takes it only for its kind")
+{
+    engine_fixture fixture;
+    const std::string clip = fixture.directory.write_file("beep.wav", silent_wav()).string();
+    runtime::lua_behavior* user = fixture.attach("user", "user.lua", R"(
+local user = { properties = { clip = "", kind = "", loaded = false, path = "", wrong = "", missing = "",
+                              unknown = "", unloaded_mesh = false } }
+function user:on_start()
+    local beep = assets.audio(self.clip)
+    self.kind = beep.kind
+    self.loaded = beep.loaded
+    local source = self.node:add_component("audio_source", { clip = beep })
+    self.path = source.clip
+    local ok, message = pcall(function()
+        self.node:scene():create_node("box"):add_component("mesh", { mesh = beep })
+    end)
+    self.wrong = ok and "" or message
+    ok, message = pcall(assets.texture, "no/such.png")
+    self.missing = ok and "" or message
+    ok, message = pcall(assets.font, "0123456789abcdef0123456789abcdef")
+    self.unknown = ok and "" or message
+    -- A procedural mesh needs no file; with no renderer it is named but not loaded.
+    self.unloaded_mesh = not assets.mesh("box:1x1x1:1x1x1:position_uv_normal_tangent").loaded
+end
+return user
+)");
+    REQUIRE(user != nullptr);
+    REQUIRE(user->set_property("clip", runtime::field_value{clip}));
+
+    fixture.frame();
+    CHECK_FALSE(user->has_failed());
+    CHECK(text(*user, "kind") == "audio");
+    CHECK(flag(*user, "loaded"));
+    CHECK(text(*user, "path").find("beep.wav") != std::string::npos);
+    CHECK(text(*user, "wrong").find("names a mesh asset, not the audio asset") != std::string::npos);
+    CHECK(text(*user, "missing").find("no texture file 'no/such.png'") != std::string::npos);
+    CHECK(text(*user, "unknown").find("no font asset with the GUID") != std::string::npos);
+    CHECK(flag(*user, "unloaded_mesh"));
 }
