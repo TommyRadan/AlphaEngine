@@ -98,6 +98,35 @@ TEST_CASE("metal shaders: a fragment stage reads its groups as padded argument b
           std::string::npos);
 }
 
+TEST_CASE("metal shaders: a stage reports the buffer indices its entry point takes")
+{
+    const std::vector<uint32_t> spirv = compile(k_fragment, gpu::shader_stage::fragment);
+    REQUIRE_FALSE(spirv.empty());
+    const metal::argument_layout frame = layout_of({entry(0, gpu::binding_kind::uniform_buffer, true)});
+    const metal::argument_layout material =
+        layout_of({entry(0, gpu::binding_kind::uniform_buffer), entry(2, gpu::binding_kind::texture)});
+    const std::array<const metal::argument_layout*, gpu::max_bind_groups> groups{&frame, &material, nullptr, nullptr};
+
+    std::string error;
+    const std::optional<metal::msl_shader> shader =
+        metal::translate_to_msl(spirv, gpu::shader_stage::fragment, groups, error);
+    REQUIRE_MESSAGE(shader.has_value(), error);
+    // Both groups' argument buffers, the push constants and the offset table.
+    CHECK(shader->buffer_indices == ((1u << 0) | (1u << 1) | (1u << metal::push_constant_buffer_index) |
+                                     (1u << metal::dynamic_offset_buffer_index)));
+}
+
+TEST_CASE("metal shaders: the buffer indices are read from the entry point's parameters alone")
+{
+    const std::string source = "struct S { int a [[id(0)]]; };\n"
+                               "static inline float helper(device float* x [[buffer(7)]]) { return x[0]; }\n"
+                               "vertex out main0(in i [[stage_in]], const device S& s0 [[buffer(0)]],\n"
+                               "    constant uint* offsets [[buffer(5)]], uint id [[instance_id]])\n"
+                               "{\n}\n";
+    CHECK(metal::msl_entry_buffer_indices(source, "main0") == ((1u << 0) | (1u << 5)));
+    CHECK(metal::msl_entry_buffer_indices(source, "other") == 0u);
+}
+
 TEST_CASE("metal shaders: a stage that reads a group the pipeline does not name is refused")
 {
     const std::vector<uint32_t> spirv = compile(k_fragment, gpu::shader_stage::fragment);

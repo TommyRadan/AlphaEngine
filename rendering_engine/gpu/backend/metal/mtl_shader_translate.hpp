@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include <rendering_engine/gpu/backend/metal/mtl_argument_layout.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -31,7 +32,20 @@ namespace rendering_engine::gpu::backend::metal
         std::array<uint32_t, 3> workgroup_size{1, 1, 1};
         /// The function reads the sizes of runtime-sized buffers at @ref buffer_size_buffer_index.
         bool needs_buffer_sizes{false};
+        /// Bit @c n is set when the function takes the buffer at index @c n (below 32): its
+        /// groups' argument buffers, the push constants, the offset table, the buffer sizes.
+        uint32_t buffer_indices{0};
     };
+
+    /**
+     * @brief The buffer indices below 32 that the entry point @p entry_point
+     *        of the MSL @p source takes as @c [[buffer(n)]] parameters, bit
+     *        @c n for index @c n.
+     *
+     * An encoder binds only these for the function, since Metal's API
+     * validation reports a binding no function of a draw reads.
+     */
+    uint32_t msl_entry_buffer_indices(std::string_view source, std::string_view entry_point);
 
     /**
      * @brief @p spirv, a module whose entry point is a @p stage shader, as
