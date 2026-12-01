@@ -122,6 +122,10 @@ namespace editor
                     {
                         m_assets.folder = entry.path;
                     }
+                    else if (ends_with(entry.name, ".prefab.json") && can_edit_structure())
+                    {
+                        place_prefab_instance(entry.path);
+                    }
                     else if (ends_with(entry.name, ".scene.json"))
                     {
                         request(document_state::pending_action::open_scene,
@@ -135,6 +139,11 @@ namespace editor
                         m_assets.renaming = entry.path;
                         std::snprintf(
                             m_assets.rename_path.data(), m_assets.rename_path.size(), "%s", entry.path.c_str());
+                    }
+                    if (!entry.is_folder && ends_with(entry.name, ".prefab.json") && can_edit_structure() &&
+                        ImGui::MenuItem("Place in the active scene"))
+                    {
+                        place_prefab_instance(entry.path);
                     }
                     if (!entry.is_folder && ends_with(entry.name, ".scene.json") && ImGui::MenuItem("Open"))
                     {

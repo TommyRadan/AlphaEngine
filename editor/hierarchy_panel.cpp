@@ -152,6 +152,8 @@ namespace editor
             execute(make_move_command(node, owner->root, owner->root.children().size()));
         }
         ImGui::Separator();
+        draw_prefab_menu_items(node);
+        ImGui::Separator();
         if (ImGui::MenuItem("Delete", "Del"))
         {
             delete_node(node);

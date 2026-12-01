@@ -150,6 +150,10 @@ namespace editor
         // Opens the Save As popup on the next frame.
         bool show_save_as{false};
         std::array<char, 512> save_as_path{};
+        // The node Make Prefab turns into a prefab, and the file it writes.
+        runtime::node_handle prefab_node;
+        bool show_make_prefab{false};
+        std::array<char, 512> prefab_path{};
     };
 
     /** @brief The Assets panel's folder, its field buffers and its last message. */
@@ -397,6 +401,16 @@ namespace editor
         void create_node(runtime::node& parent);
         // True when structural edits can be undone: the trash exists.
         bool can_edit_structure() const noexcept;
+        // The prefab workflow, through the history (prefab_edits.hpp): ask
+        // for the file to make @p node a prefab in, apply or revert the
+        // instance @p root, place an instance of @p reference in the active
+        // scene.
+        void request_make_prefab(runtime::node& node);
+        void apply_prefab_instance(runtime::node& root);
+        void revert_prefab_instance(runtime::node& root);
+        void place_prefab_instance(const std::string& reference);
+        // The prefab menu items for @p node: make, and for an instance apply and revert.
+        void draw_prefab_menu_items(runtime::node& node);
 
         // -- Panels, one file each ----------------------------------------
 

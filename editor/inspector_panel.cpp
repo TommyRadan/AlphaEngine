@@ -29,6 +29,7 @@
 #include <core/math/math.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/transform.hpp>
+#include <editor/prefab_edits.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/node.hpp>
@@ -422,6 +423,25 @@ namespace editor
                 if (ImGui::Checkbox("Active", &active))
                 {
                     execute(make_active_command(node, active));
+                }
+
+                // The prefab instance this node belongs to, with its Apply and Revert.
+                if (runtime::node* root = prefab_instance_root(node); root != nullptr)
+                {
+                    ImGui::SeparatorText("Prefab");
+                    ImGui::TextWrapped("%s", prefab_reference(*root).c_str());
+                    if (can_edit_structure())
+                    {
+                        if (ImGui::SmallButton("Apply to prefab"))
+                        {
+                            apply_prefab_instance(*root);
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("Revert to prefab"))
+                        {
+                            revert_prefab_instance(*root);
+                        }
+                    }
                 }
 
                 ImGui::SeparatorText("Transform");

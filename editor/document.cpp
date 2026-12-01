@@ -18,12 +18,15 @@
 
 #include <imgui.h>
 
+#include <assets/asset_database.hpp>
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <editor/prefab_edits.hpp>
 #include <editor/scene_files.hpp>
 #include <runtime/engine.hpp>
+#include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
@@ -34,6 +37,7 @@ namespace editor
     {
         constexpr const char* k_prompt_popup = "Unsaved changes";
         constexpr const char* k_save_as_popup = "Save scene as";
+        constexpr const char* k_make_prefab_popup = "Make prefab";
     } // namespace
 
     void editor_layer::save_document()
@@ -169,6 +173,51 @@ namespace editor
         {
             ImGui::OpenPopup(k_save_as_popup);
             m_document.show_save_as = false;
+        }
+        if (m_document.show_make_prefab)
+        {
+            ImGui::OpenPopup(k_make_prefab_popup);
+            m_document.show_make_prefab = false;
+        }
+
+        if (ImGui::BeginPopupModal(k_make_prefab_popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::TextUnformatted("The prefab file, under the content root or absolute:");
+            ImGui::InputText("##prefab", m_document.prefab_path.data(), m_document.prefab_path.size());
+            runtime::node* node = m_document.prefab_node.get();
+            runtime::node* trash = m_edits.trash.get();
+            ImGui::BeginDisabled(node == nullptr || trash == nullptr);
+            if (ImGui::Button("Make prefab") && node != nullptr && trash != nullptr)
+            {
+                commit_edits(true);
+                std::string error;
+                runtime::node* instance = nullptr;
+                std::unique_ptr<command> made =
+                    make_prefab(*node, core::os::utf8_path(m_document.prefab_path.data()), *trash, instance, error);
+                if (made != nullptr)
+                {
+                    LOG_INF("editor: made the prefab %s", m_document.prefab_path.data());
+                    m_edits.history.record(std::move(made));
+                    m_selection = instance->handle();
+                    // The new file gets its meta and GUID, so a scene names it by GUID.
+                    if (m_engine->asset_database != nullptr)
+                    {
+                        m_engine->asset_database->scan();
+                    }
+                }
+                else
+                {
+                    LOG_WRN("editor: cannot make the prefab: %s", error.c_str());
+                }
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel"))
+            {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
         }
 
         if (ImGui::BeginPopupModal(k_prompt_popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
