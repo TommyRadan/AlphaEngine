@@ -252,6 +252,15 @@ void rendering_engine::render_world::update_spatial_index()
         return;
     }
     PROFILE_SCOPE("spatial index update");
+    if (!m_all_meshes_changed)
+    {
+        m_changed_meshes.insert(m_changed_meshes.end(), m_dirty_meshes.begin(), m_dirty_meshes.end());
+        if (m_changed_meshes.size() > 4 * m_meshes.size() + 1024)
+        {
+            m_changed_meshes.clear();
+            m_all_meshes_changed = true;
+        }
+    }
     for (const mesh_proxy_handle handle : m_dirty_meshes)
     {
         m_dirty_generation[handle.index] = 0;

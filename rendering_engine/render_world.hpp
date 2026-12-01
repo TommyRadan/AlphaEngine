@@ -178,6 +178,41 @@ namespace rendering_engine
         void update_spatial_index();
 
         /**
+         * @brief The mesh proxies @ref update_spatial_index has taken in
+         *        since the last @ref clear_changed_meshes, in the order it
+         *        took them in: every proxy created, destroyed, placed,
+         *        redescribed or re-skinned since then, each at most once per
+         *        update (a destroyed one's handle is stale).
+         *
+         * The renderer's mesh draw builder rebuilds the resident draw
+         * records of these proxies alone, then clears the list. When it
+         * would grow past a few times the number of proxies (updates with
+         * no frame between them, such as gameplay queries while the window
+         * is minimized), it is emptied and @ref all_meshes_changed set
+         * instead.
+         */
+        std::span<const mesh_proxy_handle> changed_meshes() const noexcept
+        {
+            return m_changed_meshes;
+        }
+
+        /**
+         * @brief Whether every mesh proxy is to be treated as changed,
+         *        whatever @ref changed_meshes holds.
+         */
+        bool all_meshes_changed() const noexcept
+        {
+            return m_all_meshes_changed;
+        }
+
+        /** @brief Empties @ref changed_meshes and clears @ref all_meshes_changed. */
+        void clear_changed_meshes() noexcept
+        {
+            m_changed_meshes.clear();
+            m_all_meshes_changed = false;
+        }
+
+        /**
          * @brief The spatial index over the scene mesh proxies' culling
          *        boxes, as of the last @ref update_spatial_index: what the
          *        passes cull by. Each item is a proxy's handle index.
@@ -440,6 +475,12 @@ namespace rendering_engine
         // a proxy from being queued twice.
         std::vector<mesh_proxy_handle> m_dirty_meshes;
         std::vector<uint32_t> m_dirty_generation;
+
+        // The proxies update_spatial_index took in since the last
+        // clear_changed_meshes, or, once that list overflowed, the flag
+        // that stands for every proxy.
+        std::vector<mesh_proxy_handle> m_changed_meshes;
+        bool m_all_meshes_changed{false};
         core::dense_pool<ui_proxy, ui_proxy_tag> m_ui_elements;
 
         core::dense_pool<light_proxy, light_proxy_tag> m_lights;

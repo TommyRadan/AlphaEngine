@@ -38,6 +38,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/coordinate_convention_tests.cpp
     rendering_engine/debug_draw_tests.cpp
     rendering_engine/draw_data_tests.cpp
+    rendering_engine/draw_records_tests.cpp
     rendering_engine/draw_sort_tests.cpp
     rendering_engine/draw_state_tests.cpp
     rendering_engine/frame_graph_tests.cpp
