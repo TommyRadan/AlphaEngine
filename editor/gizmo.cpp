@@ -239,6 +239,7 @@ namespace editor
             return;
         }
 
+        note_pose_edit(node, pose_of(node));
         runtime::node* parent = node.parent();
         const core::math::mat4 local = parent != nullptr ? core::math::inverse(parent->world_matrix()) * world : world;
         const core::math::trs pose = decompose_matrix(local);

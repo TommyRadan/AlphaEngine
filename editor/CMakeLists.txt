@@ -17,6 +17,7 @@ target_sources(alpha_editor PRIVATE
     editor_camera.cpp
     editor_camera.hpp
     editor_layer.hpp
+    edits.cpp
     fps_overlay.cpp
     gizmo.cpp
     helpers_panel.cpp

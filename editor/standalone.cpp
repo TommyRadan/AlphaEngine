@@ -101,6 +101,11 @@ namespace editor
             }
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("Edit"))
+        {
+            draw_edit_menu_items();
+            ImGui::EndMenu();
+        }
         if (ImGui::BeginMenu("View"))
         {
             draw_panel_menu_items();
@@ -149,6 +154,11 @@ namespace editor
         node.transform.set_position(m_scene_view.controller.position);
         node.transform.set_quaternion(m_scene_view.controller.orientation());
         m_scene_view.camera = node.handle();
+
+        // Deleted nodes wait here, inactive and out of sight, for an undo.
+        runtime::node& trash = scene.create_node("Trash");
+        trash.set_active(false);
+        m_edits.trash = trash.handle();
     }
 
     void editor_layer::update_scene_view(ImGuiID dockspace_id)

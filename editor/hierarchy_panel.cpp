@@ -4,7 +4,9 @@
 /**
  * @file hierarchy_panel.cpp
  * @brief The Hierarchy panel: every loaded scene's node tree, with
- *        click-to-select for the Inspector and a Save button per scene.
+ *        click-to-select for the Inspector and a Save button per scene,
+ *        and in the standalone editor drag-and-drop reparenting and a
+ *        context menu to create, move and delete nodes, undoably.
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -12,6 +14,7 @@
 #include <editor/editor_layer.hpp>
 
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -64,6 +67,11 @@ namespace editor
         {
             m_selection = node.handle();
         }
+        if (can_edit_structure())
+        {
+            draw_node_drag_and_drop(node);
+            draw_node_context_menu(node);
+        }
 
         if (open && !is_leaf)
         {
@@ -74,6 +82,81 @@ namespace editor
             ImGui::TreePop();
         }
         ImGui::PopID();
+    }
+
+    namespace
+    {
+        // The drag-and-drop payload type of a node of the Hierarchy: its handle.
+        constexpr const char* k_node_payload = "ALPHA_NODE";
+    } // namespace
+
+    // A node's row as a drag source (its handle), and as a drop target
+    // that moves the dragged node under it, last, through the history.
+    void editor_layer::draw_node_drag_and_drop(runtime::node& node)
+    {
+        if (node.parent() != nullptr && ImGui::BeginDragDropSource())
+        {
+            const runtime::node_handle handle = node.handle();
+            ImGui::SetDragDropPayload(k_node_payload, &handle, sizeof(handle));
+            ImGui::TextUnformatted(node.name().empty() ? "(unnamed)" : node.name().c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (!ImGui::BeginDragDropTarget())
+        {
+            return;
+        }
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(k_node_payload); payload != nullptr)
+        {
+            runtime::node_handle dragged;
+            if (payload->DataSize == static_cast<int>(sizeof(dragged)))
+            {
+                std::memcpy(&dragged, payload->Data, sizeof(dragged));
+            }
+            if (runtime::node* moved = dragged.get(); moved != nullptr && moved != &node)
+            {
+                execute(make_move_command(*moved, node, node.children().size()));
+            }
+        }
+        ImGui::EndDragDropTarget();
+    }
+
+    // A node's context menu: create a child, move among the siblings or
+    // to the top level, delete; each through the history.
+    void editor_layer::draw_node_context_menu(runtime::node& node)
+    {
+        if (!ImGui::BeginPopupContextItem("node_menu"))
+        {
+            return;
+        }
+        m_selection = node.handle();
+        runtime::node* parent = node.parent();
+        const std::size_t index = node.sibling_index();
+        if (ImGui::MenuItem("Create child"))
+        {
+            create_node(node);
+        }
+        const bool can_move_up = parent != nullptr && index > 0;
+        if (ImGui::MenuItem("Move up", nullptr, false, can_move_up) && can_move_up)
+        {
+            execute(make_move_command(node, *parent, index - 1));
+        }
+        const bool can_move_down = parent != nullptr && index + 1 < parent->children().size();
+        if (ImGui::MenuItem("Move down", nullptr, false, can_move_down) && can_move_down)
+        {
+            execute(make_move_command(node, *parent, index + 1));
+        }
+        runtime::scene* owner = node.scene();
+        const bool can_lift = owner != nullptr && parent != &owner->root;
+        if (ImGui::MenuItem("Move to top level", nullptr, false, can_lift) && can_lift)
+        {
+            execute(make_move_command(node, owner->root, owner->root.children().size()));
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Delete", "Del"))
+        {
+            delete_node(node);
+        }
+        ImGui::EndPopup();
     }
 
     // A Save button on a scene's row: writes the scene to the file it was
@@ -124,6 +207,19 @@ namespace editor
                                                     ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth |
                                                         ImGuiTreeNodeFlags_AllowOverlap);
                 draw_save_button(scene, scenes.name_at(i).view());
+                if (can_edit_structure())
+                {
+                    // Dropped on the scene's row, a node moves to its top level.
+                    draw_node_drag_and_drop(scene.root);
+                    if (ImGui::BeginPopupContextItem("scene_menu"))
+                    {
+                        if (ImGui::MenuItem("Create node"))
+                        {
+                            create_node(scene.root);
+                        }
+                        ImGui::EndPopup();
+                    }
+                }
                 if (open)
                 {
                     for (runtime::node* child : scene.root.children())
