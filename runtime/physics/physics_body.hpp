@@ -146,6 +146,14 @@ namespace runtime::physics
          *        but does not collide.
          */
         bool is_trigger{false};
+        /**
+         * @brief The query layer, 0 to 31: a raycast or overlap query with a
+         *        layer mask sees the body only when the mask has bit
+         *        @c 1 << layer set (a layer outside that range is in no mask).
+         *        It does not change what the body collides with. A body with
+         *        a rigidbody and no collider is on layer 0.
+         */
+        std::uint32_t layer{0};
     };
 
     /** @brief A force or impulse applied at a world-space point. */

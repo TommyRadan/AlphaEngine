@@ -20,6 +20,7 @@
 #include <optional>
 #include <vector>
 
+#include <core/math/quat.hpp>
 #include <core/math/ray.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/physics/physics_body.hpp>
@@ -160,15 +161,47 @@ namespace runtime::physics
          */
         void interpolate(float alpha);
 
+        /** @brief A layer mask that names every query layer (see @c collider_settings::layer). */
+        static constexpr std::uint32_t all_layers = 0xffffffffu;
+
         /**
-         * @brief The closest body along @p ray within @p max_distance.
+         * @brief The closest body along @p ray within @p max_distance whose
+         *        query layer is in @p layer_mask.
          *
          * The ray direction need not be normalised. Triggers are skipped
          * unless @p include_triggers is set. Sees the bodies as of the last
          * step: one added since then is not in the world yet.
          */
-        std::optional<raycast_hit>
-        raycast(const core::math::ray& ray, float max_distance, bool include_triggers = false) const;
+        std::optional<raycast_hit> raycast(const core::math::ray& ray,
+                                           float max_distance,
+                                           bool include_triggers = false,
+                                           std::uint32_t layer_mask = all_layers) const;
+
+        /**
+         * @brief The nodes whose bodies overlap the sphere of @p radius around
+         *        @p center and whose query layer is in @p layer_mask, each once,
+         *        in the order their bodies were first registered.
+         *
+         * Triggers are skipped unless @p include_triggers is set. Sees the
+         * bodies as of the last step, as @ref raycast does. Empty for a
+         * radius that is not positive and finite.
+         */
+        std::vector<runtime::node*> overlap_sphere(const core::math::vec3& center,
+                                                   float radius,
+                                                   bool include_triggers = false,
+                                                   std::uint32_t layer_mask = all_layers) const;
+
+        /**
+         * @brief The nodes whose bodies overlap the box of @p half_extents
+         *        centred on @p center and turned by @p rotation, as
+         *        @ref overlap_sphere reports them. Empty for a box with a
+         *        half extent that is not positive and finite.
+         */
+        std::vector<runtime::node*> overlap_box(const core::math::vec3& center,
+                                                const core::math::vec3& half_extents,
+                                                const core::math::quat& rotation,
+                                                bool include_triggers = false,
+                                                std::uint32_t layer_mask = all_layers) const;
 
         /** @brief World gravity in m/s^2; defaults to 9.81 down the engine's -Z. */
         void set_gravity(const core::math::vec3& gravity);
