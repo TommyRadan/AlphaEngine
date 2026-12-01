@@ -37,9 +37,10 @@ namespace rendering_engine
      * samples its own target: keep such a surface on a layer the camera's
      * culling mask leaves out. The texture stores sRGB-encoded texels
      * (@ref format), which the sampler decodes to linear like any colour
-     * texture. Its size never follows the window. It is released on the
-     * device it was created on once no frame uses it, so it may be dropped
-     * whenever no camera targets it any more.
+     * texture. Its size never follows the window. A camera that targets it
+     * keeps it alive, but the asset a material samples does not: keep the
+     * render texture as long as a material samples it. It is released on
+     * the device it was created on once no frame uses it.
      */
     class render_texture
     {
@@ -77,9 +78,10 @@ namespace rendering_engine
         }
 
         /**
-         * @brief The texture as a shared texture asset (which does not own
-         *        it), for a material's map, e.g.
-         *        @c standard_material::set_albedo_map.
+         * @brief The texture as a shared texture asset, for a material's
+         *        map, e.g. @c standard_material::set_albedo_map. The asset
+         *        neither owns the texture nor keeps this render texture
+         *        alive.
          */
         const std::shared_ptr<texture_asset>& asset() const noexcept
         {
