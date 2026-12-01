@@ -248,6 +248,31 @@ namespace rendering_engine
                           size_t first,
                           size_t last) const;
 
+        /**
+         * @brief Whether the passes the frame graph schedules on the async
+         *        compute queue (@ref compiled_graph::async_passes) are left
+         *        to @ref record_async: @ref record and @ref record_range then
+         *        skip them, the hooks bracketing nothing in their slots.
+         *        Off, they record in place.
+         */
+        void set_async_compute(bool enabled) noexcept
+        {
+            m_async_compute = enabled;
+        }
+
+        /// Whether the async passes are left to @ref record_async.
+        bool async_compute() const noexcept
+        {
+            return m_async_compute;
+        }
+
+        /**
+         * @brief Record the pass at @p index alone into @p encoder, an
+         *        async compute encoder, in a debug group and after the
+         *        states its declarations resolved to; no hooks bracket it.
+         */
+        void record_async(gpu::command_encoder& encoder, const frame_context& ctx, size_t index) const;
+
         /// Index of the first pass in @p stage or a later stage, or size() when there is none.
         size_t first_index_of(render_stage stage) const noexcept;
 
@@ -291,9 +316,13 @@ namespace rendering_engine
         std::vector<entry> m_entries;
         std::vector<std::string> m_external;
         compiled_graph m_graph;
+        // The graph's async passes are recorded by record_async.
+        bool m_async_compute{false};
         // The list changed since the last compile.
         bool m_graph_dirty{true};
         // The culled passes the last compile logged, to log only changes.
         std::string m_logged_culled;
+        // The async schedule the last compile logged.
+        std::string m_logged_async;
     };
 } // namespace rendering_engine

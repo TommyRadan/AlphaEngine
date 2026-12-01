@@ -3,6 +3,10 @@
 
 #include <rendering_engine/renderer.hpp>
 
+#include <algorithm>
+#include <utility>
+#include <vector>
+
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -248,6 +252,17 @@ void rendering_engine::renderer::init(const render_services& services)
     auto depth_pre = std::make_unique<depth_prepass>(device);
     m_depth_prepass_enabled = graphics.depth_prepass;
     m_split_submit = graphics.split_submit;
+    // The passes that can run on the async compute queue run there when
+    // the device has one of its own (auto) or always (on), as work on the
+    // graphics queue with the same synchronisation when it has none.
+    const bool async_compute =
+        graphics.async_compute == async_compute_mode::on ||
+        (graphics.async_compute == async_compute_mode::automatic && device.features().async_compute);
+    m_passes.set_async_compute(async_compute);
+    LOG_INF("Rendering Engine: async compute %s (%s, %s)",
+            async_compute ? "on" : "off",
+            async_compute_mode_name(graphics.async_compute),
+            device.features().async_compute ? "the device has an async compute queue" : "no async compute queue");
     // The material library below is built against the same per-frame
     // layout the scene pass binds at slot 0, and so is the volumetric
     // fog's march.
@@ -635,25 +650,60 @@ void rendering_engine::renderer::render()
     }
 
     // One encoder records the pass list in order — each pass in a debug
-    // group and between the profiler's timestamps — then submits. With
-    // split_submit the shadow and scene stages go in a first encoder,
-    // submitted before the rest of the list is recorded into a second.
+    // group and between the profiler's timestamps — then submits. The
+    // passes the frame graph schedules on the async compute queue (while
+    // async compute is on) are recorded first, each into an async compute
+    // encoder submitted at once, so they overlap the graphics work until
+    // their join: the graphics encoder is submitted right before the
+    // joining pass, and the one recording from there waits for them. With
+    // split_submit the encoder is also submitted where the post stage
+    // starts.
     auto encoder = gpu.create_command_encoder();
     m_gpu_profiler.begin_frame(*encoder);
     {
         PROFILE_SCOPE("passes record");
+        // Where the graphics recording starts a new submission, and the
+        // async value that submission waits (0 for none).
+        std::vector<std::pair<size_t, uint64_t>> breaks;
+        if (m_passes.async_compute())
+        {
+            for (const graph_async_pass& async : m_passes.graph().async_passes)
+            {
+                auto async_encoder = gpu.create_async_compute_encoder();
+                m_passes.record_async(*async_encoder, ctx, async.pass);
+                const uint64_t value = gpu.submit_async(std::move(async_encoder));
+                if (async.join != graph_async_pass::no_join)
+                {
+                    breaks.emplace_back(async.join, value);
+                }
+            }
+        }
         if (m_split_submit)
         {
-            const size_t split = m_passes.first_index_of(render_stage::post);
-            m_passes.record_range(*encoder, ctx, &m_gpu_profiler, 0, split);
-            gpu.submit(std::move(encoder));
-            encoder = gpu.create_command_encoder();
-            m_passes.record_range(*encoder, ctx, &m_gpu_profiler, split, m_passes.size());
+            breaks.emplace_back(m_passes.first_index_of(render_stage::post), 0);
         }
-        else
+        std::sort(breaks.begin(), breaks.end());
+        size_t first = 0;
+        for (size_t b = 0; b < breaks.size(); ++b)
         {
-            m_passes.record(*encoder, ctx, &m_gpu_profiler);
+            const size_t index = breaks[b].first;
+            uint64_t wait = breaks[b].second;
+            // Breaks at the same pass make one submission, waiting the
+            // newest value.
+            while (b + 1 < breaks.size() && breaks[b + 1].first == index)
+            {
+                wait = std::max(wait, breaks[++b].second);
+            }
+            m_passes.record_range(*encoder, ctx, &m_gpu_profiler, first, index);
+            first = index;
+            gpu.submit(std::move(encoder));
+            if (wait != 0)
+            {
+                gpu.wait_async(wait);
+            }
+            encoder = gpu.create_command_encoder();
         }
+        m_passes.record_range(*encoder, ctx, &m_gpu_profiler, first, m_passes.size());
     }
     m_gpu_profiler.end_frame(*encoder);
     {

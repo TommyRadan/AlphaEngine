@@ -3,6 +3,7 @@
 
 #include <rendering_engine/passes/pass_list.hpp>
 
+#include <algorithm>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -198,6 +199,20 @@ namespace rendering_engine
                 culled += m_entries[i].instance->name();
             }
         }
+        std::string async;
+        for (const graph_async_pass& a : m_graph.async_passes)
+        {
+            async += async.empty() ? "" : ", ";
+            async += m_entries[a.pass].instance->name();
+            async += a.join != graph_async_pass::no_join
+                         ? std::string{" (joined by "} + m_entries[a.join].instance->name() + ")"
+                         : std::string{" (joined by the end of the frame)"};
+        }
+        if (async != m_logged_async)
+        {
+            LOG_INF("pass_list: can run on the async compute queue: %s", async.empty() ? "none" : async.c_str());
+            m_logged_async = async;
+        }
         if (culled != m_logged_culled)
         {
             if (culled.empty())
@@ -378,11 +393,14 @@ namespace rendering_engine
             const entry& e = m_entries[i];
             pass& p = *e.instance;
             const char* name = p.name();
-            if (i >= m_graph.runs.size() || !m_graph.runs[i])
+            const bool async = m_async_compute && std::any_of(m_graph.async_passes.begin(),
+                                                              m_graph.async_passes.end(),
+                                                              [i](const graph_async_pass& a) { return a.pass == i; });
+            if (i >= m_graph.runs.size() || !m_graph.runs[i] || async)
             {
-                // Disabled or culled: nothing recorded, but the hooks still
-                // bracket the slot so their per-index state stays aligned
-                // with the list.
+                // Disabled, culled or recorded on the async compute queue:
+                // nothing recorded here, but the hooks still bracket the
+                // slot so their per-index state stays aligned with the list.
                 if (hooks != nullptr)
                 {
                     hooks->before_pass(encoder, i, name);
@@ -411,6 +429,24 @@ namespace rendering_engine
         }
     }
 
+    void pass_list::record_async(gpu::command_encoder& encoder, const frame_context& ctx, size_t index) const
+    {
+        if (index >= m_entries.size())
+        {
+            return;
+        }
+        const entry& e = m_entries[index];
+        pass& p = *e.instance;
+        encoder.push_debug_group(p.name());
+        {
+            PROFILE_SCOPE(e.zone_name);
+            const declared_access_scope access{ctx.resources, p.name(), e.declared};
+            encoder.enter_states(e.entry_states);
+            p.record(encoder, ctx);
+        }
+        encoder.pop_debug_group();
+    }
+
     void pass_list::resize(uint32_t width, uint32_t height) const
     {
         for (const entry& e : m_entries)
@@ -437,5 +473,6 @@ namespace rendering_engine
         m_graph = {};
         m_graph_dirty = true;
         m_logged_culled.clear();
+        m_logged_async.clear();
     }
 } // namespace rendering_engine
