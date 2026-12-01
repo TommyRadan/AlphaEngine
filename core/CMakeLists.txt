@@ -15,6 +15,8 @@ target_sources(alpha_core PRIVATE
     job_pool.hpp
     log.cpp
     log.hpp
+    memory_tracking.cpp
+    memory_tracking.hpp
     pool.hpp
     profiler.cpp
     profiler.hpp
