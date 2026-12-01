@@ -10,7 +10,6 @@
 #include <cmath>
 #include <memory>
 #include <utility>
-#include <vector>
 
 // Several cameras in one frame: a security camera renders the scene into a
 // render texture that a monitor in the scene shows, and the view switches
@@ -69,19 +68,17 @@ namespace
         float m_time{0.0f};
     };
 
-    // Holds what the demo owns that its nodes only point at — the materials
-    // and the render texture the monitor shows — and switches the window
+    // Holds the render texture the monitor's material samples, which must
+    // live as long as the material, and switches the window
     // between one camera and a split screen: the first camera covers the
     // whole window or its left half, the second, enabled only in split
     // screen, the right half.
     struct views_demo final : runtime::behavior
     {
-        views_demo(std::vector<std::unique_ptr<rendering_engine::standard_material>> materials,
-                   std::shared_ptr<rendering_engine::render_texture> monitor_texture,
+        views_demo(std::shared_ptr<rendering_engine::render_texture> monitor_texture,
                    rendering_engine::camera& first,
                    rendering_engine::camera& second)
-            : m_materials{std::move(materials)}, m_monitor_texture{std::move(monitor_texture)}, m_first{&first},
-              m_second{&second}
+            : m_monitor_texture{std::move(monitor_texture)}, m_first{&first}, m_second{&second}
         {
         }
 
@@ -110,7 +107,6 @@ namespace
             m_second->set_enabled(m_split);
         }
 
-        std::vector<std::unique_ptr<rendering_engine::standard_material>> m_materials;
         std::shared_ptr<rendering_engine::render_texture> m_monitor_texture;
         rendering_engine::camera* m_first;
         rendering_engine::camera* m_second;
@@ -157,29 +153,30 @@ GAME_MODULE(views_demo)
 
     // The scene: a ground plane and a ring of shapes turning about the
     // origin, each in a colour of its own.
-    auto& ground_material = renderer.get_phong_material();
-    ground_material.set_diffuse(assets::color{150, 150, 160, 255});
+    // Every mesh draws with a material instance of its own, which it keeps
+    // alive.
+    std::shared_ptr<rendering_engine::phong_material> ground_material =
+        renderer.materials().create_material_as<rendering_engine::phong_material>("phong");
+    ground_material->set_diffuse(assets::color{150, 150, 160, 255});
     auto plane = cache.get_or_create_mesh(assets::mesh_generators::plane{.width = 40.0f, .height = 40.0f});
     runtime::node& ground = scene.create_node("ground", &demo);
     ground.transform.set_position(math::vec3{0.0f, 0.0f, -1.0f});
-    ground.add_component(runtime::mesh_component{&ground_material, std::move(plane)});
+    ground.add_component(runtime::mesh_component{ground_material, std::move(plane)});
 
     runtime::node& ring = scene.create_node("ring", &demo);
     runtime::add_behavior<spin>(ring, 0.4f);
     const assets::color colors[] = {{230, 80, 70, 255}, {90, 200, 110, 255}, {80, 130, 230, 255}, {230, 200, 70, 255}};
     auto sphere = cache.get_or_create_mesh(assets::mesh_generators::sphere{});
     auto box = cache.get_or_create_mesh(assets::mesh_generators::box{});
-    std::vector<std::unique_ptr<rendering_engine::standard_material>> materials;
     for (int i = 0; i < 4; ++i)
     {
-        auto material = renderer.create_standard_material();
+        std::shared_ptr<rendering_engine::standard_material> material = renderer.create_standard_material();
         material->set_base_color(colors[i]);
         material->set_roughness(0.4f);
         runtime::node& shape = scene.create_node({}, &ring);
         const float angle = math::half_pi * static_cast<float>(i);
         shape.transform.set_position(math::vec3{2.5f * std::cos(angle), 2.5f * std::sin(angle), 0.0f});
-        shape.add_component(runtime::mesh_component{material.get(), (i % 2 == 0) ? sphere : box});
-        materials.push_back(std::move(material));
+        shape.add_component(runtime::mesh_component{std::move(material), (i % 2 == 0) ? sphere : box});
     }
 
     auto ambient = std::make_unique<rendering_engine::ambient_light>();
@@ -206,7 +203,7 @@ GAME_MODULE(views_demo)
 
     // The monitor, behind the ring as the first camera sees it: a panel
     // facing -X, upright, whose emissive map is the security camera's image.
-    auto monitor_material = renderer.create_standard_material();
+    std::shared_ptr<rendering_engine::standard_material> monitor_material = renderer.create_standard_material();
     monitor_material->set_base_color(assets::color{0, 0, 0, 255});
     monitor_material->set_emissive(assets::color{255, 255, 255, 255});
     monitor_material->set_emissive_map(monitor_texture->asset());
@@ -215,8 +212,7 @@ GAME_MODULE(views_demo)
     monitor.transform.set_position(math::vec3{5.0f, 0.0f, 1.0f});
     monitor.transform.set_quaternion(math::quat_from_basis(
         math::vec3{0.0f, -1.0f, 0.0f}, math::vec3{0.0f, 0.0f, 1.0f}, math::vec3{-1.0f, 0.0f, 0.0f}));
-    monitor.add_component(runtime::mesh_component{monitor_material.get(), std::move(panel)});
-    materials.push_back(std::move(monitor_material));
+    monitor.add_component(runtime::mesh_component{std::move(monitor_material), std::move(panel)});
 
     // The window's cameras: the first from -X toward the monitor, the second
     // from above and to the side, used only in split screen.
@@ -225,5 +221,5 @@ GAME_MODULE(views_demo)
     rendering_engine::camera* second = nullptr;
     spawn_camera(scene, demo, "second_camera", math::vec3{-2.0f, 8.0f, 7.0f}, math::vec3{1.0f, 0.0f, 0.0f}, second);
 
-    runtime::add_behavior<views_demo>(demo, std::move(materials), std::move(monitor_texture), *first, *second);
+    runtime::add_behavior<views_demo>(demo, std::move(monitor_texture), *first, *second);
 }
