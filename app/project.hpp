@@ -26,9 +26,10 @@
  * - @c content_root is the directory the engine mounts as the root of the
  *   virtual filesystem, relative to the directory the project file is in;
  *   @c content beside the file when left out.
- * - @c startup_scene is a scene file (runtime/scene_serializer.hpp), a path
- *   under the content root, loaded once the engine is up; none when left out
- *   or empty.
+ * - @c startup_scene is a scene file (runtime/scene_serializer.hpp), loaded
+ *   once the engine is up: its GUID in the content root's asset database
+ *   (32 hex digits), which survives the file being renamed or moved, or its
+ *   path under the content root; none when left out or empty.
  * - @c modules names the native game modules to install, in the order their
  *   bootstraps run (see runtime/game_module.hpp); none when left out.
  * - @c settings holds default settings in the shape of @c settings.json.
