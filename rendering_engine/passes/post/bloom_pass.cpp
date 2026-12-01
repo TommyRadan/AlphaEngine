@@ -34,10 +34,11 @@ namespace
         "bloom_vertical_0", "bloom_vertical_1", "bloom_vertical_2", "bloom_vertical_3", "bloom_vertical_4"};
 
     // Level @p level's extent: the bright pass's halved @p level times,
-    // floor(view / 2^(level + 1)) and at least a texel.
+    // floor(view / 2^(level + 1)) and at least a texel, of the output
+    // resolution, since bloom runs after the temporal upscaler.
     rendering_engine::transient_texture_desc level_desc(uint32_t level)
     {
-        return {rendering_engine::gpu::texture_format::rgba16_float, level + 1, false};
+        return {rendering_engine::gpu::texture_format::rgba16_float, level + 1, false, true};
     }
 
     // The compiled-in threshold, knee and strength defaults live on

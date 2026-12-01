@@ -51,6 +51,21 @@ namespace rendering_engine
          */
         bool temporal_aa{true};
 
+        /** @brief Bounds of @ref render_scale. */
+        static constexpr float min_render_scale = 0.25f;
+        static constexpr float max_render_scale = 1.0f;
+
+        /**
+         * @brief The scene's render resolution as a fraction of the output resolution, @ref min_render_scale to 1.
+         *
+         * Below 1 the scene, the depth pre-pass, the skybox, the velocity pass and the volumetric fog render
+         * @c render_scale times the drawable's width and height, and the temporal upscaler (the built-in temporal
+         * AA, @ref rendering_engine::temporal_upscaler) resolves that image, with its depth, motion vectors and
+         * jitter, to the output resolution the rest of the post chain runs at. With temporal AA off the tonemap
+         * stretches the scene image bilinearly instead. Read once during rendering-engine init.
+         */
+        float render_scale{1.0f};
+
         /**
          * @brief Whether the scene starts with the depth pre-pass enabled.
          *

@@ -138,6 +138,14 @@ namespace rendering_engine
             .with_cli("--backend")
             .with_help("  --backend <name>         gpu backend: vulkan\n");
         graphics_section.add_flag("temporal_aa", &graphics_settings::temporal_aa).with_env("ALPHAENGINE_TAA");
+        graphics_section
+            .add_number("render_scale",
+                        &graphics_settings::render_scale,
+                        graphics_settings::min_render_scale,
+                        graphics_settings::max_render_scale)
+            .with_env("ALPHAENGINE_RENDER_SCALE")
+            .with_cli("--render-scale")
+            .with_help("  --render-scale <s>       scene resolution as a fraction of the output, 0.25 to 1\n");
         graphics_section.add_flag("depth_prepass", &graphics_settings::depth_prepass)
             .with_env("ALPHAENGINE_DEPTH_PREPASS");
         graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
@@ -186,11 +194,12 @@ namespace rendering_engine
         graphics_section.set_log_resolved(
             [](const graphics_settings& s)
             {
-                LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s depth_prepass=%s anisotropy=%u "
-                        "frames_in_flight=%u parallel_draw_threshold=%u local_light_budget=%u split_submit=%s "
-                        "async_compute=%s",
+                LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s render_scale=%.3f depth_prepass=%s "
+                        "anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u local_light_budget=%u "
+                        "split_submit=%s async_compute=%s",
                         graphics_backend_name(s.backend),
                         core::on_off(s.temporal_aa),
+                        static_cast<double>(s.render_scale),
                         core::on_off(s.depth_prepass),
                         s.anisotropy,
                         s.frames_in_flight,
