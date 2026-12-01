@@ -14,4 +14,18 @@ namespace rendering_engine
         }
         return "unknown";
     }
+
+    const char* async_compute_mode_name(async_compute_mode mode) noexcept
+    {
+        switch (mode)
+        {
+        case async_compute_mode::automatic:
+            return "auto";
+        case async_compute_mode::on:
+            return "on";
+        case async_compute_mode::off:
+            return "off";
+        }
+        return "unknown";
+    }
 } // namespace rendering_engine

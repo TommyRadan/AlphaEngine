@@ -33,11 +33,15 @@ namespace rendering_engine
      * The buffers are the view's: one set per view, sized for
      * @ref light_cluster_count clusters of up to
      * min(@ref max_lights_per_cluster, the local light budget) lights
-     * each. The lists are written by the dispatch and read by the scene's
-     * fragment stages later in the same command buffer: the render pass
-     * that opens next returns them to their resting read state, which
-     * orders the reads after the writes. Without a camera the pass keeps
-     * the last view's grid, as the scene pass keeps its view.
+     * each. The pass declares itself async compute, so while async compute
+     * is on the frame graph records it into an async compute encoder of its
+     * own, which overlaps the shadow passes and the depth pre-pass, and the
+     * scene pass's submission waits for it; the end of that encoder returns
+     * the lists to their resting read state, and the semaphore between the
+     * two submissions orders the scene's reads after the writes. Otherwise
+     * it records in place, and the render pass that opens next returns the
+     * lists to rest. Without a camera the pass keeps the last view's grid,
+     * as the scene pass keeps its view.
      */
     struct light_cluster_pass : pass
     {
@@ -61,6 +65,11 @@ namespace rendering_engine
         void declare_io(pass_io_builder& io) const override
         {
             io.write(frame_resources::light_clusters);
+            // Its inputs are host writes this pass makes in prepare and its
+            // output is read only by the scene pass, so the frame graph
+            // runs it on the async compute queue, overlapping the shadow
+            // passes, with the scene pass waiting for it.
+            io.async_compute();
         }
 
     private:

@@ -305,3 +305,78 @@ TEST_CASE("frame graph: the dump lists every pass, its entry transitions and eve
     CHECK(dump.find("scratch                  present .. present, 640x360, heap 0 at 256, 4096 bytes") !=
           std::string::npos);
 }
+
+TEST_CASE("frame graph: an async compute pass with no producer in the frame joins at its first reader")
+{
+    using rendering_engine::graph_async_pass;
+    test_list list;
+    list.add("shadow").write("shadow_map");
+    auto& clusters = list.add("clusters");
+    clusters.async_compute();
+    clusters.write("light_clusters");
+    list.add("prepass").write("depth");
+    auto& scene = list.add("scene");
+    scene.read_optional("shadow_map");
+    scene.read_optional("light_clusters");
+    scene.read_optional("depth");
+    scene.write("swapchain");
+
+    const compiled_graph graph = list.compile();
+    REQUIRE(graph.async_passes.size() == 1);
+    CHECK(graph.async_passes[0] == graph_async_pass{1, 3});
+}
+
+TEST_CASE("frame graph: an async compute pass that reads what an earlier pass writes records in place")
+{
+    test_list list;
+    list.add("depth").write("depth");
+    auto& clusters = list.add("clusters");
+    clusters.async_compute();
+    clusters.read("depth");
+    clusters.write("light_clusters");
+    auto& scene = list.add("scene");
+    scene.read("light_clusters");
+    scene.write("swapchain");
+
+    CHECK(list.compile().async_passes.empty());
+}
+
+TEST_CASE(
+    "frame graph: an async compute pass joins at a later writer of what it reads, or at a pass that declares nothing")
+{
+    using rendering_engine::graph_async_pass;
+    test_list list;
+    auto& clusters = list.add("clusters");
+    clusters.async_compute();
+    clusters.read("lights");
+    clusters.write("light_clusters");
+    list.add("update_lights").write("lights");
+    auto& scene = list.add("scene");
+    scene.read("lights");
+    scene.read("light_clusters");
+    scene.write("swapchain");
+    CHECK(list.compile().async_passes == std::vector<graph_async_pass>{{0, 1}});
+
+    test_list opaque;
+    auto& async = opaque.add("clusters");
+    async.async_compute();
+    async.write("light_clusters");
+    async.side_effects();
+    opaque.add("legacy");
+    CHECK(opaque.compile().async_passes == std::vector<graph_async_pass>{{0, 1}});
+}
+
+TEST_CASE("frame graph: an async compute pass nothing waits for has no join, and a culled one is not scheduled")
+{
+    using rendering_engine::graph_async_pass;
+    test_list list;
+    auto& readback = list.add("readback");
+    readback.async_compute();
+    readback.side_effects();
+    readback.write("histogram");
+    auto& unused = list.add("unused");
+    unused.async_compute();
+    unused.write("nothing_reads_this");
+    list.add("present").write("swapchain");
+    CHECK(list.compile().async_passes == std::vector<graph_async_pass>{{0, graph_async_pass::no_join}});
+}

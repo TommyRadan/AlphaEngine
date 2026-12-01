@@ -30,6 +30,17 @@
  * reading it; a pass that reads the name unordered keeps it alive for the
  * whole frame. A culled or disabled creator allocates nothing.
  *
+ * @par Async compute
+ * A running pass that declares @ref pass_io_builder::async_compute goes to
+ * the async compute queue when no running pass before it writes what it
+ * reads and it reads nothing unordered: it then depends only on earlier
+ * frames, which the device orders it after. The graphics passes overlap
+ * it until its join, the first running pass after it that reads, or
+ * writes, what it writes or writes what it reads; the graphics work from
+ * the join on waits for it. Without a join the frame's end waits for it.
+ * A pass that declares async compute but fails the condition records in
+ * place, on the graphics queue.
+ *
  * @par Barriers
  * A use declared with a GPU state (@ref resource_use::state) is the state
  * the pass needs the resource's textures in when it starts. Every kept pass
@@ -84,11 +95,25 @@ namespace rendering_engine
         bool operator==(const graph_transient&) const = default;
     };
 
+    /// A pass scheduled on the async compute queue, and where the graphics work waits for it.
+    struct graph_async_pass
+    {
+        static constexpr size_t no_join = static_cast<size_t>(-1);
+
+        size_t pass{0};
+        /// The first running pass that waits for it, or @ref no_join.
+        size_t join{no_join};
+
+        bool operator==(const graph_async_pass&) const = default;
+    };
+
     /// What @ref compile_frame_graph decided, index for index with its input.
     struct compiled_graph
     {
         /// The transients the passes that run create, in the order they are created.
         std::vector<graph_transient> transients;
+        /// The passes scheduled on the async compute queue, in list order.
+        std::vector<graph_async_pass> async_passes;
         /// Whether each pass runs: enabled and not culled.
         std::vector<bool> runs;
         /// Whether each pass was culled: enabled, but nothing kept reads what it writes.
