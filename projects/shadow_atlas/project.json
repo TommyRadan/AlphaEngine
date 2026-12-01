@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Shadow atlas",
+    "content_root": "../../content",
+    "modules": ["camera", "exit", "shadow_atlas_demo"]
+}

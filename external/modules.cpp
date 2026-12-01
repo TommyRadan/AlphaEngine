@@ -29,6 +29,7 @@ void register_physics_demo_module(runtime::game_module_registry& registry);
 void register_points_demo_module(runtime::game_module_registry& registry);
 void register_post_tint_demo_module(runtime::game_module_registry& registry);
 void register_scene_graph_demo_module(runtime::game_module_registry& registry);
+void register_shadow_atlas_demo_module(runtime::game_module_registry& registry);
 void register_shadow_demo_module(runtime::game_module_registry& registry);
 void register_skybox_demo_module(runtime::game_module_registry& registry);
 void register_ui_clip_demo_module(runtime::game_module_registry& registry);
@@ -52,6 +53,7 @@ void app::register_modules(application& application)
     register_points_demo_module(registry);
     register_post_tint_demo_module(registry);
     register_scene_graph_demo_module(registry);
+    register_shadow_atlas_demo_module(registry);
     register_shadow_demo_module(registry);
     register_skybox_demo_module(registry);
     register_ui_clip_demo_module(registry);

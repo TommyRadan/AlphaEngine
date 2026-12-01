@@ -32,6 +32,8 @@
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
 #                 module registers before tonemap, with bloom switched off
 #                 through the renderer's pass API
+#   shadow_atlas_demo  shadow-casting spot lights sweeping a plaza of
+#                 pillars and crates, each in a tile of the shadow atlas
 #   scene_graph_demo  a parent / child node hierarchy of orbiting spheres
 #                 around a point light
 #   skybox_demo   a procedural sky and an IBL-lit sphere grid
@@ -55,6 +57,7 @@ target_sources(alpha_game PRIVATE
     points_demo_module.cpp
     post_tint_demo_module.cpp
     scene_graph_demo_module.cpp
+    shadow_atlas_demo_module.cpp
     shadow_demo_module.cpp
     skybox_demo_module.cpp
     ui_clip_demo_module.cpp
