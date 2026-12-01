@@ -3,5 +3,5 @@
     "version": 1,
     "name": "glTF",
     "content_root": "../../content",
-    "modules": ["camera", "exit", "gltf_demo"]
+    "startup_scene": "scenes/gltf.scene.json"
 }
