@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include <core/os/tcp_socket.hpp>
+
+// The loopback TCP listener and connection, on the loopback interface only.
+
+TEST_CASE("tcp socket: a client connects to a listener on a free port and both ends exchange bytes")
+{
+    core::os::tcp_listener listener;
+    std::string error;
+    REQUIRE(listener.listen(0, &error));
+    REQUIRE(listener.port() != 0);
+    CHECK_FALSE(listener.accept(0).has_value());
+
+    core::os::tcp_connection client = core::os::tcp_connect("127.0.0.1", listener.port(), &error);
+    REQUIRE(client.is_open());
+    std::optional<core::os::tcp_connection> server = listener.accept(1000);
+    REQUIRE(server.has_value());
+
+    REQUIRE(client.send("hello"));
+    std::string received;
+    for (int attempt = 0; attempt < 100 && received.size() < 5; ++attempt)
+    {
+        REQUIRE(server->receive(received, 10));
+    }
+    CHECK(received == "hello");
+
+    // Nothing waiting is no error; a closed peer is.
+    std::string nothing;
+    CHECK(client.receive(nothing, 0));
+    CHECK(nothing.empty());
+    client.close();
+    bool open = true;
+    for (int attempt = 0; attempt < 100 && open; ++attempt)
+    {
+        open = server->receive(nothing, 10);
+    }
+    CHECK_FALSE(open);
+    CHECK_FALSE(server->is_open());
+}
+
+TEST_CASE("tcp socket: connecting to a port nothing listens on, or to a host name, fails with a reason")
+{
+    core::os::tcp_listener probe;
+    REQUIRE(probe.listen(0));
+    const std::uint16_t port = probe.port();
+    probe.close();
+
+    std::string error;
+    CHECK_FALSE(core::os::tcp_connect("127.0.0.1", port, &error).is_open());
+    CHECK_FALSE(error.empty());
+    CHECK_FALSE(core::os::tcp_connect("localhost", port, &error).is_open());
+    CHECK(error.find("not a numeric IPv4 address") != std::string::npos);
+}
