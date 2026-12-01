@@ -25,12 +25,13 @@
 #include <rendering_engine/passes/pass_list.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
 #include <rendering_engine/passes/transient_pool.hpp>
-#include <rendering_engine/passes/view_history.hpp>
 #include <rendering_engine/post_settings.hpp>
 #include <rendering_engine/render_services.hpp>
 #include <rendering_engine/render_stats.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/ui_draws.hpp>
+#include <rendering_engine/view.hpp>
+#include <rendering_engine/view_resources.hpp>
 
 namespace rendering_engine
 {
@@ -112,12 +113,15 @@ namespace rendering_engine
         void quit();
 
         /**
-         * @brief Renders one frame.
+         * @brief Renders one frame: each of the frame's views (today the
+         *        main view on the swapchain) through the shadow, scene and
+         *        post stages, then the UI and overlay stages once.
          *
          * Validates the pass list first when a pass was added or removed since
-         * the last frame. Then walks the enabled passes twice — every pass's
-         * @ref pass::prepare, then every pass's @ref pass::record — giving each
-         * pass the same per-frame @ref frame_context (active camera, lights,
+         * the last frame. Then, for each view, walks the enabled passes of the
+         * per-view stages twice — every pass's @ref pass::prepare, then every
+         * pass's @ref pass::record — giving each pass the same
+         * @ref frame_context for the view (active camera, lights,
          * draw lists, viewport, frame index, this frame's and the previous
          * frame's temporal-AA jitter, the previous frame's unjittered
          * view-projection, the settings, and the frame's @ref resource_store,
@@ -159,25 +163,27 @@ namespace rendering_engine
          *
          * A zero dimension (a minimised window; the main loop skips frames
          * until it is restored) and a size equal to the current one are
-         * ignored. Otherwise it recreates the HDR scene-colour target (and its
-         * depth) and the LDR target at the new size — new targets first, then
-         * the old ones are released, so every handle the passes compare against
-         * changes — calls @ref pass::resize on every pass in order so they
-         * rebuild their own full-resolution targets and size-dependent UBOs,
-         * drops what the last frame published (it names released targets), and
-         * reports the new aspect to the world
-         * (@ref render_world::set_drawable_aspect), whose camera owners hand it
-         * to their cameras (@ref camera::set_aspect_ratio) before the next
-         * frame, so the projection matches the new drawable. Passes that sample
-         * a texture owned by the renderer or another pass rebind on the next
-         * frame through the handle comparison they make in @c prepare, and the
-         * temporal-AA jitter is derived from the recorded size on every
-         * @ref render, so it needs no notification. Shadow maps are fixed-size
-         * by design and unaffected.
+         * ignored. Otherwise it records the new size, which the views on the
+         * swapchain follow: each one's HDR scene-colour target (and its
+         * depth), LDR target and transients are made anew at the top of the
+         * next frame — new targets first, so every handle the passes compare
+         * against changes, and the old ones are released a frame later
+         * (@ref view_resources::release_retired) — while a view of a
+         * fixed-size render target keeps its size. It calls
+         * @ref pass::resize on every pass in order (the UI pass rebuilds its
+         * pixel-space projection; the passes that work per view follow each
+         * view's size from its store), drops what the views' last frames
+         * published (it names targets about to be released), and reports
+         * the new aspect to the world
+         * (@ref render_world::set_drawable_aspect), whose camera owners hand
+         * it to their cameras (@ref camera::set_aspect_ratio) before the
+         * next frame, so the projection matches the new drawable. The
+         * temporal-AA jitter is derived from each view's size on every
+         * @ref render, so it needs no notification. Shadow maps are
+         * fixed-size by design and unaffected.
          *
-         * Releasing the old targets is safe here: the device defers the
-         * free until the last command buffer that referenced them has
-         * retired.
+         * Releasing the old targets is safe: the device defers the free
+         * until the last command buffer that referenced them has retired.
          */
         void on_resize(uint32_t pixel_width, uint32_t pixel_height);
 
@@ -428,11 +434,8 @@ namespace rendering_engine
          */
         const compiled_graph& frame_graph() const noexcept;
 
-        /// The frame graph's transient textures as allocated now, with where each lives.
-        const transient_pool& transients() const noexcept
-        {
-            return m_transients;
-        }
+        /// The main view's transient textures as allocated now, with where each lives.
+        const transient_pool& transients() const noexcept;
 
         /**
          * @brief A readable dump of the compiled frame graph with the
@@ -443,32 +446,33 @@ namespace rendering_engine
         std::string frame_graph_dump() const;
 
         /**
-         * @brief Off-screen HDR scene-colour texture the scene pass renders
-         *        into: post lighting, skybox, volumetric fog and bloom,
+         * @brief The main view's off-screen HDR scene-colour texture the
+         *        scene pass renders into: post lighting, skybox, volumetric fog and bloom,
          *        pre-tonemap (while motion blur runs, bloom lands in the
          *        pass's blurred copy instead).
          *
          * Read-only accessor for tooling (the debug overlay's render-target
-         * viewer); valid between @ref init and @ref quit.
+         * viewer); invalid before the main view's first frame.
          */
         gpu::texture scene_color_texture() const;
 
         /**
-         * @brief Depth attachment of the HDR scene-colour target; see
-         *        @ref frame_resources::scene_depth for the encoding.
-         *        Valid between @ref init and @ref quit.
+         * @brief Depth attachment of the main view's HDR scene-colour
+         *        target; see @ref frame_resources::scene_depth for the
+         *        encoding. Invalid before the main view's first frame.
          */
         gpu::texture scene_depth_texture() const;
 
         /**
-         * @brief Tonemapped LDR colour texture the post chain resolves
-         *        into. Valid between @ref init and @ref quit.
+         * @brief The main view's tonemapped LDR colour texture the post
+         *        chain resolves into. Invalid before the main view's first
+         *        frame.
          */
         gpu::texture ldr_color_texture() const;
 
         /**
          * @brief Per-pixel motion vectors the velocity pass published for
-         *        the last frame (@ref frame_resources::velocity), or an
+         *        the main view's last frame (@ref frame_resources::velocity), or an
          *        invalid handle when it published none. Only rewritten
          *        while temporal AA or motion blur consumes it.
          */
@@ -476,7 +480,7 @@ namespace rendering_engine
 
         /**
          * @brief Directional-light cascaded shadow map the shadow pass
-         *        published for the last frame: a depth 2D-array texture,
+         *        published for the main view's last frame: a depth 2D-array texture,
          *        one layer per cascade, holding cleared, unused depth while
          *        no shadow-casting directional light is present (see
          *        @ref directional_shadow_data). Invalid before the first
@@ -542,23 +546,6 @@ namespace rendering_engine
         // gone before it.
         render_world m_world;
 
-        // Off-screen HDR target the scene pass renders into.
-        // Created in @ref init at the current backbuffer size, recreated
-        // by @ref on_resize and released in @ref quit. Published to the
-        // passes every frame as @ref frame_resources::scene_color (and its
-        // depth as @ref frame_resources::scene_depth) so the post chain can
-        // sample it as input.
-        gpu::render_target m_scene_color_target{};
-        gpu::texture m_scene_color_texture{};
-
-        // Off-screen LDR target the tonemap pass resolves into and the
-        // FXAA pass samples. rgba8, no depth; created alongside the HDR
-        // target in @ref init, recreated by @ref on_resize and released in
-        // @ref quit. Published every frame as
-        // @ref frame_resources::ldr_color.
-        gpu::render_target m_ldr_color_target{};
-        gpu::texture m_ldr_color_texture{};
-
         // The built-in materials (see @ref materials), built in @ref init
         // after the passes, against the per-frame layouts they own, and
         // released after them.
@@ -585,19 +572,26 @@ namespace rendering_engine
         // materials and the GPU device the passes reference.
         pass_list m_passes;
 
-        // The frame's resource store, handed to every pass as
-        // @ref frame_context::resources: cleared and seeded with the
-        // renderer's targets at the top of every @ref render, filled by
-        // the passes as they prepare, and kept until the next frame so the
-        // tooling accessors (@ref velocity_texture and the others) read
-        // the last frame's values. It holds plain values only, so it
-        // references nothing it could outlive; @ref quit clears it with
-        // the passes.
-        resource_store m_resources;
-        // The frame graph's transient textures, allocated for the compiled
-        // list at the target size before a frame opens and published into
-        // m_resources every frame.
-        transient_pool m_transients;
+        // The resource sets of the views rendered lately, one per view key
+        // (see @ref view_resources): each view's targets, resource store,
+        // transients, temporal history, lights and what every pass keeps
+        // for it. A set is made the first frame its view renders and
+        // destroyed the first frame the view is missing from the list. The
+        // stores are kept until the next frame, so the tooling accessors
+        // (@ref velocity_texture and the others) read the main view's last
+        // values. @ref quit releases them before the passes.
+        std::vector<std::unique_ptr<view_resources>> m_views;
+
+        // The resource sets of the views that left the list last frame,
+        // released at the top of the next (see @ref update_views).
+        std::vector<std::unique_ptr<view_resources>> m_retired_views;
+
+        // This frame's views, in the order they render (see
+        // @ref collect_views).
+        std::vector<view> m_frame_views;
+
+        // What @ref transients returns while there is no main view.
+        transient_pool m_no_transients;
 
         // Set by @ref add_pass and @ref remove_pass; @ref render validates
         // the list and resizes the GPU profiler before the next frame.
@@ -653,15 +647,15 @@ namespace rendering_engine
         // (graphics_settings::split_submit), read in @ref init.
         bool m_split_submit{false};
 
-        // Pixel size the two targets above (and, through pass::resize,
-        // every pass) are currently built for. @ref on_resize compares
+        // The drawable's pixel size, which views on the swapchain follow
+        // (and, through pass::resize, every pass). @ref on_resize compares
         // against it so a resize event that repeats the live size is a
         // no-op.
         uint32_t m_target_width{0};
         uint32_t m_target_height{0};
 
-        // The render scale fixed at init and the scene's size it gives
-        // (@ref render_width).
+        // The render scale fixed at init and the main view's scene size it
+        // gives (@ref render_width).
         float m_render_scale{1.0f};
         uint32_t m_render_width{0};
         uint32_t m_render_height{0};
@@ -674,23 +668,14 @@ namespace rendering_engine
         // and drives the temporal-AA jitter sequence.
         uint64_t m_frame_index{0};
 
-        // Temporal bookkeeping carried from one @ref render to the next,
-        // for the one view the renderer draws: the jitter, the camera and
-        // its unjittered view-projection and cut count (see
-        // @ref view_history), published as frame_context::prev_jitter,
-        // prev_view_projection and camera_cut.
-        view_history m_view_history{};
-
         // The enabled light proxies of the frame being rendered, in packing
         // order; refilled by every @ref render and published as
         // frame_context::lights.
         std::vector<const light_proxy*> m_frame_lights;
 
-        // The lights the active camera's view shades with, selected from
-        // @ref m_frame_lights by every @ref render and published as
-        // frame_context::selected_lights; held to @ref m_local_light_budget
-        // local lights, read from the graphics settings at init.
-        view_lights m_view_lights;
+        // The most local lights a view selects from @ref m_frame_lights
+        // (into its view_resources::lights), read from the graphics
+        // settings at init.
         uint32_t m_local_light_budget{1};
 
         // The frame's mesh draws, rebuilt by every @ref render from the
@@ -705,15 +690,43 @@ namespace rendering_engine
         // the materials.
         ui_draw_builder m_ui_draws;
 
-        // Allocates the HDR scene-colour target (+ depth) and the LDR
-        // target at @p width x @p height, pointing the four target members
-        // at them and recording the size. Does not release what they
-        // pointed at before.
-        void create_color_targets(uint32_t width, uint32_t height);
+        // Fills @ref m_frame_views with this frame's views, in render
+        // order: the main view, which renders the camera the world's
+        // arbitration picks (or no camera) to the whole swapchain at the
+        // renderer's render scale.
+        void collect_views();
 
-        // Releases the two targets (and their attachments) and resets the
-        // members. No-op for invalid handles.
-        void release_color_targets();
+        // Destroys the resource sets of the views missing from
+        // @ref m_frame_views, makes the ones that are new, and sizes every
+        // view's targets and transients to its view; true when a transient
+        // was allocated anew. Before the frame opens.
+        bool update_views();
+
+        // The resource set kept under @p key, or null.
+        view_resources* find_view(const view_key& key) const;
+
+        // The main view's resource set, or null before its first frame.
+        view_resources* main_view() const;
+
+        // Fills @p ctx for @p v, whose resource set is @p resources: its
+        // camera, the lights it selects, its sizes, jitter and
+        // reprojection, and its store, cleared and seeded with the
+        // renderer's resources and the view's targets. @p clear_output says
+        // whether the view is the first to write its output target this
+        // frame.
+        void begin_view(frame_context& ctx, const view& v, view_resources& resources, bool clear_output);
+
+        // Records the passes from @p first to @p last of the list into
+        // @p encoder for the view @p ctx describes, the ones the frame graph
+        // schedules on the async compute queue first, each into an async
+        // encoder submitted at once, and submits @p encoder where a joining
+        // pass, or with split_submit the post stage, starts. @p hooks
+        // bracket every pass (the GPU profiler), or null.
+        void record_passes(std::unique_ptr<gpu::command_encoder>& encoder,
+                           const frame_context& ctx,
+                           pass_hooks* hooks,
+                           size_t first,
+                           size_t last);
 
         // Validates the pass list, logging the order, and sizes the GPU
         // profiler to it. Called by @ref init and, after a change, by

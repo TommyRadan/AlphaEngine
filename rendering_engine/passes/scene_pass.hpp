@@ -223,20 +223,25 @@ namespace rendering_engine
             gpu::pipeline depth{};
         };
 
-        // (Re)builds @ref m_frame_bind_group when it does not exist yet or
-        // a shadow map or a light cluster buffer differs from the one it
+        struct view_state;
+
+        // (Re)builds @p state's per-frame group when it does not exist yet
+        // or a shadow map or a light cluster buffer differs from the one it
         // was built with; a null shadow binds nothing for that kind.
         // Called by @ref prepare.
-        void update_frame_bind_groups(const light_cluster_data& clusters,
+        void update_frame_bind_groups(view_state& state,
+                                      const light_cluster_data& clusters,
                                       const directional_shadow_data* shadow,
                                       const point_shadow_data* point_shadow,
                                       const spot_shadow_data* spot_shadow);
 
         // Uploads this frame's view_globals (and its unjittered overlay
-        // twin), lights and shadow blocks into the device's upload buffer
-        // and records their offsets. Called by @ref prepare every frame;
-        // without a camera it repeats the last view.
-        void upload_frame_blocks(const frame_context& ctx,
+        // twin), lights and shadow blocks into the device's upload buffer,
+        // and the local lights into @p state's buffer, and records their
+        // offsets. Called by @ref prepare every frame; without a camera it
+        // repeats the view's last view blocks.
+        void upload_frame_blocks(view_state& state,
+                                 const frame_context& ctx,
                                  const directional_shadow_data* shadow,
                                  const point_shadow_data* point_shadow,
                                  const spot_shadow_data* spot_shadow);
@@ -263,17 +268,20 @@ namespace rendering_engine
         // chunks run on several threads at once.
         void dispatch(gpu::render_pass_encoder& pass_encoder, draw_phase phase, size_t first, size_t last) const;
 
-        // Per-frame state — owned by the pass; the layout is created at
-        // construction and the group by the first prepare(). Released in
-        // the destructor before the device tears its pools down. The
-        // group's five uniform blocks are slices of the device's upload
-        // buffer that prepare() uploads every frame: the @ref view_globals
-        // block (camera matrices, viewport, clock, jitter and fog) at
-        // binding 0, the packed @ref gpu_lights block at binding 2, and the
-        // directional, omni and spot shadow blocks. The group is bound at
-        // slot 0 with @ref m_frame_offsets. It also holds
-        // @ref m_local_lights_buffer.
+        // The per-frame layout, created at construction. Each view keeps
+        // a group over it (view_state), built by the view's first
+        // prepare() and released with the view. The group's five uniform
+        // blocks are slices of the device's upload buffer that prepare()
+        // uploads every frame: the @ref view_globals block (camera
+        // matrices, viewport, clock, jitter and fog) at binding 0, the
+        // packed @ref gpu_lights block at binding 2, and the directional,
+        // omni and spot shadow blocks. It also holds the view's local
+        // lights buffer, the light cluster pass's buffers for the view and
+        // the shadow maps. The group is bound at slot 0 with
+        // @ref m_frame_offsets.
         gpu::bind_group_layout m_frame_layout{};
+
+        // The group of the view being drawn, picked by prepare().
         gpu::bind_group m_frame_bind_group{};
 
         // This frame's block offsets, in binding order (view_globals,
@@ -286,23 +294,6 @@ namespace rendering_engine
         // wobble. Equal to @ref m_frame_offsets when temporal-AA jitter is
         // off.
         std::array<uint32_t, scene_frame_block_count> m_overlay_frame_offsets{};
-
-        // The last view blocks built from a camera, uploaded again on a
-        // frame without one.
-        view_globals m_view_globals{};
-        view_globals m_overlay_view_globals{};
-
-        // The shadow maps and sampler the group above was built with, as
-        // the shadow passes published them (invalid for a shadow that is not
-        // published); @ref update_frame_bind_groups rebuilds when they
-        // differ.
-        gpu::texture m_bound_shadow_map{};
-        gpu::sampler m_bound_shadow_sampler{};
-        gpu::texture m_bound_point_shadow_map{};
-        gpu::texture m_bound_spot_shadow_map{};
-
-        // The light cluster pass's buffers the group above binds.
-        light_cluster_data m_bound_clusters{};
 
         // Non-owning; filled each prepare() with this frame's draw stats.
         // Owned by the renderer, which outlives the pass. Null
@@ -330,10 +321,7 @@ namespace rendering_engine
         std::vector<uint8_t> m_marks;
         std::unordered_map<const material*, uint32_t> m_material_ranks;
 
-        // The view's point and spot lights (@ref gpu_local_light, the
-        // points first), rewritten by prepare() as far as this frame's
-        // lights reach; it holds @ref m_local_light_budget entries.
-        gpu::buffer m_local_lights_buffer{};
+        // How many local lights a view's buffer holds.
         uint32_t m_local_light_budget{1};
 
         // Scratch for packing the local lights, reused across frames.

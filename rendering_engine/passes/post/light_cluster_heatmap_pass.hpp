@@ -65,12 +65,10 @@ namespace rendering_engine
         gpu::bind_group_layout m_depth_layout{};
         gpu::pipeline m_pipeline{};
 
-        // The scene depth the group was built with; rebuilt when it
-        // changes (a resize recreates it).
+        // This view's state, decided by prepare(): among it the group over
+        // the view's scene depth, which each view keeps (a view_bind_group,
+        // rebuilt when a resize recreates the depth).
         gpu::bind_group m_depth_group{};
-        gpu::texture m_bound_depth{};
-
-        // This frame's state, decided by prepare().
         bool m_draws{false};
         gpu::render_target m_target{};
         gpu::bind_group m_frame_group{};

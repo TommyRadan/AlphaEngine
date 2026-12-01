@@ -97,15 +97,7 @@ namespace rendering_engine
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
 
-        // One level of the log2 luminance reduction: its target, and the
-        // bind group that samples the level before it (the HDR input for
-        // level 0, which prepare() rebuilds on a new handle instead).
-        struct reduction_level
-        {
-            gpu::render_target target{};
-            gpu::texture texture{};
-            gpu::bind_group source_bind_group{};
-        };
+        struct view_state;
 
         // A 1x1-or-larger rgba16f target without depth.
         gpu::render_target create_target(uint32_t size) const;
@@ -136,27 +128,9 @@ namespace rendering_engine
         gpu::pipeline m_adapt_pipeline{};
         gpu::pipeline m_store_pipeline{};
 
-        // 64 x 64, 16 x 16 and 4 x 4.
-        std::array<reduction_level, 3> m_levels{};
-
-        // The adaptation result tonemap samples, and the copy of it the
-        // next frame's adaptation reads as history.
-        gpu::render_target m_adapted_target{};
-        gpu::texture m_adapted_texture{};
-        gpu::render_target m_history_target{};
-        gpu::texture m_history_texture{};
-        gpu::bind_group m_adapt_bind_group{};
-        gpu::bind_group m_store_bind_group{};
-
-        // The HDR texture level 0's bind group was built against; invalid
-        // until the first metered frame builds it.
-        gpu::texture m_bound_input{};
-
-        // Whether the history holds a real adapted value: false before
-        // the first metered frame and again whenever auto exposure is
-        // disabled, so the next metered frame snaps to its target. Set
-        // by prepare() for the frame record() meters.
-        bool m_has_history{false};
+        // What the view being metered keeps (its targets, groups and
+        // history), picked by prepare() for record().
+        const view_state* m_view{nullptr};
 
         // Whether this frame's record() meters (enabled and a camera),
         // decided by prepare().

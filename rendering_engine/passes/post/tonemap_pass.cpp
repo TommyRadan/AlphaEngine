@@ -17,6 +17,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/passes/view_bind_group.hpp>
 
 namespace
 {
@@ -158,11 +159,6 @@ namespace rendering_engine
                 pipeline = {};
             }
         }
-        if (m_input_bind_group.valid())
-        {
-            gpu.destroy(m_input_bind_group);
-            m_input_bind_group = {};
-        }
         if (m_input_layout.valid())
         {
             gpu.destroy(m_input_layout);
@@ -193,17 +189,10 @@ namespace rendering_engine
         }
     }
 
-    void tonemap_pass::rebuild_bind_group(gpu::texture input_color, gpu::texture grading_lut, gpu::texture exposure)
+    gpu::bind_group
+    tonemap_pass::build_bind_group(gpu::texture input_color, gpu::texture grading_lut, gpu::texture exposure)
     {
         auto& gpu = *m_device;
-
-        // Safe mid-frame: the device defers the destroy until the command
-        // buffer that may still reference the old group has retired.
-        if (m_input_bind_group.valid())
-        {
-            gpu.destroy(m_input_bind_group);
-            m_input_bind_group = {};
-        }
 
         gpu::bind_group_descriptor input_bind_group_descriptor{};
         input_bind_group_descriptor.layout = m_input_layout;
@@ -235,10 +224,7 @@ namespace rendering_engine
         exposure_slot.texture_value = exposure;
         input_bind_group_descriptor.entries.push_back(exposure_slot);
 
-        m_input_bind_group = gpu.create_bind_group(input_bind_group_descriptor);
-        m_bound_input = input_color;
-        m_bound_grading_lut = grading_lut;
-        m_bound_exposure = exposure;
+        return gpu.create_bind_group(input_bind_group_descriptor);
     }
 
     void tonemap_pass::prepare(const frame_context& ctx)
@@ -292,15 +278,16 @@ namespace rendering_engine
         // Bind this frame's HDR image and the optional inputs. The handles
         // only change when a target is recreated (a resize), motion blur
         // is toggled, the LUT is swapped or auto exposure is toggled, so
-        // compare against the ones the bind group was built with and
-        // rebuild on change — the first frame included.
+        // compare against the ones the view's bind group was built with and
+        // rebuild on change — the view's first frame included.
         const gpu::texture hdr = resources.get(frame_resources::scene_color).texture;
         m_target = resources.get(frame_resources::ldr_color).target;
-        if (hdr != m_bound_input || grading_lut != m_bound_grading_lut || exposure != m_bound_exposure ||
-            !m_input_bind_group.valid())
+        auto& inputs = ctx.view_state<view_bind_group<3>>(this, *m_device);
+        if (!inputs.matches({hdr, grading_lut, exposure}))
         {
-            rebuild_bind_group(hdr, grading_lut, exposure);
+            inputs.reset(build_bind_group(hdr, grading_lut, exposure), {hdr, grading_lut, exposure});
         }
+        m_input_bind_group = inputs.group;
     }
 
     void tonemap_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)

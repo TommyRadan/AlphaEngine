@@ -159,6 +159,9 @@ namespace rendering_engine
         /// Destroys the pass named @p name; false when there is none.
         bool remove(std::string_view name);
 
+        /** @brief The pass named @p name, or null when there is none. */
+        pass* find(std::string_view name) const;
+
         /**
          * @brief Enables or disables the pass named @p name; false when
          *        there is none. A disabled pass keeps its place, is still
@@ -221,6 +224,13 @@ namespace rendering_engine
          * Called once per frame before @ref record.
          */
         void prepare(const frame_context& ctx);
+
+        /**
+         * @brief Run @ref prepare for the passes from index @p first up to,
+         *        not including, @p last: the renderer prepares and records
+         *        the per-view stages once per view, the rest once per frame.
+         */
+        void prepare_range(const frame_context& ctx, size_t first, size_t last);
 
         /**
          * @brief Record every pass that runs into @p encoder in order,

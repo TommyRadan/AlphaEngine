@@ -38,6 +38,116 @@ namespace
 
 namespace rendering_engine
 {
+    // What the pass keeps for one view: the reduction chain, the adapted
+    // exposure tonemap samples, the copy of it the next frame's adaptation
+    // reads as history, and their bind groups. Every target is a fixed
+    // size, so everything but level 0's input group (which samples the
+    // view's HDR image) is built once, with the state.
+    struct auto_exposure_pass::view_state final : pass_view_state
+    {
+        // One level of the log2 luminance reduction: its target, and the
+        // bind group that samples the level before it (the HDR input for
+        // level 0, which prepare() rebuilds on a new handle instead).
+        struct reduction_level
+        {
+            gpu::render_target target{};
+            gpu::texture texture{};
+            gpu::bind_group source_bind_group{};
+        };
+
+        explicit view_state(const auto_exposure_pass& owner) : device(owner.m_device)
+        {
+            auto& gpu = *device;
+            uint32_t size = luminance_size;
+            for (size_t i = 0; i < levels.size(); ++i)
+            {
+                levels[i].target = owner.create_target(size);
+                levels[i].texture = gpu.render_target_color_texture(levels[i].target);
+                if (i > 0)
+                {
+                    levels[i].source_bind_group = owner.create_texture_bind_group(levels[i - 1].texture);
+                }
+                size /= 4;
+            }
+
+            adapted_target = owner.create_target(1);
+            adapted_texture = gpu.render_target_color_texture(adapted_target);
+            history_target = owner.create_target(1);
+            history_texture = gpu.render_target_color_texture(history_target);
+
+            gpu::bind_group_descriptor adapt_group{};
+            adapt_group.layout = owner.m_adapt_layout;
+            gpu::binding_value luminance_slot{};
+            luminance_slot.binding = 0;
+            luminance_slot.kind = gpu::binding_kind::texture;
+            luminance_slot.texture_value = levels.back().texture;
+            adapt_group.entries.push_back(luminance_slot);
+            gpu::binding_value history_slot{};
+            history_slot.binding = 1;
+            history_slot.kind = gpu::binding_kind::texture;
+            history_slot.texture_value = history_texture;
+            adapt_group.entries.push_back(history_slot);
+            gpu::binding_value params_slot{};
+            params_slot.binding = 2;
+            params_slot.kind = gpu::binding_kind::uniform_buffer;
+            params_slot.buffer_value = gpu.upload_buffer();
+            params_slot.size = params_ubo_size;
+            adapt_group.entries.push_back(params_slot);
+            adapt_bind_group = gpu.create_bind_group(adapt_group);
+
+            store_bind_group = owner.create_texture_bind_group(adapted_texture);
+        }
+
+        ~view_state() override
+        {
+            // Bind groups first, then the targets they sample; a target
+            // owns its colour attachment, so destroying it releases the
+            // texture too.
+            for (gpu::bind_group group : {store_bind_group,
+                                          adapt_bind_group,
+                                          levels[0].source_bind_group,
+                                          levels[1].source_bind_group,
+                                          levels[2].source_bind_group})
+            {
+                if (group.valid())
+                {
+                    device->destroy(group);
+                }
+            }
+            for (gpu::render_target target :
+                 {history_target, adapted_target, levels[0].target, levels[1].target, levels[2].target})
+            {
+                if (target.valid())
+                {
+                    device->destroy(target);
+                }
+            }
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        gpu::device* device;
+
+        // 64 x 64, 16 x 16 and 4 x 4.
+        std::array<reduction_level, 3> levels{};
+
+        gpu::render_target adapted_target{};
+        gpu::texture adapted_texture{};
+        gpu::render_target history_target{};
+        gpu::texture history_texture{};
+        gpu::bind_group adapt_bind_group{};
+        gpu::bind_group store_bind_group{};
+
+        // The HDR texture level 0's bind group was built against.
+        gpu::texture bound_input{};
+
+        // Whether the history holds a real adapted value: false before
+        // the view's first metered frame and again whenever auto exposure
+        // is disabled, so the next metered frame snaps to its target.
+        bool has_history{false};
+    };
+
     auto_exposure_pass::auto_exposure_pass(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
@@ -118,89 +228,16 @@ namespace rendering_engine
         m_adapt_pipeline = make_pipeline(m_adapt_shader, m_adapt_layout);
         m_store_pipeline = make_pipeline(m_store_shader, m_texture_layout);
 
-        // -- Targets and the fixed bind groups ------------------------
-        // Every target is a fixed size, so everything but level 0's input
-        // group (which samples the HDR image the frame context hands over)
-        // is built once, here.
-        uint32_t size = luminance_size;
-        for (size_t i = 0; i < m_levels.size(); ++i)
-        {
-            m_levels[i].target = create_target(size);
-            m_levels[i].texture = gpu.render_target_color_texture(m_levels[i].target);
-            if (i > 0)
-            {
-                m_levels[i].source_bind_group = create_texture_bind_group(m_levels[i - 1].texture);
-            }
-            size /= 4;
-        }
-
-        m_adapted_target = create_target(1);
-        m_adapted_texture = gpu.render_target_color_texture(m_adapted_target);
-        m_history_target = create_target(1);
-        m_history_texture = gpu.render_target_color_texture(m_history_target);
-
-        gpu::bind_group_descriptor adapt_group{};
-        adapt_group.layout = m_adapt_layout;
-        gpu::binding_value luminance_slot{};
-        luminance_slot.binding = 0;
-        luminance_slot.kind = gpu::binding_kind::texture;
-        luminance_slot.texture_value = m_levels.back().texture;
-        adapt_group.entries.push_back(luminance_slot);
-        gpu::binding_value history_slot{};
-        history_slot.binding = 1;
-        history_slot.kind = gpu::binding_kind::texture;
-        history_slot.texture_value = m_history_texture;
-        adapt_group.entries.push_back(history_slot);
-        gpu::binding_value params_slot{};
-        params_slot.binding = 2;
-        params_slot.kind = gpu::binding_kind::uniform_buffer;
-        params_slot.buffer_value = gpu.upload_buffer();
-        params_slot.size = params_ubo_size;
-        adapt_group.entries.push_back(params_slot);
-        m_adapt_bind_group = gpu.create_bind_group(adapt_group);
-
-        m_store_bind_group = create_texture_bind_group(m_adapted_texture);
+        // The targets and bind groups are per view, built the first frame
+        // a view meters (see view_state).
     }
 
     auto_exposure_pass::~auto_exposure_pass()
     {
         auto& gpu = *m_device;
 
-        // Bind groups first, then the targets and buffers they reference,
-        // then the pipelines, layouts and shaders.
-        const auto destroy_group = [&gpu](gpu::bind_group& group)
-        {
-            if (group.valid())
-            {
-                gpu.destroy(group);
-                group = {};
-            }
-        };
-        const auto destroy_target = [&gpu](gpu::render_target& target, gpu::texture& texture)
-        {
-            // The target owns its colour attachment, so this releases the
-            // texture too.
-            if (target.valid())
-            {
-                gpu.destroy(target);
-                target = {};
-                texture = {};
-            }
-        };
-
-        destroy_group(m_store_bind_group);
-        destroy_group(m_adapt_bind_group);
-        for (auto& level : m_levels)
-        {
-            destroy_group(level.source_bind_group);
-        }
-        destroy_target(m_history_target, m_history_texture);
-        destroy_target(m_adapted_target, m_adapted_texture);
-        for (auto& level : m_levels)
-        {
-            destroy_target(level.target, level.texture);
-        }
-
+        // The views' targets and groups go with the views; then the
+        // pipelines, layouts, buffers and shaders.
         for (gpu::pipeline* pipeline :
              {&m_store_pipeline, &m_adapt_pipeline, &m_downsample_pipeline, &m_luminance_pipeline})
         {
@@ -287,33 +324,37 @@ namespace rendering_engine
         // then rather than easing in from whatever it last saw.
         if (!ctx.post.auto_exposure.enabled)
         {
-            m_has_history = false;
+            if (view_state* state = ctx.view_states->find<view_state>(this); state != nullptr)
+            {
+                state->has_history = false;
+            }
             return;
         }
+        view_state& state = ctx.view_state<view_state>(this, *this);
 
         // No camera: the scene pass cleared the HDR image to black, which
         // says nothing about the scene's brightness. Keep the last adapted
         // value, which tonemap keeps sampling once there is one.
         if (ctx.active_camera == nullptr)
         {
-            if (m_has_history)
+            if (state.has_history)
             {
-                ctx.resources->publish(frame_resources::exposure, m_adapted_texture);
+                ctx.resources->publish(frame_resources::exposure, state.adapted_texture);
             }
             return;
         }
 
         // Inside the frame bracket, where the upload allocator hands out
         // this frame's slices.
-        upload_params(ctx, !m_has_history);
+        upload_params(ctx, !state.has_history);
 
         // Meter the HDR image tonemap will map this frame. Its handle only
         // changes when motion blur is toggled or a resize recreates the
         // target, so compare against the one level 0's group was built
         // with and rebuild on change — the first metered frame included.
         const gpu::texture hdr = ctx.resources->get(frame_resources::scene_color).texture;
-        reduction_level& first = m_levels.front();
-        if (hdr != m_bound_input || !first.source_bind_group.valid())
+        view_state::reduction_level& first = state.levels.front();
+        if (hdr != state.bound_input || !first.source_bind_group.valid())
         {
             // Safe mid-frame: the device defers the destroy until the
             // command buffer that may still reference the group retired.
@@ -322,14 +363,15 @@ namespace rendering_engine
                 m_device->destroy(first.source_bind_group);
             }
             first.source_bind_group = create_texture_bind_group(hdr);
-            m_bound_input = hdr;
+            state.bound_input = hdr;
         }
 
         // record() meters this frame, so the history it leaves is real and
         // tonemap takes its exposure from it.
         m_meters = true;
-        m_has_history = true;
-        ctx.resources->publish(frame_resources::exposure, m_adapted_texture);
+        m_view = &state;
+        state.has_history = true;
+        ctx.resources->publish(frame_resources::exposure, state.adapted_texture);
     }
 
     void auto_exposure_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
@@ -338,7 +380,8 @@ namespace rendering_engine
         {
             return;
         }
-        const reduction_level& first = m_levels.front();
+        const view_state& view = *m_view;
+        const view_state::reduction_level& first = view.levels.front();
 
         // Draws a fullscreen triangle into @p target; begin_render_pass
         // defaults the viewport to the target's own extent.
@@ -363,15 +406,15 @@ namespace rendering_engine
 
         // 1-2. Log2 luminance, then the reduction down to 4 x 4.
         draw_stage(first.target, m_luminance_pipeline, first.source_bind_group);
-        for (size_t i = 1; i < m_levels.size(); ++i)
+        for (size_t i = 1; i < view.levels.size(); ++i)
         {
-            draw_stage(m_levels[i].target, m_downsample_pipeline, m_levels[i].source_bind_group);
+            draw_stage(view.levels[i].target, m_downsample_pipeline, view.levels[i].source_bind_group);
         }
 
         // 3. Adapt toward this frame's metered brightness (or snap to it).
-        draw_stage(m_adapted_target, m_adapt_pipeline, m_adapt_bind_group, {&m_params_offset, 1});
+        draw_stage(view.adapted_target, m_adapt_pipeline, view.adapt_bind_group, {&m_params_offset, 1});
 
         // 4. Keep the result as next frame's history.
-        draw_stage(m_history_target, m_store_pipeline, m_store_bind_group);
+        draw_stage(view.history_target, m_store_pipeline, view.store_bind_group);
     }
 } // namespace rendering_engine

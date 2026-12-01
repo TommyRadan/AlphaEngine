@@ -83,6 +83,64 @@ namespace rendering_engine
         constexpr size_t spot_shadow_ubo_size = sizeof(core::math::mat4) + 4 * sizeof(float);
     } // namespace
 
+    // What the pass keeps for one view: the view's point and spot lights
+    // buffer, the per-frame group over it (and the shadow maps and the
+    // light cluster buffers it was built with), and the last view blocks
+    // built from a camera, uploaded again on a frame without one.
+    struct scene_pass::view_state final : pass_view_state
+    {
+        explicit view_state(const scene_pass& owner) : device(owner.m_device)
+        {
+            // Written each frame as far as the lights reach; sized for the
+            // budget, so it never grows.
+            gpu::buffer_descriptor local_lights_descriptor{};
+            local_lights_descriptor.size = static_cast<size_t>(owner.m_local_light_budget) * sizeof(gpu_local_light);
+            local_lights_descriptor.usage = gpu::buffer_usage_storage;
+            local_lights_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
+            local_lights_buffer = device->create_buffer(local_lights_descriptor);
+            device->set_debug_name(local_lights_buffer, "scene local lights");
+        }
+
+        ~view_state() override
+        {
+            release_frame_bind_group();
+            if (local_lights_buffer.valid())
+            {
+                device->destroy(local_lights_buffer);
+            }
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        // Safe mid-frame: the device defers the destroy until the command
+        // buffer that may still reference the group has retired.
+        void release_frame_bind_group()
+        {
+            if (frame_bind_group.valid())
+            {
+                device->destroy(frame_bind_group);
+                frame_bind_group = {};
+            }
+        }
+
+        gpu::device* device;
+        gpu::buffer local_lights_buffer{};
+        gpu::bind_group frame_bind_group{};
+
+        // The shadow maps, sampler and cluster buffers the group was built
+        // with, as the passes before published them (invalid for what is
+        // not published).
+        gpu::texture bound_shadow_map{};
+        gpu::sampler bound_shadow_sampler{};
+        gpu::texture bound_point_shadow_map{};
+        gpu::texture bound_spot_shadow_map{};
+        light_cluster_data bound_clusters{};
+
+        view_globals globals{};
+        view_globals overlay_globals{};
+    };
+
     scene_pass::scene_pass(gpu::device& device,
                            core::job_pool* jobs,
                            render_stats* stats,
@@ -92,15 +150,6 @@ namespace rendering_engine
           m_parallel_draw_threshold(parallel_draw_threshold)
     {
         auto& gpu = *m_device;
-
-        // The view's point and spot lights, written each frame as far as
-        // they reach; sized for the budget, so it never grows.
-        gpu::buffer_descriptor local_lights_descriptor{};
-        local_lights_descriptor.size = static_cast<size_t>(m_local_light_budget) * sizeof(gpu_local_light);
-        local_lights_descriptor.usage = gpu::buffer_usage_storage;
-        local_lights_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
-        m_local_lights_buffer = gpu.create_buffer(local_lights_descriptor);
-        gpu.set_debug_name(m_local_lights_buffer, "scene local lights");
 
         if (m_parallel_draw_threshold != 0)
         {
@@ -147,20 +196,10 @@ namespace rendering_engine
     scene_pass::~scene_pass()
     {
         auto& gpu = *m_device;
-        if (m_frame_bind_group.valid())
-        {
-            gpu.destroy(m_frame_bind_group);
-            m_frame_bind_group = {};
-        }
         if (m_frame_layout.valid())
         {
             gpu.destroy(m_frame_layout);
             m_frame_layout = {};
-        }
-        if (m_local_lights_buffer.valid())
-        {
-            gpu.destroy(m_local_lights_buffer);
-            m_local_lights_buffer = {};
         }
     }
 
@@ -169,7 +208,8 @@ namespace rendering_engine
         return m_frame_layout;
     }
 
-    void scene_pass::update_frame_bind_groups(const light_cluster_data& clusters,
+    void scene_pass::update_frame_bind_groups(view_state& state,
+                                              const light_cluster_data& clusters,
                                               const directional_shadow_data* shadow,
                                               const point_shadow_data* point_shadow,
                                               const spot_shadow_data* spot_shadow)
@@ -184,20 +224,16 @@ namespace rendering_engine
         const gpu::sampler shadow_sampler = shadow != nullptr ? shadow->sampler : gpu::sampler{};
         const gpu::texture point_shadow_map = point_shadow != nullptr ? point_shadow->map : gpu::texture{};
         const gpu::texture spot_shadow_map = spot_shadow != nullptr ? spot_shadow->map : gpu::texture{};
-        if (m_frame_bind_group.valid() && shadow_map == m_bound_shadow_map &&
-            shadow_sampler == m_bound_shadow_sampler && point_shadow_map == m_bound_point_shadow_map &&
-            spot_shadow_map == m_bound_spot_shadow_map && clusters.params == m_bound_clusters.params &&
-            clusters.clusters == m_bound_clusters.clusters && clusters.indices == m_bound_clusters.indices)
+        if (state.frame_bind_group.valid() && shadow_map == state.bound_shadow_map &&
+            shadow_sampler == state.bound_shadow_sampler && point_shadow_map == state.bound_point_shadow_map &&
+            spot_shadow_map == state.bound_spot_shadow_map && clusters.params == state.bound_clusters.params &&
+            clusters.clusters == state.bound_clusters.clusters && clusters.indices == state.bound_clusters.indices)
         {
             return;
         }
 
         auto& gpu = *m_device;
-        if (m_frame_bind_group.valid())
-        {
-            gpu.destroy(m_frame_bind_group);
-            m_frame_bind_group = {};
-        }
+        state.release_frame_bind_group();
 
         gpu::bind_group_descriptor frame_bind_group_descriptor{};
         frame_bind_group_descriptor.layout = m_frame_layout;
@@ -219,7 +255,7 @@ namespace rendering_engine
         gpu::binding_value local_lights_slot{};
         local_lights_slot.binding = local_lights_binding;
         local_lights_slot.kind = gpu::binding_kind::storage_buffer;
-        local_lights_slot.buffer_value = m_local_lights_buffer;
+        local_lights_slot.buffer_value = state.local_lights_buffer;
         frame_bind_group_descriptor.entries.push_back(local_lights_slot);
 
         const auto cluster_slot = [](uint32_t binding, gpu::binding_kind kind, gpu::buffer buffer)
@@ -292,16 +328,17 @@ namespace rendering_engine
         spot_map_slot.texture_value = spot_shadow_map;
         frame_bind_group_descriptor.entries.push_back(spot_map_slot);
 
-        m_frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
+        state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
-        m_bound_shadow_map = shadow_map;
-        m_bound_shadow_sampler = shadow_sampler;
-        m_bound_point_shadow_map = point_shadow_map;
-        m_bound_spot_shadow_map = spot_shadow_map;
-        m_bound_clusters = clusters;
+        state.bound_shadow_map = shadow_map;
+        state.bound_shadow_sampler = shadow_sampler;
+        state.bound_point_shadow_map = point_shadow_map;
+        state.bound_spot_shadow_map = spot_shadow_map;
+        state.bound_clusters = clusters;
     }
 
-    void scene_pass::upload_frame_blocks(const frame_context& ctx,
+    void scene_pass::upload_frame_blocks(view_state& state,
+                                         const frame_context& ctx,
                                          const directional_shadow_data* shadow,
                                          const point_shadow_data* point_shadow,
                                          const spot_shadow_data* spot_shadow)
@@ -330,12 +367,12 @@ namespace rendering_engine
         const bool jittered = ctx.post.taa.enabled;
         if (ctx.active_camera != nullptr)
         {
-            m_view_globals = make_view_globals(ctx, jittered);
-            m_overlay_view_globals = jittered ? make_view_globals(ctx, false) : m_view_globals;
+            state.globals = make_view_globals(ctx, jittered);
+            state.overlay_globals = jittered ? make_view_globals(ctx, false) : state.globals;
         }
-        m_frame_offsets[0] = gpu::upload(gpu, &m_view_globals, sizeof(view_globals)).dynamic_offset();
+        m_frame_offsets[0] = gpu::upload(gpu, &state.globals, sizeof(view_globals)).dynamic_offset();
         m_overlay_frame_offsets[0] =
-            jittered ? gpu::upload(gpu, &m_overlay_view_globals, sizeof(view_globals)).dynamic_offset()
+            jittered ? gpu::upload(gpu, &state.overlay_globals, sizeof(view_globals)).dynamic_offset()
                      : m_frame_offsets[0];
 
         // Pack the lights the view selected: the ambient sum, the counts
@@ -351,7 +388,7 @@ namespace rendering_engine
         const size_t local_count = std::min<size_t>(m_local_lights.size(), m_local_light_budget);
         if (local_count != 0)
         {
-            gpu.write_buffer(m_local_lights_buffer, m_local_lights.data(), local_count * sizeof(gpu_local_light));
+            gpu.write_buffer(state.local_lights_buffer, m_local_lights.data(), local_count * sizeof(gpu_local_light));
         }
 
         // Upload the directional shadow block: each cascade's light-space
@@ -454,7 +491,10 @@ namespace rendering_engine
         // The per-frame group exists from the first prepare on, camera or
         // not: the depth pre-pass, this pass and the passes that bind it
         // later in the frame all read it.
-        update_frame_bind_groups(resources.get(frame_resources::light_clusters), shadow, point_shadow, spot_shadow);
+        view_state& state = ctx.view_state<view_state>(this, *this);
+        update_frame_bind_groups(
+            state, resources.get(frame_resources::light_clusters), shadow, point_shadow, spot_shadow);
+        m_frame_bind_group = state.frame_bind_group;
 
         // Reset this frame's stats up front. The mesh proxy count is known
         // regardless of whether a camera is attached; the draw totals stay
@@ -480,7 +520,7 @@ namespace rendering_engine
         // offsets. The blocks are uploaded every frame, camera or not, so a
         // pass that binds the group always finds this frame's slices; a
         // frame without a camera repeats the last view it had.
-        upload_frame_blocks(ctx, shadow, point_shadow, spot_shadow);
+        upload_frame_blocks(state, ctx, shadow, point_shadow, spot_shadow);
         scene_view_data view{};
         view.frame_layout = m_frame_layout;
         view.frame_group = m_frame_bind_group;

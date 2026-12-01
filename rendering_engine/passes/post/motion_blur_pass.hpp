@@ -42,19 +42,20 @@ namespace rendering_engine
      * motion vectors), it publishes nothing, @ref record returns at once
      * and they read the scene colour: the previous stage, at no cost.
      *
-     * The output target is only allocated the first time motion blur is
-     * switched on, so the default configuration does not pay for a
-     * full-resolution target it never draws; once allocated it stays for
-     * the pass's lifetime. The inputs are looked up every frame and the
-     * bind group is rebuilt whenever either handle differs from the one it
-     * was built against; @ref resize recreates an allocated output target
-     * (new before old, so the published handle changes for its consumers).
+     * Each view's output target is only allocated the first time motion
+     * blur is switched on for it, so the default configuration does not pay
+     * for a full-resolution target it never draws; once allocated it stays
+     * as long as the view, following the view's output size (new before
+     * old, so the published handle changes for its consumers). The inputs
+     * are looked up every frame and the view's bind group is rebuilt
+     * whenever either handle differs from the one it was built against.
      * The params block is uploaded every frame the pass draws, inside the
      * frame bracket. A degenerate backbuffer leaves the pass disabled.
      */
     struct motion_blur_pass : pass
     {
-        // @p width / @p height size the output target.
+        // A zero @p width or @p height (a degenerate drawable) leaves the
+        // pass disabled.
         motion_blur_pass(gpu::device& device, uint32_t width, uint32_t height);
         ~motion_blur_pass() override;
 
@@ -83,30 +84,20 @@ namespace rendering_engine
             io.write(frame_resources::scene_color, gpu::resource_state::render_target);
         }
 
-        // Notes the new drawable size and, once the output target exists,
-        // recreates it at that size (new before old, so bloom, auto
-        // exposure and tonemap see a different handle and rebind); the new
-        // size reaches the params UBO on the next drawn prepare(). The bind
-        // group samples only the inputs, whose new handles their owners
-        // publish, so it needs no work here. No-op while the pass is
-        // disabled.
-        void resize(uint32_t width, uint32_t height) override;
-
     private:
         // The device this pass creates its resources on and releases them
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
 
-        // Allocates the rgba16f output target at @ref m_width x
-        // @ref m_height.
-        void create_target();
+        struct view_state;
 
-        // Rebuilds the bind group against @p scene_color and @p velocity
-        // plus the params UBO, remembering both handles.
-        void rebuild_bind_group(gpu::texture scene_color, gpu::texture velocity);
+        // Builds a bind group against @p scene_color and @p velocity plus
+        // the params UBO.
+        gpu::bind_group build_bind_group(gpu::texture scene_color, gpu::texture velocity);
 
         // Packs this frame's params block (the settings, the noise frame
-        // and the target size) into an upload slice, @ref m_params_offset.
+        // and the view's output size) into an upload slice,
+        // @ref m_params_offset.
         void upload_params(const frame_context& ctx);
 
         gpu::shader_module m_vertex_shader{};
@@ -119,19 +110,10 @@ namespace rendering_engine
         gpu::bind_group_layout m_layout{};
         gpu::pipeline m_pipeline{};
 
+        // What this view's record() draws with, picked by prepare(): the
+        // view's output target and its bind group (see view_state).
         gpu::render_target m_target{};
-        gpu::texture m_texture{};
         gpu::bind_group m_bind_group{};
-
-        // The inputs @ref m_bind_group was built against; invalid until
-        // the first drawn frame builds it.
-        gpu::texture m_bound_color{};
-        gpu::texture m_bound_velocity{};
-
-        // The drawable size the output target is (or will be) allocated
-        // at, and the size the params block describes.
-        uint32_t m_width{0};
-        uint32_t m_height{0};
 
         // False when the backbuffer dimensions are degenerate (no
         // settings, zero-sized window); record() then no-ops.

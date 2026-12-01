@@ -33,32 +33,91 @@ namespace rendering_engine
         }
     } // namespace
 
+    // What the pass keeps for one view: the grid's parameters (rewritten
+    // every frame), the lights' bounding spheres (as far as this frame's
+    // lights reach), the two lists the dispatch writes, and the group over
+    // them; and the last parameters built from a camera, written again on a
+    // frame without one.
+    struct light_cluster_pass::view_state final : pass_view_state
+    {
+        explicit view_state(const light_cluster_pass& owner) : device(owner.m_device)
+        {
+            auto& gpu = *device;
+            params = make_buffer(gpu,
+                                 sizeof(gpu_light_cluster_params),
+                                 gpu::buffer_usage_uniform,
+                                 gpu::buffer_usage_hint::dynamic_data,
+                                 "light cluster params");
+            bounds = make_buffer(gpu,
+                                 static_cast<size_t>(owner.m_local_light_budget) * sizeof(core::math::vec4),
+                                 gpu::buffer_usage_storage,
+                                 gpu::buffer_usage_hint::dynamic_data,
+                                 "light cluster bounds");
+            clusters = make_buffer(gpu,
+                                   static_cast<size_t>(light_cluster_count) * 2 * sizeof(uint32_t),
+                                   gpu::buffer_usage_storage,
+                                   gpu::buffer_usage_hint::static_data,
+                                   "light clusters");
+            indices =
+                make_buffer(gpu,
+                            static_cast<size_t>(light_cluster_count) * owner.m_lights_per_cluster * sizeof(uint32_t),
+                            gpu::buffer_usage_storage,
+                            gpu::buffer_usage_hint::static_data,
+                            "light cluster indices");
+
+            const auto buffer_slot = [](uint32_t binding, gpu::binding_kind kind, gpu::buffer buffer)
+            {
+                gpu::binding_value value{};
+                value.binding = binding;
+                value.kind = kind;
+                value.buffer_value = buffer;
+                return value;
+            };
+            gpu::bind_group_descriptor group_descriptor{};
+            group_descriptor.layout = owner.m_layout;
+            group_descriptor.entries.push_back(
+                buffer_slot(gpu::shader_bindings::light_cluster_params, gpu::binding_kind::uniform_buffer, params));
+            group_descriptor.entries.push_back(
+                buffer_slot(gpu::shader_bindings::light_cluster_bounds, gpu::binding_kind::storage_buffer, bounds));
+            group_descriptor.entries.push_back(
+                buffer_slot(gpu::shader_bindings::light_clusters, gpu::binding_kind::storage_buffer, clusters));
+            group_descriptor.entries.push_back(
+                buffer_slot(gpu::shader_bindings::light_cluster_indices, gpu::binding_kind::storage_buffer, indices));
+            bind_group = gpu.create_bind_group(group_descriptor);
+        }
+
+        ~view_state() override
+        {
+            if (bind_group.valid())
+            {
+                device->destroy(bind_group);
+            }
+            for (gpu::buffer buffer : {params, bounds, clusters, indices})
+            {
+                if (buffer.valid())
+                {
+                    device->destroy(buffer);
+                }
+            }
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        gpu::device* device;
+        gpu::buffer params{};
+        gpu::buffer bounds{};
+        gpu::buffer clusters{};
+        gpu::buffer indices{};
+        gpu::bind_group bind_group{};
+        gpu_light_cluster_params last_params{};
+    };
+
     light_cluster_pass::light_cluster_pass(gpu::device& device, uint32_t local_light_budget)
         : m_device(&device), m_local_light_budget(std::max(local_light_budget, 1u)),
           m_lights_per_cluster(std::min(m_local_light_budget, max_lights_per_cluster))
     {
         auto& gpu = *m_device;
-
-        m_params = make_buffer(gpu,
-                               sizeof(gpu_light_cluster_params),
-                               gpu::buffer_usage_uniform,
-                               gpu::buffer_usage_hint::dynamic_data,
-                               "light cluster params");
-        m_bounds = make_buffer(gpu,
-                               static_cast<size_t>(m_local_light_budget) * sizeof(core::math::vec4),
-                               gpu::buffer_usage_storage,
-                               gpu::buffer_usage_hint::dynamic_data,
-                               "light cluster bounds");
-        m_clusters = make_buffer(gpu,
-                                 static_cast<size_t>(light_cluster_count) * 2 * sizeof(uint32_t),
-                                 gpu::buffer_usage_storage,
-                                 gpu::buffer_usage_hint::static_data,
-                                 "light clusters");
-        m_indices = make_buffer(gpu,
-                                static_cast<size_t>(light_cluster_count) * m_lights_per_cluster * sizeof(uint32_t),
-                                gpu::buffer_usage_storage,
-                                gpu::buffer_usage_hint::static_data,
-                                "light cluster indices");
 
         gpu::shader_module_descriptor shader_descriptor{};
         shader_descriptor.stage = gpu::shader_stage::compute;
@@ -88,34 +147,12 @@ namespace rendering_engine
         pipeline_descriptor.bind_group_layouts.push_back(m_layout);
         m_pipeline = gpu.create_compute_pipeline(pipeline_descriptor);
 
-        const auto buffer_slot = [](uint32_t binding, gpu::binding_kind kind, gpu::buffer buffer)
-        {
-            gpu::binding_value value{};
-            value.binding = binding;
-            value.kind = kind;
-            value.buffer_value = buffer;
-            return value;
-        };
-        gpu::bind_group_descriptor group_descriptor{};
-        group_descriptor.layout = m_layout;
-        group_descriptor.entries.push_back(
-            buffer_slot(gpu::shader_bindings::light_cluster_params, gpu::binding_kind::uniform_buffer, m_params));
-        group_descriptor.entries.push_back(
-            buffer_slot(gpu::shader_bindings::light_cluster_bounds, gpu::binding_kind::storage_buffer, m_bounds));
-        group_descriptor.entries.push_back(
-            buffer_slot(gpu::shader_bindings::light_clusters, gpu::binding_kind::storage_buffer, m_clusters));
-        group_descriptor.entries.push_back(
-            buffer_slot(gpu::shader_bindings::light_cluster_indices, gpu::binding_kind::storage_buffer, m_indices));
-        m_bind_group = gpu.create_bind_group(group_descriptor);
+        // The buffers and the group over them are per view (view_state).
     }
 
     light_cluster_pass::~light_cluster_pass()
     {
         auto& gpu = *m_device;
-        if (m_bind_group.valid())
-        {
-            gpu.destroy(m_bind_group);
-        }
         if (m_pipeline.valid())
         {
             gpu.destroy(m_pipeline);
@@ -128,18 +165,13 @@ namespace rendering_engine
         {
             gpu.destroy(m_shader);
         }
-        for (gpu::buffer buffer : {m_params, m_bounds, m_clusters, m_indices})
-        {
-            if (buffer.valid())
-            {
-                gpu.destroy(buffer);
-            }
-        }
     }
 
     void light_cluster_pass::prepare(const frame_context& ctx)
     {
         auto& gpu = *m_device;
+        view_state& state = ctx.view_state<view_state>(this, *this);
+        m_bind_group = state.bind_group;
 
         // The bounding spheres in packed order, as far as the budget
         // reaches (the selection holds no more than it).
@@ -148,7 +180,7 @@ namespace rendering_engine
         const auto light_count = static_cast<uint32_t>(std::min<size_t>(m_bound_spheres.size(), m_local_light_budget));
         if (light_count != 0)
         {
-            gpu.write_buffer(m_bounds, m_bound_spheres.data(), light_count * sizeof(core::math::vec4));
+            gpu.write_buffer(state.bounds, m_bound_spheres.data(), light_count * sizeof(core::math::vec4));
         }
 
         // The grid follows the camera's view and unjittered projection:
@@ -157,19 +189,19 @@ namespace rendering_engine
         // unjittered one, from their view-space position.
         if (ctx.active_camera != nullptr)
         {
-            m_last_params = make_light_cluster_params(
+            state.last_params = make_light_cluster_params(
                 ctx.active_camera->view, ctx.active_camera->projection, light_count, m_lights_per_cluster);
         }
         else
         {
-            m_last_params.info[0] = light_count;
+            state.last_params.info[0] = light_count;
         }
-        gpu.write_buffer(m_params, &m_last_params, sizeof(gpu_light_cluster_params));
+        gpu.write_buffer(state.params, &state.last_params, sizeof(gpu_light_cluster_params));
 
         light_cluster_data clusters{};
-        clusters.params = m_params;
-        clusters.clusters = m_clusters;
-        clusters.indices = m_indices;
+        clusters.params = state.params;
+        clusters.clusters = state.clusters;
+        clusters.indices = state.indices;
         clusters.light_count = light_count;
         ctx.resources->publish(frame_resources::light_clusters, clusters);
     }

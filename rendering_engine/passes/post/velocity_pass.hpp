@@ -72,7 +72,9 @@ namespace rendering_engine
      */
     struct velocity_pass : pass
     {
-        // @p width / @p height size the velocity target. The scene depth the
+        // A zero @p width or @p height (a degenerate drawable) leaves the
+        // pass disabled; the velocity target is each view's transient. The
+        // scene depth the
         // pass samples is not a constructor input: it is looked up every
         // frame (@ref frame_resources::scene_depth), and the input bind
         // group is (re)built whenever that handle differs from the one it
@@ -113,9 +115,9 @@ namespace rendering_engine
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
 
-        // Rebuild the input bind group against @p scene_depth and the
-        // reprojection UBO, remembering the handle in @ref m_bound_depth.
-        void rebuild_bind_group(gpu::texture scene_depth);
+        // Builds an input bind group against @p scene_depth and the
+        // reprojection UBO.
+        gpu::bind_group build_bind_group(gpu::texture scene_depth);
 
         // Builds the rigid (@p skinned false) or skinned object pipeline
         // over @p vertex_shader.
@@ -151,13 +153,12 @@ namespace rendering_engine
         // This frame's moved draws, collected by prepare().
         std::vector<draw_item> m_moved;
 
-        // A target over the frame graph's velocity transient.
-        transient_target m_velocity{};
+        // What this view's record() draws with, picked by prepare(): the
+        // target over the view's velocity transient and the input group over
+        // its scene depth, which each view keeps (a view_transient and a
+        // view_bind_group).
+        gpu::render_target m_target{};
         gpu::bind_group m_bind_group{};
-
-        // The scene depth texture @ref m_bind_group was built against;
-        // invalid until the first camera frame builds the group.
-        gpu::texture m_bound_depth{};
 
         // False when the backbuffer dimensions are degenerate (no settings,
         // zero-sized window); record() then no-ops and nothing is

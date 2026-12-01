@@ -17,6 +17,7 @@ namespace rendering_engine
         m_pass_states.clear();
         m_resources.clear();
         m_transients.release(*m_device);
+        release_retired();
         release_targets();
     }
 
@@ -60,13 +61,15 @@ namespace rendering_engine
         m_ldr_color.target = gpu.create_render_target(ldr_color_descriptor);
         m_ldr_color.texture = gpu.render_target_color_texture(m_ldr_color.target);
 
-        if (old_ldr_color.valid())
+        // The old targets stay until the next frame's release_retired():
+        // what was built for this frame before the renderer resized the
+        // view (the editor's view of the targets) may still sample them.
+        for (const gpu::render_target old : {old_ldr_color, old_scene_color})
         {
-            gpu.destroy(old_ldr_color);
-        }
-        if (old_scene_color.valid())
-        {
-            gpu.destroy(old_scene_color);
+            if (old.valid())
+            {
+                m_retired.push_back(old);
+            }
         }
         m_render_width = render_width;
         m_render_height = render_height;
@@ -76,6 +79,15 @@ namespace rendering_engine
         // What the last frame published names the released targets.
         m_resources.clear();
         return true;
+    }
+
+    void view_resources::release_retired()
+    {
+        for (const gpu::render_target old : m_retired)
+        {
+            m_device->destroy(old);
+        }
+        m_retired.clear();
     }
 
     void view_resources::release_targets()

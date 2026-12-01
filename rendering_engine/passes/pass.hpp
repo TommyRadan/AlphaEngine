@@ -11,12 +11,14 @@
 
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include <core/math/math.hpp>
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/mesh_draws.hpp>
+#include <rendering_engine/passes/pass_view_state.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
 #include <rendering_engine/post_settings.hpp>
 #include <rendering_engine/render_proxies.hpp>
@@ -35,6 +37,7 @@ namespace rendering_engine
     }
 
     struct render_world;
+    struct view;
     struct view_lights;
     class transient_pool;
 
@@ -67,29 +70,40 @@ namespace rendering_engine
     } // namespace builtin_passes
 
     /**
-     * @brief The per-frame state every pass is handed.
+     * @brief The state every pass is handed, for one view of a frame.
      *
-     * Captured once at the top of @ref renderer::render, so passes cannot
-     * disagree about which camera is active mid-frame and do not re-run
-     * the camera arbitration on every entry. It carries what describes the
-     * frame and its view — the camera, the lights, the draw lists built
-     * from the world's proxies, the clock and frame index, the jitter, a
-     * snapshot of the settings — and nothing any pass produces: what passes
-     * hand each other, and the render targets they draw into, travel
-     * through @ref resources.
+     * Captured by @ref renderer::render once per view before the view's
+     * passes prepare, so passes cannot disagree about the camera mid-view
+     * and do not re-run the camera arbitration on every entry. It carries
+     * what describes the frame and the view being rendered — the camera,
+     * the lights, the draw lists built from the world's proxies, the clock
+     * and frame index, the jitter, a snapshot of the settings — and nothing
+     * any pass produces: what passes hand each other, and the render
+     * targets they draw into, travel through @ref resources, the view's
+     * store. What a pass keeps for the view from one frame to the next
+     * lives in @ref view_states (see @ref view_state).
      */
     struct frame_context
     {
-        // The proxy of the camera this frame renders with — the winner of
-        // @ref world's arbitration (render_world::active_camera: the
-        // highest-priority enabled camera) evaluated once per frame — or
-        // nullptr when no camera is enabled. Passes that need a camera
-        // read its view, projection, frustum and culling mask from here,
-        // never from @ref world directly, and early-return when it is
-        // null. @ref active_camera_handle names it, for passes that keep
-        // state per camera across frames.
+        // The proxy of the camera the view being rendered renders with —
+        // for the main view, the winner of @ref world's arbitration
+        // (render_world::active_camera: the highest-priority enabled
+        // camera) evaluated once per frame — or nullptr when it has none.
+        // Passes that need a camera read its view, projection, frustum and
+        // culling mask from here, never from @ref world directly, and
+        // early-return when it is null. @ref active_camera_handle names it.
         const camera_proxy* active_camera{nullptr};
         camera_proxy_handle active_camera_handle{};
+
+        // The view being rendered: its key, its output target and the
+        // rectangle of it the view draws into. Null in the stages that run
+        // once per frame (the UI and the overlay).
+        const view* current_view{nullptr};
+
+        // What every pass keeps for the view being rendered (see
+        // pass_view_state.hpp); reached through @ref view_state. Never null
+        // once the renderer is up.
+        pass_view_states* view_states{nullptr};
 
         // The enabled light proxies, in the order they were enabled
         // (render_world::enabled_lights), gathered once per frame.
@@ -147,10 +161,12 @@ namespace rendering_engine
         // (transient_pool::texture). Never null once the renderer is up.
         const transient_pool* transients{nullptr};
 
-        // Pixel size the scene renders at this frame (the HDR scene
-        // colour, its depth and the motion vectors), and the output size
-        // (the LDR target and the swapchain) the temporal upscaler resolves
-        // it to; equal unless graphics_settings::render_scale is below 1.
+        // Pixel size the view's scene renders at this frame (the HDR scene
+        // colour, its depth and the motion vectors), and the view's output
+        // size (the LDR target and the view's rectangle of its output) the
+        // temporal upscaler resolves it to; equal unless the view's render
+        // scale is below 1. In the stages that run once per frame, both are
+        // the swapchain's size.
         uint32_t viewport_width{0};
         uint32_t viewport_height{0};
         uint32_t output_width{0};
@@ -218,6 +234,17 @@ namespace rendering_engine
         // list and enabled. See @ref post_settings for why scene-wide fog
         // is not part of it.
         post_settings post{};
+
+        /**
+         * @brief The @p T @p owner keeps for the view being rendered,
+         *        constructed from @p args the first time it is asked for in
+         *        this view (see @ref pass_view_states::get).
+         */
+        template<typename T, typename... Args>
+        T& view_state(const void* owner, Args&&... args) const
+        {
+            return view_states->get<T>(owner, std::forward<Args>(args)...);
+        }
     };
 
     /**

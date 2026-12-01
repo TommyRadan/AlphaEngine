@@ -120,11 +120,10 @@ namespace rendering_engine
         // The pipeline variant this frame draws with, picked by prepare().
         size_t m_variant{0};
 
-        // Rebuild the input bind group against @p input_color, the Tonemap
+        // Builds an input bind group against @p input_color, the Tonemap
         // UBO, @p grading_lut and @p exposure (either may be invalid when
-        // the variant drawn does not sample it), remembering the three
-        // handles.
-        void rebuild_bind_group(gpu::texture input_color, gpu::texture grading_lut, gpu::texture exposure);
+        // the variant drawn does not sample it).
+        gpu::bind_group build_bind_group(gpu::texture input_color, gpu::texture grading_lut, gpu::texture exposure);
 
         // CPU-side mirror of the std140 @c Tonemap UBO: the float
         // exposure scale, the int operator selector, the float grading
@@ -143,14 +142,12 @@ namespace rendering_engine
         // {HDR colour @0, Tonemap UBO @1, grading LUT @2, exposure @3},
         // shared by every variant.
         gpu::bind_group_layout m_input_layout{};
-        gpu::bind_group m_input_bind_group{};
         std::array<gpu::pipeline, variant_count> m_pipelines{};
 
-        // The textures @ref m_input_bind_group was built against; invalid
-        // until the first prepare() builds the group.
-        gpu::texture m_bound_input{};
-        gpu::texture m_bound_grading_lut{};
-        gpu::texture m_bound_exposure{};
+        // The view's input group this frame draws with, picked by
+        // prepare(); each view keeps its own (a view_bind_group over the
+        // HDR colour, the grading LUT and the exposure).
+        gpu::bind_group m_input_bind_group{};
 
         // The LDR target this frame resolves into, looked up by prepare().
         gpu::render_target m_target{};

@@ -11,6 +11,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -70,13 +71,21 @@ namespace rendering_engine
          * @brief Builds the targets for a scene of @p render_width x
          *        @p render_height and an output of @p output_width x
          *        @p output_height, or rebuilds them when a size differs: new
-         *        targets first, then the old ones are released (the device
-         *        defers the free until the frames using them retire), so
-         *        every handle a pass compares against changes. True when it
-         *        built anything. Between frames, or at the top of one before
-         *        any pass prepares.
+         *        targets first, so every handle a pass compares against
+         *        changes, while the old ones are retired until the next
+         *        @ref release_retired. True when it built anything. Between
+         *        frames, or at the top of one before any pass prepares.
          */
         bool resize(uint32_t render_width, uint32_t render_height, uint32_t output_width, uint32_t output_height);
+
+        /**
+         * @brief Releases the targets @ref resize replaced the frame before
+         *        (the device defers the free until the frames using them
+         *        retire). The renderer resizes a view at the top of a frame,
+         *        after what that frame shows of the targets (the editor's
+         *        render-target view) was built, so they last that frame.
+         */
+        void release_retired();
 
         /// The pixel size the scene renders at (the HDR target); 0 before the first @ref resize.
         uint32_t render_width() const noexcept
@@ -178,6 +187,7 @@ namespace rendering_engine
         color_target m_scene_color{};
         gpu::texture m_scene_depth{};
         color_target m_ldr_color{};
+        std::vector<gpu::render_target> m_retired;
 
         resource_store m_resources;
         transient_pool m_transients;

@@ -18,7 +18,7 @@ namespace rendering_engine
      *
      * The resolve writes one half while sampling the other (the previous
      * frame's resolve), and the roles swap every frame, so no copy is
-     * needed. There is one per view; the renderer draws one view today.
+     * needed. Each view keeps its own.
      */
     struct taa_view_history
     {
@@ -64,36 +64,27 @@ namespace rendering_engine
      */
     struct taa_pass final : temporal_upscaler
     {
-        // @p width / @p height are the output dimensions the history is sized
-        // against.
+        // A zero @p width or @p height (a degenerate drawable) leaves the
+        // pass disabled: it draws nothing and the scene colour flows on
+        // unresolved.
         taa_pass(gpu::device& device, uint32_t width, uint32_t height);
         ~taa_pass() override;
 
         taa_pass(const taa_pass&) = delete;
         taa_pass& operator=(const taa_pass&) = delete;
 
-        // Recreates the history at the new output size.
-        void resize(uint32_t width, uint32_t height) override;
-
     private:
         void declare_history(pass_io_builder& io) const override;
         bool prepare_upscale(const upscaler_frame& frame, const transient_target& output) override;
         void record_upscale(gpu::command_encoder& encoder, const upscaler_frame& frame) override;
 
-        // (Re)creates @p history's two textures at @p width x @p height.
-        void create_history(taa_view_history& history, uint32_t width, uint32_t height);
-        void destroy_history(taa_view_history& history);
+        struct view_state;
 
-        // Rebuilds, for each history half, the two-attachment target the
-        // resolve writes (that half, then the output transient @p output).
-        void rebuild_targets(const transient_target& output);
-        void destroy_targets();
-
-        // Rebuilds, for each half, the resolve bind group that writes it
-        // while sampling the other half as history, against this frame's
-        // inputs, remembering them.
-        void rebuild_bind_groups(gpu::texture current_color, gpu::texture velocity, gpu::texture depth);
-        void destroy_bind_groups();
+        // Rebuilds, for each of @p state's history halves, the resolve bind
+        // group that writes it while sampling the other half as history,
+        // against this frame's inputs, remembering them.
+        void
+        rebuild_bind_groups(view_state& state, gpu::texture current_color, gpu::texture velocity, gpu::texture depth);
 
         gpu::shader_module m_vertex_shader{};
         gpu::shader_module m_resolve_shader{};
@@ -107,21 +98,10 @@ namespace rendering_engine
         gpu::bind_group_layout m_resolve_layout{};
         gpu::pipeline m_resolve_pipeline{};
 
-        // The one view's history.
-        taa_view_history m_history{};
-
-        // The two-attachment targets and bind groups per history half, and
-        // the output texture the targets were built over.
-        std::array<gpu::render_target, 2> m_targets{};
-        std::array<gpu::bind_group, 2> m_bind_groups{};
-        gpu::texture m_bound_output{};
-
-        // The inputs the bind groups were built against.
-        gpu::texture m_bound_current{};
-        gpu::texture m_bound_velocity{};
-        gpu::texture m_bound_depth{};
-
-        // The half this frame's record() writes, picked by prepare().
+        // What the view being resolved keeps (its history, the targets and
+        // bind groups over it), picked by prepare_upscale() for
+        // record_upscale(), and the history half this frame writes.
+        const view_state* m_view{nullptr};
         uint32_t m_draw_index{0};
 
         // False when the backbuffer dimensions are degenerate; the pass
