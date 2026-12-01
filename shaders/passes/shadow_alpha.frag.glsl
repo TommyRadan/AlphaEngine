@@ -8,8 +8,8 @@
 // the shadow map holds the same cut-out the scene pass draws. The depth
 // itself comes from the rasteriser; there is no colour attachment.
 //
-// Set 1 is the caster's own standard-material group, bound as it is for
-// the scene pass (where it sits at set 2); only the parameter block and
+// Set 2 is the caster's own standard-material group, bound as it is for
+// the scene pass (set 1 is the draw-data group); only the parameter block and
 // the albedo map are read. The albedo map is sampled unconditionally: an
 // unbound slot holds the device's opaque white placeholder, which leaves
 // the alpha unchanged.
@@ -20,7 +20,7 @@ layout(location = 0) in vec2 texCoord;
 
 // The leading rows of standard.frag.glsl's Material block (std140,
 // standard_material::material_ubo_size).
-layout(set = 1, binding = BINDING_MATERIAL_PARAMS, std140) uniform Material
+layout(set = 2, binding = BINDING_MATERIAL_PARAMS, std140) uniform Material
 {
     vec4 baseColor;
     vec4 emissive;
@@ -28,7 +28,7 @@ layout(set = 1, binding = BINDING_MATERIAL_PARAMS, std140) uniform Material
     vec4 iblParams; // z alpha cutoff
 } u_material;
 
-layout(set = 1, binding = BINDING_MATERIAL_ALBEDO_MAP) uniform sampler2D albedoMap;
+layout(set = 2, binding = BINDING_MATERIAL_ALBEDO_MAP) uniform sampler2D albedoMap;
 
 void main()
 {

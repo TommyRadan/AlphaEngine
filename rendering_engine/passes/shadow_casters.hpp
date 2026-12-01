@@ -25,12 +25,13 @@ namespace rendering_engine
      * @brief The instanced twin of a shadow pass's depth-only pipeline.
      *
      * The single-draw shadow pipeline takes each caster's model matrix from
-     * the PerDraw block its draw pushes or binds at slot 1. An instanced
-     * draw has none: its transforms travel in the per-instance vertex
-     * stream it binds at vertex slot 1 (four vec4 model columns, then a
-     * tint; see @ref mesh_instance) and it draws indexed-indirect. The instanced pipeline declares no push-constant
-     * range, which is fine because the dispatch rebinds the light group on
-     * every pipeline switch. This
+     * its draw record, read through the draw-data group at slot 1. An
+     * instanced draw's record is unused: its transforms travel in the
+     * per-instance vertex stream it binds at vertex slot 1 (four vec4 model
+     * columns, then a tint; see @ref mesh_instance) and it draws
+     * indexed-indirect. The instanced pipeline still declares the draw-data
+     * group and the draw index, so its layout matches the other casters'.
+     * This
      * pipeline reads the same stream through
      * @c shaders/passes/shadow_instanced.vert.glsl, so instanced batches
      * cast with the same light view-projection and fixed-function state as
@@ -49,6 +50,7 @@ namespace rendering_engine
     // both rasterize identically.
     instanced_shadow_pipeline create_instanced_shadow_pipeline(gpu::device& device,
                                                                gpu::bind_group_layout light_layout,
+                                                               gpu::bind_group_layout draw_layout,
                                                                const gpu::depth_state& depth,
                                                                const gpu::blend_state& blend,
                                                                const gpu::rasterizer_state& rasterizer,
@@ -61,35 +63,31 @@ namespace rendering_engine
     /**
      * @brief The skinned twin of a shadow pass's depth-only pipeline.
      *
-     * A skinned caster pushes its PerDraw block like any single draw, and
-     * binds at slot 1 the per-draw group its draw carries
-     * (@ref draw_item::per_draw_bind_group), which holds its joint palette;
+     * A skinned caster pushes its draw index like any single draw, and its
+     * record points at its joint palette in the draw-data group at slot 1;
      * the pipeline reads the position, joint indices and weights of the
      * skinned record (@c assets::vertex_position_uv_normal_tangent_skin)
      * through @c shaders/passes/shadow_skinned.vert.glsl, which skins the
-     * vertex as the standard material's skinning variant does. Its slot-1
-     * layout is built from @ref skinned_per_draw_layout_descriptor, the
-     * descriptor the material builds its own from, so the draw's group
-     * binds to it unchanged.
+     * vertex as the standard material's skinning variant does.
      */
     struct skinned_shadow_pipeline
     {
         gpu::shader_module vertex_shader{};
-        gpu::bind_group_layout skin_layout{};
         gpu::pipeline pipeline{};
     };
 
     // Builds the skinned pipeline on @p device over @p light_layout at slot
-    // 0 and the skin layout at slot 1, with the same fixed-function state
-    // the caller's single-draw pipeline uses.
+    // 0 and @p draw_layout (the draw-data group) at slot 1, with the same
+    // fixed-function state the caller's single-draw pipeline uses.
     skinned_shadow_pipeline create_skinned_shadow_pipeline(gpu::device& device,
                                                            gpu::bind_group_layout light_layout,
+                                                           gpu::bind_group_layout draw_layout,
                                                            const gpu::depth_state& depth,
                                                            const gpu::blend_state& blend,
                                                            const gpu::rasterizer_state& rasterizer,
                                                            const gpu::depth_bias_state& depth_bias);
 
-    // Releases the pipeline, its layout and its vertex shader on @p device,
+    // Releases the pipeline and its vertex shader on @p device,
     // the one they were built on; no-op for invalid handles.
     void destroy_skinned_shadow_pipeline(gpu::device& device, skinned_shadow_pipeline& skinned);
 
@@ -102,8 +100,9 @@ namespace rendering_engine
      * reads the texture coordinate beside the position
      * (@c shaders/passes/shadow_alpha.vert.glsl) and discards in a fragment
      * stage below the material's cutoff (@c shadow_alpha.frag.glsl). It
-     * binds the light group at slot 0 and the caster's own per-material
-     * group at slot 1, so it is built against that group's layout: on the
+     * binds the light group at slot 0, the draw-data group at slot 1 and the
+     * caster's own per-material group at slot 2, so it is built against
+     * that group's layout: on the
      * first alpha-tested caster a pass meets (@ref
      * prepare_alpha_tested_shadow_pipeline), not at construction. Its
      * depth, blend, rasterizer and depth-bias state are the pass's
@@ -113,6 +112,7 @@ namespace rendering_engine
     struct alpha_tested_shadow_pipeline
     {
         gpu::bind_group_layout light_layout{};
+        gpu::bind_group_layout draw_layout{};
         gpu::depth_state depth{};
         gpu::blend_state blend{};
         gpu::rasterizer_state rasterizer{};
@@ -131,6 +131,7 @@ namespace rendering_engine
     // caller passes the same state as its single-draw pipeline. Builds
     // nothing on the device yet.
     alpha_tested_shadow_pipeline make_alpha_tested_shadow_pipeline(gpu::bind_group_layout light_layout,
+                                                                   gpu::bind_group_layout draw_layout,
                                                                    const gpu::depth_state& depth,
                                                                    const gpu::blend_state& blend,
                                                                    const gpu::rasterizer_state& rasterizer,
@@ -159,15 +160,14 @@ namespace rendering_engine
      * whenever the pipeline changes, and issues
      * the matching draw — indexed-indirect when the item carries an
      * indirect command, else with the item's own counts and geometry
-     * offsets. A single draw pushes its PerDraw block (@ref push_per_draw),
-     * the very block the scene pass does, and a skinned one also binds its
-     * joint palette group at slot 1. A rigid single draw whose material is
+     * offsets. A single draw pushes its draw index and binds the draw-data
+     * group at slot 1 (@ref bind_per_draw), reading the very record the
+     * scene pass does, joint palette included. A rigid single draw whose material is
      * alpha-tested draws with the alpha-tested pipeline when one was
      * prepared for its material's layout, with its per-material group at
-     * slot 1. Items that carry neither a
-     * PerDraw block nor an instance stream have no model matrix to cast
-     * with, and skinned items without a palette group nothing to pose
-     * them by; both are skipped.
+     * slot 2. Items that carry neither a
+     * draw record nor an instance stream have no model matrix to cast
+     * with, and are skipped.
      */
     class shadow_caster_dispatch
     {
@@ -198,9 +198,13 @@ namespace rendering_engine
 
         const alpha_tested_shadow_pipeline* m_alpha{nullptr};
 
-        // The per-material group bound at slot 1 under the alpha-tested
+        // The per-material group bound at slot 2 under the alpha-tested
         // pipeline; invalid while none is.
         gpu::bind_group m_bound_material_group{};
+
+        // The draw-data group bound at slot 1 since the last pipeline
+        // switch; invalid while none is.
+        gpu::bind_group m_bound_draw_group{};
 
         // The pipeline currently set on the encoder; invalid until the
         // first draw.

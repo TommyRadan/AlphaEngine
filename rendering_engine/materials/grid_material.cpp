@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <rendering_engine/gpu/types.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
 {
@@ -49,8 +50,10 @@ namespace rendering_engine
         descriptor.required_vertex_format = assets::vertex_format::position;
         descriptor.vertex_format_without_tangents = assets::vertex_format::position;
 
-        // No per-draw bindings: the model + normal matrix are pushed
-        // (per_draw_ubo.hpp), so the per-draw layout (slot 1) is empty.
+        // The per-draw layout (slot 1) is the draw-data group every mesh
+        // draw binds: the draw records, indexed by the pushed draw index,
+        // and the joint palettes (draw_data.hpp).
+        descriptor.draw_layout = draw_data_layout_descriptor();
         descriptor.frame_layout = frame_layout;
 
         descriptor.topology = gpu::primitive_topology::triangles;

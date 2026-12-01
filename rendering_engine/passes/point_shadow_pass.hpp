@@ -37,8 +37,8 @@ namespace rendering_engine
      * compares it against the sampled depth.
      *
      * Like @ref shadow_pass it culls the frame's mesh draws
-     * (@ref frame_context::scene_draws) and pushes the PerDraw block each
-     * carries (or, for an instanced batch, reads its per-instance transform
+     * (@ref frame_context::scene_draws) and reads the draw record each
+     * points at (or, for an instanced batch, reads its per-instance transform
      * stream through the instanced pipeline twin, and poses a skinned one
      * by its joint palette through the skinned twin), so every mesh proxy
      * casts with no per-proxy wiring. The faces' far plane follows the
@@ -136,6 +136,8 @@ namespace rendering_engine
         // The light bind group (slot 0) over the device's upload buffer,
         // and each face's offset of its view-projection block there.
         gpu::bind_group_layout m_light_layout{};
+        // The draw-data group's layout (slot 1 of every caster pipeline).
+        gpu::bind_group_layout m_draw_layout{};
         gpu::bind_group m_light_bind_group{};
         std::array<uint32_t, point_shadow_face_count> m_light_offsets{};
 

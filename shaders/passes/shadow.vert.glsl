@@ -5,8 +5,9 @@
 
 // Depth-only stage shared by the directional shadow pass, each face of
 // the omni shadow pass and the spot shadow pass: the caster's world
-// position through the light's view-projection. The per-draw block is
-// the same one every renderable pushes for the scene pass.
+// position through the light's view-projection. The caster's model
+// matrix comes from its record in the draw-data buffer (set 1), the one
+// the scene pass reads for it.
 
 #include "include/per_draw.glsl"
 

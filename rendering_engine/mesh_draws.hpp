@@ -17,8 +17,10 @@
 #include <vector>
 
 #include <core/math/aabb.hpp>
+#include <core/math/mat4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 
 namespace rendering_engine
@@ -41,8 +43,8 @@ namespace rendering_engine
      */
     struct mesh_draw
     {
-        // The draw, meaningful only when @ref drawable. Its PerDraw block
-        // points into the proxy, which stays put until the frame ends.
+        // The draw, meaningful only when @ref drawable. Its draw index
+        // names its record in the frame's draw-data buffer.
         draw_item item{};
 
         // The proxy's culling box (@ref mesh_proxy::cull_bounds), meaningful
@@ -78,12 +80,24 @@ namespace rendering_engine
      * Owned by the renderer, which calls @ref build once per frame inside the
      * device's frame bracket, before any pass prepares. Everything the draws
      * read comes from the proxies, captured by the render extraction before
-     * the frame: the geometry and material, the PerDraw block, the instance
-     * snapshot and the joint palette. The per-proxy resources — an instanced
-     * proxy's per-instance stream and indirect record, a skinned proxy's
-     * joint palette buffer and per-draw bind group — are brought up to date
-     * from the proxy here, once per frame, so no pass writes GPU memory
-     * while it builds its draws, and are released once their proxy is gone.
+     * the frame: the geometry and material, the placement, the instance
+     * snapshot and the joint palette.
+     *
+     * Each drawable draw gets a record (@ref gpu_draw_data) in the frame's
+     * draw-data buffer, in the order the draws are built (the scene draws
+     * and the overlay draws interleaved, in proxy order), and its index in
+     * @ref draw_item::draw_index; a skinned draw's palette is appended to
+     * the frame's joint buffer, which its record points into. Both buffers
+     * are rewritten whole every frame and grow when a frame needs more;
+     * the one draw-data group over them (@ref draw_data_layout_descriptor)
+     * is every mesh draw's @ref draw_item::per_draw_bind_group, rebuilt
+     * when a buffer is reallocated. An instanced draw's record is unused:
+     * its transforms travel in its per-instance stream.
+     *
+     * The per-proxy resources — an instanced proxy's per-instance stream
+     * and indirect record — are brought up to date from the proxy here, once
+     * per frame, so no pass writes GPU memory while it builds its draws, and
+     * are released once their proxy is gone.
      */
     class mesh_draw_builder
     {
@@ -138,14 +152,7 @@ namespace rendering_engine
             mesh_indirect_args indirect_args{};
             bool indirect_written{false};
 
-            // A skinned proxy's joint palette (matrices it has room for, and
-            // the proxy's palette stamp it holds) and the per-draw group
-            // over it, built against @ref skin_layout.
-            gpu::buffer joint_buffer{};
-            std::size_t joint_capacity{0};
-            uint64_t joints_revision{0};
-            gpu::bind_group skin_group{};
-            gpu::bind_group_layout skin_layout{};
+            // Whether a skinned proxy without a palette has been reported.
             bool missing_joints_reported{false};
         };
 
@@ -153,14 +160,34 @@ namespace rendering_engine
         // false when there is nothing to draw.
         static bool sync_instances(gpu::device& device, mesh_proxy& proxy, proxy_resources& resources);
 
-        // Brings @p resources up to date with a skinned proxy's palette;
-        // false when there is nothing to draw with.
-        static bool sync_joints(gpu::device& device, const mesh_proxy& proxy, proxy_resources& resources);
+        // Appends a skinned proxy's palette to @ref m_joint_matrices and
+        // points @p record at it; false when there is nothing to draw with.
+        bool append_joints(const mesh_proxy& proxy, proxy_resources& resources, gpu_draw_data& record);
+
+        // Uploads @ref m_records and @ref m_joint_matrices, growing the
+        // buffers (and rebuilding @ref m_draw_group over them) when they
+        // are too small; false when a buffer could not be allocated.
+        bool upload_draw_data(gpu::device& device);
 
         static void release(gpu::device& device, proxy_resources& resources);
 
         std::vector<proxy_resources> m_resources;
         std::vector<mesh_draw> m_scene_draws;
         std::vector<mesh_draw> m_overlay_draws;
+
+        // This frame's draw records and joint palettes, in the order the
+        // draws were built.
+        std::vector<gpu_draw_data> m_records;
+        std::vector<core::math::mat4> m_joint_matrices;
+
+        // The buffers they are uploaded into (records and matrices each has
+        // room for), the layout of the draw-data group and the group over
+        // the two buffers.
+        gpu::buffer m_draws_buffer{};
+        std::size_t m_draws_capacity{0};
+        gpu::buffer m_joints_buffer{};
+        std::size_t m_joints_capacity{0};
+        gpu::bind_group_layout m_draw_layout{};
+        gpu::bind_group m_draw_group{};
     };
 } // namespace rendering_engine

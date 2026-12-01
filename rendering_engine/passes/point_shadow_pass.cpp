@@ -18,7 +18,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/render_world.hpp>
-#include <rendering_engine/renderables/per_draw_ubo.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
 {
@@ -134,6 +134,8 @@ namespace rendering_engine
         gpu::bind_group_layout_descriptor light_layout{};
         light_layout.entries.push_back(light_entry);
         m_light_layout = gpu.create_bind_group_layout(light_layout);
+        // The casters' draw records and joint palettes, at slot 1.
+        m_draw_layout = gpu.create_bind_group_layout(draw_data_layout_descriptor());
 
         gpu::bind_group_descriptor light_bind_group_descriptor{};
         light_bind_group_descriptor.layout = m_light_layout;
@@ -182,7 +184,8 @@ namespace rendering_engine
         pipeline_descriptor.rasterizer = rasterizer;
         pipeline_descriptor.depth_bias = depth_bias;
         pipeline_descriptor.bind_group_layouts.push_back(m_light_layout);
-        // The casters push their PerDraw block; there is no per-draw set.
+        pipeline_descriptor.bind_group_layouts.push_back(m_draw_layout);
+        // The casters push their draw index.
         pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
         // It renders each face of the depth32f shadow cube alone.
         pipeline_descriptor.attachments = {gpu::attachment_formats::depth_only(gpu::texture_format::depth32_float)};
@@ -190,11 +193,14 @@ namespace rendering_engine
 
         // Instanced casters rasterize with the same state (back-face culling
         // included) through the pipeline that reads their transform stream.
-        m_instanced = create_instanced_shadow_pipeline(*m_device, m_light_layout, depth, blend, rasterizer, depth_bias);
+        m_instanced = create_instanced_shadow_pipeline(
+            *m_device, m_light_layout, m_draw_layout, depth, blend, rasterizer, depth_bias);
         // Skinned casters through the pipeline that poses them by their
         // joint palette.
-        m_skinned = create_skinned_shadow_pipeline(*m_device, m_light_layout, depth, blend, rasterizer, depth_bias);
-        m_alpha_tested = make_alpha_tested_shadow_pipeline(m_light_layout, depth, blend, rasterizer, depth_bias);
+        m_skinned = create_skinned_shadow_pipeline(
+            *m_device, m_light_layout, m_draw_layout, depth, blend, rasterizer, depth_bias);
+        m_alpha_tested =
+            make_alpha_tested_shadow_pipeline(m_light_layout, m_draw_layout, depth, blend, rasterizer, depth_bias);
     }
 
     point_shadow_pass::~point_shadow_pass()
@@ -212,6 +218,11 @@ namespace rendering_engine
         {
             gpu.destroy(m_light_bind_group);
             m_light_bind_group = {};
+        }
+        if (m_draw_layout.valid())
+        {
+            gpu.destroy(m_draw_layout);
+            m_draw_layout = {};
         }
         if (m_light_layout.valid())
         {

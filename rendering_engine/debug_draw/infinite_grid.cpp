@@ -27,7 +27,7 @@ namespace rendering_engine::debug_draw
         m_mesh = upload_mesh(owner.device(), assets::mesh_data::from_vertices(vertices), assets::vertex_format::custom);
 
         // The proxy carries the identity model of the origin grid (see
-        // per_draw_ubo.hpp); the shader references the model matrix when
+        // draw_data.hpp); the shader references the model matrix when
         // reconstructing depth. Its clip-space triangle has no world box to
         // cull by, and fed to the depth-only shadow pipelines it would write
         // a phantom occluder.

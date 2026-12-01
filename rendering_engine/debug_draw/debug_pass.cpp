@@ -9,7 +9,7 @@
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/materials/material.hpp>
-#include <rendering_engine/renderables/per_draw_ubo.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 
 namespace rendering_engine::debug_draw
 {
@@ -64,6 +64,7 @@ namespace rendering_engine::debug_draw
         auto pass_encoder = encoder.begin_render_pass(descriptor);
 
         uint64_t last_pipeline_id = 0;
+        gpu::bind_group bound_draw_group{};
         const material* last_material = nullptr;
         bool first_iter = true;
         for (const auto& item : m_items)
@@ -84,6 +85,7 @@ namespace rendering_engine::debug_draw
                 }
                 last_pipeline_id = pid;
                 last_material = nullptr;
+                bound_draw_group = {};
             }
             if (item.mat != last_material)
             {
@@ -94,9 +96,9 @@ namespace rendering_engine::debug_draw
                 last_material = item.mat;
             }
 
-            // The PerDraw block pushed or bound, as in the scene pass; a
-            // draw without per-draw resources records nothing.
-            bind_per_draw(*pass_encoder, item, item.mat->per_draw_slot());
+            // The draw index pushed and the draw-data group bound, as in the
+            // scene pass.
+            bind_per_draw(*pass_encoder, item, item.mat->per_draw_slot(), bound_draw_group);
             pass_encoder->set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);
             if (item.index_buffer.valid())
             {

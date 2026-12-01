@@ -10,6 +10,7 @@
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
 {
@@ -41,8 +42,10 @@ namespace rendering_engine
         descriptor.required_vertex_format = assets::vertex_format::position_uv;
         descriptor.vertex_format_without_tangents = assets::vertex_format::position_uv;
 
-        // No per-draw bindings: the model + normal matrix are pushed
-        // (per_draw_ubo.hpp), so the per-draw layout (slot 1) is empty.
+        // The per-draw layout (slot 1) is the draw-data group every mesh
+        // draw binds: the draw records, indexed by the pushed draw index,
+        // and the joint palettes (draw_data.hpp).
+        descriptor.draw_layout = draw_data_layout_descriptor();
         descriptor.frame_layout = frame_layout;
 
         // Per-material layout (slot 2): the {color, useTexture} UBO plus

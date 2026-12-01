@@ -9,7 +9,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
-#include <rendering_engine/renderables/per_draw_ubo.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
 {
@@ -89,11 +89,6 @@ namespace rendering_engine
             }
         }
         m_shaders.clear();
-        if (m_skinned_per_draw_layout.valid())
-        {
-            m_device->destroy(m_skinned_per_draw_layout);
-            m_skinned_per_draw_layout = {};
-        }
         if (m_per_material_layout.valid())
         {
             m_device->destroy(m_per_material_layout);
@@ -147,14 +142,14 @@ namespace rendering_engine
         {
             pipeline_descriptor.bind_group_layouts.push_back(m_descriptor.frame_layout);
         }
-        pipeline_descriptor.bind_group_layouts.push_back(per_draw_layout(key.keywords));
+        pipeline_descriptor.bind_group_layouts.push_back(m_per_draw_layout);
         if (m_per_material_layout.valid())
         {
             pipeline_descriptor.bind_group_layouts.push_back(m_per_material_layout);
         }
-        // Every variant of every template declares the PerDraw block's
-        // push-constant range, whether its shaders read the block or not
-        // (the instanced and ui ones do not): a pass binds its per-frame
+        // Every variant of every template declares the draw index's
+        // push-constant range, whether its shaders read it or not (the
+        // instanced and ui ones do not): a pass binds its per-frame
         // group once and switches between these pipelines under it, which
         // Vulkan allows only across layouts with identical push-constant
         // ranges.
@@ -187,19 +182,6 @@ namespace rendering_engine
     gpu::bind_group_layout material_template::per_draw_layout() const
     {
         return m_per_draw_layout;
-    }
-
-    gpu::bind_group_layout material_template::per_draw_layout(uint32_t keywords) const
-    {
-        if (!skins(keywords))
-        {
-            return m_per_draw_layout;
-        }
-        if (!m_skinned_per_draw_layout.valid())
-        {
-            m_skinned_per_draw_layout = m_device->create_bind_group_layout(m_descriptor.skinned_draw_layout);
-        }
-        return m_skinned_per_draw_layout;
     }
 
     bool material_template::skins(uint32_t keywords) const

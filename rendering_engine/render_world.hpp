@@ -108,9 +108,8 @@ namespace rendering_engine
         void set_mesh_source(mesh_proxy_handle mesh, const mesh_description& source);
 
         /**
-         * @brief Places @p mesh at @p world: rebuilds its PerDraw block
-         *        (@ref make_per_draw_payload), its mirror flag and its world
-         *        bounds.
+         * @brief Places @p mesh at @p world: rebuilds its normal matrix
+         *        (@ref normal_matrix), its mirror flag and its world bounds.
          */
         void set_mesh_world(mesh_proxy_handle mesh, const core::math::mat4& world);
 

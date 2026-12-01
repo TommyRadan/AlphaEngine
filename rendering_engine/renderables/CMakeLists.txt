@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_render PRIVATE
+    draw_data.cpp
+    draw_data.hpp
     draw_item.hpp
     draw_state.hpp
     instanced_mesh.cpp
@@ -10,8 +12,6 @@ target_sources(alpha_render PRIVATE
     line_mesh.hpp
     mesh_source.cpp
     mesh_source.hpp
-    per_draw_ubo.cpp
-    per_draw_ubo.hpp
     point_cloud.cpp
     point_cloud.hpp
     vertex_format_check.cpp
