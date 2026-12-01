@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include <assets/asset_database.hpp>
 #include <core/audio/audio.hpp>
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
@@ -278,6 +279,17 @@ namespace runtime
                                                        : core::os::utf8_path(settings->content.root);
         LOG_INF("Content root: %s", core::os::path_to_utf8(content_root).c_str());
         core::default_vfs().mount_directory(content_root);
+        // Give every asset under the root its GUID. Tools builds write the
+        // meta files a scan creates or moves; a shipped build reads them, as
+        // its content root may not be writable.
+#if defined(ALPHAENGINE_TOOLS)
+        constexpr bool write_meta_files = true;
+#else
+        constexpr bool write_meta_files = false;
+#endif
+        asset_database = std::make_unique<assets::asset_database>(content_root, write_meta_files);
+        asset_database->scan();
+        m_services.asset_database = asset_database.get();
 
         // The window first, then the gpu device against its surface, then
         // the renderer, which builds its passes and materials on the live
@@ -327,6 +339,7 @@ namespace runtime
         // asset's release) go to and the renderer its glTF materials are
         // built through.
         assets->init(*gpu, *renderer);
+        assets->set_database(asset_database.get());
 #if defined(ALPHAENGINE_TOOLS)
         // Tools builds reload a texture whose file under the content root
         // changes on disk (polled from assets->pump()).
@@ -384,6 +397,7 @@ namespace runtime
         {
             LOG_INF("Asset cache: swept %zu expired entries at scene teardown", swept);
         }
+        assets->set_database(nullptr);
         assets->quit();
         // The overlay goes while the window, the device and the renderer
         // it draws through are still up.
@@ -397,6 +411,8 @@ namespace runtime
         gpu->quit();
         window->quit();
         core::default_vfs().unmount_all();
+        m_services.asset_database = nullptr;
+        asset_database.reset();
         input->quit();
         audio->quit();
         m_quit_subscription.reset();

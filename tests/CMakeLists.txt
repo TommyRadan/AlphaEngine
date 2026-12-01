@@ -32,6 +32,7 @@ target_sources(alpha_tests PRIVATE
     core/transform_tests.cpp
     platform/crash_handler_tests.cpp
     platform/sdl_input_tests.cpp
+    rendering_engine/asset_cache_guid_tests.cpp
     rendering_engine/bindless_tests.cpp
     rendering_engine/coordinate_convention_tests.cpp
     rendering_engine/debug_draw_tests.cpp

@@ -52,6 +52,10 @@ namespace platform
 {
     struct window;
 }
+namespace assets
+{
+    struct asset_database;
+}
 namespace rendering_engine
 {
     namespace gpu
@@ -183,6 +187,10 @@ namespace runtime
         std::unique_ptr<platform::window> window;
         std::unique_ptr<rendering_engine::gpu::device> gpu;
         std::unique_ptr<rendering_engine::asset_cache> assets;
+        // The GUID of every asset under the content root, made and scanned
+        // by init once the root is mounted; the asset cache loads by GUID
+        // through it. It writes missing meta files only in tools builds.
+        std::unique_ptr<assets::asset_database> asset_database;
         std::unique_ptr<rendering_engine::renderer> renderer;
         // Rigid-body simulation, stepped once per fixed update. Outlives the
         // scenes so their physics components unregister against it.

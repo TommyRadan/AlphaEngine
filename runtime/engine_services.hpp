@@ -14,6 +14,10 @@
 
 #pragma once
 
+namespace assets
+{
+    struct asset_database;
+} // namespace assets
 namespace core
 {
     struct audio;
@@ -87,6 +91,8 @@ namespace runtime
         rendering_engine::gpu::device* gpu{nullptr};
         /** @brief The asset cache: meshes, textures and glTF models, deduplicated by key. */
         rendering_engine::asset_cache* assets{nullptr};
+        /** @brief The GUIDs of the assets under the content root; set once the engine has mounted and scanned it. */
+        assets::asset_database* asset_database{nullptr};
         /** @brief The renderer: materials, passes, fog, the environment. */
         rendering_engine::renderer* renderer{nullptr};
         /** @brief The rigid-body simulation. */
