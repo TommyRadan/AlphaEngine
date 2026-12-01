@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <cstddef>
+#include <cstring>
+#include <filesystem>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <assets/color.hpp>
+#include <assets/cooked_model.hpp>
+#include <assets/gltf_importer.hpp>
+#include <assets/image.hpp>
+#include <assets/ktx2_writer.hpp>
+#include <assets/texture_decode.hpp>
+#include <core/log.hpp>
+#include <core/math/curve.hpp>
+#include <core/math/mat4.hpp>
+#include <core/math/quat.hpp>
+#include <core/math/vec3.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
+#include <tests/support/test_support.hpp>
+
+namespace
+{
+    // A @p width x @p height image whose texels encode their position.
+    assets::image gradient(uint32_t width, uint32_t height)
+    {
+        assets::image out{width, height, assets::color{0, 0, 0, 255}};
+        for (uint32_t y = 0; y < height; ++y)
+        {
+            for (uint32_t x = 0; x < width; ++x)
+            {
+                out.set_pixel(
+                    x, y, assets::color{static_cast<uint8_t>(x * 16), static_cast<uint8_t>(y * 16), 128, 200});
+            }
+        }
+        return out;
+    }
+
+    std::vector<std::byte> image_bytes(const assets::image& source)
+    {
+        std::vector<std::byte> bytes(static_cast<std::size_t>(source.get_width()) * source.get_height() * 4u);
+        std::memcpy(bytes.data(), source.get_pixels(), bytes.size());
+        return bytes;
+    }
+
+    assets::decoded_texture decode(const std::vector<std::byte>& file, assets::color_space space)
+    {
+        return assets::decode_ktx2(file.data(), file.size(), space, assets::compressed_format_support{}, "test.ktx2");
+    }
+
+    std::string_view as_text(const std::vector<std::byte>& bytes)
+    {
+        return std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+    }
+} // namespace
+
+TEST_CASE("cook: a mip chain halves down to 1x1, averaging the texels each level covers")
+{
+    const assets::image base = gradient(5, 2);
+    const std::vector<assets::image> chain = assets::build_mip_chain(base);
+    REQUIRE(chain.size() == 3);
+    CHECK(chain[1].get_width() == 2);
+    CHECK(chain[1].get_height() == 1);
+    CHECK(chain[2].get_width() == 1);
+    CHECK(chain[2].get_height() == 1);
+    // Level 1 texel (0, 0) averages base texels (0..1, 0..1): x 0 and 16 -> 8, y 0 and 16 -> 8.
+    const assets::color texel = chain[1].get_pixel(0, 0);
+    CHECK(texel.r == 8);
+    CHECK(texel.g == 8);
+    CHECK(texel.b == 128);
+    CHECK(texel.a == 200);
+    CHECK(assets::build_mip_chain(assets::image{}).empty());
+}
+
+TEST_CASE("cook: a KTX2 file written for an image decodes back to the same levels in either colour space")
+{
+    const assets::image base = gradient(8, 4);
+    const std::vector<assets::image> chain = assets::build_mip_chain(base);
+    for (const assets::color_space space : {assets::color_space::srgb, assets::color_space::linear})
+    {
+        CAPTURE(static_cast<int>(space));
+        const std::vector<std::byte> file = assets::encode_ktx2_rgba8(base, space, true);
+        const assets::decoded_texture decoded = decode(file, space);
+        REQUIRE(decoded.has_levels());
+        CHECK(decoded.format == assets::texel_format::rgba8);
+        CHECK(decoded.width == 8);
+        CHECK(decoded.height == 4);
+        REQUIRE(decoded.levels.size() == chain.size());
+        for (std::size_t i = 0; i < chain.size(); ++i)
+        {
+            CHECK(decoded.levels[i] == image_bytes(chain[i]));
+        }
+    }
+
+    // Without mip maps, a single level, which decodes as an image for the device to complete.
+    const assets::decoded_texture single =
+        decode(assets::encode_ktx2_rgba8(base, assets::color_space::srgb, false), assets::color_space::srgb);
+    CHECK_FALSE(single.has_levels());
+    CHECK(image_bytes(single.image) == image_bytes(base));
+    CHECK(assets::encode_ktx2_rgba8(assets::image{}, assets::color_space::srgb, true).empty());
+}
+
+TEST_CASE("cook: a cooked model reads back as the document it was written from")
+{
+    assets::gltf_document source;
+    source.identity = "gltf:" + core::default_vfs().canonical_key("models/thing.glb");
+    source.nodes.resize(2);
+    source.nodes[0].name = "root";
+    source.nodes[0].children = {1};
+    source.nodes[0].translation = core::math::vec3{1.0f, 2.0f, 3.0f};
+    source.nodes[1].name = "child";
+    source.nodes[1].parent = 0;
+    source.nodes[1].primitives = {0};
+    source.nodes[1].skin = 0;
+    source.root_nodes = {0};
+
+    assets::gltf_primitive primitive;
+    primitive.key = source.identity + "#mesh0/prim0";
+    primitive.geometry.vertex_bytes = {std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+    primitive.geometry.indices = {0, 1, 2};
+    primitive.geometry.vertex_stride = 4;
+    primitive.geometry.bounds =
+        core::math::aabb{core::math::vec3{-1.0f, -2.0f, -3.0f}, core::math::vec3{1.0f, 2.0f, 3.0f}};
+    primitive.skinned = true;
+    primitive.material = 0;
+    source.primitives.push_back(primitive);
+
+    assets::gltf_material material;
+    material.name = "paint";
+    material.base_color_factor = core::math::vec4{0.5f, 0.25f, 1.0f, 0.75f};
+    material.roughness_factor = 0.3f;
+    material.base_color_texture = 0;
+    material.normal_texture = 1;
+    material.alpha_mode = assets::gltf_alpha_mode::mask;
+    material.double_sided = true;
+    source.materials.push_back(material);
+    source.textures = {{.image = 0, .space = assets::color_space::srgb},
+                       {.image = 1, .space = assets::color_space::linear}};
+
+    // One image with a file of its own, one embedded.
+    source.images.resize(2);
+    source.images[0].file = core::os::utf8_path("/content/textures/paint.png");
+    source.images[1].key = source.identity + "#image1";
+    source.images[1].pixels = gradient(3, 2);
+
+    assets::gltf_skin skin;
+    skin.name = "rig";
+    skin.joints = {0, assets::gltf_npos};
+    skin.inverse_bind_matrices = {core::math::mat4{2.0f}};
+    source.skins.push_back(skin);
+
+    assets::gltf_animation animation;
+    animation.name = "wave";
+    assets::gltf_node_track track;
+    track.node = 1;
+    track.rotation.mode = core::math::interpolation::cubic_spline;
+    track.rotation.keys = {{.time = 0.0f, .value = core::math::quat{}}, {.time = 1.5f, .value = core::math::quat{}}};
+    track.translation.keys = {{.time = 0.25f, .value = core::math::vec3{0.0f, 1.0f, 0.0f}}};
+    animation.tracks.push_back(track);
+    source.animations.push_back(animation);
+
+    const std::vector<std::byte> bytes = assets::write_cooked_model(source, core::os::utf8_path("/content"));
+    std::vector<std::string> requested;
+    const assets::gltf_document read =
+        assets::read_cooked_model(as_text(bytes),
+                                  "models/thing.glb",
+                                  [&requested](const std::string& path)
+                                  {
+                                      requested.push_back(path);
+                                      return std::optional<assets::image>{gradient(2, 2)};
+                                  });
+
+    CHECK(read.identity == source.identity);
+    REQUIRE(read.nodes.size() == 2);
+    CHECK(read.nodes[0].name == "root");
+    CHECK(read.nodes[0].children == std::vector<std::size_t>{1});
+    CHECK(read.nodes[0].translation.y == 2.0f);
+    CHECK(read.nodes[1].parent == 0);
+    CHECK(read.nodes[1].skin == 0);
+    CHECK(read.root_nodes == source.root_nodes);
+
+    REQUIRE(read.primitives.size() == 1);
+    CHECK(read.primitives[0].key == primitive.key);
+    CHECK(read.primitives[0].geometry.vertex_bytes == primitive.geometry.vertex_bytes);
+    CHECK(read.primitives[0].geometry.indices == primitive.geometry.indices);
+    CHECK(read.primitives[0].geometry.vertex_stride == 4);
+    REQUIRE(read.primitives[0].geometry.bounds.has_value());
+    CHECK(read.primitives[0].geometry.bounds->min.z == -3.0f);
+    CHECK(read.primitives[0].skinned);
+
+    REQUIRE(read.materials.size() == 1);
+    CHECK(read.materials[0].name == "paint");
+    CHECK(read.materials[0].base_color_factor.w == 0.75f);
+    CHECK(read.materials[0].roughness_factor == 0.3f);
+    CHECK(read.materials[0].normal_texture == 1);
+    CHECK(read.materials[0].metallic_roughness_texture == assets::gltf_npos);
+    CHECK(read.materials[0].alpha_mode == assets::gltf_alpha_mode::mask);
+    CHECK(read.materials[0].double_sided);
+    REQUIRE(read.textures.size() == 2);
+    CHECK(read.textures[1].space == assets::color_space::linear);
+
+    // The file image is written relative to the content root and decoded through the loader; the embedded one
+    // keeps its pixels and its key.
+    REQUIRE(read.images.size() == 2);
+    CHECK(requested == std::vector<std::string>{"textures/paint.png"});
+    CHECK(read.images[0].file == std::filesystem::path{"textures/paint.png"});
+    REQUIRE(read.images[0].pixels.has_value());
+    CHECK(read.images[1].key == source.images[1].key);
+    REQUIRE(read.images[1].pixels.has_value());
+    CHECK(image_bytes(*read.images[1].pixels) == image_bytes(*source.images[1].pixels));
+
+    REQUIRE(read.skins.size() == 1);
+    CHECK(read.skins[0].joints == skin.joints);
+    REQUIRE(read.skins[0].inverse_bind_matrices.size() == 1);
+    CHECK(read.skins[0].inverse_bind_matrices[0].m[0] == 2.0f);
+    REQUIRE(read.animations.size() == 1);
+    REQUIRE(read.animations[0].tracks.size() == 1);
+    CHECK(read.animations[0].tracks[0].rotation.mode == core::math::interpolation::cubic_spline);
+    CHECK(read.animations[0].tracks[0].rotation.keys.size() == 2);
+    CHECK(read.animations[0].tracks[0].rotation.keys[1].time == 1.5f);
+    CHECK(read.animations[0].tracks[0].translation.keys[0].value.y == 1.0f);
+}
+
+TEST_CASE("cook: bytes that are not a whole cooked model are refused")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    const auto none = [](const std::string&) { return std::optional<assets::image>{}; };
+    CHECK_THROWS_AS(assets::read_cooked_model("", "x.glb", none), std::runtime_error);
+    CHECK_THROWS_AS(assets::read_cooked_model("not a model at all", "x.glb", none), std::runtime_error);
+
+    assets::gltf_document empty;
+    empty.nodes.resize(1);
+    const std::vector<std::byte> bytes = assets::write_cooked_model(empty, "/content");
+    const std::string_view whole = as_text(bytes);
+    CHECK_NOTHROW(assets::read_cooked_model(whole, "x.glb", none));
+    CHECK_THROWS_AS(assets::read_cooked_model(whole.substr(0, whole.size() - 1), "x.glb", none), std::runtime_error);
+    std::string versioned{whole};
+    versioned[8] = static_cast<char>(99);
+    CHECK_THROWS_AS(assets::read_cooked_model(versioned, "x.glb", none), std::runtime_error);
+}

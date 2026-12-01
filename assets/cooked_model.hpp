@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file cooked_model.hpp
+ * @brief The engine's own model format: an imported glTF document as the
+ *        cook step writes it, read back without parsing glTF.
+ *
+ * A cooked model holds everything @c assets::import_gltf produces —
+ * the node hierarchy and root nodes, every primitive's vertex records,
+ * indices, bounds and material, the materials, the textures, the skins and
+ * the animation tracks — as little-endian binary after the magic
+ * @c "AEMODEL\0" and a format version. Its images come in two kinds: one
+ * with a file of its own is written as that file's path relative to the
+ * content root, which a reader resolves (to the cooked texture, in a cooked
+ * build) and decodes; one embedded in the glTF (a GLB chunk, a data URI) is
+ * written with its RGBA8 pixels. The keys of the primitives and embedded
+ * images, which the asset cache shares uploads under, are written as the
+ * part after the identity (@c "mesh0/prim0") and rebuilt from the source
+ * file's identity on read, so a model read from its cooked form keys its
+ * meshes exactly as importing the glTF does, and the mesh references in
+ * scene files resolve either way.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <assets/gltf_importer.hpp>
+#include <assets/image.hpp>
+
+namespace assets
+{
+    /** @brief The format version @ref write_cooked_model writes and @ref read_cooked_model reads. */
+    inline constexpr uint32_t cooked_model_version = 1;
+
+    /**
+     * @brief @p document in the cooked model format.
+     *
+     * @p content_root is the directory the document's image files are
+     * written relative to; an image file outside it is written by its
+     * absolute path, which a reader can still open. Pixels of an image with
+     * a file are not written (the file, or its cooked texture, holds them).
+     */
+    std::vector<std::byte> write_cooked_model(const gltf_document& document, const std::filesystem::path& content_root);
+
+    /**
+     * @brief Turns an image file a cooked model names into its pixels:
+     *        handed the path as the model wrote it, returns the decoded image
+     *        or @c std::nullopt when it cannot.
+     */
+    using cooked_image_loader = std::function<std::optional<image>(const std::string& path)>;
+
+    /**
+     * @brief Reads a cooked model from @p bytes back into the document
+     *        @c import_gltf would have made of its source.
+     *
+     * @p source is the source glTF's path as the engine names it (through
+     * the VFS); its canonical identity (@c core::vfs::canonical_key) becomes
+     * the document's identity and the prefix of every key. Each image with a
+     * file is decoded through @p load_image, and one that fails is warned
+     * about and left without pixels, as the importer does. Throws
+     * @c std::runtime_error (after logging) on bytes that are not a cooked
+     * model of a version this build reads, or that end early.
+     */
+    gltf_document read_cooked_model(std::string_view bytes,
+                                    const std::filesystem::path& source,
+                                    const cooked_image_loader& load_image);
+} // namespace assets

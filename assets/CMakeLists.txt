@@ -11,12 +11,16 @@ target_sources(alpha_assets PRIVATE
     asset_database.hpp
     cache_key.hpp
     color.hpp
+    cooked_model.cpp
+    cooked_model.hpp
     gltf_importer.cpp
     gltf_importer.hpp
     glyph_cache.cpp
     glyph_cache.hpp
     image.cpp
     image.hpp
+    ktx2_writer.cpp
+    ktx2_writer.hpp
     mesh_data.cpp
     mesh_data.hpp
     mesh_generators.cpp
