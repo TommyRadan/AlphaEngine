@@ -26,6 +26,7 @@ target_sources(alpha_tests PRIVATE
     core/input_tests.cpp
     core/job_pool_tests.cpp
     core/log_tests.cpp
+    core/memory_tracking_tests.cpp
     core/os_tests.cpp
     core/pool_tests.cpp
     core/profiler_tests.cpp
