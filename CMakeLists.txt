@@ -703,6 +703,19 @@ set(BUILD_SHARED_LIBS ${ALPHAENGINE_BUILD_SHARED_LIBS_SAVED})
 set_property(DIRECTORY ${ktx_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
 target_link_libraries(alpha_assets PRIVATE ktx_read)
 
+# meshoptimizer — the cook step's mesh optimisation and level-of-detail
+# simplification (assets/mesh_optimize.hpp). Built as a static library
+# and linked privately: only the assets module calls it.
+FetchContent_Declare(
+    meshoptimizer
+    GIT_REPOSITORY https://github.com/zeux/meshoptimizer.git
+    GIT_TAG v0.24
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(meshoptimizer)
+set_property(DIRECTORY ${meshoptimizer_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
+target_link_libraries(alpha_assets PRIVATE meshoptimizer)
+
 # Lua 5.4 and sol2 — the embedded scripting behind runtime/scripting (the
 # script host and lua_behavior).
 #
@@ -855,7 +868,7 @@ function(alpha_system_includes)
     endforeach()
 endfunction()
 alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nlohmann_json glslang::glslang glslang::SPIRV
-    glslang::glslang-default-resource-limits GPUOpen::VulkanMemoryAllocator imgui ktx_read doctest::doctest)
+    glslang::glslang-default-resource-limits GPUOpen::VulkanMemoryAllocator imgui ktx_read meshoptimizer doctest::doctest)
 
 # Every module's sources and links are in place: add the include checks.
 alpha_add_module_include_checks()
