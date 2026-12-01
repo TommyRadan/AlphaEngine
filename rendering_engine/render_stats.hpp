@@ -44,10 +44,6 @@ namespace rendering_engine
         // per cascade).
         uint32_t shadow_culled{0};
 
-        // Caster / face pairs skipped by the point shadow pass across its
-        // six faces (a caster outside every face counts six times).
-        uint32_t point_shadow_culled{0};
-
         // Caster / tile pairs skipped by the local shadow pass because the
         // caster's bounds fell outside the tile's light frustum (a caster
         // outside every tile counts once per tile).

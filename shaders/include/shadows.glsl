@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// Shadow lookups against the directional and omni shadow maps and the
-// local-light shadow atlas the scene pass binds in set 0. Every function
+// Shadow lookups against the directional shadow map and the local-light
+// shadow atlas the scene pass binds in set 0. Every function
 // returns 1.0 for fully lit and 0.0 for fully shadowed, and only a light
 // with a shadow is ever occluded: every other light returns 1.0.
 #ifndef AE_SHADOWS_GLSL
@@ -44,35 +44,17 @@ layout(set = 0, binding = BINDING_SHADOW_MAP) uniform texture2DArray shadowMap_t
 layout(set = 0, binding = BINDING_SHADOW_MAP + BINDING_SAMPLER_OFFSET) uniform samplerShadow shadowMap_sampler;
 #define shadowMap sampler2DArrayShadow(shadowMap_texture, shadowMap_sampler)
 
-// Omni (point-light) shadow data, also owned by the scene pass: the six
-// face view-projections the point shadow pass rendered with, the
-// caster's world position (w = the faces' near plane) and params:
-// x enabled, y bias, z caster point-light index, w the faces' far plane.
-// The depth cube map follows: one face per +-X / +-Y / +-Z, each a
-// 90-degree perspective from the light, so a lookup direction selects
-// the face the hardware way and the receiver's depth in that face is
-// reconstructed from the near / far planes (point_face_depth) rather
-// than through the matrix.
-layout(set = 0, binding = BINDING_POINT_SHADOW, std140) uniform PointShadow
-{
-    mat4 faceViewProj[6];
-    vec4 lightPos;
-    vec4 params;
-} u_point_shadow;
-
-layout(set = 0, binding = BINDING_POINT_SHADOW_MAP) uniform textureCube pointShadowMap_texture;
-layout(set = 0, binding = BINDING_POINT_SHADOW_MAP + BINDING_SAMPLER_OFFSET) uniform sampler pointShadowMap_sampler;
-#define pointShadowMap samplerCube(pointShadowMap_texture, pointShadowMap_sampler)
-
 // The local-light shadow atlas, also owned by the scene pass: one depth
 // texture whose square tiles each hold one light's view (a spot light's
-// perspective map), and a storage buffer with an entry per tile, which a
-// shadowed local light names its first of in its packed entry
-// (LocalLight.position.w, -1 for none). Mirrors
+// perspective map, or one of a point light's six cube faces, +X, -X, +Y,
+// -Y, +Z, -Z, in consecutive tiles), and a storage buffer with an entry
+// per tile, which a shadowed local light names its first of in its packed
+// entry (LocalLight.position.w, -1 for none). Mirrors
 // rendering_engine::gpu_shadow_tile (lighting/packed_lights.hpp):
 //     viewProj  the light-space view-projection the tile was rendered with
 //     rect      the tile in atlas texture coordinates: xy corner, zw size
-//     params    x the receiver depth bias, y the atlas texel size
+//     params    x the receiver depth bias, y the atlas texel size, z the far
+//               plane
 struct ShadowTile
 {
     mat4 viewProj;
@@ -197,96 +179,57 @@ float directional_shadow(vec3 worldPosition, int lightIndex, vec3 N, vec3 L)
     return shadow;
 }
 
-// The window-space depth a face of the omni cube stores for a point at
-// distance z along that face's axis: the 90-degree perspective with the
-// pass's near / far planes, whose [0, 1] NDC depth the rasteriser stores
-// unchanged (see depth_utils.glsl). Every face has the same near and
-// far, so the depth depends only on the distance along the face axis,
-// never on which face or where within it.
-float point_face_depth(float z)
+// The cube face of a point light that holds direction d from the light:
+// the face of d's major axis, in the order +X, -X, +Y, -Y, +Z, -Z.
+int point_shadow_face(vec3 d)
 {
-    float n = u_point_shadow.lightPos.w;
-    float f = u_point_shadow.params.w;
-    return f / (f - n) - (f * n) / ((f - n) * max(z, n));
-}
-
-// The receiver's depth in the face a lookup direction lands on. The
-// cube map picks the face by the major axis of the direction, so the
-// receiver's coordinate along that axis is what the face compared
-// against; a kernel tap that crosses a face edge is then compared in
-// the neighbour's terms rather than mismatched.
-float point_receiver_depth(vec3 toFrag, vec3 dir)
-{
-    vec3 a = abs(dir);
-    float z;
+    vec3 a = abs(d);
     if (a.x >= a.y && a.x >= a.z)
     {
-        z = abs(toFrag.x);
+        return d.x >= 0.0 ? 0 : 1;
     }
-    else if (a.y >= a.z)
+    if (a.y >= a.z)
     {
-        z = abs(toFrag.y);
+        return d.y >= 0.0 ? 2 : 3;
     }
-    else
-    {
-        z = abs(toFrag.z);
-    }
-    return point_face_depth(z);
+    return d.z >= 0.0 ? 4 : 5;
 }
 
-// Omni shadow term for the fragment at worldPosition, lit by point light
-// lightIndex along L with shading normal N. Samples the depth cube along
-// (fragment - light) with a 3x3 PCF kernel stepped one face texel at a
-// time across the face the fragment lands on, and compares each tap
-// against the receiver depth reconstructed for the face the tap hits.
+// Point shadow term for the fragment at worldPosition, lit by point light
+// lightIndex along L with shading normal N: the tile of the cube face the
+// fragment lies in, if the light has tiles, with a 3x3 PCF kernel one tile
+// texel apart. Each face is rendered a little wider than its 90 degrees,
+// so the kernel at a face's edge still reads depth the face's view holds.
 float point_shadow(vec3 worldPosition, int lightIndex, vec3 N, vec3 L)
 {
-    if (u_point_shadow.params.x == 0.0 || lightIndex != int(u_point_shadow.params.z))
+    LocalLight light = point_light(lightIndex);
+    int firstTile = local_shadow_tile(light);
+    if (firstTile < 0)
     {
         return 1.0;
     }
-    vec3 toFrag = worldPosition - u_point_shadow.lightPos.xyz;
+    vec3 toFrag = worldPosition - light.position.xyz;
+    ShadowTile tile = shadow_tiles[firstTile + point_shadow_face(toFrag)];
+    // Past the far plane no face holds the receiver: unshadowed.
     vec3 a = abs(toFrag);
-    float major = max(a.x, max(a.y, a.z));
-    // Past the far plane no face holds the receiver: unshadowed, as
-    // the clipped projection was before.
-    if (major >= u_point_shadow.params.w)
+    if (max(a.x, max(a.y, a.z)) >= tile.params.z)
     {
         return 1.0;
     }
-
-    // The two axes spanning the face the fragment lands on. A face
-    // texel spans 2 * major / size world units at the fragment's
-    // distance, so the taps step by that much along them.
-    vec3 u;
-    vec3 v;
-    if (a.x >= a.y && a.x >= a.z)
+    vec3 coord = shadow_tile_coord(tile, worldPosition);
+    if (coord.z > 1.0)
     {
-        u = vec3(0.0, 1.0, 0.0);
-        v = vec3(0.0, 0.0, 1.0);
+        return 1.0;
     }
-    else if (a.y >= a.z)
-    {
-        u = vec3(1.0, 0.0, 0.0);
-        v = vec3(0.0, 0.0, 1.0);
-    }
-    else
-    {
-        u = vec3(1.0, 0.0, 0.0);
-        v = vec3(0.0, 1.0, 0.0);
-    }
-    float texel = 2.0 * major / float(textureSize(pointShadowMap, 0).x);
-
-    float bias = max(u_point_shadow.params.y * (1.0 - dot(N, L)), u_point_shadow.params.y * 0.1);
+    float bias = max(tile.params.x * (1.0 - dot(N, L)), tile.params.x * 0.1);
+    float texel = tile.params.y;
     float lit = 0.0;
     for (int x = -1; x <= 1; ++x)
     {
         for (int y = -1; y <= 1; ++y)
         {
-            vec3 dir = toFrag + (float(x) * u + float(y) * v) * texel;
-            float closest = texture(pointShadowMap, dir).r;
-            float receiver = point_receiver_depth(toFrag, dir);
-            lit += (receiver - bias > closest) ? 0.0 : 1.0;
+            float closest = shadow_atlas_depth(tile, coord.xy + vec2(x, y) * texel);
+            lit += (coord.z - bias > closest) ? 0.0 : 1.0;
         }
     }
     return lit / 9.0;

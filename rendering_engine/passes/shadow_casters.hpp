@@ -4,8 +4,7 @@
 /**
  * @file shadow_casters.hpp
  * @brief The instanced and skinned depth-only pipelines and the caster
- *        dispatch shared by the directional, omni and local-light shadow
- *        passes.
+ *        dispatch shared by the directional and local-light shadow passes.
  */
 
 #pragma once
@@ -255,8 +254,8 @@ namespace rendering_engine
     };
 
     /**
-     * @brief GPU culling for a shadow pass's views (cascades, cube faces or
-     *        atlas tiles): every view's casters in one cull plan, one
+     * @brief GPU culling for a shadow pass's views (cascades or atlas
+     *        tiles): every view's casters in one cull plan, one
      *        frustum-culling dispatch for all of them, and each view's walk.
      *
      * In prepare the pass hands each view's casters, in the order it draws

@@ -3,8 +3,8 @@
 
 #version 450
 
-// Vertex stage of the alpha-tested caster pipeline the directional, omni
-// and local-light shadow passes share: shadow.vert.glsl's transform, plus the
+// Vertex stage of the alpha-tested caster pipeline the directional and
+// local-light shadow passes share: shadow.vert.glsl's transform, plus the
 // texture coordinate shadow_alpha.frag.glsl samples the caster's albedo
 // alpha at. The caster's model matrix comes from its record in the
 // draw-data buffer (set 1), the one the scene pass reads for it.

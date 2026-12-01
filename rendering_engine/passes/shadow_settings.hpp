@@ -15,14 +15,15 @@ namespace rendering_engine
      *
      * The directional light casts through cascaded shadow maps: the camera's view depth, from its near plane out
      * to @ref distance, is split into @ref cascade_count slices (a log / uniform blend), each rendered into its
-     * own layer of one depth-array texture. The omni pass takes its face size from @ref resolution and every
-     * shadow pass its rasterizer slope bias from @ref slope_bias.
+     * own layer of one depth-array texture. Every shadow pass takes its rasterizer slope bias from
+     * @ref slope_bias.
      *
-     * Shadow-casting spot lights render into square tiles of one depth atlas of @ref atlas_size texels a
-     * side: each view gives its @ref max_shadowed_spot_lights most relevant ones a tile, the first of edge
-     * @ref spot_tile_size, the next two half of it, the four after them a quarter and so on, never below
-     * @ref min_tile_size; a light that finds no room at its edge takes a smaller tile, and one that fits
-     * nowhere, or is past the count, is lit unshadowed.
+     * Shadow-casting point and spot lights render into square tiles of one depth atlas of @ref atlas_size
+     * texels a side: each view gives its @ref max_shadowed_spot_lights most relevant spot lights a tile and
+     * its @ref max_shadowed_point_lights most relevant point lights six, one per cube face. The first light of
+     * each kind gets tiles of edge @ref spot_tile_size or @ref point_tile_size, the next two half of it, the
+     * four after them a quarter and so on, never below @ref min_tile_size; a light that finds no room at its
+     * edge takes smaller tiles, and one that fits nowhere, or is past the count, is lit unshadowed.
      */
     struct shadow_settings
     {
@@ -35,9 +36,12 @@ namespace rendering_engine
         /** @brief Upper bound of @ref max_shadowed_spot_lights. */
         static constexpr unsigned int max_spot_shadow_count = 8;
 
+        /** @brief Upper bound of @ref max_shadowed_point_lights. */
+        static constexpr unsigned int max_point_shadow_count = 4;
+
         /**
-         * @brief Edge length, in texels, of each directional cascade's square depth map; each omni cube face
-         *        gets half of it. Clamped to the device's texture-size limit.
+         * @brief Edge length, in texels, of each directional cascade's square depth map. Clamped to the
+         *        device's texture-size limit.
          */
         unsigned int resolution{2048};
 
@@ -75,7 +79,13 @@ namespace rendering_engine
         /** @brief The smallest atlas tile a shadowed light is given before it loses its shadow. */
         unsigned int min_tile_size{128};
 
+        /** @brief Edge length, in texels, of each cube-face tile of the most relevant shadowed point light. */
+        unsigned int point_tile_size{1024};
+
         /** @brief Spot lights a view shadows at most, 0 to @ref max_spot_shadow_count. */
         unsigned int max_shadowed_spot_lights{4};
+
+        /** @brief Point lights a view shadows at most, 0 to @ref max_point_shadow_count. */
+        unsigned int max_shadowed_point_lights{4};
     };
 } // namespace rendering_engine

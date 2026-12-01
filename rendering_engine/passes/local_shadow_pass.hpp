@@ -20,29 +20,44 @@
 namespace rendering_engine
 {
     /**
-     * @brief The local-light shadow pass: every shadowed spot light of the
-     *        view, each in its own tile of one depth atlas.
+     * @brief The local-light shadow pass: every shadowed point and spot
+     *        light of the view, each in tiles of its own in one depth atlas.
      *
      * Runs ahead of the @ref scene_pass. The atlas is one square
      * @c depth32_float texture of @ref shadow_settings::atlas_size texels a
      * side, owned by the pass and shared by its views, each of which keeps
      * its own tiles (a @ref shadow_atlas_assignment in its view state, so a
-     * light keeps its tile from one frame to the next). Each frame the pass
-     * takes the view's shadow-casting spot lights, the most relevant first
-     * (@ref view_lights::shadow_casters), up to
-     * @ref shadow_settings::max_shadowed_spot_lights; asks a tile for each,
-     * whose edge halves with the light's rank (@ref shadow_atlas_tile_size);
-     * and renders the scene's depth from each light that got one into its
-     * tile, through a viewport and scissor over the tile in one render pass
-     * that clears the atlas. A spot light's tile holds a perspective view
-     * whose vertical field of view is twice the light's outer cone
-     * half-angle, so the tile exactly covers the cone, and whose far plane
-     * follows the light's @ref spot_light::range (a fixed default when the
-     * range is 0, "no cutoff").
+     * light keeps its tiles from one frame to the next). Each frame the
+     * pass takes the view's shadow-casting point and spot lights, the most
+     * relevant first (@ref view_lights::shadow_casters), up to
+     * @ref shadow_settings::max_shadowed_point_lights and
+     * @ref shadow_settings::max_shadowed_spot_lights; asks tiles for each
+     * (one for a spot light, six for a point light) whose edge halves with
+     * the light's rank among the lights of its kind
+     * (@ref shadow_atlas_tile_size); and renders the scene's depth from each
+     * light that got them into its tiles, through a viewport over each tile
+     * in one render pass that clears the atlas. A spot light's tile holds a
+     * perspective view whose vertical field of view is twice the light's
+     * outer cone half-angle, so the tile exactly covers the cone. A point
+     * light's six tiles hold the six faces of a cube around it, +X, -X, +Y,
+     * -Y, +Z, -Z, each a perspective view a little wider than 90 degrees, so
+     * the face proper is surrounded by a band of @ref point_face_guard
+     * texels its neighbours also cover and a PCF kernel at the face's edge
+     * reads depth from the tile rather than across into another light's.
+     * Six tiles rather than a cube-map array: the atlas is one 2D depth
+     * texture the RHI renders into a rectangle of and samples like any
+     * other, every light's tiles can take the size its priority earns, and
+     * a spot light and a point light share the same room. Every view's far plane follows
+     * the light's range (a fixed default when the range is 0, "no
+     * cutoff"). Spot views draw every face of a caster, as single-sided
+     * geometry such as a ground plane must still occlude; point faces draw
+     * the faces turned toward the light only, so a light inside a closed
+     * mesh (an emissive bulb) does not shadow everything around it.
      *
      * It publishes the atlas, a storage buffer of the view's tiles
      * (@ref gpu_shadow_tile: each tile's light-space view-projection, its
-     * rectangle of the atlas and the receiver bias) and, for each light
+     * rectangle of the atlas, the receiver bias and the far plane) and, for
+     * each light
      * with a tile, its index among the view's packed local lights and its
      * first tile, as @ref frame_resources::local_shadows; the scene pass
      * writes the first tile into the light's entry, binds the atlas and
@@ -65,7 +80,7 @@ namespace rendering_engine
     struct local_shadow_pass : pass
     {
         // @p settings supplies the atlas size, the tile sizes, the shadowed
-        // light count and the rasteriser slope bias; all are fixed for the
+        // light counts and the rasteriser slope bias; all are fixed for the
         // pass's lifetime.
         // @p use_gpu_culling draws the casters through GPU culling
         // (@ref shadow_culling) where the device supports it.
@@ -112,17 +127,52 @@ namespace rendering_engine
             return m_atlas_size;
         }
 
+        /**
+         * @brief The texels around a point light's cube face in its tile:
+         *        the face's view is widened so the face proper lies this far
+         *        inside the tile's edges on every side.
+         */
+        static constexpr uint32_t point_face_guard = 2;
+
     private:
         struct view_state;
 
-        // One tile this frame: the light it shadows and where it lies.
+        // The depth-only pipelines one kind of light's tiles draw their
+        // casters with: the single-draw one and its instanced, skinned and
+        // alpha-tested twins, all with one rasteriser state.
+        struct caster_pipelines
+        {
+            gpu::pipeline single{};
+            instanced_shadow_pipeline instanced{};
+            skinned_shadow_pipeline skinned{};
+            // Built on the first alpha-tested caster (see shadow_casters.hpp).
+            alpha_tested_shadow_pipeline alpha_tested{};
+        };
+
+        // One tile this frame: where it lies, the view it holds and the
+        // pipelines its casters draw with.
         struct tile_view
         {
             shadow_atlas_tile tile{};
             core::math::mat4 view_projection{};
             core::math::frustum frustum{};
             uint32_t light_offset{0};
+            caster_pipelines* pipelines{nullptr};
         };
+
+        // Builds @p out over the pass's layouts with @p rasterizer and the
+        // rest of the depth-only state every tile shares.
+        void create_pipelines(caster_pipelines& out,
+                              const gpu::rasterizer_state& rasterizer,
+                              const gpu::depth_bias_state& depth_bias);
+        void destroy_pipelines(caster_pipelines& pipelines);
+
+        // Adds a tile holding @p view_projection, its entry in the tiles
+        // buffer (with @p far_plane) and its culling view.
+        void add_tile(const shadow_atlas_tile& tile,
+                      const core::math::mat4& view_projection,
+                      float far_plane,
+                      caster_pipelines& pipelines);
 
         // The device this pass creates its resources on and releases them
         // through; handed in by the renderer and outlives the pass.
@@ -135,8 +185,10 @@ namespace rendering_engine
         // What the settings fix for the pass's lifetime.
         uint32_t m_atlas_size{0};
         uint32_t m_spot_tile_size{0};
+        uint32_t m_point_tile_size{0};
         uint32_t m_min_tile_size{0};
         uint32_t m_max_spot_lights{0};
+        uint32_t m_max_point_lights{0};
 
         // The depth atlas and the depth-only target over it. The atlas is
         // owned here (the target imports it), so it is released after it.
@@ -144,15 +196,12 @@ namespace rendering_engine
         gpu::render_target m_target{};
 
         gpu::shader_module m_vertex_shader{};
-        gpu::pipeline m_pipeline{};
 
-        // The instanced twin of @ref m_pipeline for instanced casters;
-        // shares the fixed-function state.
-        instanced_shadow_pipeline m_instanced{};
-        // Built on the first alpha-tested caster (see shadow_casters.hpp).
-        alpha_tested_shadow_pipeline m_alpha_tested{};
-        // The skinned twin of @ref m_pipeline for skinned casters.
-        skinned_shadow_pipeline m_skinned{};
+        // What a spot light's tile draws with (both faces of every
+        // triangle) and what a point light's tiles draw with (the faces
+        // turned toward the light).
+        caster_pipelines m_spot_pipelines{};
+        caster_pipelines m_point_pipelines{};
 
         // Per-tile bind group (slot 0): the light-space view-projection at
         // binding 0, over the device's upload buffer and bound with each

@@ -24,8 +24,6 @@ target_sources(alpha_render PRIVATE
     pass_list.hpp
     pass_view_state.cpp
     pass_view_state.hpp
-    point_shadow_pass.cpp
-    point_shadow_pass.hpp
     projection_jitter.cpp
     projection_jitter.hpp
     resource_store.cpp

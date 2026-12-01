@@ -4,7 +4,9 @@
 #include <rendering_engine/passes/local_shadow_pass.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cmath>
 
 #include <core/profiler.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
@@ -15,6 +17,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
@@ -22,7 +25,7 @@ namespace
 {
     namespace math = core::math;
 
-    // A spot light's frustum: the vertical FOV is twice the light's outer
+    // A spot light's view: the vertical FOV is twice the light's outer
     // cone half-angle, so its tile exactly covers the cone and no texels
     // are spent outside it. Clamped away from the edges (a cone must be
     // narrower than a hemisphere for a perspective projection to make
@@ -42,8 +45,10 @@ namespace
     // detaching contact shadows.
     constexpr float shadow_depth_bias_constant = 1.0f;
 
-    // The far plane for a light: its range, or the default when it has no
-    // cutoff. Never closer than the near plane.
+    // The far plane for a light's views: its range, or the default when it
+    // has no cutoff. Nothing beyond the range receives the light, so
+    // nothing beyond it needs a shadow, and the depth precision is spent
+    // on the volume the light reaches. Never closer than the near plane.
     float far_plane(const rendering_engine::light_proxy& light)
     {
         const float far = light.range > 0.0f ? light.range : default_light_far;
@@ -52,8 +57,37 @@ namespace
 
     constexpr uint32_t light_frame_binding = 0;
 
-    // The tiles a view's buffer holds: one per spot light it may shadow.
-    constexpr uint32_t max_tiles = rendering_engine::max_local_shadow_lights;
+    // One culling view per tile.
+    static_assert(rendering_engine::max_local_shadow_tiles <= rendering_engine::max_cull_views,
+                  "every tile of a view fits one cull plan");
+
+    // The look direction and up of each cube face a point light renders,
+    // in the order +X, -X, +Y, -Y, +Z, -Z, which the lit shaders pick a
+    // face in (point_shadow_face in shadows.glsl).
+    struct face_basis
+    {
+        math::vec3 dir;
+        math::vec3 up;
+    };
+
+    constexpr std::array<face_basis, rendering_engine::point_shadow_face_count> face_bases = {{
+        {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+        {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+        {{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+        {{0.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+        {{0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}},
+        {{0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}},
+    }};
+
+    // The field of view of a cube face rendered into a tile of @p size
+    // texels with @p guard texels round the face proper: a 90-degree face
+    // spans size - 2 * guard texels, so the view's half-angle tangent is
+    // size / (size - 2 * guard).
+    float face_fov(uint32_t size, uint32_t guard)
+    {
+        const float inner = static_cast<float>(size > 4 * guard ? size - 2 * guard : size / 2);
+        return 2.0f * std::atan(static_cast<float>(size) / inner);
+    }
 } // namespace
 
 namespace rendering_engine
@@ -68,7 +102,7 @@ namespace rendering_engine
             assignment.configure(atlas_size, min_tile_size);
 
             gpu::buffer_descriptor descriptor{};
-            descriptor.size = static_cast<size_t>(max_tiles) * sizeof(gpu_shadow_tile);
+            descriptor.size = static_cast<size_t>(max_local_shadow_tiles) * sizeof(gpu_shadow_tile);
             descriptor.usage = gpu::buffer_usage_storage;
             descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
             tiles = gpu.create_buffer(descriptor);
@@ -114,7 +148,9 @@ namespace rendering_engine
         m_atlas_size = std::bit_floor(atlas_size);
         m_min_tile_size = std::min(std::bit_floor(std::max(settings.min_tile_size, 1u)), m_atlas_size);
         m_spot_tile_size = std::clamp(settings.spot_tile_size, m_min_tile_size, m_atlas_size);
-        m_max_spot_lights = std::min(settings.max_shadowed_spot_lights, max_local_shadow_lights);
+        m_point_tile_size = std::clamp(settings.point_tile_size, m_min_tile_size, m_atlas_size);
+        m_max_spot_lights = std::min(settings.max_shadowed_spot_lights, shadow_settings::max_spot_shadow_count);
+        m_max_point_lights = std::min(settings.max_shadowed_point_lights, shadow_settings::max_point_shadow_count);
 
         // The atlas, sampled by the lit materials with nearest, clamped
         // sampling (they run their own PCF over raw depth, kept inside each
@@ -166,14 +202,36 @@ namespace rendering_engine
         light_bind_group_descriptor.entries.push_back(light_slot);
         m_light_bind_group = gpu.create_bind_group(light_bind_group_descriptor);
 
-        // Depth-only opaque draw: position-only vertex stream (offset 0
-        // of every mesh's vertex record), depth tested and written, no
-        // blend, no culling so single-sided geometry such as the ground
-        // plane still occludes. The rasteriser's slope-scaled depth bias
-        // pushes each caster's stored depth away from the light in
-        // proportion to its slope, so grazing faces do not self-shadow;
+        // Depth tested and written, with the rasteriser's slope-scaled
+        // depth bias pushing each caster's stored depth away from the light
+        // in proportion to its slope, so grazing faces do not self-shadow;
         // the lit shader's receiver-side bias stays on top of it for the
-        // PCF kernel.
+        // PCF kernel. A spot light's tile draws both faces of every
+        // triangle, so single-sided geometry such as a ground plane still
+        // occludes; a point light's tiles draw the faces turned toward the
+        // light, so a light inside a closed mesh (the emissive bulb it
+        // stands for) is not shadowed by it everywhere. Both assume
+        // outward, counter-clockwise winding.
+        gpu::depth_bias_state depth_bias{};
+        depth_bias.enabled = true;
+        depth_bias.constant = shadow_depth_bias_constant;
+        depth_bias.slope = std::max(settings.slope_bias, 0.0f);
+
+        gpu::rasterizer_state rasterizer{};
+        rasterizer.front = gpu::front_face::counter_clockwise;
+        rasterizer.polygon = gpu::polygon_mode::fill;
+        rasterizer.cull = gpu::cull_mode::none;
+        create_pipelines(m_spot_pipelines, rasterizer, depth_bias);
+        rasterizer.cull = gpu::cull_mode::back;
+        create_pipelines(m_point_pipelines, rasterizer, depth_bias);
+    }
+
+    void local_shadow_pass::create_pipelines(caster_pipelines& out,
+                                             const gpu::rasterizer_state& rasterizer,
+                                             const gpu::depth_bias_state& depth_bias)
+    {
+        // Depth-only opaque draw: position-only vertex stream (offset 0 of
+        // every mesh's vertex record), depth tested and written, no blend.
         gpu::vertex_buffer_layout vertex_layout{};
         vertex_layout.stride = 0;
         vertex_layout.attributes.push_back({0, 3, gpu::scalar_type::float32, 0});
@@ -185,16 +243,6 @@ namespace rendering_engine
 
         gpu::blend_state blend{};
         blend.enabled = false;
-
-        gpu::rasterizer_state rasterizer{};
-        rasterizer.cull = gpu::cull_mode::none;
-        rasterizer.front = gpu::front_face::counter_clockwise;
-        rasterizer.polygon = gpu::polygon_mode::fill;
-
-        gpu::depth_bias_state depth_bias{};
-        depth_bias.enabled = true;
-        depth_bias.constant = shadow_depth_bias_constant;
-        depth_bias.slope = std::max(settings.slope_bias, 0.0f);
 
         gpu::pipeline_descriptor pipeline_descriptor{};
         pipeline_descriptor.vertex_shader = m_vertex_shader;
@@ -209,27 +257,33 @@ namespace rendering_engine
         pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
         // It renders the depth32f atlas alone.
         pipeline_descriptor.attachments = {gpu::attachment_formats::depth_only(gpu::texture_format::depth32_float)};
-        m_pipeline = gpu.create_pipeline(pipeline_descriptor);
+        out.single = m_device->create_pipeline(pipeline_descriptor);
 
-        m_instanced = create_instanced_shadow_pipeline(
+        out.instanced = create_instanced_shadow_pipeline(
             *m_device, m_light_layout, m_draw_layout, depth, blend, rasterizer, depth_bias);
-        m_skinned = create_skinned_shadow_pipeline(
+        out.skinned = create_skinned_shadow_pipeline(
             *m_device, m_light_layout, m_draw_layout, depth, blend, rasterizer, depth_bias);
-        m_alpha_tested =
+        out.alpha_tested =
             make_alpha_tested_shadow_pipeline(m_light_layout, m_draw_layout, depth, blend, rasterizer, depth_bias);
+    }
+
+    void local_shadow_pass::destroy_pipelines(caster_pipelines& pipelines)
+    {
+        destroy_instanced_shadow_pipeline(*m_device, pipelines.instanced);
+        destroy_skinned_shadow_pipeline(*m_device, pipelines.skinned);
+        destroy_alpha_tested_shadow_pipeline(*m_device, pipelines.alpha_tested);
+        if (pipelines.single.valid())
+        {
+            m_device->destroy(pipelines.single);
+            pipelines.single = {};
+        }
     }
 
     local_shadow_pass::~local_shadow_pass()
     {
         auto& gpu = *m_device;
-        destroy_instanced_shadow_pipeline(*m_device, m_instanced);
-        destroy_skinned_shadow_pipeline(*m_device, m_skinned);
-        destroy_alpha_tested_shadow_pipeline(*m_device, m_alpha_tested);
-        if (m_pipeline.valid())
-        {
-            gpu.destroy(m_pipeline);
-            m_pipeline = {};
-        }
+        destroy_pipelines(m_spot_pipelines);
+        destroy_pipelines(m_point_pipelines);
         if (m_light_bind_group.valid())
         {
             gpu.destroy(m_light_bind_group);
@@ -273,6 +327,35 @@ namespace rendering_engine
         return m_caster_mask;
     }
 
+    void local_shadow_pass::add_tile(const shadow_atlas_tile& tile,
+                                     const core::math::mat4& view_projection,
+                                     float far_plane,
+                                     caster_pipelines& pipelines)
+    {
+        const float texel = 1.0f / static_cast<float>(m_atlas_size);
+
+        tile_view view{};
+        view.tile = tile;
+        view.view_projection = view_projection;
+        view.frustum = math::frustum::from_view_projection(view_projection);
+        view.light_offset = gpu::upload(*m_device, view_projection.data(), sizeof(math::mat4)).dynamic_offset();
+        view.pipelines = &pipelines;
+
+        gpu_shadow_tile entry{};
+        entry.view_projection = view_projection;
+        entry.rect[0] = static_cast<float>(tile.x) * texel;
+        entry.rect[1] = static_cast<float>(tile.y) * texel;
+        entry.rect[2] = static_cast<float>(tile.size) * texel;
+        entry.rect[3] = entry.rect[2];
+        entry.params[0] = shadow_bias;
+        entry.params[1] = texel;
+        entry.params[2] = far_plane;
+
+        m_tile_entries.push_back(entry);
+        m_view_projections.push_back(view_projection);
+        m_tiles.push_back(view);
+    }
+
     void local_shadow_pass::prepare(const frame_context& ctx)
     {
         view_state& state =
@@ -290,9 +373,10 @@ namespace rendering_engine
         state.light_count = 0;
         state.unshadowed = 0;
 
-        // The view's shadow-casting spot lights, the most relevant first, up
-        // to the count the settings allow; each asks for a tile whose edge
-        // halves with its rank.
+        // The view's shadow-casting point and spot lights, the most relevant
+        // first, up to the count the settings allow of each kind: a spot
+        // light asks for one tile, a point light for six, whose edge halves
+        // with the light's rank among the lights of its kind.
         m_requests.clear();
         std::vector<const local_shadow_caster*>& casters = m_casters;
         casters.clear();
@@ -300,30 +384,28 @@ namespace rendering_engine
             ctx.selected_lights != nullptr ? static_cast<uint32_t>(ctx.selected_lights->point.size()) : 0u;
         if (ctx.selected_lights != nullptr)
         {
+            uint32_t spots = 0;
+            uint32_t points = 0;
             for (const local_shadow_caster& caster : ctx.selected_lights->shadow_casters)
             {
-                if (caster.light->type != light_type::spot)
-                {
-                    continue;
-                }
-                if (casters.size() >= m_max_spot_lights)
+                const bool point = caster.light->type == light_type::point;
+                uint32_t& rank = point ? points : spots;
+                if (rank >= (point ? m_max_point_lights : m_max_spot_lights))
                 {
                     ++state.unshadowed;
                     continue;
                 }
-                const auto rank = static_cast<uint32_t>(casters.size());
-                m_requests.push_back({caster.key, 1, shadow_atlas_tile_size(m_spot_tile_size, rank, m_min_tile_size)});
+                const uint32_t base = point ? m_point_tile_size : m_spot_tile_size;
+                const uint32_t tiles = point ? static_cast<uint32_t>(point_shadow_face_count) : 1u;
+                m_requests.push_back({caster.key, tiles, shadow_atlas_tile_size(base, rank, m_min_tile_size)});
                 casters.push_back(&caster);
+                ++rank;
             }
         }
         state.assignment.assign(m_requests, m_grants);
 
-        // Each light with a tile: its view-projection (the vertical FOV
-        // twice the outer cone half-angle, clamped away from the degenerate
-        // edges, the far plane its range, the basis on the engine up axis,
-        // which reference_up swaps for a horizontal one when the light
-        // points straight up or down), its tile entry and its culling view.
-        const float texel = 1.0f / static_cast<float>(m_atlas_size);
+        // Each light with tiles: its views, their tile entries and their
+        // culling views, in the order the lights were ranked.
         for (std::size_t i = 0; i < casters.size(); ++i)
         {
             const shadow_atlas_grant& grant = m_grants[i];
@@ -333,32 +415,35 @@ namespace rendering_engine
                 continue;
             }
             const light_proxy& light = *casters[i]->light;
+            const float far = far_plane(light);
+            const auto first_tile = static_cast<int32_t>(m_tile_entries.size());
+            if (light.type == light_type::point)
+            {
+                // Six faces a little wider than 90 degrees, so each face
+                // proper sits point_face_guard texels inside its tile.
+                const math::mat4 projection =
+                    math::perspective(face_fov(grant.tile_size, point_face_guard), 1.0f, light_near, far);
+                for (int face = 0; face < point_shadow_face_count; ++face)
+                {
+                    const face_basis& basis = face_bases[static_cast<std::size_t>(face)];
+                    const math::mat4 view = math::look_at(light.position, light.position + basis.dir, basis.up);
+                    add_tile(grant.tiles[static_cast<std::size_t>(face)], projection * view, far, m_point_pipelines);
+                }
+                state.lights[state.light_count++] = {casters[i]->index, first_tile};
+                continue;
+            }
+
+            // A spot light's view: the vertical FOV twice the outer cone
+            // half-angle, clamped away from the degenerate edges, the basis
+            // on the engine up axis, which reference_up swaps for a
+            // horizontal one when the light points straight up or down.
             const math::vec3 dir = math::normalize(light.direction);
             const math::vec3 up = math::reference_up(dir);
             const float outer = std::clamp(light.outer_angle, min_outer_angle, max_outer_angle);
             const math::mat4 view = math::look_at(light.position, light.position + dir, up);
-            const math::mat4 projection = math::perspective(outer * 2.0f, 1.0f, light_near, far_plane(light));
-
-            tile_view tile{};
-            tile.tile = grant.tiles[0];
-            tile.view_projection = projection * view;
-            tile.frustum = math::frustum::from_view_projection(tile.view_projection);
-            tile.light_offset = gpu::upload(gpu, tile.view_projection.data(), sizeof(math::mat4)).dynamic_offset();
-
-            gpu_shadow_tile entry{};
-            entry.view_projection = tile.view_projection;
-            entry.rect[0] = static_cast<float>(tile.tile.x) * texel;
-            entry.rect[1] = static_cast<float>(tile.tile.y) * texel;
-            entry.rect[2] = static_cast<float>(tile.tile.size) * texel;
-            entry.rect[3] = entry.rect[2];
-            entry.params[0] = shadow_bias;
-            entry.params[1] = texel;
-
-            state.lights[state.light_count++] = {point_count + casters[i]->index,
-                                                 static_cast<int32_t>(m_tile_entries.size())};
-            m_tile_entries.push_back(entry);
-            m_view_projections.push_back(tile.view_projection);
-            m_tiles.push_back(tile);
+            const math::mat4 projection = math::perspective(outer * 2.0f, 1.0f, light_near, far);
+            add_tile(grant.tiles[0], projection * view, far, m_spot_pipelines);
+            state.lights[state.light_count++] = {point_count + casters[i]->index, first_tile};
         }
 
         if (!m_tile_entries.empty())
@@ -407,7 +492,8 @@ namespace rendering_engine
                 m_items.push_back(draw.item);
                 m_item_bounds.push_back(draw.bounds);
                 m_item_bounded.push_back(draw.bounded ? 1 : 0);
-                prepare_alpha_tested_shadow_pipeline(*m_device, m_alpha_tested, draw.item);
+                prepare_alpha_tested_shadow_pipeline(*m_device, m_spot_pipelines.alpha_tested, draw.item);
+                prepare_alpha_tested_shadow_pipeline(*m_device, m_point_pipelines.alpha_tested, draw.item);
             }
         }
 
@@ -431,7 +517,7 @@ namespace rendering_engine
                 }
                 reaching.push_back(static_cast<uint32_t>(i));
             }
-            m_culling->add_view(m_items, reaching, m_item_bounds, m_item_bounded, &m_alpha_tested);
+            m_culling->add_view(m_items, reaching, m_item_bounds, m_item_bounded, &m_tiles[t].pipelines->alpha_tested);
         }
         m_culling->upload(m_view_projections);
         publish(ctx, state);
@@ -477,13 +563,14 @@ namespace rendering_engine
             const auto size = static_cast<int>(tile.tile.size);
             pass_encoder->set_viewport(x, y, size, size);
 
+            const caster_pipelines& pipelines = *tile.pipelines;
             shadow_caster_dispatch dispatch(*pass_encoder,
-                                            m_pipeline,
-                                            m_instanced.pipeline,
-                                            m_skinned.pipeline,
+                                            pipelines.single,
+                                            pipelines.instanced.pipeline,
+                                            pipelines.skinned.pipeline,
                                             m_light_bind_group,
                                             tile.light_offset,
-                                            &m_alpha_tested);
+                                            &pipelines.alpha_tested);
             if (m_culling->active())
             {
                 m_culling->draw_view(dispatch, m_items, static_cast<uint32_t>(t));

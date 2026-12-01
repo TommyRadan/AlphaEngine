@@ -29,11 +29,12 @@ namespace rendering_engine
         float linear_attenuation{0.0f};
         float quadratic_attenuation{1.0f};
 
-        // When true this light renders an omni (six-face) shadow map from its
-        // position and the lit materials sample it to occlude its contribution.
-        // Only one point light casts: the view's most relevant
-        // shadow-casting one (see rendering_engine::view_lights); the rest
-        // light without casting.
+        // When true this light renders its depth from its position into six
+        // tiles of the shadow atlas, one per cube face, and the lit materials
+        // sample them to occlude its contribution. The view's most relevant
+        // shadow-casting point lights cast, as many as the shadow settings
+        // allow and the atlas holds (see rendering_engine::view_lights); the
+        // rest light without casting.
         bool cast_shadow{false};
     };
 } // namespace rendering_engine

@@ -72,18 +72,6 @@ namespace rendering_engine
         constexpr size_t shadow_ubo_size = shadow_ubo_floats * sizeof(float);
         static_assert(max_shadow_cascades <= 4, "splitDepths / cascadeBias hold one vec4 lane per cascade");
 
-        // Omni (point-light) shadow data also shares the per-frame group:
-        // the UBO plus the depth cube map.
-        constexpr uint32_t point_shadow_binding = gpu::shader_bindings::point_shadow;
-        constexpr uint32_t point_shadow_map_binding = gpu::shader_bindings::point_shadow_map;
-
-        // std140 layout of the PointShadow block: mat4 faceViewProj[6] at
-        // offset 0 (384 bytes), vec4 lightPos at 384 (xyz position, w the
-        // faces' near plane), vec4 params at 400 (x enabled, y bias,
-        // z caster point index, w the faces' far plane). 416 bytes total.
-        constexpr size_t point_shadow_ubo_size =
-            point_shadow_face_count * sizeof(core::math::mat4) + 2 * 4 * sizeof(float);
-
         // The local-light shadow atlas and the storage buffer of its tiles
         // share the per-frame group too; each shadowed local light names
         // its first tile in its packed entry.
@@ -150,7 +138,6 @@ namespace rendering_engine
         // not published).
         gpu::texture bound_shadow_map{};
         gpu::sampler bound_shadow_sampler{};
-        gpu::texture bound_point_shadow_map{};
         gpu::texture bound_shadow_atlas{};
         gpu::buffer bound_shadow_tiles{};
         light_cluster_data bound_clusters{};
@@ -206,13 +193,6 @@ namespace rendering_engine
         gpu::bind_group_layout_entry shadow_map_entry{shadow_map_binding, gpu::binding_kind::texture};
         shadow_map_entry.dimension = gpu::texture_dimension::d2_array;
         frame_layout_descriptor.entries.push_back(shadow_map_entry);
-        frame_layout_descriptor.entries.push_back(frame_block(point_shadow_binding));
-        // The omni shadow is a depth cube (samplerCube in the shaders), so
-        // the layout says so and a device that substitutes a placeholder
-        // for an unset slot picks a cube.
-        gpu::bind_group_layout_entry point_shadow_map_entry{point_shadow_map_binding, gpu::binding_kind::texture};
-        point_shadow_map_entry.dimension = gpu::texture_dimension::cube;
-        frame_layout_descriptor.entries.push_back(point_shadow_map_entry);
         frame_layout_descriptor.entries.push_back({local_shadow_tiles_binding, gpu::binding_kind::storage_buffer});
         frame_layout_descriptor.entries.push_back({local_shadow_atlas_binding, gpu::binding_kind::texture});
         m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor);
@@ -251,7 +231,6 @@ namespace rendering_engine
     void scene_pass::update_frame_bind_groups(view_state& state,
                                               const light_cluster_data& clusters,
                                               const directional_shadow_data* shadow,
-                                              const point_shadow_data* point_shadow,
                                               const local_shadow_data* local_shadows)
     {
         // The shadow maps (and the directional comparison sampler) this
@@ -262,14 +241,12 @@ namespace rendering_engine
         // slices of the device's upload buffer, which never changes.
         const gpu::texture shadow_map = shadow != nullptr ? shadow->map : gpu::texture{};
         const gpu::sampler shadow_sampler = shadow != nullptr ? shadow->sampler : gpu::sampler{};
-        const gpu::texture point_shadow_map = point_shadow != nullptr ? point_shadow->map : gpu::texture{};
         const gpu::texture shadow_atlas = local_shadows != nullptr ? local_shadows->atlas : gpu::texture{};
         const gpu::buffer shadow_tiles = local_shadows != nullptr ? local_shadows->tiles : m_no_shadow_tiles;
         if (state.frame_bind_group.valid() && shadow_map == state.bound_shadow_map &&
-            shadow_sampler == state.bound_shadow_sampler && point_shadow_map == state.bound_point_shadow_map &&
-            shadow_atlas == state.bound_shadow_atlas && shadow_tiles == state.bound_shadow_tiles &&
-            clusters.params == state.bound_clusters.params && clusters.clusters == state.bound_clusters.clusters &&
-            clusters.indices == state.bound_clusters.indices)
+            shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
+            shadow_tiles == state.bound_shadow_tiles && clusters.params == state.bound_clusters.params &&
+            clusters.clusters == state.bound_clusters.clusters && clusters.indices == state.bound_clusters.indices)
         {
             return;
         }
@@ -337,22 +314,6 @@ namespace rendering_engine
         shadow_sampler_slot.sampler_value = shadow_sampler;
         frame_bind_group_descriptor.entries.push_back(shadow_sampler_slot);
 
-        gpu::binding_value point_shadow_slot{};
-        point_shadow_slot.binding = point_shadow_binding;
-        point_shadow_slot.kind = gpu::binding_kind::uniform_buffer;
-        point_shadow_slot.buffer_value = gpu.upload_buffer();
-        point_shadow_slot.size = point_shadow_ubo_size;
-        frame_bind_group_descriptor.entries.push_back(point_shadow_slot);
-
-        // The omni depth cube is owned by the point shadow pass. An invalid
-        // handle (nothing published) binds nothing and the lit shader's
-        // enabled flag keeps it unsampled.
-        gpu::binding_value point_map_slot{};
-        point_map_slot.binding = point_shadow_map_binding;
-        point_map_slot.kind = gpu::binding_kind::texture;
-        point_map_slot.texture_value = point_shadow_map;
-        frame_bind_group_descriptor.entries.push_back(point_map_slot);
-
         // The atlas and its tiles are owned by the local shadow pass. With
         // nothing published no light names a tile, so the lit shaders read
         // neither; the atlas binds nothing (a placeholder) and the tiles
@@ -373,7 +334,6 @@ namespace rendering_engine
 
         state.bound_shadow_map = shadow_map;
         state.bound_shadow_sampler = shadow_sampler;
-        state.bound_point_shadow_map = point_shadow_map;
         state.bound_shadow_atlas = shadow_atlas;
         state.bound_shadow_tiles = shadow_tiles;
         state.bound_clusters = clusters;
@@ -382,7 +342,6 @@ namespace rendering_engine
     void scene_pass::upload_frame_blocks(view_state& state,
                                          const frame_context& ctx,
                                          const directional_shadow_data* shadow,
-                                         const point_shadow_data* point_shadow,
                                          const local_shadow_data* local_shadows)
     {
         auto& gpu = *m_device;
@@ -470,31 +429,6 @@ namespace rendering_engine
         }
         m_frame_offsets[2] = gpu::upload(gpu, shadow_payload.data(), shadow_ubo_size).dynamic_offset();
 
-        // Upload the omni shadow block: six face matrices, the light position
-        // with the faces' near plane, and {enabled, bias, caster point index,
-        // far plane}. enabled stays 0 with no caster so the lit shader skips
-        // the (cleared) cube.
-        std::array<float, 104> point_shadow_payload{};
-        if (point_shadow != nullptr && point_shadow->active)
-        {
-            for (int face = 0; face < point_shadow_face_count; ++face)
-            {
-                std::memcpy(point_shadow_payload.data() + face * 16,
-                            point_shadow->face_view_projection[static_cast<size_t>(face)].data(),
-                            sizeof(core::math::mat4));
-            }
-            const auto& pos = point_shadow->light_position;
-            point_shadow_payload[96] = pos.x;
-            point_shadow_payload[97] = pos.y;
-            point_shadow_payload[98] = pos.z;
-            point_shadow_payload[99] = point_shadow->near_plane;
-            point_shadow_payload[100] = 1.0f; // enabled
-            point_shadow_payload[101] = point_shadow->depth_bias;
-            point_shadow_payload[102] = static_cast<float>(point_shadow->light_index);
-            point_shadow_payload[103] = point_shadow->far_plane;
-        }
-        m_frame_offsets[3] = gpu::upload(gpu, point_shadow_payload.data(), point_shadow_ubo_size).dynamic_offset();
-
         for (size_t block = 1; block < scene_frame_block_count; ++block)
         {
             m_overlay_frame_offsets[block] = m_frame_offsets[block];
@@ -521,15 +455,13 @@ namespace rendering_engine
         // maps, fits and culling tallies feed the groups, the uploads and
         // the stats below.
         const directional_shadow_data* shadow = resources.find(frame_resources::directional_shadow);
-        const point_shadow_data* point_shadow = resources.find(frame_resources::point_shadow);
         const local_shadow_data* local_shadows = resources.find(frame_resources::local_shadows);
 
         // The per-frame group exists from the first prepare on, camera or
         // not: the depth pre-pass, this pass and the passes that bind it
         // later in the frame all read it.
         view_state& state = ctx.view_state<view_state>(this, *this);
-        update_frame_bind_groups(
-            state, resources.get(frame_resources::light_clusters), shadow, point_shadow, local_shadows);
+        update_frame_bind_groups(state, resources.get(frame_resources::light_clusters), shadow, local_shadows);
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
         m_pyramid = state.pyramid.get();
@@ -544,7 +476,6 @@ namespace rendering_engine
             // The shadow passes prepared ahead of this one this frame; carry
             // their culling tallies over so the overlay reads one struct.
             m_stats->shadow_culled = shadow != nullptr ? shadow->culled : 0u;
-            m_stats->point_shadow_culled = point_shadow != nullptr ? point_shadow->culled : 0u;
             m_stats->local_shadow_culled = local_shadows != nullptr ? local_shadows->culled : 0u;
             m_stats->local_shadows = local_shadows != nullptr ? local_shadows->light_count : 0u;
             m_stats->local_shadows_dropped = local_shadows != nullptr ? local_shadows->unshadowed : 0u;
@@ -560,7 +491,7 @@ namespace rendering_engine
         // offsets. The blocks are uploaded every frame, camera or not, so a
         // pass that binds the group always finds this frame's slices; a
         // frame without a camera repeats the last view it had.
-        upload_frame_blocks(state, ctx, shadow, point_shadow, local_shadows);
+        upload_frame_blocks(state, ctx, shadow, local_shadows);
         m_view_projection = state.globals.view_projection;
         scene_view_data view{};
         view.frame_layout = m_frame_layout;

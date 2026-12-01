@@ -136,24 +136,28 @@ float volume_directional_shadow(vec3 p, int lightIndex)
     return texture(shadowMap, vec4(proj.xy, float(cascade), reference));
 }
 
-// The omni caster's shadow at a point in the medium: one tap of the
-// depth cube along (p - light), compared against the receiver depth of
-// the face that direction selects.
-float volume_point_shadow(vec3 p, int lightIndex)
+// A point light's shadow at a point in the medium: one tap of the tile of
+// the cube face the point lies in, when the light has tiles.
+float volume_point_shadow(vec3 p, LocalLight source)
 {
-    if (u_point_shadow.params.x == 0.0 || lightIndex != int(u_point_shadow.params.z))
+    int firstTile = local_shadow_tile(source);
+    if (firstTile < 0)
     {
         return 1.0;
     }
-    vec3 toPoint = p - u_point_shadow.lightPos.xyz;
+    vec3 toPoint = p - source.position.xyz;
+    ShadowTile tile = shadow_tiles[firstTile + point_shadow_face(toPoint)];
     vec3 a = abs(toPoint);
-    if (max(a.x, max(a.y, a.z)) >= u_point_shadow.params.w)
+    if (max(a.x, max(a.y, a.z)) >= tile.params.z)
     {
         return 1.0;
     }
-    float closest = texture(pointShadowMap, toPoint).r;
-    float receiver = point_receiver_depth(toPoint, toPoint);
-    return receiver - u_point_shadow.params.y > closest ? 0.0 : 1.0;
+    vec3 coord = shadow_tile_coord(tile, p);
+    if (coord.z > 1.0)
+    {
+        return 1.0;
+    }
+    return coord.z - tile.params.x > shadow_atlas_depth(tile, coord.xy) ? 0.0 : 1.0;
 }
 
 // A spot light's shadow at a point in the medium: one tap of its tile of
@@ -202,7 +206,7 @@ vec3 in_scattered_light(vec3 p, vec3 rayDir, float g)
         }
         vec3 L = toLight / max(dist, 0.0001);
         float phase = henyey_greenstein(dot(L, rayDir), g);
-        light += source.color.rgb * atten * phase * volume_point_shadow(p, i);
+        light += source.color.rgb * atten * phase * volume_point_shadow(p, source);
     }
 
     int spotCount = min(u_lights.counts.z, FOG_MAX_SPOT_LIGHTS);

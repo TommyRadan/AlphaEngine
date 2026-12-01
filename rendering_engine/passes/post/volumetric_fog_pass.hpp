@@ -100,7 +100,6 @@ namespace rendering_engine
             io.read(frame_resources::scene_depth, gpu::resource_state::shader_read);
             io.read_optional(frame_resources::scene_view);
             io.read_optional(frame_resources::directional_shadow);
-            io.read_optional(frame_resources::point_shadow);
             io.read_optional(frame_resources::local_shadows);
             io.read(frame_resources::scene_color);
             io.write(frame_resources::scene_color, gpu::resource_state::render_target);
