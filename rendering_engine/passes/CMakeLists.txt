@@ -30,6 +30,8 @@ target_sources(alpha_render PRIVATE
     resource_store.hpp
     scene_pass.cpp
     scene_pass.hpp
+    shadow_atlas.cpp
+    shadow_atlas.hpp
     shadow_casters.cpp
     shadow_casters.hpp
     shadow_pass.cpp
