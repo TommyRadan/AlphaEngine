@@ -11,6 +11,7 @@
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
+#include <core/profiler.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
@@ -19,6 +20,7 @@
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_state.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
@@ -521,6 +523,17 @@ namespace rendering_engine
         const uint32_t camera_mask = ctx.active_camera->culling_mask;
         uint32_t submitted = 0;
         uint32_t culled = 0;
+        {
+            // The frustum test runs on the world's spatial index, split
+            // over the job pool; it marks exactly the bounded draws the
+            // test below would pass one by one.
+            PROFILE_SCOPE("scene cull");
+            ctx.world->spatial_index().query([&view_frustum](const core::math::aabb& box)
+                                             { return view_frustum.intersects(box); },
+                                             scene_index_filter{camera_mask, false},
+                                             ctx.jobs,
+                                             m_marks);
+        }
         m_collected.clear();
         m_sort_entries.clear();
         m_material_ranks.clear();
@@ -533,7 +546,7 @@ namespace rendering_engine
             }
             const bool has_bounds = draw.bounded;
             const core::math::aabb& bounds = draw.bounds;
-            if (has_bounds && !view_frustum.intersects(bounds))
+            if (has_bounds && !is_marked(m_marks, draw.proxy_index))
             {
                 ++culled;
                 continue;

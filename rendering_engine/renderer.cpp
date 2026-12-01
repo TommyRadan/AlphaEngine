@@ -604,6 +604,7 @@ void rendering_engine::renderer::render()
     ctx.selected_lights = &m_view_lights;
     ctx.scene_draws = m_mesh_draws.scene_draws();
     ctx.overlay_draws = m_mesh_draws.overlay_draws();
+    ctx.jobs = m_services.jobs;
     ctx.ui_draws = m_ui_draws.draws();
     ctx.overlay = m_overlay;
     ctx.world = &m_world;

@@ -144,6 +144,10 @@ namespace rendering_engine
         std::vector<draw_item> m_items;
         std::vector<caster_range> m_casters;
 
+        // The marks of this frame's spatial-index query (scene_index::query),
+        // indexed by proxy handle index.
+        std::vector<uint8_t> m_marks;
+
         std::array<core::math::mat4, point_shadow_face_count> m_light_view_projections{};
         core::math::vec3 m_light_position{0.0f, 0.0f, 0.0f};
         // The active caster's face far plane; only meaningful while

@@ -158,6 +158,10 @@ namespace rendering_engine
         std::vector<draw_item> m_items;
         std::vector<caster_range> m_casters;
 
+        // The marks of this frame's spatial-index query (scene_index::query),
+        // indexed by proxy handle index.
+        std::vector<uint8_t> m_marks;
+
         std::array<core::math::mat4, max_shadow_cascades> m_light_view_projections{};
         std::array<float, max_shadow_cascades> m_split_depths{};
         std::array<float, max_shadow_cascades> m_depth_biases{};

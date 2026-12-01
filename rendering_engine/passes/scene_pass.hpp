@@ -333,6 +333,10 @@ namespace rendering_engine
         // instance, in the order the frame first met it.
         std::vector<draw_item> m_collected;
         std::vector<draw_sort_entry> m_sort_entries;
+
+        // The marks of this frame's spatial-index query (scene_index::query),
+        // indexed by proxy handle index.
+        std::vector<uint8_t> m_marks;
         std::unordered_map<const material*, uint32_t> m_material_ranks;
 
         // The view's point and spot lights (@ref gpu_local_light, the

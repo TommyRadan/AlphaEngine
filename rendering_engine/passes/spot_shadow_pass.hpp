@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include <core/math/math.hpp>
@@ -124,6 +125,10 @@ namespace rendering_engine
         // Reused across frames so the allocation persists. Collected by
         // prepare(), drawn by record().
         std::vector<draw_item> m_items;
+
+        // The marks of this frame's spatial-index query (scene_index::query),
+        // indexed by proxy handle index.
+        std::vector<uint8_t> m_marks;
 
         core::math::mat4 m_light_view_projection{};
         bool m_has_shadow{false};

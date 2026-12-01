@@ -22,6 +22,11 @@
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/ui_draws.hpp>
 
+namespace core
+{
+    struct job_pool;
+}
+
 namespace rendering_engine
 {
     namespace gpu
@@ -107,6 +112,10 @@ namespace rendering_engine
         // in the world's proxy order, built with @ref scene_draws: the
         // debug pass draws them on top of everything, never culled.
         std::span<const mesh_draw> overlay_draws{};
+
+        // The job pool culling splits its spatial-index walks over
+        // (@ref scene_index::query), or null to walk on the calling thread.
+        core::job_pool* jobs{nullptr};
 
         // The UI proxies' draws, one per quad group, in paint order, built
         // once per frame (see @ref ui_draw_builder), each with the clip
