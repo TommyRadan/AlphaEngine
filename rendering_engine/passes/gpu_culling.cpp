@@ -119,6 +119,10 @@ namespace rendering_engine
             }
         }
         std::vector<gpu::buffer> buffers{m_members, m_batches, m_verdicts, m_history};
+        for (const readback_slot& slot : m_readback)
+        {
+            buffers.push_back(slot.buffer);
+        }
         buffers.insert(buffers.end(), m_records.begin(), m_records.end());
         buffers.insert(buffers.end(), m_counts.begin(), m_counts.end());
         for (gpu::buffer buffer : buffers)
@@ -220,6 +224,36 @@ namespace rendering_engine
             return;
         }
         auto& gpu = *m_device;
+
+        // The frame that last used this slot has finished (the device
+        // waited for it when it began this frame): what it kept is back.
+        if (m_readback.size() < gpu.frames_in_flight())
+        {
+            m_readback.resize(gpu.frames_in_flight());
+        }
+        readback_slot& slot = m_readback[gpu.frame_slot()];
+        if (slot.buffer.valid() && slot.members != 0)
+        {
+            uint32_t drawn = 0;
+            for (uint32_t set = 0; set < 2; ++set)
+            {
+                m_readback_scratch.assign(slot.counts[set], 0);
+                if (slot.counts[set] != 0 && gpu.read_buffer(slot.buffer,
+                                                             m_readback_scratch.data(),
+                                                             m_readback_scratch.size() * sizeof(uint32_t),
+                                                             set * slot.capacity * sizeof(uint32_t)))
+                {
+                    for (const uint32_t count : m_readback_scratch)
+                    {
+                        drawn += count;
+                    }
+                }
+            }
+            m_last_culled = slot.members > drawn ? slot.members - drawn : 0;
+        }
+        slot.members = 0;
+        slot.counts = {};
+
         const std::span<const gpu_cull_member> members = plan.members();
         const std::span<const gpu_cull_batch> batches = plan.batches();
         m_member_count = static_cast<uint32_t>(members.size());
@@ -250,7 +284,7 @@ namespace rendering_engine
             ensure(m_counts[set],
                    m_counts_capacity[set],
                    batches.size() * sizeof(uint32_t),
-                   gpu::buffer_usage_storage | gpu::buffer_usage_indirect,
+                   gpu::buffer_usage_storage | gpu::buffer_usage_indirect | gpu::buffer_usage_copy_src,
                    set == 0 ? "gpu cull counts" : "gpu cull second-phase counts");
         }
         if (!members.empty())
@@ -366,6 +400,41 @@ namespace rendering_engine
         compact->set_bind_group(0, m_groups[record_set], {&offset, 1});
         compact->dispatch(groups_x, groups_y, 1);
         compact->end();
+
+        // The counts go to this frame slot's readback buffer, which
+        // @ref upload reads once the slot comes round again. A first phase
+        // keeps only what was visible last frame, so it counts no culling
+        // of its own: the frame's members are counted once, by its final
+        // dispatch.
+        readback_slot& slot = m_readback[gpu.frame_slot()];
+        if (!slot.buffer.valid() || slot.capacity < batch_count)
+        {
+            if (slot.buffer.valid())
+            {
+                gpu.destroy(slot.buffer);
+            }
+            slot.capacity = std::max<std::size_t>(batch_count + batch_count / 2, 16);
+            gpu::buffer_descriptor descriptor{};
+            descriptor.size = 2 * slot.capacity * sizeof(uint32_t);
+            descriptor.usage = gpu::buffer_usage_copy_dst;
+            descriptor.hint = gpu::buffer_usage_hint::stream_data;
+            slot.buffer = gpu.create_buffer(descriptor);
+            gpu.set_debug_name(slot.buffer, "gpu cull count readback");
+            slot.counts = {};
+        }
+        if (slot.buffer.valid())
+        {
+            encoder.copy_buffer_to_buffer(m_counts[record_set],
+                                          0,
+                                          slot.buffer,
+                                          record_set * slot.capacity * sizeof(uint32_t),
+                                          batch_count * sizeof(uint32_t));
+            slot.counts[record_set] = batch_count;
+            if (phase != cull_phase::first)
+            {
+                slot.members = m_member_count;
+            }
+        }
     }
 
     void gpu_culling::draw(gpu::render_pass_encoder& encoder, uint32_t batch, uint32_t record_set) const
