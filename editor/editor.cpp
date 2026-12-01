@@ -73,6 +73,9 @@ namespace editor
         }
     } // namespace
 
+    // Defined here, where the overlay renderer it holds is a complete type.
+    editor_layer::editor_layer(editor_mode mode) : m_mode{mode} {}
+
     editor_layer::~editor_layer()
     {
         shutdown();
@@ -114,6 +117,14 @@ namespace editor
                 return platform::input_capture{wants_keyboard(), wants_mouse()};
             });
 
+        if (m_mode == editor_mode::standalone)
+        {
+            // Edit mode: the scene is authored, not played, so the game's
+            // clock stands still; the editor runs on real time.
+            eng.time->set_paused(true);
+            LOG_INF("editor: standalone editor initialised, in edit mode");
+            return;
+        }
         LOG_INF("editor: ImGui overlay initialised (SDL3 + Vulkan)");
     }
 
@@ -168,6 +179,7 @@ namespace editor
         ImGui::DestroyContext();
         m_live = false;
         m_selection.reset();
+        m_scene_view = scene_view_state{};
         LOG_INF("editor: ImGui overlay shut down");
     }
 
@@ -245,7 +257,18 @@ namespace editor
         m_profiler.frame_times[m_profiler.frame_cursor] = static_cast<float>(time.unscaled_delta_time() * 1000.0);
         m_profiler.frame_cursor = (m_profiler.frame_cursor + 1) % profiler_state::frame_history;
 
+        if (m_mode == editor_mode::standalone)
+        {
+            // The menu bar takes its height off the viewport's work area
+            // before the dockspace fills what is left.
+            draw_main_menu();
+            ensure_scene_view();
+        }
         const ImGuiID dockspace_id = setup_dockspace();
+        if (m_mode == editor_mode::standalone)
+        {
+            update_scene_view(dockspace_id);
+        }
         handle_gizmo_shortcuts();
 
         draw_fps_overlay();
@@ -270,6 +293,11 @@ namespace editor
     std::unique_ptr<runtime::overlay> create_overlay()
     {
         return std::make_unique<editor_layer>();
+    }
+
+    std::unique_ptr<runtime::overlay> create_editor()
+    {
+        return std::make_unique<editor_layer>(editor_mode::standalone);
     }
 } // namespace editor
 

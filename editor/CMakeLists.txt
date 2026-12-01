@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
-# The debug editor. Every translation unit compiles to nothing unless
+# The editor. Every translation unit that draws compiles to nothing unless
 # ALPHAENGINE_HAS_IMGUI is defined (the tools configurations, Debug and
 # Development; see the root CMakeLists.txt, which links ImGui and ImGuizmo
-# for those only).
+# for those only); the device-free logic beneath the panels (the editor
+# camera's controller) compiles in every configuration, and the unit tests
+# build on it.
 target_sources(alpha_editor PRIVATE
     console_panel.cpp
     debug_visuals.cpp
     editor.cpp
     editor.hpp
+    editor_camera.cpp
+    editor_camera.hpp
     editor_layer.hpp
     fps_overlay.cpp
     gizmo.cpp
@@ -22,5 +26,6 @@ target_sources(alpha_editor PRIVATE
     render_targets_panel.cpp
     scene_panel.cpp
     settings_panel.cpp
+    standalone.cpp
     timeline_panel.cpp
 )

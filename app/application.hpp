@@ -31,6 +31,19 @@
 
 namespace app
 {
+    /** @brief What an application runs its project as. */
+    enum class launch_mode
+    {
+        /** The game: the project plays, with the debug overlay over it in tools builds. */
+        game,
+        /**
+         * The standalone editor (@c AlphaEditor): the project opens in edit
+         * mode under the editor. Tools builds only; elsewhere @ref application::run
+         * fails at once.
+         */
+        editor,
+    };
+
     /**
      * @brief Runs a project from start-up to shutdown.
      *
@@ -71,6 +84,12 @@ namespace app
         application& operator=(application&&) = delete;
         ~application() = default;
 
+        /** @brief Runs the project as the game (the default) or under the standalone editor. */
+        void set_launch_mode(launch_mode mode) noexcept
+        {
+            m_mode = mode;
+        }
+
         /** @brief The project @ref run falls back to when nothing names one (see the class notes). */
         void set_default_project(project value);
 
@@ -103,6 +122,7 @@ namespace app
     private:
         int m_argc;
         char** m_argv;
+        launch_mode m_mode{launch_mode::game};
         std::optional<project> m_default_project;
         runtime::game_module_registry m_modules;
     };
