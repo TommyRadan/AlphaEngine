@@ -14,11 +14,13 @@
 #include <unordered_map>
 #include <utility>
 
+#include <assets/asset_database.hpp>
 #include <assets/cache_key.hpp>
 #include <assets/color.hpp>
 #include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
+#include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
@@ -247,6 +249,40 @@ namespace runtime
         const std::optional<std::string> relative =
             core::default_vfs().virtual_path(core::os::utf8_path(canonical_key));
         return relative.has_value() ? *relative : canonical_key;
+    }
+
+    std::string_view referenced_file(std::string_view reference)
+    {
+        if (reference.starts_with(k_gltf_prefix))
+        {
+            const std::size_t hash = reference.rfind('#');
+            if (hash != std::string_view::npos && hash > k_gltf_prefix.size())
+            {
+                return reference.substr(k_gltf_prefix.size(), hash - k_gltf_prefix.size());
+            }
+        }
+        return reference;
+    }
+
+    std::optional<core::guid> referenced_guid(const assets::asset_database& database, std::string_view reference)
+    {
+        return database.guid_of(referenced_file(reference));
+    }
+
+    std::string
+    retarget_reference(const assets::asset_database& database, std::string_view reference, const core::guid& id)
+    {
+        const std::optional<std::string> path = database.path_of(id);
+        if (!path.has_value())
+        {
+            return std::string{reference};
+        }
+        const std::string_view file = referenced_file(reference);
+        const std::size_t offset = static_cast<std::size_t>(file.data() - reference.data());
+        std::string result{reference.substr(0, offset)};
+        result += *path;
+        result += reference.substr(offset + file.size());
+        return result;
     }
 
     std::string mesh_reference(const rendering_engine::mesh_asset& mesh)

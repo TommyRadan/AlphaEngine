@@ -59,6 +59,7 @@ target_sources(alpha_tests PRIVATE
     runtime/node_handle_tests.cpp
     runtime/physics_world_tests.cpp
     runtime/reflection_tests.cpp
+    runtime/scene_guid_reference_tests.cpp
     runtime/scene_lifetime_tests.cpp
     runtime/scene_serializer_tests.cpp
     runtime/scene_tests.cpp

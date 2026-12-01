@@ -21,6 +21,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <assets/asset_database.hpp>
+#include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
@@ -31,6 +33,7 @@
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/scene_assets.hpp>
 #include <runtime/scene_manager.hpp>
 
 namespace runtime
@@ -40,6 +43,8 @@ namespace runtime
     struct scene_document::contents
     {
         json document;
+        // The version the document was written in, before any migration.
+        int64_t source_version{0};
     };
 
     // The serializer's access to a document's parsed contents.
@@ -50,10 +55,11 @@ namespace runtime
             return document.m_data->document;
         }
 
-        static scene_document make(json document)
+        static scene_document make(json document, int64_t source_version)
         {
             auto data = std::make_shared<scene_document::contents>();
             data->document = std::move(document);
+            data->source_version = source_version;
             return scene_document{std::move(data)};
         }
     };
@@ -61,7 +67,7 @@ namespace runtime
     namespace
     {
         constexpr const char* k_format = "alphaengine.scene";
-        constexpr int64_t k_version = 1;
+        constexpr int64_t k_version = 2;
 
         // A quaternion further than this from unit length was not written by
         // a save (which stores the transform's normalised rotation); it is
@@ -134,9 +140,87 @@ namespace runtime
             return out;
         }
 
-        json encode_value(const type_registry& registry, const field_value& value, const field_info* field);
+        // The asset database of @p services, or null.
+        const assets::asset_database* database_of(const engine_services* services)
+        {
+            return services != nullptr ? services->asset_database : nullptr;
+        }
 
-        json encode_object(const type_registry& registry, const object_value& value)
+        // An asset reference as a file writes it: with the GUID of the file
+        // it names when @p database knows one, so a load finds the file
+        // after a rename; the reference string alone otherwise.
+        json encode_asset_reference(const std::string& reference, const assets::asset_database* database)
+        {
+            if (database != nullptr)
+            {
+                if (const std::optional<core::guid> id = referenced_guid(*database, reference))
+                {
+                    json out = json::object();
+                    out["guid"] = id->to_string();
+                    out["path"] = reference;
+                    return out;
+                }
+            }
+            return json(reference);
+        }
+
+        // The reference an asset field's value names: a string as it is, or
+        // an object's "path" retargeted to where its "guid" is now.
+        std::optional<std::string>
+        decode_asset_reference(const json& value, const assets::asset_database* database, std::string& problem)
+        {
+            if (value.is_string())
+            {
+                return value.get<std::string>();
+            }
+            if (!value.is_object())
+            {
+                problem = "is not a string or an object with a \"guid\" and a \"path\"";
+                return std::nullopt;
+            }
+            const auto guid_it = value.find("guid");
+            const auto path_it = value.find("path");
+            std::optional<core::guid> id;
+            if (guid_it != value.end())
+            {
+                id = guid_it->is_string() ? core::guid::parse(guid_it->get<std::string>()) : std::nullopt;
+                if (!id.has_value())
+                {
+                    problem = "has a \"guid\" that is not 32 hex digits";
+                    return std::nullopt;
+                }
+            }
+            if (path_it != value.end() && !path_it->is_string())
+            {
+                problem = "has a \"path\" that is not a string";
+                return std::nullopt;
+            }
+            std::string path = path_it != value.end() ? path_it->get<std::string>() : std::string{};
+            if (id.has_value() && database != nullptr)
+            {
+                if (database->find(*id) != nullptr)
+                {
+                    return retarget_reference(*database, path, *id);
+                }
+                LOG_WRN("scene load: asset %s is not in the asset database; using the path it was saved with ('%s')",
+                        id->to_string().c_str(),
+                        path.c_str());
+            }
+            if (path.empty())
+            {
+                problem = "names its asset by a GUID alone, which no asset database resolves here";
+                return std::nullopt;
+            }
+            return path;
+        }
+
+        json encode_value(const type_registry& registry,
+                          const field_value& value,
+                          const field_info* field,
+                          const assets::asset_database* database);
+
+        json
+        encode_object(const type_registry& registry, const object_value& value, const assets::asset_database* database)
         {
             if (value.empty())
             {
@@ -147,7 +231,7 @@ namespace runtime
             for (const field_entry& entry : value.fields)
             {
                 const field_info* field = type != nullptr ? type->find_field(entry.name) : nullptr;
-                fields[entry.name] = encode_value(registry, entry.value, field);
+                fields[entry.name] = encode_value(registry, entry.value, field, database);
             }
             json out = json::object();
             out["type"] = value.type;
@@ -155,8 +239,13 @@ namespace runtime
             return out;
         }
 
-        // @p field supplies the enumerator names; null encodes by value alone.
-        json encode_value(const type_registry& registry, const field_value& value, const field_info* field)
+        // @p field supplies the enumerator names and whether a string names
+        // an asset; null encodes by value alone. An asset reference whose
+        // file @p database knows is written with its GUID.
+        json encode_value(const type_registry& registry,
+                          const field_value& value,
+                          const field_info* field,
+                          const assets::asset_database* database)
         {
             return std::visit(
                 [&](const auto& alternative) -> json
@@ -200,6 +289,10 @@ namespace runtime
                     }
                     else if constexpr (std::is_same_v<alternative_type, std::string>)
                     {
+                        if (field != nullptr && field->kind == field_kind::asset_ref)
+                        {
+                            return encode_asset_reference(alternative, database);
+                        }
                         return json(alternative);
                     }
                     else if constexpr (std::is_same_v<alternative_type, std::vector<core::math::vec3>>)
@@ -213,7 +306,7 @@ namespace runtime
                     }
                     else
                     {
-                        return encode_object(registry, alternative);
+                        return encode_object(registry, alternative, database);
                     }
                     // NOLINTEND(bugprone-branch-clone)
                 },
@@ -239,11 +332,16 @@ namespace runtime
             return out;
         }
 
-        std::optional<field_value>
-        decode_value(const type_registry& registry, const field_info& field, const json& value, std::string& problem);
+        std::optional<field_value> decode_value(const type_registry& registry,
+                                                const field_info& field,
+                                                const json& value,
+                                                const assets::asset_database* database,
+                                                std::string& problem);
 
-        std::optional<object_value>
-        decode_object(const type_registry& registry, const json& value, std::string& problem)
+        std::optional<object_value> decode_object(const type_registry& registry,
+                                                  const json& value,
+                                                  const assets::asset_database* database,
+                                                  std::string& problem)
         {
             if (value.is_null())
             {
@@ -278,7 +376,7 @@ namespace runtime
                     continue;
                 }
                 std::string inner;
-                std::optional<field_value> decoded = decode_value(registry, field, *entry, inner);
+                std::optional<field_value> decoded = decode_value(registry, field, *entry, database, inner);
                 if (!decoded.has_value())
                 {
                     problem = "field '" + field.name + "' " + inner;
@@ -289,8 +387,11 @@ namespace runtime
             return out;
         }
 
-        std::optional<field_value>
-        decode_value(const type_registry& registry, const field_info& field, const json& value, std::string& problem)
+        std::optional<field_value> decode_value(const type_registry& registry,
+                                                const field_info& field,
+                                                const json& value,
+                                                const assets::asset_database* database,
+                                                std::string& problem)
         {
             switch (field.kind)
             {
@@ -354,9 +455,14 @@ namespace runtime
                 }
                 problem = "is not an array of 3 or 4 numbers";
                 return std::nullopt;
+            case field_kind::asset_ref:
+                if (std::optional<std::string> reference = decode_asset_reference(value, database, problem))
+                {
+                    return field_value{std::move(*reference)};
+                }
+                return std::nullopt;
             case field_kind::string:
             case field_kind::string_id:
-            case field_kind::asset_ref:
                 if (value.is_string())
                 {
                     return field_value{value.get<std::string>()};
@@ -382,7 +488,7 @@ namespace runtime
                 problem = "is not one of its value names";
                 return std::nullopt;
             case field_kind::object:
-                if (auto object = decode_object(registry, value, problem))
+                if (auto object = decode_object(registry, value, database, problem))
                 {
                     return field_value{std::move(*object)};
                 }
@@ -496,6 +602,8 @@ namespace runtime
         struct save_state
         {
             const type_registry& registry;
+            // The database asset references are written with GUIDs from; null writes paths alone.
+            const assets::asset_database* database{nullptr};
             json nodes = json::array();
             int64_t next_id{1};
             std::vector<save_note> notes{};
@@ -549,7 +657,7 @@ namespace runtime
             {
                 if (field.has_value() && field.applies_to(object))
                 {
-                    fields[field.name] = encode_value(state.registry, field.get(object), &field);
+                    fields[field.name] = encode_value(state.registry, field.get(object), &field, state.database);
                 }
             }
             // Then whatever this one object carries beyond its type's fields
@@ -558,7 +666,7 @@ namespace runtime
             {
                 if (field.has_value() && field.applies_to(object))
                 {
-                    fields[field.name] = encode_value(state.registry, field.get(object), &field);
+                    fields[field.name] = encode_value(state.registry, field.get(object), &field, state.database);
                 }
             }
             json entry = json::object();
@@ -693,7 +801,7 @@ namespace runtime
             document["format"] = k_format;
             document["version"] = k_version;
             document["nodes"] = std::move(state.nodes);
-            return scene_io::make(std::move(document));
+            return scene_io::make(std::move(document), k_version);
         }
 
         struct load_state
@@ -743,7 +851,8 @@ namespace runtime
                     return;
                 }
                 std::string problem;
-                std::optional<field_value> decoded = decode_value(state.registry, field, *it, problem);
+                std::optional<field_value> decoded =
+                    decode_value(state.registry, field, *it, database_of(state.services), problem);
                 if (!decoded.has_value())
                 {
                     LOG_WRN("%s: field '%s' %s; ignored", where.c_str(), field.name.c_str(), problem.c_str());
@@ -938,6 +1047,17 @@ namespace runtime
             return value.is_primitive() ? print_scalar(value) : std::string{"?"};
         }
 
+        // Upgrades a version 1 document to version 2 in place. Version 2
+        // changes only how an asset reference may be written — also as
+        // {"guid", "path"} — so a version 1 reference, a path string, is a
+        // valid version 2 reference as it is, and the migration only
+        // restamps the version; the next save writes each reference whose
+        // file the asset database knows with its GUID.
+        void migrate_from_v1(json& document)
+        {
+            document["version"] = 2;
+        }
+
         // The scene a file loads as: its file name up to the first dot.
         std::string scene_name_for(const std::filesystem::path& path)
         {
@@ -955,6 +1075,7 @@ namespace runtime
         document["nodes"] = json::array();
         auto data = std::make_shared<contents>();
         data->document = std::move(document);
+        data->source_version = k_version;
         m_data = std::move(data);
     }
 
@@ -1000,7 +1121,12 @@ namespace runtime
         {
             return fail("\"nodes\" is missing or not an array");
         }
-        return scene_io::make(std::move(document));
+        const int64_t source_version = version->get<int64_t>();
+        if (source_version == 1)
+        {
+            migrate_from_v1(document);
+        }
+        return scene_io::make(std::move(document), source_version);
     }
 
     std::optional<scene_document> scene_document::read(const std::filesystem::path& path, std::string* error)
@@ -1031,6 +1157,11 @@ namespace runtime
         return core::default_vfs().write_text_file(path, to_string(), error);
     }
 
+    int64_t scene_document::source_version() const noexcept
+    {
+        return m_data->source_version;
+    }
+
     std::size_t scene_document::node_count() const noexcept
     {
         const auto nodes = m_data->document.find("nodes");
@@ -1039,14 +1170,14 @@ namespace runtime
 
     prefab_document save_subtree(node& root)
     {
-        save_state state{default_type_registry()};
+        save_state state{.registry = default_type_registry(), .database = database_of(services_of(root))};
         save_node(state, root, json(nullptr));
         return finish(state);
     }
 
     scene_document save_scene(runtime::scene& scene)
     {
-        save_state state{default_type_registry()};
+        save_state state{.registry = default_type_registry(), .database = database_of(scene.services())};
         for (node* child : scene.root.children())
         {
             if (child != nullptr)
@@ -1192,6 +1323,13 @@ namespace runtime
             LOG_ERR("scene load: could not load %s: %s", label.c_str(), error.c_str());
             return nullptr;
         }
+        if (document->source_version() != k_version)
+        {
+            LOG_INF("scene load: %s is format version %lld, migrated to %lld; saving it writes the new version",
+                    label.c_str(),
+                    static_cast<long long>(document->source_version()),
+                    static_cast<long long>(k_version));
+        }
 
         const core::string_id name{scene_name_for(path)};
         if (runtime::scene* existing = scenes.find(name))
@@ -1217,6 +1355,32 @@ namespace runtime
         instantiate(*document, scene.root);
         LOG_INF("Loaded %zu nodes into scene '%s' from %s", document->node_count(), name.c_str(), label.c_str());
         return &scene;
+    }
+
+    runtime::scene* load_scene(scene_manager& scenes, const core::guid& id, bool additive)
+    {
+        const assets::asset_database* database = database_of(scenes.services());
+        if (database == nullptr)
+        {
+            LOG_ERR("scene load: no asset database to look up scene %s in", id.to_string().c_str());
+            return nullptr;
+        }
+        const std::optional<std::string> path = database->path_of(id);
+        if (!path.has_value())
+        {
+            LOG_ERR("scene load: the asset database has no asset %s", id.to_string().c_str());
+            return nullptr;
+        }
+        return load_scene(scenes, core::os::utf8_path(*path), additive);
+    }
+
+    runtime::scene* load_scene_reference(scene_manager& scenes, std::string_view reference, bool additive)
+    {
+        if (const std::optional<core::guid> id = core::guid::parse(reference))
+        {
+            return load_scene(scenes, *id, additive);
+        }
+        return load_scene(scenes, core::os::utf8_path(reference), additive);
     }
 
     void keep_alive_while_loading(std::shared_ptr<const void> resource)

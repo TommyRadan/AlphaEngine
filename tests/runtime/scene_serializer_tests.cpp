@@ -202,7 +202,7 @@ TEST_CASE("scene serializer: a scene built in code saves, loads and saves again 
     // The document is the format the header describes: parents before children, ids and parent links.
     const nlohmann::json json = nlohmann::json::parse(first);
     CHECK(json["format"] == "alphaengine.scene");
-    CHECK(json["version"] == 1);
+    CHECK(json["version"] == 2);
     REQUIRE(json["nodes"].size() == 3);
     CHECK(json["nodes"][0]["name"] == "parent");
     CHECK(json["nodes"][0]["parent"].is_null());
@@ -357,7 +357,7 @@ TEST_CASE("scene serializer: documents that are not scene documents are rejected
         R"({"format": "something.else", "version": 1, "nodes": []})",
         R"({"format": "alphaengine.scene", "nodes": []})",
         R"({"format": "alphaengine.scene", "version": "1", "nodes": []})",
-        R"({"format": "alphaengine.scene", "version": 2, "nodes": []})",
+        R"({"format": "alphaengine.scene", "version": 3, "nodes": []})",
         R"({"format": "alphaengine.scene", "version": 0, "nodes": []})",
         R"({"format": "alphaengine.scene", "version": 1})",
         R"({"format": "alphaengine.scene", "version": 1, "nodes": {}})",

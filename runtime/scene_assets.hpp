@@ -12,10 +12,22 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include <core/math/vec4.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
+
+namespace assets
+{
+    struct asset_database;
+} // namespace assets
+
+namespace core
+{
+    struct guid;
+} // namespace core
 
 namespace rendering_engine
 {
@@ -35,6 +47,30 @@ namespace runtime
      *        machine that saved it, or the key itself when no mount holds it.
      */
     std::string file_reference(const std::string& canonical_key);
+
+    /**
+     * @brief The file inside the asset reference @p reference: the path
+     *        between @c "gltf:" and the last @c '#' of a model's mesh
+     *        reference, otherwise the whole reference.
+     */
+    std::string_view referenced_file(std::string_view reference);
+
+    /**
+     * @brief The GUID of the file @p reference names (see
+     *        @ref referenced_file) in @p database, or @c std::nullopt when
+     *        the database has no asset at that path (a procedural mesh's
+     *        key, a file outside the content root).
+     */
+    std::optional<core::guid> referenced_guid(const assets::asset_database& database, std::string_view reference);
+
+    /**
+     * @brief @p reference with its file replaced by the path the asset
+     *        @p id has now in @p database, so a reference saved before the
+     *        file was renamed or moved names it again; @p reference itself
+     *        when the database does not know @p id.
+     */
+    std::string
+    retarget_reference(const assets::asset_database& database, std::string_view reference, const core::guid& id);
 
     /**
      * @brief The reference a scene file stores for @p mesh, or an empty
