@@ -362,6 +362,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     d3d12_descriptor_range d3d12_device::prepare_bind_group(d3d12_bind_group& group)
     {
+        const std::lock_guard lock{m_record_mutex};
         if (group.table_count > 1)
         {
             for (const binding_value& entry : group.entries)
@@ -381,6 +382,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     D3D12_GPU_VIRTUAL_ADDRESS d3d12_device::bind_group_buffer_address(const d3d12_bind_group& group, uint32_t binding)
     {
+        const std::lock_guard lock{m_record_mutex};
         for (const binding_value& value : group.entries)
         {
             if (value.binding != binding || value.kind != binding_kind::uniform_buffer)
@@ -400,6 +402,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     D3D12_GPU_VIRTUAL_ADDRESS d3d12_device::bind_group_storage_address(const d3d12_bind_group& group, uint32_t binding)
     {
+        const std::lock_guard lock{m_record_mutex};
         for (const binding_value& value : group.entries)
         {
             if (value.binding != binding || value.kind != binding_kind::storage_buffer)

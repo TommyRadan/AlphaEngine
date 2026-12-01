@@ -480,6 +480,7 @@ namespace rendering_engine::gpu::backend::d3d12
     ID3D12PipelineState*
     d3d12_device::graphics_state(d3d12_pipeline& record, const attachment_formats& formats, bool recording)
     {
+        const std::lock_guard lock{m_record_mutex};
         if (record.compute || record.failed)
         {
             return nullptr;

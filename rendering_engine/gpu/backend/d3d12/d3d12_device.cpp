@@ -651,22 +651,25 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return;
         }
-        ID3D12GraphicsCommandList* list = encoder_d3d12->finish();
+        const std::vector<ID3D12GraphicsCommandList*> lists = encoder_d3d12->finish();
         const bool wrote_swapchain = encoder_d3d12->wrote_swapchain();
         encoder.reset();
-        if (list == nullptr)
+        if (lists.empty())
         {
             return;
         }
         if (m_removed)
         {
-            m_frame.discard(list);
+            for (ID3D12GraphicsCommandList* list : lists)
+            {
+                m_frame.discard(list);
+            }
             return;
         }
         // Every upload recorded since the last submission runs first.
         m_transfer.flush();
         m_transfer_states.reset();
-        if (m_frame.execute(list) && wrote_swapchain)
+        if (m_frame.execute(lists) && wrote_swapchain)
         {
             m_swapchain_written = true;
         }
