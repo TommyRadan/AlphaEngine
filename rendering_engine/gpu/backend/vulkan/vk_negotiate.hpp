@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -174,4 +175,25 @@ namespace rendering_engine::gpu::backend::vulkan
         };
         std::vector<pool_state> m_pools;
     };
+
+    /// A queue of a queue family: the family index and the queue's index in it.
+    struct queue_slot
+    {
+        uint32_t family{0};
+        uint32_t index{0};
+
+        bool operator==(const queue_slot&) const = default;
+    };
+
+    /**
+     * @brief The queue async compute runs on, given the device's queue
+     *        families and the family the graphics queue (index 0) comes
+     *        from: a compute family without graphics (the dedicated
+     *        compute queue of most desktop GPUs), the first with the
+     *        fewest other capabilities; else a second queue of the
+     *        graphics family; else none, and async work runs on the
+     *        graphics queue.
+     */
+    std::optional<queue_slot> async_compute_queue(std::span<const VkQueueFamilyProperties> families,
+                                                  uint32_t graphics_family);
 } // namespace rendering_engine::gpu::backend::vulkan

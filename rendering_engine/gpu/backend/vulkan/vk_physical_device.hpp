@@ -12,8 +12,11 @@
 #include <array>
 #include <cstdint>
 
+#include <optional>
+
 #include <vulkan/vulkan.h>
 
+#include <rendering_engine/gpu/backend/vulkan/vk_negotiate.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
@@ -47,6 +50,9 @@ namespace rendering_engine::gpu::backend::vulkan
         VkPhysicalDevice handle() const noexcept;
         uint32_t graphics_queue_family() const noexcept;
         uint32_t present_queue_family() const noexcept;
+        // The queue async compute runs on (async_compute_queue in
+        // vk_negotiate.hpp), or none, when it shares the graphics queue.
+        std::optional<queue_slot> async_compute_queue() const noexcept;
         // timestampValidBits of the graphics queue family: 0 means the
         // queue writes no usable timestamps.
         uint32_t timestamp_valid_bits() const noexcept;
@@ -73,6 +79,7 @@ namespace rendering_engine::gpu::backend::vulkan
         VkPhysicalDevice m_physical_device{VK_NULL_HANDLE};
         uint32_t m_graphics_queue_family{0};
         uint32_t m_present_queue_family{0};
+        std::optional<queue_slot> m_async_compute_queue;
         uint32_t m_timestamp_valid_bits{0};
         bool m_has_memory_budget{false};
         bool m_has_device_fault{false};

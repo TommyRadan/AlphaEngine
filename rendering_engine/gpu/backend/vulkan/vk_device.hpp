@@ -209,6 +209,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // binary semaphores, no present, no idle wait — and the next
         // begin_frame of the current slot waits for it like a frame.
         void submit(std::unique_ptr<command_encoder> encoder) override;
+        std::unique_ptr<command_encoder> create_async_compute_encoder() override;
+        uint64_t submit_async(std::unique_ptr<command_encoder> encoder) override;
+        void wait_async(uint64_t value) override;
 
         // Frame boundary. begin_frame waits on the timeline for the
         // frame that last recorded into the frame's slot,
@@ -402,6 +405,12 @@ namespace rendering_engine::gpu::backend::vulkan
         // A primary command buffer for a command encoder, from the
         // current frame's pool (see vk_frame).
         VkCommandBuffer acquire_frame_command_buffer();
+        // A command buffer for the async compute queue (see
+        // vk_frame::acquire_compute_command_buffer).
+        VkCommandBuffer acquire_compute_command_buffer();
+        // Whether @p states records for a queue without graphics, whose
+        // barriers keep to its stages (vk_barriers' compute_queue_sync).
+        bool records_for_compute_only_queue(const gpu::resource_state_tracker& states) const noexcept;
 
         // -- Multi-buffered host-visible buffers ---------------------------
         //

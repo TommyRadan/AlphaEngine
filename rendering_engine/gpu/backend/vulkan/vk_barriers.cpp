@@ -123,13 +123,35 @@ namespace rendering_engine::gpu::backend::vulkan
         }
     }
 
+    vk_state_sync compute_queue_sync(vk_state_sync sync) noexcept
+    {
+        constexpr VkPipelineStageFlags2KHR k_compute_queue_stages =
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT_KHR |
+            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT_KHR | VK_PIPELINE_STAGE_2_COPY_BIT_KHR |
+            VK_PIPELINE_STAGE_2_HOST_BIT_KHR | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR;
+        constexpr VkAccessFlags2KHR k_compute_queue_access =
+            VK_ACCESS_2_SHADER_READ_BIT_KHR | VK_ACCESS_2_SHADER_WRITE_BIT_KHR |
+            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT_KHR | VK_ACCESS_2_SHADER_STORAGE_READ_BIT_KHR |
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT_KHR | VK_ACCESS_2_UNIFORM_READ_BIT_KHR |
+            VK_ACCESS_2_TRANSFER_READ_BIT_KHR | VK_ACCESS_2_TRANSFER_WRITE_BIT_KHR |
+            VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT_KHR | VK_ACCESS_2_HOST_READ_BIT_KHR | VK_ACCESS_2_HOST_WRITE_BIT_KHR |
+            VK_ACCESS_2_MEMORY_READ_BIT_KHR | VK_ACCESS_2_MEMORY_WRITE_BIT_KHR;
+        sync.stages &= k_compute_queue_stages;
+        sync.access =
+            sync.stages == VK_PIPELINE_STAGE_2_NONE_KHR ? VK_ACCESS_2_NONE_KHR : sync.access & k_compute_queue_access;
+        return sync;
+    }
+
     void record_transitions(PFN_vkCmdPipelineBarrier2KHR pipeline_barrier2,
                             VkCommandBuffer cmd,
                             const std::vector<gpu::transition_batch>& batches,
                             const image_resolver& images,
                             const buffer_resolver& buffers,
-                            const queue_family_resolver& families)
+                            const queue_family_resolver& families,
+                            bool compute_only)
     {
+        const auto sync_of = [compute_only](gpu::resource_state state)
+        { return compute_only ? compute_queue_sync(state_sync(state)) : state_sync(state); };
         if (cmd == VK_NULL_HANDLE || pipeline_barrier2 == nullptr)
         {
             return;
@@ -147,8 +169,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 {
                     continue;
                 }
-                const vk_state_sync src = state_sync(t.before);
-                const vk_state_sync dst = state_sync(t.after);
+                const vk_state_sync src = sync_of(t.before);
+                const vk_state_sync dst = sync_of(t.after);
                 VkImageMemoryBarrier2KHR b{};
                 b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2_KHR;
                 b.srcStageMask = src.stages;
@@ -179,8 +201,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 {
                     continue;
                 }
-                const vk_state_sync src = state_sync(t.before);
-                const vk_state_sync dst = state_sync(t.after);
+                const vk_state_sync src = sync_of(t.before);
+                const vk_state_sync dst = sync_of(t.after);
                 VkBufferMemoryBarrier2KHR b{};
                 b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2_KHR;
                 b.srcStageMask = src.stages;

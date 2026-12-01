@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
@@ -254,5 +255,40 @@ namespace rendering_engine::gpu::backend::vulkan
     uint32_t descriptor_pool_occupancy::live_sets(uint32_t index) const
     {
         return index < m_pools.size() ? m_pools[index].live_sets : 0;
+    }
+
+    std::optional<queue_slot> async_compute_queue(std::span<const VkQueueFamilyProperties> families,
+                                                  uint32_t graphics_family)
+    {
+        std::optional<queue_slot> best;
+        int best_extra = 0;
+        for (uint32_t i = 0; i < families.size(); ++i)
+        {
+            const VkQueueFlags flags = families[i].queueFlags;
+            if ((flags & VK_QUEUE_COMPUTE_BIT) == 0u || (flags & VK_QUEUE_GRAPHICS_BIT) != 0u ||
+                families[i].queueCount == 0)
+            {
+                continue;
+            }
+            // Fewer other capabilities: a family that also does video or
+            // sparse binding is a less dedicated compute queue.
+            const int extra =
+                std::popcount(static_cast<uint32_t>(flags & ~(VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT)));
+            if (!best.has_value() || extra < best_extra)
+            {
+                best = queue_slot{i, 0};
+                best_extra = extra;
+            }
+        }
+        if (best.has_value())
+        {
+            return best;
+        }
+        if (graphics_family < families.size() && families[graphics_family].queueCount > 1 &&
+            (families[graphics_family].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0u)
+        {
+            return queue_slot{graphics_family, 1};
+        }
+        return std::nullopt;
     }
 } // namespace rendering_engine::gpu::backend::vulkan
