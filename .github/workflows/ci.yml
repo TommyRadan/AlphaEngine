@@ -1208,9 +1208,9 @@ jobs:
   # validation on. The engine's --fail-on-error fails the run on any
   # [ERR] / [FTL] line, which includes a command buffer that completed with
   # an error; the validation layer aborts the process on an error and
-  # logs a warning (MTL_DEBUG_LAYER_WARNING_MODE=nslog), since its
-  # warnings are performance hints a correct frame can trip, such as a
-  # clear-only pass ending without a draw. The log
+  # logs a warning (MTL_DEBUG_LAYER_WARNING_MODE=nslog), which fails the
+  # job unless the allowlist of the validation-messages step names it.
+  # The log
   # must also show the Metal device coming up, so a silent fallback to
   # another backend fails the job.
   # ---------------------------------------------------------------------------
@@ -1333,6 +1333,23 @@ jobs:
               2>&1 | tee "smoke-metal-${name}.log"
             echo "::endgroup::"
           done
+
+      # The validation layer aborts on an error but only logs a warning,
+      # through NSLog to stderr, where --fail-on-error does not see it, so
+      # any debug-layer line in the logs fails the job unless the
+      # allowlist names it. The one allowed entry is a performance hint:
+      # a pass that only clears or loads its attachments, with no draw.
+      - name: Metal validation messages
+        run: |
+          set -euo pipefail
+          allowed='endEncoding without draw'
+          messages=$(grep -hE -- '-\[MTLDebug|MTLValidation|Metal API Validation' smoke-metal*.log \
+            | grep -vE -- "${allowed}" || true)
+          if [ -n "${messages}" ]; then
+            echo "Metal validation reported:" >&2
+            echo "${messages}" >&2
+            exit 1
+          fi
 
       # The logs and the engine's crash reports, whose stack names the
       # call a validation abort came from.
