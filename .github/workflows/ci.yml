@@ -1308,8 +1308,8 @@ jobs:
             -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
 
-      - name: Build engine
-        run: cmake --build build --target AlphaEngine
+      - name: Build engine and editor
+        run: cmake --build build --target AlphaEngine AlphaEditor
 
       - name: Metal device
         run: system_profiler SPDisplaysDataType || true
@@ -1326,6 +1326,31 @@ jobs:
             echo "The run did not bring the Metal device up" >&2
             exit 1
           fi
+
+      - name: Smoke run (Metal, editor)
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          ./Binaries/AlphaEditor --backend metal \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-metal-editor.log
+
+      # Every other project, as the Linux smoke job runs them.
+      - name: Smoke run (Metal, every project)
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          for project in projects/*/; do
+            name=$(basename "${project}")
+            if [ "${name}" = showcase ]; then
+              continue
+            fi
+            echo "::group::${name}"
+            ./Binaries/AlphaEngine --backend metal --project "${project}" \
+              --width 640 --height 360 --frames 120 --fail-on-error \
+              2>&1 | tee "smoke-metal-${name}.log"
+            echo "::endgroup::"
+          done
 
       # The logs and the engine's crash reports, whose stack names the
       # call a validation abort came from.
