@@ -24,6 +24,7 @@
 #include <ImGuizmo.h>
 
 #include <core/log.hpp>
+#include <editor/editor_camera.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/overlay.hpp>
 
@@ -34,6 +35,7 @@ namespace rendering_engine::gpu
 
 namespace runtime
 {
+    struct camera_component;
     struct engine;
     struct node;
     struct scene;
@@ -42,6 +44,43 @@ namespace runtime
 
 namespace editor
 {
+    /**
+     * @brief What the editor is drawn for: the lightweight overlay over a
+     *        running game, or the standalone editor of @c AlphaEditor.
+     */
+    enum class editor_mode
+    {
+        overlay,
+        standalone,
+    };
+
+    /** @brief The standalone editor's scene view: its camera node and the controller that moves it. */
+    struct scene_view_state
+    {
+        // The scene the editor's own nodes live in, never saved and left
+        // out of the Hierarchy; null until the first frame creates it.
+        runtime::scene* scene{nullptr};
+        runtime::node_handle camera;
+        fly_camera controller;
+        // Set while the right mouse button, pressed over the viewport,
+        // is held: the fly controls own the mouse and keyboard until it
+        // is released.
+        bool flying{false};
+    };
+
+    /**
+     * @brief The camera component behind the camera the renderer's world
+     *        arbitrated, and the node carrying it, or nulls when no camera
+     *        renders (gizmo.cpp).
+     */
+    struct camera_rig
+    {
+        runtime::node* owner{nullptr};
+        const runtime::camera_component* camera{nullptr};
+    };
+
+    camera_rig find_active_camera(runtime::engine& engine);
+
     /** @brief Which of the optional panels are open; toggled from the FPS overlay's context menu. */
     struct panel_visibility
     {
@@ -162,7 +201,7 @@ namespace editor
      */
     struct editor_layer final : runtime::overlay
     {
-        editor_layer() = default;
+        explicit editor_layer(editor_mode mode = editor_mode::overlay);
         ~editor_layer() override;
 
         editor_layer(const editor_layer&) = delete;
@@ -189,10 +228,25 @@ namespace editor
         ImGuiID setup_dockspace();
         void build_panels();
 
+        // -- Standalone editor (standalone.cpp) ---------------------------
+
+        // The main menu bar: File (save, quit) and View (the panels).
+        void draw_main_menu();
+        // Creates the editor's scene and its camera on the first frame,
+        // placed where the game's rendering camera stands.
+        void ensure_scene_view();
+        // Moves the editor camera by the viewport's fly controls.
+        void update_scene_view(ImGuiID dockspace_id);
+        // True for a scene the editor owns rather than the project.
+        bool is_editor_scene(const runtime::scene& scene) const noexcept;
+
         // -- Panels, one file each ----------------------------------------
 
         // fps_overlay.cpp
         void draw_fps_overlay();
+        // A toggle per optional panel, for the overlay's context menu and
+        // the standalone editor's View menu.
+        void draw_panel_menu_items();
 
         // hierarchy_panel.cpp
         void draw_node_row(runtime::node& node);
@@ -242,6 +296,9 @@ namespace editor
 
         // The engine init was handed; null before init.
         runtime::engine* m_engine{nullptr};
+
+        editor_mode m_mode;
+        scene_view_state m_scene_view;
 
         // Set once init succeeds, so every entry point early-outs when
         // ImGui is not live.

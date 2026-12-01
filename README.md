@@ -2,7 +2,7 @@
 
 AlphaEngine is a C++20 3D game engine with a Vulkan renderer, with DirectX 12
 and Metal backends planned. It includes a scene graph with components, Jolt
-physics, Lua scripting, an audio subsystem, and a debug editor overlay. It
+physics, Lua scripting, an audio subsystem, and an editor. It
 targets Windows and Linux and builds with CMake.
 
 ## Requirements
@@ -75,6 +75,14 @@ project under `projects/`, run by naming it:
 
 ```
 ./Binaries/AlphaEngine --project projects/skybox
+```
+
+The editor, in a Debug or Development build, opens a project the same way,
+paused in edit mode, with a camera of its own (hold the right mouse button
+over the view to fly it with the mouse and W/A/S/D/Q/E):
+
+```
+./Binaries/AlphaEditor --project projects/crate
 ```
 
 Unit tests (no window or GPU needed):

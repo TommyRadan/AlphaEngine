@@ -114,6 +114,10 @@ namespace editor
             for (std::size_t i = 0; i < scenes.scene_count(); ++i)
             {
                 runtime::scene& scene = scenes.scene_at(i);
+                if (is_editor_scene(scene))
+                {
+                    continue;
+                }
                 const char* name = scenes.name_at(i).c_str();
                 ImGui::PushID(static_cast<int>(i));
                 const bool open = ImGui::TreeNodeEx(name[0] != '\0' ? name : "scene",
