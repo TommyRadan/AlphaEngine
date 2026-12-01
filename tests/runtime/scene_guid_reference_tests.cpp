@@ -160,7 +160,7 @@ TEST_CASE("scene guid references: a save writes the GUID of every referenced fil
 
     const runtime::scene_document document = runtime::save_scene(scene);
     const nlohmann::json json = nlohmann::json::parse(document.to_string());
-    CHECK(json["version"] == 2);
+    CHECK(json["version"] == 3);
     const nlohmann::json& user = json["nodes"][0]["components"][0]["fields"];
     CHECK(user["texture"] ==
           nlohmann::json{{"guid", content.guid_of("textures/brick.png").to_string()}, {"path", "textures/brick.png"}});
@@ -256,7 +256,7 @@ TEST_CASE("scene guid references: without the GUID in a database the saved path 
     }
 }
 
-TEST_CASE("scene guid references: a version 1 file migrates on load and saves as version 2 with GUIDs")
+TEST_CASE("scene guid references: a version 1 file migrates on load and saves as the current version with GUIDs")
 {
     content_fixture content;
     constexpr const char* text = R"({"format": "alphaengine.scene", "version": 1, "nodes": [{"id": 1, "name": "user",
@@ -267,8 +267,8 @@ TEST_CASE("scene guid references: a version 1 file migrates on load and saves as
     const std::optional<runtime::scene_document> document = runtime::scene_document::parse(text);
     REQUIRE(document.has_value());
     CHECK(document->source_version() == 1);
-    CHECK(nlohmann::json::parse(document->to_string())["version"] == 2);
-    CHECK(runtime::scene_document{}.source_version() == 2);
+    CHECK(nlohmann::json::parse(document->to_string())["version"] == 3);
+    CHECK(runtime::scene_document{}.source_version() == 3);
 
     runtime::scene& scene = content.scenes.load("level", runtime::load_mode::additive);
     runtime::instantiate(*document, scene.root);
@@ -278,7 +278,7 @@ TEST_CASE("scene guid references: a version 1 file migrates on load and saves as
     CHECK(user.note == "kept");
 
     const runtime::scene_document resaved = runtime::save_scene(scene);
-    CHECK(resaved.source_version() == 2);
+    CHECK(resaved.source_version() == 3);
     const nlohmann::json fields = user_fields(resaved);
     CHECK(fields["texture"]["guid"] == content.guid_of("textures/brick.png").to_string());
     CHECK(fields["mesh"]["guid"] == content.guid_of("models/duck.glb").to_string());

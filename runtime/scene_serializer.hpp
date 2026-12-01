@@ -10,7 +10,7 @@
  * @code
  * {
  *     "format": "alphaengine.scene",
- *     "version": 2,
+ *     "version": 3,
  *     "nodes": [
  *         {
  *             "id": 1,
@@ -63,11 +63,48 @@
  * (@c engine_services::asset_database); a scene no engine made writes and
  * reads paths alone.
  *
- * **Versions.** This build writes version 2 and reads 1 and 2. Version 2
- * added the GUID form of an asset reference; a version 1 document is
- * migrated as it is parsed — every reference in it is a path, which
- * version 2 reads the same way — and saving it again writes version 2,
- * with GUIDs.
+ * **Prefab instances.** A node entry with a @c "prefab" key is an
+ * instance of the prefab file it names (an asset reference, so by GUID
+ * when the database knows it) rather than a node of its own:
+ * @code
+ * {
+ *     "id": 4, "name": "crate (2)", "parent": 1, "active": true,
+ *     "transform": {"position": [3, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+ *     "prefab": {"guid": "6ca1602902a7322edb2b85be293ae6a1", "path": "prefabs/crate.prefab.json"},
+ *     "overrides": [
+ *         {"node": [1], "property": "mesh.material", "value": {"type": "standard", "fields": {...}}},
+ *         {"node": [3], "property": "light.intensity", "value": 2.5},
+ *         {"node": [3], "property": "transform.position", "value": [0, 0, 2]}
+ *     ]
+ * }
+ * @endcode
+ * Loading reads the prefab as it is now, gives its root the instance's own
+ * name, flag and pose, applies the overrides and builds the result, so a
+ * change to the prefab reaches every instance that does not override the
+ * changed property. An override names a node of the prefab by its path of
+ * prefab-local ids, one per prefab level — a single id, as nested prefabs
+ * are not supported yet; the form leaves room for them — and a property:
+ * @c "name", @c "active", @c "transform.position" / @c "rotation" /
+ * @c "scale" (on a node below the root), or @c "<component type>.<field>"
+ * for a field of the node's first component (or behaviour) of that type,
+ * its value in the field's data form. An override whose node or property
+ * the prefab no longer has is warned about and skipped. The instance's
+ * root carries a @c prefab_instance_component and every node from the
+ * prefab a @c prefab_node_component (runtime/components/
+ * prefab_instance_component.hpp); saving writes the root back as a prefab
+ * entry, with an override for each property of a prefab node that differs
+ * from the prefab as it was read, and a node added right under the root as
+ * an ordinary child of the entry. What overrides cannot hold — a component
+ * added to or removed from a prefab node, a node added deeper down, a
+ * prefab inside a prefab — is warned about and not saved. Entries with an
+ * @c id are children-of-able as usual: a later entry can name the
+ * instance as its parent.
+ *
+ * **Versions.** This build writes version 3 and reads 1 to 3. Version 2
+ * added the GUID form of an asset reference, version 3 prefab entries; an
+ * older document is migrated as it is parsed — every reference in it is a
+ * path, which a later version reads the same way, and it has no prefab
+ * entries — and saving it again writes version 3, with GUIDs.
  *
  * **Placeholders.** A component that cannot be written as data — no
  * registered name, a renderable built in code, a mesh from a private upload
@@ -145,8 +182,8 @@ namespace runtime
         std::size_t node_count() const noexcept;
 
         /**
-         * @brief The format version the text was written in (1 or 2): a
-         *        version 1 document was migrated as it was parsed, and the
+         * @brief The format version the text was written in (1 to 3): an
+         *        older document was migrated as it was parsed, and the
          *        document itself is always the current version. A document
          *        a save made is the current version.
          */
@@ -202,6 +239,19 @@ namespace runtime
      * its scene is mid-update. Instantiating a prefab is this call.
      */
     std::vector<node*> instantiate(const scene_document& document, node& parent);
+
+    /**
+     * @brief Instantiates the prefab @p reference names — a prefab file's
+     *        GUID (32 hex digits), resolved through the asset database of
+     *        @p parent's scene's engine, or its VFS path — under @p parent
+     *        as a linked instance, and returns its root, or @c nullptr (with
+     *        a warning) when it cannot be read.
+     *
+     * The instance keeps the prefab's root name and pose; it is saved with
+     * the scene as a prefab entry (see the file comment) with the
+     * overrides its nodes have picked up by then.
+     */
+    node* instantiate_prefab(std::string_view reference, node& parent);
 
     /**
      * @brief Loads the scene file @p path (through the VFS) as a scene of

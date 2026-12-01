@@ -23,6 +23,7 @@ target_sources(alpha_world PRIVATE
     mesh_component.cpp
     mesh_component.hpp
     placeholder_component.hpp
+    prefab_instance_component.hpp
     renderable_component.cpp
     renderable_component.hpp
     rigidbody_component.cpp
