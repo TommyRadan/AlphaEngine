@@ -279,6 +279,12 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     smoke_binary=AlphaEditor smoke "smoke editor" "$log_dir/smoke-editor.log" "$frames" --
     smoke_binary=AlphaEditor smoke "smoke editor (sync)" "$log_dir/smoke-editor-sync.log" "$demo_frames" -- \
         VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+    # Play mode: the editor presses Play, Pause, Step, Resume and Stop on fixed frames, twice over, on the default
+    # project (played in place) and on crate (a scene file, played as a copy).
+    smoke_binary=AlphaEditor smoke "smoke editor play" "$log_dir/smoke-editor-play.log" "$demo_frames" -- \
+        ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1
+    smoke_binary=AlphaEditor smoke "smoke editor play crate" "$log_dir/smoke-editor-play-crate.log" "$demo_frames" \
+        crate -- ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1
     for project in "${demo_projects[@]}"; do
         smoke "smoke $project" "$log_dir/smoke-$project.log" "$demo_frames" "$project" --
         smoke "smoke $project (sync)" "$log_dir/smoke-$project-sync.log" "$demo_frames" "$project" -- \
