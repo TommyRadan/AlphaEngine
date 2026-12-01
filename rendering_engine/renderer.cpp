@@ -922,9 +922,9 @@ rendering_engine::standard_material& rendering_engine::renderer::get_standard_ma
     return m_materials.get_standard_material();
 }
 
-rendering_engine::points_material& rendering_engine::renderer::get_points_material()
+rendering_engine::point_cloud_material& rendering_engine::renderer::get_point_cloud_material()
 {
-    return m_materials.get_points_material();
+    return m_materials.get_point_cloud_material();
 }
 
 rendering_engine::line_material& rendering_engine::renderer::get_line_material()

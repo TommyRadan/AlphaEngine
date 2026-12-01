@@ -14,7 +14,7 @@
 #include <rendering_engine/materials/line_material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/materials/phong_material.hpp>
-#include <rendering_engine/materials/points_material.hpp>
+#include <rendering_engine/materials/point_cloud_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/materials/ui_material.hpp>
 
@@ -38,7 +38,8 @@ void rendering_engine::material_library::init(gpu::device& device,
     m_phong_material = std::make_unique<phong_material>(phong_material::create_template(device, scene_frame_layout));
     m_standard_template = standard_material::create_template(device, scene_frame_layout);
     m_standard_material = std::make_unique<standard_material>(m_standard_template);
-    m_points_material = std::make_unique<points_material>(points_material::create_template(device, scene_frame_layout));
+    m_point_cloud_material =
+        std::make_unique<point_cloud_material>(point_cloud_material::create_template(device, scene_frame_layout));
     // The scene lines and the depth-disabled debug lines (which always
     // read on top in the depth-less debug pass) are two instances of one
     // line template, bound to two pipeline variants; the template is held
@@ -52,7 +53,8 @@ void rendering_engine::material_library::init(gpu::device& device,
     m_ui_material = std::make_unique<ui_material>(ui_material::create_template(device, ui_frame_layout));
     m_ui_text_material = std::make_unique<ui_material>(
         ui_material::create_template(device, ui_frame_layout, ui_shading::distance_field));
-    LOG_INF("Rendering Engine: basic_material, instanced_material, phong_material, standard_material, points_material, "
+    LOG_INF("Rendering Engine: basic_material, instanced_material, phong_material, standard_material, "
+            "point_cloud_material, "
             "line_material and the ui materials constructed");
 }
 
@@ -65,7 +67,7 @@ void rendering_engine::material_library::quit()
     m_grid_material.reset();
     m_debug_line_material.reset();
     m_line_material.reset();
-    m_points_material.reset();
+    m_point_cloud_material.reset();
     m_standard_material.reset();
     m_phong_material.reset();
     m_instanced_material.reset();
@@ -155,9 +157,9 @@ void rendering_engine::material_library::refresh_texture_assets()
     }
 }
 
-rendering_engine::points_material& rendering_engine::material_library::get_points_material()
+rendering_engine::point_cloud_material& rendering_engine::material_library::get_point_cloud_material()
 {
-    return *m_points_material;
+    return *m_point_cloud_material;
 }
 
 rendering_engine::line_material& rendering_engine::material_library::get_line_material()

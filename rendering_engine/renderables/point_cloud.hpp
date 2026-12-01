@@ -22,19 +22,19 @@ namespace rendering_engine
 
     // A point cloud. It owns a list of point positions (with optional
     // per-point colours) and describes a single non-indexed draw against a
-    // point-list material (@ref points_material), so the scene pass
+    // point-list material (@ref point_cloud_material), so the scene pass
     // rasterizes one point sprite per vertex. Size, tint and the optional
     // sprite live on the material, the geometry here, and the placement on
     // the proxy of whoever owns the cloud. Every change uploads the points
     // again, as a private @ref mesh_asset the cloud alone draws.
-    struct points : public mesh_source
+    struct point_cloud : public mesh_source
     {
         // The material is non-owning; it is typically a
-        // @ref points_material (its pipeline must bake point topology)
+        // @ref point_cloud_material (its pipeline must bake point topology)
         // created by @ref rendering_engine::renderer and shared by every
         // point cloud that draws under it. The points are uploaded to
         // @p device.
-        points(gpu::device& device, material* mat);
+        point_cloud(gpu::device& device, material* mat);
 
         // Set the cloud positions and upload them; every point defaults to
         // white and is tinted by the material colour. Replaces any previous

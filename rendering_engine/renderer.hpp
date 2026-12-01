@@ -40,7 +40,7 @@ namespace rendering_engine
     struct instanced_material;
     struct phong_material;
     struct standard_material;
-    struct points_material;
+    struct point_cloud_material;
     struct line_material;
     struct grid_material;
     struct ui_material;
@@ -281,8 +281,8 @@ namespace rendering_engine
         /** @brief @ref material_library::get_standard_material_template. */
         const std::shared_ptr<material_template>& get_standard_material_template() const;
 
-        /** @brief @ref material_library::get_points_material. Valid between @ref init and @ref quit. */
-        points_material& get_points_material();
+        /** @brief @ref material_library::get_point_cloud_material. Valid between @ref init and @ref quit. */
+        point_cloud_material& get_point_cloud_material();
 
         /** @brief @ref material_library::get_line_material. Valid between @ref init and @ref quit. */
         line_material& get_line_material();

@@ -31,7 +31,7 @@ namespace rendering_engine
         segments,
     };
 
-    // A line (connected strip or independent segments). It owns a list of
+    // A line mesh (a connected strip or independent segments). It owns a list of
     // vertex positions (with optional per-vertex colours) and describes a
     // single draw against a line-topology material (@ref line_material), so
     // the scene pass rasterizes the vertices as connected or independent line
@@ -44,13 +44,13 @@ namespace rendering_engine
     // uploaded; a @c segments line draws its vertices directly, two per
     // segment. Every change uploads the geometry again, as a private
     // @ref mesh_asset the line alone draws.
-    struct line : public mesh_source
+    struct line_mesh : public mesh_source
     {
         // The material is non-owning; it is typically a
         // @ref line_material (its pipeline must bake line topology)
         // created by @ref rendering_engine::renderer and shared by every
         // line that draws under it. The geometry is uploaded to @p device.
-        line(gpu::device& device, material* mat);
+        line_mesh(gpu::device& device, material* mat);
 
         // Select how vertices are joined; defaults to @c line_mode::strip.
         // Uploads the vertices again when there are any.

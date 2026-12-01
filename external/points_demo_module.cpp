@@ -38,7 +38,7 @@ namespace
 
 GAME_MODULE(points_demo)
 {
-    auto& material = services.renderer->get_points_material();
+    auto& material = services.renderer->get_point_cloud_material();
     material.set_size(6.0f);
     material.set_size_attenuation(true);
     material.set_color(assets::color{255, 255, 255, 255});
@@ -62,7 +62,7 @@ GAME_MODULE(points_demo)
         colors.push_back(math::vec3{0.5f + 0.5f * position.x, 0.5f + 0.5f * position.y, 0.5f + 0.5f * position.z});
     }
 
-    auto dots = std::make_unique<rendering_engine::points>(*services.gpu, &material);
+    auto dots = std::make_unique<rendering_engine::point_cloud>(*services.gpu, &material);
     dots->set_positions(positions, colors);
 
     // The cloud turns with its node.

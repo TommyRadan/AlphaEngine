@@ -15,7 +15,7 @@
 namespace rendering_engine
 {
     // Built-in unlit point-cloud material. Its pipeline bakes
-    // @c primitive_topology::points, so a @ref points renderable that
+    // @c primitive_topology::points, so a @ref point_cloud renderable that
     // fronts it rasterizes one point sprite per vertex.
     //
     // Vertex stream: position (vec3) + per-point colour (vec3). The
@@ -28,13 +28,13 @@ namespace rendering_engine
     // at slot 1 (model + normal matrix, built by the renderable), and
     // the tint / size / sprite in the per-material group at slot 2
     // owned by each instance.
-    struct points_material : public material
+    struct point_cloud_material : public material
     {
-        // @p tmpl is the shared points template (see @ref create_template).
-        explicit points_material(std::shared_ptr<material_template> tmpl);
-        ~points_material() override;
+        // @p tmpl is the shared point-cloud template (see @ref create_template).
+        explicit point_cloud_material(std::shared_ptr<material_template> tmpl);
+        ~point_cloud_material() override;
 
-        // The template every points_material shares. @p frame_layout is
+        // The template every point_cloud_material shares. @p frame_layout is
         // the per-frame bind-group layout owned by the @ref scene_pass;
         // it must match the layout the pass binds at slot 0 every frame
         // so the pipelines and the runtime bind group agree on slot shape.

@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include <rendering_engine/renderables/points.hpp>
+#include <rendering_engine/renderables/point_cloud.hpp>
 
 #include <assets/mesh_data.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 
-rendering_engine::points::points(gpu::device& device, material* mat) : mesh_source{mat, "points"}, m_device{&device} {}
+rendering_engine::point_cloud::point_cloud(gpu::device& device, material* mat)
+    : mesh_source{mat, "point_cloud"}, m_device{&device}
+{
+}
 
-void rendering_engine::points::set_positions(const std::vector<core::math::vec3>& positions)
+void rendering_engine::point_cloud::set_positions(const std::vector<core::math::vec3>& positions)
 {
     m_vertices.clear();
     m_vertices.reserve(positions.size());
@@ -21,12 +24,12 @@ void rendering_engine::points::set_positions(const std::vector<core::math::vec3>
     upload();
 }
 
-void rendering_engine::points::set_positions(const std::vector<core::math::vec3>& positions,
-                                             const std::vector<core::math::vec3>& colors)
+void rendering_engine::point_cloud::set_positions(const std::vector<core::math::vec3>& positions,
+                                                  const std::vector<core::math::vec3>& colors)
 {
     if (positions.size() != colors.size())
     {
-        LOG_WRN("points::set_positions: positions (%zu) and colors (%zu) size mismatch; ignoring",
+        LOG_WRN("point_cloud::set_positions: positions (%zu) and colors (%zu) size mismatch; ignoring",
                 positions.size(),
                 colors.size());
         return;
@@ -41,7 +44,7 @@ void rendering_engine::points::set_positions(const std::vector<core::math::vec3>
     upload();
 }
 
-void rendering_engine::points::upload()
+void rendering_engine::point_cloud::upload()
 {
     // Box the points once per upload; an empty cloud is unbounded and draws
     // nothing.
@@ -59,7 +62,7 @@ void rendering_engine::points::upload()
     set_mesh(upload_mesh(*m_device, data, data.format));
 }
 
-rendering_engine::mesh_description rendering_engine::points::describe() const
+rendering_engine::mesh_description rendering_engine::point_cloud::describe() const
 {
     mesh_description description = mesh_source::describe();
     description.bounds = m_bounds;
@@ -67,7 +70,7 @@ rendering_engine::mesh_description rendering_engine::points::describe() const
     return description;
 }
 
-std::optional<core::math::aabb> rendering_engine::points::local_bounds() const
+std::optional<core::math::aabb> rendering_engine::point_cloud::local_bounds() const
 {
     return std::nullopt;
 }

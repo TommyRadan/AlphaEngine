@@ -26,7 +26,7 @@ namespace runtime
     struct node;
 
     /**
-     * @brief Gives a node a mesh source — a @c line, a @c points cloud, an
+     * @brief Gives a node a mesh source — a @c line_mesh, a @c point_cloud, an
      *        @c instanced_mesh.
      *
      * The @ref mesh_component counterpart for sources that build their own

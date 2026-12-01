@@ -6,14 +6,14 @@ target_sources(alpha_render PRIVATE
     draw_state.hpp
     instanced_mesh.cpp
     instanced_mesh.hpp
-    line.cpp
-    line.hpp
+    line_mesh.cpp
+    line_mesh.hpp
     mesh_source.cpp
     mesh_source.hpp
     per_draw_ubo.cpp
     per_draw_ubo.hpp
-    points.cpp
-    points.hpp
+    point_cloud.cpp
+    point_cloud.hpp
     vertex_format_check.cpp
     vertex_format_check.hpp
 )

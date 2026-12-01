@@ -9,7 +9,7 @@
 #include <rendering_engine/materials/line_material.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_world.hpp>
-#include <rendering_engine/renderables/line.hpp>
+#include <rendering_engine/renderables/line_mesh.hpp>
 
 namespace rendering_engine::debug_draw
 {
@@ -76,7 +76,7 @@ namespace rendering_engine::debug_draw
         }
         if (target.geometry == nullptr)
         {
-            target.geometry = std::make_unique<rendering_engine::line>(*m_device, target.mat);
+            target.geometry = std::make_unique<rendering_engine::line_mesh>(*m_device, target.mat);
             target.geometry->set_mode(line_mode::segments);
         }
         target.geometry->set_positions(m_positions, m_colors);

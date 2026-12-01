@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include <rendering_engine/materials/points_material.hpp>
+#include <rendering_engine/materials/point_cloud_material.hpp>
 
 #include <array>
 #include <utility>
@@ -20,8 +20,8 @@ namespace
 
 namespace rendering_engine
 {
-    std::shared_ptr<material_template> points_material::create_template(gpu::device& device,
-                                                                        gpu::bind_group_layout frame_layout)
+    std::shared_ptr<material_template> point_cloud_material::create_template(gpu::device& device,
+                                                                             gpu::bind_group_layout frame_layout)
     {
         material_template_descriptor descriptor{};
         descriptor.name = "points";
@@ -55,7 +55,7 @@ namespace rendering_engine
         return std::make_shared<material_template>(device, std::move(descriptor));
     }
 
-    points_material::points_material(std::shared_ptr<material_template> tmpl)
+    point_cloud_material::point_cloud_material(std::shared_ptr<material_template> tmpl)
         // Opaque unlit sprites: depth tested and written, no blending.
         // Particle-style additive blends are opt-in through
         // set_transparent / set_blending.
@@ -70,7 +70,7 @@ namespace rendering_engine
         rebuild_bind_group();
     }
 
-    points_material::~points_material()
+    point_cloud_material::~point_cloud_material()
     {
         // Drop the bind group before the buffer / texture it references.
         release_per_material_bind_group();
@@ -82,32 +82,32 @@ namespace rendering_engine
         }
     }
 
-    void points_material::set_color(const assets::color& color)
+    void point_cloud_material::set_color(const assets::color& color)
     {
         m_color = color;
         upload_params();
     }
 
-    void points_material::set_size(float size)
+    void point_cloud_material::set_size(float size)
     {
         m_size = size;
         upload_params();
     }
 
-    void points_material::set_size_attenuation(bool enabled)
+    void point_cloud_material::set_size_attenuation(bool enabled)
     {
         m_size_attenuation = enabled;
         upload_params();
     }
 
-    void points_material::set_sprite(const assets::image& image, assets::color_space space)
+    void point_cloud_material::set_sprite(const assets::image& image, assets::color_space space)
     {
         release_map(m_sprite);
         m_sprite = upload_map(image, space, gpu::address_mode::clamp_edge);
         rebuild_bind_group();
     }
 
-    void points_material::clear_sprite()
+    void point_cloud_material::clear_sprite()
     {
         if (!m_sprite.valid())
         {
@@ -117,7 +117,7 @@ namespace rendering_engine
         rebuild_bind_group();
     }
 
-    void points_material::rebuild_bind_group()
+    void point_cloud_material::rebuild_bind_group()
     {
         release_per_material_bind_group();
 
@@ -141,7 +141,7 @@ namespace rendering_engine
         upload_params();
     }
 
-    void points_material::upload_params()
+    void point_cloud_material::upload_params()
     {
         std::array<float, 8> payload{};
         payload[0] = static_cast<float>(m_color.r) / 255.0f;

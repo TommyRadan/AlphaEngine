@@ -18,8 +18,8 @@ target_sources(alpha_render PRIVATE
     phong_material.hpp
     pipeline_variant.cpp
     pipeline_variant.hpp
-    points_material.cpp
-    points_material.hpp
+    point_cloud_material.cpp
+    point_cloud_material.hpp
     standard_material.cpp
     standard_material.hpp
     ui_material.cpp

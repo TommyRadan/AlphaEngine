@@ -16,7 +16,7 @@
 
 namespace rendering_engine
 {
-    struct line;
+    struct line_mesh;
     struct line_material;
     struct material;
     struct material_library;
@@ -71,7 +71,7 @@ namespace rendering_engine::debug_draw
     private:
         struct batch
         {
-            std::unique_ptr<rendering_engine::line> geometry;
+            std::unique_ptr<rendering_engine::line_mesh> geometry;
             material* mat{nullptr};
             mesh_proxy_handle proxy{};
             // What the geometry was last uploaded from.
