@@ -41,6 +41,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -146,14 +147,54 @@ namespace rendering_engine::gpu
      * @brief Compile the library shader at @p path, which doubles as the
      *        diagnostic name, in the language its extension names
      *        (@ref shader_language_of), from the stage's
-     *        @ref default_entry_point when it is HLSL.
-     * @throws std::runtime_error if the path is unknown or the compile fails.
+     *        @ref default_entry_point when it is HLSL; or, without runtime
+     *        compilation (@ref set_runtime_shader_compilation), the variant
+     *        the build compiled.
+     *
+     * With @c ALPHAENGINE_SHADER_VARIANTS_OUT naming a file, every variant
+     * asked for is appended to it as a line of JSON (@c path, @c stage,
+     * @c defines), the record @c scripts/record_shader_variants.py turns
+     * into @c shaders/variants.json.
+     * @throws std::runtime_error if the path is unknown, the compile fails, or,
+     *         without runtime compilation, the build did not compile the
+     *         variant.
      */
     std::vector<uint32_t>
     compile_library_shader(std::string_view path, shader_stage stage, const shader_defines& defines = {});
 
     /** @brief @ref compile_library_shader for a @ref shader_variant. */
     std::vector<uint32_t> compile_library_shader(const shader_variant& variant, shader_stage stage);
+
+    /**
+     * @brief Whether a library shader compiles at run time; otherwise it
+     *        comes from the variants the build compiled
+     *        (@c precompiled_shaders.hpp), and one the build did not
+     *        compile fails.
+     *
+     * On by default in a tools build (Debug, Development), whose hot reload
+     * recompiles edited shaders, and off otherwise, so a Release
+     * executable never loads the shader compiler. The unit tests and the
+     * build-time compiler turn it on.
+     */
+    void set_runtime_shader_compilation(bool enabled);
+
+    /** @brief See @ref set_runtime_shader_compilation. */
+    bool runtime_shader_compilation();
+
+    /** @brief The name a variant record gives @p stage: "vertex", "fragment", "compute", ... */
+    std::string_view shader_stage_name(shader_stage stage);
+
+    /** @brief The stage @ref shader_stage_name gives @p name, or nothing when it names none. */
+    std::optional<shader_stage> shader_stage_from_name(std::string_view name);
+
+    /**
+     * @brief The key a variant of the library shader @p path is precompiled
+     *        under: a digest of the path, the stage, the definitions and the
+     *        text of the source and of every file it (transitively)
+     *        includes, so an edited shader or header never matches a stale
+     *        build.
+     */
+    uint64_t precompiled_shader_key(std::string_view path, shader_stage stage, const shader_defines& defines);
 
     /**
      * @brief The library files a compile of @p path reads: @p path itself,

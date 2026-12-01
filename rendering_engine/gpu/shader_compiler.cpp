@@ -4,10 +4,12 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -16,8 +18,11 @@
 #include <glslang/Public/ShaderLang.h>
 #include <SPIRV/GlslangToSpv.h>
 
+#include <nlohmann/json.hpp>
+
 #include <core/hash.hpp>
 #include <core/log.hpp>
+#include <rendering_engine/gpu/precompiled_shaders.hpp>
 #include <rendering_engine/gpu/shader_compiler_dxc.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
 
@@ -495,7 +500,147 @@ namespace rendering_engine::gpu
             }
             return spirv;
         }
+        // -- variants -------------------------------------------------------
+
+        constexpr std::string_view precompiled_format_tag = "alphaengine-precompiled-shader-1";
+
+#if defined(ALPHAENGINE_TOOLS)
+        constexpr bool runtime_compilation_by_default = true;
+#else
+        constexpr bool runtime_compilation_by_default = false;
+#endif
+
+        std::atomic<bool>& runtime_compilation_flag()
+        {
+            static std::atomic<bool> flag{runtime_compilation_by_default};
+            return flag;
+        }
+
+        std::string defines_text(const shader_defines& defines)
+        {
+            std::string text;
+            for (const auto& [name, value] : defines)
+            {
+                text += name;
+                text += '=';
+                text += value;
+                text += '\n';
+            }
+            return text;
+        }
+
+        // Appends the variant to the file ALPHAENGINE_SHADER_VARIANTS_OUT
+        // names, as one line of JSON, when it names one.
+        void record_variant(std::string_view path, shader_stage stage, const shader_defines& defines)
+        {
+            static const char* const out = std::getenv("ALPHAENGINE_SHADER_VARIANTS_OUT");
+            if (out == nullptr || out[0] == '\0')
+            {
+                return;
+            }
+            nlohmann::json line;
+            line["path"] = std::string{path};
+            line["stage"] = stage_name(stage);
+            nlohmann::json pairs = nlohmann::json::array();
+            for (const auto& [name, value] : defines)
+            {
+                pairs.push_back(nlohmann::json::array({name, value}));
+            }
+            line["defines"] = std::move(pairs);
+            static std::mutex mutex;
+            const std::lock_guard lock{mutex};
+            std::ofstream file{out, std::ios::app};
+            file << line.dump() << '\n';
+        }
+
+        std::string describe_variant(std::string_view path, shader_stage stage, const shader_defines& defines)
+        {
+            std::string text = "'" + std::string{path} + "' (" + stage_name(stage);
+            for (const auto& [name, value] : defines)
+            {
+                text += ", " + name;
+                if (!value.empty())
+                {
+                    text += "=" + value;
+                }
+            }
+            return text + ")";
+        }
+
+        std::vector<uint32_t>
+        precompiled_variant(std::string_view path, shader_stage stage, const shader_defines& defines)
+        {
+            const uint64_t key = precompiled_shader_key(path, stage, defines);
+            std::size_t count = 0;
+            const detail::precompiled_shader* table = detail::precompiled_shaders(count);
+            const detail::precompiled_shader* end = table + count;
+            const detail::precompiled_shader* found = std::lower_bound(
+                table,
+                end,
+                key,
+                [](const detail::precompiled_shader& entry, uint64_t value) { return entry.key < value; });
+            if (found == end || found->key != key)
+            {
+                const std::string message =
+                    "shader variant " + describe_variant(path, stage, defines) +
+                    " was not compiled into this build, which compiles no shader at run time; list it in "
+                    "shaders/variants.json (scripts/record_shader_variants.py records them), or match its source "
+                    "to the one the build compiled";
+                LOG_FTL("%s", message.c_str());
+                throw std::runtime_error{message};
+            }
+            return std::vector<uint32_t>(found->words, found->words + found->word_count);
+        }
     } // namespace
+
+    void set_runtime_shader_compilation(bool enabled)
+    {
+        runtime_compilation_flag().store(enabled);
+    }
+
+    bool runtime_shader_compilation()
+    {
+        return runtime_compilation_flag().load();
+    }
+
+    std::string_view shader_stage_name(shader_stage stage)
+    {
+        return stage_name(stage);
+    }
+
+    std::optional<shader_stage> shader_stage_from_name(std::string_view name)
+    {
+        for (const shader_stage stage : {shader_stage::vertex,
+                                         shader_stage::fragment,
+                                         shader_stage::geometry,
+                                         shader_stage::tessellation_control,
+                                         shader_stage::tessellation_evaluation,
+                                         shader_stage::compute})
+        {
+            if (name == stage_name(stage))
+            {
+                return stage;
+            }
+        }
+        return std::nullopt;
+    }
+
+    uint64_t precompiled_shader_key(std::string_view path, shader_stage stage, const shader_defines& defines)
+    {
+        core::fnv1a_64_hasher hasher;
+        hasher.mix(precompiled_format_tag);
+        hasher.mix(path);
+        hasher.mix("\0", 1);
+        hasher.mix_value(static_cast<int>(stage));
+        hasher.mix(defines_text(defines));
+        hasher.mix("\0", 1);
+        const std::string_view source = shader_library::source(path);
+        hasher.mix(source);
+        hasher.mix("\0", 1);
+        std::vector<std::string> seen;
+        mix_includes(source, seen, hasher);
+        return hasher.value();
+    }
 
     shader_language shader_language_of(std::string_view path)
     {
@@ -580,6 +725,11 @@ namespace rendering_engine::gpu
     std::vector<uint32_t>
     compile_library_shader(std::string_view path, shader_stage stage, const shader_defines& defines)
     {
+        record_variant(path, stage, defines);
+        if (!runtime_shader_compilation())
+        {
+            return precompiled_variant(path, stage, defines);
+        }
         shader_compile_options options{};
         options.defines = defines;
         options.name = path;

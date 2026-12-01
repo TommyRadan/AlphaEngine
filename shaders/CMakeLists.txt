@@ -149,3 +149,56 @@ endif()
 # sources without being compiled.
 target_sources(shader_registry PRIVATE ${shader_files})
 set_source_files_properties(${shader_files} PROPERTIES HEADER_FILE_ONLY ON)
+
+# 3. The precompiled shader variants. A build without runtime shader
+#    compilation (every configuration but the tools ones, Debug and
+#    Development) serves each library shader from a table alpha_shaderc
+#    (rendering_engine/gpu/shaderc_main.cpp) compiles at build time from
+#    the variants variants.json lists, so the executable it ships needs no
+#    shader compiler; a tools configuration writes the empty table instead
+#    and compiles at run time, for hot reload. The table is generated per
+#    configuration, so a multi-config build keeps one of each.
+#    scripts/record_shader_variants.py rewrites variants.json from the
+#    variants the projects ask for.
+#
+#    The asset shaders the table compiles are read from the content roots
+#    ALPHAENGINE_SHADER_CONTENT_ROOTS names, as the engine reads them from
+#    a project's, and the content shaders below are the files that rerun
+#    the step when they change.
+set(ALPHAENGINE_SHADER_CONTENT_ROOTS "${CMAKE_SOURCE_DIR}/content" CACHE STRING
+    "The content roots whose shaders/ the precompiled shader variants read asset shaders from")
+set(ALPHAENGINE_CONTENT_SHADER_SOURCES
+    ${CMAKE_SOURCE_DIR}/content/shaders/demo/rim_scroll.hlsl
+)
+set(ALPHAENGINE_SHADER_VARIANTS ${CMAKE_CURRENT_SOURCE_DIR}/variants.json)
+set(ALPHAENGINE_PRECOMPILED_SHADERS_SOURCE ${ALPHAENGINE_SHADER_GENERATED_DIR}/$<CONFIG>/precompiled_shaders.cpp)
+set(shaderc_content_arguments "")
+foreach(root IN LISTS ALPHAENGINE_SHADER_CONTENT_ROOTS)
+    list(APPEND shaderc_content_arguments --content ${root})
+endforeach()
+
+add_custom_command(
+    OUTPUT ${ALPHAENGINE_PRECOMPILED_SHADERS_SOURCE}
+    COMMAND alpha_shaderc $<${ALPHAENGINE_TOOLS_ENABLED}:--empty> ${shaderc_content_arguments}
+        ${ALPHAENGINE_SHADER_VARIANTS} ${ALPHAENGINE_PRECOMPILED_SHADERS_SOURCE}
+    DEPENDS
+        alpha_shaderc
+        ${ALPHAENGINE_SHADER_VARIANTS}
+        ${shader_files}
+        ${ALPHAENGINE_CONTENT_SHADER_SOURCES}
+    COMMENT "Compiling the shader variants of shaders/variants.json"
+    VERBATIM
+    COMMAND_EXPAND_LISTS
+)
+
+# Object libraries, so the executable that links one holds the table's
+# definition ahead of alpha_rhi, which refers to it.
+add_library(alpha_shader_table OBJECT ${ALPHAENGINE_PRECOMPILED_SHADERS_SOURCE})
+target_include_directories(alpha_shader_table PRIVATE ${CMAKE_SOURCE_DIR})
+add_library(alpha_shader_table_none OBJECT ${CMAKE_SOURCE_DIR}/rendering_engine/gpu/precompiled_shaders_none.cpp)
+target_include_directories(alpha_shader_table_none PRIVATE ${CMAKE_SOURCE_DIR})
+foreach(target IN ITEMS alpha_shader_table alpha_shader_table_none)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+        target_compile_options(${target} PRIVATE -stdlib=libc++)
+    endif()
+endforeach()
