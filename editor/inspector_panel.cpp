@@ -31,7 +31,6 @@
 #include <core/math/transform.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
-#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
 
@@ -45,23 +44,29 @@ namespace editor
         constexpr float k_rad_to_deg = 57.295779513082320876798154814105f;
         constexpr float k_deg_to_rad = 0.017453292519943295769236907684886f;
 
-        void draw_transform_section(core::transform& transform)
+        // The pose's fields; true when one was changed (and written).
+        bool draw_transform_section(core::transform& transform)
         {
+            bool changed = false;
             core::math::vec3 position = transform.get_position();
             if (ImGui::DragFloat3("Position", position.data(), 0.05f))
             {
                 transform.set_position(position);
+                changed = true;
             }
             core::math::vec3 rotation = transform.get_rotation() * k_rad_to_deg;
             if (ImGui::DragFloat3("Rotation", rotation.data(), 0.5f))
             {
                 transform.set_rotation(rotation * k_deg_to_rad);
+                changed = true;
             }
             core::math::vec3 scale = transform.get_scale();
             if (ImGui::DragFloat3("Scale", scale.data(), 0.02f))
             {
                 transform.set_scale(scale);
+                changed = true;
             }
+            return changed;
         }
 
         bool edit_value(const runtime::type_registry& registry,
@@ -252,25 +257,26 @@ namespace editor
             return changed;
         }
 
-        // A field edit on a live component that only a rebuilt component can
-        // take (see runtime::field_info::construct_only).
-        struct pending_rebuild
+        // One field the panel changed this frame: where it is, the value it
+        // had and the value it was given.
+        struct field_edit
         {
-            const runtime::type_info* type{nullptr};
-            const runtime::field_info* field{nullptr};
-            runtime::field_value value;
+            property_target target;
+            runtime::field_value before;
+            runtime::field_value after;
         };
 
-        // Draws @p fields of @p object; a changed field is written at once,
-        // through @p services (its scene's), or, for a construct-only one
-        // with @p rebuild given, recorded there (and shown read-only without
-        // it).
+        // Draws @p fields of @p object, the object @p where names (its field
+        // name filled in per field), and adds what changed to @p edits.
+        // A construct-only field is editable only with @p rebuildable (a
+        // component, which can be replaced by a copy that takes the value);
+        // otherwise it is shown read-only.
         void draw_fields(const runtime::type_registry& registry,
-                         const runtime::type_info& type,
                          const std::vector<runtime::field_info>& fields,
                          void* object,
-                         const runtime::engine_services* services,
-                         std::optional<pending_rebuild>* rebuild)
+                         const property_target& where,
+                         bool rebuildable,
+                         std::vector<field_edit>& edits)
         {
             for (const runtime::field_info& field : fields)
             {
@@ -278,52 +284,24 @@ namespace editor
                 {
                     continue;
                 }
-                const bool read_only = field.construct_only && rebuild == nullptr;
-                runtime::field_value value = field.get(object);
+                const bool read_only = field.construct_only && !rebuildable;
+                const runtime::field_value before = field.get(object);
+                runtime::field_value value = before;
                 ImGui::BeginDisabled(read_only);
                 const bool changed = edit_value(registry, field, value);
                 ImGui::EndDisabled();
-                if (!changed)
+                if (changed)
                 {
-                    continue;
+                    property_target target = where;
+                    target.field = field.name;
+                    edits.push_back(field_edit{std::move(target), before, std::move(value)});
                 }
-                if (field.construct_only)
-                {
-                    *rebuild = pending_rebuild{&type, &field, std::move(value)};
-                }
-                else if (!field.set(object, value, services))
-                {
-                    LOG_WRN("editor: %s.%s did not take the edited value", type.name.c_str(), field.name.c_str());
-                }
-            }
-        }
-
-        // Replaces @p owner's component of @p edit's type with a copy of it
-        // that takes the edited value: what a construct-only field needs.
-        void rebuild_component(runtime::node& owner, const pending_rebuild& edit)
-        {
-            const void* original = edit.type->find(owner);
-            const runtime::engine_services* services = runtime::services_of(owner);
-            if (original == nullptr)
-            {
-                return;
-            }
-            const bool attached = edit.type->attach(owner,
-                                                    [&](void* copy)
-                                                    {
-                                                        edit.type->copy(original, copy, services);
-                                                        return edit.field->set(copy, edit.value, services);
-                                                    });
-            if (!attached)
-            {
-                LOG_WRN(
-                    "editor: %s.%s did not take the edited value", edit.type->name.c_str(), edit.field->name.c_str());
             }
         }
 
         void draw_behaviors(const runtime::type_registry& registry,
                             runtime::behavior_component& holder,
-                            const runtime::engine_services* services)
+                            std::vector<field_edit>& edits)
         {
             for (std::size_t i = 0; i < holder.size(); ++i)
             {
@@ -340,29 +318,32 @@ namespace editor
                     else
                     {
                         void* object = dynamic_cast<void*>(logic);
+                        const property_target where = property_target::of_behavior(i, {});
                         // A behaviour cannot be rebuilt in place among its
                         // node's others, so its construct-only fields (a
                         // script path) are shown read-only.
-                        draw_fields(registry, *type, type->fields, object, services, nullptr);
-                        draw_fields(registry, *type, type->extra_fields(object), object, services, nullptr);
+                        draw_fields(registry, type->fields, object, where, false, edits);
+                        draw_fields(registry, type->extra_fields(object), object, where, false, edits);
                     }
                 }
                 ImGui::PopID();
             }
         }
 
-        void draw_components(runtime::node& node)
+        // Draws every component and behaviour of @p node and returns the
+        // fields changed, unwritten: writing a construct-only one replaces
+        // its component, which the walk over them must not see.
+        std::vector<field_edit> draw_components(runtime::node& node)
         {
             const runtime::type_registry& registry = runtime::default_type_registry();
-            const runtime::engine_services* services = runtime::services_of(node);
-            std::optional<pending_rebuild> rebuild;
+            std::vector<field_edit> edits;
             for (const std::type_index& component_type : node.component_types())
             {
                 if (component_type == std::type_index{typeid(runtime::behavior_component)})
                 {
                     if (runtime::behavior_component* holder = node.get_component<runtime::behavior_component>())
                     {
-                        draw_behaviors(registry, *holder, services);
+                        draw_behaviors(registry, *holder, edits);
                     }
                     continue;
                 }
@@ -389,15 +370,12 @@ namespace editor
                             ImGui::TextDisabled("no data form: %s", reason.c_str());
                         }
                     }
-                    draw_fields(registry, *type, type->fields, object, services, &rebuild);
+                    draw_fields(
+                        registry, type->fields, object, property_target::of_component(component_type, {}), true, edits);
                 }
                 ImGui::PopID();
             }
-            // After the walk over the components, which a rebuild reorders.
-            if (rebuild.has_value())
-            {
-                rebuild_component(node, *rebuild);
-            }
+            return edits;
         }
     } // namespace
 
@@ -433,21 +411,41 @@ namespace editor
                 ImGui::InputText("Name", m_inspector.name_buffer.data(), m_inspector.name_buffer.size());
                 if (ImGui::IsItemDeactivatedAfterEdit())
                 {
-                    node.set_name(m_inspector.name_buffer.data());
+                    std::string name{m_inspector.name_buffer.data()};
+                    if (name != node.name().view())
+                    {
+                        execute(make_rename_command(node, std::string{node.name().view()}, std::move(name)));
+                    }
                 }
 
                 bool active = node.is_active();
                 if (ImGui::Checkbox("Active", &active))
                 {
-                    node.set_active(active);
+                    execute(make_active_command(node, active));
                 }
 
                 ImGui::SeparatorText("Transform");
-                draw_transform_section(node.transform);
+                const core::math::trs before = pose_of(node);
+                if (draw_transform_section(node.transform))
+                {
+                    note_pose_edit(node, before);
+                }
                 draw_gizmo_controls();
 
                 ImGui::SeparatorText("Components");
-                draw_components(node);
+                // Written after the walk over the components, which a
+                // construct-only field's rebuild reorders.
+                for (const field_edit& edit : draw_components(node))
+                {
+                    if (write_property(node, edit.target, edit.after))
+                    {
+                        note_property_edit(node, edit.target, edit.before, edit.after);
+                    }
+                    else
+                    {
+                        LOG_WRN("editor: %s did not take the edited value", edit.target.field.c_str());
+                    }
+                }
             }
         }
         ImGui::End();
