@@ -193,11 +193,24 @@ namespace assets
             std::string_view extension;
             std::string_view importer;
         };
-        static constexpr std::array<claim, 20> claims = {{
-            {".png", "texture"},  {".jpg", "texture"}, {".jpeg", "texture"}, {".tga", "texture"}, {".bmp", "texture"},
-            {".ktx2", "texture"}, {".gltf", "model"},  {".glb", "model"},    {".lua", "script"},  {".wav", "audio"},
-            {".ogg", "audio"},    {".mp3", "audio"},   {".flac", "audio"},   {".ttf", "font"},    {".otf", "font"},
-            {".glsl", "shader"},  {".vert", "shader"}, {".frag", "shader"},  {".comp", "shader"}, {".hlsl", "shader"},
+        static constexpr std::array<claim, 17> claims = {{
+            {".png", "texture"},
+            {".jpg", "texture"},
+            {".jpeg", "texture"},
+            {".tga", "texture"},
+            {".bmp", "texture"},
+            {".ktx2", "texture"},
+            {".gltf", "model"},
+            {".glb", "model"},
+            {".lua", "script"},
+            {".wav", "audio"},
+            {".ogg", "audio"},
+            {".mp3", "audio"},
+            {".flac", "audio"},
+            {".ttf", "font"},
+            {".otf", "font"},
+            {".hlsl", "shader"},
+            {".hlsli", "shader"},
         }};
         for (const claim& entry : claims)
         {

@@ -3,7 +3,7 @@
 
 /**
  * @file view_globals.hpp
- * @brief The per-view globals block (shaders/include/per_frame.glsl) the
+ * @brief The per-view globals block (shaders/include/per_frame.hlsli) the
  *        scene pass uploads once per frame, and the function that packs it.
  *
  * One buffer carries everything a scene shader knows about the view it
@@ -28,8 +28,8 @@ namespace rendering_engine
     // std140 mirror of the @c ViewGlobals block bound at slot 0, binding
     // @c shader_bindings::per_frame. Every member is a mat4 or a vec4, so
     // each lands on a 16-byte boundary with no padding and the C++ layout
-    // matches the GLSL one byte-for-byte; the asserts below pin it. The
-    // GLSL side documents the same table.
+    // matches the HLSL one byte-for-byte; the asserts below pin it. The
+    // HLSL side documents the same table.
     struct view_globals
     {
         // World -> view, rigid (core::math::look_at).

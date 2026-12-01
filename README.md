@@ -25,7 +25,6 @@ required for them:
 - SDL3 (`release-3.2.0`)
 - GLM (`1.0.1`)
 - nlohmann/json (`v3.11.3`)
-- glslang (`15.0.0`)
 - Vulkan Memory Allocator (`v3.4.0`)
 - Dear ImGui (`v1.92.8-docking`, Debug and Development builds only)
 - ImGuizmo

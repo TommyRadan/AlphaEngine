@@ -21,7 +21,7 @@ namespace rendering_engine
 {
     // std140 mirror of one directional light entry (32 bytes). Every
     // member is vec4-aligned so the C++ layout matches the shared
-    // @c DirectionalLight GLSL struct byte-for-byte.
+    // @c DirectionalLight HLSL struct byte-for-byte.
     struct gpu_directional_light
     {
         float direction[4]; // xyz normalized direction, w unused
@@ -65,8 +65,8 @@ namespace rendering_engine
     };
 
     // std140 mirror of the per-frame @c Lights block bound in set 0 at
-    // binding @c shader_bindings::lights. The layout it must match in GLSL
-    // (shaders/include/lights.glsl) is:
+    // binding @c shader_bindings::lights. The layout it must match in HLSL
+    // (shaders/include/lights.hlsli) is:
     //
     //   layout(set = 0, binding = BINDING_LIGHTS, std140) uniform Lights
     //   {

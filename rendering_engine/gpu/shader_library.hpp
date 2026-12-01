@@ -3,13 +3,13 @@
 
 /**
  * @file shader_library.hpp
- * @brief The engine's GLSL sources and the game's shader assets, looked
+ * @brief The engine's HLSL sources and the game's shader assets, looked
  *        up by path.
  *
  * A shader is named by its path relative to a @c shaders/ directory,
  * forward slashes, e.g. @c "materials/standard.hlsl" or
- * @c "include/fog.glsl". The same names are what a shader's @c #include
- * directive resolves against, so a shader includes @c "include/fog.glsl"
+ * @c "include/fog.hlsli". The same names are what a shader's @c #include
+ * directive resolves against, so a shader includes @c "include/fog.hlsli"
  * no matter where it lives. A name resolves, in this order, to:
  *
  * 1. an **asset shader**: the file @c shaders/<path> in a mount of the
@@ -18,7 +18,7 @@
  *    game ships shaders of its own, or replaces a built-in one, without
  *    rebuilding the engine: its material templates name them like any
  *    other shader, and they include the engine's headers
- *    (@c include/per_frame.glsl, @c include/per_draw.glsl, ...) the way
+ *    (@c include/per_frame.hlsli, @c include/per_draw.hlsli, ...) the way
  *    the built-in shaders do. Only a mount counts: a @c shaders/ directory
  *    that merely sits in the working directory is never read. The asset
  *    database gives such a file a GUID like any other asset (the
@@ -33,9 +33,8 @@
  *    (cmake/embed_shaders.cmake generates the registry), the fallback
  *    for every built-in shader.
  *
- * The generated @c include/bindings.glsl and @c include/bindings.hlsli,
- * which mirror the C++ binding table, always come from the embedded
- * registry.
+ * The generated @c include/bindings.hlsli, which mirrors the C++ binding
+ * table, always comes from the embedded registry.
  *
  * A file read from the VFS or the override root is kept until
  * @ref refresh drops it, which the tools-build hot reload
@@ -69,7 +68,7 @@ namespace rendering_engine::gpu::shader_library
     };
 
     /**
-     * @brief The GLSL text of the shader at @p path.
+     * @brief The text of the shader at @p path.
      *
      * @param path Path relative to @c shaders/, forward slashes.
      * @return A view into the embedded registry (valid for the rest of

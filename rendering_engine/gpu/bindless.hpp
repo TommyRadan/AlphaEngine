@@ -19,7 +19,7 @@
  * through the bind group @c device::bindless_bind_group, whose layout
  * (@c device::bindless_bind_group_layout) a pipeline places at group
  * @ref bindless_group, and indexes them with values it reads from a
- * buffer or a push constant (shaders/include/bindless.glsl): a draw then
+ * buffer or a push constant (shaders/include/bindless.hlsli): a draw then
  * names its textures by number instead of binding a group of its own,
  * which is what a GPU-driven scene that issues many draws from one
  * indirect buffer needs.

@@ -38,7 +38,7 @@
  * A @c texture slot at binding @c b owns two shader bindings: the sampled
  * image at @c b and its sampler at @ref sampler_binding (@c b) =
  * @c b + @ref sampler_binding_offset. The shader declares both and
- * combines them at the point of use (GLSL @c sampler2D(tex, smp)), and a
+ * combines them at the point of use (HLSL @c tex.Sample(smp, uv)), and a
  * layout declares only the @c texture entry: the sampler binding comes
  * with it. The sampler written there is the standalone sampler the bind
  * group gives at the same binding number (a @c sampler entry, for state

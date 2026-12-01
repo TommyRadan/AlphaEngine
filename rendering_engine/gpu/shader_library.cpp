@@ -21,11 +21,11 @@ namespace rendering_engine::gpu::shader_library
 {
     namespace
     {
-        // Generated from the C++ binding table, so they must never come
+        // Generated from the C++ binding table, so it must never come
         // from anywhere but the registry built with the binary.
         bool is_generated(std::string_view path)
         {
-            return path == "include/bindings.glsl" || path == "include/bindings.hlsli";
+            return path == "include/bindings.hlsli";
         }
 
         struct embedded_entry

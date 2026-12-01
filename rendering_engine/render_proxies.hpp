@@ -96,7 +96,7 @@ namespace rendering_engine
         core::math::vec3 direction{0.0f, 0.0f, -1.0f};
 
         // Distance at which a point or spot light's falloff is windowed to
-        // nothing (see shaders/include/lights.glsl); 0 means no range.
+        // nothing (see shaders/include/lights.hlsli); 0 means no range.
         float range{0.0f};
 
         // Point and spot attenuation: 1 / (constant + linear*d + quadratic*d*d),

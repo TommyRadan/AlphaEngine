@@ -4,11 +4,13 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <rendering_engine/gpu/bindless.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace gpu = rendering_engine::gpu;
 
@@ -79,35 +81,33 @@ TEST_CASE("bindless slots: steady churn keeps the table as small as the peak")
     CHECK(slots.high_water() == 60);
 }
 
-TEST_CASE("bindless shaders: the GLSL tables name the group the device builds")
+TEST_CASE("bindless shaders: the tables name the group the device builds")
 {
     CHECK(gpu::shader_bindings::bindless_set == gpu::bindless_group);
     CHECK(gpu::shader_bindings::bindless_textures == gpu::bindless_texture_binding);
     CHECK(gpu::shader_bindings::bindless_samplers == gpu::bindless_sampler_binding);
 
-    // A fragment shader that samples a texture of the table through a
+    // A pixel shader that samples a texture of the table through a
     // sampler of the table, both picked by push constant.
-    constexpr const char* source = R"(#version 450
-#include "include/bindless.glsl"
+    constexpr const char* source = R"(#include "include/bindless.hlsli"
 
-layout(push_constant) uniform Indices
+struct picked_indices
 {
     uint texture_index;
     uint sampler_index;
-} u_indices;
+};
+[[vk::push_constant]] ConstantBuffer<picked_indices> u_indices;
 
-layout(location = 0) in vec2 uv;
-layout(location = 0) out vec4 color;
-
-void main()
+float4 ps_main([[vk::location(0)]] float2 uv : TEXCOORD0) : SV_Target0
 {
-    color = bindless_sample_2d(u_indices.texture_index, u_indices.sampler_index, uv)
-          + texture(samplerCube(bindless_textures_cube[nonuniformEXT(u_indices.texture_index)],
-                                bindless_samplers[u_indices.sampler_index]), vec3(uv, 1.0));
+    return bindless_sample_2d(u_indices.texture_index, u_indices.sampler_index, uv)
+         + bindless_textures_cube[NonUniformResourceIndex(u_indices.texture_index)].Sample(
+               bindless_samplers[u_indices.sampler_index], float3(uv, 1.0));
 }
 )";
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     gpu::shader_compile_options options{};
     options.name = "bindless_tests";
-    const std::vector<uint32_t> spirv = gpu::compile_glsl_to_spirv(source, gpu::shader_stage::fragment, options);
+    const std::vector<uint32_t> spirv = gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, options);
     CHECK_FALSE(spirv.empty());
 }

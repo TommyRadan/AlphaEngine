@@ -17,7 +17,7 @@ namespace rendering_engine
 
         // Distance at which the light fades to nothing: its falloff is
         // multiplied by a window, (1 - (d / range)^4)^2, that eases it to
-        // zero there (shaders/include/lights.glsl). 0 means no range: the
+        // zero there (shaders/include/lights.hlsli). 0 means no range: the
         // falloff alone, never windowed.
         float range{0.0f};
 

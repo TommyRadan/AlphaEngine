@@ -22,7 +22,7 @@ namespace rendering_engine::gpu
         shader_stage stage{shader_stage::vertex};
 
         // SPIR-V byte blob, produced upstream by
-        // @ref rendering_engine::gpu::compile_glsl_to_spirv.
+        // @ref rendering_engine::gpu::compile_library_shader.
         std::vector<uint32_t> spirv;
     };
 
@@ -38,7 +38,7 @@ namespace rendering_engine::gpu
 #endif
 
     // One attribute fed into the vertex shader. @ref location is the
-    // shader-side input slot (matches GLSL @c layout(location=N)).
+    // shader-side input slot (matches HLSL @c [[vk::location(N)]]).
     // @ref components is the per-vertex element count (e.g. 3 for a
     // @c vec3 position) and @ref type the scalar type of each
     // component. @ref offset is the byte offset within the vertex

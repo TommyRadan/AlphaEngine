@@ -131,7 +131,7 @@ spdx_failed=0
 spdx_count=0
 for f in "${files[@]}"; do
     in_dirs "$f" "${spdx_paths[@]}" || continue
-    [[ "$f" =~ (\.(cpp|hpp|h|c|glsl|cmake|ps1|yml|sh|py)|CMakeLists\.txt)$ ]] || continue
+    [[ "$f" =~ (\.(cpp|hpp|h|c|hlsl|hlsli|cmake|ps1|yml|sh|py)|CMakeLists\.txt)$ ]] || continue
     spdx_count=$((spdx_count + 1))
     line=1
     head -1 "$f" | grep -q '^#!' && line=2

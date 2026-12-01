@@ -38,7 +38,7 @@ namespace rendering_engine
 
     // Upper bound of the directional cascades: the lit shaders' Shadow
     // block holds this many light-space matrices and split depths
-    // (SHADOW_MAX_CASCADES in shaders/include/shadows.glsl).
+    // (SHADOW_MAX_CASCADES in shaders/include/shadows.hlsli).
     constexpr int max_shadow_cascades = static_cast<int>(shadow_settings::max_cascade_count);
 
     // The six cube faces a point light's shadow is rendered in, one atlas
@@ -289,7 +289,7 @@ namespace rendering_engine
         // core::math::perspective, whose clip-space depth spans [0, w]
         // (NDC z in [0, 1]), and the viewport depth range is [0, 1], so a
         // clip-space reprojection takes the sampled value unchanged.
-        // shaders/include/depth_utils.glsl ships the GLSL to linearise it:
+        // shaders/include/depth_utils.hlsli ships the HLSL to linearise it:
         // linearize_depth(d, near, far) =
         // near * far / (far - d * (far - near)), the positive view-space
         // distance in [near, far]. The depth pre-pass, on frames it runs,

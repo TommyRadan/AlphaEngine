@@ -167,12 +167,19 @@ namespace
                                                     "}\n";
 } // namespace
 
-TEST_CASE("shader compiler: a library path's extension names its language")
+TEST_CASE("shader compiler: a library shader that is not an .hlsl file fails, naming it")
 {
-    CHECK(gpu::shader_language_of("materials/standard.hlsl") == gpu::shader_language::hlsl);
-    CHECK(gpu::shader_language_of("include/brdf.hlsli") == gpu::shader_language::hlsl);
-    CHECK(gpu::shader_language_of("materials/standard.frag.glsl") == gpu::shader_language::glsl);
-    CHECK(gpu::shader_language_of("game/water.frag") == gpu::shader_language::glsl);
+    try
+    {
+        (void)gpu::compile_library_shader("game/water.frag.glsl", gpu::shader_stage::fragment);
+        FAIL("a GLSL path compiled");
+    }
+    catch (const std::runtime_error& error)
+    {
+        const std::string message = error.what();
+        CHECK(message.find("game/water.frag.glsl") != std::string::npos);
+        CHECK(message.find("is not an HLSL shader") != std::string::npos);
+    }
 }
 
 TEST_CASE("shader compiler: every stage has its HLSL entry point")

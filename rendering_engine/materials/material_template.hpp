@@ -20,16 +20,16 @@
  *
  * A material pipeline of the scene passes reads, by group:
  *   - group 0, the scene pass's per-frame group: the view
- *     (@c include/per_frame.glsl, @c u_frame), the lights
- *     (@c include/lights.glsl), the shadows (@c include/shadows.glsl)
- *     and the light clusters (@c include/light_clusters.glsl);
+ *     (@c include/per_frame.hlsli, @c u_frame), the lights
+ *     (@c include/lights.hlsli), the shadows (@c include/shadows.hlsli)
+ *     and the light clusters (@c include/light_clusters.hlsli);
  *   - group 1, the draw-data group, and the push-constant draw index:
  *     the draw's model, normal and previous model matrices and, for a
- *     skinned draw, its joint palettes (@c include/per_draw.glsl,
+ *     skinned draw, its joint palettes (@c include/per_draw.hlsli,
  *     @c u_draw);
  *   - group 2, the instance's per-material group: for a template that
  *     declares parameters and texture slots, the block and textures
- *     @c include/per_material.glsl reads through @c material_param and
+ *     @c include/per_material.hlsli reads through @c material_param and
  *     @c material_texture_2d / @c material_texture_cube (see
  *     material_parameters.hpp, whose file comment says why a shader
  *     names them only through those macros).
@@ -39,7 +39,9 @@
  * group 2 instead the template's table of instance records, and at group 3
  * the device's bindless tables: its shaders, compiled with
  * @c AE_MATERIAL_BY_INDEX, read the record at the draw's material slot
- * (@c u_draw_material_slot, handed from the vertex to the fragment stage)
+ * (handed from the vertex to the fragment stage through
+ * @c AE_MATERIAL_SLOT_VARYING, @c ae_material_vertex and
+ * @c ae_material_fragment)
  * and sample its maps through the bindless indices the record holds.
  * A game-defined shader includes the headers of the parts it reads, the
  * way the built-in ones do; its vertex inputs are the locations of

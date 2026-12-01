@@ -32,7 +32,7 @@ namespace rendering_engine::gpu::backend::vulkan
     static_assert(shader_bindings::bindless_set == bindless_group &&
                       shader_bindings::bindless_textures == bindless_texture_binding &&
                       shader_bindings::bindless_samplers == bindless_sampler_binding,
-                  "shaders/include/bindless.glsl must name the bindless group the device builds");
+                  "shaders/include/bindless.hlsli must name the bindless group the device builds");
 
     void vk_device::create_bindless_tables()
     {

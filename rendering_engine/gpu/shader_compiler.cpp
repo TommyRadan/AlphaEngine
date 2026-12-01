@@ -14,10 +14,6 @@
 #include <system_error>
 #include <utility>
 
-#include <glslang/Public/ResourceLimits.h>
-#include <glslang/Public/ShaderLang.h>
-#include <SPIRV/GlslangToSpv.h>
-
 #include <nlohmann/json.hpp>
 
 #include <core/hash.hpp>
@@ -30,48 +26,6 @@ namespace rendering_engine::gpu
 {
     namespace
     {
-        // glslang requires a single process-wide init/finalize bracket.
-        // The first compile triggers initialisation; the static dtor
-        // tears it down at process exit. Cheaper than wiring this into
-        // engine init/quit and avoids a module-ordering dependency.
-        struct glslang_process_guard
-        {
-            glslang_process_guard()
-            {
-                glslang::InitializeProcess();
-            }
-            ~glslang_process_guard()
-            {
-                glslang::FinalizeProcess();
-            }
-        };
-
-        void ensure_glslang_initialized()
-        {
-            static glslang_process_guard guard;
-            (void)guard;
-        }
-
-        EShLanguage to_glslang_stage(shader_stage stage)
-        {
-            switch (stage)
-            {
-            case shader_stage::vertex:
-                return EShLangVertex;
-            case shader_stage::fragment:
-                return EShLangFragment;
-            case shader_stage::geometry:
-                return EShLangGeometry;
-            case shader_stage::tessellation_control:
-                return EShLangTessControl;
-            case shader_stage::tessellation_evaluation:
-                return EShLangTessEvaluation;
-            case shader_stage::compute:
-                return EShLangCompute;
-            }
-            return EShLangVertex;
-        }
-
         const char* stage_name(shader_stage stage)
         {
             switch (stage)
@@ -92,65 +46,11 @@ namespace rendering_engine::gpu
             return "unknown";
         }
 
-        // The target environment every compile uses: Vulkan 1.0 client
-        // semantics and SPIR-V 1.0. The input version (100) is the
-        // glslang convention for GLSL.
-        constexpr int glsl_input_version = 100;
-        constexpr glslang::EShTargetClientVersion client_version = glslang::EShTargetVulkan_1_0;
-        constexpr glslang::EShTargetLanguageVersion target_version = glslang::EShTargetSpv_1_0;
-        constexpr auto messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
-
         // Bumped whenever the cache blob format or the key inputs change
         // shape, so stale entries from an older engine are never read.
-        constexpr std::string_view cache_format_tag = "alphaengine-spirv-cache-2";
+        constexpr std::string_view cache_format_tag = "alphaengine-spirv-cache-3";
 
         constexpr uint32_t spirv_magic = 0x07230203u;
-
-        // -- #include resolution ---------------------------------------
-
-        // Resolves #include "name" / <name> against the shader library,
-        // so a shader includes "include/fog.glsl" by its library path
-        // wherever it lives. Both quote forms end up here: glslang tries
-        // includeLocal first for the quoted form, which is left at its
-        // default (nothing), and then falls through to includeSystem.
-        class library_includer final : public glslang::TShader::Includer
-        {
-        public:
-            IncludeResult*
-            includeSystem(const char* header_name, const char* /*includer_name*/, size_t /*depth*/) override
-            {
-                if (!shader_library::contains(header_name))
-                {
-                    return nullptr;
-                }
-                const std::string_view text = shader_library::source(header_name);
-                return new IncludeResult{header_name, text.data(), text.size(), nullptr};
-            }
-
-            void releaseInclude(IncludeResult* result) override
-            {
-                delete result;
-            }
-        };
-
-        // Text injected ahead of the source: the include extension the
-        // includer needs, then one #define per option. glslang inserts
-        // the preamble before the shader's own #version, which it allows
-        // for exactly this purpose.
-        std::string build_preamble(const shader_defines& defines)
-        {
-            std::string preamble = "#extension GL_GOOGLE_include_directive : enable\n";
-            for (const auto& [name, value] : defines)
-            {
-                preamble += "#define " + name;
-                if (!value.empty())
-                {
-                    preamble += " " + value;
-                }
-                preamble += "\n";
-            }
-            return preamble;
-        }
 
         // -- cache key ---------------------------------------------------
 
@@ -236,31 +136,15 @@ namespace rendering_engine::gpu
                            });
         }
 
-        // What tells one compiler configuration from another in the key:
-        // the compiler, its version and the settings it is driven with.
-        std::string compiler_identity(shader_language language)
-        {
-            if (language == shader_language::hlsl)
-            {
-                return detail::dxc_version();
-            }
-            std::string identity = "glslang ";
-            identity += glslang::GetGlslVersionString();
-            identity += " " + std::to_string(static_cast<int>(client_version)) + " " +
-                        std::to_string(static_cast<int>(target_version)) + " " +
-                        std::to_string(static_cast<int>(messages));
-            return identity;
-        }
-
-        // The defines and options a compile is driven with, as text: the
-        // GLSL preamble, or the HLSL entry point and definitions.
-        uint64_t
-        cache_key(shader_language language, std::string_view source, shader_stage stage, std::string_view configuration)
+        // The compile a key stands for: the compiler with its version and
+        // fixed arguments, the stage, the entry point and definitions it is
+        // driven with (configuration), and the source with every file it
+        // includes.
+        uint64_t cache_key(std::string_view source, shader_stage stage, std::string_view configuration)
         {
             core::fnv1a_64_hasher hasher;
             hasher.mix(cache_format_tag);
-            hasher.mix_value(static_cast<int>(language));
-            hasher.mix(compiler_identity(language));
+            hasher.mix(detail::dxc_version());
             hasher.mix("\0", 1);
             hasher.mix_value(static_cast<int>(stage));
             hasher.mix(configuration);
@@ -409,8 +293,7 @@ namespace rendering_engine::gpu
 
         // -- compile -----------------------------------------------------
 
-        [[noreturn]] void
-        fail(const std::string& name, shader_stage stage, const char* what, const char* log, const char* debug_log)
+        [[noreturn]] void fail(const std::string& name, shader_stage stage, const char* what, const char* log)
         {
             std::string message = "shader '" + name + "' (" + stage_name(stage) + ") " + what;
             if (log != nullptr && log[0] != '\0')
@@ -418,69 +301,21 @@ namespace rendering_engine::gpu
                 message += ":\n";
                 message += log;
             }
-            if (debug_log != nullptr && debug_log[0] != '\0')
-            {
-                message += "\n";
-                message += debug_log;
-            }
             LOG_ERR("%s", message.c_str());
             throw std::runtime_error{message};
         }
 
-        std::vector<uint32_t>
-        run_glslang(std::string_view source, shader_stage stage, const std::string& preamble, const std::string& name)
-        {
-            const EShLanguage glslang_stage = to_glslang_stage(stage);
-
-            glslang::TShader shader{glslang_stage};
-            const char* source_data = source.data();
-            const int source_length = static_cast<int>(source.size());
-            const char* source_name = name.c_str();
-            shader.setStringsWithLengthsAndNames(&source_data, &source_length, &source_name, 1);
-            shader.setPreamble(preamble.c_str());
-
-            shader.setEnvInput(glslang::EShSourceGlsl, glslang_stage, glslang::EShClientVulkan, glsl_input_version);
-            shader.setEnvClient(glslang::EShClientVulkan, client_version);
-            shader.setEnvTarget(glslang::EShTargetSpv, target_version);
-
-            library_includer includer;
-            if (!shader.parse(GetDefaultResources(), glsl_input_version, false, messages, includer))
-            {
-                fail(name, stage, "failed to parse", shader.getInfoLog(), shader.getInfoDebugLog());
-            }
-
-            glslang::TProgram program;
-            program.addShader(&shader);
-            if (!program.link(messages))
-            {
-                fail(name, stage, "failed to link", program.getInfoLog(), program.getInfoDebugLog());
-            }
-
-            std::vector<uint32_t> spirv;
-            glslang::SpvOptions options{};
-            options.disableOptimizer = true;
-            glslang::GlslangToSpv(*program.getIntermediate(glslang_stage), spirv, &options);
-
-            if (spirv.empty())
-            {
-                fail(name, stage, "produced no SPIR-V", nullptr, nullptr);
-            }
-            return spirv;
-        }
         // Serves a compile from the disk cache, or runs it and stores the
         // result. configuration is the text the compile is driven with
         // besides the source (see cache_key).
         template<typename Compile>
-        std::vector<uint32_t> compile_cached(shader_language language,
-                                             std::string_view source,
-                                             shader_stage stage,
-                                             std::string_view configuration,
-                                             Compile&& compile)
+        std::vector<uint32_t>
+        compile_cached(std::string_view source, shader_stage stage, std::string_view configuration, Compile&& compile)
         {
             resolve_cache_directory();
             cache_state& state = cache();
             const bool cache_enabled = !state.directory.empty();
-            const uint64_t key = cache_enabled ? cache_key(language, source, stage, configuration) : 0;
+            const uint64_t key = cache_enabled ? cache_key(source, stage, configuration) : 0;
 
             if (cache_enabled)
             {
@@ -642,13 +477,6 @@ namespace rendering_engine::gpu
         return hasher.value();
     }
 
-    shader_language shader_language_of(std::string_view path)
-    {
-        const auto ends_with = [path](std::string_view suffix)
-        { return path.size() >= suffix.size() && path.substr(path.size() - suffix.size()) == suffix; };
-        return ends_with(".hlsl") || ends_with(".hlsli") ? shader_language::hlsl : shader_language::glsl;
-    }
-
     std::string_view default_entry_point(shader_stage stage)
     {
         switch (stage)
@@ -670,16 +498,6 @@ namespace rendering_engine::gpu
     }
 
     std::vector<uint32_t>
-    compile_glsl_to_spirv(std::string_view source, shader_stage stage, const shader_compile_options& options)
-    {
-        ensure_glslang_initialized();
-        const std::string name = options.name.empty() ? std::string{"<inline>"} : std::string{options.name};
-        const std::string preamble = build_preamble(options.defines);
-        return compile_cached(
-            shader_language::glsl, source, stage, preamble, [&] { return run_glslang(source, stage, preamble, name); });
-    }
-
-    std::vector<uint32_t>
     compile_hlsl_to_spirv(std::string_view source, shader_stage stage, const shader_compile_options& options)
     {
         const std::string name = options.name.empty() ? std::string{"<inline>"} : std::string{options.name};
@@ -698,7 +516,6 @@ namespace rendering_engine::gpu
         }
 
         return compile_cached(
-            shader_language::hlsl,
             source,
             stage,
             configuration,
@@ -707,7 +524,7 @@ namespace rendering_engine::gpu
                 detail::dxc_output output = detail::compile_with_dxc(source, stage, options.defines, name, entry_point);
                 if (output.spirv.empty())
                 {
-                    fail(name, stage, "failed to compile", output.diagnostics.c_str(), nullptr);
+                    fail(name, stage, "failed to compile", output.diagnostics.c_str());
                 }
                 if (!output.diagnostics.empty())
                 {
@@ -715,11 +532,6 @@ namespace rendering_engine::gpu
                 }
                 return std::move(output.spirv);
             });
-    }
-
-    std::vector<uint32_t> compile_glsl_to_spirv(std::string_view source, shader_stage stage)
-    {
-        return compile_glsl_to_spirv(source, stage, shader_compile_options{});
     }
 
     std::vector<uint32_t>
@@ -730,14 +542,16 @@ namespace rendering_engine::gpu
         {
             return precompiled_variant(path, stage, defines);
         }
+        const auto ends_with = [path](std::string_view suffix)
+        { return path.size() >= suffix.size() && path.substr(path.size() - suffix.size()) == suffix; };
+        if (!ends_with(".hlsl"))
+        {
+            fail(std::string{path}, stage, "is not an HLSL shader (a library path ending in .hlsl)", nullptr);
+        }
         shader_compile_options options{};
         options.defines = defines;
         options.name = path;
-        if (shader_language_of(path) == shader_language::hlsl)
-        {
-            return compile_hlsl_to_spirv(shader_library::source(path), stage, options);
-        }
-        return compile_glsl_to_spirv(shader_library::source(path), stage, options);
+        return compile_hlsl_to_spirv(shader_library::source(path), stage, options);
     }
 
     std::vector<uint32_t> compile_library_shader(const shader_variant& variant, shader_stage stage)

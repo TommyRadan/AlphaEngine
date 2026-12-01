@@ -1,48 +1,33 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
-# The engine's GLSL sources. Every file listed here is embedded into the
+# The engine's HLSL sources. Every file listed here is embedded into the
 # shader_registry static library (see cmake/embed_shaders.cmake) and
 # served by rendering_engine/gpu/shader_library by its path relative to
 # this directory; that path is also what a shader's #include resolves.
 # Add a new shader by listing it here - the list is explicit, no GLOB.
 #
-# include/bindings.glsl and include/bindings.hlsli are not checked-in
-# files: they are generated from rendering_engine/gpu/shader_bindings.hpp
+# include/bindings.hlsli is not a checked-in file: it is generated from
+# rendering_engine/gpu/shader_bindings.hpp
 # so the C++ binding table is the single owner of the numbers
 # (cmake/generate_shader_bindings.cmake).
 
 set(ALPHAENGINE_SHADER_SOURCES
-    include/bindless.glsl
     include/bindless.hlsli
-    include/brdf.glsl
     include/brdf.hlsli
-    include/constants.glsl
     include/constants.hlsli
-    include/coordinates.glsl
     include/coordinates.hlsli
-    include/depth_utils.glsl
     include/depth_utils.hlsli
-    include/fog.glsl
     include/fog.hlsli
     include/fullscreen.hlsli
-    include/gpu_cull.glsl
     include/gpu_cull.hlsli
-    include/ibl_common.glsl
     include/ibl_common.hlsli
-    include/light_clusters.glsl
     include/light_clusters.hlsli
-    include/lights.glsl
     include/lights.hlsli
-    include/per_draw.glsl
     include/per_draw.hlsli
-    include/per_frame.glsl
     include/per_frame.hlsli
-    include/per_material.glsl
     include/per_material.hlsli
-    include/reprojection.glsl
     include/reprojection.hlsli
-    include/shadows.glsl
     include/shadows.hlsli
     include/texture_size.hlsli
     materials/basic.hlsl
@@ -91,30 +76,28 @@ set(ALPHAENGINE_SHADER_SOURCES
 
 set(ALPHAENGINE_SHADER_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated/shaders)
 set(ALPHAENGINE_SHADER_BINDINGS_HEADER ${CMAKE_SOURCE_DIR}/rendering_engine/gpu/shader_bindings.hpp)
-set(ALPHAENGINE_SHADER_BINDINGS_GLSL ${ALPHAENGINE_SHADER_GENERATED_DIR}/include/bindings.glsl)
 set(ALPHAENGINE_SHADER_BINDINGS_HLSL ${ALPHAENGINE_SHADER_GENERATED_DIR}/include/bindings.hlsli)
 set(ALPHAENGINE_SHADER_REGISTRY_SOURCE ${ALPHAENGINE_SHADER_GENERATED_DIR}/shader_registry.cpp)
 
-# 1. bindings.glsl and bindings.hlsli from the C++ binding table.
+# 1. bindings.hlsli from the C++ binding table.
 add_custom_command(
-    OUTPUT ${ALPHAENGINE_SHADER_BINDINGS_GLSL} ${ALPHAENGINE_SHADER_BINDINGS_HLSL}
+    OUTPUT ${ALPHAENGINE_SHADER_BINDINGS_HLSL}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${ALPHAENGINE_SHADER_GENERATED_DIR}/include
     COMMAND ${CMAKE_COMMAND}
         -DINPUT=${ALPHAENGINE_SHADER_BINDINGS_HEADER}
-        -DOUTPUT=${ALPHAENGINE_SHADER_BINDINGS_GLSL}
-        -DOUTPUT_HLSL=${ALPHAENGINE_SHADER_BINDINGS_HLSL}
+        -DOUTPUT=${ALPHAENGINE_SHADER_BINDINGS_HLSL}
         -P ${CMAKE_SOURCE_DIR}/cmake/generate_shader_bindings.cmake
     DEPENDS
         ${ALPHAENGINE_SHADER_BINDINGS_HEADER}
         ${CMAKE_SOURCE_DIR}/cmake/generate_shader_bindings.cmake
-    COMMENT "Generating shaders/include/bindings.{glsl,hlsli} from shader_bindings.hpp"
+    COMMENT "Generating shaders/include/bindings.hlsli from shader_bindings.hpp"
     VERBATIM
 )
 
-# 2. The registry: every listed file plus the generated binding headers,
+# 2. The registry: every listed file plus the generated binding header,
 #    keyed by their paths relative to shaders/.
-set(shader_keys include/bindings.glsl include/bindings.hlsli)
-set(shader_files ${ALPHAENGINE_SHADER_BINDINGS_GLSL} ${ALPHAENGINE_SHADER_BINDINGS_HLSL})
+set(shader_keys include/bindings.hlsli)
+set(shader_files ${ALPHAENGINE_SHADER_BINDINGS_HLSL})
 foreach(shader IN LISTS ALPHAENGINE_SHADER_SOURCES)
     list(APPEND shader_keys ${shader})
     list(APPEND shader_files ${CMAKE_CURRENT_SOURCE_DIR}/${shader})

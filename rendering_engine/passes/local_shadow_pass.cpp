@@ -65,7 +65,7 @@ namespace
 
     // The look direction and up of each cube face a point light renders,
     // in the order +X, -X, +Y, -Y, +Z, -Z, which the lit shaders pick a
-    // face in (point_shadow_face in shadows.glsl).
+    // face in (point_shadow_face in shadows.hlsli).
     struct face_basis
     {
         math::vec3 dir;

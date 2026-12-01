@@ -84,8 +84,8 @@ namespace rendering_engine::gpu
 
         // The first line of an exception message, without a trailing
         // colon: the compiler's thrown message starts with
-        // "shader '<name>' (<stage>) failed to parse:" and carries
-        // glslang's full log below it, which the compiler has already
+        // "shader '<name>' (<stage>) failed to compile:" and carries
+        // DXC's full diagnostics below it, which the compiler has already
         // logged.
         std::string first_line(const char* message)
         {
@@ -256,7 +256,7 @@ namespace rendering_engine::gpu
 
         // Recompile every affected module, each distinct compile once.
         // A failure has already been logged by the compiler with
-        // glslang's full message; nothing is swapped in until every
+        // DXC's full message; nothing is swapped in until every
         // affected module compiles, so a half-edited include cannot
         // leave the vertex and fragment stages of one pipeline out of
         // step.

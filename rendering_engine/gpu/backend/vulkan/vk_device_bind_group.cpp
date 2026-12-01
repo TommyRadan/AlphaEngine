@@ -6,10 +6,9 @@
  * @brief @c vk_device member functions that build descriptor-set
  *        layouts and descriptor sets.
  *
- * The shader sources arrive as Vulkan-style GLSL with explicit
- * @c layout(set, binding) annotations and are cross-compiled to
- * SPIR-V upstream. The bind-group kinds map directly (the portable
- * model and its rules are in gpu/bind_group.hpp):
+ * The shaders arrive as SPIR-V, compiled upstream from HLSL whose
+ * resources carry explicit @c [[vk::binding(binding, set)]] annotations. The bind-group kinds map directly (the
+ * portable model and its rules are in gpu/bind_group.hpp):
  *
  *   uniform_buffer  -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
  *                      (VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC when
