@@ -28,6 +28,7 @@
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
 #include <core/os/os.hpp>
+#include <core/vfs/archive.hpp>
 #include <core/vfs/vfs.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -342,6 +343,47 @@ TEST_CASE("cook: a project cooks into content with no source model or image, whi
     REQUIRE(document.primitives.size() == 1);
     CHECK(document.primitives[0].key == document.identity + "#mesh0/prim0");
     CHECK(document.primitives[0].geometry.indices.size() == 36);
+}
+
+TEST_CASE("cook: a project cooked into an archive holds the cooked content, which the asset database reads")
+{
+    tests::temporary_directory source;
+    copy_crate_content(source.path() / "content");
+    source.write_file("project.json",
+                      R"({"format": "alphaengine.project", "version": 1, "name": "Crate", "modules": ["camera"]})");
+
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), output.path(), &report, assets::cook_options{.archive = true}));
+    }
+    CHECK(report.ok());
+    const nlohmann::json project = nlohmann::json::parse(tests::read_file(output.path() / "project.json"));
+    CHECK(project["content_root"] == "content.apak");
+    CHECK_FALSE(std::filesystem::exists(output.path() / "content"));
+
+    const std::filesystem::path archive = output.path() / "content.apak";
+    const core::archive_mount mount{archive};
+    REQUIRE(mount.valid());
+    CHECK(mount.exists("scenes/crate.scene.json"));
+    CHECK(mount.exists(std::string{assets::asset_manifest_name}));
+    for (const char* absent : {"models/crate.gltf", "models/crate.bin", "textures/crate.png"})
+    {
+        CAPTURE(absent);
+        CHECK_FALSE(mount.exists(absent));
+    }
+
+    assets::asset_database cooked{archive, false};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        cooked.scan();
+    }
+    CHECK(cooked.cooked());
+    CHECK(cooked.records().size() == 3);
+    const std::optional<std::string> texture = cooked.cooked_path_of("textures/crate.png");
+    REQUIRE(texture.has_value());
+    CHECK(mount.exists(*texture));
 }
 
 TEST_CASE("cook: an asset that does not cook is reported, and the rest still cook")

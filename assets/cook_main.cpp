@@ -8,7 +8,7 @@
  *        assets/cook.hpp).
  *
  * @code
- * alpha_cook <project.json or its directory> <output directory>
+ * alpha_cook [--archive] <project.json or its directory> <output directory>
  * AlphaEngine --project <output directory>
  * @endcode
  *
@@ -31,10 +31,10 @@
 namespace
 {
     constexpr const char* k_usage =
-        "usage: alpha_cook <project.json or its directory> <output directory>\n"
+        "usage: alpha_cook [--archive] <project.json or its directory> <output directory>\n"
         "Cooks the project's content into <output directory>/content and writes\n"
         "<output directory>/project.json, which `AlphaEngine --project <output directory>`\n"
-        "runs.\n";
+        "runs. --archive packs the content into <output directory>/content.apak instead.\n";
 } // namespace
 
 int main(int argc, char** argv)
@@ -44,13 +44,21 @@ int main(int argc, char** argv)
         std::fputs(k_usage, stdout);
         return 0;
     }
-    if (argc != 3)
+    assets::cook_options options;
+    int first = 1;
+    if (argc > 1 && std::string_view{argv[1]} == "--archive")
+    {
+        options.archive = true;
+        first = 2;
+    }
+    if (argc - first != 2)
     {
         std::fputs(k_usage, stderr);
         return 2;
     }
     core::logging::init(argc, argv);
     assets::cook_report report;
-    const bool cooked = assets::cook_project(core::os::utf8_path(argv[1]), core::os::utf8_path(argv[2]), &report);
+    const bool cooked =
+        assets::cook_project(core::os::utf8_path(argv[first]), core::os::utf8_path(argv[first + 1]), &report, options);
     return cooked ? 0 : 1;
 }
