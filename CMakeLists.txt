@@ -25,6 +25,12 @@ endif()
 
 project(AlphaEngine C CXX)
 
+# ImGui's Metal backend, which the Metal backend's overlay draws through,
+# is Objective-C++; nothing of the engine's own is.
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
+
 # The build configurations:
 #
 #   Debug        unoptimised (-O0, /Od), with the tools and asserts
@@ -573,6 +579,17 @@ target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/
 # The SDL3 backend needs the SDL headers; the Vulkan backend links
 # against the loader (default Vulkan prototypes).
 target_link_libraries(imgui PUBLIC SDL3::SDL3-static Vulkan::Vulkan)
+# On Apple platforms ImGui's Metal backend too, in its metal-cpp form
+# (IMGUI_IMPL_METAL_CPP), which the Metal device's overlay renderer calls;
+# it is Objective-C++ under manual reference counting, as ImGui writes it
+# for metal-cpp.
+if(APPLE)
+    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_metal.mm)
+    set_source_files_properties(${imgui_SOURCE_DIR}/backends/imgui_impl_metal.mm
+        PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_METAL_CPP)
+    target_include_directories(imgui SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
+    target_link_libraries(imgui PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+endif()
 target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
 target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
 target_link_libraries(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
