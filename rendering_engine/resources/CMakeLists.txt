@@ -10,6 +10,8 @@ target_sources(alpha_render PRIVATE
     gltf_model.hpp
     mesh_asset.cpp
     mesh_asset.hpp
+    range_allocator.cpp
+    range_allocator.hpp
     texture_asset.cpp
     texture_asset.hpp
     texture_formats.cpp
