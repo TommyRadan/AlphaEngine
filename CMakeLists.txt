@@ -792,6 +792,7 @@ set(ALPHAENGINE_SCRIPTING_SOURCES
     ${CMAKE_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/physics_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/script_host.cpp
+    ${CMAKE_SOURCE_DIR}/runtime/scripting/ui_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/world_bindings.cpp)
 alpha_system_include_options(ALPHAENGINE_SCRIPTING_OPTIONS ${sol2_SOURCE_DIR}/include ${lua_SOURCE_DIR})
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")

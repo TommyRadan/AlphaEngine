@@ -50,6 +50,11 @@ namespace core
     struct event_bus;
 } // namespace core
 
+namespace platform
+{
+    struct window;
+} // namespace platform
+
 namespace runtime::physics
 {
     struct world;
@@ -212,6 +217,13 @@ namespace runtime
 
         /** @brief Registers the @c events table over @p host's listeners. */
         void bind_events(script_host::state& host);
+
+        /**
+         * @brief Adds the UI widget methods to the node type (@c add_panel,
+         *        @c add_label, @c ui) and registers the widget type, with
+         *        its callbacks over @p host. After @ref bind_world.
+         */
+        void bind_ui(script_host::state& host);
 
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);
@@ -395,6 +407,25 @@ namespace runtime
         core::event_bus* events{nullptr};
         /** @brief The physics world the queries run on; null for none. */
         physics::world* physics{nullptr};
+        /** @brief The window, for turning cursor positions into UI pixels; null for none. */
+        platform::window* window{nullptr};
+
+        /** @brief The click and hover callbacks a script set on the widget of one node. */
+        struct widget_callbacks
+        {
+            node_handle node;
+            sol::object on_click;
+            /** @brief The behaviour whose hook set @ref on_click; null when there is none. */
+            lua_behavior* click_owner{nullptr};
+            sol::object on_hover;
+            /** @brief The behaviour whose hook set @ref on_hover; null when there is none. */
+            lua_behavior* hover_owner{nullptr};
+            /** @brief The cursor was over the widget at the last mouse move. */
+            bool hovered{false};
+        };
+        /** @brief The widget callbacks, in the order their widgets first got one. */
+        std::vector<widget_callbacks> widgets;
+
         /** @brief The host's subscriptions to the engine's event bus. */
         std::vector<core::subscription> bus_subscriptions;
 
@@ -404,7 +435,7 @@ namespace runtime
         /** @brief Removes the listener @p id; false when there is none. */
         bool unsubscribe(std::uint64_t id);
 
-        /** @brief Removes every listener @p owner subscribed. */
+        /** @brief Removes every listener and widget callback @p owner set. */
         void drop_listeners(const lua_behavior& owner);
 
         /**

@@ -183,6 +183,26 @@
  *   @c layout_key), @c "mouse_down" and @c "mouse_up" (@c button,
  *   @c x, @c y in window points), in the frame's input stage; a script
  *   cannot emit those.
+ * - UI widgets — @c node:add_panel([props]) (a flat rectangle; @c size, a
+ *   @c vec2 in pixels, 100 by 100 by default) and @c node:add_label(props)
+ *   (text; @c font, the VFS path of a TrueType font, required, @c font_size
+ *   in pixels, 16 by default, and @c text) give a node the widget it draws
+ *   over the frame and return a handle to it; both take @c anchor and
+ *   @c pivot (a @c vec2 of fractions, or a name: @c "top_left", @c "top",
+ *   @c "top_right", @c "left", @c "center", @c "right", @c "bottom_left",
+ *   @c "bottom", @c "bottom_right"), @c position (pixels from the anchor),
+ *   @c rotation (radians) and @c color (a @c vec4 in [0, 1]). A widget is
+ *   placed by its layout in the drawable, not by its node; a widget on a
+ *   node created later paints over it, and one on a disabled node is
+ *   hidden. @c node:ui() is the node's widget, or @c nil. A widget handle has
+ *   @c kind (@c "panel" or @c "label"), @c color, @c position, @c anchor,
+ *   @c pivot and @c rotation; a panel's @c size; a label's @c text,
+ *   @c font_size and @c width (read only); @c node and @c valid(); and
+ *   @c on_click(function) and @c on_hover(function(over)) (@c nil clears
+ *   it), set from a hook and belonging to that behaviour, as an event
+ *   subscription does: called from the mouse events, in the frame's input
+ *   stage, so they keep working while the game is paused. Widgets need a
+ *   running engine (a window and a renderer).
  * - @c log — @c info, @c warn and @c error, each taking any values as
  *   @c print does, logged under the @c "script" category with the calling
  *   script's file and line; @c print is @c log.info.
