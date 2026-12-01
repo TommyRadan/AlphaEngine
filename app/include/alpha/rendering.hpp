@@ -4,8 +4,8 @@
 /**
  * @file rendering.hpp
  * @brief What a game draws with: the renderer and its render world, materials (the built-in types, and the templates
- * and instances of the material library, game-defined types included), lights and environment probes, cameras, fog,
- * line strips, point clouds and instanced meshes, and the GPU device they are created on.
+ * and instances of the material library, game-defined types included), lights and environment probes, cameras, render
+ * textures, fog, line strips, point clouds and instanced meshes, and the GPU device they are created on.
  *
  * Part of the public API game code includes (alpha/alpha.hpp lists it all).
  */
@@ -33,6 +33,7 @@
 #include <rendering_engine/materials/phong_material.hpp>
 #include <rendering_engine/materials/point_cloud_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
+#include <rendering_engine/render_texture.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/instanced_mesh.hpp>
 #include <rendering_engine/renderables/line_mesh.hpp>

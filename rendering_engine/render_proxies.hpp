@@ -18,6 +18,7 @@
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <core/pool.hpp>
+#include <rendering_engine/gpu/handle.hpp>
 
 namespace rendering_engine
 {
@@ -117,6 +118,27 @@ namespace rendering_engine
     };
 
     /**
+     * @brief The rectangle of its target a camera draws into, as fractions
+     *        of the target's width and height from its top-left corner.
+     *        The whole target by default.
+     */
+    struct camera_viewport
+    {
+        float x{0.0f};
+        float y{0.0f};
+        float width{1.0f};
+        float height{1.0f};
+
+        constexpr bool operator==(const camera_viewport& other) const noexcept = default;
+
+        /** @brief Whether the rectangle covers the whole target. */
+        constexpr bool whole() const noexcept
+        {
+            return x == 0.0f && y == 0.0f && width == 1.0f && height == 1.0f;
+        }
+    };
+
+    /**
      * @brief Everything the renderer reads about one camera: where it looks
      *        from, how it projects, which layers it renders and how it
      *        ranks against the other cameras.
@@ -145,9 +167,11 @@ namespace rendering_engine
         // Layer bits the camera renders; see @ref layer_all.
         uint32_t culling_mask{layer_all};
 
-        // Arbitration: among the enabled cameras the highest priority
-        // renders, a tie goes to the one tagged main, then to the one created
-        // last (see @ref render_world::active_camera).
+        // Arbitration: among the enabled cameras without a view of their
+        // own (@ref own_view) the highest priority renders the main view, a
+        // tie goes to the one tagged main, then to the one created last (see
+        // @ref render_world::active_camera). Among the views of their own,
+        // the order they render in (see @ref collect_views).
         int priority{0};
         bool main{false};
         bool enabled{true};
@@ -157,5 +181,26 @@ namespace rendering_engine
         // this camera reprojects nothing from before it — the temporal-AA
         // history restarts and the motion vectors report no motion.
         uint64_t cut_revision{0};
+
+        // Where the camera's image lands: a render texture's target and its
+        // pixel size, or an invalid target for the swapchain; and the
+        // rectangle of it the camera draws into. A camera with a target or
+        // a rectangle short of the whole swapchain renders a view of its
+        // own every frame it is enabled; the others compete for the main
+        // view (see @ref render_world::active_camera).
+        gpu::render_target target{};
+        uint32_t target_width{0};
+        uint32_t target_height{0};
+        camera_viewport viewport{};
+
+        // The scene's size against the camera's output size, or 0 for the
+        // renderer's (graphics_settings::render_scale).
+        float render_scale{0.0f};
+
+        /** @brief Whether the camera renders a view of its own rather than competing for the main view. */
+        bool own_view() const noexcept
+        {
+            return target.valid() || !viewport.whole();
+        }
     };
 } // namespace rendering_engine

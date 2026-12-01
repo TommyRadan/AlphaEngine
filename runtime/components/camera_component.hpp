@@ -43,8 +43,9 @@ namespace runtime
      * under an animated node (a turntable rig, a chase cam) follows it. The
      * view is re-derived only when the node or the offset moved, and the
      * projection and frustum only when the pose or the lens (including a
-     * new drawable aspect) changed; the rank and culling mask are copied
-     * every frame. Orient it with @c node::look_at and rank it against other
+     * new aspect: the drawable's, or the camera's render texture's, times
+     * the shape of its viewport) changed; the rank, culling mask, target,
+     * viewport and render scale are copied every frame. Orient it with @c node::look_at and rank it against other
      * cameras with @c camera::set_priority / @c set_main.
      *
      * @ref on_active_changed enables / disables the camera with its node, so
@@ -148,11 +149,11 @@ namespace runtime
         rendering_engine::camera_proxy_handle m_proxy{};
 
         // The world-matrix stamp of the node and the pose stamp of the offset
-        // the proxy's view was last derived from, and the drawable-aspect
-        // report the camera last took.
+        // the proxy's view was last derived from, and the aspect ratio the
+        // camera was last handed (0 for none).
         uint64_t m_node_version{0};
         uint64_t m_offset_version{0};
-        uint64_t m_aspect_revision{0};
+        float m_applied_aspect{0.0f};
 
         // The cut count @ref cut advances and the extraction copies into the
         // proxy.
