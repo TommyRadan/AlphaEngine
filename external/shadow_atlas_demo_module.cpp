@@ -19,8 +19,9 @@
 // lights drifting between the pillars, every one in tiles of its own in
 // the shadow atlas (a spot light's one tile, a point light's six, one per
 // cube face), under a faint ambient fill and no sun. The spot lights sweep
-// their beams slowly around the plaza's centre and the point lights circle
-// it, so the shadows turn with them. With the default settings the four
+// their beams slowly around the plaza's centre and most point lights
+// circle it, so the shadows turn with them; the point lights that stand
+// still keep their tiles' depth from frame to frame. With the default settings the four
 // most relevant lights of each kind cast, the first with the largest tiles
 // and the rest with smaller ones, and the rest are lit unshadowed: the
 // settings' shadowed-light counts and the atlas's room are what decide.
@@ -203,7 +204,9 @@ GAME_MODULE(shadow_atlas_demo)
         light_sweep::mover orbit{};
         orbit.node = &holder;
         orbit.radius = i % 2 == 0 ? 5.8f : 9.0f;
-        orbit.speed = i % 2 == 0 ? -0.2f : 0.15f;
+        // Every third light stands still: with nothing moving under it, its
+        // six tiles keep their depth from frame to frame.
+        orbit.speed = i % 3 == 0 ? 0.0f : (i % 2 == 0 ? -0.2f : 0.15f);
         orbit.phase = math::two_pi * static_cast<float>(i) / static_cast<float>(point_light_count);
         orbit.height = 1.2f + 0.4f * static_cast<float>(i % 3);
         sweep->add(orbit);
