@@ -1,0 +1,894 @@
+{
+    "format": "alphaengine.scene",
+    "version": 3,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [-5.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.2217305,
+                        "near_clip": 0.1,
+                        "far_clip": 10000.0,
+                        "priority": 0,
+                        "main": false,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/fly_camera.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "physics_demo",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/crate_drop.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "name": "pedestal",
+            "parent": 2,
+            "active": true,
+            "transform": {
+                "position": [2.5, 2.0, -1.35],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:3x3x0.3:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.5882353, 0.5882353, 0.627451, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.6
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "collider",
+                    "fields": {
+                        "shape": "box",
+                        "fit_to_mesh": true,
+                        "half_extents": [0.5, 0.5, 0.5],
+                        "center": [0.0, 0.0, 0.0],
+                        "trigger": false,
+                        "layer": 0
+                    }
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "name": "crate",
+            "parent": 2,
+            "active": true,
+            "transform": {
+                "position": [2.5, 2.0, -0.35],
+                "rotation": [0.9950042, 0.0, 0.0, 0.09983342],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.5x0.5x0.5:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.6
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "rigidbody",
+                    "fields": {
+                        "type": "dynamic",
+                        "mass": 2.0,
+                        "friction": 0.5,
+                        "restitution": 0.0,
+                        "linear_damping": 0.05,
+                        "angular_damping": 0.05,
+                        "gravity_scale": 1.0,
+                        "linear_velocity": [0.0, 0.0, 0.0],
+                        "angular_velocity": [0.0, 0.0, 0.0]
+                    }
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "name": "crate",
+            "parent": 2,
+            "active": true,
+            "transform": {
+                "position": [2.7, 1.9, 0.45],
+                "rotation": [0.9788418, 0.19842105, 0.048982915, -0.009929328],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.5x0.5x0.5:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.6
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "rigidbody",
+                    "fields": {
+                        "type": "dynamic",
+                        "mass": 2.0,
+                        "friction": 0.5,
+                        "restitution": 0.0,
+                        "linear_damping": 0.05,
+                        "angular_damping": 0.05,
+                        "gravity_scale": 1.0,
+                        "linear_velocity": [0.0, 0.0, 0.0],
+                        "angular_velocity": [0.0, 0.0, 0.0]
+                    }
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "name": "crate",
+            "parent": 2,
+            "active": true,
+            "transform": {
+                "position": [2.4, 2.25, 1.25],
+                "rotation": [0.9101699, -0.08483428, 0.23240453, 0.33223793],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.5x0.5x0.5:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.6
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "rigidbody",
+                    "fields": {
+                        "type": "dynamic",
+                        "mass": 2.0,
+                        "friction": 0.5,
+                        "restitution": 0.0,
+                        "linear_damping": 0.05,
+                        "angular_damping": 0.05,
+                        "gravity_scale": 1.0,
+                        "linear_velocity": [0.0, 0.0, 0.0],
+                        "angular_velocity": [0.0, 0.0, 0.0]
+                    }
+                }
+            ]
+        },
+        {
+            "id": 7,
+            "name": "crate",
+            "parent": 2,
+            "active": true,
+            "transform": {
+                "position": [2.65, 2.1, 2.05],
+                "rotation": [0.91071844, 0.3850456, 0.05819395, 0.13764164],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.5x0.5x0.5:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.6
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "rigidbody",
+                    "fields": {
+                        "type": "dynamic",
+                        "mass": 2.0,
+                        "friction": 0.5,
+                        "restitution": 0.0,
+                        "linear_damping": 0.05,
+                        "angular_damping": 0.05,
+                        "gravity_scale": 1.0,
+                        "linear_velocity": [0.0, 0.0, 0.0],
+                        "angular_velocity": [0.0, 0.0, 0.0]
+                    }
+                }
+            ]
+        },
+        {
+            "id": 8,
+            "name": "crate",
+            "parent": 2,
+            "active": true,
+            "transform": {
+                "position": [2.3, 1.8, 2.85],
+                "rotation": [0.9446091, 0.14276372, 0.29220185, -0.044161994],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.5x0.5x0.5:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.6
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "rigidbody",
+                    "fields": {
+                        "type": "dynamic",
+                        "mass": 2.0,
+                        "friction": 0.5,
+                        "restitution": 0.0,
+                        "linear_damping": 0.05,
+                        "angular_damping": 0.05,
+                        "gravity_scale": 1.0,
+                        "linear_velocity": [0.0, 0.0, 0.0],
+                        "angular_velocity": [0.0, 0.0, 0.0]
+                    }
+                }
+            ]
+        },
+        {
+            "id": 9,
+            "name": "shadow_demo",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "ambient",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 0.12
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/quit_on_escape.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 10,
+            "name": "ground",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [6.0, 0.0, -1.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "plane:60x60:1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.7254902, 0.7372549, 0.7647059, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.95
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 11,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [0.0, -8.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.55
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 12,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [0.0, -4.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.2039216, 0.5960784, 0.8588235, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.4
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 13,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9254902, 0.9411765, 0.945098, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.7
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 14,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [0.0, 4.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.55
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 15,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [0.0, 8.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.2039216, 0.5960784, 0.8588235, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.4
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 16,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [5.0, -8.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.2039216, 0.5960784, 0.8588235, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.4
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 17,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [5.0, -4.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9254902, 0.9411765, 0.945098, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.7
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 18,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [5.0, 0.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.55
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 19,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [5.0, 4.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.2039216, 0.5960784, 0.8588235, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.4
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 20,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [5.0, 8.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9254902, 0.9411765, 0.945098, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.7
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 21,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [10.0, -8.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9254902, 0.9411765, 0.945098, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.7
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 22,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [10.0, -4.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.55
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 23,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [10.0, 0.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.2039216, 0.5960784, 0.8588235, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.4
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 24,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [10.0, 4.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9254902, 0.9411765, 0.945098, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.7
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 25,
+            "name": "sphere",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [10.0, 8.0, -0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.4941176, 0.1333333, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.55
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 26,
+            "name": "pillar",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [2.0, -8.0, 1.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.8x0.8x5:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.4705882, 0.7843137, 0.5490196, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.6
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/bob.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 27,
+            "name": "pillar",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [8.0, 7.0, 1.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.8x0.8x5:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.4705882, 0.7843137, 0.5490196, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.6
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 28,
+            "name": "pillar",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [11.0, -3.0, 1.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.8x0.8x5:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.4705882, 0.7843137, 0.5490196, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.6
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 29,
+            "name": "sun",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "directional",
+                        "color": [1.0, 0.97, 0.9],
+                        "intensity": 1.0,
+                        "cast_shadow": true
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/orbiting_sun.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 30,
+            "name": "ui_quit_button",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/quit_button.lua"
+                    }
+                }
+            ]
+        }
+    ]
+}
