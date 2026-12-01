@@ -200,6 +200,45 @@ namespace
         return properties;
     }
 
+    // The lifecycle hooks a class is checked for when it loads, in the order of their hook_bit bits.
+    constexpr std::string_view k_lifecycle_hooks[] = {
+        "on_start",
+        "on_enable",
+        "on_fixed_update",
+        "on_update",
+        "on_disable",
+        "on_destroy",
+    };
+
+    // Whether @p table, or a table its metatables' __index chain leads to, holds a function named @p name.
+    // Raw lookups only, so no metamethod runs and nothing can raise an error; a chain through an __index
+    // function is not followed.
+    bool has_function(const sol::table& table, std::string_view name)
+    {
+        sol::table current = table;
+        // A bound on the chain, so a metatable cycle cannot loop forever.
+        for (int depth = 0; depth < 16 && current.valid(); ++depth)
+        {
+            const sol::object value = current.raw_get<sol::object>(name);
+            if (value.get_type() != sol::type::lua_nil)
+            {
+                return value.get_type() == sol::type::function;
+            }
+            const sol::optional<sol::table> meta = current[sol::metatable_key];
+            if (!meta)
+            {
+                return false;
+            }
+            const sol::object index = meta->raw_get<sol::object>("__index");
+            if (index.get_type() != sol::type::table)
+            {
+                return false;
+            }
+            current = index.as<sol::table>();
+        }
+        return false;
+    }
+
     // The profiler zone of a call to the script hook @p hook: one fixed name per lifecycle hook, so a zone
     // costs no string building, and one shared name for any other.
     [[maybe_unused]] const char* hook_zone_name(const char* hook) noexcept
@@ -227,6 +266,24 @@ namespace
 void runtime::scripting::raise(const std::string& message)
 {
     throw std::runtime_error{message};
+}
+
+std::uint32_t runtime::scripting::hook_bit(std::string_view hook) noexcept
+{
+    for (std::size_t index = 0; index < std::size(k_lifecycle_hooks); ++index)
+    {
+        if (k_lifecycle_hooks[index] == hook)
+        {
+            return 1u << index;
+        }
+    }
+    return 0;
+}
+
+bool runtime::scripting::script_class::defines(std::string_view hook) const noexcept
+{
+    const std::uint32_t bit = hook_bit(hook);
+    return bit == 0 || (hooks & bit) != 0;
 }
 
 const runtime::scripting::script_property*
@@ -465,6 +522,14 @@ bool runtime::script_host::state::load(scripting::script_class& script)
     lua_settop(raw, top);
 
     script.properties = read_properties(script.path, table);
+    script.hooks = 0;
+    for (const std::string_view hook : k_lifecycle_hooks)
+    {
+        if (has_function(table, hook))
+        {
+            script.hooks |= scripting::hook_bit(hook);
+        }
+    }
     script.table = table;
     script.instance_meta.raw_set("__index", table);
     script.loaded = true;
