@@ -149,6 +149,7 @@ namespace rendering_engine
                 draw.changed = draw.changed || pending || resources.indirect_args != written;
                 if (drawable)
                 {
+                    draw.geometry_bounds = geometry->bounds;
                     item.indirect_buffer = resources.indirect_buffer;
                     item.instance_buffer = resources.instance_buffer;
                     item.instance_stride = static_cast<uint32_t>(sizeof(mesh_instance));
@@ -241,7 +242,10 @@ namespace rendering_engine
             }
             gpu::buffer_descriptor instance_descriptor{};
             instance_descriptor.size = static_cast<size_t>(capacity) * sizeof(mesh_instance);
-            instance_descriptor.usage = gpu::buffer_usage_vertex | gpu::buffer_usage_copy_dst;
+            // Read as a vertex stream, and as storage by the scene pass's
+            // instance culling (passes/instance_culling.hpp).
+            instance_descriptor.usage =
+                gpu::buffer_usage_vertex | gpu::buffer_usage_storage | gpu::buffer_usage_copy_dst;
             instance_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
             resources.instance_buffer = device.create_buffer(instance_descriptor);
             resources.instance_capacity = resources.instance_buffer.valid() ? capacity : 0;

@@ -56,6 +56,12 @@ namespace rendering_engine
         core::math::aabb bounds{};
         bool bounded{false};
 
+        // The object-space bounds of the geometry an instanced draw repeats,
+        // which the scene pass places by each instance's matrix to cull the
+        // instances one by one (instance_culling.hpp); empty for any other
+        // draw.
+        core::math::aabb geometry_bounds{};
+
         // The proxy's handle index: the id the render world's spatial index
         // (@ref render_world::spatial_index) holds a bounded scene proxy
         // under, and so the slot of a query's marks that says whether it

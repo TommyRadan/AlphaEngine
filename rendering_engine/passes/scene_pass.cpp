@@ -98,6 +98,7 @@ namespace rendering_engine
 
             if (owner.m_use_gpu_culling)
             {
+                instances = std::make_unique<instance_culling>(*device);
                 culling = std::make_unique<gpu_culling>(*device, "scene pass", true);
                 if (culling->supported())
                 {
@@ -150,6 +151,8 @@ namespace rendering_engine
         // GPU culling.
         std::unique_ptr<gpu_culling> culling;
         std::unique_ptr<depth_pyramid> pyramid;
+        // The view's culling of each instance of its instanced draws.
+        std::unique_ptr<instance_culling> instances;
     };
 
     scene_pass::scene_pass(gpu::device& device,
@@ -465,6 +468,7 @@ namespace rendering_engine
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
         m_pyramid = state.pyramid.get();
+        m_instance_culling = state.instances.get();
 
         // Reset this frame's stats up front. The mesh proxy count is known
         // regardless of whether a camera is attached; the draw totals stay
@@ -553,6 +557,7 @@ namespace rendering_engine
         m_collected.clear();
         m_collected_bounds.clear();
         m_collected_bounded.clear();
+        m_collected_geometry_bounds.clear();
         m_sort_entries.clear();
         m_material_ranks.clear();
         for (const mesh_draw& draw : ctx.scene_draws)
@@ -576,6 +581,7 @@ namespace rendering_engine
                 m_collected.push_back(draw.item);
                 m_collected_bounds.push_back(has_bounds ? bounds : core::math::aabb{});
                 m_collected_bounded.push_back(has_bounds ? 1 : 0);
+                m_collected_geometry_bounds.push_back(draw.geometry_bounds);
             }
 
             float view_depth = 0.0f;
@@ -638,6 +644,7 @@ namespace rendering_engine
         }
 
         plan_gpu_culling(ctx);
+        plan_instance_culling();
 
         // Tally this frame's draw statistics for the debug overlay. Each
         // item is one draw call; primitive / vertex counts scale by the
@@ -688,6 +695,12 @@ namespace rendering_engine
     void scene_pass::record_depth_prepass(gpu::command_encoder& encoder,
                                           const gpu::render_pass_descriptor& descriptor) const
     {
+        // The instanced draws' culling serves the pre-pass and the shading
+        // pass after it.
+        if (m_instance_culling != nullptr)
+        {
+            m_instance_culling->cull(encoder);
+        }
         if (m_gpu_culled)
         {
             // One frustum-culling dispatch serves the pre-pass and the
@@ -721,6 +734,11 @@ namespace rendering_engine
         // no-camera frames. (The depth pre-pass never runs without a
         // camera, so the depth is cleared here too.) prepare() left the
         // list empty, so the walk draws nothing.
+        // The instanced draws' culling, unless the pre-pass recorded it.
+        if (m_instance_culling != nullptr)
+        {
+            m_instance_culling->cull(encoder);
+        }
         if (!m_gpu_culled)
         {
             record_phase(encoder, descriptor, draw_phase::shading);
@@ -916,6 +934,26 @@ namespace rendering_engine
             }
         }
     }
+    void scene_pass::plan_instance_culling()
+    {
+        if (m_instance_culling == nullptr || !m_instance_culling->supported() || m_items.empty())
+        {
+            return;
+        }
+        // Every instanced draw the view keeps, in either queue, issues only
+        // the instances its frustum holds, culled against the view the pass
+        // rasterises with, jitter included.
+        m_instance_culling->begin(m_view_projection);
+        for (std::size_t i = 0; i < m_items.size(); ++i)
+        {
+            draw_item& item = m_items[i];
+            if (item.instance_buffer.valid() && item.indirect_buffer.valid())
+            {
+                m_instance_culling->add(item, m_collected_geometry_bounds[m_sort_entries[i].index]);
+            }
+        }
+    }
+
     void scene_pass::plan_gpu_culling(const frame_context& ctx)
     {
         if (m_culling == nullptr || !m_culling->supported() || ctx.active_camera == nullptr || m_items.empty())

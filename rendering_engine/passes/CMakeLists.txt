@@ -13,6 +13,8 @@ target_sources(alpha_render PRIVATE
     frame_resources.hpp
     gpu_culling.cpp
     gpu_culling.hpp
+    instance_culling.cpp
+    instance_culling.hpp
     light_cluster_pass.cpp
     light_cluster_pass.hpp
     local_shadow_pass.cpp
