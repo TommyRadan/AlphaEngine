@@ -208,6 +208,31 @@ TEST_CASE("light selection: equally relevant shadow casters keep their enable or
     CHECK(selected.shadow_casters[1].light == &second);
 }
 
+TEST_CASE("light selection: shadow casters carry the key of their light")
+{
+    light_set lights;
+    light_proxy& first = lights.add(light_type::spot, math::vec3{5.0f, 0.0f, 0.0f}, 5.0f);
+    first.cast_shadow = true;
+    lights.add(light_type::point, math::vec3{3.0f, 0.0f, 0.0f}, 5.0f);
+    light_proxy& third = lights.add(light_type::point, math::vec3{2.0f, 0.0f, 0.0f}, 5.0f);
+    third.cast_shadow = true;
+
+    const std::vector<uint64_t> keys{70, 71, 72};
+    view_lights keyed;
+    rendering_engine::select_view_lights(lights.enabled, nullptr, math::vec3{0.0f, 0.0f, 0.0f}, 16, keyed, keys);
+    REQUIRE(keyed.shadow_casters.size() == 2);
+    CHECK(keyed.shadow_casters[0].light == &third);
+    CHECK(keyed.shadow_casters[0].key == 72);
+    CHECK(keyed.shadow_casters[1].key == 70);
+
+    // Without keys a light is keyed by its one-based place among the lights.
+    view_lights unkeyed;
+    rendering_engine::select_view_lights(lights.enabled, nullptr, math::vec3{0.0f, 0.0f, 0.0f}, 16, unkeyed);
+    REQUIRE(unkeyed.shadow_casters.size() == 2);
+    CHECK(unkeyed.shadow_casters[0].key == 3);
+    CHECK(unkeyed.shadow_casters[1].key == 1);
+}
+
 TEST_CASE("light selection: directional lights are kept to their capacity, the first caster marked")
 {
     light_set lights;

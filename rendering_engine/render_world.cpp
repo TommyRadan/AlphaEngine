@@ -430,6 +430,23 @@ void rendering_engine::render_world::collect_enabled_lights(std::vector<const li
     }
 }
 
+void rendering_engine::render_world::collect_enabled_lights(std::vector<const light_proxy*>& out,
+                                                            std::vector<uint64_t>& keys) const
+{
+    out.clear();
+    keys.clear();
+    out.reserve(m_enabled_lights.size());
+    keys.reserve(m_enabled_lights.size());
+    for (const light_proxy_handle handle : m_enabled_lights)
+    {
+        if (const light_proxy* proxy = m_lights.get(handle))
+        {
+            out.push_back(proxy);
+            keys.push_back((static_cast<uint64_t>(handle.index) << 32) | handle.generation);
+        }
+    }
+}
+
 rendering_engine::camera_proxy_handle rendering_engine::render_world::create_camera(const camera_proxy& proxy)
 {
     assert(!m_in_frame && "camera proxies are created between frames");

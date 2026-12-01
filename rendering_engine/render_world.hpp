@@ -317,6 +317,13 @@ namespace rendering_engine
         void collect_enabled_lights(std::vector<const light_proxy*>& out) const;
 
         /**
+         * @brief As @ref collect_enabled_lights, and replaces @p keys with
+         *        each light's key at its index in @p out: its handle's index
+         *        and generation, which no other light shares while it lives.
+         */
+        void collect_enabled_lights(std::vector<const light_proxy*>& out, std::vector<uint64_t>& keys) const;
+
+        /**
          * @brief Adds a camera proxy holding @p proxy and returns its handle.
          *        It is the newest camera, so it wins arbitration ties against
          *        every camera created before it.
