@@ -173,7 +173,8 @@ namespace rendering_engine
                 "a supported graphics backend (vulkan, d3d12, metal)")
             .with_env("ALPHAENGINE_GRAPHICS_BACKEND")
             .with_cli("--backend")
-            .with_help("  --backend <name>         gpu backend: vulkan, d3d12 on windows, or metal on macos\n");
+            .with_help("  --backend <name>         gpu backend: vulkan, d3d12 on windows, or metal on macos\n"
+                       "                           (the default there)\n");
         graphics_section
             .add_choice(
                 "d3d12_adapter",

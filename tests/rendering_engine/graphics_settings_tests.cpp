@@ -79,7 +79,7 @@ TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug
     using rendering_engine::gpu::debug_layer_mode;
 
     registered_graphics s;
-    CHECK(s.graphics.backend == graphics_backend::vulkan);
+    CHECK(s.graphics.backend == rendering_engine::default_graphics_backend);
     CHECK(s.graphics.adapter == d3d12_adapter::hardware);
     CHECK(s.graphics.debug_layer == debug_layer_mode::automatic);
 
@@ -98,7 +98,7 @@ TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug
     SUBCASE("an unknown value keeps the setting")
     {
         s.apply_command_line({"--backend", "opengl", "--d3d12-adapter", "fastest", "--d3d12-debug-layer", "loud"});
-        CHECK(s.graphics.backend == graphics_backend::vulkan);
+        CHECK(s.graphics.backend == rendering_engine::default_graphics_backend);
         CHECK(s.graphics.adapter == d3d12_adapter::hardware);
         CHECK(s.graphics.debug_layer == debug_layer_mode::automatic);
     }
@@ -118,9 +118,14 @@ TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug
     }
 }
 
-TEST_CASE("graphics settings: the backend names metal, by any case")
+TEST_CASE("graphics settings: the backend names metal, by any case, the default on apple platforms")
 {
     registered_graphics s;
+#if defined(__APPLE__)
+    CHECK(s.graphics.backend == rendering_engine::graphics_backend::metal);
+#else
+    CHECK(s.graphics.backend == rendering_engine::graphics_backend::vulkan);
+#endif
     CHECK(s.registry.help_lines_for("graphics").find("--backend <name>") != std::string::npos);
 
     s.apply_command_line({"--backend", "Metal"});
