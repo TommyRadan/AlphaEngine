@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -23,8 +24,8 @@ namespace core
      * @brief One mount point of the @ref vfs: a source of files addressed by
      *        a mount-relative path (`textures/wood.png`).
      *
-     * A loose directory today (@ref directory_mount); a pak / archive mount
-     * implements the same interface and the loaders never notice. Relative
+     * A loose directory (@ref directory_mount) or a packed archive
+     * (@ref archive_mount) implements it, and the loaders never notice. Relative
      * paths arrive normalised (`lexically_normal`, generic separators, never
      * escaping the mount with `..`).
      *
@@ -46,6 +47,28 @@ namespace core
          * @return false with @p error set when the mount holds no such file or it cannot be read.
          */
         virtual bool read(const std::string& relative, std::vector<std::byte>& out, std::string& error) const = 0;
+
+        /**
+         * @brief Reads @p size bytes of the file at @p relative, starting
+         *        @p offset bytes in, into @p out.
+         * @return false with @p error set when the mount holds no such file,
+         *         it cannot be read, or it holds fewer than @p offset +
+         *         @p size bytes. The default reads the whole file and keeps
+         *         the range; a mount that can seek overrides it.
+         */
+        virtual bool read_range(const std::string& relative,
+                                std::uint64_t offset,
+                                std::uint64_t size,
+                                std::vector<std::byte>& out,
+                                std::string& error) const;
+
+        /**
+         * @brief The size in bytes of the file at @p relative, or
+         *        @c std::nullopt when the mount holds no such file. The
+         *        default reads the whole file; a mount that knows its sizes
+         *        overrides it.
+         */
+        virtual std::optional<std::uint64_t> file_size(const std::string& relative) const;
 
         /**
          * @brief The native filesystem path of @p relative when the mount is
@@ -148,6 +171,23 @@ namespace core
         bool
         read_file(const std::filesystem::path& path, std::vector<std::byte>& out, std::string* error = nullptr) const;
 
+        /**
+         * @brief Reads @p size bytes of the file @p path names, starting
+         *        @p offset bytes in, into @p out: a part of a large file
+         *        (a texture's mips, a clip's next block) without the rest.
+         * @param error When non-null, receives a one-line reason on failure.
+         * @return false when no file was found, it could not be read or it
+         *         holds fewer than @p offset + @p size bytes; @p out is then empty.
+         */
+        bool read_file_range(const std::filesystem::path& path,
+                             std::uint64_t offset,
+                             std::uint64_t size,
+                             std::vector<std::byte>& out,
+                             std::string* error = nullptr) const;
+
+        /** @brief The size in bytes of the file @p path names, or @c std::nullopt when there is none. */
+        std::optional<std::uint64_t> file_size(const std::filesystem::path& path) const;
+
         /** @brief @ref read_file into a string. */
         bool read_text_file(const std::filesystem::path& path, std::string& out, std::string* error = nullptr) const;
 
@@ -210,6 +250,14 @@ namespace core
         // The normalised mount-relative spelling of a relative @p path, or
         // std::nullopt when it would escape the mount.
         static std::optional<std::string> mount_relative(const std::filesystem::path& path);
+
+        // Calls @p mounted with the highest-priority mount holding the
+        // relative @p path, or @p native with the path when it is absolute or
+        // no mount holds it; a value-initialised result when the path
+        // escapes its mount.
+        template<typename Mounted, typename Native>
+        auto
+        dispatch(const std::filesystem::path& path, Mounted&& mounted, Native&& native) const -> decltype(native(path));
 
         // canonical_key without the mount lookup: weakly canonical, generic
         // separators, case-folded where paths ignore case.
