@@ -20,6 +20,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_command_encoder.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
+#include <rendering_engine/gpu/shader_compiler.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -163,9 +164,26 @@ namespace rendering_engine::gpu::backend::d3d12
 
     void d3d12_device::query_capabilities()
     {
-        // Nothing beyond clears is recorded yet, so every optional feature
-        // stays off and the renderer takes the paths that need none.
+        // Feature level 11.0 has every one of these; the bindless tier
+        // waits on unbounded descriptor tables.
         m_features = device_features{};
+        m_features.compute = true;
+        m_features.indirect_draw = true;
+        m_features.multi_draw_indirect = true;
+        m_features.draw_indirect_count = true;
+        m_features.geometry_shader = true;
+        m_features.tessellation_shader = true;
+        m_features.fill_mode_non_solid = true;
+        m_features.sampler_anisotropy = true;
+        m_features.depth_bias_clamp = true;
+        m_features.independent_blend = true;
+        m_features.compute_prefilter = true;
+        m_features.debug_labels = true;
+        UINT64 frequency = 0;
+        if (m_queue && SUCCEEDED(m_queue->GetTimestampFrequency(&frequency)) && frequency != 0)
+        {
+            m_features.timestamp_queries = true;
+        }
 
         m_limits = device_limits{};
         m_limits.max_texture_size_2d = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
@@ -178,7 +196,8 @@ namespace rendering_engine::gpu::backend::d3d12
         m_limits.color_sample_counts = 1u | 2u | 4u | 8u;
         m_limits.depth_sample_counts = 1u | 2u | 4u | 8u;
         m_limits.max_anisotropy = max_anisotropy;
-        m_limits.timestamp_period_ns = 1.0f;
+        m_limits.timestamp_period_ns =
+            frequency != 0 ? static_cast<float>(1.0e9 / static_cast<double>(frequency)) : 1.0f;
         m_limits.max_compute_workgroup_count[0] = max_dispatch_groups_per_dimension;
         m_limits.max_compute_workgroup_count[1] = max_dispatch_groups_per_dimension;
         m_limits.max_compute_workgroup_count[2] = max_dispatch_groups_per_dimension;
@@ -227,6 +246,7 @@ namespace rendering_engine::gpu::backend::d3d12
             throw std::runtime_error{"d3d12_device::init: allocator creation failed"};
         }
         m_transfer.create(m_device.Get(), m_allocator, m_frame);
+        m_pipeline_cache.create(m_device.Get(), shader_cache_directory());
 
         // The views an unset slot is written with.
         m_null_cbv = m_view_cpu_heap.allocate();
@@ -311,6 +331,14 @@ namespace rendering_engine::gpu::backend::d3d12
         m_transfer.destroy();
         // Nothing executes any more: every resource goes now, before the
         // allocator its memory came from.
+        m_query_sets.for_each(
+            [](d3d12_query_set& record)
+            {
+                if (record.heap != nullptr)
+                {
+                    record.heap->Release();
+                }
+            });
         m_buffers.for_each(
             [](d3d12_buffer& record)
             {
@@ -346,6 +374,7 @@ namespace rendering_engine::gpu::backend::d3d12
         m_memory_heaps.clear();
         m_render_targets.clear();
         m_draw_signatures.clear();
+        m_pipeline_cache.destroy();
         m_sampler_tables.clear();
         m_mip_sources.clear();
         m_sampler_cache.clear([](uint64_t) {});
@@ -562,6 +591,7 @@ namespace rendering_engine::gpu::backend::d3d12
             m_upload_ring.begin_frame(m_frame.frame_slot());
         }
         m_transfer.retire();
+        m_compile_stats.compiled_while_recording_this_frame = 0;
         m_swapchain_written = false;
     }
 
