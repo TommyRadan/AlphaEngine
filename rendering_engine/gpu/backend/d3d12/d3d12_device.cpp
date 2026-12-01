@@ -15,8 +15,11 @@
 #include <stdexcept>
 #include <utility>
 
+#include <D3D12MemAlloc.h>
+
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_command_encoder.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -28,6 +31,15 @@ namespace rendering_engine::gpu::backend::d3d12
         constexpr float max_anisotropy = 16.0f;
         constexpr uint32_t max_dispatch_groups_per_dimension = 65535;
         constexpr uint32_t max_threads_per_group = 1024;
+
+        // The shader-visible heaps: every bind group's tables, and the
+        // sampler tables, of which a heap holds 2048 at most.
+        constexpr uint32_t view_heap_size = 262144;
+        constexpr uint32_t sampler_heap_size = 2048;
+
+        // Instance indices the instance-index buffer holds: an instance
+        // index past it reads zero.
+        constexpr uint32_t instance_index_count = 1u << 20;
 
         std::string adapter_description(IDXGIAdapter1* adapter, bool& software)
         {
@@ -193,13 +205,47 @@ namespace rendering_engine::gpu::backend::d3d12
         }
         query_capabilities();
 
-        if (!m_frame.create(m_device.Get(), m_queue.Get(), std::clamp(frames_in_flight, 1u, 2u)))
+        if (!m_frame.create(m_device.Get(), m_queue.Get(), std::clamp(frames_in_flight, 1u, max_frames_in_flight)))
         {
             LOG_FTL("d3d12: the frame fence could not be created");
             throw std::runtime_error{"d3d12_device::init: frame fence creation failed"};
         }
         m_rtv_heap.create(m_device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
         m_dsv_heap.create(m_device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+        m_view_cpu_heap.create(m_device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        m_sampler_cpu_heap.create(m_device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+        if (!m_view_heap.create(m_device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, view_heap_size, L"view heap") ||
+            !m_sampler_heap.create(
+                m_device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, sampler_heap_size, L"sampler heap"))
+        {
+            LOG_FTL("d3d12: the shader-visible descriptor heaps could not be created");
+            throw std::runtime_error{"d3d12_device::init: descriptor heap creation failed"};
+        }
+        if (!create_allocator())
+        {
+            LOG_FTL("d3d12: the memory allocator could not be created");
+            throw std::runtime_error{"d3d12_device::init: allocator creation failed"};
+        }
+        m_transfer.create(m_device.Get(), m_allocator, m_frame);
+
+        // The views an unset slot is written with.
+        m_null_cbv = m_view_cpu_heap.allocate();
+        m_device->CreateConstantBufferView(nullptr, m_null_cbv);
+        m_null_srv = m_view_cpu_heap.allocate();
+        D3D12_SHADER_RESOURCE_VIEW_DESC null_srv{};
+        null_srv.Format = DXGI_FORMAT_R32_TYPELESS;
+        null_srv.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+        null_srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        null_srv.Buffer.NumElements = 1;
+        null_srv.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
+        m_device->CreateShaderResourceView(nullptr, &null_srv, m_null_srv);
+        m_null_uav = m_view_cpu_heap.allocate();
+        D3D12_UNORDERED_ACCESS_VIEW_DESC null_uav{};
+        null_uav.Format = DXGI_FORMAT_R32_TYPELESS;
+        null_uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+        null_uav.Buffer.NumElements = 1;
+        null_uav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+        m_device->CreateUnorderedAccessView(nullptr, nullptr, &null_uav, m_null_uav);
 
         if (!m_swapchain.create(m_factory.Get(),
                                 m_device.Get(),
@@ -222,6 +268,9 @@ namespace rendering_engine::gpu::backend::d3d12
         swap.has_depth = true;
         m_swapchain_target.id = m_render_targets.insert(swap);
 
+        create_default_textures();
+        create_instance_index_buffer();
+
         // The per-frame upload ring, over a buffer of its own.
         const size_t alignment = std::max<size_t>(
             {m_limits.uniform_buffer_offset_alignment, m_limits.storage_buffer_offset_alignment, size_t{16}});
@@ -231,17 +280,18 @@ namespace rendering_engine::gpu::backend::d3d12
         ring.usage = buffer_usage_uniform | buffer_usage_storage;
         ring.hint = buffer_usage_hint::stream_data;
         m_upload_buffer = create_buffer(ring);
-        d3d12_buffer* record = m_buffers.lookup(m_upload_buffer.id);
-        if (record == nullptr)
+        const d3d12_buffer* record = m_buffers.lookup(m_upload_buffer.id);
+        if (record == nullptr || record->mapped == nullptr)
         {
             throw std::runtime_error{"d3d12_device::init: upload buffer allocation failed"};
         }
-        m_upload_data = record->contents.data();
+        set_debug_name(m_upload_buffer, "upload ring");
+        m_upload_data = record->mapped;
         m_upload_ring = upload_ring{ring_size, m_frame.frames_in_flight()};
+        m_transfer.flush();
+        m_transfer_states.reset();
 
         LOG_INF("d3d12: frames in flight: %u", m_frame.frames_in_flight());
-        LOG_WRN("d3d12: the backend clears and presents the window's buffers; pipelines, draws, compute and copies "
-                "record nothing yet");
         m_messages.drain();
         m_initialised = true;
     }
@@ -255,10 +305,36 @@ namespace rendering_engine::gpu::backend::d3d12
         LOG_INF("Quit gpu::backend::d3d12::d3d12_device");
         if (!m_removed)
         {
+            m_transfer.flush();
             m_frame.wait_idle();
         }
-        m_swapchain.destroy();
-        m_frame.destroy();
+        m_transfer.destroy();
+        // Nothing executes any more: every resource goes now, before the
+        // allocator its memory came from.
+        m_buffers.for_each(
+            [](d3d12_buffer& record)
+            {
+                if (record.resource != nullptr)
+                {
+                    record.resource->Release();
+                }
+                if (record.allocation != nullptr)
+                {
+                    record.allocation->Release();
+                }
+            });
+        m_textures.for_each(
+            [](d3d12_texture& record)
+            {
+                if (record.resource != nullptr)
+                {
+                    record.resource->Release();
+                }
+                if (record.allocation != nullptr)
+                {
+                    record.allocation->Release();
+                }
+            });
         m_buffers.clear();
         m_textures.clear();
         m_samplers.clear();
@@ -269,8 +345,36 @@ namespace rendering_engine::gpu::backend::d3d12
         m_query_sets.clear();
         m_memory_heaps.clear();
         m_render_targets.clear();
+        m_draw_signatures.clear();
+        m_sampler_tables.clear();
+        m_mip_sources.clear();
+        m_sampler_cache.clear([](uint64_t) {});
         m_upload_buffer = {};
         m_upload_data = nullptr;
+        m_instance_index_buffer = {};
+        m_swapchain.destroy();
+        // The deferred releases run as the frame goes, while the heaps
+        // and the allocator they return to are still there.
+        m_frame.destroy();
+        if (m_host_pool != nullptr)
+        {
+            m_host_pool->Release();
+            m_host_pool = nullptr;
+        }
+        if (m_readback_pool != nullptr)
+        {
+            m_readback_pool->Release();
+            m_readback_pool = nullptr;
+        }
+        if (m_allocator != nullptr)
+        {
+            m_allocator->Release();
+            m_allocator = nullptr;
+        }
+        m_view_heap.destroy();
+        m_sampler_heap.destroy();
+        m_view_cpu_heap.destroy();
+        m_sampler_cpu_heap.destroy();
         m_rtv_heap.destroy();
         m_dsv_heap.destroy();
         m_messages.detach();
@@ -281,10 +385,90 @@ namespace rendering_engine::gpu::backend::d3d12
         m_initialised = false;
     }
 
+    bool d3d12_device::create_allocator()
+    {
+        D3D12MA::ALLOCATOR_DESC desc{};
+        desc.pDevice = m_device.Get();
+        desc.pAdapter = m_adapter.Get();
+        if (!check(D3D12MA::CreateAllocator(&desc, &m_allocator), "D3D12MA::CreateAllocator"))
+        {
+            return false;
+        }
+        // Write-combined system memory for what the host writes and the
+        // GPU reads or writes, and cached system memory for what the host
+        // reads back: custom heaps, whose resources may change state, as
+        // the upload and read-back heap types' may not.
+        D3D12MA::POOL_DESC host{};
+        host.HeapProperties.Type = D3D12_HEAP_TYPE_CUSTOM;
+        host.HeapProperties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE;
+        host.HeapProperties.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
+        host.HeapFlags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+        if (!check(m_allocator->CreatePool(&host, &m_host_pool), "D3D12MA::Allocator::CreatePool (host)"))
+        {
+            return false;
+        }
+        D3D12MA::POOL_DESC readback{};
+        readback.HeapProperties.Type = D3D12_HEAP_TYPE_CUSTOM;
+        readback.HeapProperties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
+        readback.HeapProperties.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
+        readback.HeapFlags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+        return check(m_allocator->CreatePool(&readback, &m_readback_pool), "D3D12MA::Allocator::CreatePool (readback)");
+    }
+
+    void d3d12_device::create_instance_index_buffer()
+    {
+        // Instance i of a draw reads entry first_instance + i, which is
+        // what a Vulkan vertex stage's instance index holds: SV_InstanceID
+        // starts at 0 whatever the draw's first instance.
+        std::vector<uint32_t> indices(instance_index_count);
+        for (uint32_t i = 0; i < instance_index_count; ++i)
+        {
+            indices[i] = i;
+        }
+        buffer_descriptor descriptor{};
+        descriptor.size = indices.size() * sizeof(uint32_t);
+        descriptor.usage = buffer_usage_vertex;
+        descriptor.hint = buffer_usage_hint::static_data;
+        descriptor.initial_data = indices.data();
+        m_instance_index_buffer = create_buffer(descriptor);
+        set_debug_name(m_instance_index_buffer, "instance indices");
+        if (const d3d12_buffer* record = m_buffers.lookup(m_instance_index_buffer.id))
+        {
+            m_instance_index_view.BufferLocation = record->address;
+            m_instance_index_view.SizeInBytes = static_cast<UINT>(descriptor.size);
+            m_instance_index_view.StrideInBytes = sizeof(uint32_t);
+        }
+    }
+
     texture_usage d3d12_device::format_support(texture_format format) const
     {
-        (void)format;
-        return texture_usage_default | texture_usage_render_attachment;
+        const DXGI_FORMAT dxgi = dxgi_format(format);
+        if (!m_device || dxgi == DXGI_FORMAT_UNKNOWN)
+        {
+            return 0;
+        }
+        D3D12_FEATURE_DATA_FORMAT_SUPPORT support{};
+        support.Format = dxgi;
+        if (FAILED(m_device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))))
+        {
+            return 0;
+        }
+        texture_usage out = 0;
+        const bool depth = is_depth_texture_format(format);
+        if ((support.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE) != 0 || depth)
+        {
+            out |= texture_usage_sampled | texture_usage_copy_src | texture_usage_copy_dst;
+        }
+        if ((support.Support1 & (depth ? D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL : D3D12_FORMAT_SUPPORT1_RENDER_TARGET)) !=
+            0)
+        {
+            out |= texture_usage_render_attachment;
+        }
+        if ((support.Support1 & D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW) != 0)
+        {
+            out |= texture_usage_storage;
+        }
+        return out;
     }
 
     // -- Device removal ---------------------------------------------------
@@ -377,6 +561,7 @@ namespace rendering_engine::gpu::backend::d3d12
             const std::lock_guard lock{m_upload_mutex};
             m_upload_ring.begin_frame(m_frame.frame_slot());
         }
+        m_transfer.retire();
         m_swapchain_written = false;
     }
 
@@ -392,6 +577,8 @@ namespace rendering_engine::gpu::backend::d3d12
         }
         if (!m_removed)
         {
+            m_transfer.flush();
+            m_transfer_states.reset();
             if (m_swapchain_written)
             {
                 const HRESULT presented = m_swapchain.present();
@@ -439,6 +626,9 @@ namespace rendering_engine::gpu::backend::d3d12
             m_frame.discard(list);
             return;
         }
+        // Every upload recorded since the last submission runs first.
+        m_transfer.flush();
+        m_transfer_states.reset();
         if (m_frame.execute(list) && wrote_swapchain)
         {
             m_swapchain_written = true;
