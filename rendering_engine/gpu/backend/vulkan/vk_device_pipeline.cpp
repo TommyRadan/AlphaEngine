@@ -10,10 +10,13 @@
 
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -371,6 +374,20 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return {};
         }
+        const std::array<shader_module, 5> stages{descriptor.vertex_shader,
+                                                  descriptor.fragment_shader,
+                                                  descriptor.geometry_shader,
+                                                  descriptor.tessellation_control_shader,
+                                                  descriptor.tessellation_evaluation_shader};
+        if (const std::string problems =
+                binding_mismatches(descriptor.bind_group_layouts, stages, descriptor.push_constant_ranges);
+            !problems.empty())
+        {
+            LOG_ERR("vk_device::create_pipeline: the bind-group layouts do not match the shaders; the pipeline is "
+                    "not created:\n%s",
+                    problems.c_str());
+            return {};
+        }
         record.layout = build_pipeline_layout(
             m_device.handle(), *this, descriptor.bind_group_layouts, descriptor.push_constant_ranges);
         if (record.layout == VK_NULL_HANDLE)
@@ -680,6 +697,16 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         vk_pipeline record{};
         record.is_compute = true;
+        if (const std::string problems = binding_mismatches(
+                descriptor.bind_group_layouts, std::span<const shader_module>{&descriptor.compute_shader, 1}, {});
+            !problems.empty())
+        {
+            LOG_ERR("vk_device::create_compute_pipeline: the bind-group layouts do not match the shader; the pipeline "
+                    "is not created:\n%s",
+                    problems.c_str());
+            return {};
+        }
+        record.compute_layouts = descriptor.bind_group_layouts;
         record.layout = build_pipeline_layout(m_device.handle(), *this, descriptor.bind_group_layouts, {});
         if (record.layout == VK_NULL_HANDLE)
         {
@@ -705,6 +732,41 @@ namespace rendering_engine::gpu::backend::vulkan
         pipeline h{};
         h.id = m_pipelines.insert(record);
         return h;
+    }
+
+    std::string vk_device::binding_mismatches(const std::vector<bind_group_layout>& layouts,
+                                              std::span<const shader_module> modules,
+                                              const std::vector<push_constant_range>& ranges) const
+    {
+        std::vector<const bind_group_layout_descriptor*> groups;
+        groups.reserve(layouts.size());
+        for (const bind_group_layout layout : layouts)
+        {
+            const vk_bind_group_layout* record = layout.valid() ? m_bind_group_layouts.lookup(layout.id) : nullptr;
+            groups.push_back(record != nullptr ? &record->descriptor : nullptr);
+        }
+        std::string problems;
+        for (const shader_module module : modules)
+        {
+            const vk_shader_module* record = module.valid() ? m_shader_modules.lookup(module.id) : nullptr;
+            if (record == nullptr || !record->reflection.has_value())
+            {
+                continue;
+            }
+            const shader_stages bit = shader_stage_bit(record->stage);
+            uint32_t push_constant_bytes = 0;
+            for (const push_constant_range& range : ranges)
+            {
+                if ((range.stages & bit) != 0u)
+                {
+                    push_constant_bytes = std::max(push_constant_bytes, range.offset + range.size);
+                }
+            }
+            const reflected_stage stage{record->stage, &*record->reflection};
+            problems +=
+                check_pipeline_bindings(std::span<const reflected_stage>{&stage, 1}, groups, push_constant_bytes);
+        }
+        return problems;
     }
 
     VkPipeline vk_device::build_compute_pipeline(VkShaderModule module, VkPipelineLayout layout)
@@ -786,8 +848,11 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             shader_module handle{};
             VkShaderModule object{VK_NULL_HANDLE};
-            // The object the record held before the swap below.
+            std::optional<shader_reflection> reflection;
+            // The object and reflection the record held before the swap
+            // below.
             VkShaderModule previous{VK_NULL_HANDLE};
+            std::optional<shader_reflection> previous_reflection;
         };
         std::vector<staged_module> staged;
         const auto is_staged = [&staged](shader_module handle)
@@ -831,7 +896,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 discard_new_modules();
                 return false;
             }
-            staged.push_back(staged_module{update.module, object, VK_NULL_HANDLE});
+            staged.push_back(staged_module{update.module, object, reflect_spirv(update.spirv), VK_NULL_HANDLE, {}});
         }
         if (staged.empty())
         {
@@ -849,6 +914,8 @@ namespace rendering_engine::gpu::backend::vulkan
             vk_shader_module* record = m_shader_modules.lookup(module.handle.id);
             module.previous = record->object;
             record->object = module.object;
+            module.previous_reflection = std::move(record->reflection);
+            record->reflection = module.reflection;
         }
         const auto uses_staged = [&is_staged](const pipeline_descriptor& descriptor)
         {
@@ -887,6 +954,15 @@ namespace rendering_engine::gpu::backend::vulkan
                     {
                         return;
                     }
+                    if (const std::string problems = binding_mismatches(
+                            record.compute_layouts, std::span<const shader_module>{&record.compute_shader, 1}, {});
+                        !problems.empty())
+                    {
+                        LOG_ERR("vk_device: a reloaded compute shader does not match its pipeline's layouts:\n%s",
+                                problems.c_str());
+                        failed = true;
+                        return;
+                    }
                     const VkShaderModule module = m_shader_modules.lookup(record.compute_shader.id)->object;
                     const VkPipeline object = build_compute_pipeline(module, record.layout);
                     failed = object == VK_NULL_HANDLE;
@@ -898,6 +974,20 @@ namespace rendering_engine::gpu::backend::vulkan
                 }
                 if (!uses_staged(record.descriptor))
                 {
+                    return;
+                }
+                const std::array<shader_module, 5> stages{record.descriptor.vertex_shader,
+                                                          record.descriptor.fragment_shader,
+                                                          record.descriptor.geometry_shader,
+                                                          record.descriptor.tessellation_control_shader,
+                                                          record.descriptor.tessellation_evaluation_shader};
+                if (const std::string problems = binding_mismatches(
+                        record.descriptor.bind_group_layouts, stages, record.descriptor.push_constant_ranges);
+                    !problems.empty())
+                {
+                    LOG_ERR("vk_device: a reloaded shader does not match its pipeline's layouts:\n%s",
+                            problems.c_str());
+                    failed = true;
                     return;
                 }
                 rebuilt_graphics rebuilt{&record, make_build_inputs(record), {}};
@@ -935,9 +1025,11 @@ namespace rendering_engine::gpu::backend::vulkan
             {
                 vkDestroyPipeline(m_device.handle(), rebuilt.object, nullptr);
             }
-            for (const staged_module& module : staged)
+            for (staged_module& module : staged)
             {
-                m_shader_modules.lookup(module.handle.id)->object = module.previous;
+                vk_shader_module* record = m_shader_modules.lookup(module.handle.id);
+                record->object = module.previous;
+                record->reflection = std::move(module.previous_reflection);
             }
             discard_new_modules();
             LOG_WRN("vk_device: a pipeline failed to rebuild with the reloaded shaders; the previous ones stay");

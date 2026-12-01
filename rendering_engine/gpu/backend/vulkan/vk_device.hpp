@@ -84,6 +84,8 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -517,6 +519,13 @@ namespace rendering_engine::gpu::backend::vulkan
         // A compute VkPipeline over @p module and @p layout, through the
         // pipeline cache; VK_NULL_HANDLE (logged) on failure.
         VkPipeline build_compute_pipeline(VkShaderModule module, VkPipelineLayout layout);
+        // What the code of @p modules binds checked against @p layouts and
+        // the push constants @p ranges give each stage
+        // (gpu::check_pipeline_bindings): every mismatch, one per line,
+        // or empty when they agree.
+        std::string binding_mismatches(const std::vector<bind_group_layout>& layouts,
+                                       std::span<const shader_module> modules,
+                                       const std::vector<push_constant_range>& ranges) const;
 
         // -- Ahead-of-draw graphics pipeline compiles
         //    (vk_device_pipeline.cpp) ---------------------------------

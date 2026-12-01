@@ -126,6 +126,17 @@ namespace rendering_engine::gpu::backend::vulkan
         // pool (destroy_bindless_tables).
         vk_bind_group_layout layout_record{};
         layout_record.object = layout;
+        // The two tables, as the pipelines that bind the group are checked
+        // against: every stage may read them.
+        bind_group_layout_entry textures{};
+        textures.binding = bindless_texture_binding;
+        textures.kind = binding_kind::texture;
+        textures.stages = shader_stages_all_graphics | shader_stages_compute;
+        bind_group_layout_entry samplers{};
+        samplers.binding = bindless_sampler_binding;
+        samplers.kind = binding_kind::sampler;
+        samplers.stages = textures.stages;
+        layout_record.descriptor.entries = {textures, samplers};
         m_bindless_layout.id = m_bind_group_layouts.insert(layout_record);
         vk_bind_group group_record{};
         group_record.layout = m_bindless_layout;

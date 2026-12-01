@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <vulkan/vulkan.h>
@@ -25,6 +26,7 @@
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/gpu/shader.hpp>
+#include <rendering_engine/gpu/spirv_reflection.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
@@ -186,6 +188,9 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         VkShaderModule object{VK_NULL_HANDLE};
         shader_stage stage{shader_stage::vertex};
+        // What the module's code binds, which every pipeline built from it
+        // is checked against; empty when the code could not be read.
+        std::optional<shader_reflection> reflection;
     };
 
     struct vk_bind_group_layout
@@ -219,6 +224,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // code is replaced).
         VkPipeline compute_object{VK_NULL_HANDLE};
         shader_module compute_shader{};
+        // The compute pipeline's bind-group layouts, which a hot reload
+        // checks the replaced module against.
+        std::vector<bind_group_layout> compute_layouts;
 
         // A graphics pipeline_descriptor materialises as one VkPipeline
         // per set of attachment formats it is drawn into (the HDR scene
