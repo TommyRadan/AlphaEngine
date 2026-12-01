@@ -515,6 +515,27 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         PROPERTIES COMPILE_OPTIONS "-Wno-nullability-completeness")
 endif()
 
+# D3D12 Memory Allocator — the Direct3D 12 backend's counterpart of VMA,
+# fetched on Windows only and pinned by release tag. Its source is
+# fetched without its own CMake project (SOURCE_SUBDIR names a directory
+# with no CMakeLists.txt) and its one implementation file built here as a
+# small static library, outside the first-party warning settings. The
+# backend creates every buffer and texture through it.
+if(WIN32)
+    FetchContent_Declare(
+        d3d12ma
+        GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator.git
+        GIT_TAG v3.0.1
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR no-cmake
+    )
+    FetchContent_MakeAvailable(d3d12ma)
+    add_library(d3d12ma STATIC ${d3d12ma_SOURCE_DIR}/src/D3D12MemAlloc.cpp)
+    target_include_directories(d3d12ma SYSTEM PUBLIC ${d3d12ma_SOURCE_DIR}/include)
+    target_link_libraries(d3d12ma PUBLIC d3d12 dxgi dxguid)
+    target_link_libraries(alpha_rhi PRIVATE d3d12ma)
+endif()
+
 # Dear ImGui — fetched from source and built as a small static library
 # from the same explicit-file pattern the rest of the tree uses. ImGui
 # ships no CMakeLists, so FetchContent only populates the sources and we

@@ -6,6 +6,7 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_frame.hpp>
 
 #include <algorithm>
+#include <string>
 #include <utility>
 
 #include <core/log.hpp>
@@ -44,8 +45,17 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             wait_idle();
         }
-        m_releases.clear();
+        while (!m_releases.empty())
+        {
+            pending_release entry = std::move(m_releases.front());
+            m_releases.pop_front();
+            if (entry.release)
+            {
+                entry.release();
+            }
+        }
         m_free_lists.clear();
+        m_recording.clear();
         m_lists.clear();
         m_slots.clear();
         m_fence.Reset();
@@ -92,11 +102,35 @@ namespace rendering_engine::gpu::backend::d3d12
 
     void d3d12_frame::release_completed()
     {
-        const uint64_t completed = m_fence ? m_fence->GetCompletedValue() : 0;
+        const uint64_t completed = completed_fence_value();
         while (!m_releases.empty() && m_releases.front().fence_value <= completed)
         {
+            pending_release entry = std::move(m_releases.front());
             m_releases.pop_front();
+            if (entry.release)
+            {
+                entry.release();
+            }
         }
+    }
+
+    uint64_t d3d12_frame::completed_fence_value() const noexcept
+    {
+        return m_fence ? m_fence->GetCompletedValue() : 0;
+    }
+
+    uint64_t d3d12_frame::signal()
+    {
+        if (!m_queue || !m_fence)
+        {
+            return 0;
+        }
+        const uint64_t value = m_next_value++;
+        if (!d3d12_check(m_queue->Signal(m_fence.Get(), value), "ID3D12CommandQueue::Signal"))
+        {
+            return 0;
+        }
+        return value;
     }
 
     bool d3d12_frame::begin()
@@ -106,11 +140,27 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return false;
         }
+        // Allocators whose lists still record stay in use, moved to the
+        // front; every other one this slot used is reset.
+        uint32_t kept = 0;
         for (uint32_t i = 0; i < current.allocators_used; ++i)
         {
-            d3d12_check(current.allocators[i]->Reset(), "ID3D12CommandAllocator::Reset");
+            ID3D12CommandAllocator* allocator = current.allocators[i].Get();
+            bool recording = false;
+            for (const auto& [list, used] : m_recording)
+            {
+                recording = recording || used.allocator == allocator;
+            }
+            if (recording)
+            {
+                std::swap(current.allocators[i], current.allocators[kept++]);
+            }
+            else
+            {
+                d3d12_check(allocator->Reset(), "ID3D12CommandAllocator::Reset");
+            }
         }
-        current.allocators_used = 0;
+        current.allocators_used = kept;
         release_completed();
         return true;
     }
@@ -124,7 +174,7 @@ namespace rendering_engine::gpu::backend::d3d12
         const uint64_t value = m_next_value++;
         if (d3d12_check(m_queue->Signal(m_fence.Get(), value), "ID3D12CommandQueue::Signal"))
         {
-            m_slots[m_slot].fence_value = value;
+            m_slots[m_slot].fence_value = std::max(m_slots[m_slot].fence_value, value);
         }
         m_slot = (m_slot + 1) % static_cast<uint32_t>(m_slots.size());
     }
@@ -140,6 +190,9 @@ namespace rendering_engine::gpu::backend::d3d12
             {
                 return nullptr;
             }
+            const std::wstring name =
+                L"frame slot " + std::to_wstring(m_slot) + L" allocator " + std::to_wstring(current.allocators.size());
+            allocator->SetName(name.c_str());
             current.allocators.push_back(std::move(allocator));
         }
         ID3D12CommandAllocator* allocator = current.allocators[current.allocators_used++].Get();
@@ -153,6 +206,7 @@ namespace rendering_engine::gpu::backend::d3d12
                 return nullptr;
             }
             m_lists.push_back(list);
+            m_recording[list.Get()] = recording_list{allocator, m_slot};
             return list.Get();
         }
         ID3D12GraphicsCommandList* list = m_free_lists.back();
@@ -162,6 +216,7 @@ namespace rendering_engine::gpu::backend::d3d12
             m_free_lists.push_back(list);
             return nullptr;
         }
+        m_recording[list] = recording_list{allocator, m_slot};
         return list;
     }
 
@@ -171,11 +226,25 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return false;
         }
+        uint32_t slot = m_slot;
+        if (const auto it = m_recording.find(list); it != m_recording.end())
+        {
+            slot = it->second.slot;
+            m_recording.erase(it);
+        }
         const bool closed = d3d12_check(list->Close(), "ID3D12GraphicsCommandList::Close");
         if (closed)
         {
             ID3D12CommandList* lists[] = {list};
             m_queue->ExecuteCommandLists(1, lists);
+            // The slot's allocator is reset once the fence passes this
+            // execution, which, outside a frame (a load or a bake), the
+            // next end of the slot does not cover.
+            const uint64_t value = m_next_value++;
+            if (d3d12_check(m_queue->Signal(m_fence.Get(), value), "ID3D12CommandQueue::Signal"))
+            {
+                m_slots[slot].fence_value = std::max(m_slots[slot].fence_value, value);
+            }
         }
         m_free_lists.push_back(list);
         return closed;
@@ -187,6 +256,7 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return;
         }
+        m_recording.erase(list);
         list->Close();
         m_free_lists.push_back(list);
     }
@@ -216,6 +286,20 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return;
         }
-        m_releases.push_back(pending_release{m_next_value, std::move(object)});
+        m_releases.push_back(pending_release{m_next_value, std::move(object), {}});
+    }
+
+    void d3d12_frame::defer(std::function<void()> release)
+    {
+        if (!release)
+        {
+            return;
+        }
+        if (!m_fence)
+        {
+            release();
+            return;
+        }
+        m_releases.push_back(pending_release{m_next_value, nullptr, std::move(release)});
     }
 } // namespace rendering_engine::gpu::backend::d3d12

@@ -13,7 +13,13 @@ target_sources(alpha_rhi PRIVATE
     d3d12_descriptor_heap.hpp
     d3d12_device.cpp
     d3d12_device.hpp
-    d3d12_device_resources.cpp
+    d3d12_device_bind_group.cpp
+    d3d12_device_buffer.cpp
+    d3d12_device_pipeline.cpp
+    d3d12_device_query.cpp
+    d3d12_device_shader.cpp
+    d3d12_device_states.cpp
+    d3d12_device_texture.cpp
     d3d12_factory.cpp
     d3d12_frame.cpp
     d3d12_frame.hpp
@@ -21,6 +27,10 @@ target_sources(alpha_rhi PRIVATE
     d3d12_resources.hpp
     d3d12_swapchain.cpp
     d3d12_swapchain.hpp
+    d3d12_transfer.cpp
+    d3d12_transfer.hpp
+    d3d12_translate.cpp
+    d3d12_translate.hpp
 )
 
 target_link_libraries(alpha_rhi PRIVATE d3d12 dxgi dxguid)

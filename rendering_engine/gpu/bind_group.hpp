@@ -77,11 +77,13 @@
  *     constants are a @c VkPushConstantRange.
  *   - **D3D12.** A bind group is a pair of descriptor tables in the root
  *     signature: one CBV/SRV/UAV table (uniform buffers as CBVs at
- *     @c b(N), textures and read-only storage as SRVs at @c t(N),
- *     storage textures and writable storage as UAVs at @c u(N)) and one
- *     sampler table (@c s(N)), with the group index as the register
- *     space. A dynamic uniform buffer is a root CBV whose GPU address
- *     moves per bind. The push-constant block is root constants. The
+ *     @c b(N), textures as SRVs at @c t(N), storage textures as UAVs at
+ *     @c u(N)) and one sampler table (@c s(N)), with the group index as
+ *     the register space. A dynamic uniform buffer is a root CBV whose
+ *     GPU address moves per bind, and a storage buffer a root SRV at
+ *     @c t(N) or root UAV at @c u(N), as the shader declares it, bound
+ *     by its address, so its offset need not be a multiple of its
+ *     element size. The push-constant block is root constants. The
  *     sampler-binding offset is the one DXC applies with
  *     @c -fvk-s-shift when it compiles HLSL to SPIR-V, so one numbering
  *     serves both.

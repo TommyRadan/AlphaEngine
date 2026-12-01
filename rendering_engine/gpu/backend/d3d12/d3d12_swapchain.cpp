@@ -217,6 +217,11 @@ namespace rendering_engine::gpu::backend::d3d12
         return m_buffers[m_swapchain->GetCurrentBackBufferIndex()].Get();
     }
 
+    uint32_t d3d12_swapchain::current_index() const noexcept
+    {
+        return m_swapchain ? m_swapchain->GetCurrentBackBufferIndex() : 0u;
+    }
+
     D3D12_CPU_DESCRIPTOR_HANDLE d3d12_swapchain::current_rtv() const noexcept
     {
         if (!m_swapchain)
