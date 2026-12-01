@@ -24,6 +24,8 @@ target_sources(alpha_rhi PRIVATE
     d3d12_frame.cpp
     d3d12_frame.hpp
     d3d12_overlay_renderer.cpp
+    d3d12_pipeline_cache.cpp
+    d3d12_pipeline_cache.hpp
     d3d12_resources.hpp
     d3d12_swapchain.cpp
     d3d12_swapchain.hpp

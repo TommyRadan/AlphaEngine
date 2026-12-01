@@ -151,6 +151,10 @@ namespace rendering_engine::gpu::backend::d3d12
     {
         if (m_list != nullptr)
         {
+            for (; m_debug_depth > 0; --m_debug_depth)
+            {
+                m_list->EndEvent();
+            }
             m_states.release_holds();
             m_states.rest_all();
             m_device.record_transitions(m_list, m_states);
@@ -406,13 +410,42 @@ namespace rendering_engine::gpu::backend::d3d12
         cmd->CopyTextureRegion(&target, 0, 0, 0, &source, &box);
     }
 
-    void d3d12_command_encoder::push_debug_group(const char* /*name*/) {}
+    void d3d12_command_encoder::push_debug_group(const char* name)
+    {
+        ID3D12GraphicsCommandList* cmd = list();
+        if (cmd == nullptr)
+        {
+            return;
+        }
+        // An event PIX and the debug layer show: a UTF-16 string, the
+        // metadata PIX gives one (PIX_EVENT_UNICODE_VERSION).
+        const std::wstring text = widen(name != nullptr ? name : "");
+        cmd->BeginEvent(0, text.c_str(), static_cast<UINT>((text.size() + 1) * sizeof(wchar_t)));
+        ++m_debug_depth;
+    }
 
-    void d3d12_command_encoder::pop_debug_group() {}
+    void d3d12_command_encoder::pop_debug_group()
+    {
+        if (m_list == nullptr || m_debug_depth == 0)
+        {
+            return;
+        }
+        m_list->EndEvent();
+        --m_debug_depth;
+    }
 
-    void d3d12_command_encoder::reset_queries(query_set /*set*/, uint32_t /*first*/, uint32_t /*count*/) {}
+    void d3d12_command_encoder::reset_queries(query_set /*set*/, uint32_t /*first*/, uint32_t /*count*/)
+    {
+        // A timestamp query needs no reset before it is written again.
+    }
 
-    void d3d12_command_encoder::write_timestamp(query_set /*set*/, uint32_t /*index*/) {}
+    void d3d12_command_encoder::write_timestamp(query_set set, uint32_t index)
+    {
+        if (ID3D12GraphicsCommandList* cmd = list())
+        {
+            m_device.write_timestamp(cmd, m_states, set, index);
+        }
+    }
 
     // -- Render pass encoder ------------------------------------------------
 
@@ -459,7 +492,7 @@ namespace rendering_engine::gpu::backend::d3d12
             LOG_ERR("d3d12: set_pipeline: not a graphics pipeline");
             return;
         }
-        ID3D12PipelineState* state = m_device.graphics_state(*record, m_formats);
+        ID3D12PipelineState* state = m_device.graphics_state(*record, m_formats, true);
         if (state == nullptr)
         {
             m_pipeline = nullptr;
