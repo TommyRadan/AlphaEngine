@@ -116,6 +116,22 @@ namespace rendering_engine::gpu::backend::vulkan
         // may then be presented.
         bool end_frame_submissions(VkSemaphore render_finished);
 
+        // A command buffer for the async compute queue, from the current
+        // slot's compute pool when that queue's family is not the
+        // graphics family's, otherwise from the frame pool.
+        VkCommandBuffer acquire_compute_command_buffer();
+        // Submit @p cmd to the async compute queue at once, after the
+        // previous frame's submissions (it waits their serial on the
+        // timeline, so it never overtakes a frame still using what it
+        // writes), signalling the async timeline with the value it
+        // returns, or 0 when the submission failed. Inside a frame only.
+        uint64_t submit_async(VkCommandBuffer cmd);
+        // Make the frame's next graphics submission wait the async
+        // timeline for @p value before any of its commands. The frame's
+        // last submission waits every async value no submission has
+        // waited yet, so a frame's serial covers its async work too.
+        void wait_async(uint64_t value) noexcept;
+
         // Wait for the submission that last used @p slot to complete,
         // and mark it (and every earlier one) retired for the deferred
         // destroys. Returns false when the wait failed (the device is
@@ -231,6 +247,13 @@ namespace rendering_engine::gpu::backend::vulkan
                 size_t next{0};
             };
             std::vector<lane> lanes;
+
+            // The async compute queue's buffers, when that queue's family
+            // differs from the graphics family's; reset with the frame
+            // pool.
+            VkCommandPool compute_pool{VK_NULL_HANDLE};
+            std::vector<VkCommandBuffer> compute_buffers;
+            size_t compute_next{0};
         };
         std::array<frame_command_slot, k_max_frames_in_flight> m_frame_command_slots{};
 
@@ -245,7 +268,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // waits and signals), waiting the slot's image-available
         // semaphore when @p wait_image, signalling @p render_finished
         // when not null and the timeline with @p serial when not 0.
-        bool queue_submit(VkCommandBuffer cmd, bool wait_image, VkSemaphore render_finished, uint64_t serial);
+        bool queue_submit(
+            VkCommandBuffer cmd, bool wait_image, VkSemaphore render_finished, uint64_t serial, uint64_t async_wait);
 
         // Per frame slot: the semaphore its acquire signals and the
         // frame's first submission into the image waits, and the serial
@@ -271,6 +295,16 @@ namespace rendering_engine::gpu::backend::vulkan
         // into the acquired image.
         VkCommandBuffer m_held{VK_NULL_HANDLE};
         bool m_held_uses_image{false};
+        // The async value the held buffer waits (0 for none), the value
+        // the next graphics submission waits, and the newest async value
+        // signalled so far and the newest one a graphics submission has
+        // waited.
+        uint64_t m_held_async_wait{0};
+        uint64_t m_pending_async_wait{0};
+        uint64_t m_async_value{0};
+        uint64_t m_async_waited{0};
+        // Signalled by every async compute submission (submit_async).
+        VkSemaphore m_async_timeline{VK_NULL_HANDLE};
         // An image was acquired this frame and no submission has waited
         // its image-available semaphore yet.
         bool m_image_wait_pending{false};

@@ -271,6 +271,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // is what every Vulkan device has, plus the two extension-
         // backed ones.
         m_features.compute = true;
+        m_features.async_compute = m_physical_device.async_compute_queue().has_value();
         m_features.indirect_draw = true;
         m_features.timestamp_queries = m_physical_device.timestamp_valid_bits() > 0 && limits.timestampPeriod > 0.0f;
         m_features.debug_labels = m_instance.debug_utils_enabled() && m_instance.object_names_loaded();
@@ -789,6 +790,48 @@ namespace rendering_engine::gpu::backend::vulkan
     PFN_vkCmdBindVertexBuffers2 vk_device::cmd_bind_vertex_buffers2() const noexcept
     {
         return m_device.cmd_bind_vertex_buffers2();
+    }
+
+    VkCommandBuffer vk_device::acquire_compute_command_buffer()
+    {
+        return m_frame.acquire_compute_command_buffer();
+    }
+
+    bool vk_device::records_for_compute_only_queue(const gpu::resource_state_tracker& states) const noexcept
+    {
+        const std::optional<queue_slot> async = m_physical_device.async_compute_queue();
+        return states.queue() == gpu::queue_kind::compute && async.has_value() &&
+               async->family != m_physical_device.graphics_queue_family();
+    }
+
+    std::unique_ptr<command_encoder> vk_device::create_async_compute_encoder()
+    {
+        return std::make_unique<vk_command_encoder>(*this, gpu::queue_kind::compute);
+    }
+
+    uint64_t vk_device::submit_async(std::unique_ptr<command_encoder> encoder)
+    {
+        auto* vk_enc = static_cast<vk_command_encoder*>(encoder.get());
+        if (vk_enc == nullptr || m_device.device_lost())
+        {
+            return 0;
+        }
+        // As submit: the buffer goes back to rest before it ends, so the
+        // graphics work after it finds every resource in its resting
+        // state.
+        vk_enc->finish();
+        VkCommandBuffer cmd = vk_enc->release_command_buffer();
+        encoder.reset();
+        if (cmd == VK_NULL_HANDLE || !vk_check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer"))
+        {
+            return 0;
+        }
+        return m_frame.submit_async(cmd);
+    }
+
+    void vk_device::wait_async(uint64_t value)
+    {
+        m_frame.wait_async(value);
     }
 
     VkCommandBuffer vk_device::acquire_frame_command_buffer()

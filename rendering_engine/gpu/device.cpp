@@ -17,6 +17,7 @@
 #include <rendering_engine/gpu/device.hpp>
 
 #include <cstring>
+#include <utility>
 
 namespace rendering_engine::gpu
 {
@@ -82,5 +83,21 @@ namespace rendering_engine::gpu
             std::memcpy(allocation.data, data, size);
         }
         return allocation;
+    }
+
+    std::unique_ptr<command_encoder> device::create_async_compute_encoder()
+    {
+        return create_command_encoder();
+    }
+
+    uint64_t device::submit_async(std::unique_ptr<command_encoder> encoder)
+    {
+        submit(std::move(encoder));
+        return 0;
+    }
+
+    void device::wait_async(uint64_t value)
+    {
+        (void)value;
     }
 } // namespace rendering_engine::gpu

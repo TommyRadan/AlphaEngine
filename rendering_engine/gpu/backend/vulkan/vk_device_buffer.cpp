@@ -10,6 +10,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <optional>
@@ -109,6 +110,18 @@ namespace rendering_engine::gpu::backend::vulkan
         info.size = record.region_stride * record.region_count;
         info.usage = translate_usage(descriptor.usage);
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        // A storage buffer may be written by the async compute queue and
+        // read by the graphics queue: shared between their families when
+        // they differ, so neither needs an ownership transfer.
+        const std::optional<queue_slot> async = m_physical_device.async_compute_queue();
+        const std::array<uint32_t, 2> families{m_physical_device.graphics_queue_family(),
+                                               async.has_value() ? async->family : 0u};
+        if ((descriptor.usage & buffer_usage_storage) != 0u && async.has_value() && families[1] != families[0])
+        {
+            info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+            info.queueFamilyIndexCount = static_cast<uint32_t>(families.size());
+            info.pQueueFamilyIndices = families.data();
+        }
 
         const VmaAllocationCreateInfo alloc = host_visible ? host_mapped_allocation(false) : device_local_allocation();
         VmaAllocationInfo alloc_info{};

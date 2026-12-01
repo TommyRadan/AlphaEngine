@@ -212,3 +212,39 @@ TEST_CASE("vulkan bindless: the tables are sized to the device's update-after-bi
         CHECK(sizes.samplers == 0);
     }
 }
+
+namespace
+{
+    VkQueueFamilyProperties queue_family(VkQueueFlags flags, uint32_t count)
+    {
+        VkQueueFamilyProperties family{};
+        family.queueFlags = flags;
+        family.queueCount = count;
+        return family;
+    }
+} // namespace
+
+TEST_CASE("vulkan queues: async compute prefers the most dedicated compute family")
+{
+    using rendering_engine::gpu::backend::vulkan::async_compute_queue;
+    using rendering_engine::gpu::backend::vulkan::queue_slot;
+    const std::vector<VkQueueFamilyProperties> families{
+        queue_family(VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 16),
+        queue_family(VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT | VK_QUEUE_SPARSE_BINDING_BIT, 2),
+        queue_family(VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 8),
+        queue_family(VK_QUEUE_TRANSFER_BIT, 2),
+    };
+    CHECK(async_compute_queue(families, 0) == queue_slot{2, 0});
+}
+
+TEST_CASE("vulkan queues: without a compute family async compute takes a second graphics queue, or none")
+{
+    using rendering_engine::gpu::backend::vulkan::async_compute_queue;
+    using rendering_engine::gpu::backend::vulkan::queue_slot;
+    const std::vector<VkQueueFamilyProperties> two{queue_family(VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, 2)};
+    CHECK(async_compute_queue(two, 0) == queue_slot{0, 1});
+    // One family with one queue, as Mesa's lavapipe has.
+    const std::vector<VkQueueFamilyProperties> one{
+        queue_family(VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1)};
+    CHECK_FALSE(async_compute_queue(one, 0).has_value());
+}

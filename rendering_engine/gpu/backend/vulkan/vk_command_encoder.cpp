@@ -89,7 +89,7 @@ namespace rendering_engine::gpu::backend::vulkan
 
     // -- vk_command_encoder -----------------------------------------
 
-    vk_command_encoder::vk_command_encoder(vk_device& device) : m_device{device}
+    vk_command_encoder::vk_command_encoder(vk_device& device, gpu::queue_kind queue) : m_device{device}, m_states{queue}
     {
         // The buffer comes from the device's frame command pool, which
         // hands it out reset and takes it back with the pool reset at
@@ -97,7 +97,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // once the pool has grown to the frame's encoder count. A null
         // buffer (lost device, failed allocation — logged there) leaves
         // the encoder inert: every pass it begins records nothing.
-        m_cmd = device.acquire_frame_command_buffer();
+        m_cmd = queue == gpu::queue_kind::compute ? device.acquire_compute_command_buffer()
+                                                  : device.acquire_frame_command_buffer();
         if (m_cmd == VK_NULL_HANDLE)
         {
             return;

@@ -47,6 +47,9 @@ namespace rendering_engine::gpu::backend::vulkan
         VkDevice handle() const noexcept;
         VkQueue graphics_queue() const noexcept;
         VkQueue present_queue() const noexcept;
+        // The queue async compute submits to: the physical device's
+        // async compute queue, or the graphics queue when it has none.
+        VkQueue compute_queue() const noexcept;
         // The memory allocator every buffer and image is allocated
         // from; alive from create_allocator until destroy_allocator.
         VmaAllocator allocator() const noexcept;
@@ -88,6 +91,7 @@ namespace rendering_engine::gpu::backend::vulkan
         VkDevice m_device{VK_NULL_HANDLE};
         VkQueue m_graphics_queue{VK_NULL_HANDLE};
         VkQueue m_present_queue{VK_NULL_HANDLE};
+        VkQueue m_compute_queue{VK_NULL_HANDLE};
         VmaAllocator m_allocator{VK_NULL_HANDLE};
         bool m_memory_budget_enabled{false};
         bool m_device_fault_enabled{false};
