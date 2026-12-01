@@ -5,9 +5,11 @@
 # ALPHAENGINE_HAS_IMGUI is defined (the tools configurations, Debug and
 # Development; see the root CMakeLists.txt, which links ImGui and ImGuizmo
 # for those only); the device-free logic beneath the panels (the editor
-# camera's controller) compiles in every configuration, and the unit tests
-# build on it.
+# camera's controller, the undo history and the scene commands) compiles
+# in every configuration, and the unit tests build on it.
 target_sources(alpha_editor PRIVATE
+    command_stack.cpp
+    command_stack.hpp
     console_panel.cpp
     debug_visuals.cpp
     editor.cpp
@@ -24,6 +26,8 @@ target_sources(alpha_editor PRIVATE
     post_panel.cpp
     profiler_panel.cpp
     render_targets_panel.cpp
+    scene_commands.cpp
+    scene_commands.hpp
     scene_panel.cpp
     settings_panel.cpp
     standalone.cpp
