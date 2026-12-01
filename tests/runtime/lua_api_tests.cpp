@@ -8,6 +8,7 @@
 #include <variant>
 
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/light_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
@@ -84,6 +85,25 @@ namespace
         const float* number = std::get_if<float>(&*value);
         REQUIRE(number != nullptr);
         return *number;
+    }
+    // The boolean property @p name of @p behavior.
+    bool flag(const runtime::lua_behavior& behavior, const char* name)
+    {
+        const std::optional<runtime::field_value> value = behavior.property(name);
+        REQUIRE(value.has_value());
+        const bool* held = std::get_if<bool>(&*value);
+        REQUIRE(held != nullptr);
+        return *held;
+    }
+
+    // The string property @p name of @p behavior.
+    std::string text(const runtime::lua_behavior& behavior, const char* name)
+    {
+        const std::optional<runtime::field_value> value = behavior.property(name);
+        REQUIRE(value.has_value());
+        const std::string* held = std::get_if<std::string>(&*value);
+        REQUIRE(held != nullptr);
+        return *held;
     }
 } // namespace
 
@@ -241,4 +261,85 @@ return other
     CHECK(number(*probe, "refused") == doctest::Approx(1.0f));
     CHECK_FALSE(other->has_failed());
     CHECK(number(*other, "length") == doctest::Approx(5.0f));
+}
+
+TEST_CASE("lua: a script adds a component with fields, reads and writes them, and removes it")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* builder = fixture.attach("builder", "builder.lua", R"(
+local builder = { properties = { kind = "", range = 0, listed = 0, unknown_field = false, wrong_kind = false,
+                                 unknown_type = false, duplicate = false, construct_only = false } }
+function builder:on_start()
+    local lamp = self.node:scene():create_node("lamp")
+    local light = lamp:add_component("light", { kind = "point", color = vec3(1, 0, 0), intensity = 3, range = 7 })
+    self.kind = light.kind
+    self.range = light.range
+    light.intensity = light.intensity + 2
+    self.listed = #lamp:components()
+    self.unknown_field = not pcall(function() self.node:add_component("light", { brightness = 1 }) end)
+    self.wrong_kind = not pcall(function() light.intensity = "bright" end)
+    self.unknown_type = not pcall(function() lamp:add_component("no_such_component") end)
+    self.duplicate = not pcall(function() lamp:add_component("light") end)
+    self.construct_only = not pcall(function() light.kind = "spot" end)
+    local spare = self.node:scene():create_node("spare")
+    spare:add_component("light", { kind = "ambient" })
+    spare:remove_component("light")
+end
+return builder
+)");
+    REQUIRE(builder != nullptr);
+
+    fixture.frame();
+
+    CHECK_FALSE(builder->has_failed());
+    CHECK(text(*builder, "kind") == "point");
+    CHECK(number(*builder, "range") == doctest::Approx(7.0f));
+    CHECK(number(*builder, "listed") == doctest::Approx(1.0f));
+    for (const char* refused : {"unknown_field", "wrong_kind", "unknown_type", "duplicate", "construct_only"})
+    {
+        CAPTURE(refused);
+        CHECK(flag(*builder, refused));
+    }
+
+    runtime::node* lamp = fixture.scene().find(core::string_id{"lamp"});
+    REQUIRE(lamp != nullptr);
+    const auto* light = lamp->get_component<runtime::light_component>();
+    REQUIRE(light != nullptr);
+    REQUIRE(light->get() != nullptr);
+    CHECK(light->get()->intensity == doctest::Approx(5.0f));
+
+    // Removed from inside the walk, so it went once the walk finished.
+    runtime::node* spare = fixture.scene().find(core::string_id{"spare"});
+    REQUIRE(spare != nullptr);
+    CHECK_FALSE(spare->has_component<runtime::light_component>());
+}
+
+TEST_CASE("lua: a component handle reports the end of its component, and using it then is an error")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* holder = fixture.attach("holder", "holder.lua", R"(
+local holder = { properties = { valid_before = false, valid_after = true, refused = false } }
+function holder:on_start()
+    self.lamp = self.node:scene():create_node("lamp")
+    self.light = self.lamp:add_component("light", { kind = "ambient" })
+    self.valid_before = self.light:valid()
+    self.lamp:remove_component("light")
+end
+function holder:on_update(dt)
+    if self.lamp:get_component("light") == nil then
+        self.valid_after = self.light:valid()
+        self.refused = not pcall(function() return self.light.intensity end)
+    end
+end
+return holder
+)");
+    REQUIRE(holder != nullptr);
+
+    fixture.frame();
+    fixture.frame();
+
+    CHECK_FALSE(holder->has_failed());
+    CHECK(flag(*holder, "valid_before"));
+    CHECK_FALSE(flag(*holder, "valid_after"));
+    CHECK(flag(*holder, "refused"));
 }

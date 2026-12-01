@@ -1,0 +1,542 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file component_bindings.cpp
+ * @brief Components as Lua values, driven by the reflection data
+ *        (runtime/scripting/lua_behavior.hpp lists the API).
+ *
+ * A script names a component type by its registered name — the name a scene
+ * file uses — and reads and writes its fields by their registered names, so
+ * every component type registered with @ref runtime::default_type_registry,
+ * the engine's and a game module's alike, is reachable with no binding of
+ * its own. A component handle holds its node's handle and the type, and
+ * finds the component again on every use. A few types add methods the
+ * reflection data cannot describe (a rigidbody's forces, an audio source's
+ * play and stop).
+ */
+
+#define LOG_CATEGORY "script"
+
+#include <runtime/scripting/lua_state.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <core/math/math.hpp>
+#include <runtime/components/audio_source_component.hpp>
+#include <runtime/components/rigidbody_component.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+
+namespace
+{
+    namespace math = core::math;
+    using runtime::field_info;
+    using runtime::field_kind;
+    using runtime::field_value;
+    using runtime::scripting::component_ref;
+    using runtime::scripting::node_ref;
+    using runtime::scripting::raise;
+
+    // The registry key of the table of per-type methods: type name -> { method name -> function }.
+    constexpr const char* k_methods_key = "alphaengine.component_methods";
+
+    std::string label(const runtime::node& target)
+    {
+        return target.name().empty() ? std::string{"<unnamed>"} : std::string{target.name().view()};
+    }
+
+    std::string lua_type_name(const sol::object& value)
+    {
+        return sol::type_name(value.lua_state(), value.get_type());
+    }
+
+    // The registered component type named @p name; an error for an unknown name or one of another category.
+    const runtime::type_info& component_type(const std::string& name)
+    {
+        const runtime::type_info* type = runtime::default_type_registry().find(name);
+        if (type == nullptr || type->category != runtime::type_category::component)
+        {
+            raise("there is no component type named '" + name + "'");
+        }
+        return *type;
+    }
+
+    // The component @p self names; an error when its node is gone or no longer has one.
+    void* resolve(const component_ref& self)
+    {
+        runtime::node& target = self.owner.resolve();
+        void* component = self.type->find(target);
+        if (component == nullptr)
+        {
+            raise("node '" + label(target) + "' has no " + self.type->name + " any more");
+        }
+        return component;
+    }
+
+    // The component @p self names as a @c C; only for a handle of the type registered for @c C.
+    template<typename C>
+    C& resolve_as(const component_ref& self)
+    {
+        return *static_cast<C*>(resolve(self));
+    }
+
+    // The field @p key of @p type that @p object carries; an error when there is none.
+    const field_info& field_of(const runtime::type_info& type, const std::string& key, const void* object)
+    {
+        const field_info* field = type.find_field(key);
+        if (field == nullptr || !field->has_value())
+        {
+            raise("a " + type.name + " has no field '" + key + "'");
+        }
+        if (!field->applies_to(object))
+        {
+            raise("'" + key + "' does not apply to this " + type.name);
+        }
+        return *field;
+    }
+
+    // Methods the reflection data does not describe, by type name.
+    void bind_methods(sol::state& lua)
+    {
+        sol::table methods = lua.create_table();
+
+        sol::table rigidbody = lua.create_table();
+        rigidbody["add_force"] = [](const component_ref& self, const math::vec3& force)
+        { resolve_as<runtime::rigidbody_component>(self).add_force(force); };
+        rigidbody["add_force_at"] = [](const component_ref& self, const math::vec3& force, const math::vec3& point)
+        { resolve_as<runtime::rigidbody_component>(self).add_force_at(force, point); };
+        rigidbody["add_torque"] = [](const component_ref& self, const math::vec3& torque)
+        { resolve_as<runtime::rigidbody_component>(self).add_torque(torque); };
+        rigidbody["add_impulse"] = [](const component_ref& self, const math::vec3& impulse)
+        { resolve_as<runtime::rigidbody_component>(self).add_impulse(impulse); };
+        rigidbody["add_impulse_at"] = [](const component_ref& self, const math::vec3& impulse, const math::vec3& point)
+        { resolve_as<runtime::rigidbody_component>(self).add_impulse_at(impulse, point); };
+        rigidbody["add_angular_impulse"] = [](const component_ref& self, const math::vec3& impulse)
+        { resolve_as<runtime::rigidbody_component>(self).add_angular_impulse(impulse); };
+        rigidbody["wake_up"] = [](const component_ref& self)
+        { resolve_as<runtime::rigidbody_component>(self).wake_up(); };
+        rigidbody["is_sleeping"] = [](const component_ref& self)
+        { return resolve_as<runtime::rigidbody_component>(self).is_sleeping(); };
+        methods["rigidbody"] = rigidbody;
+
+        sol::table audio_source = lua.create_table();
+        audio_source["play"] = [](const component_ref& self)
+        { resolve_as<runtime::audio_source_component>(self).play(); };
+        audio_source["stop"] = [](const component_ref& self)
+        { resolve_as<runtime::audio_source_component>(self).stop(); };
+        audio_source["is_playing"] = [](const component_ref& self)
+        { return resolve_as<runtime::audio_source_component>(self).is_playing(); };
+        methods["audio_source"] = audio_source;
+
+        lua.registry()[k_methods_key] = methods;
+    }
+
+    // Writes the fields @p fields names into @p object, a not yet attached @p type, in the type's field order;
+    // an error for a field the type does not have, a value of the wrong kind or one the setter refuses.
+    void apply_fields(const runtime::type_info& type,
+                      void* object,
+                      const sol::table& fields,
+                      const runtime::engine_services* services)
+    {
+        for (const auto& [key, value] : fields)
+        {
+            if (key.get_type() != sol::type::string)
+            {
+                raise("the fields of a " + type.name + " are named by strings");
+            }
+            const std::string name = key.as<std::string>();
+            const field_info* field = type.find_field(name);
+            if (field == nullptr || !field->has_value())
+            {
+                raise("a " + type.name + " has no field '" + name + "'");
+            }
+        }
+        for (const field_info& field : type.fields)
+        {
+            const sol::object value = fields.raw_get<sol::object>(field.name);
+            if (value.get_type() == sol::type::lua_nil)
+            {
+                continue;
+            }
+            if (!field.applies_to(object))
+            {
+                raise("'" + field.name + "' does not apply to this " + type.name);
+            }
+            const field_value converted =
+                runtime::scripting::field_from_lua(field, value, "the " + type.name + "'s '" + field.name + "'");
+            if (!field.set(object, converted, services))
+            {
+                raise("the " + type.name + " refused the value given for '" + field.name + "'");
+            }
+        }
+    }
+
+    void bind_component_type(sol::table& types)
+    {
+        sol::usertype<component_ref> type = types.new_usertype<component_ref>("component", sol::no_constructor);
+        type["valid"] = [](const component_ref& self)
+        {
+            runtime::node* target = self.owner.get();
+            return target != nullptr && self.type->find(*target) != nullptr;
+        };
+        type["type"] = sol::readonly_property([](const component_ref& self) { return self.type->name; });
+        type["node"] = sol::readonly_property([](const component_ref& self) { return self.owner; });
+        type[sol::meta_function::index] =
+            [](const component_ref& self, const std::string& key, sol::this_state state) -> sol::object
+        {
+            sol::state_view lua{state};
+            const sol::optional<sol::table> methods = lua.registry()[k_methods_key][self.type->name];
+            if (methods)
+            {
+                sol::object method = methods->raw_get<sol::object>(key);
+                if (method.get_type() != sol::type::lua_nil)
+                {
+                    return method;
+                }
+            }
+            const void* object = resolve(self);
+            const field_info& field = field_of(*self.type, key, object);
+            return runtime::scripting::field_to_lua(lua, field, field.get(object));
+        };
+        type[sol::meta_function::new_index] =
+            [](const component_ref& self, const std::string& key, const sol::object& value)
+        {
+            void* object = resolve(self);
+            const field_info& field = field_of(*self.type, key, object);
+            if (field.construct_only)
+            {
+                raise("'" + key + "' of a " + self.type->name +
+                      " can only be set as it is added (node:add_component); remove it and add it again");
+            }
+            const field_value converted =
+                runtime::scripting::field_from_lua(field, value, "the " + self.type->name + "'s '" + key + "'");
+            if (!field.set(object, converted, runtime::services_of(self.owner.resolve())))
+            {
+                raise("the " + self.type->name + " refused the value given for '" + key + "'");
+            }
+        };
+        type[sol::meta_function::equal_to] = [](const component_ref& a, const component_ref& b)
+        { return a.owner.handle == b.owner.handle && a.type == b.type; };
+        type[sol::meta_function::to_string] = [](const component_ref& self)
+        {
+            const runtime::node* target = self.owner.get();
+            return self.type->name + " of " +
+                   (target != nullptr ? "node '" + label(*target) + "'" : std::string{"a destroyed node"});
+        };
+    }
+
+    // The value of an object field, as a table with its type's name under "type" and its fields by name.
+    sol::object object_to_lua(const sol::state_view& lua, const runtime::object_value& object)
+    {
+        if (object.empty())
+        {
+            return sol::make_object(lua, sol::lua_nil);
+        }
+        sol::table table{lua.lua_state(), sol::create};
+        table["type"] = object.type;
+        const runtime::type_info* type = runtime::default_type_registry().find(object.type);
+        for (const runtime::field_entry& entry : object.fields)
+        {
+            const field_info* field = type != nullptr ? type->find_field(entry.name) : nullptr;
+            if (field != nullptr)
+            {
+                table[entry.name] = runtime::scripting::field_to_lua(lua, *field, entry.value);
+            }
+        }
+        return table;
+    }
+
+    // A table naming an object type under "type" and some of its fields by name, as an object value.
+    runtime::object_value object_from_lua(const sol::object& value, const std::string& where)
+    {
+        if (value.get_type() == sol::type::lua_nil || (value.get_type() == sol::type::boolean && !value.as<bool>()))
+        {
+            return {};
+        }
+        if (value.get_type() != sol::type::table)
+        {
+            raise(where + " is a table naming its type, not a " + lua_type_name(value));
+        }
+        const sol::table table = value.as<sol::table>();
+        const sol::object named = table.raw_get<sol::object>("type");
+        if (named.get_type() != sol::type::string)
+        {
+            raise(where + " names its type under 'type'");
+        }
+        const std::string type_name = named.as<std::string>();
+        const runtime::type_info* type = runtime::default_type_registry().find(type_name);
+        if (type == nullptr || type->category != runtime::type_category::object)
+        {
+            raise(where + ": there is no object type named '" + type_name + "'");
+        }
+        for (const auto& [key, entry] : table)
+        {
+            if (key.get_type() != sol::type::string)
+            {
+                raise(runtime::scripting::join({where, ": the fields of a ", type_name, " are named by strings"}));
+            }
+            const std::string name = key.as<std::string>();
+            const field_info* field = type->find_field(name);
+            if (name != "type" && (field == nullptr || !field->has_value()))
+            {
+                raise(runtime::scripting::join({where, ": a ", type_name, " has no field '", name, "'"}));
+            }
+        }
+        runtime::object_value object;
+        object.type = type_name;
+        for (const field_info& field : type->fields)
+        {
+            const sol::object entry = table.raw_get<sol::object>(field.name);
+            if (entry.get_type() != sol::type::lua_nil)
+            {
+                object.fields.push_back(
+                    {field.name, runtime::scripting::field_from_lua(field, entry, where + "." + field.name)});
+            }
+        }
+        return object;
+    }
+
+    template<typename V>
+    V math_from_lua(const sol::object& value, const std::string& where, const char* expected)
+    {
+        if (!value.is<V>())
+        {
+            raise(where + " is a " + expected + ", not a " + lua_type_name(value));
+        }
+        return value.as<V>();
+    }
+} // namespace
+
+sol::object
+runtime::scripting::field_to_lua(const sol::state_view& lua, const field_info& field, const field_value& value)
+{
+    if (field.kind == field_kind::enumeration)
+    {
+        if (const int64_t* number = std::get_if<int64_t>(&value))
+        {
+            if (const enum_entry* entry = field.find_enumerator(*number))
+            {
+                return sol::make_object(lua, entry->name);
+            }
+            return sol::make_object(lua, static_cast<lua_Integer>(*number));
+        }
+    }
+    return std::visit(
+        [&](const auto& held) -> sol::object
+        {
+            using held_type = std::decay_t<decltype(held)>;
+            if constexpr (std::is_same_v<held_type, int64_t>)
+            {
+                return sol::make_object(lua, static_cast<lua_Integer>(held));
+            }
+            else if constexpr (std::is_same_v<held_type, float>)
+            {
+                return sol::make_object(lua, static_cast<double>(held));
+            }
+            else if constexpr (std::is_same_v<held_type, object_value>)
+            {
+                return object_to_lua(lua, held);
+            }
+            else if constexpr (std::is_same_v<held_type, std::vector<math::vec3>>)
+            {
+                return sol::make_object(lua, sol::as_table(held));
+            }
+            else
+            {
+                return sol::make_object(lua, held);
+            }
+        },
+        value);
+}
+
+runtime::field_value
+runtime::scripting::field_from_lua(const field_info& field, const sol::object& value, const std::string& where)
+{
+    const sol::type type = value.get_type();
+    switch (field.kind)
+    {
+    case field_kind::boolean:
+        if (type != sol::type::boolean)
+        {
+            raise(where + " is a boolean, not a " + lua_type_name(value));
+        }
+        return field_value{value.as<bool>()};
+    case field_kind::integer:
+    {
+        if (type != sol::type::number)
+        {
+            raise(where + " is an integer, not a " + lua_type_name(value));
+        }
+        const double number = value.as<double>();
+        if (std::floor(number) != number)
+        {
+            raise(where + " is an integer, not " + std::to_string(number));
+        }
+        return field_value{static_cast<int64_t>(number)};
+    }
+    case field_kind::number:
+        if (type != sol::type::number)
+        {
+            raise(where + " is a number, not a " + lua_type_name(value));
+        }
+        return field_value{static_cast<float>(value.as<double>())};
+    case field_kind::vec2:
+        return field_value{math_from_lua<math::vec2>(value, where, "vec2")};
+    case field_kind::vec3:
+        return field_value{math_from_lua<math::vec3>(value, where, "vec3")};
+    case field_kind::vec4:
+        return field_value{math_from_lua<math::vec4>(value, where, "vec4")};
+    case field_kind::quat:
+        return field_value{math_from_lua<math::quat>(value, where, "quat")};
+    case field_kind::color:
+        if (value.is<math::vec3>())
+        {
+            return field_value{value.as<math::vec3>()};
+        }
+        return field_value{math_from_lua<math::vec4>(value, where, "vec3 or vec4 colour")};
+    case field_kind::string:
+    case field_kind::string_id:
+    case field_kind::asset_ref:
+        if (type != sol::type::string)
+        {
+            raise(where + " is a string, not a " + lua_type_name(value));
+        }
+        return field_value{value.as<std::string>()};
+    case field_kind::enumeration:
+    {
+        if (type == sol::type::string)
+        {
+            const std::string name = value.as<std::string>();
+            if (const enum_entry* entry = field.find_enumerator(name))
+            {
+                return field_value{entry->value};
+            }
+            std::string names;
+            for (const enum_entry& entry : field.enumerators)
+            {
+                names += (names.empty() ? "'" : ", '") + entry.name + "'";
+            }
+            raise(where + " is one of " + names + ", not '" + name + "'");
+        }
+        if (type == sol::type::number)
+        {
+            return field_value{static_cast<int64_t>(value.as<double>())};
+        }
+        raise(where + " is named by a string, not a " + lua_type_name(value));
+    }
+    case field_kind::object:
+        return field_value{object_from_lua(value, where)};
+    case field_kind::vec3_list:
+    {
+        if (type != sol::type::table)
+        {
+            raise(where + " is a table of vec3, not a " + lua_type_name(value));
+        }
+        std::vector<math::vec3> points;
+        const sol::table table = value.as<sol::table>();
+        const std::size_t count = table.size();
+        for (std::size_t index = 1; index <= count; ++index)
+        {
+            points.push_back(math_from_lua<math::vec3>(table.raw_get<sol::object>(index), where, "table of vec3"));
+        }
+        return field_value{std::move(points)};
+    }
+    case field_kind::handle:
+        break;
+    }
+    raise(where + " cannot be set from a script");
+}
+
+void runtime::scripting::bind_components(sol::state& lua, sol::table& types)
+{
+    bind_component_type(types);
+    bind_methods(lua);
+}
+
+void runtime::scripting::bind_node_components(sol::usertype<node_ref>& type)
+{
+    type["add_component"] = [](const node_ref& self, const std::string& name, sol::optional<sol::table> fields)
+    {
+        runtime::node& target = self.resolve();
+        const type_info& component = component_type(name);
+        if (component.find(target) != nullptr)
+        {
+            raise("node '" + label(target) + "' already has a " + name +
+                  "; get it with get_component, or remove it first");
+        }
+        const engine_services* services = runtime::services_of(target);
+        const bool attached = component.attach(target,
+                                               [&](void* object)
+                                               {
+                                                   if (fields)
+                                                   {
+                                                       apply_fields(component, object, *fields, services);
+                                                   }
+                                                   return true;
+                                               });
+        if (!attached || component.find(target) == nullptr)
+        {
+            raise("a " + name + " could not be added to node '" + label(target) + "'");
+        }
+        return component_ref{self, &component};
+    };
+    type["get_component"] = [](const node_ref& self, const std::string& name) -> sol::optional<component_ref>
+    {
+        const type_info& component = component_type(name);
+        if (component.find(self.resolve()) == nullptr)
+        {
+            return sol::nullopt;
+        }
+        return component_ref{self, &component};
+    };
+    type["has_component"] = [](const node_ref& self, const std::string& name)
+    { return component_type(name).find(self.resolve()) != nullptr; };
+    // Waits for the walk to finish when called from inside one, as the native deferred removal does.
+    type["remove_component"] = [](const node_ref& self, const std::string& name)
+    {
+        runtime::node& target = self.resolve();
+        const type_info& component = component_type(name);
+        if (component.find(target) == nullptr)
+        {
+            return false;
+        }
+        runtime::scene* scene = target.scene();
+        if (scene != nullptr && scene->is_traversing())
+        {
+            scene->defer(
+                [handle = self.handle, &component]
+                {
+                    if (runtime::node* still = handle.get())
+                    {
+                        component.remove(*still);
+                    }
+                });
+        }
+        else
+        {
+            component.remove(target);
+        }
+        return true;
+    };
+    type["components"] = [](const node_ref& self)
+    {
+        runtime::node& target = self.resolve();
+        std::vector<std::string> names;
+        for (const type_info* component : runtime::default_type_registry().types())
+        {
+            if (component->category == type_category::component && component->find(target) != nullptr)
+            {
+                names.push_back(component->name);
+            }
+        }
+        return sol::as_table(std::move(names));
+    };
+}

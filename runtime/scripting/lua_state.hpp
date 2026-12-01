@@ -29,6 +29,7 @@ extern "C"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -59,6 +60,17 @@ namespace runtime
          */
         [[noreturn]] void raise(const std::string& message);
 
+        /** @brief @p parts one after the other, built in one string: for messages composed in a loop. */
+        inline std::string join(std::initializer_list<std::string_view> parts)
+        {
+            std::string text;
+            for (const std::string_view part : parts)
+            {
+                text += part;
+            }
+            return text;
+        }
+
         /** @brief A node as a script holds it: the node's @ref node_handle, never a raw pointer. */
         struct node_ref
         {
@@ -88,6 +100,26 @@ namespace runtime
             /** @brief The scene; @ref raise when it has been unloaded. */
             scene& resolve() const;
         };
+
+        /**
+         * @brief A component as a script holds it: its node's handle and its
+         *        registered type, the component found again on every use.
+         */
+        struct component_ref
+        {
+            node_ref owner;
+            /** @brief The type, registered with @ref default_type_registry (which never frees an entry). */
+            const type_info* type{nullptr};
+        };
+
+        /** @brief @p value, a value of @p field, as a Lua value: an enumerator by name, an object as a table. */
+        sol::object field_to_lua(const sol::state_view& lua, const field_info& field, const field_value& value);
+
+        /**
+         * @brief @p value as a value of @p field; @ref raise, naming the
+         *        value as @p where, when it is of another kind.
+         */
+        field_value field_from_lua(const field_info& field, const sol::object& value, const std::string& where);
 
         /** @brief One entry of a script's @c properties table. */
         struct script_property
@@ -159,6 +191,16 @@ namespace runtime
          *        @c time (over @p clock) and @c log (and @c print).
          */
         void bind_world(sol::state& lua, core::input& input, core::time& clock);
+
+        /** @brief Registers the component handle type, into @p types. */
+        void bind_components(sol::state& lua, sol::table& types);
+
+        /**
+         * @brief Adds the component methods to the node type: @c add_component,
+         *        @c get_component, @c has_component, @c remove_component and
+         *        @c components.
+         */
+        void bind_node_components(sol::usertype<node_ref>& type);
     } // namespace scripting
 
     /** @brief One scripted behaviour's Lua side. */
