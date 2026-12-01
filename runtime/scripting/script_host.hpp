@@ -8,8 +8,9 @@
  *
  * The host is the engine side of @ref runtime::lua_behavior. It owns one Lua
  * state with a small, safe library (base, string, table, math, utf8 and
- * coroutine; no io, os, package or debug, and no way to load a file or
- * bytecode from a script) plus the engine API (listed in
+ * coroutine; no io, os, package or debug, no way to load a file or bytecode
+ * from a script, and a @c collectgarbage that can collect, step and count
+ * but not stop or retune the collector) plus the engine API (listed in
  * runtime/scripting/lua_behavior.hpp), loads each script once, shares it
  * between the behaviours that run it, and in tools builds reloads a script
  * whose file changes on disk.

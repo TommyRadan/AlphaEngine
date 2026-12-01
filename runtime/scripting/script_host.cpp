@@ -303,6 +303,37 @@ namespace
         return false;
     }
 
+    // collectgarbage, limited to the options that only observe or help the collector: a script may not stop it,
+    // or retune it for every other script.
+    int limited_collectgarbage(lua_State* state)
+    {
+        static const char* const k_options[] = {"collect", "count", "step", "isrunning", nullptr};
+        const int option = luaL_checkoption(state, 1, "collect", k_options);
+        switch (option)
+        {
+        case 0:
+            lua_gc(state, LUA_GCCOLLECT);
+            lua_pushinteger(state, 0);
+            return 1;
+        case 1:
+        {
+            const int kilobytes = lua_gc(state, LUA_GCCOUNT);
+            const int bytes = lua_gc(state, LUA_GCCOUNTB);
+            lua_pushnumber(state, static_cast<lua_Number>(kilobytes) + static_cast<lua_Number>(bytes) / 1024.0);
+            return 1;
+        }
+        case 2:
+        {
+            const auto step = static_cast<int>(luaL_optinteger(state, 2, 0));
+            lua_pushboolean(state, lua_gc(state, LUA_GCSTEP, step));
+            return 1;
+        }
+        default:
+            lua_pushboolean(state, lua_gc(state, LUA_GCISRUNNING));
+            return 1;
+        }
+    }
+
     // The profiler zone of a call to the script hook @p hook: one fixed name per lifecycle hook, so a zone
     // costs no string building, and one shared name for any other.
     [[maybe_unused]] const char* hook_zone_name(const char* hook) noexcept
@@ -565,11 +596,18 @@ bool runtime::script_host::state::load(scripting::script_class& script)
     {
         // The chunk runs in an environment of its own that reads through to
         // the shared globals, so the globals one script assigns stay its own.
+        // Its _G is the environment too, and its metatable is hidden, so a
+        // script has no handle on the shared global table to change it for
+        // every other script.
         lua_newtable(raw);
         lua_newtable(raw);
         lua_pushglobaltable(raw);
         lua_setfield(raw, -2, "__index");
+        lua_pushboolean(raw, 0);
+        lua_setfield(raw, -2, "__metatable");
         lua_setmetatable(raw, -2);
+        lua_pushvalue(raw, -1);
+        lua_setfield(raw, -2, "_G");
         lua_setupvalue(raw, -2, 1);
         const scripting::budget_scope armed{budget};
         status = lua_pcall(raw, 0, 1, top + 1);
@@ -779,6 +817,19 @@ void runtime::script_host::init(const engine_services& services)
     lua["dofile"] = sol::lua_nil;
     lua["loadfile"] = sol::lua_nil;
     lua["load"] = sol::lua_nil;
+    lua_State* raw = lua.lua_state();
+    lua_pushcfunction(raw, &limited_collectgarbage);
+    lua_setglobal(raw, "collectgarbage");
+    // The string metatable is shared by every string; hidden, so a script cannot reach the string library
+    // through it.
+    lua_pushliteral(raw, "");
+    if (lua_getmetatable(raw, -1) != 0)
+    {
+        lua_pushboolean(raw, 0);
+        lua_setfield(raw, -2, "__metatable");
+        lua_pop(raw, 1);
+    }
+    lua_pop(raw, 1);
 
     scripting::bind_math(lua);
     scripting::bind_world(lua, *services.input, *services.time);

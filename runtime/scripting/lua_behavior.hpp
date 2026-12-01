@@ -44,7 +44,14 @@
  * boolean, a number, a string, or a @c vec2, @c vec3, @c vec4 or @c quat;
  * the properties are what a scene file saves of @c self (see
  * @ref lua_behavior::property_fields). A script runs in an environment of
- * its own, so a global it assigns stays private to it.
+ * its own, so a global it assigns stays private to it; its @c _G is that
+ * environment, so it cannot change the globals other scripts see.
+ *
+ * **Limits.** A script reaches files only through the engine API, which
+ * reads through the VFS; it has no io, os, package or debug library and
+ * cannot load code. One call into it may run a bounded number of
+ * instructions and the Lua state may hold a bounded amount of memory
+ * (runtime/scripting/script_host.hpp, @c engine_settings::scripting).
  *
  * **Errors.** An error a hook raises — a Lua error, or a misuse of the API
  * such as touching a destroyed node — is logged with the script file and
