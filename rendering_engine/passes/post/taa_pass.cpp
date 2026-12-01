@@ -36,6 +36,124 @@ namespace
 
 namespace rendering_engine
 {
+    // What the pass keeps for one view: its history, the two-attachment
+    // targets per history half (that half, then the output transient) and
+    // the resolve bind group per half, against the inputs they were built
+    // with.
+    struct taa_pass::view_state final : pass_view_state
+    {
+        explicit view_state(gpu::device& device) : device(&device) {}
+
+        ~view_state() override
+        {
+            destroy_bind_groups();
+            destroy_targets();
+            destroy_history();
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        // (Re)creates the history's two textures at @p width x @p height.
+        void create_history(uint32_t width, uint32_t height)
+        {
+            for (gpu::texture& texture : history.textures)
+            {
+                gpu::texture_descriptor descriptor{};
+                descriptor.dimension = gpu::texture_dimension::d2;
+                descriptor.format = history_format;
+                descriptor.width = width;
+                descriptor.height = height;
+                descriptor.mipmaps = false;
+                descriptor.usage = gpu::texture_usage_default | gpu::texture_usage_render_attachment;
+                // Linear and clamped: the Catmull-Rom fetch folds its inner
+                // taps into bilinear ones, and taps past the edge repeat it.
+                descriptor.min_filter = gpu::filter_mode::linear;
+                descriptor.mag_filter = gpu::filter_mode::linear;
+                descriptor.mipmap_filter = gpu::mipmap_mode::none;
+                descriptor.address_u = gpu::address_mode::clamp_edge;
+                descriptor.address_v = gpu::address_mode::clamp_edge;
+                descriptor.address_w = gpu::address_mode::clamp_edge;
+                texture = device->create_texture(descriptor);
+            }
+            history.width = width;
+            history.height = height;
+            history.write_index = 0;
+        }
+
+        void destroy_history()
+        {
+            for (gpu::texture& texture : history.textures)
+            {
+                if (texture.valid())
+                {
+                    device->destroy(texture);
+                    texture = {};
+                }
+            }
+        }
+
+        // Rebuilds, for each history half, the two-attachment target the
+        // resolve writes (that half, then the output transient @p output).
+        void rebuild_targets(const transient_target& output)
+        {
+            destroy_targets();
+            for (size_t index = 0; index < targets.size(); ++index)
+            {
+                gpu::render_target_descriptor descriptor{};
+                descriptor.color.push_back({history_format, history.textures[index]});
+                descriptor.color.push_back({history_format, output.texture()});
+                descriptor.width = output.width();
+                descriptor.height = output.height();
+                descriptor.with_depth = false;
+                targets[index] = device->create_render_target(descriptor);
+            }
+            bound_output = output.texture();
+        }
+
+        void destroy_targets()
+        {
+            for (gpu::render_target& target : targets)
+            {
+                if (target.valid())
+                {
+                    device->destroy(target);
+                    target = {};
+                }
+            }
+            bound_output = {};
+        }
+
+        void destroy_bind_groups()
+        {
+            for (gpu::bind_group& group : bind_groups)
+            {
+                if (group.valid())
+                {
+                    device->destroy(group);
+                    group = {};
+                }
+            }
+            bound_current = {};
+            bound_velocity = {};
+            bound_depth = {};
+        }
+
+        gpu::device* device;
+        taa_view_history history{};
+
+        // The two-attachment targets and bind groups per history half, and
+        // the output texture the targets were built over.
+        std::array<gpu::render_target, 2> targets{};
+        std::array<gpu::bind_group, 2> bind_groups{};
+        gpu::texture bound_output{};
+
+        // The inputs the bind groups were built against.
+        gpu::texture bound_current{};
+        gpu::texture bound_velocity{};
+        gpu::texture bound_depth{};
+    };
+
     taa_pass::taa_pass(gpu::device& device, uint32_t width, uint32_t height) : temporal_upscaler(device)
     {
         auto& gpu = this->device();
@@ -69,7 +187,8 @@ namespace rendering_engine
         resolve_layout.entries.push_back(params_entry);
         m_resolve_layout = gpu.create_bind_group_layout(resolve_layout);
 
-        create_history(m_history, width, height);
+        // The history is per view, created at the view's output size the
+        // first frame the view resolves.
 
         gpu::vertex_buffer_layout vertex_layout{};
         vertex_layout.stride = sizeof(float) * 2;
@@ -111,9 +230,6 @@ namespace rendering_engine
     taa_pass::~taa_pass()
     {
         auto& gpu = device();
-        destroy_bind_groups();
-        destroy_targets();
-        destroy_history(m_history);
         if (m_resolve_pipeline.valid())
         {
             gpu.destroy(m_resolve_pipeline);
@@ -136,87 +252,22 @@ namespace rendering_engine
         }
     }
 
-    void taa_pass::create_history(taa_view_history& history, uint32_t width, uint32_t height)
-    {
-        auto& gpu = device();
-        for (gpu::texture& texture : history.textures)
-        {
-            gpu::texture_descriptor descriptor{};
-            descriptor.dimension = gpu::texture_dimension::d2;
-            descriptor.format = history_format;
-            descriptor.width = width;
-            descriptor.height = height;
-            descriptor.mipmaps = false;
-            descriptor.usage = gpu::texture_usage_default | gpu::texture_usage_render_attachment;
-            // Linear and clamped: the Catmull-Rom fetch folds its inner taps
-            // into bilinear ones, and taps past the edge repeat it.
-            descriptor.min_filter = gpu::filter_mode::linear;
-            descriptor.mag_filter = gpu::filter_mode::linear;
-            descriptor.mipmap_filter = gpu::mipmap_mode::none;
-            descriptor.address_u = gpu::address_mode::clamp_edge;
-            descriptor.address_v = gpu::address_mode::clamp_edge;
-            descriptor.address_w = gpu::address_mode::clamp_edge;
-            texture = gpu.create_texture(descriptor);
-        }
-        history.width = width;
-        history.height = height;
-        history.write_index = 0;
-    }
-
-    void taa_pass::destroy_history(taa_view_history& history)
-    {
-        for (gpu::texture& texture : history.textures)
-        {
-            if (texture.valid())
-            {
-                device().destroy(texture);
-                texture = {};
-            }
-        }
-    }
-
-    void taa_pass::rebuild_targets(const transient_target& output)
-    {
-        destroy_targets();
-        for (size_t index = 0; index < m_targets.size(); ++index)
-        {
-            gpu::render_target_descriptor descriptor{};
-            descriptor.color.push_back({history_format, m_history.textures[index]});
-            descriptor.color.push_back({history_format, output.texture()});
-            descriptor.width = output.width();
-            descriptor.height = output.height();
-            descriptor.with_depth = false;
-            m_targets[index] = device().create_render_target(descriptor);
-        }
-        m_bound_output = output.texture();
-    }
-
-    void taa_pass::destroy_targets()
-    {
-        for (gpu::render_target& target : m_targets)
-        {
-            if (target.valid())
-            {
-                device().destroy(target);
-                target = {};
-            }
-        }
-        m_bound_output = {};
-    }
-
-    void taa_pass::rebuild_bind_groups(gpu::texture current_color, gpu::texture velocity, gpu::texture depth)
+    void taa_pass::rebuild_bind_groups(view_state& state,
+                                       gpu::texture current_color,
+                                       gpu::texture velocity,
+                                       gpu::texture depth)
     {
         auto& gpu = device();
         // Safe mid-frame: the device defers the destroy until the command
         // buffer that may still reference the old groups has retired.
-        destroy_bind_groups();
-        for (size_t index = 0; index < m_bind_groups.size(); ++index)
+        state.destroy_bind_groups();
+        for (size_t index = 0; index < state.bind_groups.size(); ++index)
         {
             gpu::bind_group_descriptor descriptor{};
             descriptor.layout = m_resolve_layout;
             // The half being written samples the other half as history.
             const std::array<gpu::texture, 4> textures = {
-                current_color, m_history.textures[1 - index], velocity, depth};
+                current_color, state.history.textures[1 - index], velocity, depth};
             for (uint32_t binding = 0; binding < textures.size(); ++binding)
             {
                 gpu::binding_value slot{};
@@ -231,42 +282,11 @@ namespace rendering_engine
             params_slot.buffer_value = gpu.upload_buffer();
             params_slot.size = taa_ubo_size;
             descriptor.entries.push_back(params_slot);
-            m_bind_groups[index] = gpu.create_bind_group(descriptor);
+            state.bind_groups[index] = gpu.create_bind_group(descriptor);
         }
-        m_bound_current = current_color;
-        m_bound_velocity = velocity;
-        m_bound_depth = depth;
-    }
-
-    void taa_pass::destroy_bind_groups()
-    {
-        for (gpu::bind_group& group : m_bind_groups)
-        {
-            if (group.valid())
-            {
-                device().destroy(group);
-                group = {};
-            }
-        }
-        m_bound_current = {};
-        m_bound_velocity = {};
-        m_bound_depth = {};
-    }
-
-    void taa_pass::resize(uint32_t width, uint32_t height)
-    {
-        if (!m_enabled || width == 0 || height == 0)
-        {
-            return;
-        }
-        // Runs between frames; the device defers the releases until no
-        // command buffer still samples them. The targets and bind groups
-        // over the old history go with it, and the next prepare() rebuilds
-        // them.
-        destroy_bind_groups();
-        destroy_targets();
-        destroy_history(m_history);
-        create_history(m_history, width, height);
+        state.bound_current = current_color;
+        state.bound_velocity = velocity;
+        state.bound_depth = depth;
     }
 
     void taa_pass::declare_history(pass_io_builder& io) const
@@ -283,25 +303,26 @@ namespace rendering_engine
         {
             return false;
         }
+        view_state& state = frame.context->view_state<view_state>(this, device());
 
-        // The history follows the size of the image it accumulates.
-        if (m_history.width != output.width() || m_history.height != output.height())
+        // The history follows the size of the image it accumulates: the
+        // view's output.
+        if (state.history.width != output.width() || state.history.height != output.height())
         {
-            destroy_bind_groups();
-            destroy_targets();
-            destroy_history(m_history);
-            create_history(m_history, output.width(), output.height());
+            state.destroy_bind_groups();
+            state.destroy_targets();
+            state.destroy_history();
+            state.create_history(output.width(), output.height());
         }
-        if (output.texture() != m_bound_output || !m_targets[0].valid())
+        if (output.texture() != state.bound_output || !state.targets[0].valid())
         {
-            rebuild_targets(output);
+            state.rebuild_targets(output);
         }
-        if (frame.color != m_bound_current || frame.velocity != m_bound_velocity || frame.depth != m_bound_depth ||
-            !m_bind_groups[0].valid())
+        if (frame.color != state.bound_current || frame.velocity != state.bound_velocity ||
+            frame.depth != state.bound_depth || !state.bind_groups[0].valid())
         {
-            rebuild_bind_groups(frame.color, frame.velocity, frame.depth);
+            rebuild_bind_groups(state, frame.color, frame.velocity, frame.depth);
         }
-
         const auto output_width = static_cast<float>(frame.output_width);
         const auto output_height = static_cast<float>(frame.output_height);
         const auto render_width = static_cast<float>(frame.render_width);
@@ -314,16 +335,17 @@ namespace rendering_engine
         m_params_offset = gpu::upload(device(), &params, taa_ubo_size).dynamic_offset();
 
         // This frame's half holds a real frame once record() draws it: the
-        // next frame reads it as history.
-        m_draw_index = m_history.write_index;
-        m_history.write_index = 1u - m_history.write_index;
+        // view's next frame reads it as history.
+        m_view = &state;
+        m_draw_index = state.history.write_index;
+        state.history.write_index = 1u - state.history.write_index;
         return true;
     }
 
     void taa_pass::record_upscale(gpu::command_encoder& encoder, const upscaler_frame& /*frame*/)
     {
         gpu::render_pass_descriptor descriptor{};
-        descriptor.target = m_targets[m_draw_index];
+        descriptor.target = m_view->targets[m_draw_index];
         for (uint32_t i = 0; i < 2; ++i)
         {
             descriptor.color[i].load = gpu::load_op::clear;
@@ -333,7 +355,7 @@ namespace rendering_engine
 
         auto pass_encoder = encoder.begin_render_pass(descriptor);
         pass_encoder->set_pipeline(m_resolve_pipeline);
-        pass_encoder->set_bind_group(0, m_bind_groups[m_draw_index], {&m_params_offset, 1});
+        pass_encoder->set_bind_group(0, m_view->bind_groups[m_draw_index], {&m_params_offset, 1});
         pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
         pass_encoder->draw(3);
         pass_encoder->end();

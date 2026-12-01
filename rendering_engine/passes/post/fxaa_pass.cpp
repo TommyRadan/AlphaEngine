@@ -19,13 +19,94 @@ namespace
 {
     // The filter itself is shaders/passes/fxaa.frag.glsl, drawn over the
     // shared fullscreen triangle. u_fxaa.rcp_frame.xy is (1/width,
-    // 1/height), the per-texel step the edge search walks by, baked once
-    // at construction.
+    // 1/height), the per-texel step the edge search walks by; std140
+    // rounds the vec2 up to a vec4.
+    constexpr size_t rcp_frame_size = 4 * sizeof(float);
 } // namespace
 
 namespace rendering_engine
 {
-    fxaa_pass::fxaa_pass(gpu::device& device, uint32_t width, uint32_t height) : m_device(&device)
+    // The input groups of one view: two cached inputs — the two halves of
+    // the TAA ping-pong, or just the LDR target — and the slot the next miss
+    // is built into.
+    struct fxaa_pass::view_state final : pass_view_state
+    {
+        struct bound_input
+        {
+            gpu::texture texture{};
+            gpu::bind_group bind_group{};
+        };
+
+        explicit view_state(gpu::device& device) : device(&device) {}
+
+        ~view_state() override
+        {
+            for (bound_input& input : inputs)
+            {
+                if (input.bind_group.valid())
+                {
+                    device->destroy(input.bind_group);
+                }
+            }
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        // The bind group for @p input_color: the cached one when the handle
+        // was bound before, otherwise a new group built into the slot the
+        // cache rotates to (releasing whatever it held).
+        gpu::bind_group bind_group_for(gpu::texture input_color, gpu::bind_group_layout layout)
+        {
+            for (const bound_input& input : inputs)
+            {
+                if (input.bind_group.valid() && input.texture == input_color)
+                {
+                    return input.bind_group;
+                }
+            }
+
+            // Miss: build into the rotating slot. Releasing what it held is
+            // safe mid-frame — the device defers the destroy until the
+            // command buffer that may still reference the old group has
+            // retired — and with two slots the TAA ping-pong pair stays
+            // resident while a resize's stale handles rotate out over two
+            // frames.
+            bound_input& slot = inputs[next_slot];
+            next_slot = (next_slot + 1) % inputs.size();
+            if (slot.bind_group.valid())
+            {
+                device->destroy(slot.bind_group);
+                slot = {};
+            }
+
+            gpu::bind_group_descriptor descriptor{};
+            descriptor.layout = layout;
+
+            gpu::binding_value ldr_color_slot{};
+            ldr_color_slot.binding = 0;
+            ldr_color_slot.kind = gpu::binding_kind::texture;
+            ldr_color_slot.texture_value = input_color;
+            descriptor.entries.push_back(ldr_color_slot);
+
+            gpu::binding_value rcp_frame_slot{};
+            rcp_frame_slot.binding = 1;
+            rcp_frame_slot.kind = gpu::binding_kind::uniform_buffer;
+            rcp_frame_slot.buffer_value = device->upload_buffer();
+            rcp_frame_slot.size = rcp_frame_size;
+            descriptor.entries.push_back(rcp_frame_slot);
+
+            slot.bind_group = device->create_bind_group(descriptor);
+            slot.texture = input_color;
+            return slot.bind_group;
+        }
+
+        gpu::device* device;
+        std::array<bound_input, 2> inputs{};
+        size_t next_slot{0};
+    };
+
+    fxaa_pass::fxaa_pass(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
 
@@ -42,35 +123,17 @@ namespace rendering_engine
         vb_descriptor.initial_data = fullscreen_triangle_vertices.data();
         m_vertex_buffer = gpu.create_buffer(vb_descriptor);
 
-        // Per-texel edge step baked once from the backbuffer size. A
-        // degenerate target bakes a zero step, collapsing every off-centre
-        // tap onto the centre texel so the pass copies straight through.
-        // std140 rounds the vec2 up to a 16-byte vec4 allocation.
-        const float rcp_x = (width != 0) ? 1.0f / static_cast<float>(width) : 0.0f;
-        const float rcp_y = (height != 0) ? 1.0f / static_cast<float>(height) : 0.0f;
-        const std::array<float, 4> rcp_frame = {rcp_x, rcp_y, 0.0f, 0.0f};
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = 16;
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::static_data;
-        ubo_descriptor.initial_data = rcp_frame.data();
-        m_rcp_frame_ubo = gpu.create_buffer(ubo_descriptor);
-
-        // Remember the size the real step above was baked from so a later
-        // frame_context::post.fxaa.enabled toggle back on (see record()) can
-        // rebake it without waiting for a resize.
-        m_pending_width = width;
-        m_pending_height = height;
-
         gpu::bind_group_layout_descriptor input_layout{};
         input_layout.entries.push_back({0, gpu::binding_kind::texture});
-        input_layout.entries.push_back({1, gpu::binding_kind::uniform_buffer});
+        gpu::bind_group_layout_entry rcp_frame_entry{1, gpu::binding_kind::uniform_buffer};
+        rcp_frame_entry.has_dynamic_offset = true;
+        input_layout.entries.push_back(rcp_frame_entry);
         m_input_layout = gpu.create_bind_group_layout(input_layout);
 
-        // The input bind groups are built lazily by prepare(): the image it
-        // samples (the TAA resolve or the LDR target) is looked up in the
-        // frame's store and a group is built the first time a handle is
-        // seen.
+        // The input bind groups are built lazily by prepare(), per view: the
+        // image it samples (the TAA resolve or the LDR target) is looked up
+        // in the view's store and a group is built the first time a handle
+        // is seen.
 
         // Fullscreen triangle: depth disabled, blend disabled, no culling
         // so the triangle's winding is irrelevant. The vertex shader reads
@@ -114,23 +177,10 @@ namespace rendering_engine
             gpu.destroy(m_pipeline);
             m_pipeline = {};
         }
-        for (auto& input : m_inputs)
-        {
-            if (input.bind_group.valid())
-            {
-                gpu.destroy(input.bind_group);
-                input = {};
-            }
-        }
         if (m_input_layout.valid())
         {
             gpu.destroy(m_input_layout);
             m_input_layout = {};
-        }
-        if (m_rcp_frame_ubo.valid())
-        {
-            gpu.destroy(m_rcp_frame_ubo);
-            m_rcp_frame_ubo = {};
         }
         if (m_vertex_buffer.valid())
         {
@@ -149,122 +199,50 @@ namespace rendering_engine
         }
     }
 
-    gpu::bind_group fxaa_pass::bind_group_for(gpu::texture input_color)
-    {
-        for (const auto& input : m_inputs)
-        {
-            if (input.bind_group.valid() && input.texture == input_color)
-            {
-                return input.bind_group;
-            }
-        }
-
-        auto& gpu = *m_device;
-
-        // Miss: build into the rotating slot. Releasing what it held is
-        // safe mid-frame — the device defers the destroy until the command
-        // buffer that may still reference the old group has retired — and
-        // with two slots the TAA ping-pong pair stays resident while a
-        // resize's stale handles rotate out over two frames.
-        bound_input& slot = m_inputs[m_next_input_slot];
-        m_next_input_slot = (m_next_input_slot + 1) % m_inputs.size();
-        if (slot.bind_group.valid())
-        {
-            gpu.destroy(slot.bind_group);
-            slot = {};
-        }
-
-        gpu::bind_group_descriptor input_bind_group_descriptor{};
-        input_bind_group_descriptor.layout = m_input_layout;
-
-        gpu::binding_value ldr_color_slot{};
-        ldr_color_slot.binding = 0;
-        ldr_color_slot.kind = gpu::binding_kind::texture;
-        ldr_color_slot.texture_value = input_color;
-        input_bind_group_descriptor.entries.push_back(ldr_color_slot);
-
-        gpu::binding_value rcp_frame_slot{};
-        rcp_frame_slot.binding = 1;
-        rcp_frame_slot.kind = gpu::binding_kind::uniform_buffer;
-        rcp_frame_slot.buffer_value = m_rcp_frame_ubo;
-        input_bind_group_descriptor.entries.push_back(rcp_frame_slot);
-
-        slot.bind_group = gpu.create_bind_group(input_bind_group_descriptor);
-        slot.texture = input_color;
-        return slot.bind_group;
-    }
-
-    void fxaa_pass::write_rcp_frame(uint32_t width, uint32_t height)
-    {
-        auto& gpu = *m_device;
-        // Same encoding as the construction-time bake: a zero dimension
-        // writes a zero step so the pass degrades to a straight copy.
-        const float rcp_x = (width != 0) ? 1.0f / static_cast<float>(width) : 0.0f;
-        const float rcp_y = (height != 0) ? 1.0f / static_cast<float>(height) : 0.0f;
-        const std::array<float, 4> rcp_frame = {rcp_x, rcp_y, 0.0f, 0.0f};
-        gpu.write_buffer(m_rcp_frame_ubo, rcp_frame.data(), rcp_frame.size() * sizeof(float), 0);
-    }
-
-    void fxaa_pass::resize(uint32_t width, uint32_t height)
-    {
-        // Runs between frames, when the previous frame's command buffer
-        // may still be sampling the UBO on a deferred-execution backend,
-        // so only note the size; record() rewrites the buffer once
-        // begin_frame has waited for that frame. The bind group keeps
-        // referencing the same buffer; only its contents change.
-        m_pending_width = width;
-        m_pending_height = height;
-        m_rcp_frame_dirty = true;
-    }
-
     void fxaa_pass::prepare(const frame_context& ctx)
     {
         // Sample the tonemap output. Its handle changes when the renderer
         // recreates the target (a resize), so look the group up by handle
         // and build one on a miss — the first frame included.
+        view_state& state = ctx.view_state<view_state>(this, *m_device);
         const gpu::texture input = ctx.resources->get(frame_resources::ldr_color).texture;
-        m_input_bind_group = bind_group_for(input);
-        m_target = ctx.resources->get(frame_resources::swapchain);
+        m_input_bind_group = state.bind_group_for(input, m_input_layout);
+        m_output = ctx.resources->get(frame_resources::output);
 
-        // Apply a resize's edge step and/or a fxaa.enabled flip, now that
-        // begin_frame has waited for the frame that may still have been
-        // reading the UBO. Disabled bakes a zero step (see write_rcp_frame),
-        // collapsing every tap onto the centre texel so this pass — which
-        // always stays in the chain because it is what writes the
-        // swapchain — degrades to a straight copy instead of skipping the
-        // draw.
-        //
         // FXAA is the alternative to temporal AA, which resolves the edges
-        // earlier, in HDR: with temporal AA running it copies.
+        // earlier, in HDR: with temporal AA running it copies, as it does
+        // while it is switched off, through a zero step (see the class
+        // comment).
         const bool apply = ctx.post.fxaa.enabled && !ctx.post.taa.enabled;
-        if (m_rcp_frame_dirty || apply != m_applied_enabled)
-        {
-            if (apply)
-            {
-                write_rcp_frame(m_pending_width, m_pending_height);
-            }
-            else
-            {
-                write_rcp_frame(0, 0);
-            }
-            m_rcp_frame_dirty = false;
-            m_applied_enabled = apply;
-        }
+        const uint32_t width = apply ? ctx.output_width : 0;
+        const uint32_t height = apply ? ctx.output_height : 0;
+        const float rcp_x = (width != 0) ? 1.0f / static_cast<float>(width) : 0.0f;
+        const float rcp_y = (height != 0) ? 1.0f / static_cast<float>(height) : 0.0f;
+        const std::array<float, 4> rcp_frame = {rcp_x, rcp_y, 0.0f, 0.0f};
+        m_rcp_frame_offset = gpu::upload(*m_device, rcp_frame.data(), rcp_frame_size).dynamic_offset();
     }
 
     void fxaa_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
     {
+        if (!m_output.target.valid())
+        {
+            return;
+        }
         gpu::render_pass_descriptor descriptor{};
-        descriptor.target = m_target;
-        // The fullscreen triangle covers every pixel; clearing is strictly
-        // redundant but cheap and keeps the swapchain in a known state.
-        descriptor.color[0].load = gpu::load_op::clear;
+        descriptor.target = m_output.target;
+        // The fullscreen triangle covers every pixel of the view's
+        // rectangle. The first view to write the target clears all of it,
+        // which keeps the pixels no view covers in a known state; a later
+        // view keeps what the earlier ones drew.
+        descriptor.color[0].load = m_output.clear ? gpu::load_op::clear : gpu::load_op::load;
         descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
         descriptor.use_depth = false;
 
         auto pass_encoder = encoder.begin_render_pass(descriptor);
+        const view_rect& rect = m_output.viewport;
+        pass_encoder->set_viewport(rect.x, rect.y, static_cast<int>(rect.width), static_cast<int>(rect.height));
         pass_encoder->set_pipeline(m_pipeline);
-        pass_encoder->set_bind_group(0, m_input_bind_group);
+        pass_encoder->set_bind_group(0, m_input_bind_group, {&m_rcp_frame_offset, 1});
         pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
         pass_encoder->draw(3);
         pass_encoder->end();

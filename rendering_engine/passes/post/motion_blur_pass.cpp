@@ -16,6 +16,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/passes/view_bind_group.hpp>
 
 namespace
 {
@@ -36,6 +37,63 @@ namespace
 
 namespace rendering_engine
 {
+    // What the pass keeps for one view: its output target at the view's
+    // output size, and the bind group over the view's inputs.
+    struct motion_blur_pass::view_state final : pass_view_state
+    {
+        explicit view_state(gpu::device& device) : device(&device), inputs(device) {}
+
+        ~view_state() override
+        {
+            inputs.release();
+            // The target owns its colour attachment, so destroying it
+            // releases the texture too.
+            if (target.valid())
+            {
+                device->destroy(target);
+            }
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        // (Re)creates the target at @p width x @p height when it is missing
+        // or another size: the replacement first, so the scene colour handle
+        // the pass publishes changes and its consumers rebind. Releasing the
+        // old one mid-frame is safe: the device retires it only once the
+        // last command buffer that used it has finished.
+        void follow(uint32_t width, uint32_t height)
+        {
+            if (target.valid() && width == target_width && height == target_height)
+            {
+                return;
+            }
+            const gpu::render_target old_target = target;
+            // Same format as the scene colour it stands in for; no depth,
+            // the post chain runs depth-disabled.
+            gpu::render_target_descriptor descriptor{};
+            descriptor.color = {{gpu::texture_format::rgba16_float}};
+            descriptor.width = width;
+            descriptor.height = height;
+            descriptor.with_depth = false;
+            target = device->create_render_target(descriptor);
+            texture = device->render_target_color_texture(target);
+            target_width = width;
+            target_height = height;
+            if (old_target.valid())
+            {
+                device->destroy(old_target);
+            }
+        }
+
+        gpu::device* device;
+        gpu::render_target target{};
+        gpu::texture texture{};
+        uint32_t target_width{0};
+        uint32_t target_height{0};
+        view_bind_group<2> inputs;
+    };
+
     motion_blur_pass::motion_blur_pass(gpu::device& device, uint32_t width, uint32_t height) : m_device(&device)
     {
         auto& gpu = *m_device;
@@ -70,11 +128,9 @@ namespace rendering_engine
         layout.entries.push_back(params_entry);
         m_layout = gpu.create_bind_group_layout(layout);
 
-        // The output target waits for prepare(): motion blur is off by
+        // The output targets wait for prepare(): motion blur is off by
         // default, and a full-resolution target it never draws into is not
         // worth holding.
-        m_width = width;
-        m_height = height;
 
         gpu::vertex_buffer_layout vertex_layout{};
         vertex_layout.stride = sizeof(float) * 2;
@@ -115,19 +171,6 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
 
-        if (m_bind_group.valid())
-        {
-            gpu.destroy(m_bind_group);
-            m_bind_group = {};
-        }
-        // The target owns its colour attachment, so destroying it releases
-        // the texture too.
-        if (m_target.valid())
-        {
-            gpu.destroy(m_target);
-            m_target = {};
-            m_texture = {};
-        }
         if (m_pipeline.valid())
         {
             gpu.destroy(m_pipeline);
@@ -155,61 +198,9 @@ namespace rendering_engine
         }
     }
 
-    void motion_blur_pass::create_target()
+    gpu::bind_group motion_blur_pass::build_bind_group(gpu::texture scene_color, gpu::texture velocity)
     {
         auto& gpu = *m_device;
-
-        // Same format as the scene colour it stands in for; no depth, the
-        // post chain runs depth-disabled.
-        gpu::render_target_descriptor descriptor{};
-        descriptor.color = {{gpu::texture_format::rgba16_float}};
-        descriptor.width = m_width;
-        descriptor.height = m_height;
-        descriptor.with_depth = false;
-        m_target = gpu.create_render_target(descriptor);
-        m_texture = gpu.render_target_color_texture(m_target);
-    }
-
-    void motion_blur_pass::resize(uint32_t width, uint32_t height)
-    {
-        if (!m_enabled || width == 0 || height == 0)
-        {
-            return;
-        }
-        m_width = width;
-        m_height = height;
-        if (!m_target.valid())
-        {
-            // Not allocated yet: prepare() creates it at this size.
-            return;
-        }
-        auto& gpu = *m_device;
-
-        // Create the replacement before releasing the old target so the
-        // scene colour handle it publishes changes and its consumers
-        // rebind. The release is safe here: resize runs
-        // between frames, and a deferred-execution backend retires the
-        // attachment only once the last command buffer that used it has
-        // finished.
-        const gpu::render_target old_target = m_target;
-        create_target();
-        if (old_target.valid())
-        {
-            gpu.destroy(old_target);
-        }
-    }
-
-    void motion_blur_pass::rebuild_bind_group(gpu::texture scene_color, gpu::texture velocity)
-    {
-        auto& gpu = *m_device;
-
-        // Safe mid-frame: the device defers the destroy until the command
-        // buffer that may still reference the old group has retired.
-        if (m_bind_group.valid())
-        {
-            gpu.destroy(m_bind_group);
-            m_bind_group = {};
-        }
 
         gpu::bind_group_descriptor descriptor{};
         descriptor.layout = m_layout;
@@ -233,9 +224,7 @@ namespace rendering_engine
         params_slot.size = params_ubo_size;
         descriptor.entries.push_back(params_slot);
 
-        m_bind_group = gpu.create_bind_group(descriptor);
-        m_bound_color = scene_color;
-        m_bound_velocity = velocity;
+        return gpu.create_bind_group(descriptor);
     }
 
     void motion_blur_pass::upload_params(const frame_context& ctx)
@@ -247,8 +236,8 @@ namespace rendering_engine
         // without it a moving pattern would crawl.
         const float noise_frame =
             ctx.post.taa.enabled ? static_cast<float>(ctx.frame_index % noise_frame_period) : 0.0f;
-        const auto width = static_cast<float>(m_width);
-        const auto height = static_cast<float>(m_height);
+        const auto width = static_cast<float>(ctx.output_width);
+        const auto height = static_cast<float>(ctx.output_height);
         const std::array<float, 8> params = {
             settings.intensity,
             settings.max_radius,
@@ -264,19 +253,23 @@ namespace rendering_engine
 
     void motion_blur_pass::prepare(const frame_context& ctx)
     {
-        // The output target is allocated the first time motion blur is
-        // switched on, so the default configuration never pays for it.
+        // A view's output target is allocated the first time motion blur
+        // is on for it, so the default configuration never pays for it, and
+        // follows the view's output size.
         const bool active = motion_blur_active(ctx.post.motion_blur);
-        if (m_enabled && !m_target.valid() && active)
+        m_draws = false;
+        if (!m_enabled || !active || ctx.output_width == 0 || ctx.output_height == 0)
         {
-            create_target();
+            return;
         }
+        view_state& state = ctx.view_state<view_state>(this, *m_device);
+        state.follow(ctx.output_width, ctx.output_height);
 
         // Without motion vectors there is nothing to blur along: publish
         // nothing, so the chain after this pass reads the scene colour.
         const color_target scene_color = ctx.resources->get(frame_resources::scene_color);
         const gpu::texture velocity = ctx.resources->get(frame_resources::velocity);
-        m_draws = m_enabled && m_target.valid() && active && velocity.valid();
+        m_draws = state.target.valid() && velocity.valid();
         if (!m_draws)
         {
             return;
@@ -286,17 +279,19 @@ namespace rendering_engine
         // this frame's slices.
         upload_params(ctx);
 
-        // Bind this frame's scene colour and motion vectors. Both handles
+        // Bind the view's scene colour and motion vectors. Both handles
         // are stable until a resize recreates their targets, so compare
-        // against what the group was built with and rebuild on change —
-        // the first drawn frame included.
-        if (scene_color.texture != m_bound_color || velocity != m_bound_velocity || !m_bind_group.valid())
+        // against what the view's group was built with and rebuild on
+        // change — its first drawn frame included.
+        if (!state.inputs.matches({scene_color.texture, velocity}))
         {
-            rebuild_bind_group(scene_color.texture, velocity);
+            state.inputs.reset(build_bind_group(scene_color.texture, velocity), {scene_color.texture, velocity});
         }
+        m_target = state.target;
+        m_bind_group = state.inputs.group;
 
         // The passes after this one work on the blurred copy.
-        ctx.resources->publish(frame_resources::scene_color, color_target{m_target, m_texture});
+        ctx.resources->publish(frame_resources::scene_color, color_target{state.target, state.texture});
     }
 
     void motion_blur_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)

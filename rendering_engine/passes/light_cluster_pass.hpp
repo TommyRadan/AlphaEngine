@@ -41,7 +41,8 @@ namespace rendering_engine
      * two submissions orders the scene's reads after the writes. Otherwise
      * it records in place, and the render pass that opens next returns the
      * lists to rest. Without a camera the pass keeps the last view's grid,
-     * as the scene pass keeps its view.
+     * as the scene pass keeps its view. Each view
+     * keeps its own buffers, so views never share a grid.
      */
     struct light_cluster_pass : pass
     {
@@ -81,19 +82,11 @@ namespace rendering_engine
         gpu::shader_module m_shader{};
         gpu::bind_group_layout m_layout{};
         gpu::pipeline m_pipeline{};
+
+        struct view_state;
+
+        // The group of the view this pass records, picked by prepare().
         gpu::bind_group m_bind_group{};
-
-        // The grid's parameters (rewritten every frame), the lights'
-        // bounding spheres (as far as this frame's lights reach), and the
-        // two lists the dispatch writes.
-        gpu::buffer m_params{};
-        gpu::buffer m_bounds{};
-        gpu::buffer m_clusters{};
-        gpu::buffer m_indices{};
-
-        // The last parameters built from a camera, written again on a
-        // frame without one.
-        gpu_light_cluster_params m_last_params{};
 
         // Scratch for the bounds, reused across frames.
         std::vector<core::math::vec4> m_bound_spheres;

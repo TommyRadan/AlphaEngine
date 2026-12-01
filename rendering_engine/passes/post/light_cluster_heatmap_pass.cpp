@@ -10,6 +10,7 @@
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/passes/view_bind_group.hpp>
 
 namespace rendering_engine
 {
@@ -73,10 +74,6 @@ namespace rendering_engine
     light_cluster_heatmap_pass::~light_cluster_heatmap_pass()
     {
         auto& gpu = *m_device;
-        if (m_depth_group.valid())
-        {
-            gpu.destroy(m_depth_group);
-        }
         if (m_pipeline.valid())
         {
             gpu.destroy(m_pipeline);
@@ -112,13 +109,10 @@ namespace rendering_engine
         m_frame_offsets = view->frame_offsets;
         m_target = ctx.resources->get(frame_resources::ldr_color).target;
 
-        if (scene_depth != m_bound_depth || !m_depth_group.valid())
+        auto& depth_group = ctx.view_state<view_bind_group<1>>(this, *m_device);
+        if (!depth_group.matches({scene_depth}))
         {
             auto& gpu = *m_device;
-            if (m_depth_group.valid())
-            {
-                gpu.destroy(m_depth_group);
-            }
             gpu::binding_value depth_value{};
             depth_value.binding = 0;
             depth_value.kind = gpu::binding_kind::texture;
@@ -126,9 +120,9 @@ namespace rendering_engine
             gpu::bind_group_descriptor group{};
             group.layout = m_depth_layout;
             group.entries.push_back(depth_value);
-            m_depth_group = gpu.create_bind_group(group);
-            m_bound_depth = scene_depth;
+            depth_group.reset(gpu.create_bind_group(group), {scene_depth});
         }
+        m_depth_group = depth_group.group;
     }
 
     void light_cluster_heatmap_pass::record(gpu::command_encoder& encoder, const frame_context& ctx)

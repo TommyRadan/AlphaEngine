@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include <rendering_engine/gpu/device.hpp>
 
@@ -36,12 +37,33 @@ namespace rendering_engine
                 (texel.y + 0.5f) / static_cast<float>(render_height) + 0.5f * jitter.y};
     }
 
+    // What the base keeps for one view: a target over the view's output
+    // transient, and what the reset compares against — the camera the
+    // view's last frame was upscaled for, the frame index it had and the
+    // output size.
+    struct temporal_upscaler::view_state final : pass_view_state
+    {
+        explicit view_state(gpu::device& device) : device(&device) {}
+
+        ~view_state() override
+        {
+            output.release(*device);
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        gpu::device* device;
+        transient_target output{};
+        camera_proxy_handle last_camera{};
+        std::optional<uint64_t> last_frame;
+        uint32_t last_output_width{0};
+        uint32_t last_output_height{0};
+    };
+
     temporal_upscaler::temporal_upscaler(gpu::device& device) : m_device(&device) {}
 
-    temporal_upscaler::~temporal_upscaler()
-    {
-        m_output.release(*m_device);
-    }
+    temporal_upscaler::~temporal_upscaler() = default;
 
     void temporal_upscaler::declare_io(pass_io_builder& io) const
     {
@@ -75,34 +97,37 @@ namespace rendering_engine
         frame.render_width = ctx.viewport_width;
         frame.render_height = ctx.viewport_height;
         frame.context = &ctx;
-        m_output.follow(*m_device, *ctx.transients, frame_resources::scene_color.name);
-        frame.output_width = m_output.width();
-        frame.output_height = m_output.height();
-        if (!frame.color.valid() || !frame.depth.valid() || !frame.velocity.valid() || !m_output.target().valid() ||
+        view_state& state = ctx.view_state<view_state>(this, *m_device);
+        state.output.follow(*m_device, *ctx.transients, frame_resources::scene_color.name);
+        frame.output_width = state.output.width();
+        frame.output_height = state.output.height();
+        if (!frame.color.valid() || !frame.depth.valid() || !frame.velocity.valid() || !state.output.target().valid() ||
             frame.render_width == 0 || frame.render_height == 0)
         {
             return;
         }
 
-        // What was accumulated belongs to the camera it was accumulated from,
-        // to the frame before this one and to the output size: a frame with
-        // no camera or another one, a camera cut, the first frame after the
-        // pass did not run (temporal AA was off) and a resize all start over,
+        // What the view accumulated belongs to the camera it was
+        // accumulated from, to the frame before this one and to the output
+        // size: a frame with no camera or another one, a camera cut, the
+        // first frame after the pass did not run for the view (temporal AA
+        // was off, or the view did not render) and a resize all start over,
         // so nothing ghosts against a stale image.
-        const bool follows_last_frame = m_last_frame.has_value() && *m_last_frame + 1 == ctx.frame_index;
-        frame.reset = ctx.active_camera == nullptr || ctx.active_camera_handle != m_last_camera || ctx.camera_cut ||
-                      !follows_last_frame || frame.output_width != m_last_output_width ||
-                      frame.output_height != m_last_output_height;
-        m_last_camera = ctx.active_camera != nullptr ? ctx.active_camera_handle : camera_proxy_handle{};
-        m_last_frame = ctx.frame_index;
-        m_last_output_width = frame.output_width;
-        m_last_output_height = frame.output_height;
+        const bool follows_last_frame = state.last_frame.has_value() && *state.last_frame + 1 == ctx.frame_index;
+        frame.reset = ctx.active_camera == nullptr || ctx.active_camera_handle != state.last_camera || ctx.camera_cut ||
+                      !follows_last_frame || frame.output_width != state.last_output_width ||
+                      frame.output_height != state.last_output_height;
+        state.last_camera = ctx.active_camera != nullptr ? ctx.active_camera_handle : camera_proxy_handle{};
+        state.last_frame = ctx.frame_index;
+        state.last_output_width = frame.output_width;
+        state.last_output_height = frame.output_height;
 
-        if (!prepare_upscale(frame, m_output))
+        if (!prepare_upscale(frame, state.output))
         {
             return;
         }
-        ctx.resources->publish(frame_resources::scene_color, color_target{m_output.target(), m_output.texture()});
+        ctx.resources->publish(frame_resources::scene_color,
+                               color_target{state.output.target(), state.output.texture()});
         m_frame = frame;
         m_draw = true;
     }

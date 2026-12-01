@@ -68,6 +68,52 @@ namespace
 
 namespace rendering_engine
 {
+    // What the pass keeps for one view: targets over the view's march and
+    // upsample transients, and the three bind groups over them and the
+    // view's scene depth.
+    struct volumetric_fog_pass::view_state final : pass_view_state
+    {
+        explicit view_state(gpu::device& device) : device(&device) {}
+
+        ~view_state() override
+        {
+            // Bind groups first, then the targets they reference.
+            release_bind_groups();
+            upsample.release(*device);
+            march.release(*device);
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        // Releases the three bind groups and forgets the depth they were
+        // built against, so the next drawn frame rebuilds them. Safe
+        // mid-frame as well as between frames: the device defers each
+        // destroy until the command buffer that may still reference the
+        // group has retired.
+        void release_bind_groups()
+        {
+            for (gpu::bind_group* group : {&composite_group, &upsample_group, &march_group})
+            {
+                if (group->valid())
+                {
+                    device->destroy(*group);
+                    *group = {};
+                }
+            }
+            bound_depth = {};
+        }
+
+        gpu::device* device;
+        transient_target march{};
+        transient_target upsample{};
+        gpu::bind_group march_group{};
+        gpu::bind_group upsample_group{};
+        gpu::bind_group composite_group{};
+        // The scene depth the groups were built against.
+        gpu::texture bound_depth{};
+    };
+
     volumetric_fog_pass::volumetric_fog_pass(gpu::device& device,
                                              gpu::bind_group_layout frame_layout,
                                              uint32_t width,
@@ -192,12 +238,8 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
 
-        // Bind groups first, then the targets and buffers they reference,
-        // then the pipelines, layouts and shaders.
-        release_bind_groups();
-
-        m_upsample.release(gpu);
-        m_march.release(gpu);
+        // The views' bind groups and targets go with the views; then the
+        // pipelines, layouts and shaders.
         if (m_composite_pipeline.valid())
         {
             gpu.destroy(m_composite_pipeline);
@@ -255,36 +297,11 @@ namespace rendering_engine
         }
     }
 
-    void volumetric_fog_pass::release_bind_groups()
+    void volumetric_fog_pass::rebuild_bind_groups(view_state& state, gpu::texture scene_depth)
     {
         auto& gpu = *m_device;
 
-        // Safe mid-frame as well as between frames: the device defers each
-        // destroy until the command buffer that may still reference the
-        // group has retired.
-        if (m_composite_bind_group.valid())
-        {
-            gpu.destroy(m_composite_bind_group);
-            m_composite_bind_group = {};
-        }
-        if (m_upsample_bind_group.valid())
-        {
-            gpu.destroy(m_upsample_bind_group);
-            m_upsample_bind_group = {};
-        }
-        if (m_march_bind_group.valid())
-        {
-            gpu.destroy(m_march_bind_group);
-            m_march_bind_group = {};
-        }
-        m_bound_depth = {};
-    }
-
-    void volumetric_fog_pass::rebuild_bind_groups(gpu::texture scene_depth)
-    {
-        auto& gpu = *m_device;
-
-        release_bind_groups();
+        state.release_bind_groups();
 
         auto texture_entry = [](uint32_t binding, gpu::texture texture_handle)
         {
@@ -308,21 +325,21 @@ namespace rendering_engine
         march_descriptor.layout = m_march_layout;
         march_descriptor.entries.push_back(params_entry(gpu::shader_bindings::volumetric_fog_params));
         march_descriptor.entries.push_back(texture_entry(gpu::shader_bindings::volumetric_fog_depth, scene_depth));
-        m_march_bind_group = gpu.create_bind_group(march_descriptor);
+        state.march_group = gpu.create_bind_group(march_descriptor);
 
         gpu::bind_group_descriptor upsample_descriptor{};
         upsample_descriptor.layout = m_upsample_layout;
-        upsample_descriptor.entries.push_back(texture_entry(0, m_march.texture()));
+        upsample_descriptor.entries.push_back(texture_entry(0, state.march.texture()));
         upsample_descriptor.entries.push_back(texture_entry(1, scene_depth));
         upsample_descriptor.entries.push_back(params_entry(2));
-        m_upsample_bind_group = gpu.create_bind_group(upsample_descriptor);
+        state.upsample_group = gpu.create_bind_group(upsample_descriptor);
 
         gpu::bind_group_descriptor composite_descriptor{};
         composite_descriptor.layout = m_composite_layout;
-        composite_descriptor.entries.push_back(texture_entry(0, m_upsample.texture()));
-        m_composite_bind_group = gpu.create_bind_group(composite_descriptor);
+        composite_descriptor.entries.push_back(texture_entry(0, state.upsample.texture()));
+        state.composite_group = gpu.create_bind_group(composite_descriptor);
 
-        m_bound_depth = scene_depth;
+        state.bound_depth = scene_depth;
     }
 
     void volumetric_fog_pass::upload_params(const frame_context& ctx)
@@ -362,11 +379,12 @@ namespace rendering_engine
         m_frame_offsets = view->frame_offsets;
         m_target = ctx.resources->get(frame_resources::scene_color).target;
 
-        // Follow the transients: a resize or a change to the list hands
-        // the pass new ones.
-        const bool march_changed = m_march.follow(*m_device, *ctx.transients, march_transient);
-        const bool upsample_changed = m_upsample.follow(*m_device, *ctx.transients, upsample_transient);
-        if (!m_march.target().valid() || !m_upsample.target().valid())
+        // Follow the view's transients: a resize or a change to the list
+        // hands the view new ones.
+        view_state& state = ctx.view_state<view_state>(this, *m_device);
+        const bool march_changed = state.march.follow(*m_device, *ctx.transients, march_transient);
+        const bool upsample_changed = state.upsample.follow(*m_device, *ctx.transients, upsample_transient);
+        if (!state.march.target().valid() || !state.upsample.target().valid())
         {
             m_draws = false;
             return;
@@ -375,11 +393,16 @@ namespace rendering_engine
         upload_params(ctx);
 
         // Rebind when the scene depth or a transient changes (a resize
-        // recreates them) — the first drawn frame included.
-        if (scene_depth != m_bound_depth || march_changed || upsample_changed || !m_march_bind_group.valid())
+        // recreates them) — the view's first drawn frame included.
+        if (scene_depth != state.bound_depth || march_changed || upsample_changed || !state.march_group.valid())
         {
-            rebuild_bind_groups(scene_depth);
+            rebuild_bind_groups(state, scene_depth);
         }
+        m_march_target = state.march.target();
+        m_upsample_target = state.upsample.target();
+        m_march_bind_group = state.march_group;
+        m_upsample_bind_group = state.upsample_group;
+        m_composite_bind_group = state.composite_group;
     }
 
     void volumetric_fog_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
@@ -400,7 +423,7 @@ namespace rendering_engine
         //    full transmittance) only keeps the target in a known state.
         {
             gpu::render_pass_descriptor descriptor{};
-            descriptor.target = m_march.target();
+            descriptor.target = m_march_target;
             descriptor.color[0].load = gpu::load_op::clear;
             descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
             descriptor.use_depth = false;
@@ -416,7 +439,7 @@ namespace rendering_engine
         // 2. Depth-aware upsample to full resolution.
         {
             gpu::render_pass_descriptor descriptor{};
-            descriptor.target = m_upsample.target();
+            descriptor.target = m_upsample_target;
             descriptor.color[0].load = gpu::load_op::clear;
             descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
             descriptor.use_depth = false;

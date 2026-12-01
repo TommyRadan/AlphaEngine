@@ -25,6 +25,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
+#include <rendering_engine/view.hpp>
 
 namespace rendering_engine
 {
@@ -244,12 +245,41 @@ namespace rendering_engine
      * ones do, and may publish resources of its own under keys it declares
      * itself.
      */
+    /**
+     * @brief Where the view being rendered puts its final image: its output
+     *        target and the rectangle of it the view covers.
+     *
+     * The last pass of a view's post chain (FXAA) draws the view's LDR
+     * image into @ref viewport of @ref target. Several views can share a
+     * target (split screen on the swapchain): the first of them this frame
+     * clears it (@ref clear) and the others load what the earlier ones
+     * drew.
+     */
+    struct view_output
+    {
+        // The swapchain's target, or the render target the view renders to.
+        gpu::render_target target{};
+
+        // The rectangle of @ref target the view draws into, from the
+        // target's top-left corner; its size is the view's output size.
+        view_rect viewport{};
+
+        // Whether the pass that writes the output clears the whole target
+        // first: true for the first view to write it in the frame.
+        bool clear{true};
+    };
+
     namespace frame_resources
     {
         // The swapchain image this frame presents; the renderer publishes
-        // it and imports it as valid at frame start. FXAA writes the final
-        // image into it, the UI and debug passes composite on top.
+        // it and imports it as valid at frame start. The UI and debug
+        // passes composite on top of what the views drew into it.
         inline constexpr resource_key<gpu::render_target> swapchain{"swapchain"};
+
+        // The view's output (see @ref view_output); the renderer publishes
+        // it for every view and imports it as valid at frame start. FXAA
+        // writes the view's final image into it.
+        inline constexpr resource_key<view_output> output{"output"};
 
         // The HDR scene colour: the renderer's off-screen rgba16f target
         // (with the depth below), which the scene pass clears and draws

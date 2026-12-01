@@ -36,6 +36,7 @@
 #include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
 #include <rendering_engine/passes/post/motion_blur_pass.hpp>
 #include <rendering_engine/passes/post/taa_pass.hpp>
+#include <rendering_engine/passes/post/temporal_upscaler.hpp>
 #include <rendering_engine/passes/post/tonemap_pass.hpp>
 #include <rendering_engine/passes/post/velocity_pass.hpp>
 #include <rendering_engine/passes/post/volumetric_fog_pass.hpp>
@@ -57,13 +58,6 @@
 
 namespace
 {
-    // The HDR scene target's attachments: what the scene, skybox and
-    // depth pre-passes render into and the material pipelines are
-    // compiled ahead for.
-    constexpr rendering_engine::gpu::texture_format scene_color_format =
-        rendering_engine::gpu::texture_format::rgba16_float;
-    constexpr rendering_engine::gpu::texture_format scene_depth_format = rendering_engine::gpu::texture_format::depth24;
-
     // Brackets the frame the renderer records on its world (see
     // render_world::begin_frame).
     class world_frame_scope
@@ -192,22 +186,24 @@ void rendering_engine::renderer::init(const render_services& services)
             on_resize(e.m_pixel_width, e.m_pixel_height);
         });
 
-    // Allocate the off-screen HDR scene-colour target, at the render scale
-    // of the backbuffer, and the LDR target at its size (on_resize
-    // recreates them later).
+    // The main view renders at the render scale of the backbuffer; every
+    // view's targets are made the first frame it renders, at its size.
     m_render_scale = services.graphics != nullptr ? services.graphics->render_scale : 1.0f;
-    create_color_targets(width, height);
+    m_target_width = width;
+    m_target_height = height;
+    m_render_width = scaled_extent(width, m_render_scale);
+    m_render_height = scaled_extent(height, m_render_scale);
 
     // The attachment formats the passes that draw material pipelines
-    // render into: the scene and skybox passes the HDR scene target, the
-    // depth pre-pass its depth alone, the UI and debug passes the
+    // render into: the scene and skybox passes a view's HDR scene target,
+    // the depth pre-pass its depth alone, the UI and debug passes the
     // backbuffer without depth. Every material pipeline is compiled for
     // the ones it fits as it is created, ahead of its first draw, and none
     // of them depends on the drawable's size, so a resize compiles
     // nothing.
     services.device->prewarm_attachment_formats(
-        gpu::attachment_formats::single_color(scene_color_format, true, scene_depth_format));
-    services.device->prewarm_attachment_formats(gpu::attachment_formats::depth_only(scene_depth_format));
+        gpu::attachment_formats::single_color(view_scene_color_format, true, view_scene_depth_format));
+    services.device->prewarm_attachment_formats(gpu::attachment_formats::depth_only(view_scene_depth_format));
     services.device->prewarm_attachment_formats(gpu::attachment_formats::backbuffer(false));
 
     // The TAA pass is registered whenever the drawable is not degenerate,
@@ -302,9 +298,9 @@ void rendering_engine::renderer::init(const render_services& services)
     auto auto_exposure = std::make_unique<auto_exposure_pass>(device);
     auto tonemap = std::make_unique<tonemap_pass>(device);
     // FXAA closes the post chain: it samples the LDR target and writes it
-    // to the swapchain, anti-aliased when temporal AA is off (FXAA is its
-    // alternative, not a pass after it) and copied otherwise.
-    auto fxaa = std::make_unique<fxaa_pass>(device, width, height);
+    // into the view's output, anti-aliased when temporal AA is off (FXAA
+    // is its alternative, not a pass after it) and copied otherwise.
+    auto fxaa = std::make_unique<fxaa_pass>(device);
     // The UI pass owns the pixel-space projection the ui template reads at
     // slot 0; it follows the drawable through pass::resize.
     auto ui = std::make_unique<ui_pass>(device, width, height);
@@ -378,12 +374,13 @@ void rendering_engine::renderer::init(const render_services& services)
     startup.taa.enabled = graphics.temporal_aa;
     set_post_settings(startup);
 
-    // The swapchain image and the colour-grading table are valid at frame
-    // start without an in-frame producer, so they are imported; every
-    // other resource a pass reads is produced by a pass before it. The
-    // list is validated, and the GPU profiler sized to it, now and again
-    // before the first frame after any later change.
+    // The swapchain image, the view's output and the colour-grading table
+    // are valid at frame start without an in-frame producer, so they are
+    // imported; every other resource a pass reads is produced by a pass
+    // before it. The list is validated, and the GPU profiler sized to it,
+    // now and again before the first frame after any later change.
     m_passes.import_external(frame_resources::swapchain.name);
+    m_passes.import_external(frame_resources::output.name);
     m_passes.import_external(frame_resources::grading_lut.name);
     rebuild_pass_list();
 
@@ -426,20 +423,17 @@ void rendering_engine::renderer::quit()
         m_gpu_profiler.shutdown(*m_services.device);
     }
 
-    // Drop the passes first — the built-in ones and any other code
-    // registered — and what they published; the passes own per-frame
-    // bind-group layouts referenced by the materials' pipelines.
+    // Drop the views first — their targets, transients, histories and
+    // what every pass keeps for them — then the passes, the built-in ones
+    // and any other code registered; the passes own per-frame bind-group
+    // layouts referenced by the materials' pipelines.
+    m_views.clear();
+    m_retired_views.clear();
+    m_frame_views.clear();
     m_passes.clear();
-    if (m_services.device != nullptr)
-    {
-        m_transients.release(*m_services.device);
-    }
-    m_resources.clear();
     m_pass_list_changed = false;
     m_overlay = nullptr;
-    m_view_history = view_history{};
     m_frame_lights.clear();
-    m_view_lights.clear();
 
     // The per-proxy buffers and bind groups the mesh and UI draws bind;
     // the skinned and UI groups were built against layouts the materials
@@ -460,10 +454,10 @@ void rendering_engine::renderer::quit()
     // pools down.
     m_materials.quit();
 
-    // Release the off-screen HDR and LDR targets before the device tears
-    // its pools down. The colour and depth attachments are owned by the
-    // targets so destroy() releases them too.
-    release_color_targets();
+    m_target_width = 0;
+    m_target_height = 0;
+    m_render_width = 0;
+    m_render_height = 0;
 
     // Last, the world: withdraw the drawable aspect it hands to attaching
     // cameras, since there is no drawable left to match. Every pass and
@@ -519,9 +513,11 @@ void rendering_engine::renderer::render()
     // change creates them anew before the frame opens, so the passes see
     // new handles in this frame's store and rebuild what they built over
     // the old ones, which the device releases once no frame uses them.
+    // The frame's views come first, so each view's targets and transients
+    // follow its size before the frame opens.
     const bool recompiled = m_passes.compile_if_changed();
-    const bool reallocated = m_transients.update(
-        gpu, m_passes.graph().transients, m_render_width, m_render_height, m_target_width, m_target_height);
+    collect_views();
+    const bool reallocated = update_views();
 #if defined(ALPHAENGINE_TOOLS)
     if (recompiled || reallocated)
     {
@@ -573,173 +569,108 @@ void rendering_engine::renderer::render()
     m_mesh_draws.build(m_world, gpu);
     m_ui_draws.build(m_world, gpu);
 
-    // Capture per-frame state once so passes cannot disagree about
-    // which camera or backbuffer is active mid-frame, and so they
-    // do not have to re-run the camera arbitration on every entry.
-    // The world's active_camera() is the arbitration's pick for this
-    // frame: the highest-priority enabled camera proxy. The enabled
-    // lights are gathered once, in the order the scene pass packs them.
-    frame_context ctx{};
-    ctx.active_camera_handle = m_world.active_camera();
-    ctx.active_camera = m_world.camera(ctx.active_camera_handle);
+    // Capture what every view of the frame shares once, so passes cannot
+    // disagree about it mid-frame: the enabled lights, gathered in the
+    // order the scene pass packs them, the draw lists, the clock and the
+    // settings.
     m_world.collect_enabled_lights(m_frame_lights);
-    ctx.lights = m_frame_lights;
-    // The lights the camera's view shades with: the local lights out of
-    // its frustum culled, the rest held to the budget by relevance from
-    // its eye. Without a camera nothing is culled.
-    if (ctx.active_camera != nullptr)
-    {
-        const core::math::mat4 camera_world = ctx.active_camera->world;
-        const float* eye = camera_world.data() + 12;
-        select_view_lights(m_frame_lights,
-                           &ctx.active_camera->frustum,
-                           core::math::vec3{eye[0], eye[1], eye[2]},
-                           m_local_light_budget,
-                           m_view_lights);
-    }
-    else
-    {
-        select_view_lights(
-            m_frame_lights, nullptr, core::math::vec3{0.0f, 0.0f, 0.0f}, m_local_light_budget, m_view_lights);
-    }
-    ctx.selected_lights = &m_view_lights;
-    ctx.scene_draws = m_mesh_draws.scene_draws();
-    ctx.overlay_draws = m_mesh_draws.overlay_draws();
-    ctx.jobs = m_services.jobs;
-    ctx.ui_draws = m_ui_draws.draws();
-    ctx.overlay = m_overlay;
-    ctx.world = &m_world;
-    ctx.resources = &m_resources;
-    ctx.transients = &m_transients;
-    ctx.viewport_width = m_render_width;
-    ctx.viewport_height = m_render_height;
-    ctx.output_width = m_target_width;
-    ctx.output_height = m_target_height;
-    ctx.frame_index = m_frame_index;
+    frame_context frame{};
+    frame.lights = m_frame_lights;
+    frame.scene_draws = m_mesh_draws.scene_draws();
+    frame.overlay_draws = m_mesh_draws.overlay_draws();
+    frame.jobs = m_services.jobs;
+    frame.ui_draws = m_ui_draws.draws();
+    frame.overlay = m_overlay;
+    frame.world = &m_world;
+    frame.frame_index = m_frame_index;
     // The engine clock ticked at the top of this frame. The frame is drawn
     // on real time, whatever the game's time scale, so the effects that
     // adapt over time (auto-exposure) keep running while the game is paused.
     if (m_services.time != nullptr)
     {
-        ctx.time_seconds = static_cast<float>(m_services.time->total_time());
-        ctx.delta_seconds = static_cast<float>(m_services.time->unscaled_delta_time());
+        frame.time_seconds = static_cast<float>(m_services.time->total_time());
+        frame.delta_seconds = static_cast<float>(m_services.time->unscaled_delta_time());
     }
-    // The temporal-AA jitter is computed here from the live target size
-    // (so a resize rescales it without any pass being told) and published
-    // to every pass: the scene and skybox passes offset their projection
-    // by it, the velocity pass subtracts it. Zero while the TAA pass is
-    // not in the list or disabled.
-    const bool temporal_aa = temporal_aa_active();
-    ctx.jitter =
-        temporal_aa ? taa_jitter_ndc(m_frame_index, m_render_width, m_render_height) : core::math::vec2{0.0f, 0.0f};
-    // The previous frame's unjittered view-projection is only meaningful
-    // if that frame was drawn by this same camera with no cut in between.
-    const view_reprojection reprojection = m_view_history.begin(ctx.active_camera, ctx.active_camera_handle);
-    ctx.prev_jitter = reprojection.previous_jitter;
-    ctx.has_prev_view_projection = reprojection.has_previous;
-    ctx.prev_view_projection = reprojection.previous_view_projection;
-    ctx.camera_cut = reprojection.cut;
-    ctx.fog = m_world.fog();
-    ctx.depth_prepass = m_depth_prepass_enabled;
-    m_post_settings.taa.enabled = temporal_aa;
-    ctx.post = m_post_settings;
+    frame.fog = m_world.fog();
+    frame.depth_prepass = m_depth_prepass_enabled;
+    m_post_settings.taa.enabled = temporal_aa_active();
+    frame.post = m_post_settings;
 
-    // The frame's resources start with the renderer's own: the swapchain
-    // image, the HDR scene target with its depth, the LDR target and the
-    // grading table. The depth attachment is looked up from the target
-    // every frame rather than cached at init, so a resize that recreates
-    // the target hands the new attachment to every depth consumer on the
-    // next frame. The passes publish what they produce on top, as they
-    // prepare.
-    m_resources.clear();
-    m_resources.publish(frame_resources::swapchain, gpu.swapchain_target());
-    m_resources.publish(frame_resources::scene_color, color_target{m_scene_color_target, m_scene_color_texture});
-    m_resources.publish(frame_resources::scene_depth, gpu.render_target_depth_texture(m_scene_color_target));
-    m_resources.publish(frame_resources::ldr_color, color_target{m_ldr_color_target, m_ldr_color_texture});
-    if (m_grading_lut != nullptr)
-    {
-        m_resources.publish(frame_resources::grading_lut, m_grading_lut->texture);
-    }
-
-    // Every pass prepares first, in list order: the per-frame uploads,
-    // the culling and sorting, the bind-group rebuilds and every
-    // cross-pass publish and lookup (the shadow fits the scene pass
-    // uploads, the pre-pass's target the scene pass loads) happen here,
-    // on this thread, before anything is recorded — so the record walk
-    // below only encodes from finished state and the scene pass may hand
-    // its chunks to the job pool's workers.
-    {
-        PROFILE_SCOPE("passes prepare");
-        m_passes.prepare(ctx);
-    }
-
-    // One encoder records the pass list in order — each pass in a debug
-    // group and between the profiler's timestamps — then submits. The
-    // passes the frame graph schedules on the async compute queue (while
-    // async compute is on) are recorded first, each into an async compute
-    // encoder submitted at once, so they overlap the graphics work until
-    // their join: the graphics encoder is submitted right before the
-    // joining pass, and the one recording from there waits for them. With
-    // split_submit the encoder is also submitted where the post stage
-    // starts.
+    // One encoder records the frame — each pass in a debug group — then
+    // submits. Each view prepares and records the shadow, scene and post
+    // stages in turn, every pass's prepare before any of the view's
+    // records, so a pass may keep its state for the view in members
+    // between the two; then the UI and overlay stages prepare and record
+    // once, over the swapchain. The GPU profiler brackets the first view's
+    // passes and the once-per-frame ones, one timing per pass.
+    const size_t view_stages_end = m_passes.first_index_of(render_stage::ui);
     auto encoder = gpu.create_command_encoder();
     m_gpu_profiler.begin_frame(*encoder);
+    frame_context presenting{};
+    bool has_presenting = false;
+    std::vector<gpu::render_target> written_outputs;
     {
-        PROFILE_SCOPE("passes record");
-        // Where the graphics recording starts a new submission, and the
-        // async value that submission waits (0 for none).
-        std::vector<std::pair<size_t, uint64_t>> breaks;
-        if (m_passes.async_compute())
+        PROFILE_SCOPE("views");
+        for (size_t index = 0; index < m_frame_views.size(); ++index)
         {
-            for (const graph_async_pass& async : m_passes.graph().async_passes)
+            const view& v = m_frame_views[index];
+            view_resources& resources = *find_view(v.key);
+            const gpu::render_target output = v.on_swapchain() ? gpu.swapchain_target() : v.output;
+            const bool clear_output =
+                std::find(written_outputs.begin(), written_outputs.end(), output) == written_outputs.end();
+            written_outputs.push_back(output);
+
+            frame_context ctx = frame;
+            begin_view(ctx, v, resources, clear_output);
             {
-                auto async_encoder = gpu.create_async_compute_encoder();
-                m_passes.record_async(*async_encoder, ctx, async.pass);
-                const uint64_t value = gpu.submit_async(std::move(async_encoder));
-                if (async.join != graph_async_pass::no_join)
-                {
-                    breaks.emplace_back(async.join, value);
-                }
+                PROFILE_SCOPE("passes prepare");
+                m_passes.prepare_range(ctx, 0, view_stages_end);
+            }
+            {
+                PROFILE_SCOPE("passes record");
+                record_passes(encoder, ctx, index == 0 ? &m_gpu_profiler : nullptr, 0, view_stages_end);
+            }
+
+            // Carry the view's camera state over for its next frame's
+            // reprojection: the unjittered view-projection (the scene pass
+            // applies the jitter on top of the camera's own matrices) and
+            // the camera it came from. A no-camera frame leaves nothing to
+            // reproject against.
+            resources.history().end(ctx.active_camera, ctx.active_camera_handle, ctx.jitter);
+            resources.last_frame = m_frame_index;
+            if (v.on_swapchain())
+            {
+                presenting = ctx;
+                has_presenting = true;
             }
         }
-        if (m_split_submit)
+    }
+
+    // The UI and overlay stages composite over the swapchain once, with
+    // the store of the last view drawn to it (the debug pass binds that
+    // view's camera group for its gizmos).
+    if (has_presenting)
+    {
+        frame_context ctx = presenting;
+        ctx.current_view = nullptr;
+        ctx.viewport_width = m_target_width;
+        ctx.viewport_height = m_target_height;
+        ctx.output_width = m_target_width;
+        ctx.output_height = m_target_height;
         {
-            breaks.emplace_back(m_passes.first_index_of(render_stage::post), 0);
+            PROFILE_SCOPE("passes prepare");
+            m_passes.prepare_range(ctx, view_stages_end, m_passes.size());
         }
-        std::sort(breaks.begin(), breaks.end());
-        size_t first = 0;
-        for (size_t b = 0; b < breaks.size(); ++b)
         {
-            const size_t index = breaks[b].first;
-            uint64_t wait = breaks[b].second;
-            // Breaks at the same pass make one submission, waiting the
-            // newest value.
-            while (b + 1 < breaks.size() && breaks[b + 1].first == index)
-            {
-                wait = std::max(wait, breaks[++b].second);
-            }
-            m_passes.record_range(*encoder, ctx, &m_gpu_profiler, first, index);
-            first = index;
-            gpu.submit(std::move(encoder));
-            if (wait != 0)
-            {
-                gpu.wait_async(wait);
-            }
-            encoder = gpu.create_command_encoder();
+            PROFILE_SCOPE("passes record");
+            record_passes(encoder, ctx, &m_gpu_profiler, view_stages_end, m_passes.size());
         }
-        m_passes.record_range(*encoder, ctx, &m_gpu_profiler, first, m_passes.size());
     }
     m_gpu_profiler.end_frame(*encoder);
     {
         PROFILE_SCOPE("gpu submit");
         gpu.submit(std::move(encoder));
     }
-
-    // Carry this frame's camera state over for the next frame's
-    // reprojection: the unjittered view-projection (the scene pass applies
-    // the jitter on top of the camera's own matrices) and the camera it
-    // came from. A no-camera frame leaves nothing to reproject against.
-    m_view_history.end(ctx.active_camera, ctx.active_camera_handle, ctx.jitter);
     ++m_frame_index;
 
     // Close the frame: the device presents the swapchain image it
@@ -749,6 +680,224 @@ void rendering_engine::renderer::render()
         gpu.end_frame();
     }
     m_in_frame = false;
+}
+
+void rendering_engine::renderer::collect_views()
+{
+    m_frame_views.clear();
+
+    // The main view: the arbitration's pick for this frame (the
+    // highest-priority enabled camera proxy), or no camera, on the whole
+    // swapchain.
+    view main{};
+    main.camera = m_world.active_camera();
+    main.proxy = m_world.camera(main.camera);
+    main.output_width = m_target_width;
+    main.output_height = m_target_height;
+    main.viewport = view_rect{0, 0, std::max(m_target_width, 1u), std::max(m_target_height, 1u)};
+    main.render_scale = m_render_scale;
+    m_frame_views.push_back(main);
+}
+
+bool rendering_engine::renderer::update_views()
+{
+    auto& gpu = *m_services.device;
+
+    // What the views retired last frame goes now. A view missing from
+    // this frame's list goes with everything it kept, a frame later, since
+    // what this frame shows of its targets (the editor's render-target
+    // view) was built before the list; the device releases its GPU
+    // resources once no frame uses them.
+    for (const std::unique_ptr<view_resources>& resources : m_views)
+    {
+        resources->release_retired();
+    }
+    m_retired_views.clear();
+    for (auto it = m_views.begin(); it != m_views.end();)
+    {
+        const bool listed = std::any_of(
+            m_frame_views.begin(), m_frame_views.end(), [&](const view& v) { return v.key == (*it)->key(); });
+        if (listed)
+        {
+            ++it;
+            continue;
+        }
+        m_retired_views.push_back(std::move(*it));
+        it = m_views.erase(it);
+    }
+
+    bool reallocated = false;
+    for (const view& v : m_frame_views)
+    {
+        view_resources* resources = find_view(v.key);
+        if (resources == nullptr)
+        {
+            m_views.push_back(std::make_unique<view_resources>(gpu, v.key));
+            resources = m_views.back().get();
+        }
+        const uint32_t output_width = v.viewport.width;
+        const uint32_t output_height = v.viewport.height;
+        const uint32_t render_width = scaled_extent(output_width, v.render_scale);
+        const uint32_t render_height = scaled_extent(output_height, v.render_scale);
+        resources->resize(render_width, render_height, output_width, output_height);
+        reallocated = resources->transients().update(
+                          gpu, m_passes.graph().transients, render_width, render_height, output_width, output_height) ||
+                      reallocated;
+    }
+    return reallocated;
+}
+
+rendering_engine::view_resources* rendering_engine::renderer::find_view(const view_key& key) const
+{
+    const auto found =
+        std::find_if(m_views.begin(),
+                     m_views.end(),
+                     [&](const std::unique_ptr<view_resources>& resources) { return resources->key() == key; });
+    return found != m_views.end() ? found->get() : nullptr;
+}
+
+rendering_engine::view_resources* rendering_engine::renderer::main_view() const
+{
+    return find_view(view_key{});
+}
+
+void rendering_engine::renderer::begin_view(frame_context& ctx,
+                                            const view& v,
+                                            view_resources& resources,
+                                            bool clear_output)
+{
+    auto& gpu = *m_services.device;
+
+    ctx.current_view = &v;
+    ctx.view_states = &resources.pass_states();
+    ctx.active_camera_handle = v.camera;
+    ctx.active_camera = v.proxy;
+
+    // The lights the view's camera shades with: the local lights out of
+    // its frustum culled, the rest held to the budget by relevance from
+    // its eye. Without a camera nothing is culled.
+    view_lights& lights = resources.lights();
+    if (ctx.active_camera != nullptr)
+    {
+        const core::math::mat4 camera_world = ctx.active_camera->world;
+        const float* eye = camera_world.data() + 12;
+        select_view_lights(m_frame_lights,
+                           &ctx.active_camera->frustum,
+                           core::math::vec3{eye[0], eye[1], eye[2]},
+                           m_local_light_budget,
+                           lights);
+    }
+    else
+    {
+        select_view_lights(m_frame_lights, nullptr, core::math::vec3{0.0f, 0.0f, 0.0f}, m_local_light_budget, lights);
+    }
+    ctx.selected_lights = &lights;
+    ctx.resources = &resources.resources();
+    ctx.transients = &resources.transients();
+    ctx.viewport_width = resources.render_width();
+    ctx.viewport_height = resources.render_height();
+    ctx.output_width = resources.output_width();
+    ctx.output_height = resources.output_height();
+
+    // The temporal-AA jitter is computed here from the view's render size
+    // (so a resize rescales it without any pass being told) and published
+    // to every pass: the scene and skybox passes offset their projection
+    // by it, the velocity pass subtracts it. Zero while the TAA pass is
+    // not in the list or disabled.
+    ctx.jitter = ctx.post.taa.enabled
+                     ? taa_jitter_ndc(m_frame_index, resources.render_width(), resources.render_height())
+                     : core::math::vec2{0.0f, 0.0f};
+    // The view's previous unjittered view-projection is only meaningful
+    // if its last frame was drawn by this same camera with no cut in
+    // between.
+    const view_reprojection reprojection = resources.history().begin(ctx.active_camera, ctx.active_camera_handle);
+    ctx.prev_jitter = reprojection.previous_jitter;
+    ctx.has_prev_view_projection = reprojection.has_previous;
+    ctx.prev_view_projection = reprojection.previous_view_projection;
+    ctx.camera_cut = reprojection.cut;
+
+    // The view's resources start with the renderer's own: the swapchain
+    // image, the view's output, its HDR scene target with its depth and its
+    // LDR target, and the grading table. The passes publish what they
+    // produce on top, as they prepare.
+    resource_store& store = resources.resources();
+    store.clear();
+    store.publish(frame_resources::swapchain, gpu.swapchain_target());
+    view_output output{};
+    output.target = v.on_swapchain() ? gpu.swapchain_target() : v.output;
+    output.viewport = v.viewport;
+    output.clear = clear_output;
+    store.publish(frame_resources::output, output);
+    store.publish(frame_resources::scene_color, resources.scene_color());
+    store.publish(frame_resources::scene_depth, resources.scene_depth());
+    store.publish(frame_resources::ldr_color, resources.ldr_color());
+    if (m_grading_lut != nullptr)
+    {
+        store.publish(frame_resources::grading_lut, m_grading_lut->texture);
+    }
+}
+
+void rendering_engine::renderer::record_passes(std::unique_ptr<gpu::command_encoder>& encoder,
+                                               const frame_context& ctx,
+                                               pass_hooks* hooks,
+                                               size_t first,
+                                               size_t last)
+{
+    auto& gpu = *m_services.device;
+
+    // Where the graphics recording starts a new submission, and the async
+    // value that submission waits (0 for none). The passes the frame graph
+    // schedules on the async compute queue (while async compute is on) are
+    // recorded first, each into an async compute encoder submitted at once,
+    // so they overlap the graphics work until their join: the graphics
+    // encoder is submitted right before the joining pass, and the one
+    // recording from there waits for them. With split_submit the encoder is
+    // also submitted where the post stage starts.
+    std::vector<std::pair<size_t, uint64_t>> breaks;
+    if (m_passes.async_compute())
+    {
+        for (const graph_async_pass& async : m_passes.graph().async_passes)
+        {
+            if (async.pass < first || async.pass >= last)
+            {
+                continue;
+            }
+            auto async_encoder = gpu.create_async_compute_encoder();
+            m_passes.record_async(*async_encoder, ctx, async.pass);
+            const uint64_t value = gpu.submit_async(std::move(async_encoder));
+            if (async.join != graph_async_pass::no_join && async.join < last)
+            {
+                breaks.emplace_back(async.join, value);
+            }
+        }
+    }
+    const size_t post_start = m_passes.first_index_of(render_stage::post);
+    if (m_split_submit && post_start > first && post_start < last)
+    {
+        breaks.emplace_back(post_start, 0);
+    }
+    std::sort(breaks.begin(), breaks.end());
+    size_t from = first;
+    for (size_t b = 0; b < breaks.size(); ++b)
+    {
+        const size_t index = breaks[b].first;
+        uint64_t wait = breaks[b].second;
+        // Breaks at the same pass make one submission, waiting the newest
+        // value.
+        while (b + 1 < breaks.size() && breaks[b + 1].first == index)
+        {
+            wait = std::max(wait, breaks[++b].second);
+        }
+        m_passes.record_range(*encoder, ctx, hooks, from, index);
+        from = index;
+        gpu.submit(std::move(encoder));
+        if (wait != 0)
+        {
+            gpu.wait_async(wait);
+        }
+        encoder = gpu.create_command_encoder();
+    }
+    m_passes.record_range(*encoder, ctx, hooks, from, last);
 }
 
 void rendering_engine::renderer::on_resize(uint32_t pixel_width, uint32_t pixel_height)
@@ -771,35 +920,27 @@ void rendering_engine::renderer::on_resize(uint32_t pixel_width, uint32_t pixel_
         return;
     }
 
-    auto& gpu = *m_services.device;
+    // The views on the swapchain follow the drawable: each one's targets
+    // and transients are made anew at the new size at the top of the next
+    // frame (new before old, so every consumer that compares the handle it
+    // bound against the one its store holds sees a different handle), and
+    // the device defers the release of the old ones until the last command
+    // buffer that referenced them has retired.
+    m_target_width = pixel_width;
+    m_target_height = pixel_height;
+    m_render_width = scaled_extent(pixel_width, m_render_scale);
+    m_render_height = scaled_extent(pixel_height, m_render_scale);
 
-    // Recreate the renderer-owned targets: new ones first, so every
-    // consumer that compares the handle it bound against the one
-    // frame_context publishes (tonemap, bloom, the velocity pass's depth,
-    // the TAA resolve's LDR input) sees a different handle next frame;
-    // then release the old ones. The device defers the free until the
-    // last command buffer that referenced them has retired.
-    const gpu::render_target old_scene_color = m_scene_color_target;
-    const gpu::render_target old_ldr_color = m_ldr_color_target;
-    create_color_targets(pixel_width, pixel_height);
-    if (old_ldr_color.valid())
-    {
-        gpu.destroy(old_ldr_color);
-    }
-    if (old_scene_color.valid())
-    {
-        gpu.destroy(old_scene_color);
-    }
-
-    // Let every pass follow: the bloom pyramid, the velocity target, the
-    // TAA history / resolve (+ texel step, history reset), the FXAA edge
-    // step and the UI's pixel-space projection. Fixed-size passes (shadow
-    // maps, debug) keep the default no-op, and the scene pass needs
-    // nothing: the jitter it applies is computed by render() from the
-    // size recorded above. What the last frame published names released
-    // targets now, so it is dropped until the next frame publishes again.
+    // Let every pass follow: the UI's pixel-space projection. The passes
+    // that work per view follow each view's size from its store and keep
+    // the default no-op, as do the fixed-size ones (shadow maps, debug).
+    // What the views' last frames published names targets about to be
+    // released, so it is dropped until the next frame publishes again.
     m_passes.resize(pixel_width, pixel_height);
-    m_resources.clear();
+    for (const std::unique_ptr<view_resources>& resources : m_views)
+    {
+        resources->resources().clear();
+    }
 
     // The projection follows the drawable so the image is not stretched:
     // the world's camera owners hand the new aspect to their cameras before
@@ -812,65 +953,6 @@ void rendering_engine::renderer::on_resize(uint32_t pixel_width, uint32_t pixel_
             pixel_height,
             m_render_width,
             m_render_height);
-}
-
-void rendering_engine::renderer::create_color_targets(uint32_t width, uint32_t height)
-{
-    auto& gpu = *m_services.device;
-
-    // The HDR scene-colour target the scene pass renders into: rgba16f
-    // instead of straight to the swapchain so tonemap, bloom and any
-    // other post effect can sample real HDR luminance. It is rendered at
-    // the render scale of the output; the temporal upscaler resolves it to
-    // the output size.
-    m_render_width = scaled_extent(width, m_render_scale);
-    m_render_height = scaled_extent(height, m_render_scale);
-    gpu::render_target_descriptor scene_color_descriptor{};
-    scene_color_descriptor.color = {{scene_color_format}};
-    scene_color_descriptor.width = m_render_width;
-    scene_color_descriptor.height = m_render_height;
-    scene_color_descriptor.with_depth = true;
-    scene_color_descriptor.depth.format = scene_depth_format;
-    m_scene_color_target = gpu.create_render_target(scene_color_descriptor);
-    m_scene_color_texture = gpu.render_target_color_texture(m_scene_color_target);
-
-    // The LDR target the tonemap pass resolves into and the FXAA pass
-    // samples. The swapchain cannot be bound as a shader input, so the
-    // final anti-aliasing pass reads its tonemapped source from this
-    // rgba8 intermediate and writes to the swapchain. No depth: the post
-    // chain runs depth-disabled.
-    gpu::render_target_descriptor ldr_color_descriptor{};
-    ldr_color_descriptor.color = {{gpu::texture_format::rgba8_unorm}};
-    ldr_color_descriptor.width = width;
-    ldr_color_descriptor.height = height;
-    ldr_color_descriptor.with_depth = false;
-    m_ldr_color_target = gpu.create_render_target(ldr_color_descriptor);
-    m_ldr_color_texture = gpu.render_target_color_texture(m_ldr_color_target);
-
-    m_target_width = width;
-    m_target_height = height;
-}
-
-void rendering_engine::renderer::release_color_targets()
-{
-    // A valid target was created on the device init was handed, so the
-    // device is only reached when there is one to release.
-    if (m_ldr_color_target.valid())
-    {
-        m_services.device->destroy(m_ldr_color_target);
-        m_ldr_color_target = {};
-        m_ldr_color_texture = {};
-    }
-    if (m_scene_color_target.valid())
-    {
-        m_services.device->destroy(m_scene_color_target);
-        m_scene_color_target = {};
-        m_scene_color_texture = {};
-    }
-    m_target_width = 0;
-    m_target_height = 0;
-    m_render_width = 0;
-    m_render_height = 0;
 }
 
 rendering_engine::gpu::device& rendering_engine::renderer::device() const
@@ -920,12 +1002,20 @@ bool rendering_engine::renderer::set_temporal_upscaler(std::unique_ptr<temporal_
 bool rendering_engine::renderer::remove_pass(std::string_view name)
 {
     assert(!m_in_frame && "renderer::remove_pass must not run while a frame is being recorded");
+    // What the pass keeps for each view goes before the pass, and what it
+    // published names resources it released.
+    if (const pass* removed = m_passes.find(name); removed != nullptr)
+    {
+        for (const std::unique_ptr<view_resources>& resources : m_views)
+        {
+            resources->pass_states().drop(removed);
+            resources->resources().clear();
+        }
+    }
     if (!m_passes.remove(name))
     {
         return false;
     }
-    // What the pass published names resources it released.
-    m_resources.clear();
     m_pass_list_changed = true;
     return true;
 }
@@ -1175,18 +1265,26 @@ std::vector<std::string> rendering_engine::renderer::pass_names() const
 
 rendering_engine::gpu::texture rendering_engine::renderer::scene_color_texture() const
 {
-    return m_scene_color_texture;
+    const view_resources* view = main_view();
+    return view != nullptr ? view->scene_color().texture : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::scene_depth_texture() const
 {
-    return m_services.device != nullptr ? m_services.device->render_target_depth_texture(m_scene_color_target)
-                                        : gpu::texture{};
+    const view_resources* view = main_view();
+    return view != nullptr ? view->scene_depth() : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::ldr_color_texture() const
 {
-    return m_ldr_color_texture;
+    const view_resources* view = main_view();
+    return view != nullptr ? view->ldr_color().texture : gpu::texture{};
+}
+
+const rendering_engine::transient_pool& rendering_engine::renderer::transients() const noexcept
+{
+    const view_resources* view = main_view();
+    return view != nullptr ? view->transients() : m_no_transients;
 }
 
 const rendering_engine::compiled_graph& rendering_engine::renderer::frame_graph() const noexcept
@@ -1197,8 +1295,9 @@ const rendering_engine::compiled_graph& rendering_engine::renderer::frame_graph(
 std::string rendering_engine::renderer::frame_graph_dump() const
 {
     std::vector<transient_placement> placements;
-    placements.reserve(m_transients.entries().size());
-    for (const transient_pool::entry& e : m_transients.entries())
+    const transient_pool& pool = transients();
+    placements.reserve(pool.entries().size());
+    for (const transient_pool::entry& e : pool.entries())
     {
         placements.push_back({e.name, e.width, e.height, e.heap, e.offset, e.size});
     }
@@ -1207,17 +1306,20 @@ std::string rendering_engine::renderer::frame_graph_dump() const
 
 rendering_engine::gpu::texture rendering_engine::renderer::velocity_texture() const
 {
-    return m_resources.get(frame_resources::velocity);
+    const view_resources* view = main_view();
+    return view != nullptr ? view->resources().get(frame_resources::velocity) : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::directional_shadow_map() const
 {
-    return m_resources.get(frame_resources::directional_shadow).map;
+    const view_resources* view = main_view();
+    return view != nullptr ? view->resources().get(frame_resources::directional_shadow).map : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::spot_shadow_map() const
 {
-    return m_resources.get(frame_resources::spot_shadow).map;
+    const view_resources* view = main_view();
+    return view != nullptr ? view->resources().get(frame_resources::spot_shadow).map : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::environment_brdf_lut() const

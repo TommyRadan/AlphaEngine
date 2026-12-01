@@ -23,6 +23,7 @@
 #include <rendering_engine/passes/motion_vectors.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
+#include <rendering_engine/passes/view_bind_group.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
@@ -172,12 +173,6 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
 
-        if (m_bind_group.valid())
-        {
-            gpu.destroy(m_bind_group);
-            m_bind_group = {};
-        }
-        m_velocity.release(gpu);
         for (gpu::pipeline* pipeline : {&m_pipeline, &m_object_pipeline, &m_skinned_object_pipeline})
         {
             if (pipeline->valid())
@@ -293,17 +288,9 @@ namespace rendering_engine
         }
     }
 
-    void velocity_pass::rebuild_bind_group(gpu::texture scene_depth)
+    gpu::bind_group velocity_pass::build_bind_group(gpu::texture scene_depth)
     {
         auto& gpu = *m_device;
-
-        // Safe mid-frame: the device defers the destroy until the command
-        // buffer that may still reference the old group has retired.
-        if (m_bind_group.valid())
-        {
-            gpu.destroy(m_bind_group);
-            m_bind_group = {};
-        }
 
         gpu::bind_group_descriptor bind_group_descriptor{};
         bind_group_descriptor.layout = m_layout;
@@ -321,8 +308,7 @@ namespace rendering_engine
         reproj_slot.size = reproj_ubo_size;
         bind_group_descriptor.entries.push_back(reproj_slot);
 
-        m_bind_group = gpu.create_bind_group(bind_group_descriptor);
-        m_bound_depth = scene_depth;
+        return gpu.create_bind_group(bind_group_descriptor);
     }
 
     void velocity_pass::prepare(const frame_context& ctx)
@@ -334,15 +320,17 @@ namespace rendering_engine
             return;
         }
 
-        // The target is the frame graph's transient, new after a resize.
-        // It is published every frame, drawn or not: a consumer only
-        // samples it on frames that make this pass draw.
-        m_velocity.follow(*m_device, *ctx.transients, frame_resources::velocity.name);
-        if (!m_velocity.target().valid())
+        // The target is the view's transient, new after a resize. It is
+        // published every frame, drawn or not: a consumer only samples it
+        // on frames that make this pass draw.
+        transient_target& velocity = ctx.view_state<view_transient>(this, *m_device).target;
+        velocity.follow(*m_device, *ctx.transients, frame_resources::velocity.name);
+        m_target = velocity.target();
+        if (!m_target.valid())
         {
             return;
         }
-        ctx.resources->publish(frame_resources::velocity, m_velocity.texture());
+        ctx.resources->publish(frame_resources::velocity, velocity.texture());
 
         // Only the TAA resolve and motion blur read the motion vectors;
         // with neither running this frame there is nothing to write.
@@ -398,14 +386,16 @@ namespace rendering_engine
             collect_moved_draws(ctx);
         }
 
-        // Bind this frame's scene depth. The handle is stable today, but a
-        // resized scene target swaps its attachment, so compare against the
-        // one the bind group was built with and rebuild on change (the first
-        // camera frame included).
-        if (scene_depth != m_bound_depth)
+        // Bind the view's scene depth. A resized scene target swaps its
+        // attachment, so compare against the one the view's bind group was
+        // built with and rebuild on change (its first camera frame
+        // included).
+        auto& input = ctx.view_state<view_bind_group<1>>(this, *m_device);
+        if (!input.matches({scene_depth}))
         {
-            rebuild_bind_group(scene_depth);
+            input.reset(build_bind_group(scene_depth), {scene_depth});
         }
+        m_bind_group = input.group;
         m_action = frame_action::draw;
     }
 
@@ -417,7 +407,7 @@ namespace rendering_engine
         }
 
         gpu::render_pass_descriptor descriptor{};
-        descriptor.target = m_velocity.target();
+        descriptor.target = m_target;
         descriptor.color[0].load = gpu::load_op::clear;
         descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 0.0f};
         descriptor.use_depth = false;

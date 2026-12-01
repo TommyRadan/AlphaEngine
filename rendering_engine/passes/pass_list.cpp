@@ -325,7 +325,18 @@ namespace rendering_engine
         return hazard_free;
     }
 
+    pass* pass_list::find(std::string_view name) const
+    {
+        const size_t index = index_of(name);
+        return index < m_entries.size() ? m_entries[index].instance.get() : nullptr;
+    }
+
     void pass_list::prepare(const frame_context& ctx)
+    {
+        prepare_range(ctx, 0, m_entries.size());
+    }
+
+    void pass_list::prepare_range(const frame_context& ctx, size_t first, size_t last)
     {
         compile_if_changed();
         std::vector<gpu::texture> textures;
@@ -352,7 +363,7 @@ namespace rendering_engine
                 }
             }
         };
-        for (size_t i = 0; i < m_entries.size(); ++i)
+        for (size_t i = first; i < last && i < m_entries.size(); ++i)
         {
             entry& e = m_entries[i];
             e.entry_states.clear();

@@ -4,7 +4,6 @@
 #pragma once
 
 #include <cstdint>
-#include <optional>
 
 #include <core/math/vec2.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -109,6 +108,13 @@ namespace rendering_engine
      * @ref prepare_upscale and @ref record_upscale, and the history it keeps
      * in @ref declare_history.
      *
+     * The renderer renders every view of a frame through the same pass:
+     * the base keeps its output transient and what the reset compares
+     * against per view, and an implementation keeps its history per view
+     * too, in a @ref pass_view_state of its own reached through
+     * @c frame.context->view_state (see @ref frame_context::view_state),
+     * so two views never blend into each other's history.
+     *
      * The built-in temporal AA (@ref taa_pass) is the default
      * implementation; another one (FSR, DLSS, XeSS) derives from this class
      * and replaces it through @c renderer::set_temporal_upscaler. The
@@ -165,18 +171,12 @@ namespace rendering_engine
         virtual void record_upscale(gpu::command_encoder& encoder, const upscaler_frame& frame) = 0;
 
     private:
+        struct view_state;
+
         gpu::device* m_device{nullptr};
 
-        // The output transient, this frame's inputs and whether it draws.
-        transient_target m_output{};
+        // This view's inputs and whether it draws, decided by prepare().
         upscaler_frame m_frame{};
         bool m_draw{false};
-
-        // What the reset compares against: the camera the last frame was
-        // upscaled for, the frame index it had and the output size.
-        camera_proxy_handle m_last_camera{};
-        std::optional<uint64_t> m_last_frame;
-        uint32_t m_last_output_width{0};
-        uint32_t m_last_output_height{0};
     };
 } // namespace rendering_engine

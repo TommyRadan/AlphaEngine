@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <vector>
 
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
@@ -42,9 +43,9 @@ namespace
     }
 
     // The compiled-in threshold, knee and strength defaults live on
-    // bloom_settings (rendering_engine/post_settings.hpp), which
-    // bloom_pass::m_settings is seeded from; see that struct's doc comment
-    // for what each one does.
+    // bloom_settings (rendering_engine/post_settings.hpp), which each view's
+    // baked settings are seeded from; see that struct's doc comment for
+    // what each one does.
 
     // Tiny epsilon guarding the divisions in the bright-pass knee and the
     // luminance normalise.
@@ -61,6 +62,110 @@ namespace
 
 namespace rendering_engine
 {
+    // What the pass keeps for one view: targets over the view's
+    // bright-pass and pyramid transients, the params UBOs and the bind
+    // groups over them, and the settings the UBOs hold.
+    struct bloom_pass::view_state final : pass_view_state
+    {
+        // One mip of the blur pyramid. @c horizontal holds the result of
+        // the horizontal Gaussian (and the implicit downsample from the
+        // previous level); @c vertical holds the fully blurred mip that
+        // feeds both the next level and the composite.
+        struct bloom_level
+        {
+            // Targets over the level's two transients.
+            transient_target horizontal{};
+            transient_target vertical{};
+
+            gpu::buffer blur_horizontal_ubo{};
+            gpu::buffer blur_vertical_ubo{};
+            gpu::buffer weight_ubo{};
+
+            gpu::bind_group blur_horizontal_bind_group{};
+            gpu::bind_group blur_vertical_bind_group{};
+            gpu::bind_group composite_bind_group{};
+
+            uint32_t width{0};
+            uint32_t height{0};
+        };
+
+        explicit view_state(gpu::device& device) : device(&device), levels(bloom_mip_count) {}
+
+        ~view_state() override
+        {
+            // The pyramid (bind groups first, then the buffers and the
+            // targets they reference), then the threshold resources.
+            release_pyramid();
+            for (bloom_level& level : levels)
+            {
+                level.vertical.release(*device);
+                level.horizontal.release(*device);
+            }
+            bright.release(*device);
+            release_threshold_bind_group();
+            if (threshold_ubo.valid())
+            {
+                device->destroy(threshold_ubo);
+            }
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        // Releases what create_pyramid built, bind groups first. Safe
+        // mid-frame: the device retires them once no command buffer uses
+        // them.
+        void release_pyramid()
+        {
+            for (bloom_level& level : levels)
+            {
+                for (gpu::bind_group* group :
+                     {&level.composite_bind_group, &level.blur_vertical_bind_group, &level.blur_horizontal_bind_group})
+                {
+                    if (group->valid())
+                    {
+                        device->destroy(*group);
+                    }
+                }
+                for (gpu::buffer* buffer : {&level.weight_ubo, &level.blur_vertical_ubo, &level.blur_horizontal_ubo})
+                {
+                    if (buffer->valid())
+                    {
+                        device->destroy(*buffer);
+                    }
+                }
+                level = bloom_level{level.horizontal, level.vertical};
+            }
+        }
+
+        void release_threshold_bind_group()
+        {
+            if (threshold_bind_group.valid())
+            {
+                device->destroy(threshold_bind_group);
+                threshold_bind_group = {};
+            }
+            bound_scene_color = {};
+        }
+
+        gpu::device* device;
+
+        // Half-resolution bright-pass output; also the input to mip 0.
+        transient_target bright{};
+        gpu::buffer threshold_ubo{};
+        gpu::bind_group threshold_bind_group{};
+
+        // The HDR texture @ref threshold_bind_group was built against.
+        gpu::texture bound_scene_color{};
+
+        std::vector<bloom_level> levels;
+
+        // The bloom_settings baked into @ref threshold_ubo and every
+        // level's weight_ubo; create_pyramid bakes the UBOs from it, so a
+        // rebuild bakes whatever was last applied.
+        bloom_settings settings{};
+    };
+
     bloom_pass::bloom_pass(gpu::device& device, uint32_t width, uint32_t height) : m_device(&device)
     {
         auto& gpu = *m_device;
@@ -144,19 +249,8 @@ namespace rendering_engine
         m_blur_pipeline = make_pipeline(m_blur_shader, opaque_blend);
         m_composite_pipeline = make_pipeline(m_composite_shader, additive_blend);
 
-        // -- Threshold params -----------------------------------------
-        // Size-independent, so baked once here from m_settings' compiled-in
-        // defaults (prepare() rewrites it in place on a runtime change); the
-        // bright-pass bind group that pairs it with the scene colour is
-        // built by prepare() once it looks the handle up.
-        const float knee = m_settings.threshold * m_settings.knee;
-        m_threshold_ubo =
-            create_params_ubo({m_settings.threshold, knee, 2.0f * knee, 1.0f / (4.0f * knee + bloom_epsilon)});
-
-        // -- Bright pass target + blur pyramid ------------------------
-        // The frame graph's transients, followed and built over by
-        // prepare().
-        m_levels.resize(bloom_mip_count);
+        // -- Threshold params, bright pass target + blur pyramid ------
+        // Per view, over the view's transients, built by prepare().
 
         m_enabled = true;
     }
@@ -193,14 +287,14 @@ namespace rendering_engine
         return gpu.create_bind_group(descriptor);
     }
 
-    void bloom_pass::create_pyramid()
+    void bloom_pass::create_pyramid(view_state& state)
     {
         // The bright pass's half-resolution output is the input to mip 0.
-        const uint32_t base_width = m_bright.width();
+        const uint32_t base_width = state.bright.width();
 
         // -- Blur pyramid ---------------------------------------------
         // Per-level weights fall off linearly toward the coarser mips and
-        // are normalised so they sum to m_settings.strength (whatever was
+        // are normalised so they sum to the view's settings.strength (whatever was
         // last applied, or its compiled-in default the first time this
         // runs): the wide, blurry low-frequency levels contribute less
         // than the tight bright core.
@@ -212,7 +306,7 @@ namespace rendering_engine
 
         for (uint32_t i = 0; i < bloom_mip_count; ++i)
         {
-            bloom_level& level = m_levels[i];
+            view_state::bloom_level& level = state.levels[i];
             level.width = level.horizontal.width();
             level.height = level.horizontal.height();
 
@@ -220,8 +314,9 @@ namespace rendering_engine
             // mip (or the bright pass for level 0); the per-tap step is
             // that source's texel width, so a smaller target downsamples
             // as it blurs.
-            const gpu::texture horizontal_input = (i == 0) ? m_bright.texture() : m_levels[i - 1].vertical.texture();
-            const uint32_t source_width = (i == 0) ? base_width : m_levels[i - 1].width;
+            const gpu::texture horizontal_input =
+                (i == 0) ? state.bright.texture() : state.levels[i - 1].vertical.texture();
+            const uint32_t source_width = (i == 0) ? base_width : state.levels[i - 1].width;
             level.blur_horizontal_ubo = create_params_ubo({1.0f / static_cast<float>(source_width), 0.0f, 0.0f, 0.0f});
             level.blur_horizontal_bind_group = create_bind_group(horizontal_input, level.blur_horizontal_ubo);
 
@@ -230,72 +325,22 @@ namespace rendering_engine
             level.blur_vertical_ubo = create_params_ubo({0.0f, 1.0f / static_cast<float>(level.height), 0.0f, 0.0f});
             level.blur_vertical_bind_group = create_bind_group(level.horizontal.texture(), level.blur_vertical_ubo);
 
-            const float weight = m_settings.strength * static_cast<float>(bloom_mip_count - i) / weight_total;
+            const float weight = state.settings.strength * static_cast<float>(bloom_mip_count - i) / weight_total;
             level.weight_ubo = create_params_ubo({weight, 0.0f, 0.0f, 0.0f});
             level.composite_bind_group = create_bind_group(level.vertical.texture(), level.weight_ubo);
         }
     }
 
-    void bloom_pass::release_pyramid()
-    {
-        auto& gpu = *m_device;
-
-        // Bind groups first, then the buffers / targets they reference.
-        for (auto& level : m_levels)
-        {
-            if (level.composite_bind_group.valid())
-            {
-                gpu.destroy(level.composite_bind_group);
-            }
-            if (level.blur_vertical_bind_group.valid())
-            {
-                gpu.destroy(level.blur_vertical_bind_group);
-            }
-            if (level.blur_horizontal_bind_group.valid())
-            {
-                gpu.destroy(level.blur_horizontal_bind_group);
-            }
-            if (level.weight_ubo.valid())
-            {
-                gpu.destroy(level.weight_ubo);
-            }
-            if (level.blur_vertical_ubo.valid())
-            {
-                gpu.destroy(level.blur_vertical_ubo);
-            }
-            if (level.blur_horizontal_ubo.valid())
-            {
-                gpu.destroy(level.blur_horizontal_ubo);
-            }
-            level = bloom_level{level.horizontal, level.vertical};
-        }
-    }
-
-    void bloom_pass::rebuild_threshold_bind_group(gpu::texture scene_color)
-    {
-        auto& gpu = *m_device;
-
-        // Safe mid-frame: the device defers the destroy until the command
-        // buffer that may still reference the old group has retired.
-        if (m_threshold_bind_group.valid())
-        {
-            gpu.destroy(m_threshold_bind_group);
-            m_threshold_bind_group = {};
-        }
-        m_threshold_bind_group = create_bind_group(scene_color, m_threshold_ubo);
-        m_bound_scene_color = scene_color;
-    }
-
-    void bloom_pass::write_threshold_ubo(float threshold, float knee)
+    void bloom_pass::write_threshold_ubo(view_state& state, float threshold, float knee)
     {
         auto& gpu = *m_device;
         const float knee_width = threshold * knee;
         const std::array<float, 4> bytes = {
             threshold, knee_width, 2.0f * knee_width, 1.0f / (4.0f * knee_width + bloom_epsilon)};
-        gpu.write_buffer(m_threshold_ubo, bytes.data(), params_ubo_size, 0);
+        gpu.write_buffer(state.threshold_ubo, bytes.data(), params_ubo_size, 0);
     }
 
-    void bloom_pass::write_weights(float strength)
+    void bloom_pass::write_weights(view_state& state, float strength)
     {
         auto& gpu = *m_device;
         float weight_total = 0.0f;
@@ -307,7 +352,7 @@ namespace rendering_engine
         {
             const float weight = strength * static_cast<float>(bloom_mip_count - i) / weight_total;
             const std::array<float, 4> bytes = {weight, 0.0f, 0.0f, 0.0f};
-            gpu.write_buffer(m_levels[i].weight_ubo, bytes.data(), params_ubo_size, 0);
+            gpu.write_buffer(state.levels[i].weight_ubo, bytes.data(), params_ubo_size, 0);
         }
     }
 
@@ -323,30 +368,30 @@ namespace rendering_engine
         }
     }
 
-    bool bloom_pass::follow_pyramid(const transient_pool& transients)
+    bool bloom_pass::follow_pyramid(view_state& state, const transient_pool& transients)
     {
         auto& gpu = *m_device;
-        bool changed = m_bright.follow(gpu, transients, bright_transient);
-        bool complete = m_bright.target().valid();
+        bool changed = state.bright.follow(gpu, transients, bright_transient);
+        bool complete = state.bright.target().valid();
         for (uint32_t i = 0; i < bloom_mip_count; ++i)
         {
-            bloom_level& level = m_levels[i];
+            view_state::bloom_level& level = state.levels[i];
             changed = level.horizontal.follow(gpu, transients, horizontal_transients[i]) || changed;
             changed = level.vertical.follow(gpu, transients, vertical_transients[i]) || changed;
             complete = complete && level.horizontal.target().valid() && level.vertical.target().valid();
         }
         if (!complete)
         {
-            release_pyramid();
+            state.release_pyramid();
             return false;
         }
         // Nothing outside this pass samples the pyramid, and every bind
         // group that does is rebuilt here. The releases are safe mid-frame:
         // the device retires them once no command buffer uses them.
-        if (changed || !m_levels[0].composite_bind_group.valid())
+        if (changed || !state.levels[0].composite_bind_group.valid())
         {
-            release_pyramid();
-            create_pyramid();
+            state.release_pyramid();
+            create_pyramid(state);
         }
         return true;
     }
@@ -355,26 +400,8 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
 
-        // The pyramid (bind groups first, then the buffers and the targets
-        // they reference), then the threshold resources, then the pipelines.
-        release_pyramid();
-        for (bloom_level& level : m_levels)
-        {
-            level.vertical.release(gpu);
-            level.horizontal.release(gpu);
-        }
-        m_bright.release(gpu);
-
-        if (m_threshold_bind_group.valid())
-        {
-            gpu.destroy(m_threshold_bind_group);
-            m_threshold_bind_group = {};
-        }
-        if (m_threshold_ubo.valid())
-        {
-            gpu.destroy(m_threshold_ubo);
-            m_threshold_ubo = {};
-        }
+        // The views' pyramids and threshold resources go with the views;
+        // then the pipelines.
         if (m_composite_pipeline.valid())
         {
             gpu.destroy(m_composite_pipeline);
@@ -433,10 +460,20 @@ namespace rendering_engine
         {
             return;
         }
-        // The bright-pass target and the pyramid are the frame graph's
-        // transients; a change to them rebuilds the pyramid's bind groups
-        // with the UBOs baked from m_settings.
-        if (!follow_pyramid(*ctx.transients))
+        view_state& state = ctx.view_state<view_state>(this, *m_device);
+        if (!state.threshold_ubo.valid())
+        {
+            // Size-independent, so baked once per view from the settings it
+            // starts with (the struct's compiled-in defaults); rewritten in
+            // place on a runtime change below.
+            const float knee = state.settings.threshold * state.settings.knee;
+            state.threshold_ubo =
+                create_params_ubo({state.settings.threshold, knee, 2.0f * knee, 1.0f / (4.0f * knee + bloom_epsilon)});
+        }
+        // The bright-pass target and the pyramid are the view's transients;
+        // a change to them rebuilds the pyramid's bind groups with the UBOs
+        // baked from the view's settings.
+        if (!follow_pyramid(state, *ctx.transients))
         {
             m_draws = false;
             return;
@@ -445,30 +482,33 @@ namespace rendering_engine
         // Rewrite only the UBO(s) a changed field affects; a caller that
         // never touches frame_context::post leaves every comparison here
         // false forever.
-        if (ctx.post.bloom.threshold != m_settings.threshold || ctx.post.bloom.knee != m_settings.knee)
+        if (ctx.post.bloom.threshold != state.settings.threshold || ctx.post.bloom.knee != state.settings.knee)
         {
-            write_threshold_ubo(ctx.post.bloom.threshold, ctx.post.bloom.knee);
-            m_settings.threshold = ctx.post.bloom.threshold;
-            m_settings.knee = ctx.post.bloom.knee;
+            write_threshold_ubo(state, ctx.post.bloom.threshold, ctx.post.bloom.knee);
+            state.settings.threshold = ctx.post.bloom.threshold;
+            state.settings.knee = ctx.post.bloom.knee;
         }
-        if (ctx.post.bloom.strength != m_settings.strength)
+        if (ctx.post.bloom.strength != state.settings.strength)
         {
-            write_weights(ctx.post.bloom.strength);
-            m_settings.strength = ctx.post.bloom.strength;
+            write_weights(state, ctx.post.bloom.strength);
+            state.settings.strength = ctx.post.bloom.strength;
         }
 
-        // Bind this frame's HDR image for the bright pass: the scene
-        // colour, or motion blur's output while that runs (it republishes
+        // Bind the view's HDR image for the bright pass: the scene colour,
+        // or motion blur's output while that runs (it republishes
         // frame_resources::scene_color). The handle only changes when a
         // target is recreated (a resize) or motion blur is toggled, so
         // compare against the one the bind group was built with and
-        // rebuild on change — the first frame included.
+        // rebuild on change — the view's first frame included.
         const color_target hdr = ctx.resources->get(frame_resources::scene_color);
         m_target = hdr.target;
-        if (hdr.texture != m_bound_scene_color || !m_threshold_bind_group.valid())
+        if (hdr.texture != state.bound_scene_color || !state.threshold_bind_group.valid())
         {
-            rebuild_threshold_bind_group(hdr.texture);
+            state.release_threshold_bind_group();
+            state.threshold_bind_group = create_bind_group(hdr.texture, state.threshold_ubo);
+            state.bound_scene_color = hdr.texture;
         }
+        m_view = &state;
     }
 
     void bloom_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
@@ -491,20 +531,20 @@ namespace rendering_engine
         // 1. Bright pass: scene colour → half-res threshold target.
         {
             gpu::render_pass_descriptor descriptor{};
-            descriptor.target = m_bright.target();
+            descriptor.target = m_view->bright.target();
             descriptor.color[0].load = gpu::load_op::clear;
             descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
             descriptor.use_depth = false;
 
             auto pass_encoder = encoder.begin_render_pass(descriptor);
-            draw_fullscreen(pass_encoder.get(), m_threshold_pipeline, m_threshold_bind_group);
+            draw_fullscreen(pass_encoder.get(), m_threshold_pipeline, m_view->threshold_bind_group);
             pass_encoder->end();
         }
 
         // 2. Separable Gaussian down the pyramid: horizontal then vertical
         //    per level. begin_render_pass defaults the viewport to each
         //    target's own extent, so the smaller mips downsample for free.
-        for (const auto& level : m_levels)
+        for (const auto& level : m_view->levels)
         {
             {
                 gpu::render_pass_descriptor descriptor{};
@@ -542,7 +582,7 @@ namespace rendering_engine
 
             auto pass_encoder = encoder.begin_render_pass(descriptor);
             pass_encoder->set_pipeline(m_composite_pipeline);
-            for (const auto& level : m_levels)
+            for (const auto& level : m_view->levels)
             {
                 pass_encoder->set_bind_group(0, level.composite_bind_group);
                 pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);

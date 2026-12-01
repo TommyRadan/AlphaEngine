@@ -64,8 +64,9 @@ namespace rendering_engine
     struct volumetric_fog_pass : pass
     {
         // @p frame_layout is the scene pass's per-frame layout, which the
-        // march pipeline reserves slot 0 for. @p width / @p height are the
-        // drawable size the targets follow. The group bound there is not a
+        // march pipeline reserves slot 0 for. A zero @p width or
+        // @p height (a degenerate drawable) leaves the pass disabled; the
+        // targets are each view's transients. The group bound there is not a
         // constructor input: the march binds the scene pass's jittered
         // per-frame group (the view the scene depth was rasterised with),
         // looked up in @ref frame_resources::scene_view each frame after
@@ -120,9 +121,7 @@ namespace rendering_engine
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
 
-        // Releases the three bind groups and forgets the depth they were
-        // built against, so the next enabled record() rebuilds them.
-        void release_bind_groups();
+        struct view_state;
 
         // Packs this frame's params block (the volumetric settings, the
         // noise frame and the camera's inverse projection) and uploads it,
@@ -131,10 +130,10 @@ namespace rendering_engine
         // recorded.
         void upload_params(const frame_context& ctx);
 
-        // Builds the march, upsample and composite bind groups against
-        // @p scene_depth and the current targets, remembering the depth
-        // handle in @ref m_bound_depth.
-        void rebuild_bind_groups(gpu::texture scene_depth);
+        // Builds @p state's march, upsample and composite bind groups
+        // against @p scene_depth and its transients, remembering the depth
+        // handle.
+        void rebuild_bind_groups(view_state& state, gpu::texture scene_depth);
 
         gpu::shader_module m_vertex_shader{};
         gpu::shader_module m_march_shader{};
@@ -160,17 +159,14 @@ namespace rendering_engine
         gpu::pipeline m_upsample_pipeline{};
         gpu::pipeline m_composite_pipeline{};
 
-        // Targets over the frame graph's march and upsample transients.
-        transient_target m_march{};
-        transient_target m_upsample{};
-
+        // What this view's record() draws with, picked by prepare() from
+        // what the view keeps (its view_state): the targets over the view's
+        // march and upsample transients and the three bind groups.
+        gpu::render_target m_march_target{};
+        gpu::render_target m_upsample_target{};
         gpu::bind_group m_march_bind_group{};
         gpu::bind_group m_upsample_bind_group{};
         gpu::bind_group m_composite_bind_group{};
-
-        // The scene depth texture the bind groups were built against;
-        // invalid until the first drawn frame builds them.
-        gpu::texture m_bound_depth{};
 
         // The scene pass's jittered per-frame group the march binds at
         // slot 0 and the scene colour target the composite blends into,
