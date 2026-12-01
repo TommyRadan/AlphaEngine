@@ -19,8 +19,6 @@
 #   custom_material_demo  a material type the module defines itself, with
 #                 shader assets from the content: spheres with rim light
 #                 and a scrolling pattern, each with an instance of its own
-#   gltf_demo     the .gltf / .glb named by the ALPHAENGINE_GLTF environment
-#                 variable, loaded through the glTF importer and framed
 #   instanced_demo  a lattice of cubes in one instanced draw call
 #   many_lights_demo  200 moving point and spot lights over a hall of
 #                 pillars, lit through the light clusters
@@ -32,15 +30,12 @@
 #                 shadow atlas
 #   stress_demo   65,536 instanced boxes in 64 chunks under three
 #                 shadow-casting lights, for the GPU-driven scene at scale
-#   ui_clip_demo  a scroll view: coloured UI rows scrolling through a
-#                 viewport they are clipped to
 #   views_demo    several cameras per frame: a security camera rendering
 #                 into a texture a monitor shows, and a split screen
 target_sources(alpha_game PRIVATE
     camera_module.cpp
     custom_material_demo_module.cpp
     exit_module.cpp
-    gltf_demo_module.cpp
     instanced_demo_module.cpp
     many_lights_demo_module.cpp
     modules.cpp
@@ -49,7 +44,6 @@ target_sources(alpha_game PRIVATE
     shadow_atlas_demo_module.cpp
     shadow_demo_module.cpp
     stress_demo_module.cpp
-    ui_clip_demo_module.cpp
     ui_demo_module.cpp
     views_demo_module.cpp
 )
