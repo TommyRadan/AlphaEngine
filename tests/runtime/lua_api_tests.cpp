@@ -198,3 +198,47 @@ return counting
     CHECK_FALSE(counting->has_failed());
     CHECK(number(*counting, "updates") == doctest::Approx(2.0f));
 }
+
+TEST_CASE("lua: a script reaches neither the file system, the process nor the globals other scripts see")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { reached = 0, refused = 0 } }
+function probe:on_start()
+    local reached = 0
+    for _, name in ipairs({ "io", "os", "package", "debug", "require", "load", "loadfile", "dofile" }) do
+        if _ENV[name] ~= nil then
+            reached = reached + 1
+        end
+    end
+    -- _G is the script's own environment, and the environment's metatable is hidden.
+    _G.vec3 = nil
+    if getmetatable(_ENV) ~= false or getmetatable("") ~= false then
+        reached = reached + 1
+    end
+    self.reached = reached
+    if not pcall(collectgarbage, "stop") then
+        self.refused = self.refused + 1
+    end
+    collectgarbage()
+end
+return probe
+)");
+    runtime::lua_behavior* other = fixture.attach("other", "other.lua", R"(
+local other = { properties = { length = 0 } }
+function other:on_update(dt)
+    self.length = vec3(3, 4, 0):length()
+end
+return other
+)");
+    REQUIRE(probe != nullptr);
+    REQUIRE(other != nullptr);
+
+    fixture.frame();
+
+    CHECK_FALSE(probe->has_failed());
+    CHECK(number(*probe, "reached") == doctest::Approx(0.0f));
+    CHECK(number(*probe, "refused") == doctest::Approx(1.0f));
+    CHECK_FALSE(other->has_failed());
+    CHECK(number(*other, "length") == doctest::Approx(5.0f));
+}
