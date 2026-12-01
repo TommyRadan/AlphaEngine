@@ -19,7 +19,15 @@
  * @c on_disable, @c on_fixed_update(dt), @c on_update(dt) and
  * @c on_destroy, each called with @c self, when and as often as the native
  * hook of the same name (runtime/behavior.hpp; both deltas in seconds of game
- * time, as there). It may declare a @c properties table of defaults:
+ * time, as there). The contact hooks @c on_collision_enter(other, point,
+ * normal), @c on_collision_stay and @c on_collision_exit (the same
+ * arguments: the node touched, a world-space contact point and the normal
+ * pointing towards @p other) and @c on_trigger_enter(other) and
+ * @c on_trigger_exit(other) (the trigger's node or the node overlapping
+ * it) are called on an enabled behaviour after each fixed step whose
+ * simulation started, kept or ended a contact of its node's body; a
+ * structural change asked for from one waits for the scene's next drain,
+ * as from an update. It may declare a @c properties table of defaults:
  * @code
  * local bob = {
  *     properties = { height = 0.5, speed = 1.0 },
@@ -152,6 +160,29 @@
  *   devices reports; poll @c listening() rather than a callback, since the
  *   capture can land long after the script that started it returned) and
  *   @c cancel_listen().
+ * - @c physics — @c raycast(origin, direction, max_distance[, layer_mask[,
+ *   include_triggers]]) (a table with @c node, @c point, @c normal,
+ *   @c distance and @c trigger for the closest body hit, or @c nil);
+ *   @c overlap_sphere(center, radius[, layer_mask[, include_triggers]]) and
+ *   @c overlap_box(center, half_extents[, rotation[, layer_mask[,
+ *   include_triggers]]]) (the nodes whose bodies overlap, in the order their
+ *   bodies were registered); @c all_layers. A layer mask has bit
+ *   @c 1 << layer set for each collider @c layer it sees; triggers are left
+ *   out unless asked for. The queries see the bodies as of the last fixed
+ *   step.
+ * - @c events — @c on(name, function) subscribes @p function to the event
+ *   @p name and returns the subscription's id; it is called from a hook, and
+ *   the subscription belongs to that behaviour, so it goes when the
+ *   behaviour's script does (the behaviour is destroyed, or given another
+ *   script). @c off(id) cancels one (false when there is none).
+ *   @c emit(name[, payload]) calls every listener of a custom event at
+ *   once, in the order they subscribed, with @p payload (any value, a table
+ *   say); an error in a listener stops its behaviour. The engine emits
+ *   @c "quit" (no payload), @c "key_down" (@c key, @c layout_key — the
+ *   key names input bindings use — and @c repeat), @c "key_up" (@c key,
+ *   @c layout_key), @c "mouse_down" and @c "mouse_up" (@c button,
+ *   @c x, @c y in window points), in the frame's input stage; a script
+ *   cannot emit those.
  * - @c log — @c info, @c warn and @c error, each taking any values as
  *   @c print does, logged under the @c "script" category with the calling
  *   script's file and line; @c print is @c log.info.
