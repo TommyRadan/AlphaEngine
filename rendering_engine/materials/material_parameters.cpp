@@ -248,6 +248,16 @@ namespace rendering_engine
         return std::nullopt;
     }
 
+    uint32_t material_record_texture_words(std::size_t texture_count)
+    {
+        return std::max<uint32_t>(1u, static_cast<uint32_t>((2 * texture_count + 3) / 4));
+    }
+
+    uint32_t material_record_size(const material_parameter_layout& layout, std::size_t texture_count)
+    {
+        return layout.size + 16u * material_record_texture_words(texture_count);
+    }
+
     gpu::shader_defines material_declaration_defines(const material_parameter_layout& layout,
                                                      const std::vector<material_texture_slot>& textures,
                                                      uint32_t material_set)
@@ -290,6 +300,12 @@ namespace rendering_engine
                                 ") uniform sampler ae_sampler_" + slot.name + ";";
             }
             defines.emplace_back("AE_MATERIAL_TEXTURES", std::move(declarations));
+        }
+        defines.emplace_back("AE_MATERIAL_TEXTURE_WORDS",
+                             std::to_string(material_record_texture_words(textures.size())));
+        for (uint32_t i = 0; i < textures.size(); ++i)
+        {
+            defines.emplace_back("AE_MATERIAL_TEXTURE_" + textures[i].name, std::to_string(i) + "u");
         }
         return defines;
     }

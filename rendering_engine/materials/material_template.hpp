@@ -34,7 +34,8 @@
  *     material_parameters.hpp, whose file comment says why a shader
  *     names them only through those macros).
  * A template that draws by index (@ref material_template::draws_by_index,
- * the built-in @c standard on a device with the bindless tier) binds at
+ * the built-in @c standard and any template that declares parameters or
+ * textures, on a device with the bindless tier) binds at
  * group 2 instead the template's table of instance records, and at group 3
  * the device's bindless tables: its shaders, compiled with
  * @c AE_MATERIAL_BY_INDEX, read the record at the draw's material slot
@@ -195,7 +196,9 @@ namespace rendering_engine
         gpu::primitive_topology topology{gpu::primitive_topology::triangles};
 
         // The size of an instance's record, a multiple of 16, for a
-        // template that draws by index; 0 for one that does not. Where the
+        // template that draws by index; 0 for one that does not (a template
+        // that declares @ref parameters or @ref textures gets
+        // @c material_record_size of them when it leaves it 0). Where the
         // device has the bindless tier (@c gpu::device_features::bindless)
         // and the template a per-frame layout, the template then keeps
         // every instance's record (its parameters and the bindless indices

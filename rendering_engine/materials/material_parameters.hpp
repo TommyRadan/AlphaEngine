@@ -27,12 +27,14 @@
  * #ifdef SCROLL                                           // a template keyword
  * @endcode
  *
- * The macros are the stable contract, not the bindings behind them:
- * today an instance's parameters are a std140 uniform block and its
- * textures separate texture / sampler bindings, in the bind group at the
- * template's per-material slot; a renderer that addresses materials by
- * index (one buffer of every instance's parameters, textures through the
- * bindless tables) redefines the macros, and a shader written against
+ * The macros are the stable contract, not the bindings behind them: an
+ * instance's parameters are a std140 uniform block and its textures
+ * separate texture / sampler bindings, in the bind group at the
+ * template's per-material slot, or, where the template draws by index
+ * (material_template.hpp, on a device with the bindless tier), its record
+ * in the template's table (@ref material_record_size): the parameters,
+ * then a texture and a sampler index of the bindless tables per slot. The
+ * header redefines the macros for that, and a shader written against
  * them compiles unchanged. The parameter types are the ones whose offsets
  * agree between std140 and std430 for a struct of scalars and vectors, so
  * the same declared layout serves either.
@@ -40,6 +42,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -176,12 +179,28 @@ namespace rendering_engine
                                                               const std::vector<std::string>& keywords);
 
     /**
+     * @brief The @c uvec4 words of an instance record that hold the
+     *        texture and sampler indices of @p texture_count slots, two per
+     *        slot; at least one, so the record is a multiple of 16 bytes.
+     */
+    uint32_t material_record_texture_words(std::size_t texture_count);
+
+    /**
+     * @brief The size of an instance's record for a template drawing by
+     *        index: the parameter block (@ref material_parameter_layout::size),
+     *        then @ref material_record_texture_words words of indices.
+     */
+    uint32_t material_record_size(const material_parameter_layout& layout, std::size_t texture_count);
+
+    /**
      * @brief The defines a template with these declarations compiles both
      *        stages with: @c AE_MATERIAL_SET (@p material_set),
      *        @c AE_MATERIAL_PARAMS (the block's members, when there are
      *        parameters) and @c AE_MATERIAL_TEXTURES (the slots'
      *        declarations, when there are textures), which
-     *        @c include/per_material.glsl expands.
+     *        @c include/per_material.glsl expands; and, for a record read by
+     *        index, @c AE_MATERIAL_TEXTURE_WORDS and each slot's index as
+     *        @c AE_MATERIAL_TEXTURE_<name>.
      */
     gpu::shader_defines material_declaration_defines(const material_parameter_layout& layout,
                                                      const std::vector<material_texture_slot>& textures,
