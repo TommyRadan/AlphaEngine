@@ -18,6 +18,8 @@ target_sources(alpha_render PRIVATE
     texture_asset.hpp
     texture_formats.cpp
     texture_formats.hpp
+    texture_residency.cpp
+    texture_residency.hpp
     texture_upload.cpp
     texture_upload.hpp
 )
