@@ -51,22 +51,25 @@ namespace
     void spawn_prop(runtime::scene& scene,
                     runtime::node& parent,
                     const core::math::vec3& position,
-                    rendering_engine::material* material,
+                    std::shared_ptr<rendering_engine::material> material,
                     std::shared_ptr<rendering_engine::mesh_asset> mesh)
     {
         runtime::node& prop = scene.create_node({}, &parent);
         prop.transform.set_position(position);
-        prop.add_component(runtime::mesh_component{material, std::move(mesh)});
+        prop.add_component(runtime::mesh_component{std::move(material), std::move(mesh)});
     }
 } // namespace
 
 GAME_MODULE(fog_demo)
 {
-    auto& material = services.renderer->get_phong_material();
+    // The demo's own phong instance, shared by its props, which keep it
+    // alive: the renderer's built-in one stays as it is.
+    std::shared_ptr<rendering_engine::phong_material> material =
+        services.renderer->materials().create_material_as<rendering_engine::phong_material>("phong");
     auto& cache = *services.assets;
-    material.set_diffuse(assets::color{230, 126, 34, 255});
-    material.set_specular(assets::color{255, 255, 255, 255});
-    material.set_shininess(48.0f);
+    material->set_diffuse(assets::color{230, 126, 34, 255});
+    material->set_specular(assets::color{255, 255, 255, 255});
+    material->set_shininess(48.0f);
 
     runtime::node& demo = scene.create_node("fog_demo");
     runtime::add_behavior<fog_zone>(demo);
@@ -88,7 +91,7 @@ GAME_MODULE(fog_demo)
             spawn_prop(scene,
                        demo,
                        core::math::vec3{x, y, 0.0f},
-                       &material,
+                       material,
                        cache.get_or_create_mesh(assets::mesh_generators::sphere{}));
         }
     }
@@ -98,7 +101,7 @@ GAME_MODULE(fog_demo)
     spawn_prop(scene,
                demo,
                core::math::vec3{16.0f, 0.0f, -1.5f},
-               &material,
+               material,
                cache.get_or_create_mesh(assets::mesh_generators::plane{.width = 120.0f, .height = 120.0f}));
 
     // The lights are components on nodes of their own; the light component

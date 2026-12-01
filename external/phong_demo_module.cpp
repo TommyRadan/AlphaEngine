@@ -12,9 +12,8 @@
 // content/scenes/phong.scene.json, which the project loads as its startup
 // scene: one "phong_demo" node holding the sphere (with the turntable
 // behaviour this module registers), the ground and the three lights, each
-// mesh drawn with the renderer's built-in Phong material. The module itself
-// registers that behaviour and gives the built-in material its colours,
-// which a scene file names only by template.
+// mesh drawn with a Phong material of its own whose colours the file
+// carries. The module only registers that behaviour.
 
 namespace
 {
@@ -41,8 +40,6 @@ REFLECT_TYPES()
 
 GAME_MODULE(phong_demo)
 {
-    auto& material = services.renderer->get_phong_material();
-    material.set_diffuse(assets::color{230, 126, 34, 255});
-    material.set_specular(assets::color{255, 255, 255, 255});
-    material.set_shininess(48.0f);
+    // Everything else, the materials' colours included, comes from the
+    // project's startup scene.
 }

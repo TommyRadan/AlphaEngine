@@ -52,6 +52,11 @@ namespace rendering_engine
         // sharper highlight.
         void set_shininess(float shininess);
 
+        // The colours and the exponent set above.
+        const assets::color& diffuse() const;
+        const assets::color& specular() const;
+        float shininess() const;
+
         // Bind a diffuse texture; the fragment shader multiplies it into
         // the diffuse term. Replaces any previous map and rebuilds the
         // per-material bind group. @p space is the colour space the image

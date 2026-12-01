@@ -89,6 +89,11 @@ namespace rendering_engine
         upload_params();
     }
 
+    const assets::color& basic_material::color() const
+    {
+        return m_color;
+    }
+
     void basic_material::set_albedo(const assets::image& image, assets::color_space space)
     {
         release_map(m_albedo);
