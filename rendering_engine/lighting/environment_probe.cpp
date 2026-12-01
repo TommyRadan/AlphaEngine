@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <core/log.hpp>
+#include <core/math/half.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
@@ -234,6 +235,16 @@ namespace
         return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
     }
 
+    // RGBA float texels converted to the binary16 channels an
+    // rgba16_float texture stores: the device uploads texels in the
+    // texture's own format, byte for byte.
+    std::vector<uint16_t> to_half_texels(const std::vector<float>& texels)
+    {
+        std::vector<uint16_t> halves(texels.size());
+        std::transform(texels.begin(), texels.end(), halves.begin(), core::math::float_to_half);
+        return halves;
+    }
+
     // The GPU compute path's three kernels (shaders/passes/ibl_*.comp.glsl)
     // convolve the derived tables directly into storage images. Their
     // shared dir_for_face (shaders/include/ibl_common.glsl) mirrors the CPU
@@ -341,8 +352,9 @@ namespace rendering_engine
 
         for (int face = 0; face < 6; ++face)
         {
-            const std::vector<float>& data = faces[static_cast<size_t>(face)];
-            gpu.write_cube_face(m_skybox, static_cast<gpu::cube_face>(face), data.data(), data.size() * sizeof(float));
+            const std::vector<uint16_t> data = to_half_texels(faces[static_cast<size_t>(face)]);
+            gpu.write_cube_face(
+                m_skybox, static_cast<gpu::cube_face>(face), data.data(), data.size() * sizeof(uint16_t));
         }
         gpu.generate_mipmaps(m_skybox);
     }
@@ -412,10 +424,11 @@ namespace rendering_engine
                     out[3] = 1.0f;
                 }
             }
+            const std::vector<uint16_t> irradiance_halves = to_half_texels(irradiance_face);
             gpu.write_cube_face(m_irradiance,
                                 static_cast<gpu::cube_face>(face),
-                                irradiance_face.data(),
-                                irradiance_face.size() * sizeof(float));
+                                irradiance_halves.data(),
+                                irradiance_halves.size() * sizeof(uint16_t));
         }
 
         // Environment BRDF look-up table: independent of the environment,
@@ -451,7 +464,8 @@ namespace rendering_engine
                 out[3] = 1.0f;
             }
         }
-        gpu.write_texture(m_brdf_lut, brdf_data.data(), brdf_data.size() * sizeof(float));
+        const std::vector<uint16_t> brdf_halves = to_half_texels(brdf_data);
+        gpu.write_texture(m_brdf_lut, brdf_halves.data(), brdf_halves.size() * sizeof(uint16_t));
 
         LOG_INF("Built IBL environment on CPU (skybox %ux%u, irradiance %u, brdf %u)",
                 face_size,

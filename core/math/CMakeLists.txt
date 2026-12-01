@@ -11,6 +11,8 @@ target_sources(alpha_core PRIVATE
     easing.hpp
     frustum.cpp
     frustum.hpp
+    half.cpp
+    half.hpp
     mat3.hpp
     mat4.hpp
     math.cpp

@@ -449,7 +449,9 @@ namespace rendering_engine::gpu
         // image of @c width * @c height texels.
         virtual void write_texture_3d(texture texture_handle, const void* data, size_t size) = 0;
 
-        // Upload pixel data for one face of a cube-map texture.
+        // Upload pixel data for one face of a cube-map texture, laid out
+        // like @ref write_texture: tightly packed texels of the texture's
+        // format, so an @c rgba16_float face takes binary16 channels.
         virtual void write_cube_face(texture texture_handle, cube_face face, const void* data, size_t size) = 0;
 
         // Generate the full mip chain for a previously uploaded
