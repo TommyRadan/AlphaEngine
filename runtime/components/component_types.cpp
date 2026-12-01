@@ -16,8 +16,9 @@
  * - @c "mesh": the mesh as an asset reference (runtime/scene_assets.hpp)
  *   and the material as an object — @c "standard", @c "phong" or
  *   @c "basic", each a description of the material's settings that a load
- *   turns into an instance of the mesh's own. Both are held as the shared
- *   mesh and material, which a clone shares.
+ *   turns into an instance, shared with every live mesh whose material was
+ *   built from an identical description. Both are held as the shared mesh
+ *   and material, which a clone shares.
  * - @c "renderable" and @c "ui_element": registered so they have names,
  *   but what they hold (a mesh source or a UI element built in code) has
  *   no data form yet, so a populated one is saved as a placeholder and left
@@ -39,9 +40,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <core/audio/audio.hpp>
@@ -487,6 +490,36 @@ namespace
         return unknown;
     }
 
+    // A live material built from a description with the key @p key, or the one @p make builds, which is then
+    // shared under that key until its last holder lets go: what acquire_standard_material does for a standard
+    // material, for the built-in types whose settings are the description alone.
+    template<typename Make>
+    std::shared_ptr<rendering_engine::material> shared_material(const std::string& key, Make make)
+    {
+        static std::unordered_map<std::string, std::weak_ptr<rendering_engine::material>> live;
+        if (const auto found = live.find(key); found != live.end())
+        {
+            if (std::shared_ptr<rendering_engine::material> held = found->second.lock())
+            {
+                return held;
+            }
+        }
+        std::shared_ptr<rendering_engine::material> made = make();
+        if (made != nullptr)
+        {
+            live[key] = made;
+        }
+        return made;
+    }
+
+    // The description key of a colour: its 8-bit channels, which is all a material keeps of it.
+    std::string color_key(const core::math::vec4& components)
+    {
+        const assets::color color = to_color(components);
+        return std::to_string(color.r) + "," + std::to_string(color.g) + "," + std::to_string(color.b) + "," +
+               std::to_string(color.a);
+    }
+
     std::shared_ptr<rendering_engine::material> build_material(const runtime::object_value& value,
                                                                const runtime::engine_services* services)
     {
@@ -512,15 +545,22 @@ namespace
             {
                 return nullptr;
             }
-            std::shared_ptr<rendering_engine::phong_material> phong =
-                materials.create_material_as<rendering_engine::phong_material>("phong");
-            if (phong != nullptr)
-            {
-                phong->set_diffuse(to_color(description.diffuse));
-                phong->set_specular(to_color(description.specular));
-                phong->set_shininess(description.shininess);
-            }
-            return phong;
+            char shininess[32];
+            std::snprintf(shininess, sizeof(shininess), "%.9g", static_cast<double>(description.shininess));
+            return shared_material("phong:" + color_key(description.diffuse) + ":" + color_key(description.specular) +
+                                       ":" + shininess,
+                                   [&]() -> std::shared_ptr<rendering_engine::material>
+                                   {
+                                       std::shared_ptr<rendering_engine::phong_material> phong =
+                                           materials.create_material_as<rendering_engine::phong_material>("phong");
+                                       if (phong != nullptr)
+                                       {
+                                           phong->set_diffuse(to_color(description.diffuse));
+                                           phong->set_specular(to_color(description.specular));
+                                           phong->set_shininess(description.shininess);
+                                       }
+                                       return phong;
+                                   });
         }
         if (value.type == "basic")
         {
@@ -529,13 +569,17 @@ namespace
             {
                 return nullptr;
             }
-            std::shared_ptr<rendering_engine::basic_material> basic =
-                materials.create_material_as<rendering_engine::basic_material>("basic");
-            if (basic != nullptr)
-            {
-                basic->set_color(to_color(description.color));
-            }
-            return basic;
+            return shared_material("basic:" + color_key(description.color),
+                                   [&]() -> std::shared_ptr<rendering_engine::material>
+                                   {
+                                       std::shared_ptr<rendering_engine::basic_material> basic =
+                                           materials.create_material_as<rendering_engine::basic_material>("basic");
+                                       if (basic != nullptr)
+                                       {
+                                           basic->set_color(to_color(description.color));
+                                       }
+                                       return basic;
+                                   });
         }
         LOG_WRN("runtime::mesh_component: no material type named '%s'", value.type.c_str());
         return nullptr;
