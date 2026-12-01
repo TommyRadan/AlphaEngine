@@ -91,7 +91,8 @@ namespace rendering_engine
             // The draw's record: its placement, and for a skinned draw where
             // its palette lands in the joint buffer. An instanced draw's
             // record is a placeholder its shaders do not read.
-            gpu_draw_data record = make_draw_data(proxy.world, proxy.normal, proxy.world);
+            const core::math::mat4& previous_world = proxy.has_history ? proxy.previous_world : proxy.world;
+            gpu_draw_data record = make_draw_data(proxy.world, proxy.normal, previous_world);
             if (source.instanced)
             {
                 // One indexed-indirect draw over the shared geometry: the
@@ -122,6 +123,15 @@ namespace rendering_engine
                 m_records.push_back(record);
             }
             draw.drawable = drawable;
+            draw.moved = drawable && !source.instanced && (record.flags & draw_data_flags::moved) != 0;
+        }
+
+        // What every proxy is drawn with this frame is the next frame's
+        // previous state, drawn or not, so a proxy shown again after a while
+        // hidden reports no motion from where it was hidden.
+        for (std::size_t position = 0; position < proxies.size(); ++position)
+        {
+            advance_history(*world.mesh(world.mesh_at(position)));
         }
 
         // Every mesh draw reads its record through the one draw-data group;
@@ -242,7 +252,31 @@ namespace rendering_engine
         record.joint_count = static_cast<uint32_t>(proxy.joints.size());
         record.flags |= draw_data_flags::skinned;
         m_joint_matrices.insert(m_joint_matrices.end(), proxy.joints.begin(), proxy.joints.end());
+
+        // The previous palette, when the proxy was drawn last frame with one
+        // of the same size and the animation has written a new one since:
+        // otherwise the skin did not move and the record repeats the current
+        // palette.
+        const bool previous_palette = proxy.has_history && proxy.previous_joints.size() == proxy.joints.size() &&
+                                      proxy.previous_joints_revision != proxy.joints_revision;
+        if (previous_palette)
+        {
+            record.previous_first_joint = static_cast<uint32_t>(m_joint_matrices.size());
+            m_joint_matrices.insert(m_joint_matrices.end(), proxy.previous_joints.begin(), proxy.previous_joints.end());
+            record.flags |= draw_data_flags::moved;
+        }
         return true;
+    }
+
+    void mesh_draw_builder::advance_history(mesh_proxy& proxy)
+    {
+        proxy.previous_world = proxy.world;
+        if (proxy.previous_joints_revision != proxy.joints_revision || !proxy.has_history)
+        {
+            proxy.previous_joints = proxy.joints;
+            proxy.previous_joints_revision = proxy.joints_revision;
+        }
+        proxy.has_history = true;
     }
 
     bool mesh_draw_builder::upload_draw_data(gpu::device& device)

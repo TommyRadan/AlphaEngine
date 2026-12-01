@@ -184,6 +184,20 @@ namespace rendering_engine
         // matrix per joint, and a stamp that advances with every write.
         std::vector<core::math::mat4> joints;
         uint64_t joints_revision{0};
+
+        // The motion history the velocity pass reprojects through: the
+        // world matrix and the joint palette (with the stamp of the palette
+        // it copies) the proxy was drawn with in the last frame the renderer
+        // built, which @ref mesh_draw_builder advances after each build.
+        // The extraction writes @ref world only when the node's world
+        // version moves, so an unmoved proxy keeps
+        // @ref previous_world == @ref world and reports no motion. Until
+        // the first build (@ref has_history false) the proxy has no
+        // previous frame, and its first frame reports none.
+        core::math::mat4 previous_world{};
+        std::vector<core::math::mat4> previous_joints;
+        uint64_t previous_joints_revision{0};
+        bool has_history{false};
     };
 
     /**
