@@ -64,8 +64,8 @@ namespace rendering_engine
             return;
         }
 
-        m_cull_shader = compile(gpu, "passes/gpu_cull.comp.glsl");
-        m_compact_shader = compile(gpu, "passes/gpu_cull_compact.comp.glsl");
+        m_cull_shader = compile(gpu, "passes/gpu_cull.hlsl");
+        m_compact_shader = compile(gpu, "passes/gpu_cull_compact.hlsl");
 
         const auto entry = [](uint32_t binding, gpu::binding_kind kind)
         {
@@ -310,6 +310,8 @@ namespace rendering_engine
         }
         m_views.counts[0] = m_member_count;
         m_views.counts[1] = static_cast<uint32_t>(batches.size());
+        // The compaction's workgroups along x, which it numbers its batches by.
+        m_views.counts[2] = std::min(static_cast<uint32_t>(batches.size()), max_groups_x);
     }
 
     void gpu_culling::rebuild_groups(gpu::texture pyramid)

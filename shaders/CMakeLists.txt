@@ -27,7 +27,9 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/fog.hlsli
     include/fullscreen.hlsli
     include/gpu_cull.glsl
+    include/gpu_cull.hlsli
     include/ibl_common.glsl
+    include/ibl_common.hlsli
     include/light_clusters.glsl
     include/light_clusters.hlsli
     include/lights.glsl
@@ -54,30 +56,29 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/bloom_blur.hlsl
     passes/bloom_composite.hlsl
     passes/bloom_threshold.hlsl
-    passes/depth_pyramid_copy.comp.glsl
-    passes/depth_pyramid_reduce.comp.glsl
+    passes/depth_pyramid_copy.hlsl
+    passes/depth_pyramid_reduce.hlsl
     passes/exposure_adapt.hlsl
     passes/exposure_downsample.hlsl
     passes/exposure_luminance.hlsl
     passes/exposure_store.hlsl
     passes/fullscreen.hlsl
     passes/fxaa.hlsl
-    passes/gpu_cull.comp.glsl
-    passes/gpu_cull_compact.comp.glsl
-    passes/ibl_brdf_lut.comp.glsl
-    passes/ibl_irradiance.comp.glsl
-    passes/ibl_prefilter.comp.glsl
-    passes/instance_cull.comp.glsl
+    passes/gpu_cull.hlsl
+    passes/gpu_cull_compact.hlsl
+    passes/ibl_brdf_lut.hlsl
+    passes/ibl_irradiance.hlsl
+    passes/ibl_prefilter.hlsl
+    passes/instance_cull.hlsl
     passes/light_cluster_heatmap.hlsl
-    passes/light_clusters.comp.glsl
+    passes/light_clusters.hlsl
     passes/motion_blur.hlsl
     passes/object_velocity.hlsl
-    passes/shadow.vert.glsl
-    passes/shadow_alpha.frag.glsl
-    passes/shadow_alpha.vert.glsl
-    passes/shadow_clear.vert.glsl
-    passes/shadow_instanced.vert.glsl
-    passes/shadow_skinned.vert.glsl
+    passes/shadow.hlsl
+    passes/shadow_alpha.hlsl
+    passes/shadow_clear.hlsl
+    passes/shadow_instanced.hlsl
+    passes/shadow_skinned.hlsl
     passes/skybox.hlsl
     passes/taa_resolve.hlsl
     passes/tint.hlsl

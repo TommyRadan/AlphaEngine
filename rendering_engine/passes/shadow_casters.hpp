@@ -45,7 +45,7 @@ namespace rendering_engine
      * group and the draw index, so its layout matches the other casters'.
      * This
      * pipeline reads the same stream through
-     * @c shaders/passes/shadow_instanced.vert.glsl, so instanced batches
+     * @c shaders/passes/shadow_instanced.hlsl, so instanced batches
      * cast with the same light view-projection and fixed-function state as
      * every other caster.
      */
@@ -79,7 +79,7 @@ namespace rendering_engine
      * record points at its joint palette in the draw-data group at slot 1;
      * the pipeline reads the position, joint indices and weights of the
      * skinned record (@c assets::vertex_position_uv_normal_tangent_skin)
-     * through @c shaders/passes/shadow_skinned.vert.glsl, which skins the
+     * through @c shaders/passes/shadow_skinned.hlsl, which skins the
      * vertex as the standard material's skinning variant does.
      */
     struct skinned_shadow_pipeline
@@ -110,8 +110,8 @@ namespace rendering_engine
      * the standard material's @c ALPHA_TEST variant) is cut out of the
      * shadow map as the scene pass cuts it out of the image: this pipeline
      * reads the texture coordinate beside the position
-     * (@c shaders/passes/shadow_alpha.vert.glsl) and discards in a fragment
-     * stage below the material's cutoff (@c shadow_alpha.frag.glsl). It
+     * (@c shaders/passes/shadow_alpha.hlsl) and discards in a fragment
+     * stage below the material's cutoff (@c shadow_alpha.hlsl). It
      * binds the light group at slot 0, the draw-data group at slot 1 and the
      * caster's own per-material group at slot 2, so it is built against
      * that group's layout: on the

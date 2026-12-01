@@ -245,7 +245,7 @@ namespace
         return halves;
     }
 
-    // The GPU compute path's three kernels (shaders/passes/ibl_*.comp.glsl)
+    // The GPU compute path's three kernels (shaders/passes/ibl_*.hlsl)
     // convolve the derived tables directly into storage images. Their
     // shared dir_for_face (shaders/include/ibl_common.glsl) mirrors the CPU
     // @ref dir_for_face_uv so the hardware samplerCube and the written
@@ -558,17 +558,17 @@ namespace rendering_engine
         gpu::bind_group_layout_descriptor irr_layout{};
         irr_layout.entries.push_back(sampler_entry(0));
         irr_layout.entries.push_back(image_entry(1));
-        const auto [irr_pipe, irr_bgl] = make_compute("passes/ibl_irradiance.comp.glsl", irr_layout);
+        const auto [irr_pipe, irr_bgl] = make_compute("passes/ibl_irradiance.hlsl", irr_layout);
 
         gpu::bind_group_layout_descriptor pre_layout{};
         pre_layout.entries.push_back(sampler_entry(0));
         pre_layout.entries.push_back(image_entry(1));
         pre_layout.entries.push_back(ubo_entry(2));
-        const auto [pre_pipe, pre_bgl] = make_compute("passes/ibl_prefilter.comp.glsl", pre_layout);
+        const auto [pre_pipe, pre_bgl] = make_compute("passes/ibl_prefilter.hlsl", pre_layout);
 
         gpu::bind_group_layout_descriptor brdf_layout{};
         brdf_layout.entries.push_back(image_entry(0));
-        const auto [brdf_pipe, brdf_bgl] = make_compute("passes/ibl_brdf_lut.comp.glsl", brdf_layout);
+        const auto [brdf_pipe, brdf_bgl] = make_compute("passes/ibl_brdf_lut.hlsl", brdf_layout);
 
         m_irradiance = storage_texture(gpu::texture_dimension::cube, irradiance_size, false);
         m_prefiltered = storage_texture(gpu::texture_dimension::cube, face_size, true);

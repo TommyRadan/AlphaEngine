@@ -1047,10 +1047,11 @@ namespace rendering_engine::gpu::backend::vulkan
         VkImageViewCreateInfo vi{};
         vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vi.image = tex.image;
-        // The view type matches the GLSL image dimensionality: an
-        // @c imageCube cube level (every face through one view), an
-        // @c image2DArray level, or an @c image2D / @c image3D slice.
-        vi.viewType = sampled_view_type(tex);
+        // The view type matches the shader's image dimensionality: a cube
+        // level is written face by face as the layers of a 2D array (HLSL's
+        // RWTexture2DArray, there being no writable cube), every face through
+        // one view; an array level likewise; a 2D or 3D level as itself.
+        vi.viewType = tex.is_cube ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : sampled_view_type(tex);
         vi.format = tex.vk_format;
         vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         vi.subresourceRange.baseMipLevel = level;

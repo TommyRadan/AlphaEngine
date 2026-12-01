@@ -184,7 +184,7 @@ namespace rendering_engine
         // Vertex stage only: with no colour attachment there is nothing
         // for a fragment stage to write, and the rasteriser writes the
         // depth the lit materials sample.
-        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/shadow.vert.glsl", gpu::shader_stage::vertex);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/shadow.hlsl", gpu::shader_stage::vertex);
 
         // Light-frame layout (slot 0): a tile's view-projection block,
         // uploaded every frame and bound by offset.
@@ -240,8 +240,7 @@ namespace rendering_engine
         gpu::vertex_buffer_layout clear_layout{};
         clear_layout.stride = sizeof(float) * 2;
         clear_layout.attributes.push_back({0, 2, gpu::scalar_type::float32, 0});
-        m_clear_shader =
-            gpu::create_library_shader_module(gpu, "passes/shadow_clear.vert.glsl", gpu::shader_stage::vertex);
+        m_clear_shader = gpu::create_library_shader_module(gpu, "passes/shadow_clear.hlsl", gpu::shader_stage::vertex);
         gpu::pipeline_descriptor clear_descriptor{};
         clear_descriptor.vertex_shader = m_clear_shader;
         clear_descriptor.vertex_buffers.push_back(clear_layout);

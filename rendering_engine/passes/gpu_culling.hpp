@@ -84,9 +84,9 @@ namespace rendering_engine
      * its render pass, issues each batch with @ref draw: one
      * @c draw_indexed_indirect_count over the batch's records, its draw
      * count read from the buffer the dispatch wrote. A dispatch tests every
-     * member against its view (shaders/passes/gpu_cull.comp.glsl), then
+     * member against its view (shaders/passes/gpu_cull.hlsl), then
      * gathers each batch's kept members, in order, into the batch's records
-     * (gpu_cull_compact.comp.glsl); a draw names its record by its first
+     * (gpu_cull_compact.hlsl); a draw names its record by its first
      * instance. The records and counts come in two sets, so a two-phase
      * pass draws its first phase from one while the second phase's dispatch
      * writes the other.

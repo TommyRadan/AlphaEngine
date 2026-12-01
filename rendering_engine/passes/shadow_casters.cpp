@@ -20,14 +20,14 @@
 
 namespace
 {
-    // Vertex attribute locations shared with shaders/passes/shadow_instanced.vert.glsl:
+    // Vertex attribute locations shared with shaders/passes/shadow_instanced.hlsl:
     // the geometry position at 0, then the four model-matrix columns of the
     // per-instance record. The record's trailing tint is not declared —
     // the depth-only stage never reads it.
     constexpr uint32_t position_location = 0;
     constexpr uint32_t model_column0_location = 1;
 
-    // Vertex attribute locations shared with shaders/passes/shadow_skinned.vert.glsl
+    // Vertex attribute locations shared with shaders/passes/shadow_skinned.hlsl
     // and the standard material's skinning variant: the joint indices and
     // the weights of the skinned record.
     constexpr uint32_t joints_location = 4;
@@ -37,7 +37,7 @@ namespace
     // in the shadow stages).
     constexpr uint32_t draw_slot = 1;
 
-    // Locations shared with shaders/passes/shadow_alpha.vert.glsl, and the
+    // Locations shared with shaders/passes/shadow_alpha.hlsl, and the
     // texture coordinate's offset in every record a standard material
     // reads (each starts with a position and a uv).
     constexpr uint32_t alpha_uv_location = 1;
@@ -71,7 +71,7 @@ namespace rendering_engine
         instanced_shadow_pipeline instanced{};
 
         instanced.vertex_shader =
-            gpu::create_library_shader_module(device, "passes/shadow_instanced.vert.glsl", gpu::shader_stage::vertex);
+            gpu::create_library_shader_module(device, "passes/shadow_instanced.hlsl", gpu::shader_stage::vertex);
 
         // Slot 0: the shared geometry, position only, stride supplied per
         // draw (the renderables' records differ in width).
@@ -139,7 +139,7 @@ namespace rendering_engine
         skinned_shadow_pipeline skinned{};
 
         skinned.vertex_shader =
-            gpu::create_library_shader_module(device, "passes/shadow_skinned.vert.glsl", gpu::shader_stage::vertex);
+            gpu::create_library_shader_module(device, "passes/shadow_skinned.hlsl", gpu::shader_stage::vertex);
 
         // Slot 0: the skinned record's position, joint indices (four
         // uint16 values read as a uvec4) and weights; the stride comes with
@@ -217,12 +217,12 @@ namespace rendering_engine
         if (!alpha.vertex_shader.valid())
         {
             alpha.vertex_shader =
-                gpu::create_library_shader_module(device, "passes/shadow_alpha.vert.glsl", gpu::shader_stage::vertex);
+                gpu::create_library_shader_module(device, "passes/shadow_alpha.hlsl", gpu::shader_stage::vertex);
         }
         if (!alpha.fragment_shader.valid())
         {
             alpha.fragment_shader =
-                gpu::create_library_shader_module(device, "passes/shadow_alpha.frag.glsl", gpu::shader_stage::fragment);
+                gpu::create_library_shader_module(device, "passes/shadow_alpha.hlsl", gpu::shader_stage::fragment);
         }
 
         // Slot 0: position and uv, stride supplied per draw like the

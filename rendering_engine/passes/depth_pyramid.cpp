@@ -89,10 +89,10 @@ namespace rendering_engine
             gpu,
             m_copy_shader,
             m_copy_layout,
-            "passes/depth_pyramid_copy.comp.glsl",
+            "passes/depth_pyramid_copy.hlsl",
             {compute_entry(gpu::shader_bindings::depth_pyramid_source, gpu::binding_kind::texture), write_level});
         m_reduce_pipeline = make_pipeline(
-            gpu, m_reduce_shader, m_reduce_layout, "passes/depth_pyramid_reduce.comp.glsl", {read_level, write_level});
+            gpu, m_reduce_shader, m_reduce_layout, "passes/depth_pyramid_reduce.hlsl", {read_level, write_level});
     }
 
     depth_pyramid::~depth_pyramid()
