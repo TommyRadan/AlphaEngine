@@ -263,6 +263,8 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     smoke "smoke" "$log_dir/smoke.log" "$frames" --
     smoke "smoke (sync validation)" "$log_dir/smoke-sync.log" "$frames" -- \
         VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+    smoke "smoke (async compute, sync)" "$log_dir/smoke-async.log" "$demo_frames" -- \
+        VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT ALPHAENGINE_ASYNC_COMPUTE=on
     for project in "${demo_projects[@]}"; do
         smoke "smoke $project" "$log_dir/smoke-$project.log" "$demo_frames" "$project" --
         smoke "smoke $project (sync)" "$log_dir/smoke-$project-sync.log" "$demo_frames" "$project" -- \
