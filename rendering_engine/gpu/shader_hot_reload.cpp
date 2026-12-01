@@ -125,19 +125,26 @@ namespace rendering_engine::gpu
 
 #if defined(ALPHAENGINE_TOOLS)
     shader_hot_reload::shader_hot_reload(device& device, std::filesystem::path root)
-        : m_device(&device), m_watcher(std::move(root)), m_last_scan(std::chrono::steady_clock::now())
+        : m_device(&device), m_last_scan(std::chrono::steady_clock::now())
     {
         assert(installed_reload == nullptr && "only one shader_hot_reload may be installed at a time");
         installed_reload = this;
 
-        m_root_prefix = m_watcher.root().generic_string();
+        if (root.empty())
+        {
+            LOG_INF("Shader hot reload: watching the asset shaders (polled every %lld ms)",
+                    static_cast<long long>(poll_interval.count()));
+            return;
+        }
+        m_watcher.emplace(std::move(root));
+        m_root_prefix = m_watcher->root().generic_string();
         if (!m_root_prefix.empty() && m_root_prefix.back() != '/')
         {
             m_root_prefix += '/';
         }
-        LOG_INF("Shader hot reload: watching %s (%zu files, polled every %lld ms)",
-                m_watcher.root().string().c_str(),
-                m_watcher.tracked_count(),
+        LOG_INF("Shader hot reload: watching %s (%zu files) and the asset shaders (polled every %lld ms)",
+                m_watcher->root().string().c_str(),
+                m_watcher->tracked_count(),
                 static_cast<long long>(poll_interval.count()));
     }
 
@@ -178,11 +185,15 @@ namespace rendering_engine::gpu
         }
         m_last_scan = now;
 
-        const std::vector<core::os::file_change> changes = m_watcher.poll();
-        if (changes.empty())
+        // The next compile that reads a changed file must see the edit
+        // (or, for a removed file, the copy the library falls back to).
+        for (std::string& path : shader_library::changed_asset_paths())
         {
-            return;
+            shader_library::refresh(path);
+            m_pending.insert(std::move(path));
         }
+        const std::vector<core::os::file_change> changes =
+            m_watcher.has_value() ? m_watcher->poll() : std::vector<core::os::file_change>{};
         for (const core::os::file_change& change : changes)
         {
             // The watcher spells each file <root>/<relative>, so the
@@ -193,8 +204,6 @@ namespace rendering_engine::gpu
                 continue;
             }
             std::string path = file.substr(m_root_prefix.size());
-            // The next compile that reads the file must see the edit (or,
-            // for a removed file, the embedded copy again).
             shader_library::refresh(path);
             m_pending.insert(std::move(path));
         }
