@@ -12,6 +12,7 @@
 
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <rendering_engine/gpu/shader_compiler.hpp>
 
 int main(int argc, char** argv)
 {
@@ -23,6 +24,9 @@ int main(int argc, char** argv)
     {
         core::logging::configure_levels(*spec);
     }
+
+    // The shader tests compile their sources in every configuration; the tests link no precompiled variants.
+    rendering_engine::gpu::set_runtime_shader_compilation(true);
 
     doctest::Context context{argc, argv};
     return context.run();

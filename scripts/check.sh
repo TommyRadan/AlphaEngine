@@ -22,9 +22,10 @@
 #   --frames <n>     smoke-run length in frames (default: 300, as in CI)
 #   --demos          also smoke-run every project under projects/ besides the default one,
 #                    with validation and with synchronization validation, for 120 frames as in CI
-#   --release        also build the release preset and smoke-run the default project without
-#                    the validation layer, as CI's release smoke job does; Binaries/ then holds
-#                    the Release AlphaEngine
+#   --release        also build the release preset and smoke-run the default project (with --demos,
+#                    every project) without the validation layer, failing a run that loads the
+#                    shader compiler, as CI's release smoke job does; Binaries/ then holds the
+#                    Release AlphaEngine
 #   --capture <dir>  also write a reproducible capture into <dir>: a screenshot and the
 #                    per-frame statistics of each project run (AlphaEngine.* for the default,
 #                    <project>.* for the rest), at a fixed 1/60 s frame time; compare two with
@@ -247,6 +248,10 @@ fi
 # The executable a smoke run starts: AlphaEngine, or AlphaEditor for the standalone editor's runs
 # (smoke_binary=AlphaEditor smoke ...).
 smoke_binary=AlphaEngine
+# Every smoke run records the shader variants it compiles here, which the check below holds shaders/variants.json
+# (the variants a Release build precompiles) to.
+shader_variants="$log_dir/shader-variants.jsonl"
+rm -f "$shader_variants"
 smoke() { # name log frames [project name, or an absolute project directory] -- [extra env...]
     local name=$1 log=$2 run_frames=$3 project_args=()
     shift 3
@@ -258,7 +263,8 @@ smoke() { # name log frames [project name, or an absolute project directory] -- 
         shift
     fi
     shift
-    if env VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation "$@" VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
+    if env VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation ALPHAENGINE_SHADER_VARIANTS_OUT="$shader_variants" "$@" \
+        VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
         ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
         xvfb-run -a "./Binaries/$smoke_binary" "${project_args[@]}" --width 640 --height 360 --frames "$run_frames" \
         --fail-on-error > "$log" 2>&1; then
@@ -337,6 +343,13 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
             record "cook lod" FAIL "see ${log_dir#"$repo_root"/}/cook-lod.log"
         fi
     fi
+    # A variant these runs compiled that shaders/variants.json does not list is one a Release build fails on.
+    if python3 scripts/record_shader_variants.py --check "$shader_variants" > "$log_dir/shader-variants.log" 2>&1; then
+        record "shader variants" pass "every variant the runs compiled is in shaders/variants.json"
+    else
+        head -20 "$log_dir/shader-variants.log"
+        record "shader variants" FAIL "run scripts/record_shader_variants.py ${shader_variants#"$repo_root"/}"
+    fi
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"
 fi
@@ -378,7 +391,18 @@ if [ "$release" = 1 ] && [ "$run_build" = 1 ]; then
         record "build (release)" pass "AlphaEngine"
         if [ "$run_smoke" = 1 ]; then
             section "release smoke run"
-            smoke "smoke (release)" "$log_dir/smoke-release.log" "$frames" -- VK_INSTANCE_LAYERS=
+            # A Release build runs on the shader variants it compiled and never loads the shader compiler.
+            release_smoke() { # name log frames [project] --
+                smoke "$@" VK_INSTANCE_LAYERS=
+                if grep -q 'Shader compiler: DXC from' "$2"; then
+                    record "$1" FAIL "loaded the shader compiler"
+                fi
+            }
+            release_smoke "smoke (release)" "$log_dir/smoke-release.log" "$frames" --
+            for project in "${demo_projects[@]}"; do
+                release_smoke "smoke $project (release)" "$log_dir/smoke-$project-release.log" "$demo_frames" \
+                    "$project" --
+            done
         fi
     else
         grep -E 'error|FAILED' "$log_dir/build-release.log" "$log_dir/configure-release.log" | head -20

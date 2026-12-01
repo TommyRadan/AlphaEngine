@@ -191,6 +191,12 @@ add_executable(alpha_tests EXCLUDE_FROM_ALL)
 # The engine depends on it, so every build of the engine has its cook.
 add_executable(alpha_cook)
 target_sources(alpha_cook PRIVATE assets/cook_main.cpp)
+# alpha_shaderc is the build's shader compiler (rendering_engine/gpu/
+# shaderc_main.cpp): it compiles the shader variants shaders/variants.json
+# lists into the table a build without runtime shader compilation links
+# (see shaders/CMakeLists.txt).
+add_executable(alpha_shaderc)
+target_sources(alpha_shaderc PRIVATE rendering_engine/gpu/shaderc_main.cpp)
 
 # The module dependencies. A module's public headers use the types of the
 # modules it links PUBLIC, so those reach its dependents as well: the
@@ -232,6 +238,7 @@ target_link_libraries(AlphaEditor PRIVATE alpha_game)
 # controller), which compiles in every configuration.
 target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app alpha_editor)
 target_link_libraries(alpha_cook PRIVATE alpha_assets)
+target_link_libraries(alpha_shaderc PRIVATE alpha_rhi)
 add_dependencies(AlphaEngine alpha_cook)
 add_dependencies(AlphaEditor alpha_cook)
 
@@ -302,7 +309,7 @@ endfunction()
 
 foreach(target IN ITEMS
         alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
-        AlphaEngine AlphaEditor alpha_tests alpha_cook)
+        AlphaEngine AlphaEditor alpha_tests alpha_cook alpha_shaderc)
     alpha_target_settings(${target})
 endforeach()
 
@@ -374,6 +381,14 @@ file(GENERATE OUTPUT "$<TARGET_FILE_DIR:AlphaEngine>/project.json" CONTENT "${AL
 # C++ rebuild (ALPHAENGINE_SHADER_DIR overrides the location).
 add_subdirectory(shaders)
 target_link_libraries(alpha_rhi PRIVATE shader_registry)
+# The precompiled shader variants: the executables a project runs in link
+# the table the build compiles (empty in the tools configurations), and
+# the targets that always compile at run time, the unit tests and the
+# shader compiler itself, the empty one.
+target_link_libraries(AlphaEngine PRIVATE alpha_shader_table)
+target_link_libraries(AlphaEditor PRIVATE alpha_shader_table)
+target_link_libraries(alpha_tests PRIVATE alpha_shader_table_none)
+target_link_libraries(alpha_shaderc PRIVATE alpha_shader_table_none)
 target_compile_definitions(alpha_rhi PRIVATE
     $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_SHADER_SOURCE_DIR="${CMAKE_SOURCE_DIR}/shaders">)
 
@@ -903,7 +918,7 @@ if(ALPHAENGINE_LTO)
     if(ALPHAENGINE_LTO_SUPPORTED)
         foreach(target IN ITEMS
                 alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
-                shader_registry AlphaEngine AlphaEditor alpha_tests alpha_cook)
+                shader_registry AlphaEngine AlphaEditor alpha_tests alpha_cook alpha_shaderc)
             set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
         endforeach()
     else()

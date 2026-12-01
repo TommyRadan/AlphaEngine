@@ -17,6 +17,7 @@ target_sources(alpha_rhi PRIVATE
     overlay_renderer.cpp
     overlay_renderer.hpp
     pipeline.hpp
+    precompiled_shaders.hpp
     render_target.hpp
     resource_state.cpp
     resource_state.hpp
