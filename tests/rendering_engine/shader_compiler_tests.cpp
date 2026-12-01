@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <core/vfs/vfs.hpp>
+#include <rendering_engine/gpu/shader_bindings.hpp>
+#include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/gpu/shader_library.hpp>
+#include <tests/support/test_support.hpp>
+
+namespace
+{
+    namespace gpu = rendering_engine::gpu;
+    namespace shader_library = rendering_engine::gpu::shader_library;
+
+    constexpr uint32_t spirv_magic = 0x07230203u;
+    constexpr uint32_t op_entry_point = 15;
+    constexpr uint32_t op_decorate = 71;
+    constexpr uint32_t op_member_decorate = 72;
+    constexpr uint32_t decoration_offset = 35;
+    constexpr uint32_t decoration_binding = 33;
+    constexpr uint32_t decoration_descriptor_set = 34;
+
+    // Every value an OpDecorate of the given decoration carries in a module.
+    std::vector<uint32_t> decorations(const std::vector<uint32_t>& spirv, uint32_t decoration)
+    {
+        std::vector<uint32_t> values;
+        std::size_t word = 5;
+        while (word < spirv.size())
+        {
+            const uint32_t count = spirv[word] >> 16u;
+            const uint32_t opcode = spirv[word] & 0xFFFFu;
+            if (count == 0)
+            {
+                break;
+            }
+            if (opcode == op_decorate && count >= 4 && spirv[word + 2] == decoration)
+            {
+                values.push_back(spirv[word + 3]);
+            }
+            word += count;
+        }
+        return values;
+    }
+
+    // Every member offset an OpMemberDecorate gives in a module, in the
+    // order they appear.
+    std::vector<uint32_t> member_offsets(const std::vector<uint32_t>& spirv)
+    {
+        std::vector<uint32_t> offsets;
+        std::size_t word = 5;
+        while (word < spirv.size())
+        {
+            const uint32_t count = spirv[word] >> 16u;
+            const uint32_t opcode = spirv[word] & 0xFFFFu;
+            if (count == 0)
+            {
+                break;
+            }
+            if (opcode == op_member_decorate && count >= 5 && spirv[word + 3] == decoration_offset)
+            {
+                offsets.push_back(spirv[word + 4]);
+            }
+            word += count;
+        }
+        return offsets;
+    }
+
+    // The name of the module's first OpEntryPoint, or empty.
+    std::string entry_point_name(const std::vector<uint32_t>& spirv)
+    {
+        std::size_t word = 5;
+        while (word < spirv.size())
+        {
+            const uint32_t count = spirv[word] >> 16u;
+            const uint32_t opcode = spirv[word] & 0xFFFFu;
+            if (count == 0)
+            {
+                break;
+            }
+            if (opcode == op_entry_point && count >= 4)
+            {
+                // The name's UTF-8 bytes follow the execution model and the
+                // function's id, null-terminated, four to a word.
+                std::string name;
+                for (std::size_t i = word + 3; i < word + count; ++i)
+                {
+                    for (uint32_t shift = 0; shift < 32; shift += 8)
+                    {
+                        const auto c = static_cast<char>((spirv[i] >> shift) & 0xFFu);
+                        if (c == '\0')
+                        {
+                            return name;
+                        }
+                        name += c;
+                    }
+                }
+                return name;
+            }
+            word += count;
+        }
+        return {};
+    }
+
+    bool contains(const std::vector<uint32_t>& values, uint32_t value)
+    {
+        for (const uint32_t v : values)
+        {
+            if (v == value)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // A content root mounted as the VFS root for the test's length, its
+    // shaders dropped from the library on both ends.
+    struct content_fixture
+    {
+        explicit content_fixture(std::vector<std::string> paths) : touched(std::move(paths))
+        {
+            REQUIRE(core::default_vfs().mount_count() == 0);
+            core::default_vfs().mount_directory(directory.path());
+            forget();
+        }
+
+        ~content_fixture()
+        {
+            core::default_vfs().unmount_all();
+            forget();
+        }
+
+        content_fixture(const content_fixture&) = delete;
+        content_fixture& operator=(const content_fixture&) = delete;
+
+        void write_shader(std::string_view path, std::string_view text) const
+        {
+            directory.write_file(std::string{shader_library::asset_directory} + std::string{path}, text);
+            shader_library::refresh(path);
+        }
+
+        void forget() const
+        {
+            for (const std::string& path : touched)
+            {
+                shader_library::refresh(path);
+            }
+            (void)shader_library::changed_asset_paths();
+        }
+
+        tests::temporary_directory directory;
+        std::vector<std::string> touched;
+    };
+
+    constexpr std::string_view solid_pixel_shader = "float4 ps_main() : SV_Target0\n"
+                                                    "{\n"
+                                                    "    return float4(1.0, 0.5, 0.25, 1.0);\n"
+                                                    "}\n";
+} // namespace
+
+TEST_CASE("shader compiler: a library path's extension names its language")
+{
+    CHECK(gpu::shader_language_of("materials/standard.hlsl") == gpu::shader_language::hlsl);
+    CHECK(gpu::shader_language_of("include/brdf.hlsli") == gpu::shader_language::hlsl);
+    CHECK(gpu::shader_language_of("materials/standard.frag.glsl") == gpu::shader_language::glsl);
+    CHECK(gpu::shader_language_of("game/water.frag") == gpu::shader_language::glsl);
+}
+
+TEST_CASE("shader compiler: every stage has its HLSL entry point")
+{
+    CHECK(gpu::default_entry_point(gpu::shader_stage::vertex) == "vs_main");
+    CHECK(gpu::default_entry_point(gpu::shader_stage::fragment) == "ps_main");
+    CHECK(gpu::default_entry_point(gpu::shader_stage::compute) == "cs_main");
+}
+
+TEST_CASE("shader compiler: DXC compiles HLSL to SPIR-V from the stage's entry point")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    const std::vector<uint32_t> spirv =
+        gpu::compile_hlsl_to_spirv(solid_pixel_shader, gpu::shader_stage::fragment, gpu::shader_compile_options{});
+    REQUIRE(spirv.size() > 5);
+    CHECK(spirv.front() == spirv_magic);
+    // The backend creates every stage from the module's "main".
+    CHECK(entry_point_name(spirv) == "main");
+
+    gpu::shader_compile_options named{};
+    named.entry_point = "ps_main";
+    CHECK(gpu::compile_hlsl_to_spirv(solid_pixel_shader, gpu::shader_stage::fragment, named).front() == spirv_magic);
+}
+
+TEST_CASE("shader compiler: an HLSL compile takes its definitions")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    const std::string_view source = "#ifndef TINT\n"
+                                    "#error TINT is not defined\n"
+                                    "#endif\n"
+                                    "float4 ps_main() : SV_Target0\n"
+                                    "{\n"
+                                    "    return float4(TINT, TINT, TINT, 1.0);\n"
+                                    "}\n";
+    gpu::shader_compile_options options{};
+    options.name = "tint.hlsl";
+    CHECK_THROWS_AS(gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, options), std::runtime_error);
+
+    options.defines = {{"TINT", "0.5"}};
+    CHECK(gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, options).front() == spirv_magic);
+}
+
+TEST_CASE("shader compiler: a failed HLSL compile throws DXC's diagnostics with the shader's name and stage")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    gpu::shader_compile_options options{};
+    options.name = "broken.hlsl";
+    std::string message;
+    try
+    {
+        (void)gpu::compile_hlsl_to_spirv(
+            "float4 ps_main() : SV_Target0 { return undeclared_value; }\n", gpu::shader_stage::fragment, options);
+    }
+    catch (const std::runtime_error& error)
+    {
+        message = error.what();
+    }
+    CHECK(message.find("broken.hlsl") != std::string::npos);
+    CHECK(message.find("fragment") != std::string::npos);
+    CHECK(message.find("undeclared_value") != std::string::npos);
+}
+
+TEST_CASE("shader compiler: an HLSL library shader includes by library path and binds through bindings.hlsli")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    const content_fixture content{{"game/tint.hlsl", "game/include/tint_common.hlsli"}};
+    content.write_shader("game/include/tint_common.hlsli",
+                         "#include \"include/bindings.hlsli\"\n"
+                         "struct tint_constants\n"
+                         "{\n"
+                         "    float4 color;\n"
+                         "};\n"
+                         "[[vk::binding(BINDING_PER_FRAME, 0)]] ConstantBuffer<tint_constants> u_tint;\n");
+    content.write_shader("game/tint.hlsl",
+                         "#include \"game/include/tint_common.hlsli\"\n"
+                         "float4 ps_main() : SV_Target0\n"
+                         "{\n"
+                         "    return u_tint.color;\n"
+                         "}\n");
+
+    const std::vector<uint32_t> spirv = gpu::compile_library_shader("game/tint.hlsl", gpu::shader_stage::fragment);
+    REQUIRE(spirv.size() > 5);
+    CHECK(spirv.front() == spirv_magic);
+    CHECK(contains(decorations(spirv, decoration_binding), gpu::shader_bindings::per_frame));
+    CHECK(contains(decorations(spirv, decoration_descriptor_set), 0));
+
+    const std::vector<std::string> files = gpu::shader_dependencies("game/tint.hlsl");
+    CHECK(files ==
+          std::vector<std::string>{"game/tint.hlsl", "game/include/tint_common.hlsli", "include/bindings.hlsli"});
+}
+
+TEST_CASE("shader compiler: an include the library does not hold fails the HLSL compile")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    gpu::shader_compile_options options{};
+    options.name = "missing.hlsl";
+    CHECK_THROWS_AS(gpu::compile_hlsl_to_spirv("#include \"include/not_there.hlsli\"\n"
+                                               "float4 ps_main() : SV_Target0 { return 0; }\n",
+                                               gpu::shader_stage::fragment,
+                                               options),
+                    std::runtime_error);
+}
+
+TEST_CASE("shader compiler: the disk cache serves a repeated HLSL compile and keys on the entry point")
+{
+    const tests::temporary_directory cache_directory;
+    gpu::set_shader_cache_directory(cache_directory.path());
+
+    const std::string_view source = "float4 ps_main() : SV_Target0 { return 1.0; }\n"
+                                    "float4 ps_other() : SV_Target0 { return 0.5; }\n";
+    const gpu::shader_cache_stats before = gpu::shader_cache_statistics();
+    const std::vector<uint32_t> first =
+        gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
+    const std::vector<uint32_t> second =
+        gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
+    gpu::shader_compile_options other{};
+    other.entry_point = "ps_other";
+    const std::vector<uint32_t> third = gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, other);
+    const gpu::shader_cache_stats after = gpu::shader_cache_statistics();
+
+    gpu::set_shader_cache_directory({});
+
+    CHECK(first == second);
+    CHECK(first != third);
+    CHECK(after.hits - before.hits == 1);
+    CHECK(after.misses - before.misses == 2);
+}
+
+TEST_CASE("shader compiler: HLSL buffers follow the std140 layout the C++ side writes")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    // DXC's relaxed packing would put b at 4; std140 aligns a float3 to 16.
+    const std::vector<uint32_t> spirv =
+        gpu::compile_hlsl_to_spirv("struct block\n"
+                                   "{\n"
+                                   "    float a;\n"
+                                   "    float3 b;\n"
+                                   "    float2 c;\n"
+                                   "};\n"
+                                   "[[vk::binding(0, 0)]] ConstantBuffer<block> u_block;\n"
+                                   "float4 ps_main() : SV_Target0\n"
+                                   "{\n"
+                                   "    return float4(u_block.b, u_block.a + u_block.c.x);\n"
+                                   "}\n",
+                                   gpu::shader_stage::fragment,
+                                   gpu::shader_compile_options{});
+    CHECK(member_offsets(spirv) == std::vector<uint32_t>{0, 16, 32});
+}

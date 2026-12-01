@@ -11,10 +11,11 @@
  * it. Vulkan itself only requires uniqueness within a set.
  *
  * This header is the single owner of that table. The build generates
- * @c shaders/include/bindings.glsl from it (see
- * @c cmake/generate_shader_bindings.cmake): each constant below becomes
- * a @c BINDING_<NAME> macro, so a shader spells
- * @c layout(set = 0, binding = BINDING_PER_FRAME) and the C++ side spells
+ * @c shaders/include/bindings.glsl and @c shaders/include/bindings.hlsli
+ * from it (see @c cmake/generate_shader_bindings.cmake): each constant
+ * below becomes a @c BINDING_<NAME> macro, so a GLSL shader spells
+ * @c layout(set = 0, binding = BINDING_PER_FRAME), an HLSL one
+ * @c [[vk::binding(BINDING_PER_FRAME, 0)]], and the C++ side spells
  * @c shader_bindings::per_frame, and the two can never drift apart.
  *
  * Only lines of the exact form @c constexpr uint32_t name = N; are

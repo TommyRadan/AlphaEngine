@@ -3,23 +3,28 @@
 
 /**
  * @file shader_compiler.hpp
- * @brief GLSL-to-SPIR-V compilation entry point, backed by glslang.
+ * @brief Shader compilation to SPIR-V: GLSL through glslang, HLSL through DXC.
  *
- * The engine authors vanilla GLSL with Vulkan-style
- * @c layout(set, binding) annotations and ships SPIR-V byte blobs, which
- * the Vulkan backend turns into shader modules.
+ * The engine ships SPIR-V byte blobs, which the Vulkan backend turns into
+ * shader modules. A library shader's language follows its extension
+ * (@ref shader_language_of): @c .hlsl and @c .hlsli are HLSL, compiled by
+ * DXC (loaded at run time, see @c shader_compiler_dxc.hpp) from the entry
+ * point its stage names (@ref default_entry_point), and anything else is
+ * GLSL with Vulkan-style @c layout(set, binding) annotations, compiled by
+ * glslang.
  *
  * Sources may @c #include other shaders by their @ref shader_library
- * path (@c #include "include/fog.glsl"); the compiler installs an
- * includer that resolves them from the library, and enables
- * @c GL_GOOGLE_include_directive on the shader's behalf. Preprocessor
+ * path (@c #include "include/fog.glsl"); both compilers are handed an
+ * include handler that resolves them from the library (glslang with
+ * @c GL_GOOGLE_include_directive enabled on the shader's behalf). Preprocessor
  * definitions for variants are injected through
  * @ref shader_compile_options::defines.
  *
  * Compiled blobs are cached on disk keyed by a digest of the source,
- * every file it (transitively) includes, the defines, the stage and the
- * glslang version, so a launch that compiles what a previous launch
- * compiled reads the SPIR-V back instead of running glslang. The cache
+ * every file it (transitively) includes, the defines, the stage, the entry
+ * point and the compiler with its version, so a launch that compiles what
+ * a previous launch compiled reads the SPIR-V back instead of running the
+ * compiler. The cache
  * lives in the directory @ref set_default_shader_cache_directory names (the
  * engine passes the @c shader_cache directory of its per-user preference
  * directory) unless @c ALPHAENGINE_SHADER_CACHE names another directory or is
@@ -48,11 +53,33 @@ namespace rendering_engine::gpu
     /** @brief Preprocessor definitions, each a (name, value) pair; an empty value defines a flag. */
     using shader_defines = std::vector<std::pair<std::string, std::string>>;
 
-    /** @brief Options for @ref compile_glsl_to_spirv. */
+    /** @brief The language a shader source is written in. */
+    enum class shader_language
+    {
+        glsl,
+        hlsl,
+    };
+
+    /** @brief The language of the library shader at @p path: HLSL for @c .hlsl and @c .hlsli, GLSL otherwise. */
+    shader_language shader_language_of(std::string_view path);
+
+    /**
+     * @brief The entry point an HLSL shader's @p stage starts at: @c vs_main,
+     *        @c ps_main, @c gs_main, @c hs_main, @c ds_main or @c cs_main.
+     */
+    std::string_view default_entry_point(shader_stage stage);
+
+    /** @brief Options for @ref compile_glsl_to_spirv and @ref compile_hlsl_to_spirv. */
     struct shader_compile_options
     {
         /** @brief Definitions injected ahead of the source as @c #define name value. */
         shader_defines defines{};
+
+        /**
+         * @brief The HLSL entry point; empty reads as @ref default_entry_point
+         *        for the stage. GLSL always starts at @c main.
+         */
+        std::string_view entry_point;
 
         /**
          * @brief Name used in diagnostics (and glslang's @c #line
@@ -95,8 +122,31 @@ namespace rendering_engine::gpu
     std::vector<uint32_t> compile_glsl_to_spirv(std::string_view source, shader_stage stage);
 
     /**
-     * @brief Compile the library shader at @p path, which doubles as the
+     * @brief Compile an HLSL source string to a SPIR-V binary blob with DXC.
+     *
+     * @param source HLSL source (shader model 6, HLSL 2021). Resources carry
+     *        their Vulkan binding with @c [[vk::binding(binding, group)]];
+     *        @c #include directives resolve against @ref shader_library.
+     * @param stage Pipeline stage the source is compiled for, which picks
+     *        the target profile and, unless the options name one, the
+     *        entry point.
+     * @param options Definitions to inject, the entry point and the
      *        diagnostic name.
+     * @return SPIR-V words, ready to hand to a backend's shader-module
+     *         create call.
+     * @throws std::runtime_error if the compile fails, or the DXC library
+     *         cannot be loaded. The message carries the shader name, the
+     *         stage and DXC's diagnostics; the failure is also logged via
+     *         @c LOG_ERR.
+     */
+    std::vector<uint32_t>
+    compile_hlsl_to_spirv(std::string_view source, shader_stage stage, const shader_compile_options& options);
+
+    /**
+     * @brief Compile the library shader at @p path, which doubles as the
+     *        diagnostic name, in the language its extension names
+     *        (@ref shader_language_of), from the stage's
+     *        @ref default_entry_point when it is HLSL.
      * @throws std::runtime_error if the path is unknown or the compile fails.
      */
     std::vector<uint32_t>
@@ -143,7 +193,7 @@ namespace rendering_engine::gpu
     {
         /** @brief Compiles served from a cached blob. */
         uint32_t hits{0};
-        /** @brief Compiles that ran glslang (including every compile while the cache is disabled). */
+        /** @brief Compiles that ran a compiler (including every compile while the cache is disabled). */
         uint32_t misses{0};
     };
 

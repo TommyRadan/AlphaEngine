@@ -21,9 +21,12 @@ namespace rendering_engine::gpu::shader_library
 {
     namespace
     {
-        // Generated from the C++ binding table, so it must never come from
-        // anywhere but the registry built with the binary.
-        constexpr std::string_view bindings_path = "include/bindings.glsl";
+        // Generated from the C++ binding table, so they must never come
+        // from anywhere but the registry built with the binary.
+        bool is_generated(std::string_view path)
+        {
+            return path == "include/bindings.glsl" || path == "include/bindings.hlsli";
+        }
 
         struct embedded_entry
         {
@@ -130,7 +133,7 @@ namespace rendering_engine::gpu::shader_library
         // logged and treated as absent.
         const std::string* asset_source(std::string_view path)
         {
-            if (path == bindings_path)
+            if (is_generated(path))
             {
                 return nullptr;
             }
@@ -201,7 +204,7 @@ namespace rendering_engine::gpu::shader_library
         // is logged and treated as absent.
         const std::string* override_source(std::string_view path)
         {
-            if (path == bindings_path)
+            if (is_generated(path))
             {
                 return nullptr;
             }
