@@ -142,6 +142,17 @@ namespace rendering_engine
             return m_member_count;
         }
 
+        /**
+         * @brief How many members the culling dropped in the newest frame
+         *        whose results are back on the CPU: its members less the
+         *        draws its compaction counted (both phases' together), read
+         *        @ref upload's frame slot ago. 0 before any frame is back.
+         */
+        uint32_t last_culled() const noexcept
+        {
+            return m_last_culled;
+        }
+
     private:
         // Grows @p buffer to hold @p bytes; true when it was reallocated.
         bool ensure(gpu::buffer& buffer, std::size_t& capacity, std::size_t bytes, uint32_t usage, const char* label);
@@ -177,6 +188,22 @@ namespace rendering_engine
         std::array<gpu::bind_group, 2> m_groups{};
         gpu::texture m_group_pyramid{};
         bool m_groups_stale{true};
+
+        // One buffer per frame slot that each frame's counts are copied
+        // into, the capacity of each (in counts per record set), and what
+        // the frame that last used the slot copied: its member count and
+        // the counts of each set, which @ref upload reads back once the
+        // slot comes round again.
+        struct readback_slot
+        {
+            gpu::buffer buffer{};
+            std::size_t capacity{0};
+            uint32_t members{0};
+            std::array<uint32_t, 2> counts{};
+        };
+        std::vector<readback_slot> m_readback;
+        uint32_t m_last_culled{0};
+        std::vector<uint32_t> m_readback_scratch;
 
         // This frame's views (their flags set per dispatch), member count
         // and batches, whose first records and sizes the draws read.

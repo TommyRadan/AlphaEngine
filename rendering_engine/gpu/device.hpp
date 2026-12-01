@@ -360,6 +360,15 @@ namespace rendering_engine::gpu
         // @c buffer_usage_hint).
         virtual void write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset = 0) = 0;
 
+        // Copy @p size bytes at @p offset of @p buffer_handle, a
+        // @c stream_data buffer the GPU wrote (a copy into it), into
+        // @p out. The read does not wait: the caller reads only what a
+        // frame that has finished wrote, such as the bytes a frame slot's
+        // buffer took the last time that slot came round, read after
+        // @ref begin_frame waited for it. Returns false, reading nothing,
+        // for any other kind of buffer or a range past its end.
+        virtual bool read_buffer(buffer buffer_handle, void* out, size_t size, size_t offset = 0) = 0;
+
         // -- Per-frame uploads --------------------------------------------
 
         // The per-frame upload allocator: a linear ring over one

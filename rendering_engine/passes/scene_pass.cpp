@@ -700,6 +700,7 @@ namespace rendering_engine
             m_stats->draw_calls = static_cast<uint32_t>(m_items.size());
             if (m_gpu_culled)
             {
+                m_stats->gpu_culled = m_culling->last_culled();
                 // A GPU-culled batch is one indirect call per phase,
                 // however many of its draws the culling keeps.
                 uint32_t calls = 0;

@@ -162,6 +162,7 @@ namespace rendering_engine::gpu::backend::vulkan
         void set_debug_name(render_target handle, const char* name) override;
 
         void write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset) override;
+        bool read_buffer(buffer buffer_handle, void* out, size_t size, size_t offset) override;
         upload_allocation allocate_upload(size_t size) override;
         buffer upload_buffer() const noexcept override;
 
