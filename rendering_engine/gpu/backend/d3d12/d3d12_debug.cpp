@@ -97,6 +97,73 @@ namespace rendering_engine::gpu::backend::d3d12
         return true;
     }
 
+    bool enable_removal_reporting()
+    {
+        com_ptr<ID3D12DeviceRemovedExtendedDataSettings> settings;
+        if (FAILED(D3D12GetDebugInterface(IID_PPV_ARGS(&settings))))
+        {
+            return false;
+        }
+        settings->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+        settings->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+        LOG_DBG("d3d12: device-removal breadcrumbs enabled");
+        return true;
+    }
+
+    void report_device_removal(ID3D12Device* device)
+    {
+        com_ptr<ID3D12DeviceRemovedExtendedData> dred;
+        if (device == nullptr || FAILED(device->QueryInterface(IID_PPV_ARGS(&dred))))
+        {
+            return;
+        }
+        const auto name_of = [](const wchar_t* wide, const char* narrow_name)
+        {
+            if (wide != nullptr)
+            {
+                return narrow(wide);
+            }
+            return std::string{narrow_name != nullptr ? narrow_name : "unnamed"};
+        };
+        D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT breadcrumbs{};
+        if (SUCCEEDED(dred->GetAutoBreadcrumbsOutput(&breadcrumbs)))
+        {
+            for (const D3D12_AUTO_BREADCRUMB_NODE* node = breadcrumbs.pHeadAutoBreadcrumbNode; node != nullptr;
+                 node = node->pNext)
+            {
+                const UINT32 count = node->BreadcrumbCount;
+                const UINT32 done = node->pLastBreadcrumbValue != nullptr ? *node->pLastBreadcrumbValue : 0;
+                if (count == 0 || done >= count)
+                {
+                    continue;
+                }
+                LOG_FTL("d3d12: command list '%s' on queue '%s' stopped after %u of %u operations; the next was "
+                        "operation %d",
+                        name_of(node->pCommandListDebugNameW, node->pCommandListDebugNameA).c_str(),
+                        name_of(node->pCommandQueueDebugNameW, node->pCommandQueueDebugNameA).c_str(),
+                        done,
+                        count,
+                        node->pCommandHistory != nullptr ? static_cast<int>(node->pCommandHistory[done]) : -1);
+            }
+        }
+        D3D12_DRED_PAGE_FAULT_OUTPUT fault{};
+        if (SUCCEEDED(dred->GetPageFaultAllocationOutput(&fault)) && fault.PageFaultVA != 0)
+        {
+            LOG_FTL("d3d12: page fault at GPU address 0x%llx", static_cast<unsigned long long>(fault.PageFaultVA));
+            for (const D3D12_DRED_ALLOCATION_NODE* node = fault.pHeadExistingAllocationNode; node != nullptr;
+                 node = node->pNext)
+            {
+                LOG_FTL("d3d12:   near a live allocation '%s'", name_of(node->ObjectNameW, node->ObjectNameA).c_str());
+            }
+            for (const D3D12_DRED_ALLOCATION_NODE* node = fault.pHeadRecentFreedAllocationNode; node != nullptr;
+                 node = node->pNext)
+            {
+                LOG_FTL("d3d12:   near a recently freed allocation '%s'",
+                        name_of(node->ObjectNameW, node->ObjectNameA).c_str());
+            }
+        }
+    }
+
     void d3d12_message_pump::attach(ID3D12Device* device)
     {
         m_errors = 0;
