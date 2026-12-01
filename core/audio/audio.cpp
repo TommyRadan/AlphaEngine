@@ -5,10 +5,15 @@
 #include <core/audio/audio.hpp>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <cstdint>
+#include <optional>
 #include <utility>
 
 #include <core/audio/audio_clip.hpp>
+#include <core/audio/audio_stream.hpp>
+#include <core/audio/wav.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/os/os.hpp>
@@ -151,6 +156,58 @@ namespace core
         return clip;
     }
 
+    void audio::set_stream_threshold(double seconds) noexcept
+    {
+        m_stream_threshold = std::max(seconds, 0.0);
+    }
+
+    void audio::set_io(async_io* io) noexcept
+    {
+        m_io = io;
+    }
+
+    std::shared_ptr<audio_clip> audio::open_streamed(const std::filesystem::path& path, const std::string& label)
+    {
+        if (m_stream_threshold <= 0.0)
+        {
+            return nullptr;
+        }
+        // The header, up to the data chunk, lies in the first few KiB.
+        constexpr std::uint64_t k_header_bytes = 4096;
+        const std::optional<std::uint64_t> size = core::default_vfs().file_size(path);
+        if (!size.has_value())
+        {
+            return nullptr;
+        }
+        std::vector<std::byte> header;
+        if (!core::default_vfs().read_file_range(path, 0, std::min(*size, k_header_bytes), header))
+        {
+            return nullptr;
+        }
+        std::optional<wav_layout> layout = read_wav_layout(header.data(), header.size());
+        if (!layout.has_value() || !wav_streamable(*layout) || layout->data_offset >= *size)
+        {
+            return nullptr;
+        }
+        // A data chunk that claims more than the file holds keeps what is there.
+        layout->data_bytes = std::min(layout->data_bytes, *size - layout->data_offset);
+        const std::uint64_t frames = layout->frame_count();
+        const double seconds = static_cast<double>(frames) / static_cast<double>(layout->sample_rate);
+        if (seconds < m_stream_threshold || frames > UINT32_MAX)
+        {
+            return nullptr;
+        }
+        auto clip = std::make_shared<audio_clip>();
+        clip->frame_count = static_cast<std::uint32_t>(frames);
+        clip->stream = audio_clip::stream_source{path, *layout};
+        LOG_DBG("core::audio: '%s' streams (%.1f s @ %u Hz, %u channels)",
+                label.c_str(),
+                seconds,
+                layout->sample_rate,
+                static_cast<unsigned>(layout->channels));
+        return clip;
+    }
+
     std::shared_ptr<audio_clip> audio::load_clip(const std::filesystem::path& path)
     {
         const std::string key = core::default_vfs().canonical_key(path);
@@ -160,6 +217,13 @@ namespace core
             {
                 return existing;
             }
+        }
+
+        if (std::shared_ptr<audio_clip> streamed = open_streamed(path, core::os::path_to_utf8(path)))
+        {
+            streamed->key = key;
+            m_clips[key] = streamed;
+            return streamed;
         }
 
         std::vector<std::byte> bytes;
@@ -246,11 +310,13 @@ namespace core
         if (mixer_released)
         {
             slot.clip.reset();
+            slot.stream.reset();
         }
         else
         {
-            m_retired_clips.emplace_back(m_commands_posted, std::move(slot.clip));
+            m_retired_clips.push_back({m_commands_posted, std::move(slot.clip), std::move(slot.stream)});
             slot.clip = nullptr;
+            slot.stream = nullptr;
         }
         if (++slot.generation == 0)
         {
@@ -275,7 +341,7 @@ namespace core
     void audio::release_retired_clips()
     {
         const std::uint64_t applied = m_commands_applied.load(std::memory_order_acquire);
-        std::erase_if(m_retired_clips, [applied](const auto& retired) { return retired.first <= applied; });
+        std::erase_if(m_retired_clips, [applied](const retired_voice& retired) { return retired.after <= applied; });
     }
 
     audio_voice_id audio::play(const audio_play_params& params)
@@ -300,12 +366,24 @@ namespace core
         voice_slot& slot = m_slots[index];
         slot.active = true;
         slot.clip = params.clip;
+        slot.stream = nullptr;
+        if (params.clip->stream.has_value())
+        {
+            // A ring of two seconds at the file's rate, its first chunk read
+            // now so the voice starts with it.
+            const audio_clip::stream_source& source = *params.clip->stream;
+            slot.stream =
+                std::make_shared<audio_stream>(source.path, source.layout, params.loop, source.layout.sample_rate * 2);
+            slot.stream->prime();
+            slot.stream->pump(m_io);
+        }
 
         command change;
         change.kind = command_kind::play;
         change.index = static_cast<std::uint32_t>(index);
         change.generation = slot.generation;
         change.clip = params.clip.get();
+        change.stream = slot.stream.get();
         change.gain = params.gain;
         change.pitch = sanitized_pitch(params.pitch);
         change.pan = params.pan;
@@ -531,10 +609,22 @@ namespace core
         post(change);
     }
 
+    void audio::pump_streams()
+    {
+        for (const voice_slot& slot : m_slots)
+        {
+            if (slot.active && slot.stream != nullptr)
+            {
+                slot.stream->pump(m_io);
+            }
+        }
+    }
+
     void audio::update(double delta_seconds)
     {
         pump_overflow();
         post_listener_pose();
+        pump_streams();
 
         if (!m_available)
         {
@@ -586,6 +676,7 @@ namespace core
             v.active = true;
             v.generation = change.generation;
             v.clip = change.clip;
+            v.stream = change.stream;
             v.cursor = 0.0;
             v.paused = false;
             v.gain = change.gain;
@@ -611,6 +702,7 @@ namespace core
         case command_kind::stop:
             v.active = false;
             v.clip = nullptr;
+            v.stream = nullptr;
             break;
         case command_kind::set_paused:
             v.paused = change.paused;
@@ -663,6 +755,63 @@ namespace core
         mix_frames(out, frame_count);
     }
 
+    void audio::finish(voice& v, std::size_t index) noexcept
+    {
+        // Let go of the clip before reporting the end: the main thread may
+        // drop it as soon as it sees it.
+        v.active = false;
+        v.clip = nullptr;
+        v.stream = nullptr;
+        m_finished[index].store(v.generation, std::memory_order_release);
+    }
+
+    void audio::mix_stream(voice& v,
+                           std::size_t index,
+                           double rate,
+                           float left_gain,
+                           float right_gain,
+                           float* out,
+                           std::size_t frame_count) noexcept
+    {
+        audio_stream& stream = *v.stream;
+        // The file plays at its own rate, resampled to the mixer's.
+        const double step = rate * static_cast<double>(stream.sample_rate()) / static_cast<double>(k_mixer_sample_rate);
+        const std::uint64_t file_frames = stream.file_frames();
+        for (std::size_t i = 0; i < frame_count; ++i)
+        {
+            const auto base = static_cast<std::uint64_t>(v.cursor);
+            if (!stream.loop() && base >= file_frames)
+            {
+                finish(v, index);
+                return;
+            }
+            float l0 = 0.0f;
+            float r0 = 0.0f;
+            if (!stream.read(base, l0, r0))
+            {
+                // Not read yet: the voice holds its place in silence, or ends
+                // where a failed read left it.
+                if (stream.failed())
+                {
+                    finish(v, index);
+                    return;
+                }
+                break;
+            }
+            float l1 = l0;
+            float r1 = r0;
+            if (stream.loop() || base + 1 < file_frames)
+            {
+                stream.read(base + 1, l1, r1);
+            }
+            const float frac = static_cast<float>(v.cursor - static_cast<double>(base));
+            out[i * 2 + 0] += (l0 + (l1 - l0) * frac) * left_gain;
+            out[i * 2 + 1] += (r0 + (r1 - r0) * frac) * right_gain;
+            v.cursor += step;
+        }
+        stream.release(static_cast<std::uint64_t>(v.cursor));
+    }
+
     void audio::mix_frames(float* out, std::size_t frame_count) noexcept
     {
         std::fill(out, out + frame_count * k_mixer_channels, 0.0f);
@@ -707,6 +856,12 @@ namespace core
                 pan_gains(v.gain, v.pan, left_gain, right_gain);
             }
 
+            if (v.stream != nullptr)
+            {
+                mix_stream(v, index, rate, left_gain, right_gain, out, frame_count);
+                continue;
+            }
+
             const std::vector<float>& samples = v.clip->samples;
             const std::size_t clip_frames = v.clip->frame_count;
 
@@ -735,11 +890,7 @@ namespace core
                     }
                     else
                     {
-                        // Let go of the clip before reporting the end: the
-                        // main thread may drop it as soon as it sees it.
-                        v.active = false;
-                        v.clip = nullptr;
-                        m_finished[index].store(v.generation, std::memory_order_release);
+                        finish(v, index);
                         break;
                     }
                 }

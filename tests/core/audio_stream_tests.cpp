@@ -7,12 +7,19 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
+#include <core/audio/audio.hpp>
+#include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_stream.hpp>
 #include <core/audio/wav.hpp>
+#include <core/memory_tracking.hpp>
 #include <core/os/os.hpp>
+#include <core/vfs/async_io.hpp>
+#include <core/vfs/vfs.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -150,4 +157,64 @@ TEST_CASE("audio stream: the ring holds what the mix has not played, and a loopi
     stream.pump(nullptr);
     REQUIRE(stream.read(30000 + 7, left, right));
     CHECK(left == sample_of(7));
+}
+
+TEST_CASE("audio stream: a long clip streams through the I/O thread and plays to its end without a device")
+{
+    const tests::temporary_directory directory;
+    // Three seconds at 24 kHz, stereo: a stream threshold of one second streams it.
+    const std::vector<std::byte> file = pcm16_wav(72000, 2, 24000);
+    const std::filesystem::path path = directory.path() / "music.wav";
+    REQUIRE(core::os::write_file(path, file.data(), file.size()));
+
+    core::async_io io{core::default_vfs()};
+    core::audio mixer{nullptr, nullptr};
+    mixer.set_io(&io);
+    mixer.set_stream_threshold(1.0);
+    mixer.init();
+    const std::shared_ptr<core::audio_clip> clip = mixer.load_clip(path);
+    REQUIRE(clip != nullptr);
+    REQUIRE(clip->stream.has_value());
+    CHECK(clip->samples.empty());
+    CHECK(clip->frame_count == 72000);
+    CHECK(mixer.load_clip(path) == clip);
+
+    const std::int64_t before = core::memory::stats(core::memory::tag::audio).bytes;
+    core::audio_play_params params;
+    params.clip = clip;
+    const core::audio_voice_id voice = mixer.play(params);
+    CHECK(mixer.is_playing(voice));
+    // The voice holds a two-second ring at the file's rate, not the clip.
+    CHECK(core::memory::stats(core::memory::tag::audio).bytes - before == 24000 * 2 * 2 * 4);
+
+    // A tenth of a second a frame, waiting for each read like a slow disk
+    // would not: the voice plays through and ends after three seconds.
+    int frames = 0;
+    while (mixer.is_playing(voice) && frames < 100)
+    {
+        io.wait_idle();
+        mixer.update(0.1);
+        ++frames;
+    }
+    CHECK_FALSE(mixer.is_playing(voice));
+    CHECK(frames >= 30);
+    CHECK(frames <= 32);
+    CHECK(core::memory::stats(core::memory::tag::audio).bytes == before);
+    mixer.quit();
+}
+
+TEST_CASE("audio stream: a short clip, or a threshold of 0, decodes whole as before")
+{
+    const tests::temporary_directory directory;
+    const std::vector<std::byte> file = pcm16_wav(4800, 2, 48000);
+    const std::filesystem::path path = directory.path() / "short.wav";
+    REQUIRE(core::os::write_file(path, file.data(), file.size()));
+    core::audio mixer{nullptr, nullptr};
+    mixer.set_stream_threshold(1.0);
+    // No decoder: a clip that would be decoded whole fails to load, which
+    // tells it was not streamed.
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        CHECK(mixer.load_clip(path) == nullptr);
+    }
 }

@@ -205,6 +205,8 @@ namespace runtime
         // Cooked textures stream within the configured budget once the
         // cache is initialised on the device.
         assets->set_streaming(settings->streaming);
+        // Long clips stream from disk on the I/O thread too.
+        audio->set_io(io.get());
         // The built-in materials inside @c renderer are deferred
         // until init() because they build shader modules and pipelines
         // on the device, which needs the window to be live first.

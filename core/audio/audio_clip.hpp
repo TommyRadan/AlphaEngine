@@ -9,9 +9,12 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include <core/audio/wav.hpp>
 #include <core/memory_tracking.hpp>
 
 namespace core
@@ -47,5 +50,20 @@ namespace core
         // while the clip lives. @ref audio::load_clip sets it; a clip built
         // in memory is counted only if its builder sets it too.
         memory::tracked_block accounted;
+
+        /** @brief Where a streamed clip's samples lie (see @ref stream). */
+        struct stream_source
+        {
+            std::filesystem::path path;
+            wav_layout layout;
+        };
+
+        /**
+         * @brief For a long clip, @ref audio::load_clip leaves @c samples
+         *        empty and sets this: each voice playing the clip streams its
+         *        samples from the file (@ref audio_stream), and
+         *        @c frame_count counts the file's frames at its own rate.
+         */
+        std::optional<stream_source> stream;
     };
 } // namespace core
