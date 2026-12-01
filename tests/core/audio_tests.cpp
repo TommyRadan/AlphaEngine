@@ -253,6 +253,13 @@ TEST_CASE("audio: the mix runs on another thread while the main thread plays and
                            }
                        }};
 
+    // Wait for the device thread's first block, so the loop below runs while
+    // the mix is running on that thread instead of possibly finishing first.
+    while (blocks.load(std::memory_order_relaxed) == 0)
+    {
+        std::this_thread::yield();
+    }
+
     std::vector<core::audio_voice_id> voices;
     for (int i = 0; i < 2000; ++i)
     {
