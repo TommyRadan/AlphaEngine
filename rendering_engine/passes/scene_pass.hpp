@@ -6,13 +6,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/lighting/packed_lights.hpp>
+#include <rendering_engine/passes/cull_plan.hpp>
+#include <rendering_engine/passes/depth_pyramid.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
+#include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
 #include <rendering_engine/render_stats.hpp>
@@ -124,11 +128,14 @@ namespace rendering_engine
         // frame serial too. @p local_light_budget is the most point and
         // spot lights a view packs (@ref frame_context::selected_lights
         // holds no more), which sizes the local-light storage buffer.
+        // @p use_gpu_culling hands the opaque, indexed draws to GPU culling
+        // (see @ref m_culling) where the device supports it.
         scene_pass(gpu::device& device,
                    core::job_pool* jobs,
                    render_stats* stats,
                    uint32_t parallel_draw_threshold,
-                   uint32_t local_light_budget);
+                   uint32_t local_light_budget,
+                   bool use_gpu_culling = false);
         ~scene_pass() override;
 
         scene_pass(const scene_pass&) = delete;
@@ -268,6 +275,33 @@ namespace rendering_engine
         // chunks run on several threads at once.
         void dispatch(gpu::render_pass_encoder& pass_encoder, draw_phase phase, size_t first, size_t last) const;
 
+        // Which steps of the GPU-culled walk a @ref dispatch_walk issues.
+        enum class walk_part
+        {
+            // Every batch and every direct draw, in order.
+            all,
+            // The opaque queue: every batch and the direct draws before
+            // @ref m_opaque_end (the first phase of two).
+            opaque,
+            // Every batch, then the direct draws from @ref m_opaque_end on
+            // (the second phase of two).
+            rest,
+        };
+
+        // Builds this frame's cull plan from @ref m_items and uploads it,
+        // when GPU culling runs (@ref m_gpu_culled). Called by
+        // @ref prepare once the pipelines are resolved.
+        void plan_gpu_culling(const frame_context& ctx);
+
+        // Begins @p descriptor's pass on @p encoder and issues @p part of
+        // this frame's cull walk for @p phase, drawing each batch from
+        // record set @p record_set, then ends the pass.
+        void record_walk(gpu::command_encoder& encoder,
+                         const gpu::render_pass_descriptor& descriptor,
+                         draw_phase phase,
+                         walk_part part,
+                         uint32_t record_set) const;
+
         // The per-frame layout, created at construction. Each view keeps
         // a group over it (view_state), built by the view's first
         // prepare() and released with the view. The group's five uniform
@@ -335,6 +369,46 @@ namespace rendering_engine
         // The scene colour target this frame draws into, looked up by
         // @ref prepare.
         gpu::render_target m_target{};
+
+        // GPU culling of the opaque queue. Each frame @ref plan_gpu_culling
+        // cuts the sorted list into batches (@ref m_plan) of adjacent
+        // opaque, indexed, bounded draws that bind the same state, and the
+        // record walks the plan in the list's order, issuing each batch as
+        // one draw-count indirect call over what @ref m_culling kept, so
+        // the kept draws land in the order the direct walk would draw them.
+        // Without the depth pre-pass the culling runs in two phases: the
+        // draws visible the frame before are drawn first, the depth they
+        // leave is reduced into @ref m_pyramid, and the rest are tested
+        // against it and drawn in a second pass that loads the first's
+        // colour and depth, followed by the transparent queue. With the
+        // pre-pass a single frustum-culling dispatch, recorded before the
+        // pre-pass, serves both walks. Each view keeps its own culling,
+        // with its history, and pyramid (in its view_state); these point
+        // at the view being drawn's, picked by prepare(), and are null
+        // when the setting is off.
+        gpu_culling* m_culling{nullptr};
+        depth_pyramid* m_pyramid{nullptr};
+        // Whether a view's state gets GPU culling, and the view-projection
+        // this frame's plan is culled against.
+        bool m_use_gpu_culling{false};
+        core::math::mat4 m_view_projection{};
+        cull_plan m_plan;
+        std::vector<cull_candidate> m_candidates;
+        std::size_t m_walk{0};
+        // Whether this frame's draws go through the plan, and in two
+        // phases; the index of the first transparent item of the list.
+        bool m_gpu_culled{false};
+        bool m_two_phase{false};
+        size_t m_opaque_end{0};
+        // The world bounds of each collected item (@ref m_collected), and
+        // whether it has any, for the plan.
+        std::vector<core::math::aabb> m_collected_bounds;
+        std::vector<uint8_t> m_collected_bounded;
+        // The scene depth this frame draws into, and its size, which the
+        // pyramid is reduced from.
+        gpu::texture m_scene_depth{};
+        uint32_t m_depth_width{0};
+        uint32_t m_depth_height{0};
 
         // Whether the depth pre-pass runs this frame (it published
         // @ref frame_resources::depth_prepass), decided by @ref prepare:

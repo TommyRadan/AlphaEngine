@@ -148,6 +148,7 @@ namespace rendering_engine
             .with_help("  --render-scale <s>       scene resolution as a fraction of the output, 0.25 to 1\n");
         graphics_section.add_flag("depth_prepass", &graphics_settings::depth_prepass)
             .with_env("ALPHAENGINE_DEPTH_PREPASS");
+        graphics_section.add_flag("gpu_culling", &graphics_settings::gpu_culling).with_env("ALPHAENGINE_GPU_CULLING");
         graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
             .with_env("ALPHAENGINE_ANISOTROPY")
             .with_cli("--anisotropy")
@@ -195,12 +196,13 @@ namespace rendering_engine
             [](const graphics_settings& s)
             {
                 LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s render_scale=%.3f depth_prepass=%s "
-                        "anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u local_light_budget=%u "
-                        "split_submit=%s async_compute=%s",
+                        "gpu_culling=%s anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u "
+                        "local_light_budget=%u split_submit=%s async_compute=%s",
                         graphics_backend_name(s.backend),
                         core::on_off(s.temporal_aa),
                         static_cast<double>(s.render_scale),
                         core::on_off(s.depth_prepass),
+                        core::on_off(s.gpu_culling),
                         s.anisotropy,
                         s.frames_in_flight,
                         s.parallel_draw_threshold,
