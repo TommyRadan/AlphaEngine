@@ -17,6 +17,7 @@
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/shader_library.hpp>
 #include <rendering_engine/lighting/ambient_light.hpp>
 #include <rendering_engine/lighting/directional_light.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>

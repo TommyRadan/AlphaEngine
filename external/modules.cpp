@@ -17,6 +17,7 @@
 // Defined by each module's GAME_MODULE(name) (alpha/module.hpp).
 void register_camera_module(runtime::game_module_registry& registry);
 void register_exit_module(runtime::game_module_registry& registry);
+void register_custom_material_demo_module(runtime::game_module_registry& registry);
 void register_fog_demo_module(runtime::game_module_registry& registry);
 void register_gltf_demo_module(runtime::game_module_registry& registry);
 void register_instanced_demo_module(runtime::game_module_registry& registry);
@@ -37,6 +38,7 @@ void app::register_modules(application& application)
     runtime::game_module_registry& registry = application.modules();
     register_camera_module(registry);
     register_exit_module(registry);
+    register_custom_material_demo_module(registry);
     register_fog_demo_module(registry);
     register_gltf_demo_module(registry);
     register_instanced_demo_module(registry);
