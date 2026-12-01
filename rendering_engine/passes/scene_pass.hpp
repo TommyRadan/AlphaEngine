@@ -17,6 +17,7 @@
 #include <rendering_engine/passes/depth_pyramid.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/gpu_culling.hpp>
+#include <rendering_engine/passes/instance_culling.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
 #include <rendering_engine/render_stats.hpp>
@@ -291,6 +292,11 @@ namespace rendering_engine
         // @ref prepare once the pipelines are resolved.
         void plan_gpu_culling(const frame_context& ctx);
 
+        // Hands every instanced draw of this frame's list to the view's
+        // instance culling, which points it at the instances the view's
+        // frustum holds. Called by @ref prepare once the list is sorted.
+        void plan_instance_culling();
+
         // Begins @p descriptor's pass on @p encoder and issues @p part of
         // this frame's cull walk for @p phase, drawing each batch from
         // record set @p record_set, then ends the pass.
@@ -390,6 +396,9 @@ namespace rendering_engine
         // when the setting is off.
         gpu_culling* m_culling{nullptr};
         depth_pyramid* m_pyramid{nullptr};
+        // The view being drawn's instance culling (its view_state's);
+        // null when the setting is off.
+        instance_culling* m_instance_culling{nullptr};
         // Whether a view's state gets GPU culling, and the view-projection
         // this frame's plan is culled against.
         bool m_use_gpu_culling{false};
@@ -406,6 +415,9 @@ namespace rendering_engine
         // whether it has any, for the plan.
         std::vector<core::math::aabb> m_collected_bounds;
         std::vector<uint8_t> m_collected_bounded;
+        // The object-space bounds of each collected item's geometry, which
+        // the instance culling places by each instance's matrix.
+        std::vector<core::math::aabb> m_collected_geometry_bounds;
         // The scene depth this frame draws into, and its size, which the
         // pyramid is reduced from.
         gpu::texture m_scene_depth{};

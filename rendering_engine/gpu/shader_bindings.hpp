@@ -142,6 +142,15 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t depth_pyramid_previous = 9;
     constexpr uint32_t depth_pyramid_target = 10;
 
+    // Set 0 of the instance culling kernel (passes/instance_culling.hpp,
+    // shaders/passes/instance_cull.comp.glsl): one instanced draw's
+    // parameters (the view's planes, the geometry's bounds, the counts),
+    // its instance records, the records it keeps and its indirect draw.
+    constexpr uint32_t instance_cull_params = 0;
+    constexpr uint32_t instance_cull_source = 1;
+    constexpr uint32_t instance_cull_kept = 2;
+    constexpr uint32_t instance_cull_args = 3;
+
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to
     // gpu::bindless_group, bindless_texture_binding and
