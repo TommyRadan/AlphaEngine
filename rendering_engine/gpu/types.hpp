@@ -45,7 +45,10 @@ namespace rendering_engine::gpu
     // decoded values, so a colour image authored in sRGB (albedo, base
     // colour, emissive, sprites) enters shading linear. @c rgba8_unorm is
     // for data that is already linear (normals, metalness, roughness,
-    // AO) or for images that must round-trip unchanged.
+    // AO) or for images that must round-trip unchanged. @c rg16_float
+    // holds two half-float channels: a signed two-component value such as
+    // a screen-space motion vector, at half the footprint of
+    // @c rgba16_float.
     //
     // The block-compressed formats store 4x4 texel blocks (8 bytes for
     // BC1 / BC4, 16 for the rest) and are sampled only: they cannot be
@@ -64,6 +67,7 @@ namespace rendering_engine::gpu
         rgb8_unorm,
         r8_unorm,
         rgba16_float,
+        rg16_float,
         rgba32_float,
         depth24,
         depth32_float,
@@ -271,6 +275,8 @@ namespace rendering_engine::gpu
             return 1;
         case texture_format::rgba16_float:
             return 8;
+        case texture_format::rg16_float:
+            return 4;
         case texture_format::rgba32_float:
             return 16;
         case texture_format::depth24:

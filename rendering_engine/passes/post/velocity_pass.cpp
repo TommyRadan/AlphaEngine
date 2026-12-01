@@ -91,8 +91,8 @@ namespace rendering_engine
         pipeline_descriptor.blend = blend;
         pipeline_descriptor.rasterizer = rasterizer;
         pipeline_descriptor.bind_group_layouts.push_back(m_layout);
-        // It writes its own rgba16f target, without depth.
-        pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba16_float)};
+        // It writes its own rg16f target, without depth.
+        pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rg16_float)};
         m_pipeline = gpu.create_pipeline(pipeline_descriptor);
 
         // The input bind group is built lazily by prepare(): the scene depth

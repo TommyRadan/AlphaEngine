@@ -44,7 +44,7 @@ namespace rendering_engine
      *
      * Runs after the scene/skybox passes (so the depth buffer is final) and
      * before its consumers, @ref motion_blur_pass and @ref taa_pass. The
-     * result is an @c rgba16f target with the signed motion in @c xy; it
+     * result is an @c rg16f target holding the signed motion; it
      * is published as @ref frame_resources::velocity so they can sample
      * it. The pass
      * is always in the chain, but @ref record draws only while one of them
@@ -85,12 +85,11 @@ namespace rendering_engine
         void declare_io(pass_io_builder& io) const override
         {
             io.read(frame_resources::scene_depth, gpu::resource_state::shader_read);
-            // A full-resolution rgba16f transient: two-channel signed
-            // motion needs a float target, and the engine has no RG
-            // format, so the vector rides in xy and zw stay 0. It lives
-            // until the last pass that samples the motion vectors.
+            // A full-resolution rg16f transient: the signed two-channel
+            // motion at half precision. It lives until the last pass that
+            // samples the motion vectors.
             io.create(frame_resources::velocity,
-                      {gpu::texture_format::rgba16_float, 0, false},
+                      {gpu::texture_format::rg16_float, 0, false},
                       gpu::resource_state::render_target);
         }
 

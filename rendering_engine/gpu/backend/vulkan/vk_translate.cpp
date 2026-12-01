@@ -298,6 +298,8 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_FORMAT_R8_UNORM;
         case texture_format::rgba16_float:
             return VK_FORMAT_R16G16B16A16_SFLOAT;
+        case texture_format::rg16_float:
+            return VK_FORMAT_R16G16_SFLOAT;
         case texture_format::rgba32_float:
             return VK_FORMAT_R32G32B32A32_SFLOAT;
         // The depth cases are the *preferred* format only. Neither

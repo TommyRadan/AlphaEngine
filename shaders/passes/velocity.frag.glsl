@@ -26,7 +26,7 @@
 #include "include/coordinates.glsl"
 
 layout(location = 0) in vec2 texCoord;
-layout(location = 0) out vec4 fragColor;
+layout(location = 0) out vec2 fragColor;
 
 layout(set = 0, binding = 0) uniform texture2D sceneDepth_texture;
 layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler sceneDepth_sampler;
@@ -54,5 +54,5 @@ void main()
     vec2 current_uv = ndc_to_uv(ndc_xy);
     vec2 prev_uv = ndc_to_uv(prev_ndc);
 
-    fragColor = vec4(current_uv - prev_uv, 0.0, 0.0);
+    fragColor = current_uv - prev_uv;
 }
