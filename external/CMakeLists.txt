@@ -30,8 +30,9 @@
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
 #                 module registers before tonemap, with bloom switched off
 #                 through the renderer's pass API
-#   shadow_atlas_demo  shadow-casting spot lights sweeping a plaza of
-#                 pillars and crates, each in a tile of the shadow atlas
+#   shadow_atlas_demo  shadow-casting point and spot lights moving over a
+#                 plaza of pillars and crates, each in tiles of the
+#                 shadow atlas
 #   skybox_demo   a procedural sky and an IBL-lit sphere grid
 #   ui_clip_demo  a scroll view: coloured UI rows scrolling through a
 #                 viewport they are clipped to
