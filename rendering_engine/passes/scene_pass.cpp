@@ -86,11 +86,10 @@ namespace rendering_engine
     scene_pass::scene_pass(gpu::device& device,
                            core::job_pool* jobs,
                            render_stats* stats,
-                           bool taa_jitter,
                            uint32_t parallel_draw_threshold,
                            uint32_t local_light_budget)
-        : m_device(&device), m_jobs(jobs), m_stats(stats), m_taa_jitter(taa_jitter),
-          m_local_light_budget(std::max(local_light_budget, 1u)), m_parallel_draw_threshold(parallel_draw_threshold)
+        : m_device(&device), m_jobs(jobs), m_stats(stats), m_local_light_budget(std::max(local_light_budget, 1u)),
+          m_parallel_draw_threshold(parallel_draw_threshold)
     {
         auto& gpu = *m_device;
 
@@ -325,16 +324,19 @@ namespace rendering_engine
         // the debug pass — which paints after the TAA resolve and so cannot
         // average the jitter away — draws steady gizmos.
         //
-        // Without a camera the last view stays in place.
+        // Without a camera the last view stays in place. Temporal AA is
+        // switched at runtime, so whether the frame is jittered is decided
+        // here, every frame.
+        const bool jittered = ctx.post.taa.enabled;
         if (ctx.active_camera != nullptr)
         {
-            m_view_globals = make_view_globals(ctx, m_taa_jitter);
-            m_overlay_view_globals = m_taa_jitter ? make_view_globals(ctx, false) : m_view_globals;
+            m_view_globals = make_view_globals(ctx, jittered);
+            m_overlay_view_globals = jittered ? make_view_globals(ctx, false) : m_view_globals;
         }
         m_frame_offsets[0] = gpu::upload(gpu, &m_view_globals, sizeof(view_globals)).dynamic_offset();
         m_overlay_frame_offsets[0] =
-            m_taa_jitter ? gpu::upload(gpu, &m_overlay_view_globals, sizeof(view_globals)).dynamic_offset()
-                         : m_frame_offsets[0];
+            jittered ? gpu::upload(gpu, &m_overlay_view_globals, sizeof(view_globals)).dynamic_offset()
+                     : m_frame_offsets[0];
 
         // Pack the lights the view selected: the ambient sum, the counts
         // and the directional lights into the std140 lights block, uploaded

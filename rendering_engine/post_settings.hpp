@@ -59,15 +59,13 @@ namespace rendering_engine
     /**
      * @brief Runtime-tunable temporal-AA parameters (@ref post_settings::taa).
      *
-     * @ref enabled mirrors whether @ref taa_pass is actually in the pass
-     * chain and enabled rather than requesting it: temporal AA also gates
-     * the scene pass's projection jitter, @ref renderer::init registers the
-     * pass from @c rendering_engine::graphics_settings::temporal_aa and the
-     * drawable size, and only @ref renderer::set_pass_enabled or
-     * @ref renderer::remove_pass change it later.
-     * @ref renderer::set_post_settings overwrites whatever value it is
-     * given here with the truth, rather than silently failing to apply a
-     * request to flip it.
+     * @ref enabled switches temporal AA at runtime:
+     * @ref renderer::set_post_settings enables or disables @ref taa_pass,
+     * and the scene pass's projection jitter and the velocity pass's work
+     * follow from the next frame. It starts from
+     * @c rendering_engine::graphics_settings::temporal_aa. A degenerate
+     * drawable registers no TAA pass, so the renderer stores what really
+     * runs.
      *
      * @ref feedback is genuinely live: the steady-state weight of the
      * reprojected history in the resolve's blend (0 disables temporal

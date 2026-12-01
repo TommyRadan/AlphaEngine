@@ -29,8 +29,9 @@ namespace rendering_engine
      *
      * Seeds @c rendering_engine::post_settings, which the renderer (and the debug overlay's Post panel) then tunes
      * live through @c rendering_engine::renderer::set_post_settings; nothing is written back here. The defaults match
-     * @c rendering_engine::post_settings' own, so an absent `post` section renders exactly as before. Whether the
-     * temporal-AA pass exists at all stays @ref graphics_settings::temporal_aa; only its feedback weight lives here.
+     * @c rendering_engine::post_settings' own, so an absent `post` section renders exactly as before. Whether temporal
+     * AA starts enabled stays @ref graphics_settings::temporal_aa (the renderer switches it at runtime); only its
+     * feedback weight lives here.
      */
     struct post_process_settings
     {

@@ -184,6 +184,12 @@ namespace rendering_engine
         core::math::mat4 prev_view_projection{};
         bool has_prev_view_projection{false};
 
+        // Whether @ref active_camera was cut since the previous frame
+        // (@ref camera_proxy::cut_revision): the view jumped, so the
+        // temporal-AA history restarts, the velocity pass writes no motion
+        // and @ref has_prev_view_projection is false.
+        bool camera_cut{false};
+
         // Scene-wide atmospheric fog, copied from @ref renderer::set_fog
         // each frame. The scene pass packs it into the @ref view_globals
         // block so the lit materials can blend toward it by camera

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
@@ -22,8 +23,9 @@ namespace rendering_engine
      * frame's resolve), and the roles swap every frame, so no copy is
      * needed. The history belongs to the camera it was accumulated from
      * (@ref camera) and is unusable (@ref valid false) before its first
-     * frame, after a resize, and across a camera change or a frame without
-     * a camera. There is one per view; the renderer draws one view today.
+     * frame, after a resize, across a camera change, a camera cut or a frame
+     * without a camera, and after a frame temporal AA did not run. There is one per view; the renderer draws one view
+     * today.
      */
     struct taa_view_history
     {
@@ -36,6 +38,11 @@ namespace rendering_engine
 
         camera_proxy_handle camera{};
         bool valid{false};
+
+        // The frame index of the last frame the history was resolved in;
+        // a frame that does not follow it (temporal AA was off in between)
+        // restarts the history.
+        std::optional<uint64_t> last_frame;
     };
 
     /**
@@ -69,9 +76,12 @@ namespace rendering_engine
      *
      * The history restarts from the current image alone (history weight
      * 0) on the first frame, whenever the frame's camera differs from the
-     * one it was accumulated from, on a no-camera frame and after a
-     * resize. The pass runs only while @c post.taa.enabled holds; FXAA is
-     * the alternative to it, not a pass after it.
+     * one it was accumulated from, on a camera cut
+     * (@ref frame_context::camera_cut), on a no-camera frame, after a
+     * resize and on the first frame after temporal AA is switched back on.
+     * The renderer enables the pass while @c post.taa.enabled holds, which
+     * can change at runtime; FXAA is the alternative to it, not a pass
+     * after it.
      */
     struct taa_pass : pass
     {
