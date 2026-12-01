@@ -786,6 +786,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(sol2)
 
 set(ALPHAENGINE_SCRIPTING_SOURCES
+    ${CMAKE_SOURCE_DIR}/runtime/scripting/component_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/lua_behavior.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/script_host.cpp

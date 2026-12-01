@@ -302,6 +302,14 @@ namespace runtime
         std::function<bool(node& owner, const std::function<bool(void* component)>& configure)> attach;
 
         /**
+         * @brief Components: removes this type's component from @p owner
+         *        (@c node::remove_component); nothing when it has none. Not
+         *        callable during a walk of the owner's scene, as that is not:
+         *        queue it through @c scene::defer there.
+         */
+        std::function<void(node& owner)> remove;
+
+        /**
          * @brief Behaviours: a new instance from the type's factory, for a
          *        scene of the engine with @p services (null for none).
          */
@@ -903,6 +911,7 @@ namespace runtime
                 }
                 return owner.add_component<C>(std::move(value)) != nullptr;
             };
+            info.remove = [](node& owner) { owner.remove_component<C>(); };
             return finish<C>(info);
         }
 

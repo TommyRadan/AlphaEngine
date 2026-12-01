@@ -439,6 +439,8 @@ namespace
             return logic != nullptr ? runtime::script_host::state::self_of(*logic) : sol::object{};
         };
 
+        runtime::scripting::bind_node_components(type);
+
         type[sol::meta_function::equal_to] = [](const node_ref& a, const node_ref& b) { return a.handle == b.handle; };
         type[sol::meta_function::to_string] = [](const node_ref& self)
         {
@@ -675,6 +677,7 @@ void runtime::scripting::bind_world(sol::state& lua, core::input& input, core::t
     bind_camera(types);
     bind_rigidbody(types);
     bind_audio_source(types);
+    bind_components(lua, types);
     bind_input(lua, types, &input);
     bind_time(lua, types, &clock);
     lua.registry()["alphaengine.script_types"] = types;
