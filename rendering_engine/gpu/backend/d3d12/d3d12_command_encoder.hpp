@@ -92,6 +92,7 @@ namespace rendering_engine::gpu::backend::d3d12
         ID3D12GraphicsCommandList* m_list{nullptr};
         resource_state_tracker m_states{};
         bool m_wrote_swapchain{false};
+        uint32_t m_debug_depth{0};
     };
 
     /** @brief What a pass encoder binds through a pipeline's root signature, re-applied when the root signature
