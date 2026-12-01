@@ -879,7 +879,7 @@ namespace rendering_engine::gpu::backend::vulkan
             {
                 continue;
             }
-            if (update.spirv.empty())
+            if (update.code.empty())
             {
                 LOG_ERR("vk_device::reload_shader_modules: empty SPIR-V");
                 discard_new_modules();
@@ -887,8 +887,8 @@ namespace rendering_engine::gpu::backend::vulkan
             }
             VkShaderModuleCreateInfo info{};
             info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-            info.codeSize = update.spirv.size() * sizeof(uint32_t);
-            info.pCode = update.spirv.data();
+            info.codeSize = update.code.size() * sizeof(uint32_t);
+            info.pCode = update.code.data();
             VkShaderModule object = VK_NULL_HANDLE;
             if (!vk_check(vkCreateShaderModule(m_device.handle(), &info, nullptr, &object),
                           "vkCreateShaderModule (hot reload)"))
@@ -896,7 +896,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 discard_new_modules();
                 return false;
             }
-            staged.push_back(staged_module{update.module, object, reflect_spirv(update.spirv), VK_NULL_HANDLE, {}});
+            staged.push_back(staged_module{update.module, object, reflect_spirv(update.code), VK_NULL_HANDLE, {}});
         }
         if (staged.empty())
         {

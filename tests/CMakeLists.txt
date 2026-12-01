@@ -79,6 +79,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/sampler_cache_tests.cpp
     rendering_engine/scene_index_tests.cpp
     rendering_engine/shader_compiler_tests.cpp
+    rendering_engine/shader_dxil_tests.cpp
     rendering_engine/shader_library_tests.cpp
     rendering_engine/spirv_reflection_tests.cpp
     rendering_engine/shadow_atlas_tests.cpp

@@ -18,7 +18,7 @@ namespace rendering_engine::gpu::backend::vulkan
 {
     shader_module vk_device::create_shader_module(const shader_module_descriptor& descriptor)
     {
-        if (descriptor.spirv.empty())
+        if (descriptor.code.empty())
         {
             LOG_ERR("vk_device::create_shader_module: empty SPIR-V");
             return {};
@@ -26,7 +26,7 @@ namespace rendering_engine::gpu::backend::vulkan
 
         vk_shader_module record{};
         record.stage = descriptor.stage;
-        record.reflection = reflect_spirv(descriptor.spirv);
+        record.reflection = reflect_spirv(descriptor.code);
         if (!record.reflection.has_value())
         {
             LOG_WRN("vk_device::create_shader_module: the SPIR-V could not be reflected; pipelines built from the "
@@ -35,8 +35,8 @@ namespace rendering_engine::gpu::backend::vulkan
 
         VkShaderModuleCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        info.codeSize = descriptor.spirv.size() * sizeof(uint32_t);
-        info.pCode = descriptor.spirv.data();
+        info.codeSize = descriptor.code.size() * sizeof(uint32_t);
+        info.pCode = descriptor.code.data();
         if (!vk_check(vkCreateShaderModule(m_device.handle(), &info, nullptr, &record.object), "vkCreateShaderModule"))
         {
             return {};

@@ -56,7 +56,8 @@ namespace
     {
         gpu::shader_module_descriptor shader_descriptor{};
         shader_descriptor.stage = gpu::shader_stage::compute;
-        shader_descriptor.spirv = gpu::compile_library_shader(path, gpu::shader_stage::compute);
+        shader_descriptor.code =
+            gpu::compile_library_shader(path, gpu::shader_stage::compute, {}, device.shader_code_target());
         shader = device.create_shader_module(shader_descriptor);
 
         gpu::bind_group_layout_descriptor layout_descriptor{};

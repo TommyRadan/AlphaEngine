@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -29,18 +30,20 @@ namespace rendering_engine::gpu::detail
     /** @brief What one DXC compile hands back. */
     struct dxc_output
     {
-        /** @brief The SPIR-V words; empty when the compile failed. */
-        std::vector<uint32_t> spirv;
+        /** @brief The SPIR-V words or the DXIL container; empty when the compile failed. */
+        std::vector<uint32_t> code;
         /** @brief DXC's diagnostics: the errors of a failed compile, or the warnings of one that succeeded. */
         std::string diagnostics;
     };
 
     /**
-     * @brief Compiles HLSL to SPIR-V with DXC.
+     * @brief Compiles HLSL to @p target with DXC.
      *
      * @c #include directives resolve against @ref shader_library by
      * library path. @p name is the source's name in diagnostics and the
-     * base an include is first looked up next to.
+     * base an include is first looked up next to. A DXIL compile
+     * preprocesses the source first and compiles it as
+     * @ref rewrite_for_dxil leaves it.
      *
      * @throws std::runtime_error when the DXC library cannot be loaded.
      */
@@ -48,7 +51,19 @@ namespace rendering_engine::gpu::detail
                                 shader_stage stage,
                                 const shader_defines& defines,
                                 const std::string& name,
-                                const std::string& entry_point);
+                                const std::string& entry_point,
+                                shader_target target = shader_target::spirv);
+
+#if defined(_WIN32)
+    /**
+     * @brief Creates DXC's reflection of the DXIL container at @p data, an
+     *        @c ID3D12ShaderReflection the caller releases, into @p out:
+     *        what the Direct3D 12 backend reads a module's resources and
+     *        inputs from.
+     * @return false when DXC cannot reflect it.
+     */
+    bool create_dxil_reflection(const void* data, size_t size, void** out);
+#endif
 
     /**
      * @brief DXC's version and commit and the arguments every compile passes, e.g.

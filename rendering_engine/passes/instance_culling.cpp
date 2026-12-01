@@ -51,7 +51,8 @@ namespace rendering_engine
         }
         gpu::shader_module_descriptor shader{};
         shader.stage = gpu::shader_stage::compute;
-        shader.spirv = gpu::compile_library_shader("passes/instance_cull.hlsl", gpu::shader_stage::compute);
+        shader.code = gpu::compile_library_shader(
+            "passes/instance_cull.hlsl", gpu::shader_stage::compute, {}, gpu.shader_code_target());
         m_shader = gpu.create_shader_module(shader);
 
         const auto entry = [](uint32_t binding, gpu::binding_kind kind)
