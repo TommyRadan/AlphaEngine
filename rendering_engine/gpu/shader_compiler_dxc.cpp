@@ -506,7 +506,13 @@ namespace rendering_engine::gpu::detail
         // rather than DXC's relaxed packing, which may place a float3 after
         // a float at offset 4, and the module's entry point named "main",
         // whatever the HLSL function is called, as every SPIR-V module the
-        // Vulkan backend creates a stage from is.
+        // Vulkan backend creates a stage from is. A tools build (Debug,
+        // Development) adds the source-level debug information a graphics
+        // debugger maps the code back to HLSL with: the source embedded
+        // (OpSource) and a line for every instruction (OpLine), beside the
+        // optimised code. DXC's richer NonSemantic.Shader.DebugInfo.100
+        // (-fspv-debug=vulkan-with-source) is left out: on this release it
+        // emits invalid SPIR-V for some of the engine's compute kernels.
         constexpr const wchar_t* fixed_arguments[] = {
             L"-spirv",
             L"-fspv-target-env=vulkan1.2",
@@ -514,6 +520,9 @@ namespace rendering_engine::gpu::detail
             L"-fspv-entrypoint-name=main",
             L"-HV",
             L"2021",
+#if defined(ALPHAENGINE_TOOLS)
+            L"-Zi",
+#endif
         };
 
         std::string blob_text(IDxcBlobUtf8* blob)
