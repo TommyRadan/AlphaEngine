@@ -4,7 +4,6 @@
     "name": "Texture streaming",
     "content_root": "../../content",
     "startup_scene": "scenes/streaming.scene.json",
-    "modules": ["exit"],
     "settings": {
         "streaming": {
             "texture_budget_mb": 2

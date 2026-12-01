@@ -3,5 +3,6 @@
     "version": 1,
     "name": "Custom material",
     "content_root": "../../content",
-    "modules": ["camera", "exit", "custom_material_demo"]
+    "startup_scene": "scenes/custom_material.scene.json",
+    "modules": ["custom_material_demo"]
 }
