@@ -27,15 +27,27 @@
 // 4. Current and history are blended with weights divided by one plus their
 //    luma, so a lone HDR highlight cannot dominate the history and flicker.
 //
+// Below render scale 1 the current frame is at the render resolution and
+// the history and the output at the output resolution: each output pixel
+// reads the render texel it lies in (and that texel's neighbourhood), and
+// the current sample counts by how close the point it saw (the texel's
+// centre moved back by the jitter) lies to the output pixel's centre, a
+// Gaussian of about a pixel, so the accumulation fills in what one frame's
+// samples miss. At render scale 1 every output pixel has its own sample
+// every frame, which counts fully.
+//
 // The resolve writes two targets: the next frame's history (location 0)
 // and this frame's scene colour (location 1), which bloom then composites
 // into, so the history keeps the resolve alone.
 // rendering_engine/passes/post/taa_resolve_math.hpp is the same maths in
-// C++, which the unit tests check.
+// C++, and passes/post/temporal_upscaler.hpp the sample weighting; the
+// unit tests check both.
 //
-// u_taa.params: xy = (1/width, 1/height), z = the history feedback weight,
-// 0 while the history is unusable (the first frame, a resize, a camera
-// change, a no-camera frame), w = the variance box's gamma.
+// u_taa: outputSize = (width, height, 1/width, 1/height) of the output,
+// renderSize the same of the render resolution, resolve.xy = this frame's
+// jitter in NDC, resolve.z = the history feedback weight, 0 while the
+// history is unusable (the first frame, a resize, a camera change or cut,
+// a no-camera frame), resolve.w = the variance box's gamma.
 
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 historyOut;
@@ -56,7 +68,9 @@ layout(set = 0, binding = 3 + BINDING_SAMPLER_OFFSET) uniform sampler sceneDepth
 
 layout(set = 0, binding = 4, std140) uniform Taa
 {
-    vec4 params;
+    vec4 outputSize;
+    vec4 renderSize;
+    vec4 resolve;
 } u_taa;
 
 // The largest finite rgba16f value. A scene colour channel that overflowed
@@ -126,10 +140,13 @@ vec3 clip_to_box(vec3 history, vec3 box_min, vec3 box_max)
 
 void main()
 {
-    vec2 inv = u_taa.params.xy;
-    vec2 size = 1.0 / inv;
-    ivec2 pixel = ivec2(gl_FragCoord.xy);
-    ivec2 last = ivec2(size) - 1;
+    vec2 output_size = u_taa.outputSize.xy;
+    vec2 output_inv = u_taa.outputSize.zw;
+    vec2 render_size = u_taa.renderSize.xy;
+    vec2 render_inv = u_taa.renderSize.zw;
+    ivec2 last = ivec2(render_size) - 1;
+    // The render texel this output pixel lies in.
+    ivec2 pixel = clamp(ivec2(texCoord * render_size), ivec2(0), last);
 
     // The neighbourhood: colour moments in YCoCg, its min/max box, and the
     // texel closest to the camera.
@@ -161,7 +178,7 @@ void main()
     m1 /= 9.0;
     m2 /= 9.0;
     vec3 sigma = sqrt(max(m2 - m1 * m1, vec3(0.0)));
-    float gamma = u_taa.params.w;
+    float gamma = u_taa.resolve.w;
     vec3 clip_min = max(m1 - gamma * sigma, box_min);
     vec3 clip_max = min(m1 + gamma * sigma, box_max);
 
@@ -169,7 +186,7 @@ void main()
     // lands off-screen has nothing valid behind it.
     vec2 motion = texelFetch(velocity, closest_pixel, 0).xy;
     vec2 history_uv = texCoord - motion;
-    float feedback = u_taa.params.z;
+    float feedback = u_taa.resolve.z;
     if (any(lessThan(history_uv, vec2(0.0))) || any(greaterThan(history_uv, vec2(1.0))))
     {
         feedback = 0.0;
@@ -178,10 +195,20 @@ void main()
     vec3 resolved = current;
     if (feedback > 0.0)
     {
-        vec3 history = sample_history_catmull_rom(history_uv, size, inv);
+        vec3 history = sample_history_catmull_rom(history_uv, output_size, output_inv);
         history = ycocg_to_rgb(clip_to_box(rgb_to_ycocg(history), clip_min, clip_max));
 
-        float current_weight = (1.0 - feedback) / (1.0 + rgb_to_ycocg(current).x);
+        // How close this frame's sample fell to the output pixel.
+        float sample_weight = 1.0;
+        if (render_size != output_size)
+        {
+            vec2 jitter_uv = 0.5 * vec2(u_taa.resolve.x, -u_taa.resolve.y);
+            vec2 sample_uv = (vec2(pixel) + 0.5) * render_inv - jitter_uv;
+            vec2 distance = (texCoord - sample_uv) * output_size;
+            sample_weight = exp(-2.29 * dot(distance, distance));
+        }
+
+        float current_weight = (1.0 - feedback) * sample_weight / (1.0 + rgb_to_ycocg(current).x);
         float history_weight = feedback / (1.0 + rgb_to_ycocg(history).x);
         resolved = (current * current_weight + history * history_weight) / (current_weight + history_weight);
     }

@@ -111,7 +111,11 @@ namespace rendering_engine
      *
      * Its extent follows the view: the view's width and height divided by
      * 2^@ref shift, rounded down (or up with @ref round_up), and at least
-     * one texel. It can be sampled and attached, is sampled linearly with
+     * one texel. The view's size is the scene's render resolution, or, with
+     * @ref output, the output resolution the temporal upscaler resolves to
+     * (they differ when @c graphics_settings::render_scale is below 1): a
+     * transient of a pass that runs before the upscaler follows the
+     * former, one of a pass after it the latter. It can be sampled and attached, is sampled linearly with
      * clamped edges like a render target's own attachment, and its
      * contents do not survive the frame: other transients may share its
      * memory outside its lifetime, so its first use in a frame clears it.
@@ -121,6 +125,7 @@ namespace rendering_engine
         gpu::texture_format format{gpu::texture_format::rgba16_float};
         uint32_t shift{0};
         bool round_up{false};
+        bool output{false};
 
         /// The extent along an axis of @p view_extent texels.
         constexpr uint32_t extent(uint32_t view_extent) const noexcept

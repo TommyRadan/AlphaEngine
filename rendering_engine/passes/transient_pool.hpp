@@ -62,11 +62,18 @@ namespace rendering_engine
         transient_pool& operator=(const transient_pool&) = delete;
 
         /**
-         * @brief Allocates @p transients at a view of @p width x @p height,
-         *        unless they and the size are what the pool holds; true
-         *        when it allocated anew.
+         * @brief Allocates @p transients at a view rendered at
+         *        @p render_width x @p render_height and output at
+         *        @p output_width x @p output_height (see
+         *        @ref transient_texture_desc::output), unless they and the
+         *        sizes are what the pool holds; true when it allocated anew.
          */
-        bool update(gpu::device& device, std::span<const graph_transient> transients, uint32_t width, uint32_t height);
+        bool update(gpu::device& device,
+                    std::span<const graph_transient> transients,
+                    uint32_t render_width,
+                    uint32_t render_height,
+                    uint32_t output_width,
+                    uint32_t output_height);
 
         /// The transient named @p name, or an invalid handle when the graph allocates none of that name.
         gpu::texture texture(std::string_view name) const noexcept;
@@ -96,8 +103,10 @@ namespace rendering_engine
 
     private:
         std::vector<graph_transient> m_declared;
-        uint32_t m_width{0};
-        uint32_t m_height{0};
+        uint32_t m_render_width{0};
+        uint32_t m_render_height{0};
+        uint32_t m_output_width{0};
+        uint32_t m_output_height{0};
         std::vector<entry> m_entries;
         std::vector<gpu::memory_heap> m_heaps;
         std::vector<uint64_t> m_heap_sizes;

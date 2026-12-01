@@ -147,10 +147,14 @@ namespace rendering_engine
         // (transient_pool::texture). Never null once the renderer is up.
         const transient_pool* transients{nullptr};
 
-        // Pixel size of the off-screen scene / LDR targets (and so of
-        // the swapchain they resolve into) this frame.
+        // Pixel size the scene renders at this frame (the HDR scene
+        // colour, its depth and the motion vectors), and the output size
+        // (the LDR target and the swapchain) the temporal upscaler resolves
+        // it to; equal unless graphics_settings::render_scale is below 1.
         uint32_t viewport_width{0};
         uint32_t viewport_height{0};
+        uint32_t output_width{0};
+        uint32_t output_height{0};
 
         // Frames rendered before this one since the renderer came up.
         // Drives the temporal-AA jitter sequence.

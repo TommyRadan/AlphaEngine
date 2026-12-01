@@ -45,6 +45,7 @@ namespace rendering_engine
     struct line_material;
     struct grid_material;
     struct ui_material;
+    struct temporal_upscaler;
 
     namespace debug_draw
     {
@@ -247,6 +248,22 @@ namespace rendering_engine
         bool remove_pass(std::string_view name);
 
         /**
+         * @brief Puts @p upscaler in the temporal upscaler's place of the
+         *        pass list (@ref builtin_passes::taa, right after the
+         *        volumetric fog), replacing the one there, or, for null,
+         *        restores the built-in temporal AA.
+         *
+         * An external upscaler (FSR, DLSS, XeSS) derives from
+         * @ref temporal_upscaler, which hands it the jittered scene colour,
+         * depth and motion vectors at the render resolution, the jitter and
+         * the exposure, and takes the scene colour it writes at the output
+         * resolution. Whether it runs stays @c post_settings::taa.enabled.
+         * Between frames only. False when the drawable is degenerate (there
+         * is no upscaler's place to fill) or the pass could not be placed.
+         */
+        bool set_temporal_upscaler(std::unique_ptr<temporal_upscaler> upscaler);
+
+        /**
          * @brief Enables or disables the pass named @p name from the next
          *        frame; false when there is none. A disabled pass keeps its
          *        place and follows resizes, but neither prepares nor
@@ -385,12 +402,21 @@ namespace rendering_engine
         const gpu_profiler& get_gpu_profiler() const;
 
         /**
-         * @brief Pixel width and height of the renderer's targets (the HDR
-         *        scene colour and the LDR target, @ref ldr_color_texture), the
-         *        drawable size they were last built for; 0 before @ref init.
+         * @brief Pixel width and height of the output (the LDR target,
+         *        @ref ldr_color_texture), the drawable size the targets were
+         *        last built for; 0 before @ref init.
          */
         uint32_t target_width() const;
         uint32_t target_height() const;
+
+        /**
+         * @brief Pixel width and height the scene renders at (the HDR scene
+         *        colour and its depth): the output size times
+         *        @c graphics_settings::render_scale, at least a pixel; 0 before
+         *        @ref init.
+         */
+        uint32_t render_width() const;
+        uint32_t render_height() const;
 
         /** @brief Names of every pass in the list, in recording order, enabled or not (see @ref pass_enabled). */
         std::vector<std::string> pass_names() const;
@@ -633,6 +659,12 @@ namespace rendering_engine
         // no-op.
         uint32_t m_target_width{0};
         uint32_t m_target_height{0};
+
+        // The render scale fixed at init and the scene's size it gives
+        // (@ref render_width).
+        float m_render_scale{1.0f};
+        uint32_t m_render_width{0};
+        uint32_t m_render_height{0};
 
         // Set for the duration of @ref render so @ref on_resize can assert
         // it is not recreating targets while a frame is being recorded.

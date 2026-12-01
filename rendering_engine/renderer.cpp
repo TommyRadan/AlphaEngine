@@ -194,8 +194,10 @@ void rendering_engine::renderer::init(const render_services& services)
             on_resize(e.m_pixel_width, e.m_pixel_height);
         });
 
-    // Allocate the off-screen HDR scene-colour target and the LDR target
-    // at the current backbuffer size (on_resize recreates them later).
+    // Allocate the off-screen HDR scene-colour target, at the render scale
+    // of the backbuffer, and the LDR target at its size (on_resize
+    // recreates them later).
+    m_render_scale = services.graphics != nullptr ? services.graphics->render_scale : 1.0f;
     create_color_targets(width, height);
 
     // The attachment formats the passes that draw material pipelines
@@ -520,7 +522,8 @@ void rendering_engine::renderer::render()
     // new handles in this frame's store and rebuild what they built over
     // the old ones, which the device releases once no frame uses them.
     const bool recompiled = m_passes.compile_if_changed();
-    const bool reallocated = m_transients.update(gpu, m_passes.graph().transients, m_target_width, m_target_height);
+    const bool reallocated = m_transients.update(
+        gpu, m_passes.graph().transients, m_render_width, m_render_height, m_target_width, m_target_height);
 #if defined(ALPHAENGINE_TOOLS)
     if (recompiled || reallocated)
     {
@@ -610,8 +613,10 @@ void rendering_engine::renderer::render()
     ctx.world = &m_world;
     ctx.resources = &m_resources;
     ctx.transients = &m_transients;
-    ctx.viewport_width = m_target_width;
-    ctx.viewport_height = m_target_height;
+    ctx.viewport_width = m_render_width;
+    ctx.viewport_height = m_render_height;
+    ctx.output_width = m_target_width;
+    ctx.output_height = m_target_height;
     ctx.frame_index = m_frame_index;
     // The engine clock ticked at the top of this frame. The frame is drawn
     // on real time, whatever the game's time scale, so the effects that
@@ -628,7 +633,7 @@ void rendering_engine::renderer::render()
     // not in the list or disabled.
     const bool temporal_aa = temporal_aa_active();
     ctx.jitter =
-        temporal_aa ? taa_jitter_ndc(m_frame_index, m_target_width, m_target_height) : core::math::vec2{0.0f, 0.0f};
+        temporal_aa ? taa_jitter_ndc(m_frame_index, m_render_width, m_render_height) : core::math::vec2{0.0f, 0.0f};
     // The previous frame's unjittered view-projection is only meaningful
     // if that frame was drawn by this same camera with no cut in between.
     const view_reprojection reprojection = m_view_history.begin(ctx.active_camera, ctx.active_camera_handle);
@@ -804,7 +809,11 @@ void rendering_engine::renderer::on_resize(uint32_t pixel_width, uint32_t pixel_
     // never used.
     m_world.set_drawable_aspect(drawable_aspect_ratio(pixel_width, pixel_height, 1.0f));
 
-    LOG_INF("Rendering Engine: render targets resized to %ux%u", pixel_width, pixel_height);
+    LOG_INF("Rendering Engine: render targets resized to %ux%u (scene %ux%u)",
+            pixel_width,
+            pixel_height,
+            m_render_width,
+            m_render_height);
 }
 
 void rendering_engine::renderer::create_color_targets(uint32_t width, uint32_t height)
@@ -813,11 +822,15 @@ void rendering_engine::renderer::create_color_targets(uint32_t width, uint32_t h
 
     // The HDR scene-colour target the scene pass renders into: rgba16f
     // instead of straight to the swapchain so tonemap, bloom and any
-    // other post effect can sample real HDR luminance.
+    // other post effect can sample real HDR luminance. It is rendered at
+    // the render scale of the output; the temporal upscaler resolves it to
+    // the output size.
+    m_render_width = scaled_extent(width, m_render_scale);
+    m_render_height = scaled_extent(height, m_render_scale);
     gpu::render_target_descriptor scene_color_descriptor{};
     scene_color_descriptor.color = {{scene_color_format}};
-    scene_color_descriptor.width = width;
-    scene_color_descriptor.height = height;
+    scene_color_descriptor.width = m_render_width;
+    scene_color_descriptor.height = m_render_height;
     scene_color_descriptor.with_depth = true;
     scene_color_descriptor.depth.format = scene_depth_format;
     m_scene_color_target = gpu.create_render_target(scene_color_descriptor);
@@ -858,6 +871,8 @@ void rendering_engine::renderer::release_color_targets()
     }
     m_target_width = 0;
     m_target_height = 0;
+    m_render_width = 0;
+    m_render_height = 0;
 }
 
 rendering_engine::gpu::device& rendering_engine::renderer::device() const
@@ -880,6 +895,28 @@ rendering_engine::pass* rendering_engine::renderer::add_pass(std::unique_ptr<pas
         m_pass_list_changed = true;
     }
     return added;
+}
+
+bool rendering_engine::renderer::set_temporal_upscaler(std::unique_ptr<temporal_upscaler> upscaler)
+{
+    assert(!m_in_frame && "renderer::set_temporal_upscaler must not run while a frame is being recorded");
+    if (m_target_width == 0 || m_target_height == 0 || m_services.device == nullptr)
+    {
+        return false;
+    }
+    if (upscaler == nullptr)
+    {
+        upscaler = std::make_unique<taa_pass>(*m_services.device, m_target_width, m_target_height);
+    }
+    const bool enabled = temporal_aa_active();
+    remove_pass(builtin_passes::taa);
+    if (add_pass(std::move(upscaler), pass_placement::after(builtin_passes::volumetric_fog)) == nullptr)
+    {
+        return false;
+    }
+    set_pass_enabled(builtin_passes::taa, enabled);
+    m_post_settings.taa.enabled = temporal_aa_active();
+    return true;
 }
 
 bool rendering_engine::renderer::remove_pass(std::string_view name)
@@ -1121,6 +1158,16 @@ uint32_t rendering_engine::renderer::target_width() const
 uint32_t rendering_engine::renderer::target_height() const
 {
     return m_target_height;
+}
+
+uint32_t rendering_engine::renderer::render_width() const
+{
+    return m_render_width;
+}
+
+uint32_t rendering_engine::renderer::render_height() const
+{
+    return m_render_height;
 }
 
 std::vector<std::string> rendering_engine::renderer::pass_names() const

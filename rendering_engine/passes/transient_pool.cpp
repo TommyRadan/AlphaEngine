@@ -18,9 +18,14 @@ namespace rendering_engine
         // The texture of a transient: a single-level 2D image that can be
         // attached and sampled, sampled as a render target's own
         // attachment is (linear, clamped edges).
-        gpu::texture_descriptor
-        transient_descriptor(const transient_texture_desc& desc, uint32_t width, uint32_t height)
+        gpu::texture_descriptor transient_descriptor(const transient_texture_desc& desc,
+                                                     uint32_t render_width,
+                                                     uint32_t render_height,
+                                                     uint32_t output_width,
+                                                     uint32_t output_height)
         {
+            const uint32_t width = desc.output ? output_width : render_width;
+            const uint32_t height = desc.output ? output_height : render_height;
             gpu::texture_descriptor td{};
             td.dimension = gpu::texture_dimension::d2;
             td.format = desc.format;
@@ -40,19 +45,24 @@ namespace rendering_engine
 
     bool transient_pool::update(gpu::device& device,
                                 std::span<const graph_transient> transients,
-                                uint32_t width,
-                                uint32_t height)
+                                uint32_t render_width,
+                                uint32_t render_height,
+                                uint32_t output_width,
+                                uint32_t output_height)
     {
-        if (width == m_width && height == m_height &&
+        if (render_width == m_render_width && render_height == m_render_height && output_width == m_output_width &&
+            output_height == m_output_height &&
             std::equal(transients.begin(), transients.end(), m_declared.begin(), m_declared.end()))
         {
             return false;
         }
         release(device);
         m_declared.assign(transients.begin(), transients.end());
-        m_width = width;
-        m_height = height;
-        if (width == 0 || height == 0 || transients.empty())
+        m_render_width = render_width;
+        m_render_height = render_height;
+        m_output_width = output_width;
+        m_output_height = output_height;
+        if (render_width == 0 || render_height == 0 || output_width == 0 || output_height == 0 || transients.empty())
         {
             return true;
         }
@@ -63,7 +73,8 @@ namespace rendering_engine
         requests.reserve(transients.size());
         for (const graph_transient& t : transients)
         {
-            descriptors.push_back(transient_descriptor(t.desc, width, height));
+            descriptors.push_back(
+                transient_descriptor(t.desc, render_width, render_height, output_width, output_height));
             const gpu::texture_memory_requirements memory = device.texture_memory(descriptors.back());
             requests.push_back(
                 {t.first, t.last, memory.size, std::max<uint64_t>(memory.alignment, 1), memory.memory_type_bits});
@@ -108,10 +119,13 @@ namespace rendering_engine
             }
             m_entries.push_back(std::move(e));
         }
-        LOG_INF("transient_pool: %zu transients at %ux%u in %zu heaps, %.2f MiB (%.2f MiB without aliasing)",
+        LOG_INF("transient_pool: %zu transients at %ux%u (output %ux%u) in %zu heaps, %.2f MiB (%.2f MiB without "
+                "aliasing)",
                 m_entries.size(),
-                width,
-                height,
+                render_width,
+                render_height,
+                output_width,
+                output_height,
                 m_heaps.size(),
                 static_cast<double>(allocated_bytes()) / (1024.0 * 1024.0),
                 static_cast<double>(unaliased_bytes()) / (1024.0 * 1024.0));
@@ -163,8 +177,10 @@ namespace rendering_engine
         m_heaps.clear();
         m_heap_sizes.clear();
         m_declared.clear();
-        m_width = 0;
-        m_height = 0;
+        m_render_width = 0;
+        m_render_height = 0;
+        m_output_width = 0;
+        m_output_height = 0;
     }
 
     uint64_t transient_pool::unaliased_bytes() const noexcept

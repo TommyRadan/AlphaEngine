@@ -18,9 +18,16 @@
 
 namespace
 {
-    // The resolve's params block: {1/width, 1/height, history feedback,
-    // variance gamma}, one std140 vec4.
-    constexpr size_t taa_ubo_size = 16;
+    // The resolve's params block (std140): {output size, 1 / output size},
+    // {render size, 1 / render size}, {jitter (NDC), history feedback,
+    // variance gamma}.
+    struct taa_params
+    {
+        std::array<float, 4> output{};
+        std::array<float, 4> render{};
+        std::array<float, 4> resolve{};
+    };
+    constexpr size_t taa_ubo_size = sizeof(taa_params);
 
     // The history and the resolved scene colour share the HDR format.
     constexpr rendering_engine::gpu::texture_format history_format =
@@ -29,9 +36,9 @@ namespace
 
 namespace rendering_engine
 {
-    taa_pass::taa_pass(gpu::device& device, uint32_t width, uint32_t height) : m_device(&device)
+    taa_pass::taa_pass(gpu::device& device, uint32_t width, uint32_t height) : temporal_upscaler(device)
     {
-        auto& gpu = *m_device;
+        auto& gpu = this->device();
 
         // Degenerate backbuffer (no settings, zero-sized window): leave the
         // pass disabled so the scene colour flows on unresolved.
@@ -103,10 +110,9 @@ namespace rendering_engine
 
     taa_pass::~taa_pass()
     {
-        auto& gpu = *m_device;
+        auto& gpu = device();
         destroy_bind_groups();
         destroy_targets();
-        m_output.release(gpu);
         destroy_history(m_history);
         if (m_resolve_pipeline.valid())
         {
@@ -132,7 +138,7 @@ namespace rendering_engine
 
     void taa_pass::create_history(taa_view_history& history, uint32_t width, uint32_t height)
     {
-        auto& gpu = *m_device;
+        auto& gpu = device();
         for (gpu::texture& texture : history.textures)
         {
             gpu::texture_descriptor descriptor{};
@@ -155,7 +161,6 @@ namespace rendering_engine
         history.width = width;
         history.height = height;
         history.write_index = 0;
-        history.valid = false;
     }
 
     void taa_pass::destroy_history(taa_view_history& history)
@@ -164,26 +169,26 @@ namespace rendering_engine
         {
             if (texture.valid())
             {
-                m_device->destroy(texture);
+                device().destroy(texture);
                 texture = {};
             }
         }
-        history.valid = false;
     }
 
-    void taa_pass::rebuild_targets()
+    void taa_pass::rebuild_targets(const transient_target& output)
     {
         destroy_targets();
         for (size_t index = 0; index < m_targets.size(); ++index)
         {
             gpu::render_target_descriptor descriptor{};
             descriptor.color.push_back({history_format, m_history.textures[index]});
-            descriptor.color.push_back({history_format, m_output.texture()});
-            descriptor.width = m_output.width();
-            descriptor.height = m_output.height();
+            descriptor.color.push_back({history_format, output.texture()});
+            descriptor.width = output.width();
+            descriptor.height = output.height();
             descriptor.with_depth = false;
-            m_targets[index] = m_device->create_render_target(descriptor);
+            m_targets[index] = device().create_render_target(descriptor);
         }
+        m_bound_output = output.texture();
     }
 
     void taa_pass::destroy_targets()
@@ -192,15 +197,16 @@ namespace rendering_engine
         {
             if (target.valid())
             {
-                m_device->destroy(target);
+                device().destroy(target);
                 target = {};
             }
         }
+        m_bound_output = {};
     }
 
     void taa_pass::rebuild_bind_groups(gpu::texture current_color, gpu::texture velocity, gpu::texture depth)
     {
-        auto& gpu = *m_device;
+        auto& gpu = device();
         // Safe mid-frame: the device defers the destroy until the command
         // buffer that may still reference the old groups has retired.
         destroy_bind_groups();
@@ -238,7 +244,7 @@ namespace rendering_engine
         {
             if (group.valid())
             {
-                m_device->destroy(group);
+                device().destroy(group);
                 group = {};
             }
         }
@@ -263,80 +269,59 @@ namespace rendering_engine
         create_history(m_history, width, height);
     }
 
-    void taa_pass::prepare(const frame_context& ctx)
+    void taa_pass::declare_history(pass_io_builder& io) const
     {
-        m_draw = false;
+        // The history is last frame's resolve, which this pass keeps to
+        // itself rather than publishing.
+        io.read_unordered("taa_history");
+        io.write("taa_history");
+    }
+
+    bool taa_pass::prepare_upscale(const upscaler_frame& frame, const transient_target& output)
+    {
         if (!m_enabled)
         {
-            return;
-        }
-
-        const gpu::texture current = ctx.resources->get(frame_resources::scene_color).texture;
-        const gpu::texture velocity = ctx.resources->get(frame_resources::velocity);
-        const gpu::texture depth = ctx.resources->get(frame_resources::scene_depth);
-        const bool output_changed = m_output.follow(*m_device, *ctx.transients, frame_resources::scene_color.name);
-        if (!current.valid() || !velocity.valid() || !depth.valid() || !m_output.target().valid())
-        {
-            return;
+            return false;
         }
 
         // The history follows the size of the image it accumulates.
-        if (m_history.width != m_output.width() || m_history.height != m_output.height())
+        if (m_history.width != output.width() || m_history.height != output.height())
         {
             destroy_bind_groups();
             destroy_targets();
             destroy_history(m_history);
-            create_history(m_history, m_output.width(), m_output.height());
+            create_history(m_history, output.width(), output.height());
         }
-        if (output_changed || !m_targets[0].valid())
+        if (output.texture() != m_bound_output || !m_targets[0].valid())
         {
-            rebuild_targets();
+            rebuild_targets(output);
         }
-        if (current != m_bound_current || velocity != m_bound_velocity || depth != m_bound_depth ||
+        if (frame.color != m_bound_current || frame.velocity != m_bound_velocity || frame.depth != m_bound_depth ||
             !m_bind_groups[0].valid())
         {
-            rebuild_bind_groups(current, velocity, depth);
+            rebuild_bind_groups(frame.color, frame.velocity, frame.depth);
         }
 
-        // The history belongs to the camera it was accumulated from and to
-        // the frame before this one. A frame with no camera or with a
-        // different one, a camera cut, or the first frame after temporal AA
-        // was switched back on (the pass did not run the frame before)
-        // restarts it, so nothing ghosts against a stale image.
-        const bool followed_last_frame =
-            m_history.last_frame.has_value() && *m_history.last_frame + 1 == ctx.frame_index;
-        if (ctx.active_camera == nullptr || ctx.active_camera_handle != m_history.camera || ctx.camera_cut ||
-            !followed_last_frame)
-        {
-            m_history.valid = false;
-        }
-        m_history.last_frame = ctx.frame_index;
-        m_history.camera = ctx.active_camera != nullptr ? ctx.active_camera_handle : camera_proxy_handle{};
+        const auto output_width = static_cast<float>(frame.output_width);
+        const auto output_height = static_cast<float>(frame.output_height);
+        const auto render_width = static_cast<float>(frame.render_width);
+        const auto render_height = static_cast<float>(frame.render_height);
+        taa_params params{};
+        params.output = {output_width, output_height, 1.0f / output_width, 1.0f / output_height};
+        params.render = {render_width, render_height, 1.0f / render_width, 1.0f / render_height};
+        const float feedback = frame.reset ? 0.0f : frame.context->post.taa.feedback;
+        params.resolve = {frame.jitter.x, frame.jitter.y, feedback, taa_variance_gamma};
+        m_params_offset = gpu::upload(device(), &params, taa_ubo_size).dynamic_offset();
 
-        const float feedback = m_history.valid ? ctx.post.taa.feedback : 0.0f;
-        const std::array<float, 4> params = {1.0f / static_cast<float>(m_output.width()),
-                                             1.0f / static_cast<float>(m_output.height()),
-                                             feedback,
-                                             taa_variance_gamma};
-        m_params_offset = gpu::upload(*m_device, params.data(), taa_ubo_size).dynamic_offset();
-
-        ctx.resources->publish(frame_resources::scene_color, color_target{m_output.target(), m_output.texture()});
-
-        // This frame's half holds a real frame of this camera once record()
-        // draws it: the next frame reads it as history.
+        // This frame's half holds a real frame once record() draws it: the
+        // next frame reads it as history.
         m_draw_index = m_history.write_index;
         m_history.write_index = 1u - m_history.write_index;
-        m_history.valid = ctx.active_camera != nullptr;
-        m_draw = true;
+        return true;
     }
 
-    void taa_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
+    void taa_pass::record_upscale(gpu::command_encoder& encoder, const upscaler_frame& /*frame*/)
     {
-        if (!m_draw)
-        {
-            return;
-        }
-
         gpu::render_pass_descriptor descriptor{};
         descriptor.target = m_targets[m_draw_index];
         for (uint32_t i = 0; i < 2; ++i)
