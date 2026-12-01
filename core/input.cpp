@@ -503,6 +503,16 @@ namespace core
         }
     } // namespace
 
+    std::optional<std::string> key_name(key_code code)
+    {
+        return key_code_name(code);
+    }
+
+    std::optional<std::string> mouse_button_name(mouse_key_code code)
+    {
+        return mouse_key_code_name(code);
+    }
+
     action_binding action_binding::from_key(key_code code)
     {
         action_binding binding;
