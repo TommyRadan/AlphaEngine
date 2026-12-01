@@ -63,6 +63,17 @@ namespace runtime
         {
         }
 
+        /**
+         * @brief Takes ownership of @p source and keeps @p material alive as long as the source: for a source
+         *        that only points at the material it draws with, a line mesh or a point cloud a script made.
+         */
+        template<typename S>
+            requires std::derived_from<S, rendering_engine::mesh_source>
+        renderable_component(std::unique_ptr<S> source, std::shared_ptr<rendering_engine::material> material)
+            : m_material{std::move(material)}, m_source{std::move(source)}
+        {
+        }
+
         /** @brief Creates the source's proxy in @c owner.scene()->world(), placed at @p owner. */
         void on_attach(node& owner);
 
@@ -102,6 +113,8 @@ namespace runtime
         void create_proxy(const node& owner);
         void destroy_proxy();
 
+        // Declared before the source, which may point at it, so it is freed after it.
+        std::shared_ptr<rendering_engine::material> m_material;
         std::unique_ptr<rendering_engine::mesh_source> m_source;
 
         // The world the proxy lives in (the owning scene's) and the proxy.

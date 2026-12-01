@@ -1000,6 +1000,35 @@ return probe
     CHECK(text(*probe, "environment").find("render.set_environment takes an environment") != std::string::npos);
 }
 
+TEST_CASE("lua: lines and points check their vertex lists and material, then need a running engine")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { short = "", colors = "", mode = "", material = "", engine = "" } }
+local function problem(f, ...)
+    local ok, message = pcall(f, ...)
+    return ok and "" or tostring(message)
+end
+function probe:on_start()
+    local node = self.node
+    self.short = problem(node.add_lines, node, { positions = { vec3(0, 0, 0) } })
+    self.colors = problem(node.add_points, node, { positions = { vec3(0, 0, 0) }, colors = { vec3(1, 1, 1), vec3(1, 1, 1) } })
+    self.mode = problem(node.add_lines, node, { positions = { vec3(0, 0, 0), vec3(1, 0, 0) }, mode = "loop" })
+    self.material = problem(node.add_points, node, { positions = { vec3(0, 0, 0) } })
+    self.engine = problem(materials.create, "line")
+end
+return probe
+)");
+    REQUIRE(probe != nullptr);
+    fixture.frame();
+    CHECK_FALSE(probe->has_failed());
+    CHECK(text(*probe, "short").find("two positions or more") != std::string::npos);
+    CHECK(text(*probe, "colors").find("'colors' has 2 entries for 1 positions") != std::string::npos);
+    CHECK(text(*probe, "mode").find("mode 'loop'") != std::string::npos);
+    CHECK(text(*probe, "material").find("'material' is a material") != std::string::npos);
+    CHECK(text(*probe, "engine").find("running renderer") != std::string::npos);
+}
+
 TEST_CASE("lua: a material needs a running renderer, and a node without a mesh has no material")
 {
     engine_fixture fixture;

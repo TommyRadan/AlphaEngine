@@ -819,6 +819,7 @@ set(ALPHAENGINE_SCRIPTING_SOURCES
     ${CMAKE_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/physics_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/render_bindings.cpp
+    ${CMAKE_SOURCE_DIR}/runtime/scripting/renderable_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/scene_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/script_debugger.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/script_host.cpp

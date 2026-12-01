@@ -36,9 +36,11 @@
 #include <platform/window.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
+#include <rendering_engine/materials/line_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/materials/phong_material.hpp>
+#include <rendering_engine/materials/point_cloud_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
@@ -179,6 +181,38 @@ namespace
                 basic->set_color(color());
                 return true;
             }
+        }
+        if (auto* line = dynamic_cast<rendering_engine::line_material*>(&material))
+        {
+            if (name == "color")
+            {
+                line->set_color(color());
+                return true;
+            }
+        }
+        if (auto* points = dynamic_cast<rendering_engine::point_cloud_material*>(&material))
+        {
+            if (name == "color")
+            {
+                points->set_color(color());
+            }
+            else if (name == "size")
+            {
+                points->set_size(number());
+            }
+            else if (name == "size_attenuation")
+            {
+                if (value.get_type() != sol::type::boolean)
+                {
+                    raise("material setting 'size_attenuation' is a boolean");
+                }
+                points->set_size_attenuation(value.as<bool>());
+            }
+            else
+            {
+                return false;
+            }
+            return true;
         }
         return false;
     }
