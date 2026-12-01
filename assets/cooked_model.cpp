@@ -1,0 +1,509 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#define LOG_CATEGORY "assets"
+
+#include <assets/cooked_model.hpp>
+
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
+
+#include <core/log.hpp>
+#include <core/math/aabb.hpp>
+#include <core/math/curve.hpp>
+#include <core/math/mat4.hpp>
+#include <core/math/quat.hpp>
+#include <core/math/vec3.hpp>
+#include <core/math/vec4.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
+
+namespace assets
+{
+    namespace
+    {
+        constexpr std::array<char, 8> k_magic = {'A', 'E', 'M', 'O', 'D', 'E', 'L', '\0'};
+
+        // What an image entry holds.
+        enum class image_kind : uint8_t
+        {
+            none,
+            file,
+            embedded,
+        };
+
+        // Little-endian writes; every platform the engine targets is little-endian.
+        struct writer
+        {
+            std::vector<std::byte> bytes;
+
+            void raw(const void* data, std::size_t size)
+            {
+                const std::size_t at = bytes.size();
+                bytes.resize(at + size);
+                if (size != 0)
+                {
+                    std::memcpy(bytes.data() + at, data, size);
+                }
+            }
+
+            template<typename T>
+            void put(const T& value)
+            {
+                static_assert(std::is_trivially_copyable_v<T>, "written as its bytes");
+                raw(&value, sizeof(T));
+            }
+
+            void index(std::size_t value)
+            {
+                put<uint64_t>(value == gltf_npos ? UINT64_MAX : static_cast<uint64_t>(value));
+            }
+
+            void text(std::string_view value)
+            {
+                put<uint32_t>(static_cast<uint32_t>(value.size()));
+                raw(value.data(), value.size());
+            }
+
+            void indices(const std::vector<std::size_t>& values)
+            {
+                put<uint32_t>(static_cast<uint32_t>(values.size()));
+                for (const std::size_t value : values)
+                {
+                    index(value);
+                }
+            }
+
+            template<typename T>
+            void values(const std::vector<T>& list)
+            {
+                static_assert(std::is_trivially_copyable_v<T>, "written as its bytes");
+                put<uint32_t>(static_cast<uint32_t>(list.size()));
+                raw(list.data(), list.size() * sizeof(T));
+            }
+
+            template<typename T>
+            void curve(const core::math::curve<T>& value)
+            {
+                put<uint8_t>(static_cast<uint8_t>(value.mode));
+                put<uint32_t>(static_cast<uint32_t>(value.keys.size()));
+                for (const core::math::keyframe<T>& key : value.keys)
+                {
+                    put(key.time);
+                    put(key.value);
+                    put(key.in_tangent);
+                    put(key.out_tangent);
+                    put<uint8_t>(static_cast<uint8_t>(key.ease));
+                }
+            }
+        };
+
+        struct reader
+        {
+            std::string_view bytes;
+            std::size_t at{0};
+
+            void raw(void* out, std::size_t size)
+            {
+                if (size > bytes.size() - at)
+                {
+                    throw std::runtime_error{"the cooked model ends early"};
+                }
+                if (size != 0)
+                {
+                    std::memcpy(out, bytes.data() + at, size);
+                }
+                at += size;
+            }
+
+            template<typename T>
+            T get()
+            {
+                static_assert(std::is_trivially_copyable_v<T>, "read as its bytes");
+                T value{};
+                raw(&value, sizeof(T));
+                return value;
+            }
+
+            // A count of items of at least @p item_size bytes each, refused when
+            // the rest of the bytes could not hold them.
+            std::size_t count(std::size_t item_size)
+            {
+                const auto n = static_cast<std::size_t>(get<uint32_t>());
+                if (item_size != 0 && n > (bytes.size() - at) / item_size)
+                {
+                    throw std::runtime_error{"the cooked model ends early"};
+                }
+                return n;
+            }
+
+            std::size_t index()
+            {
+                const auto value = get<uint64_t>();
+                return value == UINT64_MAX ? gltf_npos : static_cast<std::size_t>(value);
+            }
+
+            std::string text()
+            {
+                std::string value(count(1), '\0');
+                raw(value.data(), value.size());
+                return value;
+            }
+
+            std::vector<std::size_t> indices()
+            {
+                std::vector<std::size_t> values(count(sizeof(uint64_t)));
+                for (std::size_t& value : values)
+                {
+                    value = index();
+                }
+                return values;
+            }
+
+            template<typename T>
+            std::vector<T> values()
+            {
+                std::vector<T> list(count(sizeof(T)));
+                raw(list.data(), list.size() * sizeof(T));
+                return list;
+            }
+
+            template<typename T>
+            core::math::curve<T> curve()
+            {
+                core::math::curve<T> value;
+                value.mode = static_cast<core::math::interpolation>(get<uint8_t>());
+                value.keys.resize(count(sizeof(float) + 3 * sizeof(T) + 1));
+                for (core::math::keyframe<T>& key : value.keys)
+                {
+                    key.time = get<float>();
+                    key.value = get<T>();
+                    key.in_tangent = get<T>();
+                    key.out_tangent = get<T>();
+                    key.ease = static_cast<core::math::easing>(get<uint8_t>());
+                }
+                return value;
+            }
+        };
+
+        // The part of @p key after the document identity and its '#'.
+        std::string key_suffix(const std::string& key, const std::string& identity)
+        {
+            if (key.size() > identity.size() + 1 && key.starts_with(identity) && key[identity.size()] == '#')
+            {
+                return key.substr(identity.size() + 1);
+            }
+            const std::size_t hash = key.rfind('#');
+            return hash == std::string::npos ? key : key.substr(hash + 1);
+        }
+
+        void write_material(writer& out, const gltf_material& material)
+        {
+            out.text(material.name);
+            out.put(material.base_color_factor);
+            out.put(material.metallic_factor);
+            out.put(material.roughness_factor);
+            out.put(material.emissive_factor);
+            out.put(material.emissive_strength);
+            out.put<uint8_t>(static_cast<uint8_t>(material.base_color_space));
+            out.index(material.base_color_texture);
+            out.index(material.metallic_roughness_texture);
+            out.index(material.normal_texture);
+            out.index(material.occlusion_texture);
+            out.index(material.emissive_texture);
+            out.put(material.occlusion_strength);
+            out.put<uint8_t>(static_cast<uint8_t>(material.alpha_mode));
+            out.put(material.alpha_cutoff);
+            out.put<uint8_t>(material.double_sided ? 1 : 0);
+        }
+
+        gltf_material read_material(reader& in)
+        {
+            gltf_material material;
+            material.name = in.text();
+            material.base_color_factor = in.get<core::math::vec4>();
+            material.metallic_factor = in.get<float>();
+            material.roughness_factor = in.get<float>();
+            material.emissive_factor = in.get<core::math::vec3>();
+            material.emissive_strength = in.get<float>();
+            material.base_color_space = static_cast<color_space>(in.get<uint8_t>());
+            material.base_color_texture = in.index();
+            material.metallic_roughness_texture = in.index();
+            material.normal_texture = in.index();
+            material.occlusion_texture = in.index();
+            material.emissive_texture = in.index();
+            material.occlusion_strength = in.get<float>();
+            material.alpha_mode = static_cast<gltf_alpha_mode>(in.get<uint8_t>());
+            material.alpha_cutoff = in.get<float>();
+            material.double_sided = in.get<uint8_t>() != 0;
+            return material;
+        }
+
+        void write_primitive(writer& out, const gltf_primitive& primitive, const std::string& identity)
+        {
+            out.text(key_suffix(primitive.key, identity));
+            const mesh_data& geometry = primitive.geometry;
+            out.values(geometry.vertex_bytes);
+            out.values(geometry.indices);
+            out.put(geometry.vertex_stride);
+            out.put<uint8_t>(static_cast<uint8_t>(geometry.format));
+            out.put<uint8_t>(geometry.bounds.has_value() ? 1 : 0);
+            if (geometry.bounds.has_value())
+            {
+                out.put(geometry.bounds->min);
+                out.put(geometry.bounds->max);
+            }
+            out.put<uint8_t>(primitive.skinned ? 1 : 0);
+            out.index(primitive.material);
+        }
+
+        gltf_primitive read_primitive(reader& in, const std::string& identity)
+        {
+            gltf_primitive primitive;
+            primitive.key = identity + "#" + in.text();
+            mesh_data& geometry = primitive.geometry;
+            geometry.vertex_bytes = in.values<std::byte>();
+            geometry.indices = in.values<uint32_t>();
+            geometry.vertex_stride = in.get<uint32_t>();
+            geometry.format = static_cast<vertex_format>(in.get<uint8_t>());
+            if (in.get<uint8_t>() != 0)
+            {
+                const auto min = in.get<core::math::vec3>();
+                const auto max = in.get<core::math::vec3>();
+                geometry.bounds = core::math::aabb{min, max};
+            }
+            primitive.skinned = in.get<uint8_t>() != 0;
+            primitive.material = in.index();
+            return primitive;
+        }
+    } // namespace
+
+    std::vector<std::byte> write_cooked_model(const gltf_document& document, const std::filesystem::path& content_root)
+    {
+        static_assert(
+            std::is_trivially_copyable_v<core::math::vec3> && std::is_trivially_copyable_v<core::math::vec4> &&
+                std::is_trivially_copyable_v<core::math::quat> && std::is_trivially_copyable_v<core::math::mat4>,
+            "the math types are written as their bytes");
+        writer out;
+        out.raw(k_magic.data(), k_magic.size());
+        out.put<uint32_t>(cooked_model_version);
+
+        out.put<uint32_t>(static_cast<uint32_t>(document.nodes.size()));
+        for (const gltf_node& node : document.nodes)
+        {
+            out.text(node.name);
+            out.index(node.parent);
+            out.indices(node.children);
+            out.put(node.translation);
+            out.put(node.rotation);
+            out.put(node.scale);
+            out.indices(node.primitives);
+            out.index(node.skin);
+        }
+        out.indices(document.root_nodes);
+
+        out.put<uint32_t>(static_cast<uint32_t>(document.primitives.size()));
+        for (const gltf_primitive& primitive : document.primitives)
+        {
+            write_primitive(out, primitive, document.identity);
+        }
+
+        out.put<uint32_t>(static_cast<uint32_t>(document.materials.size()));
+        for (const gltf_material& material : document.materials)
+        {
+            write_material(out, material);
+        }
+
+        out.put<uint32_t>(static_cast<uint32_t>(document.textures.size()));
+        for (const gltf_texture& texture : document.textures)
+        {
+            out.index(texture.image);
+            out.put<uint8_t>(static_cast<uint8_t>(texture.space));
+        }
+
+        out.put<uint32_t>(static_cast<uint32_t>(document.images.size()));
+        for (const gltf_image& source : document.images)
+        {
+            if (!source.file.empty())
+            {
+                out.put(image_kind::file);
+                const std::filesystem::path relative =
+                    source.file.lexically_normal().lexically_relative(content_root.lexically_normal());
+                const bool inside = !relative.empty() && *relative.begin() != "..";
+                out.text(core::os::generic_path_to_utf8(inside ? relative : source.file));
+            }
+            else if (source.pixels.has_value() && source.pixels->get_pixels() != nullptr)
+            {
+                out.put(image_kind::embedded);
+                out.text(key_suffix(source.key, document.identity));
+                const image& pixels = *source.pixels;
+                out.put(pixels.get_width());
+                out.put(pixels.get_height());
+                out.raw(pixels.get_pixels(), static_cast<std::size_t>(pixels.get_width()) * pixels.get_height() * 4u);
+            }
+            else
+            {
+                out.put(image_kind::none);
+                out.text(key_suffix(source.key, document.identity));
+            }
+        }
+
+        out.put<uint32_t>(static_cast<uint32_t>(document.skins.size()));
+        for (const gltf_skin& skin : document.skins)
+        {
+            out.text(skin.name);
+            out.indices(skin.joints);
+            out.values(skin.inverse_bind_matrices);
+        }
+
+        out.put<uint32_t>(static_cast<uint32_t>(document.animations.size()));
+        for (const gltf_animation& animation : document.animations)
+        {
+            out.text(animation.name);
+            out.put<uint32_t>(static_cast<uint32_t>(animation.tracks.size()));
+            for (const gltf_node_track& track : animation.tracks)
+            {
+                out.index(track.node);
+                out.curve(track.translation);
+                out.curve(track.rotation);
+                out.curve(track.scale);
+            }
+        }
+        return std::move(out.bytes);
+    }
+
+    gltf_document read_cooked_model(std::string_view bytes,
+                                    const std::filesystem::path& source,
+                                    const cooked_image_loader& load_image)
+    {
+        const std::string label = core::os::path_to_utf8(source);
+        try
+        {
+            reader in{bytes};
+            std::array<char, 8> magic{};
+            in.raw(magic.data(), magic.size());
+            if (magic != k_magic)
+            {
+                throw std::runtime_error{"it is not a cooked model"};
+            }
+            const auto version = in.get<uint32_t>();
+            if (version != cooked_model_version)
+            {
+                throw std::runtime_error{"it is cooked model version " + std::to_string(version) +
+                                         ", this build reads " + std::to_string(cooked_model_version)};
+            }
+
+            gltf_document document;
+            document.path = source;
+            document.identity = "gltf:" + core::default_vfs().canonical_key(source);
+
+            document.nodes.resize(in.count(1));
+            for (gltf_node& node : document.nodes)
+            {
+                node.name = in.text();
+                node.parent = in.index();
+                node.children = in.indices();
+                node.translation = in.get<core::math::vec3>();
+                node.rotation = in.get<core::math::quat>();
+                node.scale = in.get<core::math::vec3>();
+                node.primitives = in.indices();
+                node.skin = in.index();
+            }
+            document.root_nodes = in.indices();
+
+            document.primitives.resize(in.count(1));
+            for (gltf_primitive& primitive : document.primitives)
+            {
+                primitive = read_primitive(in, document.identity);
+            }
+
+            document.materials.resize(in.count(1));
+            for (gltf_material& material : document.materials)
+            {
+                material = read_material(in);
+            }
+
+            document.textures.resize(in.count(1));
+            for (gltf_texture& texture : document.textures)
+            {
+                texture.image = in.index();
+                texture.space = static_cast<color_space>(in.get<uint8_t>());
+            }
+
+            document.images.resize(in.count(1));
+            for (gltf_image& target : document.images)
+            {
+                const auto kind = in.get<image_kind>();
+                if (kind == image_kind::file)
+                {
+                    const std::string path = in.text();
+                    target.file = core::os::utf8_path(path);
+                    target.pixels = load_image ? load_image(path) : std::nullopt;
+                    if (!target.pixels.has_value())
+                    {
+                        LOG_WRN("cooked model %s: image %s could not be decoded", label.c_str(), path.c_str());
+                    }
+                }
+                else if (kind == image_kind::embedded)
+                {
+                    target.key = document.identity + "#" + in.text();
+                    const auto width = in.get<uint32_t>();
+                    const auto height = in.get<uint32_t>();
+                    const std::size_t texels = static_cast<std::size_t>(width) * height;
+                    if (texels > (bytes.size() - in.at) / 4u)
+                    {
+                        throw std::runtime_error{"the cooked model ends early"};
+                    }
+                    auto data = std::make_unique<color[]>(texels);
+                    in.raw(data.get(), texels * 4u);
+                    target.pixels = image{width, height, data.release()};
+                }
+                else if (kind == image_kind::none)
+                {
+                    target.key = document.identity + "#" + in.text();
+                }
+                else
+                {
+                    throw std::runtime_error{"an image entry has an unknown kind"};
+                }
+            }
+
+            document.skins.resize(in.count(1));
+            for (gltf_skin& skin : document.skins)
+            {
+                skin.name = in.text();
+                skin.joints = in.indices();
+                skin.inverse_bind_matrices = in.values<core::math::mat4>();
+            }
+
+            document.animations.resize(in.count(1));
+            for (gltf_animation& animation : document.animations)
+            {
+                animation.name = in.text();
+                animation.tracks.resize(in.count(1));
+                for (gltf_node_track& track : animation.tracks)
+                {
+                    track.node = in.index();
+                    track.translation = in.curve<core::math::vec3>();
+                    track.rotation = in.curve<core::math::quat>();
+                    track.scale = in.curve<core::math::vec3>();
+                }
+            }
+            if (in.at != bytes.size())
+            {
+                throw std::runtime_error{"it has bytes after its end"};
+            }
+            return document;
+        }
+        catch (const std::runtime_error& error)
+        {
+            LOG_ERR("cooked model %s: %s", label.c_str(), error.what());
+            throw std::runtime_error{"could not read the cooked model " + label + ": " + error.what()};
+        }
+    }
+} // namespace assets
