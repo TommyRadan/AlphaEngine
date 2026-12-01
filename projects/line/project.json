@@ -3,5 +3,5 @@
     "version": 1,
     "name": "Lines",
     "content_root": "../../content",
-    "modules": ["camera", "exit", "line_demo"]
+    "startup_scene": "scenes/line.scene.json"
 }
