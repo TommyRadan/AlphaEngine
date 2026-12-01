@@ -331,7 +331,7 @@ namespace rendering_engine
         // Vertex stage only: with no colour attachment there is nothing
         // for a fragment stage to write, and the rasteriser writes the
         // depth the lit materials sample.
-        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/shadow.vert.glsl", gpu::shader_stage::vertex);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/shadow.hlsl", gpu::shader_stage::vertex);
 
         // Light-frame layout (slot 0): the view-projection block. Each
         // cascade uploads its own matrix every frame, and one bind group

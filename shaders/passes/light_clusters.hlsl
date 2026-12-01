@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#version 450
-
 // Assigns the view's local lights to the clusters of its grid (see
 // rendering_engine::light_cluster_pass): one invocation per cluster
 // builds the cluster's view-space box and lists, in packed order, every
@@ -16,39 +14,28 @@
 // cluster's exact bounds is still inside its box.
 
 #define LIGHT_CLUSTERS_WRITE
-#include "include/bindings.glsl"
-#include "include/light_clusters.glsl"
-
-layout(local_size_x = 64) in;
+#include "include/bindings.hlsli"
+#include "include/light_clusters.hlsli"
 
 // xyz world centre, w radius (< 0: unbounded), in packed light order.
-layout(set = 0, binding = BINDING_LIGHT_CLUSTER_BOUNDS, std430) readonly buffer LightBounds
-{
-    vec4 light_bounds[];
-};
+[[vk::binding(BINDING_LIGHT_CLUSTER_BOUNDS, 0)]] StructuredBuffer<float4> light_bounds;
 
 // x offset into light_cluster_indices, y count.
-layout(set = 0, binding = BINDING_LIGHT_CLUSTERS, std430) writeonly buffer LightClusters
-{
-    uvec2 light_clusters[];
-};
+[[vk::binding(BINDING_LIGHT_CLUSTERS, 0)]] RWStructuredBuffer<uint2> light_clusters;
 
-layout(set = 0, binding = BINDING_LIGHT_CLUSTER_INDICES, std430) writeonly buffer LightClusterIndices
-{
-    uint light_cluster_indices[];
-};
+[[vk::binding(BINDING_LIGHT_CLUSTER_INDICES, 0)]] RWStructuredBuffer<uint> light_cluster_indices;
 
 // The view-space point at view depth viewDepth on the ray through NDC
 // point ndc: the ray is unprojected at NDC depth 0 and 1, which works for
 // a perspective and an orthographic projection alike.
-vec3 point_at_depth(vec2 ndc, float viewDepth)
+float3 point_at_depth(float2 ndc, float viewDepth)
 {
-    vec4 a = u_light_clusters.inverseProjection * vec4(ndc, 0.0, 1.0);
-    vec4 b = u_light_clusters.inverseProjection * vec4(ndc, 1.0, 1.0);
-    vec3 nearPoint = a.xyz / a.w;
-    vec3 farPoint = b.xyz / b.w;
+    float4 a = mul(u_light_clusters.inverseProjection, float4(ndc, 0.0, 1.0));
+    float4 b = mul(u_light_clusters.inverseProjection, float4(ndc, 1.0, 1.0));
+    float3 nearPoint = a.xyz / a.w;
+    float3 farPoint = b.xyz / b.w;
     float t = (viewDepth + nearPoint.z) / (nearPoint.z - farPoint.z);
-    return mix(nearPoint, farPoint, t);
+    return lerp(nearPoint, farPoint, t);
 }
 
 // The NDC coordinate where tile `tile` of `tiles` begins, the outer edges
@@ -67,11 +54,12 @@ float tile_edge(uint tile, uint tiles)
     return edge;
 }
 
-void main()
+[numthreads(64, 1, 1)]
+void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
 {
-    uvec4 grid = u_light_clusters.grid;
+    uint4 grid = u_light_clusters.grid;
     uint clusterCount = grid.x * grid.y * grid.z;
-    uint cluster = gl_GlobalInvocationID.x;
+    uint cluster = dispatch_id.x;
     if (cluster >= clusterCount)
     {
         return;
@@ -80,8 +68,8 @@ void main()
     uint y = (cluster / grid.x) % grid.y;
     uint slice = cluster / (grid.x * grid.y);
 
-    vec2 ndcMin = vec2(tile_edge(x, grid.x), tile_edge(y, grid.y));
-    vec2 ndcMax = vec2(tile_edge(x + 1u, grid.x), tile_edge(y + 1u, grid.y));
+    float2 ndcMin = float2(tile_edge(x, grid.x), tile_edge(y, grid.y));
+    float2 ndcMax = float2(tile_edge(x + 1u, grid.x), tile_edge(y + 1u, grid.y));
     float nearDepth = light_cluster_slice_depth(slice);
     float farDepth = light_cluster_slice_depth(slice + 1u);
     if (slice == 0u)
@@ -93,19 +81,19 @@ void main()
         farDepth = max(farDepth, u_light_clusters.depth.y) * 2.0;
     }
 
-    vec3 boxMin = vec3(1e30);
-    vec3 boxMax = vec3(-1e30);
+    float3 boxMin = (float3)1e30;
+    float3 boxMax = (float3)-1e30;
     for (int corner = 0; corner < 4; ++corner)
     {
-        vec2 ndc = vec2((corner & 1) != 0 ? ndcMax.x : ndcMin.x, (corner & 2) != 0 ? ndcMax.y : ndcMin.y);
-        vec3 n = point_at_depth(ndc, nearDepth);
-        vec3 f = point_at_depth(ndc, farDepth);
+        float2 ndc = float2((corner & 1) != 0 ? ndcMax.x : ndcMin.x, (corner & 2) != 0 ? ndcMax.y : ndcMin.y);
+        float3 n = point_at_depth(ndc, nearDepth);
+        float3 f = point_at_depth(ndc, farDepth);
         boxMin = min(boxMin, min(n, f));
         boxMax = max(boxMax, max(n, f));
     }
     float epsilon = 1e-4 * farDepth + 1e-5;
-    boxMin -= vec3(epsilon);
-    boxMax += vec3(epsilon);
+    boxMin -= epsilon;
+    boxMax += epsilon;
 
     uint capacity = grid.w;
     uint offset = cluster * capacity;
@@ -113,13 +101,13 @@ void main()
     uint lightCount = u_light_clusters.info.x;
     for (uint i = 0u; i < lightCount && count < capacity; ++i)
     {
-        vec4 bounds = light_bounds[i];
+        float4 bounds = light_bounds[i];
         bool reaches = bounds.w < 0.0;
         if (!reaches)
         {
-            vec3 centre = (u_light_clusters.view * vec4(bounds.xyz, 1.0)).xyz;
-            vec3 nearest = clamp(centre, boxMin, boxMax);
-            vec3 offsetToBox = centre - nearest;
+            float3 centre = mul(u_light_clusters.view, float4(bounds.xyz, 1.0)).xyz;
+            float3 nearest = clamp(centre, boxMin, boxMax);
+            float3 offsetToBox = centre - nearest;
             reaches = dot(offsetToBox, offsetToBox) <= bounds.w * bounds.w;
         }
         if (reaches)
@@ -128,5 +116,5 @@ void main()
             ++count;
         }
     }
-    light_clusters[cluster] = uvec2(offset, count);
+    light_clusters[cluster] = uint2(offset, count);
 }

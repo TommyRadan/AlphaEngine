@@ -23,7 +23,7 @@ namespace rendering_engine
      * and unjittered projection) and the bounding spheres of the view's
      * local lights (@ref frame_context::selected_lights, in the order the
      * scene pass packs them: the points, then the spots); its @ref record
-     * dispatches @c shaders/passes/light_clusters.comp.glsl, one
+     * dispatches @c shaders/passes/light_clusters.hlsl, one
      * invocation per cluster, which lists every light whose sphere meets
      * the cluster's view-space box. It publishes the parameters and the
      * two lists as @ref frame_resources::light_clusters, which the scene

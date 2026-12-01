@@ -17,7 +17,7 @@ namespace rendering_engine
 {
     namespace
     {
-        // The kernel's workgroup size (local_size_x in light_clusters.comp.glsl).
+        // The kernel's workgroup size (local_size_x in light_clusters.hlsl).
         constexpr uint32_t workgroup_size = 64;
 
         gpu::buffer make_buffer(
@@ -121,8 +121,7 @@ namespace rendering_engine
 
         gpu::shader_module_descriptor shader_descriptor{};
         shader_descriptor.stage = gpu::shader_stage::compute;
-        shader_descriptor.spirv =
-            gpu::compile_library_shader("passes/light_clusters.comp.glsl", gpu::shader_stage::compute);
+        shader_descriptor.spirv = gpu::compile_library_shader("passes/light_clusters.hlsl", gpu::shader_stage::compute);
         m_shader = gpu.create_shader_module(shader_descriptor);
 
         gpu::bind_group_layout_descriptor layout_descriptor{};

@@ -28,6 +28,6 @@ TEST_CASE("instance culling: the kernel compiles")
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const std::vector<uint32_t> spirv = rendering_engine::gpu::compile_library_shader(
-        "passes/instance_cull.comp.glsl", rendering_engine::gpu::shader_stage::compute);
+        "passes/instance_cull.hlsl", rendering_engine::gpu::shader_stage::compute);
     CHECK_FALSE(spirv.empty());
 }

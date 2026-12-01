@@ -122,7 +122,7 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t light_cluster_bounds = 31;
 
     // Set 0 of the GPU culling kernels, which bind it alone
-    // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.comp.glsl): the
+    // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the
     // views a dispatch tests against, the members and batches of the
     // pass's cull plan, each member's verdict, the indirect records and
     // per-batch counts the compaction writes, the scene's per-draw
@@ -137,14 +137,14 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t cull_depth_pyramid = 7;
 
     // Set 0 of the depth pyramid kernels (passes/depth_pyramid.hpp,
-    // shaders/passes/depth_pyramid*.comp.glsl): the scene depth the first
+    // shaders/passes/depth_pyramid*.hlsl): the scene depth the first
     // level copies, the level a reduction reads and the level it writes.
     constexpr uint32_t depth_pyramid_source = 8;
     constexpr uint32_t depth_pyramid_previous = 9;
     constexpr uint32_t depth_pyramid_target = 10;
 
     // Set 0 of the instance culling kernel (passes/instance_culling.hpp,
-    // shaders/passes/instance_cull.comp.glsl): one instanced draw's
+    // shaders/passes/instance_cull.hlsl): one instanced draw's
     // parameters (the view's planes, the geometry's bounds, the counts),
     // its instance records, the records it keeps and its indirect draw.
     constexpr uint32_t instance_cull_params = 0;

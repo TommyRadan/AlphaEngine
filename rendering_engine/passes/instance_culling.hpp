@@ -29,7 +29,7 @@ namespace rendering_engine
 
     struct draw_item;
 
-    /** @brief One instanced draw's parameters, in the std140 layout of @c Params (instance_cull.comp.glsl). */
+    /** @brief One instanced draw's parameters, in the std140 layout of @c Params (instance_cull.hlsl). */
     struct gpu_instance_cull_params
     {
         std::array<core::math::vec4, 6> planes{};
@@ -53,7 +53,7 @@ namespace rendering_engine
      * the pass records before the render pass that draws them, fills them:
      * one workgroup per draw tests every instance's box against the view's
      * frustum and writes the survivors, in their original order, and their
-     * count (shaders/passes/instance_cull.comp.glsl). The draw then issues
+     * count (shaders/passes/instance_cull.hlsl). The draw then issues
      * the same instances, in the same order, less the ones outside the view.
      *
      * The streams are kept per draw record (a proxy slot) and freed once a

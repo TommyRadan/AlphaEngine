@@ -50,7 +50,7 @@ namespace rendering_engine
 
     /**
      * @brief One draw's record in the culling input, in the std430 layout of
-     *        @c CullMember in shaders/passes/gpu_cull.comp.glsl: its world
+     *        @c CullMember in shaders/passes/gpu_cull.hlsl: its world
      *        box (the view it is tested against in the minimum's w, as the
      *        bits of a uint) and the indexed draw it becomes if kept.
      */

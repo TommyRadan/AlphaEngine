@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#version 450
-
 // Gathers the kept members of each batch of a pass's cull plan into the
 // batch's indirect records, in member order, and writes how many there are
 // (see rendering_engine::gpu_culling). One workgroup per batch walks its
@@ -12,49 +10,30 @@
 // records past the count are zeroed (no instances), so a device that issues
 // every record up to the maximum draws nothing for them.
 
-#include "include/gpu_cull.glsl"
+#include "include/gpu_cull.hlsli"
 
 #define WIDTH 64
 
-layout(local_size_x = WIDTH) in;
+[[vk::binding(BINDING_CULL_MEMBERS, 0)]] StructuredBuffer<CullMember> members;
+[[vk::binding(BINDING_CULL_BATCHES, 0)]] StructuredBuffer<CullBatch> batches;
+[[vk::binding(BINDING_CULL_VERDICTS, 0)]] StructuredBuffer<uint> verdicts;
+[[vk::binding(BINDING_CULL_RECORDS, 0)]] RWStructuredBuffer<IndirectRecord> records;
+[[vk::binding(BINDING_CULL_COUNTS, 0)]] RWStructuredBuffer<uint> counts;
 
-layout(set = 0, binding = BINDING_CULL_MEMBERS, std430) readonly buffer CullMembers
+groupshared uint s_scan[WIDTH];
+
+[numthreads(WIDTH, 1, 1)]
+void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
 {
-    CullMember members[];
-};
-
-layout(set = 0, binding = BINDING_CULL_BATCHES, std430) readonly buffer CullBatches
-{
-    CullBatch batches[];
-};
-
-layout(set = 0, binding = BINDING_CULL_VERDICTS, std430) readonly buffer CullVerdicts
-{
-    uint verdicts[];
-};
-
-layout(set = 0, binding = BINDING_CULL_RECORDS, std430) writeonly buffer CullRecords
-{
-    IndirectRecord records[];
-};
-
-layout(set = 0, binding = BINDING_CULL_COUNTS, std430) writeonly buffer CullCounts
-{
-    uint counts[];
-};
-
-shared uint s_scan[WIDTH];
-
-void main()
-{
-    // Batches past the dispatch's x limit continue along y.
-    uint batchIndex = gl_WorkGroupID.x + gl_WorkGroupID.y * gl_NumWorkGroups.x;
+    // Batches past the dispatch's x limit continue along y, counts.z to a
+    // row.
+    uint batchIndex = group_id.x + group_id.y * u_cull.counts.z;
     if (batchIndex >= u_cull.counts.y)
     {
         return;
     }
     CullBatch batch = batches[batchIndex];
-    uint lane = gl_LocalInvocationID.x;
+    uint lane = local_id.x;
 
     uint written = 0u;
     for (uint base = 0u; base < batch.memberCount; base += WIDTH)
@@ -62,14 +41,14 @@ void main()
         uint slot = base + lane;
         uint kept = slot < batch.memberCount ? verdicts[batch.firstMember + slot] : 0u;
         s_scan[lane] = kept;
-        barrier();
+        GroupMemoryBarrierWithGroupSync();
         // Inclusive Hillis-Steele scan over the workgroup.
-        for (uint step = 1u; step < WIDTH; step <<= 1)
+        for (uint stride = 1u; stride < WIDTH; stride <<= 1)
         {
-            uint add = lane >= step ? s_scan[lane - step] : 0u;
-            barrier();
+            uint add = lane >= stride ? s_scan[lane - stride] : 0u;
+            GroupMemoryBarrierWithGroupSync();
             s_scan[lane] += add;
-            barrier();
+            GroupMemoryBarrierWithGroupSync();
         }
         uint position = written + s_scan[lane] - kept;
         uint total = s_scan[WIDTH - 1u];
@@ -86,12 +65,12 @@ void main()
         }
         written += total;
         // Every lane has read the scan before the next chunk overwrites it.
-        barrier();
+        GroupMemoryBarrierWithGroupSync();
     }
 
-    for (uint slot = written + lane; slot < batch.memberCount; slot += WIDTH)
+    for (uint rest = written + lane; rest < batch.memberCount; rest += WIDTH)
     {
-        records[batch.firstRecord + slot] = IndirectRecord(0u, 0u, 0u, 0, 0u);
+        records[batch.firstRecord + rest] = (IndirectRecord)0;
     }
     if (lane == 0u)
     {
