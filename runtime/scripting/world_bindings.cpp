@@ -19,6 +19,7 @@
 #include <runtime/scripting/lua_state.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +27,7 @@
 #include <core/input.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
+#include <core/os/os.hpp>
 #include <core/time.hpp>
 #include <rendering_engine/camera/camera.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
@@ -38,6 +40,7 @@
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
@@ -345,6 +348,86 @@ namespace
                           [](const audio_source_ref& self, float pitch) { self.resolve().set_pitch(pitch); });
     }
 
+    // One spelling per script, as lua_behavior keeps it: lexically normal, forward slashes.
+    std::string normalise_script_path(const std::string& path)
+    {
+        const std::u8string text = core::os::utf8_path(path).lexically_normal().generic_u8string();
+        return std::string(text.begin(), text.end());
+    }
+
+    // Calls @p visit with each scripted behaviour of @p target, in the order they were added, until it returns
+    // false.
+    template<typename Visit>
+    void each_script(runtime::node& target, Visit visit)
+    {
+        const auto* holder = target.get_component<runtime::behavior_component>();
+        if (holder == nullptr)
+        {
+            return;
+        }
+        for (std::size_t index = 0; index < holder->size(); ++index)
+        {
+            const auto* logic = dynamic_cast<const runtime::lua_behavior*>(holder->at(index));
+            if (logic != nullptr && !visit(*logic))
+            {
+                return;
+            }
+        }
+    }
+
+    // Attaches the script at @p path to @p target, after the behaviours it already has, with the declared
+    // properties @p properties names set before it attaches; returns its self.
+    sol::object add_script(runtime::node& target, const std::string& path, const sol::optional<sol::table>& properties)
+    {
+        const runtime::engine_services* services = runtime::services_of(target);
+        if (services == nullptr || services->scripts == nullptr)
+        {
+            raise("node '" + label(target) + "' belongs to no scene of an engine, so it cannot run a script");
+        }
+        auto logic = std::make_unique<runtime::lua_behavior>(services->scripts);
+        if (!logic->set_script(path))
+        {
+            raise("script '" + path + "' did not load (the log has the reason)");
+        }
+        const runtime::scripting::script_class* script = runtime::script_host::state::script_of(*logic);
+        sol::object logic_self = runtime::script_host::state::self_of(*logic);
+        if (properties && script != nullptr && logic_self.get_type() == sol::type::table)
+        {
+            sol::table fields = logic_self.as<sol::table>();
+            for (const auto& [key, value] : *properties)
+            {
+                const std::string name = key.get_type() == sol::type::string ? key.as<std::string>() : std::string{};
+                const runtime::scripting::script_property* property = script->find_property(name);
+                if (property == nullptr)
+                {
+                    raise(runtime::scripting::join({"script '", path, "' declares no property '", name, "'"}));
+                }
+                if (!runtime::scripting::to_field_value(value, *property).has_value())
+                {
+                    raise(runtime::scripting::join({"property '",
+                                                    name,
+                                                    "' of script '",
+                                                    path,
+                                                    "' is a ",
+                                                    runtime::field_kind_name(property->kind),
+                                                    ", not a ",
+                                                    sol::type_name(value.lua_state(), value.get_type())}));
+                }
+                fields.raw_set(name, runtime::scripting::copy_value(sol::state_view{value.lua_state()}, value));
+            }
+        }
+        runtime::lua_behavior* added = logic.get();
+        if (auto* holder = target.get_component<runtime::behavior_component>())
+        {
+            holder->add(target, std::move(logic));
+        }
+        else if (target.add_component(runtime::behavior_component{std::move(logic)}) == nullptr)
+        {
+            raise("node '" + label(target) + "' cannot hold a script");
+        }
+        return runtime::script_host::state::self_of(*added);
+    }
+
     void bind_node(sol::table& types)
     {
         sol::usertype<node_ref> type = types.new_usertype<node_ref>("node", sol::no_constructor);
@@ -431,13 +514,43 @@ namespace
         { return component_ref<runtime::rigidbody_component, rigidbody_ref>(self); };
         type["audio_source"] = [](const node_ref& self)
         { return component_ref<runtime::audio_source_component, audio_source_ref>(self); };
-        // The self of the node's first scripted behaviour, so scripts can talk to each other.
-        type["script"] = [](const node_ref& self)
+        // The self of the node's first scripted behaviour — or of the first running the script at path — so
+        // scripts can talk to each other.
+        type["script"] = [](const node_ref& self, sol::optional<std::string> path)
         {
-            auto* holder = self.resolve().get_component<runtime::behavior_component>();
-            const runtime::lua_behavior* logic = holder != nullptr ? holder->get_as<runtime::lua_behavior>() : nullptr;
-            return logic != nullptr ? runtime::script_host::state::self_of(*logic) : sol::object{};
+            const std::string wanted = path ? normalise_script_path(*path) : std::string{};
+            sol::object found;
+            each_script(self.resolve(),
+                        [&](const runtime::lua_behavior& logic)
+                        {
+                            if (wanted.empty() || logic.script() == wanted)
+                            {
+                                found = runtime::script_host::state::self_of(logic);
+                                return false;
+                            }
+                            return true;
+                        });
+            return found;
         };
+        type["scripts"] = [](const node_ref& self, sol::this_state state)
+        {
+            sol::state_view lua{state};
+            sol::table selves = lua.create_table();
+            each_script(self.resolve(),
+                        [&](const runtime::lua_behavior& logic)
+                        {
+                            const sol::object logic_self = runtime::script_host::state::self_of(logic);
+                            if (logic_self.get_type() != sol::type::lua_nil)
+                            {
+                                selves.add(logic_self);
+                            }
+                            return true;
+                        });
+            return selves;
+        };
+        type["add_script"] =
+            [](const node_ref& self, const std::string& path, const sol::optional<sol::table>& properties)
+        { return add_script(self.resolve(), path, properties); };
 
         runtime::scripting::bind_node_components(type);
 
