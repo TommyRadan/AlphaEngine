@@ -26,6 +26,7 @@ extern "C"
 
 #include <sol/sol.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -98,6 +99,12 @@ namespace runtime
             bool integer{false};
         };
 
+        /**
+         * @brief The bit of @ref script_class::hooks for the lifecycle hook
+         *        named @p hook, or 0 for a name that is not a lifecycle hook.
+         */
+        std::uint32_t hook_bit(std::string_view hook) noexcept;
+
         /** @brief One loaded script, shared by every behaviour running it. */
         struct script_class
         {
@@ -111,12 +118,26 @@ namespace runtime
             sol::table instance_meta;
             /** @brief The declared properties, in name order. */
             std::vector<script_property> properties;
+            /**
+             * @brief The lifecycle hooks the class defines, as @ref hook_bit
+             *        bits, found when it loads: a function under the hook's
+             *        name in @ref table or in the tables its metatables'
+             *        @c __index chain leads to. A behaviour calls only these,
+             *        so a hook a script does not define costs no protected
+             *        call; a hook assigned to a behaviour's own @c self is
+             *        not one of them.
+             */
+            std::uint32_t hooks{0};
             /** @brief Every behaviour running the script (loaded or waiting for it to load). */
             std::vector<lua_behavior*> behaviors;
             bool loaded{false};
 
             /** @brief The property named @p name, or @c nullptr. */
             const script_property* find_property(std::string_view name) const noexcept;
+
+            /** @brief Whether the class defines the hook named @p hook (always true for one that is not a lifecycle
+             * hook). */
+            bool defines(std::string_view hook) const noexcept;
         };
 
         /** @brief @p value as a field value of @p property's kind, or @c std::nullopt when it is of another kind. */

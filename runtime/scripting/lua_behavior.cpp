@@ -137,16 +137,20 @@ void runtime::lua_behavior::call(const char* hook, const double* delta_time)
     {
         return;
     }
+    // self.node, once the behaviour runs on its node, even when the class defines no hook to call yet.
+    if (!state.node_bound)
+    {
+        state.self.raw_set("node", scripting::make_node_ref(owner()));
+        state.node_bound = true;
+    }
+    if (!state.script->defines(hook))
+    {
+        return;
+    }
     std::string error;
     bool succeeded = false;
     try
     {
-        // self.node, once the behaviour runs on its node.
-        if (!state.node_bound)
-        {
-            state.self.raw_set("node", scripting::make_node_ref(owner()));
-            state.node_bound = true;
-        }
         succeeded = state.host->call(state.self, hook, delta_time, error);
     }
     catch (const std::exception& exception)
