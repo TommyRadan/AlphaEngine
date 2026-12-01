@@ -388,6 +388,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     ID3D12CommandSignature* d3d12_device::draw_indexed_signature(uint32_t stride)
     {
+        const std::lock_guard lock{m_record_mutex};
         if (stride < sizeof(D3D12_DRAW_INDEXED_ARGUMENTS))
         {
             stride = sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
