@@ -146,6 +146,22 @@ namespace rendering_engine::gpu
         virtual void
         multi_draw_indexed_indirect(buffer indirect_buffer, size_t offset, uint32_t draw_count, uint32_t stride) = 0;
 
+        // Issue the indexed indirect draws whose records start at byte
+        // @p offset of @p indirect_buffer, @p stride bytes apart, as many as
+        // the 32-bit count at byte @p count_offset of @p count_buffer says,
+        // but no more than @p max_draw_count. A compute pass writes both on
+        // the GPU, so the CPU never learns how many draws there are. On a
+        // device without @c device_features::draw_indirect_count every one
+        // of the @p max_draw_count records is issued (as
+        // @ref multi_draw_indexed_indirect would), so the writer of the
+        // records keeps every one past the count at zero instances.
+        virtual void draw_indexed_indirect_count(buffer indirect_buffer,
+                                                 size_t offset,
+                                                 buffer count_buffer,
+                                                 size_t count_offset,
+                                                 uint32_t max_draw_count,
+                                                 uint32_t stride) = 0;
+
         // Parallel recording. On a pass begun with
         // @c render_pass_descriptor::parallel, opens one secondary
         // encoder that records draws for this pass into a command

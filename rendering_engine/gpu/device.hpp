@@ -66,6 +66,11 @@ namespace rendering_engine::gpu
         // count above one per call.
         bool indirect_draw{false};
         bool multi_draw_indirect{false};
+        // @c draw_indexed_indirect_count takes its draw count from a buffer
+        // (Vulkan 1.2's drawIndirectCount). Without it the call issues every
+        // record up to its maximum, which the caller keeps zero-instance past
+        // the count.
+        bool draw_indirect_count{false};
         bool geometry_shader{false};
         bool tessellation_shader{false};
         // @c polygon_mode::line / @c point (Vulkan's fillModeNonSolid).

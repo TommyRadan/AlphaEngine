@@ -691,6 +691,41 @@ namespace rendering_engine::gpu::backend::vulkan
         vkCmdDrawIndexedIndirect(m_cmd, buf->object, base, draw_count, stride);
     }
 
+    void vk_render_pass_encoder::draw_indexed_indirect_count(buffer indirect_buffer,
+                                                             size_t offset,
+                                                             buffer count_buffer,
+                                                             size_t count_offset,
+                                                             uint32_t max_draw_count,
+                                                             uint32_t stride)
+    {
+        if (!inline_recording() || max_draw_count == 0)
+        {
+            return;
+        }
+        if (!m_device.features().draw_indirect_count)
+        {
+            // Every record up to the maximum; the writer zeroes the
+            // instance count of the ones past the count.
+            multi_draw_indexed_indirect(indirect_buffer, offset, max_draw_count, stride);
+            return;
+        }
+        auto* buf = m_device.lookup_buffer(indirect_buffer);
+        auto* count = m_device.lookup_buffer(count_buffer);
+        if (buf == nullptr || buf->object == VK_NULL_HANDLE || count == nullptr || count->object == VK_NULL_HANDLE)
+        {
+            return;
+        }
+        m_device.ensure_host_region_current(*buf);
+        m_device.ensure_host_region_current(*count);
+        vkCmdDrawIndexedIndirectCount(m_cmd,
+                                      buf->object,
+                                      m_device.host_region_offset(*buf) + offset,
+                                      count->object,
+                                      m_device.host_region_offset(*count) + count_offset,
+                                      max_draw_count,
+                                      stride);
+    }
+
     void vk_render_pass_encoder::end()
     {
         if (!m_in_pass)

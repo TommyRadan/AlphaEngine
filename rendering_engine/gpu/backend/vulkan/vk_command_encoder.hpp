@@ -78,6 +78,12 @@ namespace rendering_engine::gpu::backend::vulkan
                                          size_t offset,
                                          uint32_t draw_count,
                                          uint32_t stride) override;
+        void draw_indexed_indirect_count(buffer indirect_buffer,
+                                         size_t offset,
+                                         buffer count_buffer,
+                                         size_t count_offset,
+                                         uint32_t max_draw_count,
+                                         uint32_t stride) override;
         // The command buffer an overlay records its own draws into,
         // inside the open pass (Dear ImGui's
         // ImGui_ImplVulkan_RenderDrawData wants the raw buffer). Null
