@@ -238,6 +238,18 @@ namespace rendering_engine::gpu::backend::d3d12
             width = swapchain.width();
             height = swapchain.height();
             m_wrote_swapchain = true;
+#if 1
+            // Demonstration only, never merged: a barrier whose two states
+            // are the same is invalid, so the debug layer reports an error
+            // and smoke (windows d3d12) has to fail.
+            D3D12_RESOURCE_BARRIER invalid{};
+            invalid.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            invalid.Transition.pResource = swapchain.buffer(swapchain.current_index());
+            invalid.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            invalid.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+            invalid.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+            cmd->ResourceBarrier(1, &invalid);
+#endif
         }
         else
         {

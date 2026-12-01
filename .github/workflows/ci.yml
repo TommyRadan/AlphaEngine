@@ -52,6 +52,8 @@ jobs:
   # formatting output is deterministic. This job does not compile.
   # ---------------------------------------------------------------------------
   format:
+    # This branch only demonstrates smoke (windows d3d12) failing; it is never merged.
+    if: false
     name: clang-format
     runs-on: ubuntu-24.04
     steps:
@@ -114,6 +116,8 @@ jobs:
   # SDL / GLM package is required.
   # ---------------------------------------------------------------------------
   tidy:
+    # This branch only demonstrates smoke (windows d3d12) failing; it is never merged.
+    if: false
     name: clang-tidy
     runs-on: ubuntu-24.04
     steps:
@@ -184,6 +188,8 @@ jobs:
   # compiler warning in first-party code fails it.
   # ---------------------------------------------------------------------------
   build-linux:
+    # This branch only demonstrates smoke (windows d3d12) failing; it is never merged.
+    if: false
     name: build (linux-${{ matrix.compiler }})
     runs-on: ubuntu-24.04
     strategy:
@@ -308,6 +314,8 @@ jobs:
   # need a suppressions file, and none of it is engine code.
   # ---------------------------------------------------------------------------
   smoke:
+    # This branch only demonstrates smoke (windows d3d12) failing; it is never merged.
+    if: false
     name: smoke (linux vulkan ${{ matrix.name }})
     runs-on: ubuntu-24.04
     strategy:
@@ -573,6 +581,8 @@ jobs:
   # (shaders/variants.json), and one it lacks fails the run.
   # ---------------------------------------------------------------------------
   smoke-release:
+    # This branch only demonstrates smoke (windows d3d12) failing; it is never merged.
+    if: false
     name: smoke (linux vulkan release)
     runs-on: ubuntu-24.04
     env:
@@ -673,6 +683,8 @@ jobs:
   # drive them; the executable then lands directly under Binaries/.
   # ---------------------------------------------------------------------------
   build:
+    # This branch only demonstrates smoke (windows d3d12) failing; it is never merged.
+    if: false
     name: build (windows-msvc ${{ matrix.configuration }})
     runs-on: windows-latest
     strategy:
@@ -1116,6 +1128,8 @@ jobs:
   # in the Linux jobs, keyed per configuration.
   # ---------------------------------------------------------------------------
   build-macos:
+    # This branch only demonstrates smoke (windows d3d12) failing; it is never merged.
+    if: false
     name: build (macos ${{ matrix.configuration }})
     runs-on: macos-15
     strategy:
@@ -1233,6 +1247,8 @@ jobs:
   # another backend fails the job.
   # ---------------------------------------------------------------------------
   smoke-macos-metal:
+    # This branch only demonstrates smoke (windows d3d12) failing; it is never merged.
+    if: false
     name: smoke (macos metal)
     runs-on: macos-15
     env:
@@ -1350,10 +1366,11 @@ jobs:
   # artifacts can be downloaded. Gated on successful build.
   # ---------------------------------------------------------------------------
   comment-artifacts:
+    # This branch only demonstrates smoke (windows d3d12) failing; it is never merged.
+    if: false
     name: comment-artifacts
     runs-on: ubuntu-latest
     needs: [build]
-    if: github.event_name == 'pull_request' && needs.build.result == 'success'
     permissions:
       pull-requests: write
     steps:
