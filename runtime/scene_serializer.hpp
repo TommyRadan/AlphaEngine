@@ -10,7 +10,7 @@
  * @code
  * {
  *     "format": "alphaengine.scene",
- *     "version": 1,
+ *     "version": 2,
  *     "nodes": [
  *         {
  *             "id": 1,
@@ -41,8 +41,33 @@
  * other, named by its registered behaviour type. The fields one object
  * carries beyond its type's (@c type_info::instance_fields — a scripted
  * behaviour's properties) are written into the same @c "fields" object and
- * applied after the type's own on load. Asset references are VFS paths or
- * asset-cache keys resolved through the asset cache on load.
+ * applied after the type's own on load.
+ *
+ * **Asset references.** A field that names an asset (an asset-reference
+ * field, @c field_kind::asset_ref: a mesh, a texture map, an audio clip, a
+ * script) holds a VFS path or an asset-cache key, which the asset cache
+ * resolves on load. When the file it names is in the asset database
+ * (assets/asset_database.hpp) of the scene being saved, the reference is
+ * written with that file's GUID and the path it had then:
+ * @code
+ * {"type": "audio_source", "fields": {"clip": {"guid": "3f2b6c0e9d8a47f1b2c3d4e5f6a7b8c9", "path": "sfx/hum.wav"}}}
+ * @endcode
+ * and a load into a scene whose engine has an asset database that knows
+ * the GUID retargets the reference to wherever the file is now (for a
+ * model's mesh, @c "gltf:<file>#mesh0/prim0", the file part), so renaming
+ * or moving an asset does not break the scenes that use it. Without a
+ * database, or for a GUID it does not know (with a warning), the saved
+ * path is used. A plain string — a procedural mesh's key, a file outside
+ * the content root, a scene saved with no database — is a path reference.
+ * The database is the one in the scene's @c engine_services
+ * (@c engine_services::asset_database); a scene no engine made writes and
+ * reads paths alone.
+ *
+ * **Versions.** This build writes version 2 and reads 1 and 2. Version 2
+ * added the GUID form of an asset reference; a version 1 document is
+ * migrated as it is parsed — every reference in it is a path, which
+ * version 2 reads the same way — and saving it again writes version 2,
+ * with GUIDs.
  *
  * **Placeholders.** A component that cannot be written as data — no
  * registered name, a renderable built in code, a mesh from a private upload
@@ -62,12 +87,18 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace core
+{
+    struct guid;
+} // namespace core
 
 namespace runtime
 {
@@ -112,6 +143,14 @@ namespace runtime
 
         /** @brief Number of nodes in the document. */
         std::size_t node_count() const noexcept;
+
+        /**
+         * @brief The format version the text was written in (1 or 2): a
+         *        version 1 document was migrated as it was parsed, and the
+         *        document itself is always the current version. A document
+         *        a save made is the current version.
+         */
+        int64_t source_version() const noexcept;
 
     private:
         friend struct scene_io;
@@ -177,6 +216,21 @@ namespace runtime
      * scenes are updating.
      */
     scene* load_scene(scene_manager& scenes, const std::filesystem::path& path, bool additive = false);
+
+    /**
+     * @brief Loads the scene file whose GUID is @p id, looked up in the
+     *        asset database of @p scenes' engine (@c engine_services::asset_database),
+     *        as @ref load_scene of its path does; @c nullptr, with an error
+     *        logged, when there is no database or it does not know @p id.
+     */
+    scene* load_scene(scene_manager& scenes, const core::guid& id, bool additive = false);
+
+    /**
+     * @brief Loads the scene @p reference names: by GUID when it is one
+     *        (32 hex digits, @c core::guid::parse), by path otherwise. What a
+     *        project's @c startup_scene holds.
+     */
+    scene* load_scene_reference(scene_manager& scenes, std::string_view reference, bool additive = false);
 
     /**
      * @brief Keeps @p resource alive until the @ref instantiate (or

@@ -159,6 +159,12 @@ namespace runtime
         /** @brief Unloads @p scene; see @ref unload(core::string_id). */
         bool unload(scene& scene);
 
+        /** @brief The services every scene this manager creates is handed, or @c nullptr. */
+        const engine_services* services() const noexcept
+        {
+            return m_services;
+        }
+
         /** @brief The loaded scene named @p name, or @c nullptr. */
         scene* find(core::string_id name) noexcept;
 
