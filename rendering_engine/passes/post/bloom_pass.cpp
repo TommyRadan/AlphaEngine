@@ -56,7 +56,7 @@ namespace
     constexpr size_t params_ubo_size = 16;
 
     // The bright-pass, separable-blur and composite fragment stages are
-    // shaders/passes/bloom_{threshold,blur,composite}.frag.glsl, drawn over
+    // shaders/passes/bloom_{threshold,blur,composite}.hlsl, drawn over
     // the shared fullscreen triangle.
 } // namespace
 
@@ -179,14 +179,12 @@ namespace rendering_engine
         }
 
         // -- Shaders --------------------------------------------------
-        m_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
         m_threshold_shader =
-            gpu::create_library_shader_module(gpu, "passes/bloom_threshold.frag.glsl", gpu::shader_stage::fragment);
-        m_blur_shader =
-            gpu::create_library_shader_module(gpu, "passes/bloom_blur.frag.glsl", gpu::shader_stage::fragment);
+            gpu::create_library_shader_module(gpu, "passes/bloom_threshold.hlsl", gpu::shader_stage::fragment);
+        m_blur_shader = gpu::create_library_shader_module(gpu, "passes/bloom_blur.hlsl", gpu::shader_stage::fragment);
         m_composite_shader =
-            gpu::create_library_shader_module(gpu, "passes/bloom_composite.frag.glsl", gpu::shader_stage::fragment);
+            gpu::create_library_shader_module(gpu, "passes/bloom_composite.hlsl", gpu::shader_stage::fragment);
 
         // -- Fullscreen-triangle vertex buffer ------------------------
         gpu::buffer_descriptor vb_descriptor{};

@@ -18,7 +18,7 @@
 
 namespace
 {
-    // The filter itself is shaders/passes/fxaa.frag.glsl, drawn over the
+    // The filter itself is shaders/passes/fxaa.hlsl, drawn over the
     // shared fullscreen triangle. u_fxaa.rcp_frame.xy is (1/width,
     // 1/height), the per-texel step the edge search walks by; std140
     // rounds the vec2 up to a vec4.
@@ -111,10 +111,8 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
 
-        m_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
-        m_fragment_shader =
-            gpu::create_library_shader_module(gpu, "passes/fxaa.frag.glsl", gpu::shader_stage::fragment);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
+        m_fragment_shader = gpu::create_library_shader_module(gpu, "passes/fxaa.hlsl", gpu::shader_stage::fragment);
 
         // Three vec2 vertices for the oversized fullscreen triangle.
         gpu::buffer_descriptor vb_descriptor{};

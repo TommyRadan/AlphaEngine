@@ -22,7 +22,7 @@
 namespace
 {
     // The curve selection and the gamma-2.2 encode are
-    // shaders/passes/tonemap.frag.glsl, drawn over the shared fullscreen
+    // shaders/passes/tonemap.hlsl, drawn over the shared fullscreen
     // triangle. u_tonemap.op matches the rendering_engine::tonemap_operator
     // enumerator values exactly: 0 = none (clamp only), 1 = Reinhard,
     // 2 = ACES filmic.
@@ -53,15 +53,14 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
 
-        m_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
 
         // One fragment stage per keyword combination (see the variant_*
         // bits): an effect that is off is compiled out rather than
         // branched around, so it costs nothing.
         for (size_t variant = 0; variant < variant_count; ++variant)
         {
-            gpu::shader_variant fragment{"passes/tonemap.frag.glsl", {}};
+            gpu::shader_variant fragment{"passes/tonemap.hlsl", {}};
             if ((variant & variant_grading) != 0)
             {
                 fragment.defines.emplace_back("USE_COLOR_GRADING", "1");

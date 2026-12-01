@@ -4,7 +4,7 @@
 /**
  * @file motion_vectors.hpp
  * @brief The maths of the screen-space motion vectors the velocity pass
- *        writes, mirrored by shaders/passes/velocity.frag.glsl and
+ *        writes, mirrored by shaders/passes/velocity.hlsl and
  *        shaders/passes/object_velocity.{vert,frag}.glsl.
  *
  * Device-free so it is unit-testable. A motion vector is the UV-space

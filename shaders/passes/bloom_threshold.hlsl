@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#version 450
-
-#include "include/bindings.glsl"
+#include "include/bindings.hlsli"
+#include "include/fullscreen.hlsli"
 
 // Bright-pass: extract pixels above the threshold with a soft knee.
 // params packs (threshold, knee, 2*knee, 1/(4*knee)) so the knee curve
@@ -11,21 +10,19 @@
 // merely scaled by its contribution, so a bloomed highlight keeps its
 // hue.
 
-layout(location = 0) in vec2 texCoord;
-layout(location = 0) out vec4 fragColor;
+[[vk::binding(0, 0)]] Texture2D sceneColor;
+[[vk::binding(0 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState sceneColor_sampler;
 
-layout(set = 0, binding = 0) uniform texture2D sceneColor_texture;
-layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler sceneColor_sampler;
-#define sceneColor sampler2D(sceneColor_texture, sceneColor_sampler)
-
-layout(set = 0, binding = 1, std140) uniform Threshold
+struct Threshold
 {
-    vec4 params; // x threshold, y knee, z 2*knee, w 1/(4*knee)
-} u_threshold;
+    float4 params; // x threshold, y knee, z 2*knee, w 1/(4*knee)
+};
 
-void main()
+[[vk::binding(1, 0)]] ConstantBuffer<Threshold> u_threshold;
+
+float4 ps_main(fullscreen_varyings input) : SV_Target0
 {
-    vec3 color = texture(sceneColor, texCoord).rgb;
+    float3 color = sceneColor.Sample(sceneColor_sampler, input.texCoord).rgb;
     float brightness = max(color.r, max(color.g, color.b));
 
     float threshold = u_threshold.params.x;
@@ -38,5 +35,5 @@ void main()
     float contribution = max(soft, brightness - threshold);
     contribution /= max(brightness, 0.0001);
 
-    fragColor = vec4(color * contribution, 1.0);
+    return float4(color * contribution, 1.0);
 }

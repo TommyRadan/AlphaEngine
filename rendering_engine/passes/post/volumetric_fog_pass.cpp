@@ -22,9 +22,9 @@
 
 namespace
 {
-    // The three stages are shaders/passes/volumetric_fog.frag.glsl (the
-    // half-resolution march), volumetric_fog_upsample.frag.glsl (the
-    // depth-aware upsample) and volumetric_fog_composite.frag.glsl (the
+    // The three stages are shaders/passes/volumetric_fog.hlsl (the
+    // half-resolution march), volumetric_fog_upsample.hlsl (the
+    // depth-aware upsample) and volumetric_fog_composite.hlsl (the
     // blend over the scene colour), all drawn over the shared fullscreen
     // triangle.
 
@@ -130,14 +130,13 @@ namespace rendering_engine
         }
 
         // -- Shaders --------------------------------------------------
-        m_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
         m_march_shader =
-            gpu::create_library_shader_module(gpu, "passes/volumetric_fog.frag.glsl", gpu::shader_stage::fragment);
-        m_upsample_shader = gpu::create_library_shader_module(
-            gpu, "passes/volumetric_fog_upsample.frag.glsl", gpu::shader_stage::fragment);
-        m_composite_shader = gpu::create_library_shader_module(
-            gpu, "passes/volumetric_fog_composite.frag.glsl", gpu::shader_stage::fragment);
+            gpu::create_library_shader_module(gpu, "passes/volumetric_fog.hlsl", gpu::shader_stage::fragment);
+        m_upsample_shader =
+            gpu::create_library_shader_module(gpu, "passes/volumetric_fog_upsample.hlsl", gpu::shader_stage::fragment);
+        m_composite_shader =
+            gpu::create_library_shader_module(gpu, "passes/volumetric_fog_composite.hlsl", gpu::shader_stage::fragment);
 
         // -- Fullscreen-triangle vertex buffer ------------------------
         gpu::buffer_descriptor vb_descriptor{};

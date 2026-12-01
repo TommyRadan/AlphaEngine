@@ -31,7 +31,7 @@ namespace rendering_engine
      * more than half a pixel off, so the current frame always counts; below
      * it, an output pixel no sample fell near this frame leans on the
      * history and fills in over the jitter sequence. Mirrored by
-     * shaders/passes/taa_resolve.frag.glsl.
+     * shaders/passes/taa_resolve.hlsl.
      */
     float upsample_weight(const core::math::vec2& distance);
 

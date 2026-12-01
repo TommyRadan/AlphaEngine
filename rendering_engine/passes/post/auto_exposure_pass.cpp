@@ -23,7 +23,7 @@
 namespace
 {
     // The stages are shaders/passes/exposure_{luminance,downsample,adapt,
-    // store}.frag.glsl, drawn over the shared fullscreen triangle.
+    // store}.hlsl, drawn over the shared fullscreen triangle.
 
     // Edge of the first (luminance) level; each reduction step divides it
     // by four, down to the 4 x 4 level the adaptation stage averages with
@@ -158,15 +158,14 @@ namespace rendering_engine
                 gpu, gpu::shader_variant{path, defines}, gpu::shader_stage::fragment);
         };
 
-        m_vertex_shader =
-            gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
+        m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
 
         gpu::shader_defines luminance_defines;
         luminance_defines.emplace_back("LUMINANCE_SIZE", std::to_string(luminance_size));
-        m_luminance_shader = fragment_module("passes/exposure_luminance.frag.glsl", luminance_defines);
-        m_downsample_shader = fragment_module("passes/exposure_downsample.frag.glsl", {});
-        m_adapt_shader = fragment_module("passes/exposure_adapt.frag.glsl", {});
-        m_store_shader = fragment_module("passes/exposure_store.frag.glsl", {});
+        m_luminance_shader = fragment_module("passes/exposure_luminance.hlsl", luminance_defines);
+        m_downsample_shader = fragment_module("passes/exposure_downsample.hlsl", {});
+        m_adapt_shader = fragment_module("passes/exposure_adapt.hlsl", {});
+        m_store_shader = fragment_module("passes/exposure_store.hlsl", {});
 
         // -- Buffers --------------------------------------------------
         gpu::buffer_descriptor vb_descriptor{};

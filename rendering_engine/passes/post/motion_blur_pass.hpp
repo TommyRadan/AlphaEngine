@@ -19,7 +19,7 @@ namespace rendering_engine
      * the shutter (@ref motion_blur_settings::intensity), clamped to
      * @ref motion_blur_settings::max_radius pixels and sampled
      * symmetrically about the pixel (see
-     * @c shaders/passes/motion_blur.frag.glsl). The motion vectors cover
+     * @c shaders/passes/motion_blur.hlsl). The motion vectors cover
      * camera motion over the static world, so that is what blurs.
      *
      * It sits after @ref volumetric_fog_pass and before @ref bloom_pass:

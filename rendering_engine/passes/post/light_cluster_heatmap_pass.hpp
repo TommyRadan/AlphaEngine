@@ -18,7 +18,7 @@ namespace rendering_engine
      *        count as a heat map over the tonemapped image.
      *
      * Draws a fullscreen triangle into the LDR target after the tonemap
-     * (@c shaders/passes/light_cluster_heatmap.frag.glsl), blended over
+     * (@c shaders/passes/light_cluster_heatmap.hlsl), blended over
      * it: for every pixel the scene drew, it unprojects the scene depth,
      * finds the pixel's cluster as the lit materials do and colours it by
      * how many lights the cluster lists, from dark blue (none) to red, and

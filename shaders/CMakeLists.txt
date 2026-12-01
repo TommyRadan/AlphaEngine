@@ -22,8 +22,10 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/coordinates.glsl
     include/coordinates.hlsli
     include/depth_utils.glsl
+    include/depth_utils.hlsli
     include/fog.glsl
     include/fog.hlsli
+    include/fullscreen.hlsli
     include/gpu_cull.glsl
     include/ibl_common.glsl
     include/light_clusters.glsl
@@ -37,8 +39,10 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/per_material.glsl
     include/per_material.hlsli
     include/reprojection.glsl
+    include/reprojection.hlsli
     include/shadows.glsl
     include/shadows.hlsli
+    include/texture_size.hlsli
     materials/basic.hlsl
     materials/grid.hlsl
     materials/instanced.hlsl
@@ -47,43 +51,41 @@ set(ALPHAENGINE_SHADER_SOURCES
     materials/points.hlsl
     materials/standard.hlsl
     materials/ui.hlsl
-    passes/bloom_blur.frag.glsl
-    passes/bloom_composite.frag.glsl
-    passes/bloom_threshold.frag.glsl
+    passes/bloom_blur.hlsl
+    passes/bloom_composite.hlsl
+    passes/bloom_threshold.hlsl
     passes/depth_pyramid_copy.comp.glsl
     passes/depth_pyramid_reduce.comp.glsl
-    passes/exposure_adapt.frag.glsl
-    passes/exposure_downsample.frag.glsl
-    passes/exposure_luminance.frag.glsl
-    passes/exposure_store.frag.glsl
-    passes/fullscreen.vert.glsl
-    passes/fxaa.frag.glsl
+    passes/exposure_adapt.hlsl
+    passes/exposure_downsample.hlsl
+    passes/exposure_luminance.hlsl
+    passes/exposure_store.hlsl
+    passes/fullscreen.hlsl
+    passes/fxaa.hlsl
     passes/gpu_cull.comp.glsl
     passes/gpu_cull_compact.comp.glsl
     passes/ibl_brdf_lut.comp.glsl
     passes/ibl_irradiance.comp.glsl
     passes/ibl_prefilter.comp.glsl
     passes/instance_cull.comp.glsl
-    passes/light_cluster_heatmap.frag.glsl
+    passes/light_cluster_heatmap.hlsl
     passes/light_clusters.comp.glsl
-    passes/motion_blur.frag.glsl
-    passes/object_velocity.frag.glsl
-    passes/object_velocity.vert.glsl
+    passes/motion_blur.hlsl
+    passes/object_velocity.hlsl
     passes/shadow.vert.glsl
     passes/shadow_alpha.frag.glsl
     passes/shadow_alpha.vert.glsl
     passes/shadow_clear.vert.glsl
     passes/shadow_instanced.vert.glsl
     passes/shadow_skinned.vert.glsl
-    passes/skybox.frag.glsl
-    passes/skybox.vert.glsl
-    passes/taa_resolve.frag.glsl
-    passes/tint.frag.glsl
-    passes/tonemap.frag.glsl
-    passes/velocity.frag.glsl
-    passes/volumetric_fog.frag.glsl
-    passes/volumetric_fog_composite.frag.glsl
-    passes/volumetric_fog_upsample.frag.glsl
+    passes/skybox.hlsl
+    passes/taa_resolve.hlsl
+    passes/tint.hlsl
+    passes/tonemap.hlsl
+    passes/velocity.hlsl
+    passes/volumetric_fog.hlsl
+    passes/volumetric_fog_composite.hlsl
+    passes/volumetric_fog_upsample.hlsl
 )
 
 set(ALPHAENGINE_SHADER_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated/shaders)
