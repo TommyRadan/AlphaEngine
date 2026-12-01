@@ -302,6 +302,8 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_FORMAT_R16G16_SFLOAT;
         case texture_format::rgba32_float:
             return VK_FORMAT_R32G32B32A32_SFLOAT;
+        case texture_format::r32_float:
+            return VK_FORMAT_R32_SFLOAT;
         // The depth cases are the *preferred* format only. Neither
         // packed 24-bit format is a mandatory depth attachment, so the
         // device resolves each depth format once at init through the

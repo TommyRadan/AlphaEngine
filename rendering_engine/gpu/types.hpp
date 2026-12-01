@@ -48,7 +48,9 @@ namespace rendering_engine::gpu
     // AO) or for images that must round-trip unchanged. @c rg16_float
     // holds two half-float channels: a signed two-component value such as
     // a screen-space motion vector, at half the footprint of
-    // @c rgba16_float.
+    // @c rgba16_float. @c r32_float holds one full-precision float: a
+    // depth a compute pass reduces into a pyramid it can bind as a
+    // storage image.
     //
     // The block-compressed formats store 4x4 texel blocks (8 bytes for
     // BC1 / BC4, 16 for the rest) and are sampled only: they cannot be
@@ -69,6 +71,7 @@ namespace rendering_engine::gpu
         rgba16_float,
         rg16_float,
         rgba32_float,
+        r32_float,
         depth24,
         depth32_float,
         depth24_stencil8,
@@ -279,6 +282,7 @@ namespace rendering_engine::gpu
             return 4;
         case texture_format::rgba32_float:
             return 16;
+        case texture_format::r32_float:
         case texture_format::depth24:
         case texture_format::depth32_float:
         case texture_format::depth24_stencil8:
