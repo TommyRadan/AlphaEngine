@@ -7,7 +7,8 @@
  *
  * Each concrete backend lives behind a small @c make_*_device free
  * function in its own translation unit (@c vk_factory.cpp,
- * @c d3d12_factory.cpp). The engine picks the backend from
+ * @c d3d12_factory.cpp on Windows, @c mtl_factory.cpp in a build for an
+ * Apple platform). The engine picks the backend from
  * @c rendering_engine::graphics_settings::backend at construction time.
  */
 
@@ -28,8 +29,31 @@ namespace rendering_engine::gpu::backend::d3d12
 } // namespace rendering_engine::gpu::backend::d3d12
 #endif
 
+#if defined(ALPHAENGINE_HAS_METAL)
+namespace rendering_engine::gpu::backend::metal
+{
+    std::unique_ptr<device> make_mtl_device();
+} // namespace rendering_engine::gpu::backend::metal
+#endif
+
 namespace rendering_engine::gpu
 {
+    namespace
+    {
+        // Whether this build has each optional backend, as constants so
+        // that backend_available's cases stay distinct on every platform.
+#if defined(_WIN32)
+        constexpr bool d3d12_built = true;
+#else
+        constexpr bool d3d12_built = false;
+#endif
+#if defined(ALPHAENGINE_HAS_METAL)
+        constexpr bool metal_built = true;
+#else
+        constexpr bool metal_built = false;
+#endif
+    } // namespace
+
     std::unique_ptr<device> create_device(backend_type type, const device_options& options)
     {
         switch (type)
@@ -44,6 +68,13 @@ namespace rendering_engine::gpu
             LOG_FTL("create_device: the d3d12 backend is built on Windows only");
             throw std::runtime_error{"create_device: the d3d12 backend is built on Windows only"};
 #endif
+        case backend_type::metal:
+#if defined(ALPHAENGINE_HAS_METAL)
+            return backend::metal::make_mtl_device();
+#else
+            LOG_FTL("create_device: the metal backend is built for Apple platforms only");
+            throw std::runtime_error{"create_device: the metal backend is built for Apple platforms only"};
+#endif
         }
         LOG_FTL("create_device: unknown backend_type");
         throw std::runtime_error{"create_device: unknown backend_type"};
@@ -56,11 +87,9 @@ namespace rendering_engine::gpu
         case backend_type::vulkan:
             return true;
         case backend_type::d3d12:
-#if defined(_WIN32)
-            return true;
-#else
-            return false;
-#endif
+            return d3d12_built;
+        case backend_type::metal:
+            return metal_built;
         }
         return false;
     }

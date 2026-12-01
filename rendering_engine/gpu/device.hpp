@@ -45,6 +45,8 @@ namespace rendering_engine::gpu
         vulkan,
         // Direct3D 12, built on Windows only.
         d3d12,
+        // Metal, built for Apple platforms only.
+        metal,
     };
 
     // What the caller chooses about a device before it comes up, read by
@@ -746,7 +748,8 @@ namespace rendering_engine::gpu
     std::unique_ptr<device> create_device(backend_type type, const device_options& options = {});
 
     // Whether @ref create_device can build a device of @p type in this
-    // build: Vulkan always, Direct3D 12 on Windows.
+    // build: Vulkan always, Direct3D 12 on Windows, Metal on Apple
+    // platforms.
     bool backend_available(backend_type type) noexcept;
 
     /**

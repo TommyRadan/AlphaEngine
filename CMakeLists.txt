@@ -16,6 +16,13 @@ if(POLICY CMP0141)
     set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)
 endif()
 
+# The oldest macOS the engine runs on: 13.3, the first whose C++ library
+# has the floating-point std::to_chars the engine uses, which also covers
+# the Metal backend (macOS 13).
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "The oldest macOS the build runs on")
+endif()
+
 project(AlphaEngine C CXX)
 
 # The build configurations:
@@ -147,8 +154,9 @@ include_directories(${CMAKE_SOURCE_DIR})
 #                   settings, OS services, the VFS and audio mixing
 #   alpha_platform  the SDL3 layer: window, event pump, input translation,
 #                   audio device, paths and dynamic libraries
-#   alpha_rhi       the gpu:: device interface, the Vulkan backend, the
-#                   shader compiler and the shader library
+#   alpha_rhi       the gpu:: device interface, the Vulkan backend (and the
+#                   Metal one on Apple platforms), the shader compiler and
+#                   the shader library
 #   alpha_assets    CPU import: images, fonts, KTX2, glTF, tangents and
 #                   vertex formats
 #   alpha_render    the renderer and its world, passes, materials,
@@ -469,6 +477,10 @@ target_link_libraries(alpha_rhi PRIVATE Vulkan::Vulkan)
 # DXC — HLSL to SPIR-V for the shader compiler, from the Vulkan SDK or a
 # pinned release (see cmake/dxc.cmake).
 include(dxc)
+
+# Metal — the GPU backend at rendering_engine/gpu/backend/metal/, on Apple
+# platforms (see cmake/metal.cmake).
+include(metal)
 
 # Vulkan Memory Allocator — header-only, fetched from upstream and
 # pinned by release tag like the other dependencies. Its CMakeLists

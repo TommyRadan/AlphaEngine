@@ -97,7 +97,7 @@ TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug
 
     SUBCASE("an unknown value keeps the setting")
     {
-        s.apply_command_line({"--backend", "metal", "--d3d12-adapter", "fastest", "--d3d12-debug-layer", "loud"});
+        s.apply_command_line({"--backend", "opengl", "--d3d12-adapter", "fastest", "--d3d12-debug-layer", "loud"});
         CHECK(s.graphics.backend == graphics_backend::vulkan);
         CHECK(s.graphics.adapter == d3d12_adapter::hardware);
         CHECK(s.graphics.debug_layer == debug_layer_mode::automatic);
@@ -118,7 +118,19 @@ TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug
     }
 }
 
-TEST_CASE("gpu devices: vulkan is available everywhere and d3d12 on windows alone")
+TEST_CASE("graphics settings: the backend names metal, by any case")
+{
+    registered_graphics s;
+    CHECK(s.registry.help_lines_for("graphics").find("--backend <name>") != std::string::npos);
+
+    s.apply_command_line({"--backend", "Metal"});
+    CHECK(s.graphics.backend == rendering_engine::graphics_backend::metal);
+    CHECK(std::string{rendering_engine::graphics_backend_name(s.graphics.backend)} == "metal");
+    s.apply_command_line({"--backend", "vulkan"});
+    CHECK(s.graphics.backend == rendering_engine::graphics_backend::vulkan);
+}
+
+TEST_CASE("gpu devices: vulkan is available everywhere, d3d12 on windows alone and metal on apple platforms alone")
 {
     using rendering_engine::gpu::backend_available;
     using rendering_engine::gpu::backend_type;
@@ -128,6 +140,11 @@ TEST_CASE("gpu devices: vulkan is available everywhere and d3d12 on windows alon
     CHECK(backend_available(backend_type::d3d12));
 #else
     CHECK_FALSE(backend_available(backend_type::d3d12));
+#endif
+#if defined(__APPLE__)
+    CHECK(backend_available(backend_type::metal));
+#else
+    CHECK_FALSE(backend_available(backend_type::metal));
 #endif
 }
 

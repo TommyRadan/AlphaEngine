@@ -28,8 +28,10 @@
 #include <platform/window.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
+#include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/engine.hpp>
+#include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
 #include <SDL3/SDL.h>
 
@@ -134,19 +136,22 @@ namespace editor
             LOG_INF("editor: standalone editor initialised, in edit mode");
             return;
         }
-        LOG_INF("editor: ImGui overlay initialised (SDL3 + Vulkan)");
+        LOG_INF("editor: ImGui overlay initialised (SDL3 + %s)",
+                rendering_engine::graphics_backend_name(m_engine->settings->graphics.backend));
     }
 
     // Brings up the SDL3 platform backend on the live window and the GPU
     // device's overlay renderer, which draws into the debug pass's
-    // swapchain render pass. The window is Vulkan-backed, which the
-    // platform backend needs to know for any window of its own it
-    // creates.
+    // swapchain render pass. The platform backend is told which graphics
+    // API the window presents through, which it needs to know for any
+    // window of its own it creates.
     bool editor_layer::init_backends()
     {
-        if (!ImGui_ImplSDL3_InitForVulkan(m_engine->window->sdl_window()))
+        SDL_Window* const window = m_engine->window->sdl_window();
+        const bool metal = m_engine->settings->graphics.backend == rendering_engine::graphics_backend::metal;
+        if (!(metal ? ImGui_ImplSDL3_InitForMetal(window) : ImGui_ImplSDL3_InitForVulkan(window)))
         {
-            LOG_ERR("editor: ImGui_ImplSDL3_InitForVulkan failed");
+            LOG_ERR("editor: the ImGui SDL3 platform backend failed to initialise");
             return false;
         }
 

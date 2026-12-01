@@ -17,9 +17,10 @@ namespace rendering_engine
     {
         vulkan, /**< Vulkan. */
         d3d12,  /**< Direct3D 12, on Windows; elsewhere the engine brings up Vulkan instead, with a warning. */
+        metal,  /**< Metal, on Apple platforms; elsewhere the engine brings up Vulkan instead, with a warning. */
     };
 
-    /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`). */
+    /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`, `metal`). */
     const char* graphics_backend_name(graphics_backend backend) noexcept;
 
     /** @brief The adapter the Direct3D 12 backend renders on (@ref graphics_settings::d3d12_adapter). */
