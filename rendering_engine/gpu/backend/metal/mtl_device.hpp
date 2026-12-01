@@ -500,6 +500,9 @@ namespace rendering_engine::gpu::backend::metal
         bool m_archive_dirty{false};
         std::vector<attachment_formats> m_prewarm;
         pipeline_compile_stats m_compile_stats{};
+        // Serialises the variant lookups and compiles of the secondary
+        // encoders of a parallel pass, which record on several threads.
+        std::mutex m_variant_mutex;
 
         uint64_t m_render_target_bytes{0};
         uint64_t m_texture_bytes{0};
