@@ -197,7 +197,8 @@ namespace editor
             for (std::size_t i = 0; i < scenes.scene_count(); ++i)
             {
                 runtime::scene& scene = scenes.scene_at(i);
-                if (is_editor_scene(scene))
+                // The editor's own scene, and an edited scene a copy plays in place of.
+                if (is_editor_scene(scene) || m_play.copy_of(scenes, scene) != nullptr)
                 {
                     continue;
                 }
@@ -206,7 +207,11 @@ namespace editor
                 const bool open = ImGui::TreeNodeEx(name[0] != '\0' ? name : "scene",
                                                     ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth |
                                                         ImGuiTreeNodeFlags_AllowOverlap);
-                draw_save_button(scene, scenes.name_at(i).view());
+                // A copy playing is not saved: it would overwrite the edited scene's file.
+                if (!m_play.is_copy(scenes, scene))
+                {
+                    draw_save_button(scene, scenes.name_at(i).view());
+                }
                 if (can_edit_structure())
                 {
                     // Dropped on the scene's row, a node moves to its top level.

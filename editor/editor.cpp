@@ -126,6 +126,10 @@ namespace editor
             eng.time->set_paused(true);
             // Unsaved changes hold a quit until the prompt is answered.
             eng.set_quit_guard([this] { return allow_quit(); });
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_PLAY_REHEARSAL").has_value())
+            {
+                m_rehearsal_frame = 0;
+            }
             m_show.assets = true;
             LOG_INF("editor: standalone editor initialised, in edit mode");
             return;
@@ -190,6 +194,8 @@ namespace editor
         // node destroys it as it goes.
         m_edits = edit_state{};
         m_document = document_state{};
+        m_play = play_session{};
+        m_edit_history = command_stack{};
         m_assets = asset_browser_state{};
         LOG_INF("editor: ImGui overlay shut down");
     }
@@ -275,6 +281,7 @@ namespace editor
             draw_main_menu();
             ensure_scene_view();
             handle_edit_shortcuts();
+            rehearse_play();
         }
         // A selection in the trash was deleted.
         if (const runtime::node *selected = m_selection.get(), *trash = m_edits.trash.get();

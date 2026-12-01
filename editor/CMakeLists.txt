@@ -29,6 +29,7 @@ target_sources(alpha_editor PRIVATE
     hierarchy_panel.cpp
     inspector_panel.cpp
     memory_panel.cpp
+    play.cpp
     play_session.cpp
     play_session.hpp
     post_panel.cpp
