@@ -3,5 +3,5 @@
     "version": 1,
     "name": "Stress",
     "content_root": "../../content",
-    "modules": ["camera", "exit", "stress_demo"]
+    "startup_scene": "scenes/stress.scene.json"
 }
