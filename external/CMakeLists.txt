@@ -5,10 +5,11 @@
 # every one of them to the application by name (app::register_modules).
 # AlphaEngine links them all, and the project it runs (projects/) names the
 # modules to install, so choosing a game or a showcase needs no build
-# change:
+# change. A project whose content is a scene file and Lua scripts alone
+# (content/scenes/, content/scripts/) installs none of them:
 #
-#   camera        the player's fly camera, in every project
-#   exit          quits on Escape, in every project
+#   camera        the player's fly camera, in the projects of these modules
+#   exit          quits on Escape, in the projects of these modules
 #   shadow_demo   a field of PBR spheres and tall pillars on a wide ground
 #                 plane under a slowly orbiting shadow-casting sun,
 #                 showcasing the auto-fit directional shadow frustum
@@ -25,17 +26,12 @@
 #   line_demo     a coloured helix line strip
 #   many_lights_demo  200 moving point and spot lights over a hall of
 #                 pillars, lit through the light clusters
-#   occlusion_demo  a field of boxes hidden behind a wall, which the scene
-#                 pass's GPU occlusion culling does not draw
-#   phong_demo    a Blinn-Phong lit sphere
 #   points_demo   a coloured Fibonacci-sphere point cloud
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
 #                 module registers before tonemap, with bloom switched off
 #                 through the renderer's pass API
 #   shadow_atlas_demo  shadow-casting spot lights sweeping a plaza of
 #                 pillars and crates, each in a tile of the shadow atlas
-#   scene_graph_demo  a parent / child node hierarchy of orbiting spheres
-#                 around a point light
 #   skybox_demo   a procedural sky and an IBL-lit sphere grid
 #   ui_clip_demo  a scroll view: coloured UI rows scrolling through a
 #                 viewport they are clipped to
@@ -51,12 +47,9 @@ target_sources(alpha_game PRIVATE
     line_demo_module.cpp
     many_lights_demo_module.cpp
     modules.cpp
-    occlusion_demo_module.cpp
-    phong_demo_module.cpp
     physics_demo_module.cpp
     points_demo_module.cpp
     post_tint_demo_module.cpp
-    scene_graph_demo_module.cpp
     shadow_atlas_demo_module.cpp
     shadow_demo_module.cpp
     skybox_demo_module.cpp

@@ -12,7 +12,14 @@
                 "rotation": [1.0, 0.0, 0.0, 0.0],
                 "scale": [1.0, 1.0, 1.0]
             },
-            "components": []
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/quit_on_escape.lua"
+                    }
+                }
+            ]
         },
         {
             "id": 2,
@@ -40,8 +47,11 @@
                     }
                 },
                 {
-                    "type": "turntable",
-                    "fields": {}
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": 0.785
+                    }
                 }
             ]
         },
@@ -137,6 +147,39 @@
                         "constant_attenuation": 1.0,
                         "linear_attenuation": 0.0,
                         "quadratic_attenuation": 1.0
+                    }
+                }
+            ]
+        },
+        {
+            "id": 7,
+            "name": "camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [-5.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.2217305,
+                        "near_clip": 0.1,
+                        "far_clip": 10000.0,
+                        "priority": 0,
+                        "main": false,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/fly_camera.lua"
                     }
                 }
             ]
