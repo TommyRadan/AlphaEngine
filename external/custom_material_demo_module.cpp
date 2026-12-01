@@ -17,23 +17,21 @@
 
 // A material type the game defines without touching the engine: the
 // "rim_scroll" template, a base colour times a scrolling pattern plus a
-// rim light, registered from this module with shaders that are assets of
-// the game's content (content/shaders/demo/rim_scroll.{vert,frag}.glsl),
-// found through their GUIDs in the asset database. Five objects each draw
+// rim light, registered from this module with a shader that is an asset
+// of the game's content (content/shaders/demo/rim_scroll.hlsl, both
+// stages), found through its GUID in the asset database. Five objects each draw
 // with an instance of their own: different colours and rim settings, the
 // pattern on some of them, scrolling on some of those, and one whose rim
 // colour a behaviour animates by writing the parameter every frame.
 
 namespace
 {
-    // The shader assets, by the GUIDs in their meta files: a rename or a
-    // move of either keeps them found.
-    constexpr const char* vertex_shader_guid = "4afc99d4cb30c8ae93684a928af3381b";
-    constexpr const char* fragment_shader_guid = "89903df6455cc1637d12f1e910360a18";
+    // The shader asset, both stages in one file, by the GUID in its meta
+    // file: a rename or a move keeps it found.
+    constexpr const char* shader_guid = "89903df6455cc1637d12f1e910360a18";
 
-    // Where they are when the database cannot say (no database installed).
-    constexpr const char* vertex_shader_path = "demo/rim_scroll.vert.glsl";
-    constexpr const char* fragment_shader_path = "demo/rim_scroll.frag.glsl";
+    // Where it is when the database cannot say (no database installed).
+    constexpr const char* shader_fallback_path = "demo/rim_scroll.hlsl";
 
     // The shader-library path of the shader asset with @p guid_text: its
     // content path without the leading "shaders/", or @p fallback.
@@ -59,8 +57,8 @@ namespace
         using rendering_engine::material_parameter_type;
         rendering_engine::material_template_descriptor descriptor{};
         descriptor.name = "rim_scroll";
-        descriptor.vertex_shader.path = shader_path(services, vertex_shader_guid, vertex_shader_path);
-        descriptor.fragment_shader.path = shader_path(services, fragment_shader_guid, fragment_shader_path);
+        descriptor.vertex_shader.path = shader_path(services, shader_guid, shader_fallback_path);
+        descriptor.fragment_shader.path = descriptor.vertex_shader.path;
         descriptor.required_vertex_format = assets::vertex_format::position_uv_normal;
         descriptor.parameters = {
             {"base_color", material_parameter_type::float4, {0.8f, 0.8f, 0.8f, 1.0f}},
