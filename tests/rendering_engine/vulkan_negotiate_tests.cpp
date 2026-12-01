@@ -248,3 +248,11 @@ TEST_CASE("vulkan queues: without a compute family async compute takes a second 
         queue_family(VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1)};
     CHECK_FALSE(async_compute_queue(one, 0).has_value());
 }
+
+TEST_CASE("vulkan draw-count indirect: lavapipe goes without it")
+{
+    CHECK_FALSE(vulkan::draw_indirect_count_usable(VK_DRIVER_ID_MESA_LLVMPIPE));
+    CHECK(vulkan::draw_indirect_count_usable(VK_DRIVER_ID_NVIDIA_PROPRIETARY));
+    CHECK(vulkan::draw_indirect_count_usable(VK_DRIVER_ID_MESA_RADV));
+    CHECK(vulkan::draw_indirect_count_usable(VK_DRIVER_ID_MOLTENVK));
+}

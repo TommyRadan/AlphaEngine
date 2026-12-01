@@ -161,9 +161,21 @@ namespace rendering_engine::gpu::backend::vulkan
         // Draw-count indirect is core in 1.2 but optional (MoltenVK has
         // none); without it the culled draws are issued as zero-instance
         // records instead.
+        VkPhysicalDeviceDriverProperties driver_properties{};
+        driver_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+        VkPhysicalDeviceProperties2 properties2{};
+        properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+        properties2.pNext = &driver_properties;
+        vkGetPhysicalDeviceProperties2(m_physical_device.handle(), &properties2);
         grants.draw_indirect_count = vulkan12_query.drawIndirectCount == VK_TRUE;
+        if (grants.draw_indirect_count && !draw_indirect_count_usable(driver_properties.driverID))
+        {
+            grants.draw_indirect_count = false;
+            LOG_INF("Vulkan drawIndirectCount left off on this driver (it carries a draw count over into later "
+                    "indirect draws); culled indirect draws are issued as zero-instance records");
+        }
         vulkan12_feature.drawIndirectCount = grants.draw_indirect_count ? VK_TRUE : VK_FALSE;
-        if (!grants.draw_indirect_count)
+        if (!grants.draw_indirect_count && vulkan12_query.drawIndirectCount != VK_TRUE)
         {
             LOG_WRN("Vulkan feature unavailable on this device: drawIndirectCount (culled indirect draws are issued "
                     "as zero-instance records)");
