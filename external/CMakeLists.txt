@@ -22,6 +22,8 @@
 #   line_demo     a coloured helix line strip
 #   many_lights_demo  200 moving point and spot lights over a hall of
 #                 pillars, lit through the light clusters
+#   occlusion_demo  a field of boxes hidden behind a wall, which the scene
+#                 pass's GPU occlusion culling does not draw
 #   phong_demo    a Blinn-Phong lit sphere
 #   points_demo   a coloured Fibonacci-sphere point cloud
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
@@ -41,6 +43,7 @@ target_sources(alpha_game PRIVATE
     line_demo_module.cpp
     many_lights_demo_module.cpp
     modules.cpp
+    occlusion_demo_module.cpp
     phong_demo_module.cpp
     physics_demo_module.cpp
     points_demo_module.cpp

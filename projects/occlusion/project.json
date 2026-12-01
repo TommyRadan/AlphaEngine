@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Occlusion",
+    "content_root": "../../content",
+    "modules": ["camera", "exit", "occlusion_demo"]
+}
