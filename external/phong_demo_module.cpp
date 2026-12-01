@@ -2,17 +2,19 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 #include <alpha/assets.hpp>
-#include <alpha/components.hpp>
 #include <alpha/math.hpp>
 #include <alpha/module.hpp>
 #include <alpha/rendering.hpp>
-
-#include <memory>
-#include <utility>
+#include <alpha/scene.hpp>
 
 // A Blinn-Phong lit sphere turning above a ground plane, under an ambient
-// fill, a shadow-casting sun and a cool point light. Every object is a node
-// in the scene the engine hands the bootstrap, under one "phong_demo" node.
+// fill, a shadow-casting sun and a cool point light. The scene is a file,
+// content/scenes/phong.scene.json, which the project loads as its startup
+// scene: one "phong_demo" node holding the sphere (with the turntable
+// behaviour this module registers), the ground and the three lights, each
+// mesh drawn with the renderer's built-in Phong material. The module itself
+// registers that behaviour and gives the built-in material its colours,
+// which a scene file names only by template.
 
 namespace
 {
@@ -30,63 +32,17 @@ namespace
 
         float m_angle{0.0f};
     };
-
-    // A child of @p parent carrying the light @p light. The light component
-    // keeps a directional light's direction on the node's forward (+X) axis
-    // and a point light's position on the node's, so the node is what places
-    // it.
-    runtime::node&
-    spawn_light(runtime::scene& scene, runtime::node& parent, std::unique_ptr<rendering_engine::light> light)
-    {
-        runtime::node& holder = scene.create_node({}, &parent);
-        holder.add_component(runtime::light_component{std::move(light)});
-        return holder;
-    }
 } // namespace
+
+REFLECT_TYPES()
+{
+    registry.register_behavior<turntable>("turntable");
+}
 
 GAME_MODULE(phong_demo)
 {
     auto& material = services.renderer->get_phong_material();
-    auto& cache = *services.assets;
     material.set_diffuse(assets::color{230, 126, 34, 255});
     material.set_specular(assets::color{255, 255, 255, 255});
     material.set_shininess(48.0f);
-
-    runtime::node& demo = scene.create_node("phong_demo");
-
-    auto ball = cache.get_or_create_mesh(assets::mesh_generators::sphere{});
-    runtime::node& sphere = scene.create_node("sphere", &demo);
-    sphere.add_component(runtime::mesh_component{&material, std::move(ball)});
-    runtime::add_behavior<turntable>(sphere);
-
-    // A large ground plane below the sphere to catch its shadow. World
-    // up is +Z here, so the plane's default +Z normal already faces the
-    // sky; drop it just under the unit sphere and scale it out.
-    auto plane = cache.get_or_create_mesh(assets::mesh_generators::plane{.width = 30.0f, .height = 30.0f});
-    runtime::node& ground = scene.create_node("ground", &demo);
-    ground.transform.set_position(core::math::vec3{0.0f, 0.0f, -1.5f});
-    ground.add_component(runtime::mesh_component{&material, std::move(plane)});
-
-    auto ambient = std::make_unique<rendering_engine::ambient_light>();
-    ambient->color = core::math::vec3{1.0f, 1.0f, 1.0f};
-    ambient->intensity = 0.15f;
-    spawn_light(scene, demo, std::move(ambient));
-
-    // Camera looks from -X toward the origin, so a sun travelling +X
-    // (and slightly down) lights the camera-facing hemisphere. It casts
-    // the scene's single shadow map onto the ground plane.
-    auto sun_light = std::make_unique<rendering_engine::directional_light>();
-    sun_light->color = core::math::vec3{1.0f, 0.97f, 0.9f};
-    sun_light->intensity = 1.0f;
-    sun_light->cast_shadow = true;
-    runtime::node& sun = spawn_light(scene, demo, std::move(sun_light));
-    sun.look_at(sun.world_position() + core::math::vec3{1.0f, -0.4f, -0.6f});
-
-    // A cool point light off to the camera side for a coloured highlight
-    // that falls off with distance.
-    auto lamp_light = std::make_unique<rendering_engine::point_light>();
-    lamp_light->color = core::math::vec3{0.4f, 0.6f, 1.0f};
-    lamp_light->intensity = 25.0f;
-    runtime::node& lamp = spawn_light(scene, demo, std::move(lamp_light));
-    lamp.transform.set_position(core::math::vec3{-3.0f, 2.0f, 1.5f});
 }

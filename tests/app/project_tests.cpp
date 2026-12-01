@@ -12,6 +12,7 @@
 
 #include <app/project.hpp>
 #include <core/os/os.hpp>
+#include <runtime/scene_serializer.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -195,7 +196,7 @@ TEST_CASE("project: a missing file is refused, naming the file")
     CHECK(error.find(app::k_project_file_name) != std::string::npos);
 }
 
-TEST_CASE("project: every project under projects/ reads, and names modules")
+TEST_CASE("project: every project under projects/ reads, names modules and a startup scene that reads")
 {
     // ALPHAENGINE_SOURCE_DIR is the repository root, which the test target defines.
     const std::filesystem::path projects = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "projects";
@@ -212,6 +213,14 @@ TEST_CASE("project: every project under projects/ reads, and names modules")
         CHECK_FALSE(project.name.empty());
         CHECK_FALSE(project.modules.empty());
         CHECK(std::filesystem::is_directory(project.content_root));
+        if (!project.startup_scene.empty())
+        {
+            std::string error;
+            CHECK_MESSAGE(
+                runtime::scene_document::read(project.content_root / core::os::utf8_path(project.startup_scene), &error)
+                    .has_value(),
+                error);
+        }
         ++count;
     }
     CHECK(count > 0);
