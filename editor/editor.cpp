@@ -134,19 +134,21 @@ namespace editor
             LOG_INF("editor: standalone editor initialised, in edit mode");
             return;
         }
-        LOG_INF("editor: ImGui overlay initialised (SDL3 + Vulkan)");
+        LOG_INF("editor: ImGui overlay initialised");
     }
 
     // Brings up the SDL3 platform backend on the live window and the GPU
     // device's overlay renderer, which draws into the debug pass's
-    // swapchain render pass. The window is Vulkan-backed, which the
-    // platform backend needs to know for any window of its own it
-    // creates.
+    // swapchain render pass. The platform backend is told whether the
+    // window is Vulkan-backed (or, without a Vulkan surface, Direct3D's),
+    // which it needs to know for any window of its own it creates.
     bool editor_layer::init_backends()
     {
-        if (!ImGui_ImplSDL3_InitForVulkan(m_engine->window->sdl_window()))
+        SDL_Window* window = m_engine->window->sdl_window();
+        const bool vulkan = (SDL_GetWindowFlags(window) & SDL_WINDOW_VULKAN) != 0;
+        if (!(vulkan ? ImGui_ImplSDL3_InitForVulkan(window) : ImGui_ImplSDL3_InitForOther(window)))
         {
-            LOG_ERR("editor: ImGui_ImplSDL3_InitForVulkan failed");
+            LOG_ERR("editor: the ImGui SDL3 platform backend failed to initialise");
             return false;
         }
 
