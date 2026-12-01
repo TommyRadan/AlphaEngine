@@ -132,6 +132,10 @@ namespace rendering_engine::gpu::backend::d3d12
         }
 
     private:
+        // Returns @p list to the pool once it closed; one whose Close failed
+        // stays recording, cannot be reset, and is released instead.
+        void recycle(ID3D12GraphicsCommandList* list, bool closed);
+
         struct slot
         {
             uint64_t fence_value{0};
