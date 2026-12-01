@@ -23,6 +23,8 @@ namespace assets
         constexpr std::string_view k_format = "alphaengine.meta";
         constexpr int k_version = 1;
         constexpr std::string_view k_meta_extension = ".meta";
+        constexpr std::string_view k_manifest_format = "alphaengine.asset_manifest";
+        constexpr int k_manifest_version = 1;
 
         std::string lowercase(std::string_view text)
         {
@@ -257,12 +259,97 @@ namespace assets
     {
     }
 
+    bool write_asset_manifest(const std::filesystem::path& path, const std::vector<asset_record>& records)
+    {
+        nlohmann::ordered_json entries = nlohmann::ordered_json::array();
+        for (const asset_record& record : records)
+        {
+            nlohmann::ordered_json entry = nlohmann::ordered_json::object();
+            entry["guid"] = record.guid.to_string();
+            entry["path"] = record.path;
+            entry["importer"] = record.importer;
+            entry["settings"] = record.settings;
+            if (!record.cooked.empty())
+            {
+                entry["cooked"] = record.cooked;
+            }
+            entries.push_back(std::move(entry));
+        }
+        nlohmann::ordered_json document = nlohmann::ordered_json::object();
+        document["format"] = k_manifest_format;
+        document["version"] = k_manifest_version;
+        document["assets"] = std::move(entries);
+        const std::string text = document.dump(4) + "\n";
+        std::string error;
+        if (!core::os::write_file(path, text.data(), text.size(), &error))
+        {
+            LOG_ERR("asset manifest: could not write %s: %s", core::os::path_to_utf8(path).c_str(), error.c_str());
+            return false;
+        }
+        return true;
+    }
+
+    bool asset_database::read_manifest(const std::filesystem::path& path)
+    {
+        const std::string label = core::os::path_to_utf8(path);
+        std::string text;
+        if (!core::os::read_text_file(path, text))
+        {
+            LOG_ERR("asset database: could not read the asset manifest %s", label.c_str());
+            return false;
+        }
+        const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
+        if (!document.is_object() || document.value("format", std::string{}) != k_manifest_format ||
+            !document.contains("version") || !document["version"].is_number_integer() ||
+            document["version"].get<int>() > k_manifest_version || !document.contains("assets") ||
+            !document["assets"].is_array())
+        {
+            LOG_ERR("asset database: %s is not an asset manifest this build reads", label.c_str());
+            return false;
+        }
+        for (const nlohmann::json& entry : document["assets"])
+        {
+            const std::optional<core::guid> id =
+                entry.is_object() && entry.contains("guid") && entry["guid"].is_string()
+                    ? core::guid::parse(entry["guid"].get<std::string>())
+                    : std::nullopt;
+            if (!id.has_value() || !entry.contains("path") || !entry["path"].is_string() || m_by_guid.contains(*id) ||
+                m_by_path.contains(entry["path"].get<std::string>()))
+            {
+                LOG_WRN("asset database: %s has an entry without a valid, unique GUID and path; skipped",
+                        label.c_str());
+                continue;
+            }
+            asset_record record;
+            record.guid = *id;
+            record.path = entry["path"].get<std::string>();
+            record.importer = entry.value("importer", std::string{});
+            record.settings = entry.value("settings", nlohmann::json::object());
+            record.cooked = entry.value("cooked", std::string{});
+            m_by_guid[record.guid] = m_records.size();
+            m_by_path[record.path] = m_records.size();
+            m_records.push_back(std::move(record));
+        }
+        LOG_INF("asset database: %zu cooked assets from %s", m_records.size(), label.c_str());
+        return true;
+    }
+
     scan_report asset_database::scan()
     {
         scan_report report;
         m_records.clear();
         m_by_guid.clear();
         m_by_path.clear();
+        m_cooked = false;
+
+        std::error_code manifest_ec;
+        if (const std::filesystem::path manifest = m_root / std::filesystem::path{asset_manifest_name};
+            std::filesystem::is_regular_file(manifest, manifest_ec))
+        {
+            m_cooked = true;
+            read_manifest(manifest);
+            return report;
+        }
 
         // Gather every asset and every meta file under the root, by relative
         // path; a std::map keeps them in path order, so what the scan decides
@@ -547,6 +634,12 @@ namespace assets
     {
         const asset_record* record = find(id);
         return record != nullptr ? std::optional<std::string>{record->path} : std::nullopt;
+    }
+
+    std::optional<std::string> asset_database::cooked_path_of(std::string_view path) const
+    {
+        const asset_record* record = find(path);
+        return record != nullptr && !record->cooked.empty() ? std::optional<std::string>{record->cooked} : std::nullopt;
     }
 
     std::optional<core::guid> asset_database::guid_of(std::string_view path) const

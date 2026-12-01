@@ -11,6 +11,8 @@ target_sources(alpha_assets PRIVATE
     asset_database.hpp
     cache_key.hpp
     color.hpp
+    cook.cpp
+    cook.hpp
     cooked_model.cpp
     cooked_model.hpp
     gltf_importer.cpp
