@@ -3,6 +3,5 @@
     "version": 1,
     "name": "Mesh levels of detail",
     "content_root": "../../content",
-    "startup_scene": "scenes/lod.scene.json",
-    "modules": ["exit"]
+    "startup_scene": "scenes/lod.scene.json"
 }

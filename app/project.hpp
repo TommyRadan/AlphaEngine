@@ -12,11 +12,11 @@
  * {
  *     "format": "alphaengine.project",
  *     "version": 1,
- *     "name": "Fog",
+ *     "name": "Native sample",
  *     "content_root": "../../content",
- *     "startup_scene": "scenes/start.scene.json",
- *     "modules": ["camera", "exit", "fog_demo"],
- *     "settings": { "window": { "title": "Fog" } }
+ *     "startup_scene": "scenes/native_sample.scene.json",
+ *     "modules": ["native_sample"],
+ *     "settings": { "window": { "title": "Native sample" } }
  * }
  * @endcode
  *

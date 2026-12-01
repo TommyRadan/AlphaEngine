@@ -3,8 +3,8 @@
 
 /**
  * @file modules.cpp
- * @brief The stock executable's game: every game module under external/,
- *        offered to the application by name.
+ * @brief The stock executable's game: every game module of the native
+ *        sample under external/, offered to the application by name.
  *
  * The project the executable runs (projects/) names the modules to install,
  * so choosing a game or a showcase needs no build change; a module that is
@@ -15,16 +15,14 @@
 #include <alpha/module.hpp>
 
 // Defined by each module's GAME_MODULE(name) (alpha/module.hpp).
-void register_camera_module(runtime::game_module_registry& registry);
-void register_exit_module(runtime::game_module_registry& registry);
 void register_custom_material_demo_module(runtime::game_module_registry& registry);
+void register_native_sample_module(runtime::game_module_registry& registry);
 void register_post_tint_demo_module(runtime::game_module_registry& registry);
 
 void app::register_modules(application& application)
 {
     runtime::game_module_registry& registry = application.modules();
-    register_camera_module(registry);
-    register_exit_module(registry);
     register_custom_material_demo_module(registry);
+    register_native_sample_module(registry);
     register_post_tint_demo_module(registry);
 }

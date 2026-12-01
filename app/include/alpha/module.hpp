@@ -14,9 +14,9 @@
  * before the renderer — however the engine shuts down.
  *
  * The module goes by the name the macro is given, which is also the name of
- * its registration function: @c GAME_MODULE(fog_demo) defines
- * @c register_fog_demo_module(runtime::game_module_registry&), which offers
- * the bootstrap as @c fog_demo. The game's entry point,
+ * its registration function: @c GAME_MODULE(native_sample) defines
+ * @c register_native_sample_module(runtime::game_module_registry&), which offers
+ * the bootstrap as @c native_sample. The game's entry point,
  * @c app::register_modules (the stock executable's is external/modules.cpp),
  * calls the registration function of every module the executable offers;
  * nothing registers itself. A module runs only in a project that names it
