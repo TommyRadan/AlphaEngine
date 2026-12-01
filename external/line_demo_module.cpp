@@ -33,12 +33,20 @@ namespace
 
         float m_angle{0.0f};
     };
+
+    // Keeps the demo's own material alive for as long as the node that
+    // draws with it: the mesh source only points at it.
+    struct material_holder
+    {
+        std::shared_ptr<rendering_engine::material> material;
+    };
 } // namespace
 
 GAME_MODULE(line_demo)
 {
-    auto& material = services.renderer->get_line_material();
-    material.set_color(assets::color{255, 255, 255, 255});
+    std::shared_ptr<rendering_engine::line_material> material =
+        services.renderer->materials().create_material_as<rendering_engine::line_material>("line");
+    material->set_color(assets::color{255, 255, 255, 255});
 
     // Sample a vertical helix and colour each vertex along the way so the
     // strip reads as a continuous rainbow ribbon.
@@ -57,12 +65,13 @@ GAME_MODULE(line_demo)
         colors.push_back(math::vec3{0.5f + 0.5f * std::cos(angle), t, 0.5f + 0.5f * std::sin(angle)});
     }
 
-    auto strip = std::make_unique<rendering_engine::line_mesh>(*services.gpu, &material);
+    auto strip = std::make_unique<rendering_engine::line_mesh>(*services.gpu, material.get());
     strip->set_mode(rendering_engine::line_mode::strip);
     strip->set_positions(positions, colors);
 
     // The helix turns with its node.
     runtime::node& helix = scene.create_node("helix");
     helix.add_component(runtime::renderable_component{std::move(strip)});
+    helix.add_component(material_holder{material});
     runtime::add_behavior<turntable>(helix);
 }

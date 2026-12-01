@@ -115,12 +115,20 @@ namespace
         std::vector<core::math::vec3> m_base_positions;
         float m_time{0.0f};
     };
+
+    // Keeps the demo's own material alive for as long as the node that
+    // draws with it: the mesh source only points at it.
+    struct material_holder
+    {
+        std::shared_ptr<rendering_engine::material> material;
+    };
 } // namespace
 
 GAME_MODULE(instanced_demo)
 {
-    auto& material = services.renderer->get_instanced_material();
-    material.set_color(assets::color{255, 255, 255, 255});
+    std::shared_ptr<rendering_engine::instanced_material> material =
+        services.renderer->materials().create_material_as<rendering_engine::instanced_material>("instanced");
+    material->set_color(assets::color{255, 255, 255, 255});
 
     // Fetch the cube geometry through the asset cache so the upload is
     // shared and deduplicated by key rather than baked into this renderable.
@@ -134,7 +142,7 @@ GAME_MODULE(instanced_demo)
                                                 return assets::mesh_data::from_vertices(vertices, std::move(indices));
                                             });
 
-    auto cubes = std::make_unique<rendering_engine::instanced_mesh>(*services.gpu, &material, instance_count);
+    auto cubes = std::make_unique<rendering_engine::instanced_mesh>(*services.gpu, material.get(), instance_count);
     cubes->set_geometry(std::move(cube));
 
     std::vector<core::math::vec3> base_positions;
@@ -165,6 +173,7 @@ GAME_MODULE(instanced_demo)
     // lattice and its animation.
     runtime::node& lattice = scene.create_node("instanced_lattice");
     lattice.add_component(runtime::renderable_component{std::move(cubes)});
+    lattice.add_component(material_holder{material});
     runtime::add_behavior<lattice_wave>(lattice, std::move(base_positions));
     LOG_INF("instanced_demo_module: %u cubes in one instanced draw", instance_count);
 }

@@ -14,9 +14,10 @@
  *   intensity, shadow casting, range, attenuation and cone angles. The light
  *   is placed by its node, so it has no position or direction of its own.
  * - @c "mesh": the mesh as an asset reference (runtime/scene_assets.hpp)
- *   and the material as an object — @c "standard" (a full description),
- *   or @c "phong" / @c "basic" (the renderer's built-in instance). Both are
- *   held as the shared mesh and material, which a clone shares.
+ *   and the material as an object — @c "standard", @c "phong" or
+ *   @c "basic", each a description of the material's settings that a load
+ *   turns into an instance of the mesh's own. Both are held as the shared
+ *   mesh and material, which a clone shares.
  * - @c "renderable" and @c "ui_element": registered so they have names,
  *   but what they hold (a mesh source or a UI element built in code) has
  *   no data form yet, so a populated one is saved as a placeholder and left
@@ -35,6 +36,7 @@
 
 #include <runtime/components/component_types.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -393,11 +395,37 @@ namespace
             .when(is_point_or_spot);
     }
 
-    // The built-in, renderer-owned material the "phong" and "basic" object
-    // types stand for: nothing to describe.
-    struct builtin_material
+    // The settings a "phong" material carries in a scene file; each mesh
+    // that names one draws with an instance of its own.
+    struct phong_description
     {
+        core::math::vec4 diffuse{1.0f, 1.0f, 1.0f, 1.0f};
+        core::math::vec4 specular{1.0f, 1.0f, 1.0f, 1.0f};
+        float shininess{32.0f};
     };
+
+    // The settings a "basic" material carries in a scene file.
+    struct basic_description
+    {
+        core::math::vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
+    };
+
+    // An 8-bit colour as the [0, 1] components a description stores, and back.
+    core::math::vec4 to_components(const assets::color& color)
+    {
+        return core::math::vec4{static_cast<float>(color.r) / 255.0f,
+                                static_cast<float>(color.g) / 255.0f,
+                                static_cast<float>(color.b) / 255.0f,
+                                static_cast<float>(color.a) / 255.0f};
+    }
+
+    assets::color to_color(const core::math::vec4& components)
+    {
+        const auto channel = [](float value)
+        { return static_cast<uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f)); };
+        return assets::color{
+            channel(components.x), channel(components.y), channel(components.z), channel(components.w)};
+    }
 
     const runtime::type_info* material_type(const std::string& name)
     {
@@ -409,27 +437,6 @@ namespace
     std::shared_ptr<rendering_engine::material> borrowed(rendering_engine::material* material)
     {
         return std::shared_ptr<rendering_engine::material>{std::shared_ptr<rendering_engine::material>{}, material};
-    }
-
-    // The renderer's built-in material of @p template_name, or null when it
-    // has none, or there is no renderer.
-    rendering_engine::material* builtin_material_for(const std::string& template_name,
-                                                     const runtime::engine_services* services)
-    {
-        if (services == nullptr || services->renderer == nullptr)
-        {
-            return nullptr;
-        }
-        rendering_engine::renderer& renderer = *services->renderer;
-        if (template_name == "phong")
-        {
-            return &renderer.get_phong_material();
-        }
-        if (template_name == "basic")
-        {
-            return &renderer.get_basic_material();
-        }
-        return nullptr;
     }
 
     runtime::object_value describe_material(const rendering_engine::material* material)
@@ -455,6 +462,20 @@ namespace
             fallback.tangents = (material->keywords() & keyword_bit(material_keyword::has_tangents)) != 0;
             fallback.skinned = (material->keywords() & keyword_bit(material_keyword::skinned)) != 0;
             return material_type("standard")->snapshot(&fallback);
+        }
+        if (const auto* phong = dynamic_cast<const rendering_engine::phong_material*>(material))
+        {
+            phong_description description;
+            description.diffuse = to_components(phong->diffuse());
+            description.specular = to_components(phong->specular());
+            description.shininess = phong->shininess();
+            return material_type("phong")->snapshot(&description);
+        }
+        if (const auto* basic = dynamic_cast<const rendering_engine::basic_material*>(material))
+        {
+            basic_description description;
+            description.color = to_components(basic->color());
+            return material_type("basic")->snapshot(&description);
         }
         if (const runtime::type_info* type = material_type(template_name))
         {
@@ -483,7 +504,41 @@ namespace
             }
             return runtime::acquire_standard_material(*services->renderer, description, services->assets);
         }
-        return borrowed(builtin_material_for(value.type, services));
+        rendering_engine::material_library& materials = services->renderer->materials();
+        if (value.type == "phong")
+        {
+            phong_description description;
+            if (!material_type("phong")->apply(&description, value, services))
+            {
+                return nullptr;
+            }
+            std::shared_ptr<rendering_engine::phong_material> phong =
+                materials.create_material_as<rendering_engine::phong_material>("phong");
+            if (phong != nullptr)
+            {
+                phong->set_diffuse(to_color(description.diffuse));
+                phong->set_specular(to_color(description.specular));
+                phong->set_shininess(description.shininess);
+            }
+            return phong;
+        }
+        if (value.type == "basic")
+        {
+            basic_description description;
+            if (!material_type("basic")->apply(&description, value, services))
+            {
+                return nullptr;
+            }
+            std::shared_ptr<rendering_engine::basic_material> basic =
+                materials.create_material_as<rendering_engine::basic_material>("basic");
+            if (basic != nullptr)
+            {
+                basic->set_color(to_color(description.color));
+            }
+            return basic;
+        }
+        LOG_WRN("runtime::mesh_component: no material type named '%s'", value.type.c_str());
+        return nullptr;
     }
 
     // The material @p component draws with, as a handle to rebuild it with.
@@ -562,7 +617,7 @@ namespace
         return {};
     }
 
-    std::string mesh_lossy_reason(const mesh_component& component, const runtime::engine_services* services)
+    std::string mesh_lossy_reason(const mesh_component& component, const runtime::engine_services* /*services*/)
     {
         const rendering_engine::material* material = component.material();
         if (material == nullptr || runtime::find_material_description(*material) != nullptr)
@@ -574,10 +629,6 @@ namespace
         {
             return "its material was not built from a description: only its params and vertex-layout flags are "
                    "saved, and its colours, scalars and maps load as the standard defaults";
-        }
-        if (material != builtin_material_for(template_name, services))
-        {
-            return "its " + template_name + " material is saved by template name and loads as the built-in one";
         }
         return {};
     }
@@ -658,8 +709,13 @@ namespace
             .field("emissive_map", &description::emissive_map)
             .asset("texture");
 
-        registry.register_object<builtin_material>("phong");
-        registry.register_object<builtin_material>("basic");
+        registry.register_object<phong_description>("phong")
+            .field("diffuse", &phong_description::diffuse)
+            .color()
+            .field("specular", &phong_description::specular)
+            .color()
+            .field("shininess", &phong_description::shininess);
+        registry.register_object<basic_description>("basic").field("color", &basic_description::color).color();
     }
 
     void register_camera(runtime::type_registry& registry)

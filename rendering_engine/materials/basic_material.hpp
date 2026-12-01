@@ -41,6 +41,9 @@ namespace rendering_engine
         // texel is multiplied by this tint (white leaves it unchanged).
         void set_color(const assets::color& color);
 
+        // The tint set above.
+        const assets::color& color() const;
+
         // Bind an albedo texture; the fragment shader switches to
         // sampling it (modulated by the tint). Replaces any previous
         // texture and rebuilds the per-material bind group. @p space is

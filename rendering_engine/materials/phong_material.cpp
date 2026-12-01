@@ -104,6 +104,21 @@ namespace rendering_engine
         upload_params();
     }
 
+    const assets::color& phong_material::diffuse() const
+    {
+        return m_diffuse;
+    }
+
+    const assets::color& phong_material::specular() const
+    {
+        return m_specular;
+    }
+
+    float phong_material::shininess() const
+    {
+        return m_shininess;
+    }
+
     void phong_material::set_diffuse_map(const assets::image& image, assets::color_space space)
     {
         release_map(m_diffuse_map);

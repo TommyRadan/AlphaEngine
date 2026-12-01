@@ -34,14 +34,22 @@ namespace
 
         float m_angle{0.0f};
     };
+
+    // Keeps the demo's own material alive for as long as the node that
+    // draws with it: the mesh source only points at it.
+    struct material_holder
+    {
+        std::shared_ptr<rendering_engine::material> material;
+    };
 } // namespace
 
 GAME_MODULE(points_demo)
 {
-    auto& material = services.renderer->get_point_cloud_material();
-    material.set_size(6.0f);
-    material.set_size_attenuation(true);
-    material.set_color(assets::color{255, 255, 255, 255});
+    std::shared_ptr<rendering_engine::point_cloud_material> material =
+        services.renderer->materials().create_material_as<rendering_engine::point_cloud_material>("points");
+    material->set_size(6.0f);
+    material->set_size_attenuation(true);
+    material->set_color(assets::color{255, 255, 255, 255});
 
     // Scatter points evenly over a unit sphere with the Fibonacci
     // spiral, colouring each by its position so the cloud reads in 3D.
@@ -62,11 +70,12 @@ GAME_MODULE(points_demo)
         colors.push_back(math::vec3{0.5f + 0.5f * position.x, 0.5f + 0.5f * position.y, 0.5f + 0.5f * position.z});
     }
 
-    auto dots = std::make_unique<rendering_engine::point_cloud>(*services.gpu, &material);
+    auto dots = std::make_unique<rendering_engine::point_cloud>(*services.gpu, material.get());
     dots->set_positions(positions, colors);
 
     // The cloud turns with its node.
     runtime::node& cloud = scene.create_node("point_cloud");
     cloud.add_component(runtime::renderable_component{std::move(dots)});
+    cloud.add_component(material_holder{material});
     runtime::add_behavior<turntable>(cloud);
 }
