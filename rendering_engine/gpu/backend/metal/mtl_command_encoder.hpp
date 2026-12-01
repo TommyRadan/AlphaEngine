@@ -141,6 +141,9 @@ namespace rendering_engine::gpu::backend::metal
         mtl_pipeline* m_pipeline{nullptr};
         pipeline m_pipeline_handle{};
         std::array<uint32_t, max_vertex_buffers> m_strides{};
+        // The stride override each slot was last bound with (0 for none),
+        // which outlives a pipeline change as Vulkan's dynamic stride does.
+        std::array<uint32_t, max_vertex_buffers> m_bound_strides{};
         MTL::RenderPipelineState* m_bound_state{nullptr};
         bool m_state_dirty{false};
         MTL::Buffer* m_index_buffer{nullptr};

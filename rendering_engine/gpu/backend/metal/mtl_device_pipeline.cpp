@@ -440,6 +440,16 @@ namespace rendering_engine::gpu::backend::metal
             }
         }
         const pipeline_descriptor& descriptor = record.descriptor;
+        for (size_t slot = 0; slot < descriptor.vertex_buffers.size() && slot < strides.size(); ++slot)
+        {
+            if (strides[slot] == 0)
+            {
+                LOG_ERR("metal: a draw left vertex buffer slot %zu without a stride; set_vertex_buffer gives a "
+                        "pipeline that declares none its stride",
+                        slot);
+                return nullptr;
+            }
+        }
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
         MTL::RenderPipelineDescriptor* const state = MTL::RenderPipelineDescriptor::alloc()->init();
         state->setVertexFunction(record.vertex);

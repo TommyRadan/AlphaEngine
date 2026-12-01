@@ -173,7 +173,10 @@ namespace rendering_engine::gpu::backend::metal
         m_strides.fill(0);
         for (size_t slot = 0; slot < descriptor.vertex_buffers.size() && slot < m_strides.size(); ++slot)
         {
-            m_strides[slot] = descriptor.vertex_buffers[slot].stride;
+            // A bound override wins, as on Vulkan; a slot the descriptor
+            // leaves to the draw (stride 0) has no other source.
+            m_strides[slot] =
+                m_bound_strides[slot] != 0 ? m_bound_strides[slot] : descriptor.vertex_buffers[slot].stride;
         }
         m_state_dirty = true;
         if (record->depth_stencil != nullptr && m_formats.has_depth)
@@ -240,10 +243,16 @@ namespace rendering_engine::gpu::backend::metal
             return;
         }
         m_encoder->setVertexBuffer(source->buffer, offset, vertex_buffer_base_index + slot);
-        if (stride_override != 0 && m_pipeline != nullptr && m_strides[slot] != stride_override)
+        m_bound_strides[slot] = stride_override;
+        if (m_pipeline != nullptr && slot < m_pipeline->descriptor.vertex_buffers.size())
         {
-            m_strides[slot] = stride_override;
-            m_state_dirty = true;
+            const uint32_t stride =
+                stride_override != 0 ? stride_override : m_pipeline->descriptor.vertex_buffers[slot].stride;
+            if (m_strides[slot] != stride)
+            {
+                m_strides[slot] = stride;
+                m_state_dirty = true;
+            }
         }
     }
 
