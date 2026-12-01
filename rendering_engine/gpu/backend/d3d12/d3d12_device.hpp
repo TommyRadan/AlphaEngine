@@ -48,6 +48,7 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_debug.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_descriptor_heap.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_frame.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_pipeline_cache.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_resources.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_swapchain.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_transfer.hpp>
@@ -195,8 +196,12 @@ namespace rendering_engine::gpu::backend::d3d12
          */
         D3D12_CPU_DESCRIPTOR_HANDLE attachment_view(d3d12_texture& tex, uint32_t mip, uint32_t layer);
 
-        /** @brief The pipeline state of @p record for @p formats, compiled on first use; null on failure. */
-        ID3D12PipelineState* graphics_state(d3d12_pipeline& record, const attachment_formats& formats);
+        /**
+         * @brief The pipeline state of @p record for @p formats, compiled on
+         *        first use (counted as a compile while recording when
+         *        @p recording); null on failure.
+         */
+        ID3D12PipelineState* graphics_state(d3d12_pipeline& record, const attachment_formats& formats, bool recording);
 
         /** @brief The attachment formats a pass over @p target renders into. */
         attachment_formats formats_of(const d3d12_render_target& target, bool use_depth) const;
@@ -255,6 +260,10 @@ namespace rendering_engine::gpu::backend::d3d12
                          size_t offset,
                          size_t size,
                          uint32_t value);
+
+        /** @brief Writes timestamp @p index of @p set on @p list, and resolves it into the set's read-back buffer. */
+        void
+        write_timestamp(ID3D12GraphicsCommandList* list, resource_state_tracker& states, query_set set, uint32_t index);
 
         /** @brief The command signature of indexed draws whose arguments are @p stride bytes apart. */
         ID3D12CommandSignature* draw_indexed_signature(uint32_t stride);
@@ -393,6 +402,9 @@ namespace rendering_engine::gpu::backend::d3d12
         // kept until generate_mipmaps builds the chain from it on the CPU.
         std::unordered_map<uint64_t, std::vector<std::vector<std::byte>>> m_mip_sources;
         std::unordered_map<uint32_t, com_ptr<ID3D12CommandSignature>> m_draw_signatures;
+        d3d12_pipeline_cache m_pipeline_cache;
+        std::vector<attachment_formats> m_prewarm_formats;
+        pipeline_compile_stats m_compile_stats{};
 
         std::mutex m_upload_mutex;
         upload_ring m_upload_ring;
