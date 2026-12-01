@@ -30,6 +30,10 @@
  *     instance indices: Direct3D 12's instance ID starts at 0 whatever the
  *     draw's first instance, where Vulkan's (the engine's convention)
  *     counts from it;
+ *   - a fragment parameter decorated as the point-sprite coordinate
+ *     (@c [[vk::ext_decorate(11, 16)]], BuiltIn PointCoord) is dropped and
+ *     its name defined as the centre, (0.5, 0.5): Direct3D 12 draws a
+ *     point as one pixel;
  *   - every other Vulkan attribute is dropped.
  * It is device-free and unit-tested.
  */
