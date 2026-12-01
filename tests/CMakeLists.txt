@@ -68,6 +68,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/sampler_cache_tests.cpp
     rendering_engine/scene_index_tests.cpp
     rendering_engine/shader_library_tests.cpp
+    rendering_engine/shadow_atlas_tests.cpp
     rendering_engine/taa_resolve_math_tests.cpp
     rendering_engine/temporal_upscaler_tests.cpp
     rendering_engine/texture_residency_tests.cpp
