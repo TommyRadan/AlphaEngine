@@ -45,11 +45,18 @@ namespace rendering_engine
         // points into the proxy, which stays put until the frame ends.
         draw_item item{};
 
-        // World bounds, meaningful only when @ref bounded; a proxy without
-        // bounds is never culled. A proxy whose material skins its vertices
-        // is bounded by @ref skinned_bounds, not by its bind-pose box.
+        // The proxy's culling box (@ref mesh_proxy::cull_bounds), meaningful
+        // only when @ref bounded; a proxy without bounds is never culled. A
+        // proxy whose material skins its vertices is bounded by
+        // @ref skinned_bounds, not by its bind-pose box.
         core::math::aabb bounds{};
         bool bounded{false};
+
+        // The proxy's handle index: the id the render world's spatial index
+        // (@ref render_world::spatial_index) holds a bounded scene proxy
+        // under, and so the slot of a query's marks that says whether it
+        // passed.
+        uint32_t proxy_index{0};
 
         // The proxy's layer bits.
         uint32_t layer_mask{0};
@@ -63,18 +70,6 @@ namespace rendering_engine
         // an instanced one has instances to draw.
         bool drawable{false};
     };
-
-    /**
-     * @brief World box of a skinned proxy's geometry under its current joint
-     *        palette (@ref mesh_proxy::joints).
-     *
-     * The box @c assets::compute_skinned_bounds derives from the geometry's
-     * per-joint bind-pose boxes (@ref mesh_asset::joint_bounds), placed by
-     * the proxy's world matrix: conservative, so it never clips the posed
-     * mesh. False, leaving @p bounds alone, when the proxy has no geometry,
-     * no palette, or geometry without per-joint boxes.
-     */
-    bool skinned_bounds(const mesh_proxy& proxy, core::math::aabb& bounds);
 
     /**
      * @brief Builds the frame's @ref mesh_draw lists from a world's mesh
@@ -102,6 +97,9 @@ namespace rendering_engine
         /**
          * @brief Updates the per-proxy resources on @p device from @p world's
          *        proxies and rebuilds the draw lists, one entry per proxy.
+         *        The proxies' culling boxes are read as they are, so the
+         *        world's spatial index is brought up to date first
+         *        (@ref render_world::update_spatial_index).
          */
         void build(render_world& world, gpu::device& device);
 

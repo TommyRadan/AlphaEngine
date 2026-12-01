@@ -159,6 +159,15 @@ namespace rendering_engine
         // the description has bounds.
         core::math::aabb world_bounds{};
 
+        // The box every pass culls the proxy by, and whether it has one: the
+        // world bounds, or for a proxy whose material skins its vertices the
+        // box of its per-joint bounds under the current palette
+        // (@ref skinned_bounds). Derived by @ref render_world::update_spatial_index,
+        // which indexes the proxy under it; a proxy without one is never
+        // culled.
+        core::math::aabb cull_bounds{};
+        bool cull_bounded{false};
+
         // Whether the proxy is drawn at all; a hidden proxy keeps its place
         // in the draw order.
         bool visible{true};
@@ -177,4 +186,16 @@ namespace rendering_engine
         std::vector<core::math::mat4> joints;
         uint64_t joints_revision{0};
     };
+
+    /**
+     * @brief World box of a skinned proxy's geometry under its current joint
+     *        palette (@ref mesh_proxy::joints).
+     *
+     * The box @c assets::compute_skinned_bounds derives from the geometry's
+     * per-joint bind-pose boxes (@ref mesh_asset::joint_bounds), placed by
+     * the proxy's world matrix: conservative, so it never clips the posed
+     * mesh. False, leaving @p bounds alone, when the proxy has no geometry,
+     * no palette, or geometry without per-joint boxes.
+     */
+    bool skinned_bounds(const mesh_proxy& proxy, core::math::aabb& bounds);
 } // namespace rendering_engine

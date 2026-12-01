@@ -5,11 +5,15 @@
 
 #include <algorithm>
 #include <cassert>
+#include <optional>
 #include <utility>
 
+#include <assets/skin_bounds.hpp>
 #include <core/log.hpp>
 #include <core/math/aabb.hpp>
+#include <core/profiler.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/renderables/vertex_format_check.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 
@@ -29,6 +33,48 @@ namespace
             return candidate.priority > incumbent->priority;
         }
         return candidate.main || !incumbent->main;
+    }
+} // namespace
+
+namespace rendering_engine
+{
+    bool skinned_bounds(const mesh_proxy& proxy, core::math::aabb& bounds)
+    {
+        const mesh_asset* geometry = proxy.source.mesh.get();
+        if (geometry == nullptr)
+        {
+            return false;
+        }
+        const std::optional<core::math::aabb> local =
+            assets::compute_skinned_bounds(geometry->joint_bounds, proxy.joints);
+        if (!local.has_value())
+        {
+            return false;
+        }
+        bounds = proxy.source.placed ? core::math::transform(*local, proxy.world) : *local;
+        return true;
+    }
+} // namespace rendering_engine
+
+namespace
+{
+    // The box the passes cull @p proxy by, written to @p bounds; false for
+    // a proxy that is never culled. A skinned proxy's bind-pose box does not
+    // hold the posed mesh, so it is bounded by its per-joint boxes under the
+    // current palette instead.
+    bool culling_bounds(const rendering_engine::mesh_proxy& proxy, core::math::aabb& bounds)
+    {
+        const rendering_engine::mesh_description& source = proxy.source;
+        if (source.mat != nullptr && source.mat->is_skinned())
+        {
+            return rendering_engine::skinned_bounds(proxy, bounds);
+        }
+        if (!source.bounds.has_value())
+        {
+            return false;
+        }
+        bounds = proxy.world_bounds;
+        return true;
     }
 } // namespace
 
@@ -61,6 +107,10 @@ rendering_engine::mesh_proxy_handle rendering_engine::render_world::create_mesh(
 void rendering_engine::render_world::destroy_mesh(mesh_proxy_handle mesh)
 {
     assert(!m_in_frame && "mesh proxies are destroyed between frames");
+    if (m_meshes.contains(mesh))
+    {
+        mark_mesh_dirty(mesh);
+    }
     m_meshes.erase(mesh);
 }
 
@@ -93,6 +143,7 @@ void rendering_engine::render_world::set_mesh_source(mesh_proxy_handle mesh, con
     {
         proxy->world_bounds = source.placed ? core::math::transform(*source.bounds, proxy->world) : *source.bounds;
     }
+    mark_mesh_dirty(mesh);
 }
 
 void rendering_engine::render_world::set_mesh_world(mesh_proxy_handle mesh, const core::math::mat4& world)
@@ -109,6 +160,7 @@ void rendering_engine::render_world::set_mesh_world(mesh_proxy_handle mesh, cons
     {
         proxy->world_bounds = core::math::transform(*proxy->source.bounds, world);
     }
+    mark_mesh_dirty(mesh);
 }
 
 void rendering_engine::render_world::set_mesh_visible(mesh_proxy_handle mesh, bool visible)
@@ -125,6 +177,7 @@ void rendering_engine::render_world::set_mesh_joints(mesh_proxy_handle mesh, std
     {
         proxy->joints.assign(joints.begin(), joints.end());
         ++proxy->joints_revision;
+        mark_mesh_dirty(mesh);
     }
 }
 
@@ -173,6 +226,94 @@ void rendering_engine::render_world::write_mesh_instances(mesh_proxy_handle mesh
         }
     }
     snapshot.args = args;
+}
+
+void rendering_engine::render_world::mark_mesh_dirty(mesh_proxy_handle mesh)
+{
+    if (mesh.index >= m_dirty_generation.size())
+    {
+        m_dirty_generation.resize(static_cast<std::size_t>(mesh.index) + 1, 0);
+    }
+    if (m_dirty_generation[mesh.index] == mesh.generation)
+    {
+        return;
+    }
+    // A slot queued under an older generation is queued again: the update
+    // takes the older proxy out of the index before it indexes this one.
+    m_dirty_generation[mesh.index] = mesh.generation;
+    m_dirty_meshes.push_back(mesh);
+}
+
+void rendering_engine::render_world::update_spatial_index()
+{
+    if (m_dirty_meshes.empty())
+    {
+        return;
+    }
+    PROFILE_SCOPE("spatial index update");
+    for (const mesh_proxy_handle handle : m_dirty_meshes)
+    {
+        m_dirty_generation[handle.index] = 0;
+        if (handle.index >= m_indexed_generation.size())
+        {
+            m_indexed_generation.resize(static_cast<std::size_t>(handle.index) + 1, 0);
+        }
+        uint32_t& indexed = m_indexed_generation[handle.index];
+
+        mesh_proxy* proxy = m_meshes.get(handle);
+        if (proxy == nullptr)
+        {
+            // Destroyed: leave the index, unless a newer proxy of the same
+            // slot took the item over.
+            if (indexed == handle.generation)
+            {
+                m_index.remove(handle.index);
+                indexed = 0;
+            }
+            continue;
+        }
+
+        proxy->cull_bounded = culling_bounds(*proxy, proxy->cull_bounds);
+        if (proxy->cull_bounded && !proxy->source.overlay)
+        {
+            m_index.insert_or_update(
+                handle.index, proxy->cull_bounds, proxy->source.layer_mask, proxy->source.casts_shadow);
+            indexed = handle.generation;
+        }
+        else if (indexed != 0)
+        {
+            m_index.remove(handle.index);
+            indexed = 0;
+        }
+    }
+    m_dirty_meshes.clear();
+}
+
+template<class Overlaps>
+void rendering_engine::render_world::collect_meshes(const Overlaps& overlaps,
+                                                    scene_index_filter filter,
+                                                    std::vector<mesh_proxy_handle>& out)
+{
+    update_spatial_index();
+    out.clear();
+    m_index.visit(overlaps, filter, [&](uint32_t id) { out.push_back({id, m_indexed_generation[id]}); });
+    std::sort(out.begin(),
+              out.end(),
+              [](const mesh_proxy_handle& a, const mesh_proxy_handle& b) { return a.index < b.index; });
+}
+
+void rendering_engine::render_world::query_meshes(const core::math::aabb& box,
+                                                  std::vector<mesh_proxy_handle>& out,
+                                                  scene_index_filter filter)
+{
+    collect_meshes([&box](const core::math::aabb& bounds) { return boxes_overlap(bounds, box); }, filter, out);
+}
+
+void rendering_engine::render_world::query_meshes(const core::math::frustum& view,
+                                                  std::vector<mesh_proxy_handle>& out,
+                                                  scene_index_filter filter)
+{
+    collect_meshes([&view](const core::math::aabb& bounds) { return view.intersects(bounds); }, filter, out);
 }
 
 rendering_engine::ui_proxy_handle rendering_engine::render_world::create_ui_element(ui_element_data data)
