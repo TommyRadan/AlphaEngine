@@ -137,6 +137,30 @@ namespace runtime
     };
 
     /**
+     * @brief The limits every script runs under, read once by the script host when it comes up. Owned by
+     *        @c runtime: the host lives in its scripting layer.
+     */
+    struct scripting_settings
+    {
+        /**
+         * @brief The most Lua instructions one call into a script may run — a hook, a callback, or the script's
+         *        top-level code as it loads — before it is stopped with an error, so a runaway loop stops its
+         *        behaviour instead of hanging the game; 0 means no limit. Counted in steps of a thousand. Set from
+         *        @c scripting.instruction_budget in settings.json, @c ALPHAENGINE_SCRIPT_INSTRUCTION_BUDGET or
+         *        @c --script-instruction-budget.
+         */
+        unsigned int instruction_budget{10'000'000};
+
+        /**
+         * @brief The most memory, in MiB, the Lua state may hold; an allocation a script makes past it fails with
+         *        an out-of-memory error that stops the behaviour that made it. 0 means no limit. Set from
+         *        @c scripting.memory_limit_mb in settings.json, @c ALPHAENGINE_SCRIPT_MEMORY_LIMIT_MB or
+         *        @c --script-memory-limit.
+         */
+        unsigned int memory_limit_mb{256};
+    };
+
+    /**
      * @brief Every module-owned settings struct the engine is constructed around.
      *
      * Plain data. Each member's own default constructor holds its compiled defaults; @ref register_engine_settings
@@ -156,13 +180,14 @@ namespace runtime
         content_settings content;
         diagnostics_settings diagnostics;
         time_settings time;
+        scripting_settings scripting;
     };
 
     /**
      * @brief Registers every module's settings section against @p registry, in the order that fixes the
      *        `--help` layout and the "resolved" log lines: window, graphics / camera / shadows, input,
-     *        content, diagnostics, time, and finally post-processing (registered last so its many options print as
-     *        their own trailing `--help` block, matching the historical command-line layout).
+     *        content, diagnostics, time, scripting, and finally post-processing (registered last so its many options
+     * print as their own trailing `--help` block, matching the historical command-line layout).
      */
     void register_engine_settings(core::settings_registry& registry, engine_settings& out);
 

@@ -108,7 +108,7 @@ namespace
     {
         engine_fixture()
         {
-            engine.scripts->init(*engine.systems, *engine.input, *engine.time);
+            engine.scripts->init(engine.services());
             engine.scenes->init();
         }
 

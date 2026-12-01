@@ -6,6 +6,7 @@
 #include <runtime/scripting/lua_state.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
@@ -18,6 +19,8 @@
 #include <core/os/os.hpp>
 #include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/engine_settings.hpp>
 
 namespace
 {
@@ -31,6 +34,67 @@ namespace
 
     // How often the hot-reload watchers rescan their directories, in seconds.
     constexpr double k_poll_interval = 0.5;
+
+    // How many instructions run between two calls of the instruction-count hook.
+    constexpr int k_hook_interval = 1000;
+
+    // The state's allocator: the C heap, bounded by the budget's memory limit while a script runs. A free or a
+    // shrink always succeeds, as Lua requires.
+    void* allocate(void* user_data, void* block, std::size_t old_size, std::size_t new_size)
+    {
+        auto& budget = *static_cast<scripting::script_budget*>(user_data);
+        // For a new block, old_size names the kind of object, not a size.
+        const std::size_t held = block != nullptr ? old_size : 0;
+        if (new_size == 0)
+        {
+            std::free(block);
+            budget.memory_used -= held;
+            return nullptr;
+        }
+        if (budget.armed && budget.memory_limit != 0 && new_size > held &&
+            budget.memory_used - held + new_size > budget.memory_limit)
+        {
+            return nullptr;
+        }
+        void* grown = std::realloc(block, new_size);
+        if (grown == nullptr)
+        {
+            return nullptr;
+        }
+        budget.memory_used = budget.memory_used - held + new_size;
+        return grown;
+    }
+
+    // The instruction-count hook: stops the running call once it has spent its budget. luaL_error adds the
+    // file and line the script was at.
+    void count_instructions(lua_State* state, lua_Debug* /*event*/)
+    {
+        void* user_data = nullptr;
+        lua_getallocf(state, &user_data);
+        auto& budget = *static_cast<scripting::script_budget*>(user_data);
+        if (!budget.armed || budget.instruction_limit == 0)
+        {
+            return;
+        }
+        budget.instructions += k_hook_interval;
+        if (budget.instructions > budget.instruction_limit)
+        {
+            luaL_error(state,
+                       "the script ran more than %d instructions in one call (scripting.instruction_budget)",
+                       static_cast<int>(std::min<std::uint64_t>(budget.instruction_limit, 2'000'000'000)));
+        }
+    }
+
+    // The message for an out-of-memory error, which Lua raises without calling the message handler.
+    std::string out_of_memory(const scripting::script_budget& budget)
+    {
+        if (budget.memory_limit == 0)
+        {
+            return "out of memory";
+        }
+        return "out of memory: the scripts' memory limit of " + std::to_string(budget.memory_limit >> 20) +
+               " MiB is reached (scripting.memory_limit_mb)";
+    }
 
     // The message handler of every protected call into a script: turns the
     // error object into a message that starts with the file and line of the
@@ -446,7 +510,11 @@ sol::object runtime::scripting::copy_value(const sol::state_view& lua, const sol
     return value;
 }
 
-runtime::script_host::state::state() = default;
+runtime::script_host::state::state(const scripting::script_budget& limits)
+    : budget{.instruction_limit = limits.instruction_limit, .memory_limit = limits.memory_limit},
+      lua{sol::default_at_panic, &allocate, &budget}
+{
+}
 
 runtime::scripting::script_class& runtime::script_host::state::acquire(const std::string& path)
 {
@@ -503,12 +571,15 @@ bool runtime::script_host::state::load(scripting::script_class& script)
         lua_setfield(raw, -2, "__index");
         lua_setmetatable(raw, -2);
         lua_setupvalue(raw, -2, 1);
+        const scripting::budget_scope armed{budget};
         status = lua_pcall(raw, 0, 1, top + 1);
     }
     if (status != LUA_OK)
     {
         const char* message = lua_tostring(raw, -1);
-        LOG_ERR("script '%s' did not load: %s", script.path.c_str(), message != nullptr ? message : "(no message)");
+        const std::string reason =
+            status == LUA_ERRMEM ? out_of_memory(budget) : (message != nullptr ? message : "(no message)");
+        LOG_ERR("script '%s' did not load: %s", script.path.c_str(), reason.c_str());
         lua_settop(raw, top);
         return false;
     }
@@ -586,13 +657,26 @@ bool runtime::script_host::state::call(const sol::table& self,
         lua_pushnumber(raw, static_cast<lua_Number>(*delta_time));
         ++arguments;
     }
-    const int status = lua_pcall(raw, arguments, 0, top + 1);
-    if (status != LUA_OK)
+    int status = LUA_OK;
+    {
+        const scripting::budget_scope armed{budget};
+        status = lua_pcall(raw, arguments, 0, top + 1);
+    }
+    if (status == LUA_ERRMEM)
+    {
+        error = out_of_memory(budget);
+    }
+    else if (status != LUA_OK)
     {
         const char* message = lua_tostring(raw, -1);
         error = message != nullptr ? message : "(no message)";
     }
     lua_settop(raw, top);
+    if (status == LUA_ERRMEM)
+    {
+        // Hand back what the stopped call left unreachable before the next one runs into the limit too.
+        lua_gc(raw, LUA_GCCOLLECT);
+    }
     return status == LUA_OK;
 }
 
@@ -666,11 +750,26 @@ runtime::script_host::~script_host()
     }
 }
 
-void runtime::script_host::init(scheduler& systems, core::input& input, core::time& clock)
+void runtime::script_host::init(const engine_services& services)
 {
     LOG_INF("Init Script Host (%s)", LUA_RELEASE);
-    m_state = std::make_unique<state>();
+    if (services.systems == nullptr || services.input == nullptr || services.time == nullptr)
+    {
+        throw std::invalid_argument{"script_host::init: the scheduler, the input and the clock are required"};
+    }
+    scheduler& systems = *services.systems;
+    const scripting_settings limits =
+        services.settings != nullptr ? services.settings->scripting : scripting_settings{};
+    m_state = std::make_unique<state>(scripting::script_budget{
+        .instruction_limit = limits.instruction_budget,
+        .memory_limit = static_cast<std::size_t>(limits.memory_limit_mb) << 20,
+    });
     sol::state& lua = m_state->lua;
+    if (limits.instruction_budget != 0)
+    {
+        // Coroutines a script creates inherit the hook.
+        lua_sethook(lua.lua_state(), &count_instructions, LUA_MASKCOUNT, k_hook_interval);
+    }
 
     // A small, safe library: nothing that reaches the file system or the
     // process (io, os, package), no debug library, and no way to run a file
@@ -682,7 +781,7 @@ void runtime::script_host::init(scheduler& systems, core::input& input, core::ti
     lua["load"] = sol::lua_nil;
 
     scripting::bind_math(lua);
-    scripting::bind_world(lua, input, clock);
+    scripting::bind_world(lua, *services.input, *services.time);
 
     if constexpr (k_hot_reload)
     {

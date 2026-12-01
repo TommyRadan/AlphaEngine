@@ -28,14 +28,10 @@
 
 #include <runtime/scheduler.hpp>
 
-namespace core
-{
-    struct input;
-    struct time;
-} // namespace core
-
 namespace runtime
 {
+    struct engine_services;
+
     /**
      * @brief Owns the Lua state and the loaded scripts; see the file notes.
      *
@@ -65,12 +61,27 @@ namespace runtime
 
         /**
          * @brief Creates the Lua state, opens its libraries, binds the engine
-         *        API — its @c input over @p input and its @c time over
-         *        @p clock, which must outlive @ref quit — and, in tools
-         *        builds, adds the system that polls for script changes to
-         *        @p systems.
+         *        API over the subsystems of @p services and, in tools builds,
+         *        adds the system that polls for script changes to its
+         *        scheduler.
+         *
+         * @p services must name the scheduler, the input and the clock; the
+         * settings, when named, give the scripts' budgets
+         * (@c engine_settings::scripting), and are the defaults otherwise.
+         * Every subsystem named must outlive @ref quit.
+         *
+         * **Budgets.** One call into a script — a hook, or a script's
+         * top-level code as it loads — may run at most
+         * @c scripting_settings::instruction_budget Lua instructions, counted
+         * by an instruction-count hook every thousand, and the Lua state may
+         * hold at most @c scripting_settings::memory_limit_mb MiB, enforced by
+         * its allocator. Either limit raises an error in the script, which
+         * stops the behaviour whose call it was, as any other error does. The
+         * memory limit refuses only allocations made while a script runs; the
+         * engine's own work on the state outside a call always gets its
+         * memory, and counts towards the limit the next call sees.
          */
-        void init(scheduler& systems, core::input& input, core::time& clock);
+        void init(const engine_services& services);
 
         /**
          * @brief Detaches every scripted behaviour still alive from its
