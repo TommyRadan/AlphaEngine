@@ -18,7 +18,6 @@
 void register_camera_module(runtime::game_module_registry& registry);
 void register_exit_module(runtime::game_module_registry& registry);
 void register_custom_material_demo_module(runtime::game_module_registry& registry);
-void register_fog_demo_module(runtime::game_module_registry& registry);
 void register_gltf_demo_module(runtime::game_module_registry& registry);
 void register_instanced_demo_module(runtime::game_module_registry& registry);
 void register_line_demo_module(runtime::game_module_registry& registry);
@@ -28,7 +27,6 @@ void register_points_demo_module(runtime::game_module_registry& registry);
 void register_post_tint_demo_module(runtime::game_module_registry& registry);
 void register_shadow_atlas_demo_module(runtime::game_module_registry& registry);
 void register_shadow_demo_module(runtime::game_module_registry& registry);
-void register_skybox_demo_module(runtime::game_module_registry& registry);
 void register_ui_clip_demo_module(runtime::game_module_registry& registry);
 void register_ui_demo_module(runtime::game_module_registry& registry);
 void register_views_demo_module(runtime::game_module_registry& registry);
@@ -39,7 +37,6 @@ void app::register_modules(application& application)
     register_camera_module(registry);
     register_exit_module(registry);
     register_custom_material_demo_module(registry);
-    register_fog_demo_module(registry);
     register_gltf_demo_module(registry);
     register_instanced_demo_module(registry);
     register_line_demo_module(registry);
@@ -49,7 +46,6 @@ void app::register_modules(application& application)
     register_post_tint_demo_module(registry);
     register_shadow_atlas_demo_module(registry);
     register_shadow_demo_module(registry);
-    register_skybox_demo_module(registry);
     register_ui_clip_demo_module(registry);
     register_ui_demo_module(registry);
     register_views_demo_module(registry);
