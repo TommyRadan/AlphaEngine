@@ -688,6 +688,10 @@ namespace rendering_engine
         // frame_context::lights.
         std::vector<const light_proxy*> m_frame_lights;
 
+        // Each of @ref m_frame_lights' key (local_shadow_caster::key), at
+        // the same index.
+        std::vector<uint64_t> m_frame_light_keys;
+
         // The most local lights a view selects from @ref m_frame_lights
         // (into its view_resources::lights), read from the graphics
         // settings at init.

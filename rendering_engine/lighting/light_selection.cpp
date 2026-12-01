@@ -112,7 +112,8 @@ namespace rendering_engine
                             const core::math::frustum* frustum,
                             const core::math::vec3& eye,
                             uint32_t local_light_budget,
-                            view_lights& out)
+                            view_lights& out,
+                            std::span<const uint64_t> keys)
     {
         out.clear();
 
@@ -120,8 +121,10 @@ namespace rendering_engine
         // lights in view, each local one with its place in enable order
         // and its relevance.
         uint32_t order = 0;
-        for (const light_proxy* light : lights)
+        for (std::size_t position = 0; position < lights.size(); ++position)
         {
+            const light_proxy* light = lights[position];
+            const uint64_t key = position < keys.size() ? keys[position] : static_cast<uint64_t>(position) + 1;
             switch (light->type)
             {
             case light_type::ambient:
@@ -145,7 +148,7 @@ namespace rendering_engine
                     ++out.local_culled;
                     break;
                 }
-                out.candidates.push_back({light, order++, light_relevance(*light, eye)});
+                out.candidates.push_back({light, order++, light_relevance(*light, eye), key});
                 break;
             }
         }
@@ -172,7 +175,8 @@ namespace rendering_engine
             std::vector<const light_proxy*>& list = kept.light->type == light_type::point ? out.point : out.spot;
             if (kept.light->cast_shadow)
             {
-                out.shadow_casters.push_back({kept.light, static_cast<uint32_t>(list.size()), kept.relevance});
+                out.shadow_casters.push_back(
+                    {kept.light, static_cast<uint32_t>(list.size()), kept.relevance, kept.key});
             }
             list.push_back(kept.light);
         }

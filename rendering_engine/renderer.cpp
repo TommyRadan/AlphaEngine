@@ -435,6 +435,7 @@ void rendering_engine::renderer::quit()
     m_pass_list_changed = false;
     m_overlay = nullptr;
     m_frame_lights.clear();
+    m_frame_light_keys.clear();
 
     // The per-proxy buffers and bind groups the mesh and UI draws bind;
     // the skinned and UI groups were built against layouts the materials
@@ -579,7 +580,7 @@ void rendering_engine::renderer::render()
     // disagree about it mid-frame: the enabled lights, gathered in the
     // order the scene pass packs them, the draw lists, the clock and the
     // settings.
-    m_world.collect_enabled_lights(m_frame_lights);
+    m_world.collect_enabled_lights(m_frame_lights, m_frame_light_keys);
     frame_context frame{};
     frame.lights = m_frame_lights;
     frame.scene_draws = m_mesh_draws.scene_draws();
@@ -796,11 +797,17 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
                            &ctx.active_camera->frustum,
                            core::math::vec3{eye[0], eye[1], eye[2]},
                            m_local_light_budget,
-                           lights);
+                           lights,
+                           m_frame_light_keys);
     }
     else
     {
-        select_view_lights(m_frame_lights, nullptr, core::math::vec3{0.0f, 0.0f, 0.0f}, m_local_light_budget, lights);
+        select_view_lights(m_frame_lights,
+                           nullptr,
+                           core::math::vec3{0.0f, 0.0f, 0.0f},
+                           m_local_light_budget,
+                           lights,
+                           m_frame_light_keys);
     }
     ctx.selected_lights = &lights;
     ctx.resources = &resources.resources();

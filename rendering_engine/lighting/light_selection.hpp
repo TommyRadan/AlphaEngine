@@ -37,6 +37,11 @@ namespace rendering_engine
 
         // Its @ref light_relevance from the view's eye.
         float relevance{0.0f};
+
+        // Names the light from one frame to the next (its proxy handle, see
+        // @ref render_world::collect_enabled_lights), so a shadow pass can
+        // keep what it gave the light the frame before.
+        uint64_t key{0};
     };
 
     /**
@@ -104,6 +109,7 @@ namespace rendering_engine
             const light_proxy* light{nullptr};
             uint32_t order{0};
             float relevance{0.0f};
+            uint64_t key{0};
         };
         std::vector<candidate> candidates;
     };
@@ -146,10 +152,14 @@ namespace rendering_engine
      * @param eye The view's eye position, the point relevance is measured from.
      * @param local_light_budget The most point and spot lights kept, together.
      * @param out Overwritten with the selection.
+     * @param keys Each light's key (@ref local_shadow_caster::key), at the
+     *        light's index in @p lights; empty to key each light by that
+     *        index, one-based.
      */
     void select_view_lights(std::span<const light_proxy* const> lights,
                             const core::math::frustum* frustum,
                             const core::math::vec3& eye,
                             uint32_t local_light_budget,
-                            view_lights& out);
+                            view_lights& out,
+                            std::span<const uint64_t> keys = {});
 } // namespace rendering_engine
