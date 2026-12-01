@@ -36,6 +36,22 @@ namespace rendering_engine::gpu::backend::d3d12
      */
     bool enable_debug_layer(bool gpu_validation);
 
+    /**
+     * @brief Turns on Device Removed Extended Data (automatic breadcrumbs
+     *        and page-fault reporting) for the device created next, which
+     *        @ref report_device_removal reads; false where the runtime has
+     *        none.
+     */
+    bool enable_removal_reporting();
+
+    /**
+     * @brief Logs, as fatal lines, what Device Removed Extended Data saw on
+     *        a removed @p device: every command list with work the GPU had
+     *        not finished, and the last operation it did finish in it, and
+     *        the allocations near a page fault.
+     */
+    void report_device_removal(ID3D12Device* device);
+
     /** @brief Drains the debug layer's and DXGI's message queues into the log. */
     class d3d12_message_pump
     {
