@@ -218,6 +218,13 @@ namespace platform
         std::vector<const char*> vulkan_instance_extensions() const;
 
         /**
+         * @brief The operating system's handle of the window: the @c HWND
+         *        on Windows, which a Direct3D 12 swapchain is created for;
+         *        null elsewhere and before @ref init.
+         */
+        void* native_handle() const noexcept;
+
+        /**
          * @brief Creates the Vulkan presentation surface for a window.
          * @param native_window The window's @ref sdl_window.
          * @param instance      The @c VkInstance to create it on.

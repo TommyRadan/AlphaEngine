@@ -41,6 +41,13 @@ namespace rendering_engine::gpu
         /** @brief The window-system handle, passed back to the surface callbacks. */
         void* native_window{nullptr};
 
+        /**
+         * @brief The operating system's handle of the window: the @c HWND on
+         *        Windows, which the Direct3D 12 backend creates its swapchain
+         *        for. Null where the platform has none to offer.
+         */
+        void* native_handle{nullptr};
+
         /** @brief Creates the Vulkan surface for @ref native_window. */
         create_vulkan_surface_fn create_vulkan_surface{nullptr};
 

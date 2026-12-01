@@ -16,10 +16,24 @@ namespace rendering_engine
     enum class graphics_backend
     {
         vulkan, /**< Vulkan. */
+        d3d12,  /**< Direct3D 12, on Windows; elsewhere the engine brings up Vulkan instead, with a warning. */
     };
 
-    /** @brief The lowercase name of @p backend (`vulkan`). */
+    /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`). */
     const char* graphics_backend_name(graphics_backend backend) noexcept;
+
+    /** @brief The adapter the Direct3D 12 backend renders on (@ref graphics_settings::d3d12_adapter). */
+    enum class d3d12_adapter
+    {
+        hardware, /**< The highest-performance hardware adapter. */
+        warp,     /**< WARP, Windows' software rasterizer, for a machine with no GPU. */
+    };
+
+    /** @brief The lowercase name of @p adapter (`hardware`, `warp`). */
+    const char* d3d12_adapter_name(d3d12_adapter adapter) noexcept;
+
+    /** @brief The lowercase name of @p mode (`auto`, `off`, `on`, `gpu`). */
+    const char* debug_layer_mode_name(gpu::debug_layer_mode mode) noexcept;
 
     /** @brief Where the passes that can run on the async compute queue run (@ref graphics_settings). */
     enum class async_compute_mode
@@ -37,6 +51,15 @@ namespace rendering_engine
     {
         /** @brief GPU backend the engine brings up at startup. Read once during @ref runtime::engine construction. */
         graphics_backend backend{graphics_backend::vulkan};
+
+        /** @brief The adapter the Direct3D 12 backend renders on; read once, at device creation. */
+        d3d12_adapter adapter{d3d12_adapter::hardware};
+
+        /**
+         * @brief The Direct3D 12 debug layer: `auto` turns it on in Debug builds, `gpu` adds GPU-based
+         *        validation. Its messages reach the log as errors and warnings. Read once, at device creation.
+         */
+        gpu::debug_layer_mode debug_layer{gpu::debug_layer_mode::automatic};
 
         /**
          * @brief Whether temporal anti-aliasing is enabled.

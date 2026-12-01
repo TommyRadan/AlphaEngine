@@ -11,6 +11,36 @@ namespace rendering_engine
         {
         case graphics_backend::vulkan:
             return "vulkan";
+        case graphics_backend::d3d12:
+            return "d3d12";
+        }
+        return "unknown";
+    }
+
+    const char* d3d12_adapter_name(d3d12_adapter adapter) noexcept
+    {
+        switch (adapter)
+        {
+        case d3d12_adapter::hardware:
+            return "hardware";
+        case d3d12_adapter::warp:
+            return "warp";
+        }
+        return "unknown";
+    }
+
+    const char* debug_layer_mode_name(gpu::debug_layer_mode mode) noexcept
+    {
+        switch (mode)
+        {
+        case gpu::debug_layer_mode::automatic:
+            return "auto";
+        case gpu::debug_layer_mode::off:
+            return "off";
+        case gpu::debug_layer_mode::on:
+            return "on";
+        case gpu::debug_layer_mode::gpu_validation:
+            return "gpu";
         }
         return "unknown";
     }

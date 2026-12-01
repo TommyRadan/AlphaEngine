@@ -129,9 +129,10 @@ namespace platform
                         settings.height);
             }
         }
-        // Vulkan owns presentation through vkQueuePresentKHR; the window
-        // is an SDL_WINDOW_VULKAN container only.
-        SDL_WindowFlags window_flags{SDL_WINDOW_VULKAN};
+        // Vulkan owns presentation through vkQueuePresentKHR, for which the
+        // window is an SDL_WINDOW_VULKAN container; a backend that presents
+        // to the native handle (native_handle) needs no flag at all.
+        SDL_WindowFlags window_flags{settings.vulkan_surface ? SDL_WINDOW_VULKAN : SDL_WindowFlags{0}};
         // Resizable so the user (and the window manager) can change the size,
         // reported through window_resized; high-pixel-density so the drawable
         // matches the display's native pixel grid instead of a scaled logical
@@ -213,6 +214,20 @@ namespace platform
             extensions.assign(names, names + count);
         }
         return extensions;
+    }
+
+    void* window::native_handle() const noexcept
+    {
+        if (m_window == nullptr)
+        {
+            return nullptr;
+        }
+#if defined(_WIN32)
+        return SDL_GetPointerProperty(
+            SDL_GetWindowProperties(m_window.get()), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#else
+        return nullptr;
+#endif
     }
 
     bool window::create_vulkan_surface(void* native_window, void* instance, void* surface)

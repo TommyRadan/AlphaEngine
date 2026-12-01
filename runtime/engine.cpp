@@ -60,8 +60,34 @@ namespace runtime
             {
             case rendering_engine::graphics_backend::vulkan:
                 return rendering_engine::gpu::backend_type::vulkan;
+            case rendering_engine::graphics_backend::d3d12:
+                return rendering_engine::gpu::backend_type::d3d12;
             }
             throw std::logic_error{"to_backend_type: unknown graphics_backend"};
+        }
+
+        // The backend the engine brings up for the configured one: a backend
+        // this build has no implementation of (Direct3D 12 off Windows)
+        // falls back to Vulkan, which every build has.
+        rendering_engine::gpu::backend_type resolve_backend(rendering_engine::graphics_settings& graphics)
+        {
+            const rendering_engine::gpu::backend_type wanted = to_backend_type(graphics.backend);
+            if (rendering_engine::gpu::backend_available(wanted))
+            {
+                return wanted;
+            }
+            LOG_WRN("graphics backend '%s' is not available in this build; using vulkan",
+                    rendering_engine::graphics_backend_name(graphics.backend));
+            graphics.backend = rendering_engine::graphics_backend::vulkan;
+            return rendering_engine::gpu::backend_type::vulkan;
+        }
+
+        rendering_engine::gpu::device_options device_options_for(const rendering_engine::graphics_settings& graphics)
+        {
+            rendering_engine::gpu::device_options options{};
+            options.software_adapter = graphics.adapter == rendering_engine::d3d12_adapter::warp;
+            options.debug_layer = graphics.debug_layer;
+            return options;
         }
 
         // The window as the GPU device sees it: its native handle and the
@@ -72,6 +98,7 @@ namespace runtime
         {
             rendering_engine::gpu::surface_desc surface{};
             surface.native_window = window.sdl_window();
+            surface.native_handle = window.native_handle();
             surface.create_vulkan_surface = &platform::window::create_vulkan_surface;
             surface.destroy_vulkan_surface = &platform::window::destroy_vulkan_surface;
             surface.vulkan_instance_extensions = window.vulkan_instance_extensions();
@@ -190,7 +217,11 @@ namespace runtime
         // pumping OS events; it only needs the bus, so it can be constructed here, ahead of the window.
         input = std::make_unique<core::input>();
         window = std::make_unique<platform::window>();
-        gpu = rendering_engine::gpu::create_device(to_backend_type(settings->graphics.backend));
+        const rendering_engine::gpu::backend_type backend = resolve_backend(settings->graphics);
+        gpu = rendering_engine::gpu::create_device(backend, device_options_for(settings->graphics));
+        // Only the Vulkan backend presents through a Vulkan surface; any
+        // other presents to the window's native handle.
+        settings->window.vulkan_surface = backend == rendering_engine::gpu::backend_type::vulkan;
         // The asset cache hands out GPU-resource-backed handles, so it is
         // constructed after the device; its loaders are only usable once the
         // device is brought up in init().

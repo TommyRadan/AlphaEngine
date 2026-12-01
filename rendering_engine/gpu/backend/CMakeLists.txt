@@ -6,3 +6,9 @@ target_sources(alpha_rhi PRIVATE
 )
 
 add_subdirectory(vulkan)
+
+# Direct3D 12 exists on Windows alone; elsewhere the d3d12 backend setting
+# falls back to Vulkan (gpu::backend_available).
+if(WIN32)
+    add_subdirectory(d3d12)
+endif()

@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# The Direct3D 12 backend, built on Windows only (see the parent directory).
+target_sources(alpha_rhi PRIVATE
+    d3d12_command_encoder.cpp
+    d3d12_command_encoder.hpp
+    d3d12_common.cpp
+    d3d12_common.hpp
+    d3d12_debug.cpp
+    d3d12_debug.hpp
+    d3d12_descriptor_heap.cpp
+    d3d12_descriptor_heap.hpp
+    d3d12_device.cpp
+    d3d12_device.hpp
+    d3d12_device_resources.cpp
+    d3d12_factory.cpp
+    d3d12_frame.cpp
+    d3d12_frame.hpp
+    d3d12_overlay_renderer.cpp
+    d3d12_resources.hpp
+    d3d12_swapchain.cpp
+    d3d12_swapchain.hpp
+)
+
+target_link_libraries(alpha_rhi PRIVATE d3d12 dxgi dxguid)
+
+# The debug layer's default (graphics.d3d12_debug_layer = auto): on in the
+# unoptimised Debug configuration, off in every other.
+target_compile_definitions(alpha_rhi PRIVATE
+    ALPHAENGINE_D3D12_DEBUG_LAYER_DEFAULT=$<IF:$<CONFIG:Debug>,1,0>)

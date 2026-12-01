@@ -6,9 +6,9 @@
  * @brief Backend dispatch for @ref rendering_engine::gpu::create_device.
  *
  * Each concrete backend lives behind a small @c make_*_device free
- * function in its own translation unit (@c vk_factory.cpp). The engine
- * picks the backend from @c rendering_engine::graphics_settings::backend at
- * construction time.
+ * function in its own translation unit (@c vk_factory.cpp,
+ * @c d3d12_factory.cpp). The engine picks the backend from
+ * @c rendering_engine::graphics_settings::backend at construction time.
  */
 
 #include <stdexcept>
@@ -21,16 +21,47 @@ namespace rendering_engine::gpu::backend::vulkan
     std::unique_ptr<device> make_vk_device();
 } // namespace rendering_engine::gpu::backend::vulkan
 
+#if defined(_WIN32)
+namespace rendering_engine::gpu::backend::d3d12
+{
+    std::unique_ptr<device> make_d3d12_device(const device_options& options);
+} // namespace rendering_engine::gpu::backend::d3d12
+#endif
+
 namespace rendering_engine::gpu
 {
-    std::unique_ptr<device> create_device(backend_type type)
+    std::unique_ptr<device> create_device(backend_type type, const device_options& options)
     {
         switch (type)
         {
         case backend_type::vulkan:
             return backend::vulkan::make_vk_device();
+        case backend_type::d3d12:
+#if defined(_WIN32)
+            return backend::d3d12::make_d3d12_device(options);
+#else
+            (void)options;
+            LOG_FTL("create_device: the d3d12 backend is built on Windows only");
+            throw std::runtime_error{"create_device: the d3d12 backend is built on Windows only"};
+#endif
         }
         LOG_FTL("create_device: unknown backend_type");
         throw std::runtime_error{"create_device: unknown backend_type"};
+    }
+
+    bool backend_available(backend_type type) noexcept
+    {
+        switch (type)
+        {
+        case backend_type::vulkan:
+            return true;
+        case backend_type::d3d12:
+#if defined(_WIN32)
+            return true;
+#else
+            return false;
+#endif
+        }
+        return false;
     }
 } // namespace rendering_engine::gpu
