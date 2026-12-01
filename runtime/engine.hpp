@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -148,8 +149,21 @@ namespace runtime
         /** @brief Broadcasts @c engine_stop on the event bus. */
         void broadcast_engine_stop();
 
-        /** @brief Returns true when a @c quit_requested event has been observed. */
+        /** @brief Returns true when a @c quit_requested event has been observed (and not held, see @ref
+         * set_quit_guard). */
         bool is_quit_requested() const noexcept;
+
+        /**
+         * @brief Lets @p guard hold a quit request: each @c quit_requested
+         *        event asks it, and only a @c true answer ends the loop. An
+         *        empty guard (the default) lets every request through.
+         *
+         * For a tool with unsaved work: the editor holds the quit, asks
+         * whether to save, and emits @c quit_requested again once answered.
+         * The frame limit (@c diagnostics.frame_limit) ends the loop
+         * whatever the guard says.
+         */
+        void set_quit_guard(std::function<bool()> guard);
 
         /**
          * @brief The engine's subsystems as game code reaches them: what a
@@ -219,6 +233,8 @@ namespace runtime
         std::vector<rendering_engine::texture_demand> m_texture_demand;
 
         bool m_quit_requested{false};
+        // Asked before a quit_requested event ends the loop (see set_quit_guard).
+        std::function<bool()> m_quit_guard;
         // Owns the bus listener that sets m_quit_requested; dropped before the
         // bus is torn down so the [this] capture never outlives the engine.
         core::subscription m_quit_subscription;
