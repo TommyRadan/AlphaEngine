@@ -71,6 +71,13 @@ namespace rendering_engine
         // material its vertex format suits, and (when skinned) a palette, and
         // an instanced one has instances to draw.
         bool drawable{false};
+
+        // Whether the draw moved since the previous frame: its world matrix
+        // or its joint palette changed (@ref draw_data_flags::moved). The
+        // velocity pass writes object motion for these draws only; every
+        // other pixel moves with the camera. An instanced draw never
+        // reports motion: its per-instance transforms keep no history.
+        bool moved{false};
     };
 
     /**
@@ -160,9 +167,15 @@ namespace rendering_engine
         // false when there is nothing to draw.
         static bool sync_instances(gpu::device& device, mesh_proxy& proxy, proxy_resources& resources);
 
-        // Appends a skinned proxy's palette to @ref m_joint_matrices and
-        // points @p record at it; false when there is nothing to draw with.
+        // Appends a skinned proxy's palette, and its previous one when the
+        // skin moved, to @ref m_joint_matrices and points @p record at them;
+        // false when there is nothing to draw with.
         bool append_joints(const mesh_proxy& proxy, proxy_resources& resources, gpu_draw_data& record);
+
+        // Makes what @p proxy is drawn with this frame its previous state
+        // (@ref mesh_proxy::previous_world, @ref mesh_proxy::previous_joints)
+        // for the next one.
+        static void advance_history(mesh_proxy& proxy);
 
         // Uploads @ref m_records and @ref m_joint_matrices, growing the
         // buffers (and rebuilding @ref m_draw_group over them) when they
