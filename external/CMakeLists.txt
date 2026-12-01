@@ -30,6 +30,8 @@
 #   shadow_atlas_demo  shadow-casting point and spot lights moving over a
 #                 plaza of pillars and crates, each in tiles of the
 #                 shadow atlas
+#   stress_demo   65,536 instanced boxes in 64 chunks under three
+#                 shadow-casting lights, for the GPU-driven scene at scale
 #   ui_clip_demo  a scroll view: coloured UI rows scrolling through a
 #                 viewport they are clipped to
 #   views_demo    several cameras per frame: a security camera rendering
@@ -46,6 +48,7 @@ target_sources(alpha_game PRIVATE
     post_tint_demo_module.cpp
     shadow_atlas_demo_module.cpp
     shadow_demo_module.cpp
+    stress_demo_module.cpp
     ui_clip_demo_module.cpp
     ui_demo_module.cpp
     views_demo_module.cpp
