@@ -22,6 +22,8 @@ target_sources(alpha_render PRIVATE
     render_world.hpp
     renderer.cpp
     renderer.hpp
+    scene_index.cpp
+    scene_index.hpp
     settings_registration.cpp
     settings_registration.hpp
     ui_clip.cpp
