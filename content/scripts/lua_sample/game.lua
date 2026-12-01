@@ -5,6 +5,8 @@
 -- here at start-up through the engine's Lua API. Press P, or click the
 -- button at the top right, to pause and resume; press R to load the scene
 -- again and start over; every eighth crate slows time down for a moment.
+-- Each crate draws with a material instance of its own, which it lights up
+-- when it lands in the goal.
 local game = {
     properties = {
         spawn_interval = 0.4, -- seconds of game time between two crates
@@ -144,7 +146,11 @@ function game:spawn_crate()
     crate.position = vec3(2 + radius * math.cos(angle), radius * math.sin(angle), 6)
     crate.euler = vec3(angle, angle * 0.5, 0)
     local hue = (n % 3) / 3
-    crate:add_component("mesh", { mesh = self.crate_mesh, material = material(0.9 - hue, 0.5 + hue * 0.4, 0.3 + hue) })
+    -- A material of its own, so a crate can change its colour without changing every other crate's.
+    local paint = materials.create("standard")
+    paint:set("base_color", vec3(0.9 - hue, 0.5 + hue * 0.4, 0.3 + hue))
+    paint:set("roughness", 0.7)
+    crate:add_component("mesh", { mesh = self.crate_mesh, material = paint })
     crate:add_component("rigidbody", { type = "dynamic", mass = 2, restitution = 0.2 })
     crate:add_component("collider", { layer = crate_layer })
     crate:add_script("scripts/lua_sample/crate.lua")
