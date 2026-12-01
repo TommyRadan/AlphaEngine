@@ -195,6 +195,16 @@ namespace rendering_engine
         // selects the pipeline. Off by default.
         void set_skinned(bool enabled);
 
+        // Whether the instance draws instanced geometry (an
+        // instanced_mesh): on, the vertex stage places and tints each
+        // instance by the model matrix and colour of its per-instance
+        // record, in place of the draw's model matrix, and the tint
+        // multiplies the base colour, so foliage and crowds are lit and
+        // shadowed like any surface. An instanced mesh and a single one
+        // need separate instances, since the keyword selects the pipeline.
+        // Off by default.
+        void set_instanced(bool enabled);
+
         // Whether the surface is alpha-tested (cut out): on, the fragment
         // stage discards where the surface alpha (the base colour's alpha
         // times the albedo map's, times @ref material_params::opacity)
@@ -256,6 +266,7 @@ namespace rendering_engine
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};
+        bool m_instanced{false};
         bool m_alpha_test{false};
         float m_alpha_cutoff{0.5f};
 

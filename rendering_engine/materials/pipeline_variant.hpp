@@ -140,6 +140,14 @@ namespace rendering_engine
         // through their alpha-tested pipeline. Only the standard material
         // sets it.
         alpha_test = 1u << 11,
+
+        // Instanced geometry: a second vertex stream, stepped once per
+        // instance, carries each instance's model matrix and tint
+        // (mesh_instance, as an instanced_mesh uploads it), which place
+        // and tint the instance in place of the draw's model matrix. A
+        // template that supports it appends its
+        // @ref material_template_descriptor::instance_layout.
+        instanced = 1u << 12,
     };
 
     constexpr uint32_t keyword_bit(material_keyword keyword)
@@ -147,7 +155,7 @@ namespace rendering_engine
         return static_cast<uint32_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 12;
+    constexpr uint32_t material_keyword_count = 13;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -163,6 +171,7 @@ namespace rendering_engine
         material_keyword::skinned,
         material_keyword::no_fog,
         material_keyword::alpha_test,
+        material_keyword::instanced,
     };
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
@@ -194,6 +203,8 @@ namespace rendering_engine
             return "NO_FOG";
         case material_keyword::alpha_test:
             return "ALPHA_TEST";
+        case material_keyword::instanced:
+            return "INSTANCED";
         }
         return "";
     }
