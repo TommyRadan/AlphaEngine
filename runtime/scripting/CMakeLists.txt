@@ -2,6 +2,7 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_world PRIVATE
+    asset_bindings.cpp
     component_bindings.cpp
     event_bindings.cpp
     lua_behavior.cpp

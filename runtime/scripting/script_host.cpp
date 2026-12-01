@@ -989,6 +989,7 @@ void runtime::script_host::init(const engine_services& services)
     scripting::bind_events(*m_state);
     scripting::bind_ui(*m_state);
     scripting::bind_scenes(*m_state);
+    scripting::bind_assets(*m_state);
 
     // Runs while paused too: a pause menu may load a level.
     m_scene_loads = systems.add(
