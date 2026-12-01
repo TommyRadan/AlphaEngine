@@ -20,6 +20,8 @@ target_sources(alpha_render PRIVATE
     render_proxies.hpp
     render_services.hpp
     render_stats.hpp
+    render_texture.cpp
+    render_texture.hpp
     render_world.cpp
     render_world.hpp
     renderer.cpp

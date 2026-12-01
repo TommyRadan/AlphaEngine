@@ -351,15 +351,16 @@ namespace rendering_engine
         }
 
         /**
-         * @brief The camera this frame renders with: the highest-priority
-         *        enabled camera proxy (a priority tie goes to the camera
-         *        tagged main, then to the most recently created), or an
-         *        invalid handle when none is enabled.
+         * @brief The camera the main view renders with: the highest-priority
+         *        enabled camera proxy without a view of its own
+         *        (@ref camera_proxy::own_view: no render target and the whole
+         *        swapchain), a priority tie going to the camera tagged main,
+         *        then to the most recently created; or an invalid handle when
+         *        there is none.
          *
-         * @ref renderer::render evaluates this once per frame into
-         * @c frame_context::active_camera, so destroying or disabling the
-         * winner promotes the runner-up on the next frame with no
-         * bookkeeping by the owner.
+         * @ref renderer::render evaluates this once per frame for its main
+         * view, so destroying or disabling the winner promotes the
+         * runner-up on the next frame with no bookkeeping by the owner.
          */
         camera_proxy_handle active_camera() const;
 

@@ -4,6 +4,7 @@
 #include <runtime/components/camera_component.hpp>
 
 #include <core/log.hpp>
+#include <rendering_engine/render_texture.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -33,13 +34,10 @@ void runtime::camera_component::on_attach(node& owner)
         return;
     }
 
-    // Match the drawable the world reports, as every later report will be
-    // matched by extract().
-    if (world->drawable_aspect() > 0.0f)
-    {
-        m_camera->set_aspect_ratio(world->drawable_aspect());
-    }
-    m_aspect_revision = world->aspect_revision();
+    // The aspect follows the drawable the world reports (or the camera's
+    // render texture) and the camera's viewport, here and in every
+    // extract().
+    m_applied_aspect = 0.0f;
 
     m_world = world;
     m_proxy = world->create_camera(rendering_engine::camera_proxy{});
@@ -86,15 +84,26 @@ void runtime::camera_component::extract(const node& owner)
         return;
     }
 
-    // A drawable size reported since the camera last took one.
-    if (m_world->aspect_revision() != m_aspect_revision)
+    // The shape of the camera's image: its render texture's, or the
+    // drawable's the world reports (none while it has none), times its
+    // viewport's.
+    if (m_camera->target() != nullptr || m_world->drawable_aspect() > 0.0f)
     {
-        m_aspect_revision = m_world->aspect_revision();
-        if (m_world->drawable_aspect() > 0.0f)
+        const float aspect = m_camera->output_aspect(m_world->drawable_aspect());
+        if (aspect > 0.0f && aspect != m_applied_aspect)
         {
-            m_camera->set_aspect_ratio(m_world->drawable_aspect());
+            m_camera->set_aspect_ratio(aspect);
+            m_applied_aspect = aspect;
         }
     }
+
+    // Where the image lands.
+    const std::shared_ptr<rendering_engine::render_texture>& target = m_camera->target();
+    proxy->target = target != nullptr ? target->target() : rendering_engine::gpu::render_target{};
+    proxy->target_width = target != nullptr ? target->width() : 0;
+    proxy->target_height = target != nullptr ? target->height() : 0;
+    proxy->viewport = m_camera->viewport();
+    proxy->render_scale = m_camera->render_scale();
 
     proxy->culling_mask = m_camera->culling_mask();
     proxy->priority = m_camera->get_priority();

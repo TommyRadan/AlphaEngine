@@ -4,12 +4,15 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 
 #include <core/math/math.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
 namespace rendering_engine
 {
+    class render_texture;
+
     /**
      * @brief A camera's lens and its rank among cameras: the projection, the
      *        layers it renders, and its enabled flag, priority and main tag.
@@ -84,6 +87,42 @@ namespace rendering_engine
         void set_culling_mask(uint32_t mask) noexcept;
         uint32_t culling_mask() const noexcept;
 
+        /**
+         * @brief Where the camera renders: into @p target, a render texture
+         *        a material can sample, or, for null (the default), into the
+         *        swapchain. A camera with a target renders a view of its own
+         *        every frame it is enabled, ahead of the views on the
+         *        swapchain, whatever camera wins the main view; the camera
+         *        keeps the texture alive.
+         */
+        void set_target(std::shared_ptr<render_texture> target) noexcept;
+        const std::shared_ptr<render_texture>& target() const noexcept;
+
+        /**
+         * @brief The rectangle of the target (or the swapchain) the camera
+         *        draws into, as fractions of its size from its top-left
+         *        corner; the whole target by default. A camera drawing into
+         *        part of the swapchain renders a view of its own, as split
+         *        screen does, on top of the main view.
+         */
+        void set_viewport(const camera_viewport& viewport) noexcept;
+        const camera_viewport& viewport() const noexcept;
+
+        /**
+         * @brief The scene's size against the camera's output size, in
+         *        (0, 1], or 0 (the default) for the renderer's
+         *        (graphics_settings::render_scale).
+         */
+        void set_render_scale(float scale) noexcept;
+        float render_scale() const noexcept;
+
+        /**
+         * @brief The aspect ratio of the camera's image: its target's (or,
+         *        for the swapchain, @p drawable_aspect) times the shape of
+         *        its viewport.
+         */
+        float output_aspect(float drawable_aspect) const noexcept;
+
     protected:
         mutable core::math::mat4 m_projection;
         mutable bool m_is_projection_matrix_dirty;
@@ -93,6 +132,9 @@ namespace rendering_engine
         bool m_main{false};
         int m_priority{0};
         uint32_t m_culling_mask{layer_all};
+        std::shared_ptr<render_texture> m_target;
+        camera_viewport m_viewport{};
+        float m_render_scale{0.0f};
     };
 
     /**

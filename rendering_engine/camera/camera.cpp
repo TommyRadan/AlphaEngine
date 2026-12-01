@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include <core/math/math.hpp>
 #include <rendering_engine/camera/camera.hpp>
+
+#include <algorithm>
+#include <utility>
+
+#include <core/math/math.hpp>
+#include <rendering_engine/render_texture.hpp>
 
 namespace
 {
@@ -83,4 +88,46 @@ void rendering_engine::camera::set_culling_mask(uint32_t mask) noexcept
 uint32_t rendering_engine::camera::culling_mask() const noexcept
 {
     return m_culling_mask;
+}
+
+void rendering_engine::camera::set_target(std::shared_ptr<render_texture> target) noexcept
+{
+    m_target = std::move(target);
+}
+
+const std::shared_ptr<rendering_engine::render_texture>& rendering_engine::camera::target() const noexcept
+{
+    return m_target;
+}
+
+void rendering_engine::camera::set_viewport(const camera_viewport& viewport) noexcept
+{
+    m_viewport = viewport;
+}
+
+const rendering_engine::camera_viewport& rendering_engine::camera::viewport() const noexcept
+{
+    return m_viewport;
+}
+
+void rendering_engine::camera::set_render_scale(float scale) noexcept
+{
+    m_render_scale = std::clamp(scale, 0.0f, 1.0f);
+}
+
+float rendering_engine::camera::render_scale() const noexcept
+{
+    return m_render_scale;
+}
+
+float rendering_engine::camera::output_aspect(float drawable_aspect) const noexcept
+{
+    const float target_aspect = m_target != nullptr
+                                    ? static_cast<float>(m_target->width()) / static_cast<float>(m_target->height())
+                                    : drawable_aspect;
+    if (m_viewport.height <= 0.0f || m_viewport.width <= 0.0f)
+    {
+        return target_aspect;
+    }
+    return target_aspect * m_viewport.width / m_viewport.height;
 }
