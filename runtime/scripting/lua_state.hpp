@@ -44,6 +44,7 @@ extern "C"
 #include <runtime/node_handle.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
+#include <runtime/scripting/script_debugger.hpp>
 #include <runtime/scripting/script_host.hpp>
 
 namespace core
@@ -310,6 +311,8 @@ namespace runtime
             std::size_t memory_used{0};
             /** @brief A call into a script is running, so the limits apply. */
             bool armed{false};
+            /** @brief The debugger the hook hands line events and the message handler errors to; null for none. */
+            script_debugger* debugger{nullptr};
         };
 
         /**
@@ -356,6 +359,8 @@ namespace runtime
         scripting::script_budget budget;
         sol::state lua;
         std::map<std::string, std::unique_ptr<scripting::script_class>, std::less<>> scripts;
+        /** @brief The script debugger (tools builds, when a port is set); null otherwise. */
+        std::unique_ptr<scripting::script_debugger> debugger;
 
         /** @brief A directory holding loaded scripts, polled for changes (tools builds). */
         struct watch

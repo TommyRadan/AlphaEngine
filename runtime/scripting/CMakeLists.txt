@@ -4,6 +4,8 @@
 target_sources(alpha_world PRIVATE
     asset_bindings.cpp
     component_bindings.cpp
+    debug_protocol.cpp
+    debug_protocol.hpp
     event_bindings.cpp
     lua_behavior.cpp
     lua_behavior.hpp
@@ -11,6 +13,8 @@ target_sources(alpha_world PRIVATE
     math_bindings.cpp
     physics_bindings.cpp
     scene_bindings.cpp
+    script_debugger.cpp
+    script_debugger.hpp
     script_host.cpp
     script_host.hpp
     ui_bindings.cpp

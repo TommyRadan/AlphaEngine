@@ -158,6 +158,21 @@ namespace runtime
          *        @c --script-memory-limit.
          */
         unsigned int memory_limit_mb{256};
+
+        /**
+         * @brief The loopback port the script debugger listens on for an editor speaking the Debug Adapter
+         *        Protocol (runtime/scripting/script_host.hpp); 0, the default, starts no debugger. Tools builds
+         *        only: a build without the tools warns and ignores it. Set from @c scripting.debugger_port in
+         *        settings.json, @c ALPHAENGINE_SCRIPT_DEBUGGER_PORT or @c --script-debugger-port.
+         */
+        unsigned int debugger_port{0};
+
+        /**
+         * @brief Whether start-up waits, once the script debugger listens, until an editor has attached, so a
+         *        breakpoint on a script's first lines is hit. Set from @c scripting.debugger_wait,
+         *        @c ALPHAENGINE_SCRIPT_DEBUGGER_WAIT or @c --script-debugger-wait.
+         */
+        bool debugger_wait{false};
     };
 
     /**
