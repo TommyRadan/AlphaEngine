@@ -22,10 +22,8 @@
 #   gltf_demo     the .gltf / .glb named by the ALPHAENGINE_GLTF environment
 #                 variable, loaded through the glTF importer and framed
 #   instanced_demo  a lattice of cubes in one instanced draw call
-#   line_demo     a coloured helix line strip
 #   many_lights_demo  200 moving point and spot lights over a hall of
 #                 pillars, lit through the light clusters
-#   points_demo   a coloured Fibonacci-sphere point cloud
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
 #                 module registers before tonemap, with bloom switched off
 #                 through the renderer's pass API
@@ -42,11 +40,9 @@ target_sources(alpha_game PRIVATE
     exit_module.cpp
     gltf_demo_module.cpp
     instanced_demo_module.cpp
-    line_demo_module.cpp
     many_lights_demo_module.cpp
     modules.cpp
     physics_demo_module.cpp
-    points_demo_module.cpp
     post_tint_demo_module.cpp
     shadow_atlas_demo_module.cpp
     shadow_demo_module.cpp
