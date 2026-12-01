@@ -56,9 +56,41 @@ namespace rendering_engine
         std::optional<graphics_backend> parse_graphics_backend(std::string_view text)
         {
             text = core::trim(text);
-            if (core::equals_ignoring_case(text, graphics_backend_name(graphics_backend::vulkan)))
+            for (const graphics_backend backend : {graphics_backend::vulkan, graphics_backend::d3d12})
             {
-                return graphics_backend::vulkan;
+                if (core::equals_ignoring_case(text, graphics_backend_name(backend)))
+                {
+                    return backend;
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::optional<d3d12_adapter> parse_d3d12_adapter(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const d3d12_adapter adapter : {d3d12_adapter::hardware, d3d12_adapter::warp})
+            {
+                if (core::equals_ignoring_case(text, d3d12_adapter_name(adapter)))
+                {
+                    return adapter;
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::optional<gpu::debug_layer_mode> parse_debug_layer_mode(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const gpu::debug_layer_mode mode : {gpu::debug_layer_mode::automatic,
+                                                     gpu::debug_layer_mode::off,
+                                                     gpu::debug_layer_mode::on,
+                                                     gpu::debug_layer_mode::gpu_validation})
+            {
+                if (core::equals_ignoring_case(text, debug_layer_mode_name(mode)))
+                {
+                    return mode;
+                }
             }
             return std::nullopt;
         }
@@ -137,10 +169,31 @@ namespace rendering_engine
                 [](std::string_view s) { return parse_graphics_backend(s).has_value(); },
                 [](graphics_settings& s, std::string_view text) { s.backend = *parse_graphics_backend(text); },
                 [](const graphics_settings& s) -> std::string { return graphics_backend_name(s.backend); },
-                "a supported graphics backend (vulkan)")
+                "a supported graphics backend (vulkan, d3d12)")
             .with_env("ALPHAENGINE_GRAPHICS_BACKEND")
             .with_cli("--backend")
-            .with_help("  --backend <name>         gpu backend: vulkan\n");
+            .with_help("  --backend <name>         gpu backend: vulkan, or d3d12 on windows\n");
+        graphics_section
+            .add_choice(
+                "d3d12_adapter",
+                [](std::string_view s) { return parse_d3d12_adapter(s).has_value(); },
+                [](graphics_settings& s, std::string_view text) { s.adapter = *parse_d3d12_adapter(text); },
+                [](const graphics_settings& s) -> std::string { return d3d12_adapter_name(s.adapter); },
+                "hardware or warp")
+            .with_env("ALPHAENGINE_D3D12_ADAPTER")
+            .with_cli("--d3d12-adapter")
+            .with_help("  --d3d12-adapter <a>      d3d12 adapter: hardware, or warp (software)\n");
+        graphics_section
+            .add_choice(
+                "d3d12_debug_layer",
+                [](std::string_view s) { return parse_debug_layer_mode(s).has_value(); },
+                [](graphics_settings& s, std::string_view text) { s.debug_layer = *parse_debug_layer_mode(text); },
+                [](const graphics_settings& s) -> std::string { return debug_layer_mode_name(s.debug_layer); },
+                "auto, off, on or gpu")
+            .with_env("ALPHAENGINE_D3D12_DEBUG_LAYER")
+            .with_cli("--d3d12-debug-layer")
+            .with_help("  --d3d12-debug-layer <m>  d3d12 debug layer: auto (debug builds), off, on, or gpu\n"
+                       "                           (with gpu-based validation)\n");
         graphics_section.add_flag("temporal_aa", &graphics_settings::temporal_aa).with_env("ALPHAENGINE_TAA");
         graphics_section
             .add_number("render_scale",
@@ -206,10 +259,13 @@ namespace rendering_engine
         graphics_section.set_log_resolved(
             [](const graphics_settings& s)
             {
-                LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s render_scale=%.3f depth_prepass=%s "
+                LOG_INF("Graphics settings resolved: backend=%s d3d12_adapter=%s d3d12_debug_layer=%s temporal_aa=%s "
+                        "render_scale=%.3f depth_prepass=%s "
                         "gpu_culling=%s anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u "
                         "local_light_budget=%u lod_error_pixels=%.2f split_submit=%s async_compute=%s",
                         graphics_backend_name(s.backend),
+                        d3d12_adapter_name(s.adapter),
+                        debug_layer_mode_name(s.debug_layer),
                         core::on_off(s.temporal_aa),
                         static_cast<double>(s.render_scale),
                         core::on_off(s.depth_prepass),

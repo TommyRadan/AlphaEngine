@@ -36,6 +36,22 @@ namespace rendering_engine::gpu
         uint8,
     };
 
+    // How much of the graphics API's own validation a device turns on,
+    // for a backend whose validation is part of its runtime rather than a
+    // layer the environment loads (Direct3D 12's debug layer; Vulkan's
+    // validation layer is chosen through the loader's environment and
+    // ignores this).
+    enum class debug_layer_mode
+    {
+        // On in Debug builds, off otherwise.
+        automatic,
+        off,
+        on,
+        // On, with GPU-based validation as well, which checks what the
+        // shaders access as they run at a large cost in speed.
+        gpu_validation,
+    };
+
     // Texel formats. Only the formats the engine actually creates today
     // are listed; broadening this is a one-line change in the backend
     // translation table.

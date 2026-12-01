@@ -10,6 +10,7 @@
 
 #include <core/settings_registry.hpp>
 #include <rendering_engine/camera/camera_settings.hpp>
+#include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
@@ -69,6 +70,65 @@ TEST_CASE("graphics settings: anisotropy is a graphics setting listed by --help"
             });
         CHECK(s.graphics.anisotropy == 16u);
     }
+}
+
+TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug layer")
+{
+    using rendering_engine::d3d12_adapter;
+    using rendering_engine::graphics_backend;
+    using rendering_engine::gpu::debug_layer_mode;
+
+    registered_graphics s;
+    CHECK(s.graphics.backend == graphics_backend::vulkan);
+    CHECK(s.graphics.adapter == d3d12_adapter::hardware);
+    CHECK(s.graphics.debug_layer == debug_layer_mode::automatic);
+
+    SUBCASE("the command line names d3d12, warp and each debug-layer mode")
+    {
+        s.apply_command_line({"--backend", "d3d12", "--d3d12-adapter", "warp", "--d3d12-debug-layer", "on"});
+        CHECK(s.graphics.backend == graphics_backend::d3d12);
+        CHECK(s.graphics.adapter == d3d12_adapter::warp);
+        CHECK(s.graphics.debug_layer == debug_layer_mode::on);
+        s.apply_command_line({"--d3d12-debug-layer", "gpu"});
+        CHECK(s.graphics.debug_layer == debug_layer_mode::gpu_validation);
+        s.apply_command_line({"--d3d12-debug-layer", "off"});
+        CHECK(s.graphics.debug_layer == debug_layer_mode::off);
+    }
+
+    SUBCASE("an unknown value keeps the setting")
+    {
+        s.apply_command_line({"--backend", "metal", "--d3d12-adapter", "fastest", "--d3d12-debug-layer", "loud"});
+        CHECK(s.graphics.backend == graphics_backend::vulkan);
+        CHECK(s.graphics.adapter == d3d12_adapter::hardware);
+        CHECK(s.graphics.debug_layer == debug_layer_mode::automatic);
+    }
+
+    SUBCASE("the environment selects them too")
+    {
+        const std::map<std::string, std::string> environment{{"ALPHAENGINE_GRAPHICS_BACKEND", "D3D12"},
+                                                             {"ALPHAENGINE_D3D12_ADAPTER", "warp"}};
+        s.registry.apply_environment(
+            [&environment](const char* name) -> const char*
+            {
+                const auto it = environment.find(name);
+                return it == environment.end() ? nullptr : it->second.c_str();
+            });
+        CHECK(s.graphics.backend == graphics_backend::d3d12);
+        CHECK(s.graphics.adapter == d3d12_adapter::warp);
+    }
+}
+
+TEST_CASE("gpu devices: vulkan is available everywhere and d3d12 on windows alone")
+{
+    using rendering_engine::gpu::backend_available;
+    using rendering_engine::gpu::backend_type;
+
+    CHECK(backend_available(backend_type::vulkan));
+#if defined(_WIN32)
+    CHECK(backend_available(backend_type::d3d12));
+#else
+    CHECK_FALSE(backend_available(backend_type::d3d12));
+#endif
 }
 
 TEST_CASE("gpu textures: the anisotropy a sampler gets follows the device's feature and limit")

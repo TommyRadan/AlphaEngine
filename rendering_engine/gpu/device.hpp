@@ -43,6 +43,20 @@ namespace rendering_engine::gpu
     enum class backend_type
     {
         vulkan,
+        // Direct3D 12, built on Windows only.
+        d3d12,
+    };
+
+    // What the caller chooses about a device before it comes up, read by
+    // @ref create_device. A backend ignores what it has no use for.
+    struct device_options
+    {
+        // Render on the API's software rasterizer instead of a hardware
+        // adapter: WARP on Direct3D 12, for a machine with no GPU (a CI
+        // runner).
+        bool software_adapter{false};
+
+        debug_layer_mode debug_layer{debug_layer_mode::automatic};
     };
 
     // What the device can do, filled by the backend during @c init
@@ -729,7 +743,11 @@ namespace rendering_engine::gpu
     // Construct a concrete device for the requested backend. The
     // returned device is in a not-yet-initialised state — the caller
     // must invoke @c init() with the live window's surface.
-    std::unique_ptr<device> create_device(backend_type type);
+    std::unique_ptr<device> create_device(backend_type type, const device_options& options = {});
+
+    // Whether @ref create_device can build a device of @p type in this
+    // build: Vulkan always, Direct3D 12 on Windows.
+    bool backend_available(backend_type type) noexcept;
 
     /**
      * @brief Allocates a per-frame upload slice of @p size bytes on

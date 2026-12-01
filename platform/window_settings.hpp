@@ -51,6 +51,14 @@ namespace platform
          */
         bool vsync{false};
 
+        /**
+         * @brief Whether the window is created as a Vulkan window, which
+         *        loads the Vulkan loader with it. Not a saved setting: the
+         *        engine clears it before @ref window::init for a GPU backend
+         *        that presents through the window's native handle instead.
+         */
+        bool vulkan_surface{true};
+
         /** @brief Whether @ref width or @ref height is still the "match the display" placeholder. */
         bool uses_native_resolution() const noexcept;
 
