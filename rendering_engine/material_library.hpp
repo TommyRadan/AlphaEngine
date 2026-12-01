@@ -21,7 +21,7 @@ namespace rendering_engine
     struct instanced_material;
     struct phong_material;
     struct standard_material;
-    struct points_material;
+    struct point_cloud_material;
     struct line_material;
     struct grid_material;
     struct ui_material;
@@ -136,7 +136,7 @@ namespace rendering_engine
         void refresh_texture_assets();
 
         /** @brief Built-in unlit point-cloud material (point topology). */
-        points_material& get_points_material();
+        point_cloud_material& get_point_cloud_material();
 
         /** @brief Built-in unlit line material (line topology). */
         line_material& get_line_material();
@@ -217,7 +217,7 @@ namespace rendering_engine
         std::unique_ptr<instanced_material> m_instanced_material;
         std::unique_ptr<phong_material> m_phong_material;
         std::unique_ptr<standard_material> m_standard_material;
-        std::unique_ptr<points_material> m_points_material;
+        std::unique_ptr<point_cloud_material> m_point_cloud_material;
         std::unique_ptr<line_material> m_line_material;
         std::unique_ptr<line_material> m_debug_line_material;
         // Analytic infinite-grid material at the default fade distance.

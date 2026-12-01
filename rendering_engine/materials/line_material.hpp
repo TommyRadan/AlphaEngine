@@ -13,7 +13,7 @@
 namespace rendering_engine
 {
     // Built-in unlit line material. Its pipeline bakes
-    // @c primitive_topology::lines, so a @ref line renderable that
+    // @c primitive_topology::lines, so a @ref line_mesh renderable that
     // fronts it rasterizes one line segment per index/vertex pair (a
     // connected strip or independent segments depending on the
     // renderable's mode).

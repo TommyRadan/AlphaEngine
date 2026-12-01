@@ -24,10 +24,10 @@
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/line_material.hpp>
 #include <rendering_engine/materials/phong_material.hpp>
-#include <rendering_engine/materials/points_material.hpp>
+#include <rendering_engine/materials/point_cloud_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/instanced_mesh.hpp>
-#include <rendering_engine/renderables/line.hpp>
-#include <rendering_engine/renderables/points.hpp>
+#include <rendering_engine/renderables/line_mesh.hpp>
+#include <rendering_engine/renderables/point_cloud.hpp>
 #include <rendering_engine/renderer.hpp>
