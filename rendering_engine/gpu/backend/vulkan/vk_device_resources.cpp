@@ -49,6 +49,11 @@ namespace rendering_engine::gpu::backend::vulkan
         return dim == texture_dimension::cube ? m_default_texture_cube : m_default_texture_2d;
     }
 
+    texture vk_device::placeholder_texture(texture_dimension dimension) const noexcept
+    {
+        return default_texture(dimension);
+    }
+
     void vk_device::create_fallback_sampler()
     {
         sampler_descriptor descriptor{};

@@ -172,6 +172,24 @@ namespace rendering_engine
         {
             m_per_material_layout = m_device->create_bind_group_layout(m_descriptor.material_layout);
         }
+
+        // Drawing by index needs the bindless tables, and the group
+        // numbering the frame layout gives (frame, draw, records,
+        // bindless), so the records land at the material slot and the
+        // bindless group at its own.
+        const bool by_index = m_descriptor.material_record_size != 0 && m_device->features().bindless &&
+                              m_device->bindless_bind_group_layout().valid() && m_descriptor.frame_layout.valid();
+        if (by_index)
+        {
+            assert(per_material_slot() + 1 == gpu::bindless_group && "the record table sits below the bindless group");
+            m_records = std::make_unique<material_records>(m_descriptor.material_record_size);
+            gpu::bind_group_layout_descriptor record_layout{};
+            gpu::bind_group_layout_entry records{gpu::shader_bindings::material_records,
+                                                 gpu::binding_kind::storage_buffer};
+            records.stages = gpu::shader_stages_vertex | gpu::shader_stages_fragment;
+            record_layout.entries.push_back(records);
+            m_record_layout = m_device->create_bind_group_layout(record_layout);
+        }
     }
 
     material_template::~material_template()
@@ -200,6 +218,21 @@ namespace rendering_engine
             }
         }
         m_shaders.clear();
+        if (m_record_group.valid())
+        {
+            m_device->destroy(m_record_group);
+            m_record_group = {};
+        }
+        if (m_record_buffer.valid())
+        {
+            m_device->destroy(m_record_buffer);
+            m_record_buffer = {};
+        }
+        if (m_record_layout.valid())
+        {
+            m_device->destroy(m_record_layout);
+            m_record_layout = {};
+        }
         if (m_per_material_layout.valid())
         {
             m_device->destroy(m_per_material_layout);
@@ -254,7 +287,12 @@ namespace rendering_engine
             pipeline_descriptor.bind_group_layouts.push_back(m_descriptor.frame_layout);
         }
         pipeline_descriptor.bind_group_layouts.push_back(m_per_draw_layout);
-        if (m_per_material_layout.valid())
+        if (draws_by_index())
+        {
+            pipeline_descriptor.bind_group_layouts.push_back(m_record_layout);
+            pipeline_descriptor.bind_group_layouts.push_back(m_device->bindless_bind_group_layout());
+        }
+        else if (m_per_material_layout.valid())
         {
             pipeline_descriptor.bind_group_layouts.push_back(m_per_material_layout);
         }
@@ -407,7 +445,91 @@ namespace rendering_engine
                 defines.emplace_back(m_descriptor.keywords[i], "");
             }
         }
+        if (draws_by_index())
+        {
+            defines.emplace_back("AE_MATERIAL_BY_INDEX", "");
+        }
         return defines;
+    }
+
+    uint32_t material_template::allocate_record()
+    {
+        assert(draws_by_index() && "only a template drawing by index keeps records");
+        const uint32_t slot = m_records->allocate();
+        if (slot > draw_data_flags::max_material_slot)
+        {
+            LOG_ERR("material_template %s: more than %u instances drawing by index",
+                    m_descriptor.name.c_str(),
+                    draw_data_flags::max_material_slot + 1);
+        }
+        if (m_records->slot_count() > m_record_capacity)
+        {
+            // Grow the buffer to twice what it held, upload every record
+            // into it and point a new group at it. The device defers the
+            // old buffer's and group's destruction past the frames that
+            // may read them.
+            uint32_t capacity = std::max(m_record_capacity, 64u);
+            while (capacity < m_records->slot_count())
+            {
+                capacity *= 2;
+            }
+            gpu::buffer_descriptor buffer_descriptor{};
+            buffer_descriptor.size = static_cast<std::size_t>(capacity) * m_records->stride();
+            buffer_descriptor.usage = gpu::buffer_usage_storage;
+            buffer_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
+            const gpu::buffer grown = m_device->create_buffer(buffer_descriptor);
+            m_device->set_debug_name(grown, "material records");
+            const std::span<const std::byte> bytes = m_records->bytes();
+            m_device->write_buffer(grown, bytes.data(), bytes.size(), 0);
+
+            gpu::bind_group_descriptor group_descriptor{};
+            group_descriptor.layout = m_record_layout;
+            gpu::binding_value records{};
+            records.binding = gpu::shader_bindings::material_records;
+            records.kind = gpu::binding_kind::storage_buffer;
+            records.buffer_value = grown;
+            group_descriptor.entries.push_back(records);
+            const gpu::bind_group group = m_device->create_bind_group(group_descriptor);
+
+            if (m_record_group.valid())
+            {
+                m_device->destroy(m_record_group);
+            }
+            if (m_record_buffer.valid())
+            {
+                m_device->destroy(m_record_buffer);
+            }
+            m_record_buffer = grown;
+            m_record_group = group;
+            m_record_capacity = capacity;
+        }
+        else
+        {
+            // A reused slot was zeroed; the buffer still holds its last record.
+            const std::span<const std::byte> record = m_records->record(slot);
+            m_device->write_buffer(
+                m_record_buffer, record.data(), record.size(), static_cast<std::size_t>(slot) * m_records->stride());
+        }
+        return slot;
+    }
+
+    void material_template::release_record(uint32_t slot)
+    {
+        if (m_records != nullptr)
+        {
+            m_records->release(slot);
+        }
+    }
+
+    void material_template::write_record(uint32_t slot, std::span<const std::byte> bytes)
+    {
+        assert(draws_by_index() && "only a template drawing by index keeps records");
+        if (m_records->write(slot, bytes))
+        {
+            const std::span<const std::byte> record = m_records->record(slot);
+            m_device->write_buffer(
+                m_record_buffer, record.data(), record.size(), static_cast<std::size_t>(slot) * m_records->stride());
+        }
     }
 
     const std::vector<material*>& material_template::instances() const
@@ -441,6 +563,12 @@ namespace rendering_engine
         // rebuild every variant built from them in place.
         gpu::shader_variant vertex = m_descriptor.vertex_shader;
         vertex.defines = variant_defines(keywords, m_descriptor.vertex_shader.defines);
+        if (draws_by_index())
+        {
+            // include/per_draw.glsl hands the fragment stage the draw's
+            // material slot from the vertex stage alone.
+            vertex.defines.emplace_back("AE_MATERIAL_VERTEX_STAGE", "");
+        }
         shaders.vertex = gpu::create_library_shader_module(*m_device, vertex, gpu::shader_stage::vertex);
 
         gpu::shader_variant fragment = m_descriptor.fragment_shader;

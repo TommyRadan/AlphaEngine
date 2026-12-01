@@ -73,6 +73,23 @@ layout(set = 1, binding = BINDING_DRAWS, std430) readonly buffer DrawRecords
 // there (include/per_material.glsl).
 #define u_draw_material_slot (u_draw.joints.w >> 8u)
 
+// The vertex stage of a template drawing by index (AE_MATERIAL_VERTEX_STAGE,
+// which the template defines with AE_MATERIAL_BY_INDEX) hands the slot to
+// the fragment stage, which has no instance index to find the draw with, as
+// ae_material_slot at BINDING_MATERIAL_SLOT_LOCATION: the shader's own main
+// runs inside one that writes it first, so a material's vertex stage needs
+// nothing but this include to draw by index.
+#if defined(AE_MATERIAL_BY_INDEX) && defined(AE_MATERIAL_VERTEX_STAGE)
+layout(location = BINDING_MATERIAL_SLOT_LOCATION) flat out uint ae_material_slot;
+void ae_material_vertex_main();
+void main()
+{
+    ae_material_slot = u_draw_material_slot;
+    ae_material_vertex_main();
+}
+#define main ae_material_vertex_main
+#endif
+
 #ifdef SKINNED
 layout(set = 1, binding = BINDING_PER_DRAW_JOINTS, std430) readonly buffer JointMatrices
 {

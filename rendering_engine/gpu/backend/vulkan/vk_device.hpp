@@ -168,6 +168,7 @@ namespace rendering_engine::gpu::backend::vulkan
 
         bind_group_layout bindless_bind_group_layout() const noexcept override;
         bind_group bindless_bind_group() const noexcept override;
+        texture placeholder_texture(texture_dimension dimension) const noexcept override;
         bindless_index texture_bindless_index(texture texture_handle) const override;
         bindless_index texture_sampler_bindless_index(texture texture_handle) const override;
         bindless_index sampler_bindless_index(sampler sampler_handle) const override;

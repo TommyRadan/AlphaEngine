@@ -153,9 +153,9 @@ namespace rendering_engine
                     pass_encoder->set_bind_group(0, m_frame_bind_group, {&m_frame_offset, 1});
                 }
             }
-            if (change.material && item.mat->per_material_bind_group().valid())
+            if (change.material)
             {
-                pass_encoder->set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
+                item.mat->bind_groups(*pass_encoder);
             }
 
             // The per-draw group bound, as in the scene pass: a quad group's

@@ -28,6 +28,19 @@ namespace rendering_engine
 {
     namespace
     {
+        // What the draws of one GPU-culled batch share of their material:
+        // the template's record table when the template draws by index, so
+        // the instances of one variant batch together, else the instance.
+        // A table's group id is tagged in the top bit, which no address has.
+        uint64_t material_batch_key(const material& mat)
+        {
+            if (mat.get_template().draws_by_index())
+            {
+                return (uint64_t{1} << 63) | mat.draw_bind_group().id;
+            }
+            return reinterpret_cast<uintptr_t>(&mat);
+        }
+
         // Binding numbers within the per-frame bind group (slot 0), from
         // the global table in gpu/shader_bindings.hpp (which explains why
         // they stay unique across both descriptor sets of a lit pipeline).
@@ -934,9 +947,9 @@ namespace rendering_engine
                     first_iter = false;
                 }
             }
-            if (change.material && item.mat->per_material_bind_group().valid())
+            if (change.material)
             {
-                pass_encoder.set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
+                item.mat->bind_groups(pass_encoder);
             }
 
             // The draw's index into the frame's draw records is pushed, in
@@ -1009,7 +1022,7 @@ namespace rendering_engine
             }
             candidate.key = {m_pipelines[i].shading.id,
                              m_pipelines[i].depth.id,
-                             reinterpret_cast<uintptr_t>(item.mat),
+                             material_batch_key(*item.mat),
                              (static_cast<uint64_t>(item.vertex_stride) << 32) | item.vertex_buffer.id,
                              (static_cast<uint64_t>(item.index_format) << 32) | item.index_buffer.id,
                              item.per_draw_bind_group.id};
@@ -1099,9 +1112,9 @@ namespace rendering_engine
                         first_iter = false;
                     }
                 }
-                if (change.material && item.mat->per_material_bind_group().valid())
+                if (change.material)
                 {
-                    pass_encoder->set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
+                    item.mat->bind_groups(*pass_encoder);
                 }
 
                 if (segment.batch)

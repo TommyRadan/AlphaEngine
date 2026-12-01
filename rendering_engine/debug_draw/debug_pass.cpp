@@ -89,10 +89,7 @@ namespace rendering_engine::debug_draw
             }
             if (item.mat != last_material)
             {
-                if (item.mat->per_material_bind_group().valid())
-                {
-                    pass_encoder->set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
-                }
+                item.mat->bind_groups(*pass_encoder);
                 last_material = item.mat;
             }
 

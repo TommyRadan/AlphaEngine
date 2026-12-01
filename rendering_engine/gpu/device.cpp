@@ -60,6 +60,11 @@ namespace rendering_engine::gpu
         return {};
     }
 
+    texture device::placeholder_texture(texture_dimension /*dimension*/) const noexcept
+    {
+        return {};
+    }
+
     bindless_index device::texture_bindless_index(texture /*texture_handle*/) const
     {
         return invalid_bindless_index;
