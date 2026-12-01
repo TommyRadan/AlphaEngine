@@ -326,6 +326,28 @@ function node:material() end
 ---@param on_spawned? fun(min: vec3?, max: vec3?)
 function node:add_model(model, on_spawned) end
 
+---@class instances_props
+---@field mesh asset a mesh (assets.mesh)
+---@field count integer
+---@field material material an "instanced" material
+
+--- Many copies of one mesh in one instanced draw; instances run from 1 to count.
+---@class instances
+---@field count integer read only
+local instances = {}
+--- The world-space transform of instance i; the node's pose does not move the instances.
+---@param i integer
+---@param transform mat4
+function instances:set_transform(i, transform) end
+---@param i integer
+---@param color vec3|vec4
+function instances:set_color(i, color) end
+
+--- Gives the node count copies of a mesh in one instanced draw; it keeps the material alive.
+---@param props instances_props
+---@return instances
+function node:add_instances(props) end
+
 --- Gives the node a line, drawn at its pose; it keeps the material alive.
 ---@param props lines_props
 function node:add_lines(props) end
@@ -537,8 +559,8 @@ function assets.path_of(guid) end
 ---@field fog boolean
 local material = {}
 --- A parameter the template declares, or a built-in template's own setting (a standard material's
---- base_color, metalness, roughness, emissive, ...; a phong material's diffuse, specular, shininess; a basic
---- or line material's color; a points material's color, size and size_attenuation): a number, a boolean, a vec2,
+--- base_color, metalness, roughness, emissive, ...; a phong material's diffuse, specular, shininess; a basic,
+--- line or instanced material's color; a points material's color, size and size_attenuation): a number, a boolean, a vec2,
 --- vec3 or vec4, or a colour as a vec3 or vec4.
 ---@param name string
 ---@param value number|boolean|vec2|vec3|vec4

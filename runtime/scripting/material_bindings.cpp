@@ -36,6 +36,7 @@
 #include <platform/window.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
+#include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/line_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -180,6 +181,14 @@ namespace
             if (name == "color")
             {
                 basic->set_color(color());
+                return true;
+            }
+        }
+        if (auto* instanced = dynamic_cast<rendering_engine::instanced_material*>(&material))
+        {
+            if (name == "color")
+            {
+                instanced->set_color(color());
                 return true;
             }
         }
