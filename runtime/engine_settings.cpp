@@ -106,6 +106,32 @@ namespace runtime
                 });
         }
 
+        void register_scripting(core::settings_registry& registry, scripting_settings& scripting)
+        {
+            core::typed_section<scripting_settings> section = core::add_typed_section(registry, "scripting", scripting);
+            section.add_count("instruction_budget", &scripting_settings::instruction_budget, 0u, 4'000'000'000u)
+                .with_env("ALPHAENGINE_SCRIPT_INSTRUCTION_BUDGET")
+                .with_cli("--script-instruction-budget")
+                .with_help("  --script-instruction-budget <n>\n"
+                           "                           most Lua instructions one call into a script may run "
+                           "(0 = no limit; default 10000000)\n");
+            section.add_count("memory_limit_mb", &scripting_settings::memory_limit_mb, 0u, 65'536u)
+                .with_env("ALPHAENGINE_SCRIPT_MEMORY_LIMIT_MB")
+                .with_cli("--script-memory-limit")
+                .with_help("  --script-memory-limit <MiB>\n"
+                           "                           most memory the Lua state may hold (0 = no limit; "
+                           "default 256)\n");
+            section.set_log_resolved(
+                [](const scripting_settings& s)
+                {
+                    LOG_INF("Scripting settings resolved: instruction_budget=%u%s memory_limit=%u MiB%s",
+                            s.instruction_budget,
+                            s.instruction_budget == 0 ? " (no limit)" : "",
+                            s.memory_limit_mb,
+                            s.memory_limit_mb == 0 ? " (no limit)" : "");
+                });
+        }
+
         constexpr const char k_post_processing_header[] =
             "Post-processing options (settings.json \"post\" section; each key is also the\n"
             "ALPHAENGINE_<KEY> variable, e.g. --bloom-threshold, post.bloom_threshold and\n"
@@ -119,6 +145,7 @@ namespace runtime
         core::register_settings(registry, out.input);
         register_content_and_diagnostics(registry, out.content, out.diagnostics);
         register_time(registry, out.time);
+        register_scripting(registry, out.scripting);
         // Registered last: post-processing's many options print as their own trailing --help block, after
         // every other section, matching the historical command-line layout (see register_post_settings).
         rendering_engine::register_post_settings(registry, out.post);
@@ -135,6 +162,7 @@ namespace runtime
         text += registry.help_lines_for("content");
         text += registry.help_lines_for("diagnostics");
         text += registry.help_lines_for("time");
+        text += registry.help_lines_for("scripting");
         text += core::settings_meta_options_help();
         text += "\n";
         text += k_post_processing_header;

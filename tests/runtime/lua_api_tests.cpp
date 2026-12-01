@@ -28,9 +28,9 @@ namespace
 {
     struct engine_fixture
     {
-        engine_fixture()
+        explicit engine_fixture(runtime::scripting_settings limits = {}) : engine{settings_with(limits)}
         {
-            engine.scripts->init(*engine.systems, *engine.input, *engine.time);
+            engine.scripts->init(engine.services());
             engine.scenes->init();
         }
 
@@ -65,7 +65,14 @@ namespace
             return runtime::add_behavior<runtime::lua_behavior>(owner, *engine.scripts, path);
         }
 
-        runtime::engine engine{runtime::engine_settings{}};
+        static runtime::engine_settings settings_with(const runtime::scripting_settings& limits)
+        {
+            runtime::engine_settings settings;
+            settings.scripting = limits;
+            return settings;
+        }
+
+        runtime::engine engine;
         tests::temporary_directory directory;
     };
 
@@ -120,4 +127,74 @@ return derived
     fixture.frame();
 
     CHECK(number(*derived, "updates") == doctest::Approx(1.0f));
+}
+
+TEST_CASE("lua: a script that runs past its instruction budget is stopped, and the others keep running")
+{
+    engine_fixture fixture{runtime::scripting_settings{.instruction_budget = 100'000}};
+    runtime::lua_behavior* runaway = fixture.attach("runaway", "runaway.lua", R"(
+local runaway = {}
+function runaway:on_update(dt)
+    while true do end
+end
+return runaway
+)");
+    runtime::lua_behavior* counting = fixture.attach("counting", "counting.lua", R"(
+local counting = { properties = { updates = 0 } }
+function counting:on_update(dt)
+    for i = 1, 1000 do end
+    self.updates = self.updates + 1
+end
+return counting
+)");
+    REQUIRE(runaway != nullptr);
+    REQUIRE(counting != nullptr);
+
+    fixture.frame();
+    fixture.frame();
+
+    CHECK(runaway->has_failed());
+    CHECK_FALSE(counting->has_failed());
+    CHECK(number(*counting, "updates") == doctest::Approx(2.0f));
+}
+
+TEST_CASE("lua: a script whose top-level code never returns does not load")
+{
+    engine_fixture fixture{runtime::scripting_settings{.instruction_budget = 100'000}};
+    runtime::lua_behavior* stuck = fixture.attach("stuck", "stuck.lua", "while true do end\nreturn {}");
+    REQUIRE(stuck != nullptr);
+    CHECK_FALSE(stuck->is_loaded());
+}
+
+TEST_CASE("lua: a script that allocates past the memory limit is stopped, and the others keep running")
+{
+    engine_fixture fixture{runtime::scripting_settings{.memory_limit_mb = 16}};
+    runtime::lua_behavior* hoarder = fixture.attach("hoarder", "hoarder.lua", R"(
+local hoarder = {}
+function hoarder:on_update(dt)
+    local hoard = {}
+    for i = 1, 64 do
+        hoard[i] = string.rep("x", 1024 * 1024, tostring(i))
+    end
+    self.hoard = hoard
+end
+return hoarder
+)");
+    runtime::lua_behavior* counting = fixture.attach("counting", "counting.lua", R"(
+local counting = { properties = { updates = 0 } }
+function counting:on_update(dt)
+    self.scratch = { 1, 2, 3 }
+    self.updates = self.updates + 1
+end
+return counting
+)");
+    REQUIRE(hoarder != nullptr);
+    REQUIRE(counting != nullptr);
+
+    fixture.frame();
+    fixture.frame();
+
+    CHECK(hoarder->has_failed());
+    CHECK_FALSE(counting->has_failed());
+    CHECK(number(*counting, "updates") == doctest::Approx(2.0f));
 }

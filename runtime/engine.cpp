@@ -351,7 +351,7 @@ namespace runtime
         // Before the scenes, so the game modules' bootstraps and scene files
         // can attach scripted behaviours; scripts read through the VFS
         // mounted above.
-        scripts->init(*systems, *input, *time);
+        scripts->init(m_services);
         scenes->init();
 
         // Every subsystem the frame runs is up: schedule it.
