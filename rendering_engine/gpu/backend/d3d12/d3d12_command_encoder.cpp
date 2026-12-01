@@ -126,9 +126,14 @@ namespace rendering_engine::gpu::backend::d3d12
 
     d3d12_command_encoder::~d3d12_command_encoder()
     {
+        // Dropped without a submit: the lists go back unexecuted.
+        for (ID3D12GraphicsCommandList* ended : m_ended)
+        {
+            m_device.frame().discard(ended);
+        }
+        m_ended.clear();
         if (m_list != nullptr)
         {
-            // Dropped without a submit: the list goes back unexecuted.
             m_device.frame().discard(m_list);
             m_list = nullptr;
         }
@@ -147,7 +152,19 @@ namespace rendering_engine::gpu::backend::d3d12
         return m_list;
     }
 
-    ID3D12GraphicsCommandList* d3d12_command_encoder::finish()
+    ID3D12GraphicsCommandList* d3d12_command_encoder::splice(ID3D12GraphicsCommandList* inserted)
+    {
+        if (m_list == nullptr || inserted == nullptr)
+        {
+            return m_list;
+        }
+        m_ended.push_back(m_list);
+        m_ended.push_back(inserted);
+        m_list = nullptr;
+        return list();
+    }
+
+    std::vector<ID3D12GraphicsCommandList*> d3d12_command_encoder::finish()
     {
         if (m_list != nullptr)
         {
@@ -159,7 +176,12 @@ namespace rendering_engine::gpu::backend::d3d12
             m_states.rest_all();
             m_device.record_transitions(m_list, m_states);
         }
-        ID3D12GraphicsCommandList* out = m_list;
+        std::vector<ID3D12GraphicsCommandList*> out = std::move(m_ended);
+        m_ended.clear();
+        if (m_list != nullptr)
+        {
+            out.push_back(m_list);
+        }
         m_list = nullptr;
         return out;
     }
@@ -171,26 +193,40 @@ namespace rendering_engine::gpu::backend::d3d12
         if (target == nullptr)
         {
             LOG_ERR("d3d12: begin_render_pass on an unknown render target");
-            return std::make_unique<d3d12_render_pass_encoder>(m_device, nullptr, attachment_formats{}, 0, 0, false);
+            return std::make_unique<d3d12_render_pass_encoder>(
+                m_device, nullptr, nullptr, d3d12_pass_targets{}, attachment_formats{}, 0, 0, false);
         }
         const bool use_depth = descriptor.use_depth && target->has_depth;
         const attachment_formats formats = m_device.formats_of(*target, use_depth);
         if (target->is_swapchain && m_device.swapchain().suspended())
         {
-            return std::make_unique<d3d12_render_pass_encoder>(
-                m_device, nullptr, formats, target->width, target->height, descriptor.parallel);
+            return std::make_unique<d3d12_render_pass_encoder>(m_device,
+                                                               nullptr,
+                                                               nullptr,
+                                                               d3d12_pass_targets{},
+                                                               formats,
+                                                               target->width,
+                                                               target->height,
+                                                               descriptor.parallel);
         }
         ID3D12GraphicsCommandList* cmd = list();
         if (cmd == nullptr)
         {
-            return std::make_unique<d3d12_render_pass_encoder>(
-                m_device, nullptr, formats, target->width, target->height, descriptor.parallel);
+            return std::make_unique<d3d12_render_pass_encoder>(m_device,
+                                                               nullptr,
+                                                               nullptr,
+                                                               d3d12_pass_targets{},
+                                                               formats,
+                                                               target->width,
+                                                               target->height,
+                                                               descriptor.parallel);
         }
         m_device.transition_render_pass_attachments(cmd, m_states, *target, descriptor, use_depth);
 
-        std::array<D3D12_CPU_DESCRIPTOR_HANDLE, max_color_attachments> rtvs{};
-        uint32_t rtv_count = 0;
-        D3D12_CPU_DESCRIPTOR_HANDLE dsv{0};
+        d3d12_pass_targets targets{};
+        std::array<D3D12_CPU_DESCRIPTOR_HANDLE, max_color_attachments>& rtvs = targets.rtvs;
+        uint32_t& rtv_count = targets.rtv_count;
+        D3D12_CPU_DESCRIPTOR_HANDLE& dsv = targets.dsv;
         uint32_t width = target->width;
         uint32_t height = target->height;
         if (target->is_swapchain)
@@ -247,12 +283,9 @@ namespace rendering_engine::gpu::backend::d3d12
                                        0,
                                        nullptr);
         }
-        cmd->OMSetRenderTargets(
-            rtv_count, rtv_count != 0 ? rtvs.data() : nullptr, FALSE, dsv.ptr != 0 ? &dsv : nullptr);
-
-        auto pass =
-            std::make_unique<d3d12_render_pass_encoder>(m_device, cmd, formats, width, height, descriptor.parallel);
-        pass->set_viewport(0, 0, static_cast<int>(width), static_cast<int>(height));
+        auto pass = std::make_unique<d3d12_render_pass_encoder>(
+            m_device, this, cmd, targets, formats, width, height, descriptor.parallel);
+        pass->bind_targets();
         return pass;
     }
 
@@ -450,39 +483,64 @@ namespace rendering_engine::gpu::backend::d3d12
     // -- Render pass encoder ------------------------------------------------
 
     d3d12_render_pass_encoder::d3d12_render_pass_encoder(d3d12_device& device,
+                                                         d3d12_command_encoder* owner,
                                                          ID3D12GraphicsCommandList* list,
+                                                         const d3d12_pass_targets& targets,
                                                          const attachment_formats& formats,
                                                          uint32_t width,
                                                          uint32_t height,
                                                          bool takes_secondaries)
-        : m_device{device}, m_list{list}, m_formats{formats}, m_width{width}, m_height{height},
-          m_takes_secondaries{takes_secondaries}
+        : m_device{device}, m_owner{owner}, m_list{list}, m_targets{targets}, m_formats{formats}, m_width{width},
+          m_height{height}, m_takes_secondaries{takes_secondaries}
     {
+        m_viewport.Width = static_cast<float>(width);
+        m_viewport.Height = static_cast<float>(height);
+        m_viewport.MaxDepth = 1.0f;
+        m_scissor.right = static_cast<LONG>(width);
+        m_scissor.bottom = static_cast<LONG>(height);
     }
 
-    d3d12_render_pass_encoder::d3d12_render_pass_encoder(d3d12_render_pass_encoder& primary)
-        : m_device{primary.m_device}, m_list{nullptr}, m_formats{primary.m_formats}, m_width{primary.m_width},
-          m_height{primary.m_height}, m_primary{&primary}
+    d3d12_render_pass_encoder::d3d12_render_pass_encoder(d3d12_render_pass_encoder& primary,
+                                                         ID3D12GraphicsCommandList* list)
+        : d3d12_render_pass_encoder(primary.m_device,
+                                    nullptr,
+                                    list,
+                                    primary.m_targets,
+                                    primary.m_formats,
+                                    primary.m_width,
+                                    primary.m_height,
+                                    false)
     {
+        m_primary = &primary;
     }
 
-    bool d3d12_render_pass_encoder::deferred(std::function<void(d3d12_render_pass_encoder&)> command)
+    d3d12_render_pass_encoder::~d3d12_render_pass_encoder()
     {
-        if (m_primary == nullptr)
+        if (m_primary != nullptr && m_list != nullptr)
         {
-            return false;
+            // A secondary never executed: its list goes back unexecuted.
+            m_device.frame().discard(m_list);
         }
-        if (!m_ended)
+    }
+
+    void d3d12_render_pass_encoder::bind_targets()
+    {
+        if (m_list == nullptr)
         {
-            m_commands.push_back(std::move(command));
+            return;
         }
-        return true;
+        m_list->OMSetRenderTargets(m_targets.rtv_count,
+                                   m_targets.rtv_count != 0 ? m_targets.rtvs.data() : nullptr,
+                                   FALSE,
+                                   m_targets.dsv.ptr != 0 ? &m_targets.dsv : nullptr);
+        m_list->RSSetViewports(1, &m_viewport);
+        m_list->RSSetScissorRects(1, &m_scissor);
+        m_list->OMSetStencilRef(m_stencil_reference);
     }
 
     void d3d12_render_pass_encoder::set_pipeline(pipeline pipeline_handle)
     {
-        if (deferred([pipeline_handle](d3d12_render_pass_encoder& pass) { pass.set_pipeline(pipeline_handle); }) ||
-            m_list == nullptr)
+        if (m_list == nullptr)
         {
             return;
         }
@@ -526,9 +584,7 @@ namespace rendering_engine::gpu::backend::d3d12
                                                       size_t offset,
                                                       uint32_t stride_override)
     {
-        if (deferred([=](d3d12_render_pass_encoder& pass)
-                     { pass.set_vertex_buffer(slot, buffer_handle, offset, stride_override); }) ||
-            m_list == nullptr)
+        if (m_list == nullptr)
         {
             return;
         }
@@ -552,8 +608,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     void d3d12_render_pass_encoder::set_index_buffer(buffer buffer_handle, index_format format)
     {
-        if (deferred([=](d3d12_render_pass_encoder& pass) { pass.set_index_buffer(buffer_handle, format); }) ||
-            m_list == nullptr)
+        if (m_list == nullptr)
         {
             return;
         }
@@ -574,13 +629,6 @@ namespace rendering_engine::gpu::backend::d3d12
                                                    bind_group bind_group_handle,
                                                    std::span<const uint32_t> dynamic_offsets)
     {
-        if (m_primary != nullptr)
-        {
-            std::vector<uint32_t> offsets(dynamic_offsets.begin(), dynamic_offsets.end());
-            deferred([group, bind_group_handle, offsets = std::move(offsets)](d3d12_render_pass_encoder& pass)
-                     { pass.set_bind_group(group, bind_group_handle, offsets); });
-            return;
-        }
         if (m_list == nullptr ||
             !store_group(m_bindings, group, bind_group_handle, dynamic_offsets, "d3d12 render pass"))
         {
@@ -598,20 +646,11 @@ namespace rendering_engine::gpu::backend::d3d12
         bind_group_parameters(m_device, m_list, *m_pipeline, m_bindings.groups[group], group, true);
     }
 
-    void
-    d3d12_render_pass_encoder::push_constants(shader_stages stages, uint32_t offset, uint32_t size, const void* data)
+    void d3d12_render_pass_encoder::push_constants(shader_stages /*stages*/,
+                                                   uint32_t offset,
+                                                   uint32_t size,
+                                                   const void* data)
     {
-        if (m_primary != nullptr)
-        {
-            std::vector<std::byte> bytes(size);
-            if (data != nullptr)
-            {
-                std::memcpy(bytes.data(), data, size);
-            }
-            deferred([stages, offset, size, bytes = std::move(bytes)](d3d12_render_pass_encoder& pass)
-                     { pass.push_constants(stages, offset, size, bytes.data()); });
-            return;
-        }
         if (m_list == nullptr || data == nullptr || offset % 4 != 0 || size % 4 != 0 ||
             offset + size > m_bindings.push_words.size() * 4)
         {
@@ -645,8 +684,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     void d3d12_render_pass_encoder::set_viewport(int x, int y, int width, int height)
     {
-        if (deferred([=](d3d12_render_pass_encoder& pass) { pass.set_viewport(x, y, width, height); }) ||
-            m_list == nullptr)
+        if (m_list == nullptr)
         {
             return;
         }
@@ -657,14 +695,14 @@ namespace rendering_engine::gpu::backend::d3d12
         viewport.Height = static_cast<float>(height);
         viewport.MinDepth = 0.0f;
         viewport.MaxDepth = 1.0f;
+        m_viewport = viewport;
         m_list->RSSetViewports(1, &viewport);
         set_scissor(x, y, width, height);
     }
 
     void d3d12_render_pass_encoder::set_scissor(int x, int y, int width, int height)
     {
-        if (deferred([=](d3d12_render_pass_encoder& pass) { pass.set_scissor(x, y, width, height); }) ||
-            m_list == nullptr)
+        if (m_list == nullptr)
         {
             return;
         }
@@ -675,15 +713,12 @@ namespace rendering_engine::gpu::backend::d3d12
         rect.bottom = std::min(y + height, static_cast<int>(m_height));
         rect.right = std::max(rect.right, rect.left);
         rect.bottom = std::max(rect.bottom, rect.top);
+        m_scissor = rect;
         m_list->RSSetScissorRects(1, &rect);
     }
 
     void d3d12_render_pass_encoder::set_stencil_reference(uint32_t reference)
     {
-        if (deferred([reference](d3d12_render_pass_encoder& pass) { pass.set_stencil_reference(reference); }))
-        {
-            return;
-        }
         m_stencil_reference = reference;
         if (m_list != nullptr)
         {
@@ -696,9 +731,7 @@ namespace rendering_engine::gpu::backend::d3d12
                                          uint32_t first_vertex,
                                          uint32_t first_instance)
     {
-        if (deferred([=](d3d12_render_pass_encoder& pass)
-                     { pass.draw(vertex_count, instance_count, first_vertex, first_instance); }) ||
-            m_list == nullptr || m_pipeline == nullptr)
+        if (m_list == nullptr || m_pipeline == nullptr)
         {
             return;
         }
@@ -711,9 +744,7 @@ namespace rendering_engine::gpu::backend::d3d12
                                                  int32_t base_vertex,
                                                  uint32_t first_instance)
     {
-        if (deferred([=](d3d12_render_pass_encoder& pass)
-                     { pass.draw_indexed(index_count, instance_count, first_index, base_vertex, first_instance); }) ||
-            m_list == nullptr || m_pipeline == nullptr)
+        if (m_list == nullptr || m_pipeline == nullptr)
         {
             return;
         }
@@ -730,9 +761,7 @@ namespace rendering_engine::gpu::backend::d3d12
                                                                 uint32_t draw_count,
                                                                 uint32_t stride)
     {
-        if (deferred([=](d3d12_render_pass_encoder& pass)
-                     { pass.multi_draw_indexed_indirect(indirect_buffer, offset, draw_count, stride); }) ||
-            m_list == nullptr || m_pipeline == nullptr || draw_count == 0)
+        if (m_list == nullptr || m_pipeline == nullptr || draw_count == 0)
         {
             return;
         }
@@ -753,12 +782,7 @@ namespace rendering_engine::gpu::backend::d3d12
                                                                 uint32_t max_draw_count,
                                                                 uint32_t stride)
     {
-        if (deferred(
-                [=](d3d12_render_pass_encoder& pass) {
-                    pass.draw_indexed_indirect_count(
-                        indirect_buffer, offset, count_buffer, count_offset, max_draw_count, stride);
-                }) ||
-            m_list == nullptr || m_pipeline == nullptr || max_draw_count == 0)
+        if (m_list == nullptr || m_pipeline == nullptr || max_draw_count == 0)
         {
             return;
         }
@@ -785,7 +809,23 @@ namespace rendering_engine::gpu::backend::d3d12
             LOG_ERR("d3d12: begin_secondary: the pass was not begun for secondaries");
             return nullptr;
         }
-        return std::unique_ptr<render_pass_encoder>(new d3d12_render_pass_encoder(*this));
+        if (m_list == nullptr)
+        {
+            // The pass records nothing (no swapchain buffer): neither do
+            // its secondaries.
+            return std::unique_ptr<render_pass_encoder>(new d3d12_render_pass_encoder(*this, nullptr));
+        }
+        ID3D12GraphicsCommandList* list = m_device.frame().open_list();
+        if (list == nullptr)
+        {
+            LOG_ERR("d3d12: begin_secondary: no command list could be opened");
+            return nullptr;
+        }
+        m_device.bind_descriptor_heaps(list);
+        auto secondary = std::unique_ptr<d3d12_render_pass_encoder>(new d3d12_render_pass_encoder(*this, list));
+        // A secondary starts over the whole target, like a fresh pass.
+        secondary->bind_targets();
+        return secondary;
     }
 
     void d3d12_render_pass_encoder::execute_secondary(render_pass_encoder& secondary)
@@ -796,11 +836,28 @@ namespace rendering_engine::gpu::backend::d3d12
             LOG_ERR("d3d12: execute_secondary: the encoder is not a secondary of this pass");
             return;
         }
-        for (auto& command : other.m_commands)
+        if (!other.m_ended)
         {
-            command(*this);
+            LOG_ERR("d3d12: execute_secondary: the secondary was not ended");
+            return;
         }
-        other.m_commands.clear();
+        if (other.m_list == nullptr || m_list == nullptr || m_owner == nullptr)
+        {
+            return;
+        }
+        ID3D12GraphicsCommandList* inserted = other.m_list;
+        other.m_list = nullptr;
+        m_list = m_owner->splice(inserted);
+        if (m_list == nullptr)
+        {
+            return;
+        }
+        // The pass goes on in a new list: its targets and dynamic state
+        // are bound again, and its pipeline, groups and push constants
+        // with its next pipeline.
+        bind_targets();
+        m_pipeline = nullptr;
+        m_root = nullptr;
     }
 
     void d3d12_render_pass_encoder::end()

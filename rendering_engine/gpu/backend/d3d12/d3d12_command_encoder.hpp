@@ -18,15 +18,18 @@
  * signature and state, and keeps the groups and push constants bound so
  * a change of pipeline whose root signature differs re-binds them, as a
  * Vulkan pipeline-layout change keeps compatible sets. A secondary
- * encoder (a parallel pass's chunk) records its commands into a list of
- * its own, replayed into the pass on @c execute_secondary in order.
+ * encoder (a parallel pass's chunk) records into a command list of its
+ * own, opened on the main thread with the pass's targets bound; on
+ * @c execute_secondary the pass's list ends, the secondary's is queued
+ * after it, and the pass continues in a new list with its targets, its
+ * viewport and scissor bound again and its pipeline, groups and push
+ * constants bound again by its next draw.
  */
 
 #pragma once
 
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <vector>
 
@@ -62,11 +65,11 @@ namespace rendering_engine::gpu::backend::d3d12
         void write_timestamp(query_set set, uint32_t index) override;
 
         /**
-         * @brief Returns what the list moved out of its resting states and
-         *        hands the list over for execution; null when nothing was
-         *        recorded.
+         * @brief Returns what the recording moved out of its resting states
+         *        and hands its lists over for execution, in order; empty
+         *        when nothing was recorded.
          */
-        ID3D12GraphicsCommandList* finish();
+        std::vector<ID3D12GraphicsCommandList*> finish();
 
         /** @brief Whether the list renders into the swapchain's current buffer. */
         bool wrote_swapchain() const noexcept
@@ -76,6 +79,13 @@ namespace rendering_engine::gpu::backend::d3d12
 
         /** @brief The open list, opened (with the descriptor heaps bound) on first use. */
         ID3D12GraphicsCommandList* list();
+
+        /**
+         * @brief Ends the open list's part of the recording, queues @p inserted
+         *        (a parallel pass's secondary) after it, and opens the list
+         *        the recording continues in, which it returns.
+         */
+        ID3D12GraphicsCommandList* splice(ID3D12GraphicsCommandList* inserted);
 
         resource_state_tracker& states() noexcept
         {
@@ -90,6 +100,8 @@ namespace rendering_engine::gpu::backend::d3d12
     private:
         d3d12_device& m_device;
         ID3D12GraphicsCommandList* m_list{nullptr};
+        // Lists ended by a splice, in execution order, ahead of m_list.
+        std::vector<ID3D12GraphicsCommandList*> m_ended;
         resource_state_tracker m_states{};
         bool m_wrote_swapchain{false};
         uint32_t m_debug_depth{0};
@@ -110,20 +122,34 @@ namespace rendering_engine::gpu::backend::d3d12
         uint32_t push_end{0};
     };
 
+    /** @brief The views a render pass draws into, bound again on every list the pass records into. */
+    struct d3d12_pass_targets
+    {
+        std::array<D3D12_CPU_DESCRIPTOR_HANDLE, max_color_attachments> rtvs{};
+        uint32_t rtv_count{0};
+        D3D12_CPU_DESCRIPTOR_HANDLE dsv{0};
+    };
+
     class d3d12_render_pass_encoder final : public render_pass_encoder
     {
     public:
         /**
-         * @brief A pass recording into @p list over a target with
-         *        @p formats, @p width x @p height; a null @p list records
-         *        nothing.
+         * @brief A pass of @p owner recording into @p list, drawing into
+         *        @p targets with @p formats, @p width x @p height; a null
+         *        @p list records nothing.
          */
         d3d12_render_pass_encoder(d3d12_device& device,
+                                  d3d12_command_encoder* owner,
                                   ID3D12GraphicsCommandList* list,
+                                  const d3d12_pass_targets& targets,
                                   const attachment_formats& formats,
                                   uint32_t width,
                                   uint32_t height,
                                   bool takes_secondaries);
+        ~d3d12_render_pass_encoder() override;
+
+        d3d12_render_pass_encoder(const d3d12_render_pass_encoder&) = delete;
+        d3d12_render_pass_encoder& operator=(const d3d12_render_pass_encoder&) = delete;
 
         void set_pipeline(pipeline pipeline_handle) override;
         void set_vertex_buffer(uint32_t slot, buffer buffer_handle, size_t offset, uint32_t stride_override) override;
@@ -157,10 +183,13 @@ namespace rendering_engine::gpu::backend::d3d12
         void execute_secondary(render_pass_encoder& secondary) override;
         void end() override;
 
-        /** @brief The list the pass records into; null for a secondary or a pass that records nothing. */
+        /** @brief Binds the pass's targets, viewport, scissor and stencil reference on its list. */
+        void bind_targets();
+
+        /** @brief The list the pass records into now; null for a pass that records nothing. */
         ID3D12GraphicsCommandList* native_list() const noexcept
         {
-            return m_primary == nullptr ? m_list : nullptr;
+            return m_list;
         }
 
         const attachment_formats& formats() const noexcept
@@ -180,22 +209,23 @@ namespace rendering_engine::gpu::backend::d3d12
         }
 
     private:
-        // A secondary of @p primary: its commands are kept, not recorded.
-        d3d12_render_pass_encoder(d3d12_render_pass_encoder& primary);
+        // A secondary of @p primary, recording into @p list of its own.
+        d3d12_render_pass_encoder(d3d12_render_pass_encoder& primary, ID3D12GraphicsCommandList* list);
 
-        // Records now, or keeps @p command for the replay of a secondary.
-        bool deferred(std::function<void(d3d12_render_pass_encoder&)> command);
         void apply_group(uint32_t group);
         void apply_push_constants();
 
         d3d12_device& m_device;
+        d3d12_command_encoder* m_owner{nullptr};
         ID3D12GraphicsCommandList* m_list{nullptr};
+        d3d12_pass_targets m_targets{};
         attachment_formats m_formats{};
         uint32_t m_width{0};
         uint32_t m_height{0};
+        D3D12_VIEWPORT m_viewport{};
+        D3D12_RECT m_scissor{};
         bool m_takes_secondaries{false};
         d3d12_render_pass_encoder* m_primary{nullptr};
-        std::vector<std::function<void(d3d12_render_pass_encoder&)>> m_commands;
         d3d12_pipeline* m_pipeline{nullptr};
         ID3D12RootSignature* m_root{nullptr};
         d3d12_root_bindings m_bindings{};

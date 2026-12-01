@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -73,6 +74,13 @@ namespace rendering_engine::gpu::backend::d3d12
 
         /** @brief Closes @p list and executes it on the queue. @return false when it could not be closed. */
         bool execute(ID3D12GraphicsCommandList* list);
+
+        /**
+         * @brief Closes @p lists and executes them on the queue, in order, in
+         *        one submission. @return false when one could not be closed;
+         *        none is executed then.
+         */
+        bool execute(std::span<ID3D12GraphicsCommandList* const> lists);
 
         /** @brief Closes @p list without executing it and returns it to the pool. */
         void discard(ID3D12GraphicsCommandList* list);
