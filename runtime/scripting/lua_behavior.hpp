@@ -269,6 +269,22 @@
  *   subscription does: called from the mouse events, in the frame's input
  *   stage, so they keep working while the game is paused. Widgets need a
  *   running engine (a window and a renderer).
+ * - @c render — the renderer's scene-wide settings: @c set_fog(settings)
+ *   sets the distance fog from a table (@c mode, @c "linear" by default,
+ *   @c "exponential" or @c "none"; @c color, a linear @c vec3; @c near and
+ *   @c far for linear fog; @c density for exponential fog; and the height
+ *   fog's @c height_density, @c height_falloff and @c reference_height),
+ *   each entry left out keeping the engine's default, and @c set_fog(nil)
+ *   turns it off; @c create_sky([settings]) builds an image-based-lighting
+ *   environment from the procedural sky of
+ *   rendering_engine/lighting/procedural_sky.hpp (@c horizon, @c zenith,
+ *   @c ground, @c zenith_exponent, @c ground_exponent, @c sun_direction,
+ *   @c sun_color, @c sun_sharpness, @c sun_intensity, @c glow_sharpness,
+ *   @c glow_intensity and @c face_size, 256 texels by default) and returns
+ *   it; @c set_environment(environment) makes it the scene's background and
+ *   lit materials' ambient, and @c set_environment(nil) clears it. The
+ *   host keeps the environment set alive, so a script need not. Both need a
+ *   running renderer.
  * - @c engine — @c quit() asks the engine to quit, as closing the window
  *   does: the frame loop ends after the frame (and @c "quit" reaches the
  *   listeners in the next input stage).
