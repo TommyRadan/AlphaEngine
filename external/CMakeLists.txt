@@ -17,13 +17,8 @@
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
 #                 module registers before tonemap, with bloom switched off
 #                 through the renderer's pass API
-#   shadow_atlas_demo  shadow-casting point and spot lights moving over a
-#                 plaza of pillars and crates, each in tiles of the
-#                 shadow atlas
 #   stress_demo   65,536 instanced boxes in 64 chunks under three
 #                 shadow-casting lights, for the GPU-driven scene at scale
-#   views_demo    several cameras per frame: a security camera rendering
-#                 into a texture a monitor shows, and a split screen
 target_sources(alpha_game PRIVATE
     camera_module.cpp
     custom_material_demo_module.cpp
@@ -31,9 +26,7 @@ target_sources(alpha_game PRIVATE
     instanced_demo_module.cpp
     modules.cpp
     post_tint_demo_module.cpp
-    shadow_atlas_demo_module.cpp
     stress_demo_module.cpp
-    views_demo_module.cpp
 )
 
 # What the demo projects run on: AlphaEngine, which links every demo module.

@@ -3,5 +3,5 @@
     "version": 1,
     "name": "Shadow atlas",
     "content_root": "../../content",
-    "modules": ["camera", "exit", "shadow_atlas_demo"]
+    "startup_scene": "scenes/shadow_atlas.scene.json"
 }
