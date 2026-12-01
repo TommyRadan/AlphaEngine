@@ -44,8 +44,10 @@ namespace rendering_engine
          * When on, the scene pass jitters the projection matrix with a
          * Halton sub-pixel sequence and the @ref rendering_engine::taa_pass
          * accumulates the jittered frames into a stable, supersampled image
-         * (a neighbourhood colour clamp keeps moving content from ghosting).
-         * Read once during rendering-engine init.
+         * (a neighbourhood variance clip keeps moving content from
+         * ghosting). The value temporal AA starts with: the renderer
+         * switches it at runtime (@c renderer::set_post_settings,
+         * @c post_settings::taa).
          */
         bool temporal_aa{true};
 

@@ -295,6 +295,10 @@ namespace
         type["far_clip"] = sol::property(
             [](const camera_ref& self) { return self.perspective("far_clip").get_far_clip(); },
             [](const camera_ref& self, float value) { self.perspective("far_clip").set_far_clip(value); });
+        // A camera cut (runtime::camera_component::cut): the next frame
+        // blends in nothing from before it.
+        type["cut"] = [](const camera_ref& self)
+        { component_of<runtime::camera_component>(self.owner, "camera").cut(); };
     }
 
     void bind_rigidbody(sol::table& types)

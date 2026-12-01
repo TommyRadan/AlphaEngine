@@ -117,6 +117,28 @@ namespace runtime
         /** @brief The camera's world matrix under @p owner: the node's world matrix times the offset. */
         core::math::mat4 world_matrix(const node& owner) const;
 
+        /**
+         * @brief Marks a camera cut: the view jumps (a cutscene shot, a
+         *        teleport, a respawn), so the next frame drawn through this
+         *        camera blends in nothing from before it.
+         *
+         * The temporal-AA history restarts and the motion vectors report no
+         * motion for that frame, so a cut leaves no smear of the previous
+         * shot. Moving the camera without a cut keeps reprojecting, which is
+         * right for continuous motion however fast. Takes effect at the next
+         * render extraction; cuts made within one frame count as one.
+         */
+        void cut() noexcept
+        {
+            ++m_cut_revision;
+        }
+
+        /** @brief How many times @ref cut was called; the proxy carries it as its cut revision. */
+        uint64_t cut_revision() const noexcept
+        {
+            return m_cut_revision;
+        }
+
     private:
         std::unique_ptr<rendering_engine::camera> m_camera;
         core::transform m_offset;
@@ -131,5 +153,9 @@ namespace runtime
         uint64_t m_node_version{0};
         uint64_t m_offset_version{0};
         uint64_t m_aspect_revision{0};
+
+        // The cut count @ref cut advances and the extraction copies into the
+        // proxy.
+        uint64_t m_cut_revision{0};
     };
 } // namespace runtime

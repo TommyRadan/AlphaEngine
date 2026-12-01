@@ -298,13 +298,19 @@ namespace rendering_engine
             rebuild_bind_groups(current, velocity, depth);
         }
 
-        // The history belongs to the camera it was accumulated from. A
-        // frame with no camera, or with a different one, restarts it so
-        // nothing ghosts against a stale image.
-        if (ctx.active_camera == nullptr || ctx.active_camera_handle != m_history.camera)
+        // The history belongs to the camera it was accumulated from and to
+        // the frame before this one. A frame with no camera or with a
+        // different one, a camera cut, or the first frame after temporal AA
+        // was switched back on (the pass did not run the frame before)
+        // restarts it, so nothing ghosts against a stale image.
+        const bool followed_last_frame =
+            m_history.last_frame.has_value() && *m_history.last_frame + 1 == ctx.frame_index;
+        if (ctx.active_camera == nullptr || ctx.active_camera_handle != m_history.camera || ctx.camera_cut ||
+            !followed_last_frame)
         {
             m_history.valid = false;
         }
+        m_history.last_frame = ctx.frame_index;
         m_history.camera = ctx.active_camera != nullptr ? ctx.active_camera_handle : camera_proxy_handle{};
 
         const float feedback = m_history.valid ? ctx.post.taa.feedback : 0.0f;

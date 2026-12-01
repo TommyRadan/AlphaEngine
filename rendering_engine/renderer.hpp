@@ -25,6 +25,7 @@
 #include <rendering_engine/passes/pass_list.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
 #include <rendering_engine/passes/transient_pool.hpp>
+#include <rendering_engine/passes/view_history.hpp>
 #include <rendering_engine/post_settings.hpp>
 #include <rendering_engine/render_services.hpp>
 #include <rendering_engine/render_stats.hpp>
@@ -320,12 +321,13 @@ namespace rendering_engine
          * @ref render so each post pass can read the fields it owns
          * (rewriting its own UBO only when a value actually changed; the
          * tonemap pass takes @c exposure and @c tonemap_op from here too).
-         * @c taa.enabled is read-only in practice: it reports whether the
-         * TAA pass is in the list and enabled (@ref init registers it from
-         * @c rendering_engine::graphics_settings::temporal_aa and the
-         * drawable size), so whatever this is called with is overwritten
-         * with the truth before it is stored — @ref get_post_settings always
-         * reports it. A new @c grading.lut path is loaded through
+         * @c taa.enabled switches temporal AA at runtime: it enables or
+         * disables the TAA pass, and the projection jitter and the velocity
+         * pass's work follow from the next frame; FXAA, the alternative,
+         * applies while it is off. @ref init starts it from
+         * @c rendering_engine::graphics_settings::temporal_aa. A degenerate
+         * drawable registers no TAA pass, so the stored value is what really
+         * runs, which @ref get_post_settings reports. A new @c grading.lut path is loaded through
          * the asset cache at the top of the next @ref render (the cache is
          * only up once the engine has finished initialising). See
          * @ref post_settings for why scene-wide fog (@ref set_fog) is not
@@ -640,16 +642,12 @@ namespace rendering_engine
         // and drives the temporal-AA jitter sequence.
         uint64_t m_frame_index{0};
 
-        // Temporal-AA bookkeeping carried from one @ref render to the
-        // next: the jitter the last frame was rasterised with, the last
-        // camera frame's unjittered view-projection and the camera it
-        // belonged to. The matrix is published as
-        // frame_context::prev_view_projection only when the next frame is
-        // drawn by that same camera; a no-camera frame clears it.
-        core::math::vec2 m_prev_jitter{0.0f, 0.0f};
-        core::math::mat4 m_prev_view_projection{};
-        bool m_has_prev_view_projection{false};
-        camera_proxy_handle m_prev_camera{};
+        // Temporal bookkeeping carried from one @ref render to the next,
+        // for the one view the renderer draws: the jitter, the camera and
+        // its unjittered view-projection and cut count (see
+        // @ref view_history), published as frame_context::prev_jitter,
+        // prev_view_projection and camera_cut.
+        view_history m_view_history{};
 
         // The enabled light proxies of the frame being rendered, in packing
         // order; refilled by every @ref render and published as

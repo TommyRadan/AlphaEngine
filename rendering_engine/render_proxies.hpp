@@ -151,5 +151,11 @@ namespace rendering_engine
         int priority{0};
         bool main{false};
         bool enabled{true};
+
+        // How many times the camera was cut (@c runtime::camera_component::cut):
+        // a frame whose count moved since the previous frame drawn through
+        // this camera reprojects nothing from before it — the temporal-AA
+        // history restarts and the motion vectors report no motion.
+        uint64_t cut_revision{0};
     };
 } // namespace rendering_engine

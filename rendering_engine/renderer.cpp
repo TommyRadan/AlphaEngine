@@ -135,8 +135,7 @@ namespace
         settings.grading.lut = source.grading_lut;
         settings.grading.intensity = source.grading_intensity;
 
-        // taa.enabled is overwritten by set_post_settings with the pass's
-        // real presence (graphics.temporal_aa decides that); only the
+        // taa.enabled starts from graphics.temporal_aa (see init); the
         // feedback is a post setting.
         settings.taa.feedback = source.taa_feedback;
         settings.fxaa.enabled = source.fxaa;
@@ -211,14 +210,13 @@ void rendering_engine::renderer::init(const render_services& services)
     services.device->prewarm_attachment_formats(gpu::attachment_formats::depth_only(scene_depth_format));
     services.device->prewarm_attachment_formats(gpu::attachment_formats::backbuffer(false));
 
-    // Temporal AA is decided once, up front: it decides whether the TAA
-    // pass is registered, which gates the projection jitter the scene pass
-    // applies (and the unjittered overlay group it builds for the debug
-    // pass) and the velocity pass. Off when the setting is off or the
-    // drawable is degenerate, in which case the LDR target flows straight
-    // into FXAA.
+    // The TAA pass is registered whenever the drawable is not degenerate,
+    // and graphics.temporal_aa is only whether it starts enabled:
+    // set_post_settings switches it at runtime, and the projection jitter
+    // the scene pass applies and the velocity pass's work follow it frame
+    // by frame.
     const graphics_settings graphics = services.graphics != nullptr ? *services.graphics : graphics_settings{};
-    const bool taa_enabled = graphics.temporal_aa && width != 0 && height != 0;
+    const bool taa_available = width != 0 && height != 0;
 
     // Construct the built-in passes first — each pass owns the
     // per-frame bind-group layout its matching material reads at
@@ -245,7 +243,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // per-frame selection keeps to.
     m_local_light_budget = std::max(graphics.local_light_budget, 1u);
     auto scene = std::make_unique<scene_pass>(
-        device, services.jobs, &m_render_stats, taa_enabled, parallel_draw_threshold, m_local_light_budget);
+        device, services.jobs, &m_render_stats, parallel_draw_threshold, m_local_light_budget);
     // The optional depth pre-pass lays the opaque depth down over the
     // scene pass's own draw list and per-frame group. It is always
     // registered and records nothing while disabled, so set_depth_prepass
@@ -290,7 +288,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // scene colour, so motion blur, bloom, auto exposure and tonemap all
     // see the resolved image.
     std::unique_ptr<taa_pass> taa;
-    if (taa_enabled)
+    if (taa_available)
     {
         taa = std::make_unique<taa_pass>(device, width, height);
     }
@@ -375,9 +373,10 @@ void rendering_engine::renderer::init(const render_services& services)
 
     // Start the post chain from the persisted values core::load_settings
     // resolved (settings.json, ALPHAENGINE_* variables, command line).
-    // set_post_settings overwrites post_settings::taa.enabled with whether
-    // the TAA pass runs.
-    set_post_settings(startup_post_settings(services.post != nullptr ? *services.post : post_process_settings{}));
+    // Temporal AA starts as graphics.temporal_aa says.
+    post_settings startup = startup_post_settings(services.post != nullptr ? *services.post : post_process_settings{});
+    startup.taa.enabled = graphics.temporal_aa;
+    set_post_settings(startup);
 
     // The swapchain image and the colour-grading table are valid at frame
     // start without an in-frame producer, so they are imported; every
@@ -438,8 +437,7 @@ void rendering_engine::renderer::quit()
     m_resources.clear();
     m_pass_list_changed = false;
     m_overlay = nullptr;
-    m_prev_camera = {};
-    m_has_prev_view_projection = false;
+    m_view_history = view_history{};
     m_frame_lights.clear();
     m_view_lights.clear();
 
@@ -631,12 +629,13 @@ void rendering_engine::renderer::render()
     const bool temporal_aa = temporal_aa_active();
     ctx.jitter =
         temporal_aa ? taa_jitter_ndc(m_frame_index, m_target_width, m_target_height) : core::math::vec2{0.0f, 0.0f};
-    ctx.prev_jitter = m_prev_jitter;
     // The previous frame's unjittered view-projection is only meaningful
-    // if that frame was drawn by this same camera.
-    ctx.has_prev_view_projection =
-        m_has_prev_view_projection && ctx.active_camera != nullptr && ctx.active_camera_handle == m_prev_camera;
-    ctx.prev_view_projection = ctx.has_prev_view_projection ? m_prev_view_projection : core::math::mat4{};
+    // if that frame was drawn by this same camera with no cut in between.
+    const view_reprojection reprojection = m_view_history.begin(ctx.active_camera, ctx.active_camera_handle);
+    ctx.prev_jitter = reprojection.previous_jitter;
+    ctx.has_prev_view_projection = reprojection.has_previous;
+    ctx.prev_view_projection = reprojection.previous_view_projection;
+    ctx.camera_cut = reprojection.cut;
     ctx.fog = m_world.fog();
     ctx.depth_prepass = m_depth_prepass_enabled;
     m_post_settings.taa.enabled = temporal_aa;
@@ -737,17 +736,7 @@ void rendering_engine::renderer::render()
     // reprojection: the unjittered view-projection (the scene pass applies
     // the jitter on top of the camera's own matrices) and the camera it
     // came from. A no-camera frame leaves nothing to reproject against.
-    if (ctx.active_camera != nullptr)
-    {
-        m_prev_view_projection = ctx.active_camera->projection * ctx.active_camera->view;
-        m_has_prev_view_projection = true;
-    }
-    else
-    {
-        m_has_prev_view_projection = false;
-    }
-    m_prev_camera = ctx.active_camera != nullptr ? ctx.active_camera_handle : camera_proxy_handle{};
-    m_prev_jitter = ctx.jitter;
+    m_view_history.end(ctx.active_camera, ctx.active_camera_handle, ctx.jitter);
     ++m_frame_index;
 
     // Close the frame: the device presents the swapchain image it
@@ -1027,10 +1016,11 @@ void rendering_engine::renderer::set_post_settings(const post_settings& settings
 {
     m_post_settings = settings;
 
-    // Whether temporal AA runs follows the TAA pass (registered at init
-    // from graphics.temporal_aa, and enabled): a caller cannot flip it
-    // from here, so the stored value always mirrors reality rather than
-    // whatever was requested.
+    // Temporal AA runs while its pass does: switching it switches the pass,
+    // which also starts or stops the projection jitter and the velocity
+    // pass's work from the next frame. A degenerate drawable registers no
+    // TAA pass, so the stored value reports what really runs.
+    set_pass_enabled(builtin_passes::taa, settings.taa.enabled);
     m_post_settings.taa.enabled = temporal_aa_active();
 }
 

@@ -390,7 +390,13 @@ namespace rendering_engine
             core::math::vec4{object_velocity_depth_tolerance, object_velocity_depth_bias, 0.0f, 0.0f};
         m_reproj_offset = gpu::upload(gpu, &block, reproj_ubo_size).dynamic_offset();
 
-        collect_moved_draws(ctx);
+        // Across a camera cut nothing reprojects: the camera reports no
+        // motion (the renderer gives no previous view-projection) and the
+        // draws' previous placements belong to before the cut.
+        if (!ctx.camera_cut)
+        {
+            collect_moved_draws(ctx);
+        }
 
         // Bind this frame's scene depth. The handle is stable today, but a
         // resized scene target swaps its attachment, so compare against the

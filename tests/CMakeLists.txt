@@ -57,8 +57,10 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/ui_layout_tests.cpp
     rendering_engine/ui_paint_order_tests.cpp
     rendering_engine/upload_ring_tests.cpp
+    rendering_engine/view_history_tests.cpp
     rendering_engine/vulkan_negotiate_tests.cpp
     runtime/behavior_tests.cpp
+    runtime/camera_cut_tests.cpp
     runtime/game_module_tests.cpp
     runtime/node_handle_tests.cpp
     runtime/physics_world_tests.cpp

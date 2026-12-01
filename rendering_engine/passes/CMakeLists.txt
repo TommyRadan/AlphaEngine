@@ -39,6 +39,8 @@ target_sources(alpha_render PRIVATE
     ui_pass.hpp
     view_globals.cpp
     view_globals.hpp
+    view_history.cpp
+    view_history.hpp
 )
 
 add_subdirectory(post)

@@ -100,6 +100,7 @@ void runtime::camera_component::extract(const node& owner)
     proxy->priority = m_camera->get_priority();
     proxy->main = m_camera->is_main();
     proxy->enabled = m_camera->is_enabled();
+    proxy->cut_revision = m_cut_revision;
 
     const uint64_t node_version = owner.world_version();
     const uint64_t offset_version = m_offset.get_version();

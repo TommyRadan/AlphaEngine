@@ -112,10 +112,11 @@ namespace rendering_engine
         // @p stats is filled with this frame's draw statistics each record();
         // non-owning, owned by the renderer and surfaced to the debug
         // overlay. May be null to disable stats collection.
-        // @p taa_jitter says whether the renderer will publish a temporal-AA
-        // jitter through @ref frame_context::jitter: the pass then applies
-        // it to the projection it uploads and uploads an unjittered twin of
-        // the view block for the overlay (see @ref m_overlay_frame_offsets).
+        // While temporal AA runs (@c frame_context::post.taa.enabled, which
+        // can change from frame to frame) the pass applies the jitter the
+        // renderer publishes in @ref frame_context::jitter to the
+        // projection it uploads, and uploads an unjittered twin of the view
+        // block for the overlay (see @ref m_overlay_frame_offsets).
         // @p parallel_draw_threshold is the draw count above which a frame
         // is recorded in parallel, and the fewest draws per chunk (see the
         // class comment); 0 keeps every frame serial. The chunks record on
@@ -126,7 +127,6 @@ namespace rendering_engine
         scene_pass(gpu::device& device,
                    core::job_pool* jobs,
                    render_stats* stats,
-                   bool taa_jitter,
                    uint32_t parallel_draw_threshold,
                    uint32_t local_light_budget);
         ~scene_pass() override;
@@ -308,15 +308,6 @@ namespace rendering_engine
         // Owned by the renderer, which outlives the pass. Null
         // disables collection.
         render_stats* m_stats{nullptr};
-
-        // Temporal-AA projection jitter. When set, each prepare() offsets
-        // the camera projection by the sub-pixel jitter the renderer
-        // published in frame_context::jitter (a Halton step computed from
-        // the live target size) before uploading it, so consecutive frames
-        // sample the scene at slightly different positions for the
-        // @ref taa_pass to accumulate. Decided at construction because the
-        // overlay bind group only exists when jitter runs.
-        bool m_taa_jitter{false};
 
         // Reused across frames so the underlying allocation persists.
         // The sorted list and, in the same order, the pipelines each item

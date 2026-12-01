@@ -27,9 +27,7 @@ namespace editor
     // written back through renderer::set_post_settings, the same path
     // any other caller would use, so it takes effect on the next
     // recorded frame (tonemap immediately, since its setters rewrite
-    // their UBO on the spot). TAA's own enabled checkbox is shown
-    // disabled: the pass is only ever brought up once, at init, from
-    // graphics.temporal_aa (see post_settings::taa's doc comment).
+    // their UBO on the spot), temporal AA's switch included.
     // The panel edits the live settings only: core::load_settings has no
     // save path, so the startup values stay whatever settings.json,
     // the environment and the command line resolved.
@@ -131,18 +129,15 @@ namespace editor
             changed |= ImGui::SliderFloat("Strength", &settings.bloom.strength, 0.0f, 2.0f);
 
             ImGui::SeparatorText("Temporal AA");
-            bool taa_enabled = settings.taa.enabled;
-            ImGui::BeginDisabled(true);
-            ImGui::Checkbox("Enabled##taa", &taa_enabled);
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered())
-            {
-                ImGui::SetTooltip("Fixed at startup by graphics.temporal_aa");
-            }
+            changed |= ImGui::Checkbox("Enabled##taa", &settings.taa.enabled);
             changed |= ImGui::SliderFloat("Feedback", &settings.taa.feedback, 0.0f, 0.99f);
 
             ImGui::SeparatorText("FXAA");
+            // FXAA is the alternative to temporal AA: it applies only while
+            // temporal AA is off.
+            ImGui::BeginDisabled(settings.taa.enabled);
             changed |= ImGui::Checkbox("Enabled##fxaa", &settings.fxaa.enabled);
+            ImGui::EndDisabled();
         }
         ImGui::End();
 
