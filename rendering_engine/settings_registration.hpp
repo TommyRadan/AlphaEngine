@@ -20,6 +20,7 @@ namespace rendering_engine
     struct camera_settings;
     struct shadow_settings;
     struct post_process_settings;
+    struct streaming_settings;
 
     /**
      * @brief Registers @ref graphics_settings, @ref camera_settings and @ref shadow_settings against
@@ -31,6 +32,9 @@ namespace rendering_engine
                            graphics_settings& graphics,
                            camera_settings& camera,
                            shadow_settings& shadows);
+
+    /** @brief Registers @ref streaming_settings, the @c streaming section, against @p registry. */
+    void register_streaming_settings(core::settings_registry& registry, streaming_settings& streaming);
 
     /** @brief Registers @ref post_process_settings against @p registry. See @ref register_settings. */
     void register_post_settings(core::settings_registry& registry, post_process_settings& post);

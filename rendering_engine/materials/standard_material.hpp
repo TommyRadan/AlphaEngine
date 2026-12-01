@@ -227,6 +227,8 @@ namespace rendering_engine
         // whether it rebuilt.
         bool refresh_texture_assets() override;
 
+        void collect_texture_assets(std::vector<const texture_asset*>& out) const override;
+
     protected:
         // Opacity lives in the parameter block, so a base params change
         // re-uploads it.

@@ -17,6 +17,7 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <span>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -34,6 +35,7 @@
 #include <rendering_engine/resources/mesh_arena.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
+#include <rendering_engine/resources/texture_streamer.hpp>
 
 namespace assets
 {
@@ -182,6 +184,22 @@ namespace rendering_engine
          *        waits for every read it queued.
          */
         void set_io(core::async_io* io);
+
+        /**
+         * @brief How cooked textures stream (@ref texture_streamer), from
+         *        the next @ref init on; streaming is off until set.
+         */
+        void set_streaming(const streaming_settings& settings);
+
+        /**
+         * @brief One frame of texture streaming (@ref texture_streamer::update):
+         *        @p demands says how large each texture is drawn this frame.
+         *        Main thread, before the renderer records the frame.
+         */
+        void update_streaming(std::span<const texture_demand> demands);
+
+        /** @brief What the texture streamer holds and did in the latest @ref update_streaming. */
+        const streaming_stats& streaming() const noexcept;
 
         /**
          * @brief Returns the texture decoded from @p path, loading it on a miss.
@@ -477,6 +495,12 @@ namespace rendering_engine
         // The file to read for @p path: its cooked file, or @p path itself.
         std::filesystem::path readable_file(const std::filesystem::path& path) const;
 
+        // The texture @p file (what @p path reads, @ref readable_file) as a
+        // streamed texture when streaming is on and it can stream; null for
+        // the caller to load it whole.
+        std::shared_ptr<texture_asset>
+        load_streamed(const std::filesystem::path& file, const std::filesystem::path& path, assets::color_space space);
+
         // The path @p id names in the database, or, logged, one no file has.
         std::filesystem::path path_for(const core::guid& id) const;
 
@@ -566,6 +590,8 @@ namespace rendering_engine
         // Asynchronous loading.
         core::job_pool* m_jobs{nullptr};
         core::async_io* m_io{nullptr};
+        streaming_settings m_streaming_settings{.enabled = false};
+        texture_streamer m_streamer;
         std::shared_ptr<texture_asset> m_placeholder;
         mutable std::mutex m_pending_mutex;
         std::condition_variable m_pending_changed;

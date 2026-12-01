@@ -15,6 +15,7 @@
 #include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/post_process_settings.hpp>
+#include <rendering_engine/resources/streaming_settings.hpp>
 
 namespace rendering_engine
 {
@@ -256,6 +257,45 @@ namespace rendering_engine
                     static_cast<double>(s.bias),
                     static_cast<double>(s.slope_bias),
                     s.pcf_kernel);
+            });
+    }
+
+    void register_streaming_settings(core::settings_registry& registry, streaming_settings& streaming)
+    {
+        core::typed_section<streaming_settings> section = core::add_typed_section(registry, "streaming", streaming);
+        section.add_flag("enabled", &streaming_settings::enabled)
+            .with_env("ALPHAENGINE_TEXTURE_STREAMING")
+            .with_cli("--texture-streaming")
+            .with_help("  --texture-streaming <on|off>\n"
+                       "                           stream the mips of cooked textures by screen size\n");
+        section
+            .add_count("texture_budget_mb",
+                       &streaming_settings::texture_budget_mb,
+                       1,
+                       streaming_settings::max_texture_budget_mb)
+            .with_env("ALPHAENGINE_TEXTURE_BUDGET")
+            .with_cli("--texture-budget")
+            .with_help("  --texture-budget <MiB>   texture memory the streamed textures may hold\n");
+        section.add_count("floor_size", &streaming_settings::floor_size, 1, streaming_settings::max_floor_size)
+            .with_env("ALPHAENGINE_TEXTURE_STREAMING_FLOOR");
+        section
+            .add_count("upload_kb_per_frame",
+                       &streaming_settings::upload_kb_per_frame,
+                       64,
+                       streaming_settings::max_upload_kb_per_frame)
+            .with_env("ALPHAENGINE_TEXTURE_UPLOAD_KB");
+        section.add_count(
+            "max_pending_reads", &streaming_settings::max_pending_reads, 1, streaming_settings::max_max_pending_reads);
+        section.set_log_resolved(
+            [](const streaming_settings& s)
+            {
+                LOG_INF("Streaming settings resolved: enabled=%s texture_budget_mb=%u floor_size=%u "
+                        "upload_kb_per_frame=%u max_pending_reads=%u",
+                        core::on_off(s.enabled),
+                        s.texture_budget_mb,
+                        s.floor_size,
+                        s.upload_kb_per_frame,
+                        s.max_pending_reads);
             });
     }
 

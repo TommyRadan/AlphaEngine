@@ -14,6 +14,7 @@ namespace core
 namespace rendering_engine
 {
     struct renderer;
+    struct streaming_stats;
 } // namespace rendering_engine
 
 namespace runtime
@@ -44,9 +45,11 @@ namespace runtime
          *        screenshot's frame, the screenshot.
          *
          * @param render_ms CPU time of the frame's @c renderer::render call, in milliseconds.
+         * @param streaming What the texture streamer holds and did this frame.
          */
         void after_frame(unsigned int frame_number,
                          rendering_engine::renderer& renderer,
+                         const rendering_engine::streaming_stats& streaming,
                          const scheduler& systems,
                          const core::time& clock,
                          double render_ms);

@@ -48,6 +48,17 @@ namespace rendering_engine
         rebuild_declared_bind_group();
     }
 
+    void material::collect_texture_assets(std::vector<const texture_asset*>& out) const
+    {
+        for (const texture_binding& binding : m_texture_bindings)
+        {
+            if (binding.asset != nullptr)
+            {
+                out.push_back(binding.asset.get());
+            }
+        }
+    }
+
     material::~material()
     {
         // Instances are released while the device is live (before

@@ -217,6 +217,22 @@ namespace rendering_engine
         m_device = &device;
         m_renderer = &renderer;
         m_mesh_arena = std::make_shared<mesh_arena>(device);
+        m_streamer.init(device, m_io, m_streaming_settings);
+    }
+
+    void asset_cache::set_streaming(const streaming_settings& settings)
+    {
+        m_streaming_settings = settings;
+    }
+
+    void asset_cache::update_streaming(std::span<const texture_demand> demands)
+    {
+        m_streamer.update(demands);
+    }
+
+    const streaming_stats& asset_cache::streaming() const noexcept
+    {
+        return m_streamer.stats();
     }
 
     void asset_cache::quit()
@@ -224,6 +240,7 @@ namespace rendering_engine
         LOG_INF("Quit Asset Cache");
 
         disable_hot_reload();
+        m_streamer.quit();
 
         // Jobs still running finish on their workers (they never touch the
         // device), then are dropped unresolved: a loading texture keeps the
@@ -309,9 +326,16 @@ namespace rendering_engine
             }
         }
 
-        // Miss: decode the file (throws on failure) and upload it once. Only
-        // a KTX2 file needs to know what the device samples.
+        // Miss: a cooked texture streams; anything else is decoded (throws on
+        // failure) and uploaded once. Only a KTX2 file needs to know what
+        // the device samples.
         const std::filesystem::path file = readable_file(path);
+        if (std::shared_ptr<texture_asset> streamed = load_streamed(file, path, space))
+        {
+            std::unique_lock lock{m_mutex};
+            m_textures[key] = streamed;
+            return streamed;
+        }
         const assets::decoded_texture decoded = assets::decode_texture_file(
             file, space, assets::is_ktx2_path(file) ? compressed_support() : assets::compressed_format_support{});
         const std::string label = core::os::path_to_utf8(path);
@@ -324,6 +348,17 @@ namespace rendering_engine
         std::unique_lock lock{m_mutex};
         m_textures[key] = asset;
         return asset;
+    }
+
+    std::shared_ptr<texture_asset> asset_cache::load_streamed(const std::filesystem::path& file,
+                                                              const std::filesystem::path& path,
+                                                              assets::color_space space)
+    {
+        if (!m_streamer.enabled() || !assets::is_ktx2_path(file))
+        {
+            return nullptr;
+        }
+        return m_streamer.try_load(file, space, core::os::path_to_utf8(path));
     }
 
     std::shared_ptr<texture_asset> asset_cache::placeholder_texture()
@@ -551,8 +586,20 @@ namespace rendering_engine
             }
         }
 
-        // Miss: hand out an asset that stands in on the placeholder and queue
-        // the decode. The upload happens in pump(), on the main thread.
+        // Miss: a cooked texture streams, loading its smallest levels now.
+        if (std::shared_ptr<texture_asset> streamed = load_streamed(readable_file(path), path, space))
+        {
+            std::unique_lock lock{m_mutex};
+            if (auto existing = find_live(m_textures, key))
+            {
+                return existing;
+            }
+            m_textures[key] = streamed;
+            return streamed;
+        }
+
+        // Otherwise hand out an asset that stands in on the placeholder and
+        // queue the decode. The upload happens in pump(), on the main thread.
         const std::shared_ptr<texture_asset> placeholder = placeholder_texture();
         auto asset = std::make_shared<texture_asset>(device());
         asset->texture = placeholder->texture;
