@@ -217,6 +217,22 @@ namespace rendering_engine::gpu::backend::vulkan
         m_buffers.remove(handle.id);
     }
 
+    bool vk_device::read_buffer(buffer buffer_handle, void* out, size_t size, size_t offset)
+    {
+        const vk_buffer* record = m_buffers.lookup(buffer_handle.id);
+        // Only a single, mapped copy: a dynamic_data buffer's copies hold
+        // what the host wrote, and a static one is not mapped.
+        if (record == nullptr || record->mapped == nullptr || record->region_count != 1 || offset > record->size ||
+            size > record->size - offset)
+        {
+            return false;
+        }
+        // The memory is host-coherent, so what a finished frame's copy
+        // wrote is visible without an invalidate.
+        std::memcpy(out, static_cast<const uint8_t*>(record->mapped) + offset, size);
+        return true;
+    }
+
     void vk_device::write_buffer(buffer handle, const void* data, size_t size, size_t offset)
     {
         auto* record = m_buffers.lookup(handle.id);
