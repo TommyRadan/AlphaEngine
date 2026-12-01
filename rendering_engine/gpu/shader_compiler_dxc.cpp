@@ -25,6 +25,9 @@
 #include <unknwn.h>
 
 #include <dxc/dxcapi.h>
+
+// ID3D12ShaderReflection, the reflection of a DXIL container.
+#include <d3d12shader.h>
 #else
 // Outside Windows dxcapi.h brings its own COM declarations (WinAdapter.h),
 // with __uuidof emulated in standard C++. Older releases of the header (the
@@ -47,6 +50,7 @@ extern "C" int _NSGetExecutablePath(char* buffer, uint32_t* size);
 #endif
 
 #include <core/log.hpp>
+#include <rendering_engine/gpu/shader_dxil_rewrite.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
 
 namespace rendering_engine::gpu::detail
@@ -525,6 +529,19 @@ namespace rendering_engine::gpu::detail
 #endif
         };
 
+        // The arguments every DXIL compile passes besides its name, profile
+        // and entry point. A tools build adds the debug information a
+        // graphics debugger (PIX) maps the code back to HLSL with, embedded
+        // in the container.
+        constexpr const wchar_t* dxil_arguments[] = {
+            L"-HV",
+            L"2021",
+#if defined(ALPHAENGINE_TOOLS)
+            L"-Zi",
+            L"-Qembed_debug",
+#endif
+        };
+
         std::string blob_text(IDxcBlobUtf8* blob)
         {
             if (blob == nullptr || blob->GetStringLength() == 0)
@@ -535,15 +552,159 @@ namespace rendering_engine::gpu::detail
         }
     } // namespace
 
-    dxc_output compile_with_dxc(std::string_view source,
+    namespace
+    {
+        // What one run of the compiler gave: the output asked for, and the
+        // diagnostics.
+        struct dxc_run
+        {
+            bool succeeded{false};
+            com_ptr<IDxcBlob> output;
+            std::string diagnostics;
+        };
+
+        dxc_run run_dxc(std::string_view source, const std::vector<std::wstring>& owned, DXC_OUT_KIND kind)
+        {
+            thread_compiler& dxc = compiler_for_this_thread();
+            std::vector<LPCWSTR> arguments;
+            arguments.reserve(owned.size());
+            for (const std::wstring& argument : owned)
+            {
+                arguments.push_back(argument.c_str());
+            }
+
+            DxcBuffer buffer{};
+            buffer.Ptr = source.data();
+            buffer.Size = source.size();
+            buffer.Encoding = DXC_CP_UTF8;
+
+            library_include_handler includes{*dxc.utils.get()};
+            com_ptr<IDxcResult> result;
+            const HRESULT compiled = dxc.compiler->Compile(&buffer,
+                                                           arguments.data(),
+                                                           static_cast<UINT32>(arguments.size()),
+                                                           &includes,
+                                                           __uuidof(IDxcResult),
+                                                           result.put());
+            dxc_run run;
+            if (FAILED(compiled) || !result)
+            {
+                run.diagnostics = "DXC could not run the compile";
+                return run;
+            }
+            com_ptr<IDxcBlobUtf8> errors;
+            if (result->HasOutput(DXC_OUT_ERRORS))
+            {
+                result->GetOutput(DXC_OUT_ERRORS, __uuidof(IDxcBlobUtf8), errors.put(), nullptr);
+            }
+            run.diagnostics = blob_text(errors.get());
+            HRESULT status = S_OK;
+            result->GetStatus(&status);
+            if (FAILED(status))
+            {
+                return run;
+            }
+            if (FAILED(result->GetOutput(kind, __uuidof(IDxcBlob), run.output.put(), nullptr)) || !run.output ||
+                run.output->GetBufferSize() == 0)
+            {
+                return run;
+            }
+            run.succeeded = true;
+            return run;
+        }
+
+        void add_defines(std::vector<std::wstring>& owned, const shader_defines& defines)
+        {
+            for (const auto& [define, value] : defines)
+            {
+                owned.emplace_back(L"-D");
+                std::string definition = define;
+                if (!value.empty())
+                {
+                    definition += '=';
+                    definition += value;
+                }
+                owned.push_back(widen(definition));
+            }
+        }
+
+        dxc_output to_words(dxc_run run, const char* empty_message)
+        {
+            dxc_output output;
+            output.diagnostics = std::move(run.diagnostics);
+            if (!run.succeeded || run.output->GetBufferSize() % sizeof(uint32_t) != 0)
+            {
+                if (output.diagnostics.empty())
+                {
+                    output.diagnostics = empty_message;
+                }
+                return output;
+            }
+            output.code.resize(run.output->GetBufferSize() / sizeof(uint32_t));
+            std::memcpy(output.code.data(), run.output->GetBufferPointer(), run.output->GetBufferSize());
+            return output;
+        }
+
+        // A DXIL compile: the source preprocessed, its Vulkan attributes
+        // rewritten into registers and semantics (rewrite_for_dxil), then
+        // compiled with no definitions left to apply.
+        dxc_output compile_dxil(std::string_view source,
                                 shader_stage stage,
                                 const shader_defines& defines,
                                 const std::string& name,
                                 const std::string& entry_point)
-    {
-        thread_compiler& dxc = compiler_for_this_thread();
+        {
+            std::vector<std::wstring> preprocess;
+            preprocess.push_back(widen(name));
+            preprocess.emplace_back(L"-P");
+            preprocess.emplace_back(L"-HV");
+            preprocess.emplace_back(L"2021");
+            preprocess.emplace_back(L"-I");
+            preprocess.emplace_back(L".");
+            add_defines(preprocess, defines);
+            dxc_run preprocessed = run_dxc(source, preprocess, DXC_OUT_HLSL);
+            if (!preprocessed.succeeded)
+            {
+                dxc_output output;
+                output.diagnostics =
+                    preprocessed.diagnostics.empty() ? "DXC did not preprocess the source" : preprocessed.diagnostics;
+                return output;
+            }
+            const std::string_view text{static_cast<const char*>(preprocessed.output->GetBufferPointer()),
+                                        preprocessed.output->GetBufferSize()};
+            dxil_rewrite_result rewritten = rewrite_for_dxil(text.substr(0, text.find('\0')), stage);
+            if (!rewritten.error.empty())
+            {
+                dxc_output output;
+                output.diagnostics = rewritten.error;
+                return output;
+            }
 
-        // Owns the argument strings the pointer array below points into.
+            std::vector<std::wstring> compile;
+            compile.push_back(widen(name));
+            for (const wchar_t* argument : dxil_arguments)
+            {
+                compile.emplace_back(argument);
+            }
+            compile.emplace_back(L"-T");
+            compile.emplace_back(target_profile(stage));
+            compile.emplace_back(L"-E");
+            compile.push_back(widen(entry_point));
+            return to_words(run_dxc(rewritten.source, compile, DXC_OUT_OBJECT), "DXC produced no DXIL");
+        }
+    } // namespace
+
+    dxc_output compile_with_dxc(std::string_view source,
+                                shader_stage stage,
+                                const shader_defines& defines,
+                                const std::string& name,
+                                const std::string& entry_point,
+                                shader_target target)
+    {
+        if (target == shader_target::dxil)
+        {
+            return compile_dxil(source, stage, defines, name, entry_point);
+        }
         std::vector<std::wstring> owned;
         owned.reserve(16 + defines.size());
         owned.push_back(widen(name));
@@ -557,73 +718,21 @@ namespace rendering_engine::gpu::detail
         owned.push_back(widen(entry_point));
         owned.emplace_back(L"-I");
         owned.emplace_back(L".");
-        for (const auto& [define, value] : defines)
-        {
-            owned.emplace_back(L"-D");
-            std::string definition = define;
-            if (!value.empty())
-            {
-                definition += '=';
-                definition += value;
-            }
-            owned.push_back(widen(definition));
-        }
-        std::vector<LPCWSTR> arguments;
-        arguments.reserve(owned.size());
-        for (const std::wstring& argument : owned)
-        {
-            arguments.push_back(argument.c_str());
-        }
-
-        DxcBuffer buffer{};
-        buffer.Ptr = source.data();
-        buffer.Size = source.size();
-        buffer.Encoding = DXC_CP_UTF8;
-
-        library_include_handler includes{*dxc.utils.get()};
-        com_ptr<IDxcResult> result;
-        const HRESULT compiled = dxc.compiler->Compile(&buffer,
-                                                       arguments.data(),
-                                                       static_cast<UINT32>(arguments.size()),
-                                                       &includes,
-                                                       __uuidof(IDxcResult),
-                                                       result.put());
-
-        dxc_output output;
-        if (FAILED(compiled) || !result)
-        {
-            output.diagnostics = "DXC could not run the compile";
-            return output;
-        }
-
-        com_ptr<IDxcBlobUtf8> errors;
-        if (result->HasOutput(DXC_OUT_ERRORS))
-        {
-            result->GetOutput(DXC_OUT_ERRORS, __uuidof(IDxcBlobUtf8), errors.put(), nullptr);
-        }
-        output.diagnostics = blob_text(errors.get());
-
-        HRESULT status = S_OK;
-        result->GetStatus(&status);
-        if (FAILED(status))
-        {
-            return output;
-        }
-
-        com_ptr<IDxcBlob> object;
-        if (FAILED(result->GetOutput(DXC_OUT_OBJECT, __uuidof(IDxcBlob), object.put(), nullptr)) || !object ||
-            object->GetBufferSize() == 0 || object->GetBufferSize() % sizeof(uint32_t) != 0)
-        {
-            if (output.diagnostics.empty())
-            {
-                output.diagnostics = "DXC produced no SPIR-V";
-            }
-            return output;
-        }
-        output.spirv.resize(object->GetBufferSize() / sizeof(uint32_t));
-        std::memcpy(output.spirv.data(), object->GetBufferPointer(), object->GetBufferSize());
-        return output;
+        add_defines(owned, defines);
+        return to_words(run_dxc(source, owned, DXC_OUT_OBJECT), "DXC produced no SPIR-V");
     }
+
+#if defined(_WIN32)
+    bool create_dxil_reflection(const void* data, size_t size, void** out)
+    {
+        thread_compiler& dxc = compiler_for_this_thread();
+        DxcBuffer buffer{};
+        buffer.Ptr = data;
+        buffer.Size = size;
+        buffer.Encoding = 0;
+        return SUCCEEDED(dxc.utils->CreateReflection(&buffer, __uuidof(ID3D12ShaderReflection), out));
+    }
+#endif
 
     const std::string& dxc_version()
     {

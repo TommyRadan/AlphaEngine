@@ -116,7 +116,7 @@ namespace rendering_engine::gpu::backend::metal
 
     shader_module mtl_device::create_shader_module(const shader_module_descriptor& descriptor)
     {
-        if (descriptor.spirv.empty())
+        if (descriptor.code.empty())
         {
             LOG_ERR("metal: create_shader_module with no SPIR-V");
             return {};
@@ -127,7 +127,7 @@ namespace rendering_engine::gpu::backend::metal
             LOG_ERR("metal: only vertex, fragment and compute shaders run on Metal");
             return {};
         }
-        return shader_module{m_shader_modules.insert({descriptor.stage, descriptor.spirv})};
+        return shader_module{m_shader_modules.insert({descriptor.stage, descriptor.code})};
     }
 
     void mtl_device::destroy(shader_module handle)

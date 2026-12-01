@@ -266,18 +266,30 @@ namespace rendering_engine
         defines.emplace_back("AE_MATERIAL_SET", std::to_string(material_set));
         if (!layout.members.empty())
         {
+            // The gaps the std140 / std430 layout leaves are spelt out as
+            // padding members, so a compile that packs tighter (DXIL's
+            // constant and structured buffers) lays the block out the same.
             std::string block;
+            uint32_t at = 0;
+            uint32_t pad = 0;
+            const auto pad_to = [&](uint32_t offset)
+            {
+                for (; at < offset; at += 4)
+                {
+                    block += "uint ae_pad_" + std::to_string(pad++) + "; ";
+                }
+            };
             for (const material_parameter_member& member : layout.members)
             {
-                if (!block.empty())
-                {
-                    block += ' ';
-                }
+                pad_to(member.offset);
                 block += material_parameter_type_name(member.type);
                 block += ' ';
                 block += member.name;
-                block += ';';
+                block += "; ";
+                at = member.offset + material_parameter_size(member.type);
             }
+            pad_to(layout.size);
+            block.pop_back();
             defines.emplace_back("AE_MATERIAL_PARAMS", std::move(block));
         }
         if (!textures.empty())

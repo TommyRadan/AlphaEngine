@@ -247,6 +247,11 @@ target_link_libraries(AlphaEditor PRIVATE alpha_game)
 target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app alpha_editor)
 target_link_libraries(alpha_cook PRIVATE alpha_assets)
 target_link_libraries(alpha_shaderc PRIVATE alpha_rhi)
+# On Windows the table holds each variant as DXIL too, for the Direct3D 12
+# backend.
+if(WIN32)
+    target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_DXIL)
+endif()
 add_dependencies(AlphaEngine alpha_cook)
 add_dependencies(AlphaEditor alpha_cook)
 

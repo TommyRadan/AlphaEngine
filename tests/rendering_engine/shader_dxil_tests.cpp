@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/gpu/shader_dxil_rewrite.hpp>
+#include <rendering_engine/gpu/shader_library.hpp>
+
+namespace
+{
+    namespace gpu = rendering_engine::gpu;
+
+    // "DXBC", the first word of a DXIL container.
+    constexpr uint32_t dxil_magic = 0x43425844u;
+
+    bool contains(std::string_view text, std::string_view part)
+    {
+        return text.find(part) != std::string_view::npos;
+    }
+} // namespace
+
+TEST_CASE("dxil rewrite: a binding becomes the register of its class in its group's space")
+{
+    const gpu::dxil_rewrite_result result =
+        gpu::rewrite_for_dxil("[[vk::binding(0, 0)]] Texture2D sceneColor;\n"
+                              "[[vk::binding(0 + 32, 0)]] SamplerState sceneColor_sampler;\n"
+                              "[[vk::binding(1, 2)]] ConstantBuffer<Tonemap> u_tonemap;\n"
+                              "[[vk::binding(1, 1)]] StructuredBuffer<DrawData> u_draws;\n"
+                              "[[vk::binding(3, 0)]] [[vk::image_format(\"r32f\")]] RWTexture2D<float> target;\n"
+                              "[[vk::binding((2 * 3), 1)]] globallycoherent RWStructuredBuffer<uint> counts ;\n",
+                              gpu::shader_stage::fragment);
+    CHECK(result.error.empty());
+    CHECK(contains(result.source, "Texture2D sceneColor : register(t0, space0);"));
+    CHECK(contains(result.source, "SamplerState sceneColor_sampler : register(s32, space0);"));
+    CHECK(contains(result.source, "ConstantBuffer<Tonemap> u_tonemap : register(b1, space2);"));
+    CHECK(contains(result.source, "StructuredBuffer<DrawData> u_draws : register(t1, space1);"));
+    CHECK(contains(result.source, "RWTexture2D<float> target : register(u3, space0);"));
+    CHECK(contains(result.source, "globallycoherent RWStructuredBuffer<uint> counts : register(u6, space1) ;"));
+    CHECK_FALSE(contains(result.source, "vk::"));
+}
+
+TEST_CASE("dxil rewrite: push constants, bindless tables and binding errors")
+{
+    const gpu::dxil_rewrite_result pushed = gpu::rewrite_for_dxil(
+        "[[vk::push_constant]] ConstantBuffer<DrawIndex> u_draw_index;\n", gpu::shader_stage::vertex);
+    CHECK(contains(pushed.source, "ConstantBuffer<DrawIndex> u_draw_index : register(b0, space8);"));
+
+    const gpu::dxil_rewrite_result bindless =
+        gpu::rewrite_for_dxil("[[vk::binding(0, 3)]] Texture2D bindless_textures_2d[];\n"
+                              "[[vk::binding(0, 3)]] TextureCube bindless_textures_cube[];\n"
+                              "[[vk::binding(1, 3)]] SamplerState bindless_samplers[];\n",
+                              gpu::shader_stage::fragment);
+    CHECK(bindless.error.empty());
+    CHECK(contains(bindless.source, "Texture2D bindless_textures_2d[] : register(t0, space16);"));
+    CHECK(contains(bindless.source, "TextureCube bindless_textures_cube[] : register(t0, space18);"));
+    CHECK(contains(bindless.source, "SamplerState bindless_samplers[] : register(s0, space20);"));
+
+    const gpu::dxil_rewrite_result bad =
+        gpu::rewrite_for_dxil("[[vk::binding(BINDING_DRAWS, 1)]] Texture2D t;\n", gpu::shader_stage::fragment);
+    CHECK_FALSE(bad.error.empty());
+}
+
+TEST_CASE("dxil rewrite: locations name the semantics, and a vertex stage's instance ID becomes an attribute")
+{
+    const std::string_view source = "struct vertex_input\n"
+                                    "{\n"
+                                    "    [[vk::location(0)]] float3 position : POSITION;\n"
+                                    "    [[vk::location(2)]] float3 normal : NORMAL;\n"
+                                    "    uint instance : SV_InstanceID;\n"
+                                    "};\n"
+                                    "struct output\n"
+                                    "{\n"
+                                    "    [[vk::location(0)]] float4 color : SV_Target0;\n"
+                                    "};\n";
+    const gpu::dxil_rewrite_result vertex = gpu::rewrite_for_dxil(source, gpu::shader_stage::vertex);
+    CHECK(contains(vertex.source, "float3 position : LOC0;"));
+    CHECK(contains(vertex.source, "float3 normal : LOC2;"));
+    CHECK(contains(vertex.source, "uint instance : AE_INSTANCE_INDEX;"));
+    CHECK(contains(vertex.source, "float4 color : SV_Target0;"));
+
+    const gpu::dxil_rewrite_result fragment = gpu::rewrite_for_dxil(source, gpu::shader_stage::fragment);
+    CHECK(contains(fragment.source, "uint instance : SV_InstanceID;"));
+}
+
+TEST_CASE("dxil: every library variant the build precompiles compiles to DXIL")
+{
+    // shaders/variants.json, the variants a Release build precompiles,
+    // covers every pass and material: each library one must compile for
+    // Direct3D 12 as it does for Vulkan.
+    const std::filesystem::path manifest = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "shaders" / "variants.json";
+    std::ifstream in{manifest};
+    REQUIRE(in);
+    const nlohmann::json json = nlohmann::json::parse(in);
+    size_t compiled = 0;
+    for (const nlohmann::json& entry : json.at("variants"))
+    {
+        const std::string path = entry.at("path").get<std::string>();
+        if (!gpu::shader_library::contains(path))
+        {
+            // An asset shader of a project's content.
+            continue;
+        }
+        const std::optional<gpu::shader_stage> stage =
+            gpu::shader_stage_from_name(entry.at("stage").get<std::string>());
+        REQUIRE(stage.has_value());
+        gpu::shader_defines defines;
+        for (const nlohmann::json& pair : entry.at("defines"))
+        {
+            defines.emplace_back(pair.at(0).get<std::string>(), pair.at(1).get<std::string>());
+        }
+        INFO(path << " " << entry.at("stage").get<std::string>() << " " << entry.at("defines").dump());
+        const std::vector<uint32_t> dxil = gpu::compile_library_shader(path, *stage, defines, gpu::shader_target::dxil);
+        REQUIRE_FALSE(dxil.empty());
+        CHECK(dxil.front() == dxil_magic);
+        ++compiled;
+    }
+    CHECK(compiled > 0);
+}

@@ -262,25 +262,34 @@ int main(int argc, char** argv)
     gpu::set_runtime_shader_compilation(true);
 
     std::vector<compiled_variant> compiled;
-    compiled.reserve(variants->size());
+    compiled.reserve(variants->size() * 2);
     bool failed = false;
+    // The code every variant is compiled to: SPIR-V, and on Windows DXIL as
+    // well, each under its own key.
+    std::vector<gpu::shader_target> targets{gpu::shader_target::spirv};
+#if defined(ALPHAENGINE_SHADERC_DXIL)
+    targets.push_back(gpu::shader_target::dxil);
+#endif
     for (const auto& [path, stage_and_defines] : *variants)
     {
         const auto& [stage, defines] = stage_and_defines;
-        compiled_variant variant;
-        variant.description = describe(path, stage, defines);
-        try
+        for (const gpu::shader_target target : targets)
         {
-            variant.key = gpu::precompiled_shader_key(path, stage, defines);
-            variant.words = gpu::compile_library_shader(path, stage, defines);
+            compiled_variant variant;
+            variant.description = describe(path, stage, defines) + " " + std::string{gpu::shader_target_name(target)};
+            try
+            {
+                variant.key = gpu::precompiled_shader_key(path, stage, defines, target);
+                variant.words = gpu::compile_library_shader(path, stage, defines, target);
+            }
+            catch (const std::exception& e)
+            {
+                LOG_ERR("%s: %s", variant.description.c_str(), e.what());
+                failed = true;
+                continue;
+            }
+            compiled.push_back(std::move(variant));
         }
-        catch (const std::exception& e)
-        {
-            LOG_ERR("%s: %s", variant.description.c_str(), e.what());
-            failed = true;
-            continue;
-        }
-        compiled.push_back(std::move(variant));
     }
 
     std::sort(compiled.begin(),

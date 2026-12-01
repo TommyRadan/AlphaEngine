@@ -21,7 +21,7 @@
 
 namespace rendering_engine::gpu::detail
 {
-    /** @brief One precompiled variant: its key and its SPIR-V words. */
+    /** @brief One precompiled variant: its key and its code (SPIR-V words, or a DXIL container). */
     struct precompiled_shader
     {
         uint64_t key;

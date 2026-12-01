@@ -37,7 +37,8 @@ namespace
     {
         gpu::shader_module_descriptor descriptor{};
         descriptor.stage = gpu::shader_stage::compute;
-        descriptor.spirv = gpu::compile_library_shader(path, gpu::shader_stage::compute);
+        descriptor.code =
+            gpu::compile_library_shader(path, gpu::shader_stage::compute, {}, device.shader_code_target());
         return device.create_shader_module(descriptor);
     }
 

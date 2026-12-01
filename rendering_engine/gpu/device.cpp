@@ -23,6 +23,11 @@ namespace rendering_engine::gpu
 {
     device::~device() = default;
 
+    shader_target device::shader_code_target() const noexcept
+    {
+        return shader_target::spirv;
+    }
+
     void device::set_debug_name(buffer /*handle*/, const char* /*name*/) {}
 
     void device::set_debug_name(texture /*handle*/, const char* /*name*/) {}

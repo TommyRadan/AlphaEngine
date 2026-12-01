@@ -496,7 +496,7 @@ namespace rendering_engine
         {
             gpu::shader_module_descriptor sd{};
             sd.stage = gpu::shader_stage::compute;
-            sd.spirv = gpu::compile_library_shader(path, gpu::shader_stage::compute);
+            sd.code = gpu::compile_library_shader(path, gpu::shader_stage::compute, {}, gpu.shader_code_target());
             const gpu::shader_module shader = gpu.create_shader_module(sd);
             shaders.push_back(shader);
 
