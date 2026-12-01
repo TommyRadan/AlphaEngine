@@ -23,6 +23,7 @@
 #include <assets/texture_decode.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/vfs/archive.hpp>
 
 namespace assets
 {
@@ -181,7 +182,8 @@ namespace assets
 
     bool cook_project(const std::filesystem::path& project,
                       const std::filesystem::path& output_directory,
-                      cook_report* report)
+                      cook_report* report,
+                      const cook_options& options)
     {
         std::error_code ec;
         const std::filesystem::path file =
@@ -216,9 +218,27 @@ namespace assets
         {
             *report = cooked;
         }
+        bool packed = true;
         document["content_root"] = "content";
+        if (options.archive)
+        {
+            const std::filesystem::path directory = output_directory / "content";
+            const std::filesystem::path archive = output_directory / "content.apak";
+            std::string error;
+            packed = core::write_archive_from_directory(directory, archive, error);
+            if (packed)
+            {
+                std::filesystem::remove_all(directory, ec);
+                document["content_root"] = "content.apak";
+                LOG_INF("cook: packed the content into %s", core::os::path_to_utf8(archive).c_str());
+            }
+            else
+            {
+                LOG_ERR("cook: could not pack the content into an archive: %s", error.c_str());
+            }
+        }
         const std::string written = document.dump(4) + "\n";
         const bool project_written = write_bytes(output_directory / "project.json", written.data(), written.size());
-        return project_written && cooked.ok();
+        return project_written && packed && cooked.ok();
     }
 } // namespace assets
