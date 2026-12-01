@@ -6,7 +6,8 @@
 # pass / fail summary: the SPDX lines, clang-format, the build (with
 # compiler warnings as errors), clang-tidy, the unit tests when
 # the tree has them, and the headless smoke run on lavapipe with
-# validation and with synchronization validation.
+# validation and with synchronization validation, and the standalone
+# editor's smoke runs.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
 # that differ from the merge base with origin/master (committed, staged,
@@ -161,7 +162,7 @@ built=0
 tests_built=0
 if [ "$run_build" = 1 ]; then
     section "configure and build ($preset)"
-    targets=(AlphaEngine)
+    targets=(AlphaEngine AlphaEditor)
     [ "$demos" = 1 ] && targets+=(alpha_demos)
     if cmake --preset "$preset" "${launcher_args[@]}" -DALPHAENGINE_WARNINGS_AS_ERRORS=ON > "$log_dir/configure-$preset.log" 2>&1; then
         # grep reads the whole list: with pipefail, an early exit (grep -q) would fail ninja on a closed pipe.
@@ -243,6 +244,9 @@ if [ "$demos" = 1 ]; then
         [ "$name" = showcase ] || [ ! -f "$dir/project.json" ] || demo_projects+=("$name")
     done
 fi
+# The executable a smoke run starts: AlphaEngine, or AlphaEditor for the standalone editor's runs
+# (smoke_binary=AlphaEditor smoke ...).
+smoke_binary=AlphaEngine
 smoke() { # name log frames [project name, or an absolute project directory] -- [extra env...]
     local name=$1 log=$2 run_frames=$3 project_args=()
     shift 3
@@ -256,7 +260,7 @@ smoke() { # name log frames [project name, or an absolute project directory] -- 
     shift
     if env VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation "$@" VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
         ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
-        xvfb-run -a ./Binaries/AlphaEngine "${project_args[@]}" --width 640 --height 360 --frames "$run_frames" \
+        xvfb-run -a "./Binaries/$smoke_binary" "${project_args[@]}" --width 640 --height 360 --frames "$run_frames" \
         --fail-on-error > "$log" 2>&1; then
         record "$name" pass "$run_frames frames"
     else
@@ -271,6 +275,10 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
     smoke "smoke (async compute, sync)" "$log_dir/smoke-async.log" "$demo_frames" -- \
         VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT ALPHAENGINE_ASYNC_COMPUTE=on
+    # The standalone editor on the default project, with validation and with synchronization validation.
+    smoke_binary=AlphaEditor smoke "smoke editor" "$log_dir/smoke-editor.log" "$frames" --
+    smoke_binary=AlphaEditor smoke "smoke editor (sync)" "$log_dir/smoke-editor-sync.log" "$demo_frames" -- \
+        VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
     for project in "${demo_projects[@]}"; do
         smoke "smoke $project" "$log_dir/smoke-$project.log" "$demo_frames" "$project" --
         smoke "smoke $project (sync)" "$log_dir/smoke-$project-sync.log" "$demo_frames" "$project" -- \

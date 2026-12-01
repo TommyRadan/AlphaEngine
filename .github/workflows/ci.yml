@@ -263,7 +263,7 @@ jobs:
             ${{ matrix.cmake_args }}
 
       - name: Build engine, demos and unit tests
-        run: cmake --build build --target AlphaEngine alpha_demos alpha_tests
+        run: cmake --build build --target AlphaEngine AlphaEditor alpha_demos alpha_tests
 
       - name: Unit tests
         run: ./Binaries/alpha_tests
@@ -291,7 +291,8 @@ jobs:
   # which catches a different class of hazard (a missing barrier) the
   # default checks miss. Every other project under projects/ then runs
   # the same two ways, for fewer frames: each installs game modules, and
-  # so render paths, the default project does not.
+  # so render paths, the default project does not. The standalone editor,
+  # AlphaEditor, opens the default project the same two ways.
   #
   # The unit tests (alpha_tests) run first, in the same Debug build, so the
   # sanitizer entry below runs them under the sanitizers too.
@@ -379,8 +380,8 @@ jobs:
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             ${{ matrix.cmake_args }}
 
-      - name: Build engine and unit tests
-        run: cmake --build build --target AlphaEngine alpha_tests
+      - name: Build engine, editor and unit tests
+        run: cmake --build build --target AlphaEngine AlphaEditor alpha_tests
 
       - name: Unit tests
         run: ./Binaries/alpha_tests
@@ -420,6 +421,26 @@ jobs:
           xvfb-run -a ./Binaries/AlphaEngine \
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-async-compute.log
+
+      # The standalone editor opens the default project in edit mode, with
+      # its own camera, menu and panels, the same two ways.
+      - name: Smoke run (editor, validation)
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          xvfb-run -a ./Binaries/AlphaEditor \
+            --width 640 --height 360 --frames 300 --fail-on-error \
+            2>&1 | tee smoke-editor-validation.log
+
+      - name: Smoke run (editor, synchronization validation)
+        timeout-minutes: 8
+        env:
+          VK_LAYER_ENABLES: VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+        run: |
+          set -euo pipefail
+          xvfb-run -a ./Binaries/AlphaEditor \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-editor-sync-validation.log
 
       - name: Smoke run (demo projects)
         timeout-minutes: 30
@@ -940,7 +961,7 @@ jobs:
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
 
       - name: Build engine, demos and unit tests
-        run: cmake --build build --target AlphaEngine alpha_demos alpha_tests
+        run: cmake --build build --target AlphaEngine AlphaEditor alpha_demos alpha_tests
 
       - name: Unit tests
         run: ./Binaries/alpha_tests
