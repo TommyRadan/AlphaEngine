@@ -87,6 +87,10 @@ namespace rendering_engine
                 item.index_count = geometry->index_count;
                 item.index_format = gpu::index_format::uint32;
             }
+            // Where the geometry starts in those buffers: past other meshes'
+            // when it lives in a mesh arena's shared ones.
+            item.first_index = geometry->first_index;
+            item.vertex_offset = geometry->base_vertex;
 
             // The draw's record: its placement, and for a skinned draw where
             // its palette lands in the joint buffer. An instanced draw's
@@ -221,13 +225,23 @@ namespace rendering_engine
             snapshot.dirty_end = 0;
         }
 
-        // Rewritten whenever an argument changed: the instance count, or the
-        // index count after a geometry swap (a stale one would draw the old
-        // mesh's element range over the new buffers).
-        if (!resources.indirect_written || resources.indirect_args != snapshot.args)
+        // The source's arguments address its geometry from its start; one
+        // placed in a mesh arena starts at its first index and base vertex
+        // in the page's buffers.
+        mesh_indirect_args args = snapshot.args;
+        if (const mesh_asset* geometry = proxy.source.mesh.get(); geometry != nullptr)
         {
-            device.write_buffer(resources.indirect_buffer, &snapshot.args, sizeof(mesh_indirect_args), 0);
-            resources.indirect_args = snapshot.args;
+            args.first_index += geometry->first_index;
+            args.base_vertex += static_cast<uint32_t>(geometry->base_vertex);
+        }
+
+        // Rewritten whenever an argument changed: the instance count, or the
+        // index range after a geometry swap (a stale one would draw the old
+        // mesh's element range over the new buffers).
+        if (!resources.indirect_written || resources.indirect_args != args)
+        {
+            device.write_buffer(resources.indirect_buffer, &args, sizeof(mesh_indirect_args), 0);
+            resources.indirect_args = args;
             resources.indirect_written = true;
         }
         return true;

@@ -31,6 +31,7 @@
 #include <assets/texture_decode.hpp>
 #include <core/guid.hpp>
 #include <rendering_engine/resources/font_asset.hpp>
+#include <rendering_engine/resources/mesh_arena.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 
@@ -533,6 +534,11 @@ namespace rendering_engine
         // Installed by init(), cleared by quit().
         gpu::device* m_device{nullptr};
         renderer* m_renderer{nullptr};
+
+        // The shared buffers the cached meshes' geometry is placed in.
+        // Installed by init(), released by quit(); every mesh placed in it
+        // holds it too.
+        std::shared_ptr<mesh_arena> m_mesh_arena;
 
         // Guards the three indices.
         mutable std::shared_mutex m_mutex;

@@ -18,6 +18,7 @@
 #include <assets/vertex.hpp>
 #include <core/math/aabb.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/resources/mesh_arena.hpp>
 
 namespace assets
 {
@@ -38,8 +39,9 @@ namespace rendering_engine
      * Produced by @ref asset_cache::get_or_create_mesh from an
      * @c assets::mesh_data and handed out as a @c std::shared_ptr. The
      * destructor releases both GPU buffers on the device the cache created
-     * them on, so the geometry lives exactly as long as the last live
-     * handle. This is what lets many instances of identical procedural
+     * them on, or, for geometry placed in a @ref mesh_arena, returns its
+     * ranges to the arena, so the geometry lives exactly as long as the
+     * last live handle. This is what lets many instances of identical procedural
      * geometry (the cube lattice, the premade sphere/box renderables) share
      * one upload rather than each uploading its own copy.
      *
@@ -57,10 +59,24 @@ namespace rendering_engine
         mesh_asset(mesh_asset&&) = delete;
         mesh_asset& operator=(mesh_asset&&) = delete;
 
+        // The buffers the geometry is drawn from: its own, or the shared
+        // buffers of the arena page it was placed in (see @ref arena).
         gpu::buffer vertex_buffer{};
         gpu::buffer index_buffer{};
         uint32_t vertex_count{0};
         uint32_t index_count{0};
+
+        // Where the geometry starts in those buffers, as a draw takes it:
+        // its first vertex, in units of @ref vertex_stride, which every
+        // index is relative to, and its first index. Both 0 for geometry
+        // with buffers of its own.
+        int32_t base_vertex{0};
+        uint32_t first_index{0};
+
+        // The arena the geometry was placed in, and where, or null for
+        // geometry with buffers of its own; the asset keeps the arena alive.
+        std::shared_ptr<mesh_arena> arena;
+        mesh_arena_allocation allocation{};
 
         // Bytes per vertex in @ref vertex_buffer; carried so consumers set their
         // draw-item vertex stride without assuming a fixed vertex format.
@@ -105,9 +121,16 @@ namespace rendering_engine
      * supplies, else the one around its positions. @p key is recorded as
      * @ref mesh_asset::key: the cache's structural key, or empty for geometry
      * a renderable uploads for itself (a line, a point cloud, a mesh
-     * component's own mesh data). Returns null, uploading nothing, when
-     * @p data holds no whole vertex record.
+     * component's own mesh data). With @p arena, indexed geometry is placed
+     * in the arena's shared buffers (@ref mesh_asset::base_vertex and
+     * @ref mesh_asset::first_index say where) instead of buffers of its own;
+     * geometry without indices, or that the arena cannot take, gets its own.
+     * Returns null, uploading nothing, when @p data holds no whole vertex
+     * record.
      */
-    std::shared_ptr<mesh_asset>
-    upload_mesh(gpu::device& device, const assets::mesh_data& data, assets::vertex_format format, std::string key = {});
+    std::shared_ptr<mesh_asset> upload_mesh(gpu::device& device,
+                                            const assets::mesh_data& data,
+                                            assets::vertex_format format,
+                                            std::string key = {},
+                                            const std::shared_ptr<mesh_arena>& arena = nullptr);
 } // namespace rendering_engine

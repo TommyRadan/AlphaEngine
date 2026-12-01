@@ -9,6 +9,8 @@ target_sources(alpha_render PRIVATE
     gltf_model.cpp
     gltf_model.hpp
     mesh_asset.cpp
+    mesh_arena.cpp
+    mesh_arena.hpp
     mesh_asset.hpp
     range_allocator.cpp
     range_allocator.hpp

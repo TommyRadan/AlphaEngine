@@ -3,6 +3,7 @@
 
 #include <rendering_engine/resources/mesh_asset.hpp>
 
+#include <optional>
 #include <utility>
 
 #include <assets/mesh_data.hpp>
@@ -16,6 +17,11 @@ namespace rendering_engine
 
     mesh_asset::~mesh_asset()
     {
+        if (arena != nullptr)
+        {
+            arena->free(allocation);
+            return;
+        }
         // Free in the reverse of the create order used by the cache, matching
         // the premade renderables' teardown. The engine releases every asset
         // handle before it destroys the device.
@@ -29,8 +35,11 @@ namespace rendering_engine
         }
     }
 
-    std::shared_ptr<mesh_asset>
-    upload_mesh(gpu::device& device, const assets::mesh_data& data, assets::vertex_format format, std::string key)
+    std::shared_ptr<mesh_asset> upload_mesh(gpu::device& device,
+                                            const assets::mesh_data& data,
+                                            assets::vertex_format format,
+                                            std::string key,
+                                            const std::shared_ptr<mesh_arena>& arena)
     {
         if (data.vertex_stride == 0 || data.vertex_bytes.size() < data.vertex_stride)
         {
@@ -40,11 +49,6 @@ namespace rendering_engine
         auto asset = std::make_shared<mesh_asset>(device);
         asset->key = std::move(key);
 
-        gpu::buffer_descriptor vertex_descriptor{};
-        vertex_descriptor.size = data.vertex_bytes.size();
-        vertex_descriptor.usage = gpu::buffer_usage_vertex;
-        vertex_descriptor.initial_data = data.vertex_bytes.data();
-        asset->vertex_buffer = device.create_buffer(vertex_descriptor);
         asset->vertex_stride = data.vertex_stride;
         asset->format = format;
         asset->vertex_count = static_cast<uint32_t>(data.vertex_bytes.size() / data.vertex_stride);
@@ -65,6 +69,34 @@ namespace rendering_engine
         // Skinned geometry moves away from its bind-pose box; the per-joint
         // boxes bound it under any palette.
         asset->joint_bounds = assets::compute_joint_bounds(data);
+
+        // Indexed geometry goes into the arena when there is one: its draw
+        // addresses it by base vertex and first index.
+        if (arena != nullptr && !data.indices.empty())
+        {
+            const std::optional<mesh_arena_allocation> placed = arena->place(data.vertex_bytes.data(),
+                                                                             data.vertex_bytes.size(),
+                                                                             data.vertex_stride,
+                                                                             data.indices.data(),
+                                                                             data.indices.size());
+            if (placed.has_value())
+            {
+                asset->arena = arena;
+                asset->allocation = *placed;
+                asset->vertex_buffer = arena->vertex_buffer(placed->page);
+                asset->index_buffer = arena->index_buffer(placed->page);
+                asset->base_vertex = static_cast<int32_t>(placed->vertices.offset / data.vertex_stride);
+                asset->first_index = static_cast<uint32_t>(placed->indices.offset / sizeof(uint32_t));
+                asset->index_count = static_cast<uint32_t>(data.indices.size());
+                return asset;
+            }
+        }
+
+        gpu::buffer_descriptor vertex_descriptor{};
+        vertex_descriptor.size = data.vertex_bytes.size();
+        vertex_descriptor.usage = gpu::buffer_usage_vertex;
+        vertex_descriptor.initial_data = data.vertex_bytes.data();
+        asset->vertex_buffer = device.create_buffer(vertex_descriptor);
 
         if (!data.indices.empty())
         {

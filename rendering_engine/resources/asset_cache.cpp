@@ -347,6 +347,7 @@ namespace rendering_engine
         LOG_INF("Init Asset Cache");
         m_device = &device;
         m_renderer = &renderer;
+        m_mesh_arena = std::make_shared<mesh_arena>(device);
     }
 
     void asset_cache::quit()
@@ -373,6 +374,9 @@ namespace rendering_engine
         m_reloading.clear();
         m_compressed_support.reset();
         m_placeholder.reset();
+        // Meshes still held elsewhere keep the arena (and its buffers) alive
+        // until the last of them is released.
+        m_mesh_arena.reset();
 
         {
             std::unique_lock lock{m_mutex};
@@ -1015,7 +1019,7 @@ namespace rendering_engine
             format = assets::vertex_format::custom;
         }
 
-        std::shared_ptr<mesh_asset> asset = upload_mesh(device(), data, format, key);
+        std::shared_ptr<mesh_asset> asset = upload_mesh(device(), data, format, key, m_mesh_arena);
         if (asset == nullptr)
         {
             return nullptr;
