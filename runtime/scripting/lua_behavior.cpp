@@ -12,8 +12,10 @@
 
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <runtime/components/behavior_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/scene.hpp>
 #include <runtime/scripting/lua_state.hpp>
 
 namespace
@@ -121,6 +123,10 @@ void runtime::lua_behavior::release_script(bool end_hooks)
     {
         std::erase(state.script->behaviors, this);
     }
+    if (state.host != nullptr)
+    {
+        state.host->drop_listeners(*this);
+    }
     state.script = nullptr;
     state.host = nullptr;
     state.self = sol::table{};
@@ -132,40 +138,79 @@ void runtime::lua_behavior::release_script(bool end_hooks)
 
 void runtime::lua_behavior::call(const char* hook, const double* delta_time)
 {
-    instance& state = *m_instance;
-    if (state.host == nullptr || !is_loaded() || state.failed)
+    script_host::state::invoke(*this, hook, delta_time, {});
+}
+
+void runtime::script_host::state::invoke(lua_behavior& behavior,
+                                         const char* hook,
+                                         const double* delta_time,
+                                         std::span<const sol::object> args)
+{
+    lua_behavior::instance& state = *behavior.m_instance;
+    if (state.host == nullptr || !behavior.is_loaded() || state.failed)
     {
         return;
     }
     // self.node, once the behaviour runs on its node, even when the class defines no hook to call yet.
     if (!state.node_bound)
     {
-        state.self.raw_set("node", scripting::make_node_ref(owner()));
+        state.self.raw_set("node", scripting::make_node_ref(behavior.owner()));
         state.node_bound = true;
     }
     if (!state.script->defines(hook))
     {
         return;
     }
+    script_host::state& host = *state.host;
     std::string error;
     bool succeeded = false;
+    lua_behavior* previous = host.running;
+    host.running = &behavior;
     try
     {
-        succeeded = state.host->call(state.self, hook, delta_time, error);
+        succeeded = host.call(state.self, hook, delta_time, args, error);
     }
     catch (const std::exception& exception)
     {
         error = exception.what();
     }
+    host.running = previous;
     if (!succeeded)
     {
-        state.failed = true;
-        const core::string_id& name = owner().name();
-        LOG_ERR("lua_behavior on node '%s': %s of script '%s' failed; the behaviour is stopped: %s",
-                name.empty() ? "<unnamed>" : name.c_str(),
-                hook,
-                m_script.c_str(),
-                error.c_str());
+        fail(behavior, hook, error);
+    }
+}
+
+void runtime::script_host::state::fail(lua_behavior& behavior, const char* what, const std::string& error)
+{
+    behavior.m_instance->failed = true;
+    const core::string_id& name = behavior.owner().name();
+    LOG_ERR("lua_behavior on node '%s': %s of script '%s' failed; the behaviour is stopped: %s",
+            name.empty() ? "<unnamed>" : name.c_str(),
+            what,
+            behavior.m_script.c_str(),
+            error.c_str());
+}
+
+void runtime::script_host::state::dispatch(node& target, const char* hook, std::span<const sol::object> args)
+{
+    auto* holder = target.get_component<behavior_component>();
+    if (holder == nullptr)
+    {
+        return;
+    }
+    // Marked as a walk, so the structural changes a hook asks for wait for the scene's next drain, as they do
+    // from an update: the contacts are reported while the physics world is still handing them out.
+    const scene::traversal_scope walking{target.scene()};
+    // By index: a hook may add behaviours to the node, which grows the list.
+    for (std::size_t index = 0; index < holder->size(); ++index)
+    {
+        auto* logic = dynamic_cast<lua_behavior*>(holder->at(index));
+        if (logic == nullptr || logic->m_instance->host != this || !logic->is_enabled() || !logic->ensure_started())
+        {
+            continue;
+        }
+        invoke(*logic, hook, nullptr, args);
     }
 }
 
@@ -345,6 +390,10 @@ void runtime::script_host::state::rebind(lua_behavior& behavior,
 void runtime::script_host::state::detach(lua_behavior& behavior)
 {
     lua_behavior::instance& bound = *behavior.m_instance;
+    if (bound.host != nullptr)
+    {
+        bound.host->drop_listeners(behavior);
+    }
     bound.self = sol::table{};
     bound.script = nullptr;
     bound.host = nullptr;

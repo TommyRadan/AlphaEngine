@@ -3,10 +3,12 @@
 
 target_sources(alpha_world PRIVATE
     component_bindings.cpp
+    event_bindings.cpp
     lua_behavior.cpp
     lua_behavior.hpp
     lua_state.hpp
     math_bindings.cpp
+    physics_bindings.cpp
     script_host.cpp
     script_host.hpp
     world_bindings.cpp
