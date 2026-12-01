@@ -175,9 +175,16 @@ namespace rendering_engine::gpu::backend::vulkan
             }
         }
 
+        record.memory_bytes = alloc_info.size;
+        buffer_bytes_of(descriptor.usage) += record.memory_bytes;
         buffer h{};
         h.id = m_buffers.insert(record);
         return h;
+    }
+
+    uint64_t& vk_device::buffer_bytes_of(buffer_usage usage) noexcept
+    {
+        return categorize_buffer(usage) == buffer_memory_category::mesh ? m_memory.mesh_bytes : m_memory.buffer_bytes;
     }
 
     void vk_device::destroy(buffer handle)
@@ -192,6 +199,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // The handle pool slot is freed immediately so the engine can
         // recycle handle ids. The persistent map goes with the
         // allocation.
+        buffer_bytes_of(record->usage) -= record->memory_bytes;
         const VmaAllocator allocator = m_device.allocator();
         const VkBuffer obj = record->object;
         const VmaAllocation allocation = record->allocation;

@@ -11,6 +11,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -438,7 +439,30 @@ namespace rendering_engine::gpu::backend::vulkan
 
     memory_usage vk_device::memory_stats() const
     {
-        return m_memory;
+        memory_usage usage = m_memory;
+        const VmaAllocator allocator = m_device.allocator();
+        if (allocator == VK_NULL_HANDLE)
+        {
+            return usage;
+        }
+        const VkPhysicalDeviceMemoryProperties* properties = nullptr;
+        vmaGetMemoryProperties(allocator, &properties);
+        std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+        // With VK_EXT_memory_budget enabled on the allocator these are the
+        // driver's figures; without it, VMA's own tally and 80% of each
+        // heap's size.
+        vmaGetHeapBudgets(allocator, budgets.data());
+        usage.driver_budget = m_device.memory_budget_enabled();
+        usage.heap_count = std::min<uint32_t>(properties->memoryHeapCount, max_memory_heaps);
+        for (uint32_t i = 0; i < usage.heap_count; ++i)
+        {
+            memory_heap_budget& heap = usage.heaps[i];
+            heap.device_local = (properties->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0u;
+            heap.size = properties->memoryHeaps[i].size;
+            heap.usage = budgets[i].usage;
+            heap.budget = budgets[i].budget;
+        }
+        return usage;
     }
 
     void vk_device::destroy(memory_heap handle)
