@@ -212,6 +212,12 @@ namespace rendering_engine::gpu::backend::d3d12
         const bool debug_requested = debug_layer_requested(m_options.debug_layer);
         const bool debug_layer =
             debug_requested && enable_debug_layer(m_options.debug_layer == debug_layer_mode::gpu_validation);
+        if (debug_requested)
+        {
+            // Breadcrumbs cost a little on every command; they come with the
+            // debug layer, where a removal is worth explaining.
+            enable_removal_reporting();
+        }
         if (!create_adapter(debug_layer) || !create_device())
         {
             LOG_FTL("d3d12: the device could not be created");
@@ -512,6 +518,7 @@ namespace rendering_engine::gpu::backend::d3d12
         const HRESULT reason = m_device ? m_device->GetDeviceRemovedReason() : E_FAIL;
         m_messages.drain();
         LOG_FTL("d3d12: the device was removed during %s (reason %s)", what, hresult_name(reason).c_str());
+        report_device_removal(m_device.Get());
     }
 
     bool d3d12_device::check(HRESULT result, const char* what)
