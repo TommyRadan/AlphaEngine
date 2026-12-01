@@ -479,7 +479,7 @@ namespace
             {
                 return nullptr;
             }
-            return runtime::acquire_standard_material(*services->renderer, description);
+            return runtime::acquire_standard_material(*services->renderer, description, services->assets);
         }
         return borrowed(builtin_material_for(value.type, services));
     }

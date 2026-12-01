@@ -108,6 +108,13 @@ namespace rendering_engine
      * they are or transcoding Basis Universal content to the best format the
      * device samples (see @c assets::decode_ktx2).
      *
+     * With an asset database installed (@ref set_database) whose content is
+     * cooked (assets/cook.hpp), a texture or glTF load of a source path the
+     * database maps to a cooked file reads that file instead — the KTX2
+     * texture, or the cooked model (@c assets::read_cooked_model) — and keys
+     * the asset on the source path as ever, so the scene files, materials
+     * and mesh references that name the source reach the cooked data.
+     *
      * With @ref enable_hot_reload (the engine turns it on in tools builds for
      * the content root) @ref pump also polls a directory watcher: a texture
      * file that changes on disk is decoded again on a worker and its new
@@ -453,6 +460,12 @@ namespace rendering_engine
         std::size_t mesh_count() const;
 
     private:
+        // The cooked file the installed database maps @p path to, or nullopt.
+        std::optional<std::filesystem::path> cooked_file(const std::filesystem::path& path) const;
+
+        // The file to read for @p path: its cooked file, or @p path itself.
+        std::filesystem::path readable_file(const std::filesystem::path& path) const;
+
         // The path @p id names in the database, or, logged, one no file has.
         std::filesystem::path path_for(const core::guid& id) const;
 

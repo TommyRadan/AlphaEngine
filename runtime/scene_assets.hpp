@@ -147,12 +147,17 @@ namespace runtime
      *        built (a map that fails to load is warned about and left
      *        unbound). Freed when the last holder lets go.
      *
-     * A new one is made by @p renderer, which must be up. A shared material
+     * A new one is made by @p renderer, which must be up. Its maps are the
+     * shared textures @p cache loads (so in cooked content the cooked
+     * textures, see assets/cook.hpp) when a cache is given, else images
+     * decoded for this material alone. A shared material
      * is one object: changing it at runtime changes it for every holder, as
      * with any shared asset.
      */
     std::shared_ptr<rendering_engine::material>
-    acquire_standard_material(rendering_engine::renderer& renderer, const standard_material_description& description);
+    acquire_standard_material(rendering_engine::renderer& renderer,
+                              const standard_material_description& description,
+                              rendering_engine::asset_cache* cache = nullptr);
 
     /**
      * @brief The description @p material was built from by
