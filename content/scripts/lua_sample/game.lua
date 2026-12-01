@@ -1,9 +1,10 @@
 -- The Lua sample (projects/lua_sample): a game written in Lua alone. The
 -- scene file holds one node running this script; everything else — the
--- camera, the lights, the ground, a goal, the crates raining onto them, a
--- probe ray and the HUD — is built here at start-up through the engine's
--- Lua API. Press P, or click the button at the top right, to pause and
--- resume; every eighth crate slows time down for a moment.
+-- camera, the lights, the ground, a goal, a beacon instantiated from a
+-- prefab, the crates raining onto them, a probe ray and the HUD — is built
+-- here at start-up through the engine's Lua API. Press P, or click the
+-- button at the top right, to pause and resume; press R to load the scene
+-- again and start over; every eighth crate slows time down for a moment.
 local game = {
     properties = {
         spawn_interval = 0.4, -- seconds of game time between two crates
@@ -16,6 +17,8 @@ local crate_layer = 1
 local crate_mesh = "box:0.5x0.5x0.5:1x1x1:position_uv_normal_tangent"
 local ground_mesh = "plane:20x20:1x1:position_uv_normal_tangent"
 local font = "fonts/DejaVuSans-ascii.ttf"
+-- The beacon prefab (prefabs/lua_sample_beacon.prefab.json), named by its GUID so moving the file breaks nothing.
+local beacon_prefab = "5c82c04d8440408abdaf5ea8527140eb"
 
 local function material(r, g, b)
     return { type = "standard", base_color = vec4(r, g, b, 1), roughness = 0.7 }
@@ -42,14 +45,19 @@ function game:build_world()
     local goal = scene:create_node("goal")
     goal.position = vec3(2, 0, 0.5)
     goal:add_component("collider", { fit_to_mesh = false, half_extents = vec3(1.5, 1.5, 0.5), trigger = true })
+
+    -- The beacon beside the goal, from its prefab: it flares up when a crate scores.
+    local beacon = prefab.instantiate(beacon_prefab)
+    beacon.position = vec3(4, 2, 1)
 end
 
 function game:build_hud()
     local scene = self.node:scene()
     -- The HUD needs its font; without it the game still runs, with no HUD.
     local ok, problem = pcall(function()
+        local typeface = assets.font(font)
         self.status = scene:create_node("status"):add_label({
-            font = font,
+            font = typeface,
             font_size = 18,
             anchor = "top_left",
             pivot = "top_left",
@@ -67,7 +75,7 @@ function game:build_hud()
         })
         -- A child created after the button, so the caption paints over it.
         self.caption = scene:create_node("caption", button):add_label({
-            font = font,
+            font = typeface,
             font_size = 18,
             text = "Pause",
             anchor = "top_right",
@@ -94,6 +102,8 @@ function game:toggle_pause()
 end
 
 function game:on_start()
+    -- Held for the game's lifetime, so the crate mesh stays loaded while crates come and go.
+    self.crate_mesh = assets.mesh(crate_mesh)
     self.crates = {}
     self.spawned = 0
     self.landed = 0
@@ -115,6 +125,11 @@ function game:on_start()
     events.on("key_down", function(event)
         if event.key == "p" and not event["repeat"] then
             self:toggle_pause()
+        elseif event.key == "r" and not event["repeat"] then
+            -- Loads this scene again once the frame's update is done, replacing it and everything built here.
+            time.paused = false
+            time.scale = 1
+            scenes.load(self.node:scene().source)
         end
     end)
 end
@@ -129,7 +144,7 @@ function game:spawn_crate()
     crate.position = vec3(2 + radius * math.cos(angle), radius * math.sin(angle), 6)
     crate.euler = vec3(angle, angle * 0.5, 0)
     local hue = (n % 3) / 3
-    crate:add_component("mesh", { mesh = crate_mesh, material = material(0.9 - hue, 0.5 + hue * 0.4, 0.3 + hue) })
+    crate:add_component("mesh", { mesh = self.crate_mesh, material = material(0.9 - hue, 0.5 + hue * 0.4, 0.3 + hue) })
     crate:add_component("rigidbody", { type = "dynamic", mass = 2, restitution = 0.2 })
     crate:add_component("collider", { layer = crate_layer })
     crate:add_script("scripts/lua_sample/crate.lua")
