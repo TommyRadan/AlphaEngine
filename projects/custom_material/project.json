@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Custom material",
+    "content_root": "../../content",
+    "modules": ["camera", "exit", "custom_material_demo"]
+}

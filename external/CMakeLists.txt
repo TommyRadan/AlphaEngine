@@ -15,6 +15,9 @@
 #   physics_demo  a few crates dropped onto a pedestal that stands in a gap
 #                 of the shadow demo's field, on its ground plane
 #   ui_demo       a quit button in the bottom-right corner
+#   custom_material_demo  a material type the module defines itself, with
+#                 shader assets from the content: spheres with rim light
+#                 and a scrolling pattern, each with an instance of its own
 #   fog_demo      Blinn-Phong spheres receding into linear distance fog
 #   gltf_demo     the .gltf / .glb named by the ALPHAENGINE_GLTF environment
 #                 variable, loaded through the glTF importer and framed
@@ -34,6 +37,7 @@
 #                 viewport they are clipped to
 target_sources(alpha_game PRIVATE
     camera_module.cpp
+    custom_material_demo_module.cpp
     exit_module.cpp
     fog_demo_module.cpp
     gltf_demo_module.cpp
