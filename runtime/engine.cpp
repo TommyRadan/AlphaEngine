@@ -392,8 +392,14 @@ namespace runtime
 
         // Register our own quit_requested listener now that the event
         // bus is initialised.
-        m_quit_subscription =
-            events->subscribe<core::quit_requested>([this](const core::quit_requested&) { m_quit_requested = true; });
+        m_quit_subscription = events->subscribe<core::quit_requested>(
+            [this](const core::quit_requested&)
+            {
+                if (!m_quit_guard || m_quit_guard())
+                {
+                    m_quit_requested = true;
+                }
+            });
 
         log_registered_types();
 
@@ -676,6 +682,8 @@ namespace runtime
             {
                 LOG_INF("Frame limit of %u reached; requesting quit", frame_limit);
                 events->emit<core::quit_requested>();
+                // A bounded run ends here, whatever a quit guard would hold.
+                m_quit_requested = true;
             }
         }
 
@@ -694,6 +702,11 @@ namespace runtime
     void engine::broadcast_engine_stop()
     {
         events->emit<core::engine_stop>();
+    }
+
+    void engine::set_quit_guard(std::function<bool()> guard)
+    {
+        m_quit_guard = std::move(guard);
     }
 
     bool engine::is_quit_requested() const noexcept
