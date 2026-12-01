@@ -57,6 +57,11 @@ namespace platform
     struct window;
 } // namespace platform
 
+namespace rendering_engine
+{
+    struct material;
+} // namespace rendering_engine
+
 namespace runtime::physics
 {
     struct world;
@@ -151,6 +156,19 @@ namespace runtime
              */
             std::shared_ptr<const void> resource;
         };
+
+        /** @brief A material instance as a script holds it (@c materials.create): a share of the instance. */
+        struct material_handle
+        {
+            /** @brief Never null. */
+            std::shared_ptr<rendering_engine::material> instance;
+        };
+
+        /**
+         * @brief Gives the mesh component @p mesh, not yet attached, @p material
+         *        to draw its mesh with (@c add_component("mesh", { material = handle })).
+         */
+        void give_mesh_material(void* mesh, const material_handle& material);
 
         /** @brief @p value, a value of @p field, as a Lua value: an enumerator by name, an object as a table. */
         sol::object field_to_lua(const sol::state_view& lua, const field_info& field, const field_value& value);
@@ -257,6 +275,13 @@ namespace runtime
 
         /** @brief Registers the @c assets table and the asset handle type over @p host's asset subsystems. */
         void bind_assets(script_host::state& host);
+
+        /**
+         * @brief Registers the @c materials table and the material handle
+         *        type over @p host's renderer, and adds @c material to the
+         *        node type. After @ref bind_assets.
+         */
+        void bind_materials(script_host::state& host);
 
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);

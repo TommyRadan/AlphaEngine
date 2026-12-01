@@ -305,6 +305,10 @@ function node:add_panel(props) end
 function node:add_label(props) end
 ---@return widget?
 function node:ui() end
+--- The material the node's mesh draws with, when the mesh shares its ownership (a mesh a scene file or a
+--- script gave a material); it may be shared with other meshes built from the same description.
+---@return material?
+function node:material() end
 
 ---@class scene
 ---@field root node read only
@@ -486,6 +490,51 @@ function assets.guid_of(path) end
 ---@param guid string
 ---@return string?
 function assets.path_of(guid) end
+
+--- A material instance; give it to a mesh with node:add_component("mesh", { mesh = ..., material = m }).
+---@class material
+---@field template string read only: the template it was made from
+---@field opacity number
+---@field blending "none"|"normal"|"additive"|"subtractive"|"multiply"
+---@field transparent boolean
+---@field double_sided boolean
+---@field wireframe boolean
+---@field depth_test boolean
+---@field depth_write boolean
+---@field fog boolean
+local material = {}
+--- A parameter the template declares, or a built-in template's own setting (a standard material's
+--- base_color, metalness, roughness, emissive, ...; a phong material's diffuse, specular, shininess; a basic
+--- material's color): a number, a vec2, vec3 or vec4, or a colour as a vec3 or vec4.
+---@param name string
+---@param value number|vec2|vec3|vec4
+function material:set(name, value) end
+--- A declared parameter's components from x on, or nil when the template declares none of that name.
+---@param name string
+---@return vec4?
+function material:get(name) end
+--- Binds a texture to a declared slot (or a standard material's albedo_map, normal_map, ...).
+---@param slot string
+---@param texture asset|string a texture asset or a texture file's path
+function material:set_texture(slot, texture) end
+---@param slot string
+---@return boolean
+function material:clear_texture(slot) end
+---@param name string
+---@param enabled boolean
+function material:set_keyword(name, enabled) end
+---@param name string
+---@return boolean
+function material:has_keyword(name) end
+
+materials = {}
+--- A new instance of the registered template, owned by the script (and whatever mesh draws with it).
+---@param template_name string
+---@return material
+function materials.create(template_name) end
+--- The names of the registered templates.
+---@return string[]
+function materials.templates() end
 
 -------------------------------------------------------------------------------
 -- Physics, events, input, time and the log.

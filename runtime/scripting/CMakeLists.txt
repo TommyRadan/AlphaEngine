@@ -10,6 +10,7 @@ target_sources(alpha_world PRIVATE
     lua_behavior.cpp
     lua_behavior.hpp
     lua_state.hpp
+    material_bindings.cpp
     math_bindings.cpp
     physics_bindings.cpp
     scene_bindings.cpp

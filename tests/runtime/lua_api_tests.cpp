@@ -867,13 +867,13 @@ TEST_CASE("lua: the api.lua stub declares what the host binds, and the host bind
 local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
-local plain_tables = { "input", "physics", "events", "scenes", "prefab", "assets", "log" }
+local plain_tables = { "input", "physics", "events", "scenes", "prefab", "assets", "materials", "log" }
 
 function checker:on_start()
     local problems = {}
     local globals = { vec2 = vec2, vec3 = vec3, vec4 = vec4, quat = quat, mat4 = mat4, input = input,
                       physics = physics, events = events, scenes = scenes, prefab = prefab, assets = assets,
-                      log = log }
+                      materials = materials, log = log }
     local known = {}
     for _, entry in ipairs(declared_functions) do
         local owner, name = entry[1], entry[2]
@@ -914,4 +914,23 @@ return checker
     fixture.frame();
     CHECK_FALSE(checker->has_failed());
     CHECK(text(*checker, "problems") == "");
+}
+
+TEST_CASE("lua: a material needs a running renderer, and a node without a mesh has no material")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* painter = fixture.attach("painter", "painter.lua", R"(
+local painter = { properties = { refused = "", none = false } }
+function painter:on_start()
+    local ok, message = pcall(materials.create, "standard")
+    self.refused = ok and "" or message
+    self.none = self.node:material() == nil
+end
+return painter
+)");
+    REQUIRE(painter != nullptr);
+    fixture.frame();
+    CHECK_FALSE(painter->has_failed());
+    CHECK(text(*painter, "refused").find("materials need a running renderer") != std::string::npos);
+    CHECK(flag(*painter, "none"));
 }
