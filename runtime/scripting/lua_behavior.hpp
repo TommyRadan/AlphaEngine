@@ -140,9 +140,10 @@
  * - typed component handles — a light: @c kind, @c color, @c intensity,
  *   @c cast_shadow, @c range, @c inner_angle, @c outer_angle (where the
  *   kind has them); a camera: @c priority, @c main, and for a perspective
- *   camera @c field_of_view, @c near_clip, @c far_clip; a rigidbody:
- *   @c mass, @c linear_velocity, @c angular_velocity, @c sleeping,
- *   @c add_force(f), @c add_force_at(f, p), @c add_torque(t),
+ *   camera @c field_of_view (vertical, in radians), @c near_clip,
+ *   @c far_clip; a rigidbody: @c mass, @c linear_velocity,
+ *   @c angular_velocity, @c sleeping, @c add_force(f),
+ *   @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
  *   @c wake_up(); an audio source: @c play(), @c stop(), @c playing,
  *   @c gain, @c pitch.

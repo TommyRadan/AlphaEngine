@@ -47,6 +47,7 @@
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/os/os.hpp>
+#include <rendering_engine/camera/camera_settings.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/lighting/ambient_light.hpp>
@@ -161,7 +162,8 @@ namespace
                                        ? services->renderer->world().drawable_aspect()
                                        : 0.0f;
             return std::make_unique<rendering_engine::perspective_camera>(
-                settings.camera.field_of_view, reported > 0.0f ? reported : settings.window.aspect_ratio());
+                rendering_engine::field_of_view_radians(settings.camera),
+                reported > 0.0f ? reported : settings.window.aspect_ratio());
         }
         case projection::orthographic:
             return std::make_unique<rendering_engine::orthographic_camera>();

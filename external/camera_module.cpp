@@ -101,7 +101,8 @@ namespace
         const runtime::engine_settings& s = *services.settings;
         const float reported = services.renderer->world().drawable_aspect();
         const float aspect_ratio = reported > 0.0f ? reported : s.window.aspect_ratio();
-        return std::make_unique<rendering_engine::perspective_camera>(s.camera.field_of_view, aspect_ratio);
+        return std::make_unique<rendering_engine::perspective_camera>(rendering_engine::field_of_view_radians(s.camera),
+                                                                      aspect_ratio);
     }
 
     /**

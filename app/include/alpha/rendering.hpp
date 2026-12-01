@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <rendering_engine/camera/camera_settings.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/fog.hpp>
