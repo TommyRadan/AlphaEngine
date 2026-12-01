@@ -6,15 +6,20 @@
 #include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <cstring>
 #include <exception>
 #include <initializer_list>
 #include <iterator>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 #include <utility>
 
 #include <assets/asset_database.hpp>
 #include <assets/color.hpp>
+#include <assets/cooked_model.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <core/job_pool.hpp>
@@ -251,6 +256,82 @@ namespace rendering_engine
         }
     } // namespace
 
+    namespace
+    {
+        // The cooked file @p database maps @p path to, or nullopt.
+        std::optional<std::filesystem::path> cooked_file_in(const assets::asset_database* database,
+                                                            const std::filesystem::path& path)
+        {
+            if (database == nullptr || path.is_absolute())
+            {
+                return std::nullopt;
+            }
+            const std::optional<std::string> cooked =
+                database->cooked_path_of(core::os::generic_path_to_utf8(path.lexically_normal()));
+            if (!cooked.has_value())
+            {
+                return std::nullopt;
+            }
+            return core::os::utf8_path(*cooked);
+        }
+
+        // The base level of the texture file @p path (or of its cooked file
+        // in @p database) as RGBA8 pixels, for a cooked model's images.
+        std::optional<assets::image> decode_base_level(const assets::asset_database* database, const std::string& path)
+        {
+            const std::filesystem::path source = core::os::utf8_path(path);
+            const std::filesystem::path file = cooked_file_in(database, source).value_or(source);
+            try
+            {
+                assets::decoded_texture decoded =
+                    assets::decode_texture_file(file, assets::color_space::linear, assets::compressed_format_support{});
+                if (!decoded.has_levels())
+                {
+                    return std::move(decoded.image);
+                }
+                const std::size_t bytes =
+                    static_cast<std::size_t>(decoded.width) * decoded.height * sizeof(assets::color);
+                if (decoded.format != assets::texel_format::rgba8 || decoded.levels.front().size() != bytes)
+                {
+                    return std::nullopt;
+                }
+                auto texels =
+                    std::make_unique<assets::color[]>(static_cast<std::size_t>(decoded.width) * decoded.height);
+                std::memcpy(texels.get(), decoded.levels.front().data(), bytes);
+                return assets::image{decoded.width, decoded.height, texels.release()};
+            }
+            catch (const std::exception&)
+            {
+                return std::nullopt; // the decoder logged why
+            }
+        }
+
+        // The document for the model @p path: read from @p cooked, the cooked
+        // model the database maps it to, or imported from the glTF when there
+        // is none. A cooked model was imported with the cook's options, so
+        // @p options applies to a glTF import only.
+        assets::gltf_document import_model(const std::filesystem::path& path,
+                                           const std::optional<std::filesystem::path>& cooked,
+                                           const assets::asset_database* database,
+                                           const assets::gltf_import_options& options)
+        {
+            if (!cooked.has_value())
+            {
+                return assets::import_gltf(path, options);
+            }
+            std::string bytes;
+            std::string error;
+            if (!core::default_vfs().read_text_file(*cooked, bytes, &error))
+            {
+                const std::string label = core::os::path_to_utf8(*cooked);
+                LOG_ERR("asset_cache: could not read the cooked model %s: %s", label.c_str(), error.c_str());
+                throw std::runtime_error{"could not read the cooked model " + label};
+            }
+            return assets::read_cooked_model(
+                bytes, path, [database](const std::string& image) { return decode_base_level(database, image); });
+        }
+    } // namespace
+
     asset_cache::asset_cache() = default;
 
     asset_cache::~asset_cache()
@@ -352,8 +433,9 @@ namespace rendering_engine
 
         // Miss: decode the file (throws on failure) and upload it once. Only
         // a KTX2 file needs to know what the device samples.
+        const std::filesystem::path file = readable_file(path);
         const assets::decoded_texture decoded = assets::decode_texture_file(
-            path, space, assets::is_ktx2_path(path) ? compressed_support() : assets::compressed_format_support{});
+            file, space, assets::is_ktx2_path(file) ? compressed_support() : assets::compressed_format_support{});
         const std::string label = core::os::path_to_utf8(path);
         const uploaded_texture uploaded = upload_decoded(device(), decoded, space, label);
         if (!uploaded.texture.valid())
@@ -437,10 +519,10 @@ namespace rendering_engine
             std::string error;
         };
         auto state = std::make_shared<decode_state>();
-        state->path = path;
+        state->path = readable_file(path);
         state->label = core::os::path_to_utf8(path);
         state->space = space;
-        if (assets::is_ktx2_path(path))
+        if (assets::is_ktx2_path(state->path))
         {
             // Queried here, on the main thread: the worker must not touch
             // the device.
@@ -663,7 +745,7 @@ namespace rendering_engine
             LOG_FTL("asset_cache::load_gltf called with no renderer installed (before init or after quit)");
             throw std::logic_error{"asset_cache::load_gltf called with no renderer installed"};
         }
-        return upload_gltf(assets::import_gltf(path, options), *this, *m_renderer);
+        return upload_gltf(import_model(path, cooked_file(path), m_database, options), *this, *m_renderer);
     }
 
     std::shared_ptr<gltf_asset> asset_cache::load_gltf_async(const std::filesystem::path& path,
@@ -684,12 +766,16 @@ namespace rendering_engine
         struct import_state
         {
             std::filesystem::path path;
+            std::optional<std::filesystem::path> cooked;
+            const assets::asset_database* database{nullptr};
             assets::gltf_import_options options;
             std::optional<assets::gltf_document> document;
             std::string error;
         };
         auto state = std::make_shared<import_state>();
         state->path = path;
+        state->cooked = cooked_file(path);
+        state->database = m_database;
         state->options = options;
 
         auto job = std::make_shared<pending_job>();
@@ -697,7 +783,7 @@ namespace rendering_engine
         {
             try
             {
-                state->document = assets::import_gltf(state->path, state->options);
+                state->document = import_model(state->path, state->cooked, state->database, state->options);
             }
             catch (const std::exception& e)
             {
@@ -819,6 +905,20 @@ namespace rendering_engine
             return std::nullopt;
         }
         return core::os::utf8_path(*path);
+    }
+
+    std::optional<std::filesystem::path> asset_cache::cooked_file(const std::filesystem::path& path) const
+    {
+        return cooked_file_in(m_database, path);
+    }
+
+    std::filesystem::path asset_cache::readable_file(const std::filesystem::path& path) const
+    {
+        if (std::optional<std::filesystem::path> cooked = cooked_file(path))
+        {
+            return std::move(*cooked);
+        }
+        return path;
     }
 
     std::filesystem::path asset_cache::path_for(const core::guid& id) const

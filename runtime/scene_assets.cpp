@@ -190,10 +190,16 @@ namespace runtime
             return assets::color{to_channel(value.x), to_channel(value.y), to_channel(value.z), to_channel(value.w)};
         }
 
-        // Decodes the map at @p path and hands it to @p bind; a map that does
-        // not load is left unbound (the description keeps its path).
+        // Hands @p bind the map at @p path: the shared texture @p cache
+        // loads in @p space (the cooked file in cooked content) when there is
+        // a cache, else the decoded image. A map that does not load is left
+        // unbound (the description keeps its path).
         template<typename Bind>
-        void bind_map(const std::string& path, const char* slot, Bind bind)
+        void bind_map(rendering_engine::asset_cache* cache,
+                      const std::string& path,
+                      const char* slot,
+                      assets::color_space space,
+                      Bind bind)
         {
             if (path.empty())
             {
@@ -201,8 +207,14 @@ namespace runtime
             }
             try
             {
-                const assets::image image{path};
-                bind(image);
+                if (cache != nullptr)
+                {
+                    bind(cache->load_texture(core::os::utf8_path(path), space));
+                }
+                else
+                {
+                    bind(assets::image{path});
+                }
             }
             catch (const std::exception& error)
             {
@@ -214,9 +226,11 @@ namespace runtime
         }
 
         std::unique_ptr<rendering_engine::standard_material> build(rendering_engine::renderer& renderer,
+                                                                   rendering_engine::asset_cache* cache,
                                                                    const standard_material_description& description)
         {
-            using assets::image;
+            constexpr assets::color_space srgb = assets::color_space::srgb;
+            constexpr assets::color_space linear = assets::color_space::linear;
             std::unique_ptr<rendering_engine::standard_material> made = renderer.create_standard_material();
             rendering_engine::standard_material& target = *made;
             target.set_params(description.params);
@@ -229,17 +243,42 @@ namespace runtime
             target.set_ibl_intensity(description.ibl_intensity);
             target.set_tangents(description.tangents);
             target.set_skinned(description.skinned);
-            bind_map(description.albedo_map, "albedo", [&target](const image& map) { target.set_albedo_map(map); });
-            bind_map(description.normal_map, "normal", [&target](const image& map) { target.set_normal_map(map); });
-            bind_map(
-                description.metalness_map, "metalness", [&target](const image& map) { target.set_metalness_map(map); });
-            bind_map(
-                description.roughness_map, "roughness", [&target](const image& map) { target.set_roughness_map(map); });
-            bind_map(
-                description.occlusion_map, "occlusion", [&target](const image& map) { target.set_occlusion_map(map); });
-            bind_map(description.orm_map, "orm", [&target](const image& map) { target.set_orm_map(map); });
-            bind_map(
-                description.emissive_map, "emissive", [&target](const image& map) { target.set_emissive_map(map); });
+            // Each binder takes an image or a shared texture, whichever bind_map hands it.
+            bind_map(cache,
+                     description.albedo_map,
+                     "albedo",
+                     srgb,
+                     [&target](auto&& map) { target.set_albedo_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.normal_map,
+                     "normal",
+                     linear,
+                     [&target](auto&& map) { target.set_normal_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.metalness_map,
+                     "metalness",
+                     linear,
+                     [&target](auto&& map) { target.set_metalness_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.roughness_map,
+                     "roughness",
+                     linear,
+                     [&target](auto&& map) { target.set_roughness_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.occlusion_map,
+                     "occlusion",
+                     linear,
+                     [&target](auto&& map) { target.set_occlusion_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.orm_map,
+                     "orm",
+                     linear,
+                     [&target](auto&& map) { target.set_orm_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.emissive_map,
+                     "emissive",
+                     srgb,
+                     [&target](auto&& map) { target.set_emissive_map(std::forward<decltype(map)>(map)); });
             return made;
         }
     } // namespace
@@ -351,7 +390,9 @@ namespace runtime
     }
 
     std::shared_ptr<rendering_engine::material>
-    acquire_standard_material(rendering_engine::renderer& renderer, const standard_material_description& description)
+    acquire_standard_material(rendering_engine::renderer& renderer,
+                              const standard_material_description& description,
+                              rendering_engine::asset_cache* cache)
     {
         material_library& materials = library();
         const std::string key = description_key(description);
@@ -363,7 +404,7 @@ namespace runtime
             }
         }
 
-        rendering_engine::material* raw = build(renderer, description).release();
+        rendering_engine::material* raw = build(renderer, cache, description).release();
         // The deleter forgets the description before the material goes, so
         // a later material at the same address is never mistaken for it.
         std::shared_ptr<rendering_engine::material> shared{raw,
