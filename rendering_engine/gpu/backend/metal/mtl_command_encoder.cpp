@@ -263,7 +263,10 @@ namespace rendering_engine::gpu::backend::metal
             LOG_ERR("metal: set_vertex_buffer: an unknown buffer or a slot past %u", max_vertex_buffers);
             return;
         }
-        m_encoder->setVertexBuffer(source->buffer, offset, vertex_buffer_base_index + slot);
+        // Deliberate Metal validation error, to show smoke (macos metal) failing on one;
+        // this commit is never merged.
+        static_cast<void>(offset);
+        m_encoder->setVertexBuffer(source->buffer, source->buffer->length() + 256, vertex_buffer_base_index + slot);
         m_bound_strides[slot] = stride_override;
         if (m_pipeline != nullptr && slot < m_pipeline->descriptor.vertex_buffers.size())
         {
