@@ -153,6 +153,10 @@ namespace rendering_engine::gpu::backend::metal
         attachment_formats formats{};
         vertex_strides strides{};
         MTL::RenderPipelineState* state{nullptr};
+        // The buffer indices below 32 each function of the state reads, as
+        // Metal's reflection of the state reports them.
+        uint32_t vertex_buffer_indices{0};
+        uint32_t fragment_buffer_indices{0};
     };
 
     struct mtl_pipeline
@@ -354,9 +358,9 @@ namespace rendering_engine::gpu::backend::metal
 
         // The variant of @p record for @p formats and @p strides, compiled
         // now when no earlier call compiled it (counted as a compile while
-        // recording); null, with the reason logged, when it cannot be
-        // compiled.
-        MTL::RenderPipelineState*
+        // recording), as a copy a thread may keep; its state is null, with
+        // the reason logged, when it cannot be compiled.
+        mtl_pipeline_variant
         pipeline_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides);
 
         // A view of mip level @p level of @p record, for a storage binding.
@@ -505,6 +509,9 @@ namespace rendering_engine::gpu::backend::metal
         bool m_archive_dirty{false};
         std::vector<attachment_formats> m_prewarm;
         pipeline_compile_stats m_compile_stats{};
+        // Serialises the variant lookups and compiles of the secondary
+        // encoders of a parallel pass, which record on several threads.
+        std::mutex m_variant_mutex;
 
         uint64_t m_render_target_bytes{0};
         uint64_t m_texture_bytes{0};

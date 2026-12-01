@@ -20,19 +20,24 @@
  * and the push-constant block are bytes the encoder keeps and binds at
  * their buffer indices (mtl_argument_layout.hpp).
  *
- * A secondary encoder of a parallel pass records its calls as a command
- * list, which @c execute_secondary replays into the pass in order; the
- * recording threads touch nothing but their own list.
+ * A pass begun with @c render_pass_descriptor::parallel is a
+ * @c MTL::ParallelRenderCommandEncoder, and each secondary a render
+ * encoder of it, recorded on its own thread; Metal runs them in the order
+ * they were made, the order @c execute_secondary splices them in.
  */
 
 #pragma once
 
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
+#include <unordered_map>
+#include <utility>
 #include <vector>
+
+#include <Metal/Metal.hpp>
 
 #include <rendering_engine/gpu/backend/metal/mtl_argument_layout.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
@@ -42,6 +47,8 @@ namespace MTL
 {
     class BlitCommandEncoder;
     class Buffer;
+    class ParallelRenderCommandEncoder;
+    class RenderPassDescriptor;
     class CommandBuffer;
     class ComputeCommandEncoder;
     class RenderCommandEncoder;
@@ -51,6 +58,7 @@ namespace MTL
 namespace rendering_engine::gpu::backend::metal
 {
     class mtl_device;
+    struct mtl_bind_group;
     struct mtl_pipeline;
 
     /// @brief The bytes of the push-constant block an encoder keeps.
@@ -61,7 +69,8 @@ namespace rendering_engine::gpu::backend::metal
     public:
         // A pass @p open on @p device (counted in the frame's statistics),
         // recording into @p encoder, which it takes ownership of (retained;
-        // null for a secondary). A pass that is not open records nothing.
+        // null for the primary of a parallel pass). A pass that is not
+        // open records nothing.
         // @p formats and the extent describe the pass's target.
         mtl_render_pass_encoder(mtl_device& device,
                                 bool open,
@@ -107,19 +116,59 @@ namespace rendering_engine::gpu::backend::metal
         void execute_secondary(render_pass_encoder& secondary) override;
         void end() override;
 
+        // The parallel encoder of a pass begun with
+        // @c render_pass_descriptor::parallel, which the pass takes
+        // ownership of (retained).
+        void set_parallel_encoder(MTL::ParallelRenderCommandEncoder* encoder);
+        // The descriptor the pass was begun with (retained).
+        void set_pass_descriptor(MTL::RenderPassDescriptor* descriptor);
+        void set_command_buffer(MTL::CommandBuffer* command_buffer)
+        {
+            m_command_buffer = command_buffer;
+        }
+
+        // For a renderer that records into the pass itself (the ImGui
+        // overlay): the render encoder, the descriptor and the command
+        // buffer, and the call that tells the pass its bound state is no
+        // longer what it set.
+        MTL::RenderCommandEncoder* native_encoder() const noexcept
+        {
+            return m_encoder;
+        }
+        MTL::RenderPassDescriptor* pass_descriptor() const noexcept
+        {
+            return m_pass_descriptor;
+        }
+        MTL::CommandBuffer* command_buffer() const noexcept
+        {
+            return m_command_buffer;
+        }
+        void invalidate_state();
+
     private:
-        using command = std::function<void(mtl_render_pass_encoder&)>;
+        // The draws a secondary recorded, added to the frame's statistics
+        // when it is executed.
+        struct draw_tally
+        {
+            uint32_t draws{0};
+            uint32_t vertices{0};
+            uint32_t draws_indexed{0};
+            uint32_t indices{0};
+        };
 
         // Whether a call may record here: an open pass that is not the
-        // primary of a parallel pass, or a secondary's list being replayed.
+        // primary of a parallel pass.
         bool inline_recording();
-        // On a secondary, keeps @p call for the replay and returns true.
-        bool record(command call);
         // Binds the pipeline state the next draw needs; false, recording
         // nothing, when there is none.
         bool prepare_draw();
-        void bind_offsets();
-        void bind_push_constants();
+        // Sets on the encoder the render state the pipeline and the pass
+        // ask for where it differs from what is set.
+        void apply_render_state();
+        // Binds, for each stage of the pipeline, the buffers its function
+        // takes that are not bound already: Metal's API validation reports
+        // a binding no draw reads, and one set again unchanged.
+        void flush_bindings();
         void reset_viewport();
         void tally_draw(uint32_t vertex_count);
         void tally_draw_indexed(uint32_t index_count);
@@ -132,7 +181,6 @@ namespace rendering_engine::gpu::backend::metal
         bool m_open{false};
         bool m_parallel{false};
         bool m_secondary{false};
-        bool m_replaying{false};
         bool m_ended{false};
         bool m_executed{false};
         bool m_inline_reported{false};
@@ -145,15 +193,68 @@ namespace rendering_engine::gpu::backend::metal
         // which outlives a pipeline change as Vulkan's dynamic stride does.
         std::array<uint32_t, max_vertex_buffers> m_bound_strides{};
         MTL::RenderPipelineState* m_bound_state{nullptr};
+        // The buffer indices the bound state's functions read.
+        uint32_t m_vertex_indices{0};
+        uint32_t m_fragment_indices{0};
         bool m_state_dirty{false};
         MTL::Buffer* m_index_buffer{nullptr};
         index_format m_index_format{index_format::uint32};
         bool m_scissor_empty{false};
-        std::array<bind_group, max_bind_groups> m_groups{};
+        // What the pass was handed: each group's record, the dynamic offsets
+        // and the push constants, the last two numbered by a version that
+        // moves when they change; each vertex buffer slot's buffer and offset.
+        std::array<const mtl_bind_group*, max_bind_groups> m_groups{};
         std::array<uint32_t, dynamic_offset_count> m_offsets{};
+        uint64_t m_offsets_version{1};
         std::array<uint8_t, push_constant_capacity> m_push{};
+        uint64_t m_push_version{1};
+        std::array<MTL::Buffer*, max_vertex_buffers> m_vertex_buffers{};
+        std::array<size_t, max_vertex_buffers> m_vertex_offsets{};
+        // What a stage has bound: each group's argument buffer, the versions
+        // of the bytes at the offset-table and push-constant indices, and the
+        // length of the push constants bound.
+        struct stage_bindings
+        {
+            std::array<MTL::Buffer*, max_bind_groups> groups{};
+            uint64_t offsets_version{0};
+            uint64_t push_version{0};
+            uint32_t push_extent{0};
+        };
+        stage_bindings m_vertex_bound{};
+        stage_bindings m_fragment_bound{};
+        std::array<MTL::Buffer*, max_vertex_buffers> m_bound_vertex_buffers{};
+        std::array<size_t, max_vertex_buffers> m_bound_vertex_offsets{};
+        // The resources made resident in this encoder, with the stages and
+        // usage they were made resident for.
+        std::unordered_map<MTL::Resource*, std::pair<MTL::RenderStages, MTL::ResourceUsage>> m_resident;
+        // The viewport and scissor the pass asks for, and the render state as
+        // set on the encoder (unset before the first draw and after
+        // invalidate_state).
+        MTL::Viewport m_viewport{};
+        MTL::ScissorRect m_scissor{};
+        struct render_state
+        {
+            std::optional<MTL::Viewport> viewport;
+            std::optional<MTL::ScissorRect> scissor;
+            std::optional<MTL::DepthStencilState*> depth_stencil;
+            std::optional<MTL::CullMode> cull;
+            std::optional<MTL::Winding> winding;
+            std::optional<MTL::TriangleFillMode> fill;
+            std::optional<std::array<float, 3>> depth_bias;
+        };
+        render_state m_set{};
 
-        std::vector<command> m_commands;
+        MTL::ParallelRenderCommandEncoder* m_parallel_encoder{nullptr};
+        MTL::RenderPassDescriptor* m_pass_descriptor{nullptr};
+        MTL::CommandBuffer* m_command_buffer{nullptr};
+        // A secondary's place among its pass's secondaries, the pass that
+        // began it and what it drew; a pass's count of secondaries begun
+        // and executed.
+        uint32_t m_order{0};
+        const mtl_render_pass_encoder* m_owner{nullptr};
+        draw_tally m_tally{};
+        uint32_t m_secondaries_begun{0};
+        uint32_t m_secondaries_executed{0};
     };
 
     class mtl_compute_pass_encoder final : public compute_pass_encoder
@@ -177,7 +278,14 @@ namespace rendering_engine::gpu::backend::metal
         mtl_device& m_device;
         MTL::ComputeCommandEncoder* m_encoder{nullptr};
         mtl_pipeline* m_pipeline{nullptr};
+        std::array<const mtl_bind_group*, max_bind_groups> m_groups{};
         std::array<uint32_t, dynamic_offset_count> m_offsets{};
+        uint64_t m_offsets_version{1};
+        // What the encoder has bound: as for a render stage.
+        std::array<MTL::Buffer*, max_bind_groups> m_bound_groups{};
+        uint64_t m_bound_offsets_version{0};
+        bool m_bound_push{false};
+        std::unordered_map<MTL::Resource*, MTL::ResourceUsage> m_resident;
         bool m_ended{false};
     };
 

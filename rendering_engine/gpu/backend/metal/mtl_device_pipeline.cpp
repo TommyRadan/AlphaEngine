@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <system_error>
 #include <utility>
 
@@ -109,6 +110,22 @@ namespace rendering_engine::gpu::backend::metal
             return std::any_of(descriptor.vertex_buffers.begin(),
                                descriptor.vertex_buffers.end(),
                                [](const vertex_buffer_layout& layout) { return layout.stride == 0; });
+        }
+
+        // The buffer indices below 32 that the reflected @p bindings of a
+        // function read.
+        uint32_t used_buffer_indices(const NS::Array* bindings)
+        {
+            uint32_t indices = 0;
+            for (NS::UInteger i = 0; bindings != nullptr && i < bindings->count(); ++i)
+            {
+                const auto* binding = bindings->object<MTL::Binding>(i);
+                if (binding->type() == MTL::BindingTypeBuffer && binding->used() && binding->index() < 32)
+                {
+                    indices |= 1u << binding->index();
+                }
+            }
+            return indices;
         }
     } // namespace
 
@@ -507,14 +524,26 @@ namespace rendering_engine::gpu::backend::metal
         }
 
         NS::Error* error = nullptr;
-        MTL::RenderPipelineState* const compiled = m_device->newRenderPipelineState(state, &error);
+        MTL::RenderPipelineReflection* reflection = nullptr;
+        MTL::RenderPipelineState* const compiled =
+            m_device->newRenderPipelineState(state, MTL::PipelineOptionBindingInfo, &reflection, &error);
         if (compiled == nullptr)
         {
             LOG_ERR("metal: a pipeline state could not be compiled: %s", error_text(error));
         }
         else
         {
-            record.variants.push_back({formats, strides, compiled});
+            // A function may take a buffer it never reads, such as an offset
+            // table for a group whose dynamic buffer it leaves alone: Metal's
+            // reflection says which it reads.
+            mtl_pipeline_variant variant{formats, strides, compiled};
+            variant.vertex_buffer_indices =
+                record.vertex_buffer_indices &
+                (reflection != nullptr ? used_buffer_indices(reflection->vertexBindings()) : ~0u);
+            variant.fragment_buffer_indices =
+                record.fragment_buffer_indices &
+                (reflection != nullptr ? used_buffer_indices(reflection->fragmentBindings()) : ~0u);
+            record.variants.push_back(variant);
             if (m_archive != nullptr)
             {
                 NS::Error* archive_error = nullptr;
@@ -533,23 +562,24 @@ namespace rendering_engine::gpu::backend::metal
         return compiled;
     }
 
-    MTL::RenderPipelineState*
+    mtl_pipeline_variant
     mtl_device::pipeline_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides)
     {
+        const std::lock_guard lock{m_variant_mutex};
         for (const mtl_pipeline_variant& variant : record.variants)
         {
             if (same_attachment_formats(variant.formats, formats) && variant.strides == strides)
             {
-                return variant.state;
+                return variant;
             }
         }
-        MTL::RenderPipelineState* const compiled = compile_variant(record, formats, strides);
-        if (compiled != nullptr)
+        if (compile_variant(record, formats, strides) == nullptr)
         {
-            ++m_compile_stats.compiled_while_recording;
-            ++m_compile_stats.compiled_while_recording_this_frame;
+            return {};
         }
-        return compiled;
+        ++m_compile_stats.compiled_while_recording;
+        ++m_compile_stats.compiled_while_recording_this_frame;
+        return record.variants.back();
     }
 
     pipeline mtl_device::create_compute_pipeline(const compute_pipeline_descriptor& descriptor)
@@ -593,7 +623,13 @@ namespace rendering_engine::gpu::backend::metal
             state->setBinaryArchives(NS::Array::array(m_archive));
         }
         NS::Error* error = nullptr;
-        record.compute_state = m_device->newComputePipelineState(state, MTL::PipelineOptionNone, nullptr, &error);
+        MTL::ComputePipelineReflection* reflection = nullptr;
+        record.compute_state =
+            m_device->newComputePipelineState(state, MTL::PipelineOptionBindingInfo, &reflection, &error);
+        if (reflection != nullptr)
+        {
+            record.compute_buffer_indices &= used_buffer_indices(reflection->bindings());
+        }
         if (record.compute_state == nullptr)
         {
             LOG_ERR("metal: a compute pipeline state could not be compiled: %s", error_text(error));
