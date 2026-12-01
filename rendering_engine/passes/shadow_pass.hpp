@@ -67,7 +67,11 @@ namespace rendering_engine
         // @p settings supplies the map resolution, the shadow distance,
         // the cascade count, the receiver and slope biases and the PCF
         // kernel; they are fixed for the pass's lifetime.
-        shadow_pass(gpu::device& device, const rendering_engine::shadow_settings& settings);
+        // @p use_gpu_culling draws the casters through GPU culling
+        // (@ref shadow_culling) where the device supports it.
+        shadow_pass(gpu::device& device,
+                    const rendering_engine::shadow_settings& settings,
+                    bool use_gpu_culling = false);
         ~shadow_pass() override;
 
         shadow_pass(const shadow_pass&) = delete;
@@ -160,6 +164,17 @@ namespace rendering_engine
         // once per frame by prepare(), ahead of the cascades.
         std::vector<draw_item> m_items;
         std::vector<caster_range> m_casters;
+
+        // The casters' world bounds, beside @ref m_items, the casters
+        // reaching the cascade being planned, and the GPU culling they are
+        // drawn through, one view per active cascade.
+        std::vector<core::math::aabb> m_item_bounds;
+        std::vector<uint8_t> m_item_bounded;
+        std::vector<uint32_t> m_reaching;
+        // The view being drawn's culling (its view state's), picked by
+        // prepare(), and whether a view's culling runs on the GPU.
+        shadow_culling* m_culling{nullptr};
+        bool m_use_gpu_culling{false};
 
         // The marks of this frame's spatial-index query (scene_index::query),
         // indexed by proxy handle index.

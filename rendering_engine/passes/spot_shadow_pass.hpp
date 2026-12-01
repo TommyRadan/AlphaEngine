@@ -53,7 +53,11 @@ namespace rendering_engine
     {
         // @p settings supplies the map resolution and the rasteriser slope
         // bias; both are fixed for the pass's lifetime.
-        spot_shadow_pass(gpu::device& device, const rendering_engine::shadow_settings& settings);
+        // @p use_gpu_culling draws the casters through GPU culling
+        // (@ref shadow_culling) where the device supports it.
+        spot_shadow_pass(gpu::device& device,
+                         const rendering_engine::shadow_settings& settings,
+                         bool use_gpu_culling = false);
         ~spot_shadow_pass() override;
 
         spot_shadow_pass(const spot_shadow_pass&) = delete;
@@ -131,6 +135,16 @@ namespace rendering_engine
         // The marks of this frame's spatial-index query (scene_index::query),
         // indexed by proxy handle index.
         std::vector<uint8_t> m_marks;
+
+        // The casters' world bounds, beside @ref m_items, and the GPU
+        // culling they are drawn through.
+        std::vector<core::math::aabb> m_item_bounds;
+        std::vector<uint8_t> m_item_bounded;
+        std::vector<uint32_t> m_reaching;
+        // The view being drawn's culling (its view state's), picked by
+        // prepare(), and whether a view's culling runs on the GPU.
+        shadow_culling* m_culling{nullptr};
+        bool m_use_gpu_culling{false};
 
         core::math::mat4 m_light_view_projection{};
         bool m_has_shadow{false};

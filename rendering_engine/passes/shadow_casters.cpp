@@ -15,6 +15,7 @@
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
+#include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
@@ -268,6 +269,29 @@ namespace rendering_engine
         alpha.material_layout = {};
     }
 
+    bool shadow_cullable(const draw_item& item, bool bounded)
+    {
+        return bounded && !item.instance_buffer.valid() && !item.indirect_buffer.valid() && item.index_buffer.valid() &&
+               item.draw_index != no_draw_index && item.per_draw_bind_group.valid() && item.instance_count <= 1;
+    }
+
+    cull_batch_key shadow_batch_key(const draw_item& item, const alpha_tested_shadow_pipeline* alpha)
+    {
+        // Which of the dispatch's pipelines the caster takes: 0 single,
+        // 1 skinned, 2 alpha-tested (with its material group).
+        const bool skinned = item.mat != nullptr && item.mat->is_skinned();
+        const bool alpha_tested = !skinned && alpha != nullptr && alpha->pipeline.valid() && cuts_out(item) &&
+                                  item.mat->get_template().per_material_layout() == alpha->material_layout;
+        const uint64_t kind = skinned ? 1u : (alpha_tested ? 2u : 0u);
+        const uint64_t material_group = alpha_tested ? item.mat->per_material_bind_group().id : 0u;
+        return {kind,
+                material_group,
+                (static_cast<uint64_t>(item.vertex_stride) << 32) | item.vertex_buffer.id,
+                (static_cast<uint64_t>(item.index_format) << 32) | item.index_buffer.id,
+                item.per_draw_bind_group.id,
+                0u};
+    }
+
     shadow_caster_dispatch::shadow_caster_dispatch(gpu::render_pass_encoder& encoder,
                                                    gpu::pipeline single_pipeline,
                                                    gpu::pipeline instanced_pipeline,
@@ -291,7 +315,7 @@ namespace rendering_engine
         return m_alpha->pipeline;
     }
 
-    void shadow_caster_dispatch::draw(const draw_item& item)
+    bool shadow_caster_dispatch::bind_caster(const draw_item& item)
     {
         // An item with a per-instance stream carries its transforms there;
         // any other one needs its draw record.
@@ -300,12 +324,12 @@ namespace rendering_engine
         {
             // No model matrix to place the caster with: nothing sensible
             // could be rasterized into the map.
-            return;
+            return false;
         }
         if (item.indirect_buffer.valid() && !item.index_buffer.valid())
         {
             // Only the indexed path is drawn indirect.
-            return;
+            return false;
         }
 
         // A skinned caster is posed by the joint palette its record points
@@ -341,6 +365,34 @@ namespace rendering_engine
                 m_bound_material_group = material_group;
             }
         }
+        return true;
+    }
+
+    void shadow_caster_dispatch::draw_batch(const draw_item& item,
+                                            const gpu_culling& culling,
+                                            uint32_t batch,
+                                            uint32_t record_set)
+    {
+        if (!bind_caster(item))
+        {
+            return;
+        }
+        // Every draw of the batch names its record by its first instance.
+        draw_item batch_item = item;
+        batch_item.draw_index = 0;
+        bind_per_draw(m_encoder, batch_item, draw_slot, m_bound_draw_group);
+        m_encoder.set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);
+        m_encoder.set_index_buffer(item.index_buffer, item.index_format);
+        culling.draw(m_encoder, batch, record_set);
+    }
+
+    void shadow_caster_dispatch::draw(const draw_item& item)
+    {
+        if (!bind_caster(item))
+        {
+            return;
+        }
+        const bool instanced = item.instance_buffer.valid();
 
         m_encoder.set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);
         if (instanced)
@@ -372,5 +424,100 @@ namespace rendering_engine
         {
             m_encoder.draw(item.vertex_count, item.instance_count, static_cast<uint32_t>(item.vertex_offset));
         }
+    }
+
+    shadow_culling::shadow_culling(gpu::device& device, const char* name, bool enabled)
+    {
+        if (enabled)
+        {
+            m_culling = std::make_unique<gpu_culling>(device, name, false);
+        }
+    }
+
+    shadow_culling::~shadow_culling() = default;
+
+    void shadow_culling::begin()
+    {
+        m_plan.clear();
+        m_walks.clear();
+        m_active = false;
+    }
+
+    void shadow_culling::add_view(std::span<const draw_item> items,
+                                  std::span<const uint32_t> reaching,
+                                  std::span<const core::math::aabb> bounds,
+                                  std::span<const uint8_t> bounded,
+                                  const alpha_tested_shadow_pipeline* alpha)
+    {
+        if (m_culling == nullptr || !m_culling->supported())
+        {
+            return;
+        }
+        const auto view = static_cast<uint32_t>(m_walks.size());
+        if (m_view_items.size() <= view)
+        {
+            m_view_items.resize(view + 1);
+        }
+        m_view_items[view].assign(reaching.begin(), reaching.end());
+        m_candidates.assign(reaching.size(), cull_candidate{});
+        for (std::size_t k = 0; k < reaching.size(); ++k)
+        {
+            const uint32_t index = reaching[k];
+            const draw_item& item = items[index];
+            cull_candidate& candidate = m_candidates[k];
+            candidate.eligible = shadow_cullable(item, bounded[index] != 0);
+            if (!candidate.eligible)
+            {
+                continue;
+            }
+            candidate.key = shadow_batch_key(item, alpha);
+            candidate.bounds = bounds[index];
+            candidate.index_count = item.index_count;
+            candidate.first_index = item.first_index;
+            candidate.base_vertex = item.vertex_offset;
+            candidate.draw_index = item.draw_index;
+        }
+        m_walks.push_back(m_plan.add_view(m_candidates, view));
+    }
+
+    void shadow_culling::upload(std::span<const core::math::mat4> view_projections)
+    {
+        if (m_culling == nullptr || !m_culling->supported() || m_plan.batches().empty())
+        {
+            return;
+        }
+        m_culling->upload(m_plan, view_projections);
+        m_active = true;
+    }
+
+    void shadow_culling::cull(gpu::command_encoder& encoder)
+    {
+        if (m_active)
+        {
+            m_culling->cull(encoder, cull_phase::single, 0, nullptr);
+        }
+    }
+
+    void
+    shadow_culling::draw_view(shadow_caster_dispatch& dispatch, std::span<const draw_item> items, uint32_t view) const
+    {
+        const std::vector<uint32_t>& reaching = m_view_items[view];
+        for (const cull_segment& segment : m_plan.segments(m_walks[view]))
+        {
+            if (segment.batch)
+            {
+                dispatch.draw_batch(
+                    items[reaching[m_plan.batch_candidate(segment.index)]], *m_culling, segment.index, 0);
+            }
+            else
+            {
+                dispatch.draw(items[reaching[segment.index]]);
+            }
+        }
+    }
+
+    uint32_t shadow_culling::draw_calls(uint32_t view) const
+    {
+        return static_cast<uint32_t>(m_plan.segments(m_walks[view]).size());
     }
 } // namespace rendering_engine
