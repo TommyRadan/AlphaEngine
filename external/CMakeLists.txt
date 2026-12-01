@@ -16,15 +16,12 @@
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
 #                 module registers before tonemap, with bloom switched off
 #                 through the renderer's pass API
-#   stress_demo   65,536 instanced boxes in 64 chunks under three
-#                 shadow-casting lights, for the GPU-driven scene at scale
 target_sources(alpha_game PRIVATE
     camera_module.cpp
     custom_material_demo_module.cpp
     exit_module.cpp
     modules.cpp
     post_tint_demo_module.cpp
-    stress_demo_module.cpp
 )
 
 # What the demo projects run on: AlphaEngine, which links every demo module.
