@@ -178,6 +178,13 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_LOCAL_LIGHT_BUDGET")
             .with_cli("--local-light-budget")
             .with_help("  --local-light-budget <n>  most point and spot lights a view shades with\n");
+        graphics_section
+            .add_number(
+                "lod_error_pixels", &graphics_settings::lod_error_pixels, 0.0f, graphics_settings::max_lod_error_pixels)
+            .with_env("ALPHAENGINE_LOD_ERROR_PIXELS")
+            .with_cli("--lod-error-pixels")
+            .with_help("  --lod-error-pixels <p>   most error a mesh's level of detail may show, in pixels;\n"
+                       "                           0 always draws the full level\n");
         graphics_section.add_flag("split_submit", &graphics_settings::split_submit)
             .with_env("ALPHAENGINE_SPLIT_SUBMIT")
             .with_cli("--split-submit", core::settings_cli_style::presence)
@@ -198,7 +205,7 @@ namespace rendering_engine
             {
                 LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s render_scale=%.3f depth_prepass=%s "
                         "gpu_culling=%s anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u "
-                        "local_light_budget=%u split_submit=%s async_compute=%s",
+                        "local_light_budget=%u lod_error_pixels=%.2f split_submit=%s async_compute=%s",
                         graphics_backend_name(s.backend),
                         core::on_off(s.temporal_aa),
                         static_cast<double>(s.render_scale),
@@ -208,6 +215,7 @@ namespace rendering_engine
                         s.frames_in_flight,
                         s.parallel_draw_threshold,
                         s.local_light_budget,
+                        static_cast<double>(s.lod_error_pixels),
                         core::on_off(s.split_submit),
                         async_compute_mode_name(s.async_compute));
             });

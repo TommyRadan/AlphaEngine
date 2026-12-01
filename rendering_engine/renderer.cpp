@@ -567,7 +567,12 @@ void rendering_engine::renderer::render()
     // the debug line batches) changed, deriving the culling boxes the
     // draws carry and the passes cull by.
     m_world.update_spatial_index();
-    m_mesh_draws.build(m_world, gpu);
+    // Each mesh with levels of detail draws the one its size in the active
+    // camera's view calls for.
+    const lod_view lod = make_lod_view(m_world.camera(m_world.active_camera()),
+                                       static_cast<float>(m_target_height),
+                                       m_services.graphics != nullptr ? m_services.graphics->lod_error_pixels : 0.0f);
+    m_mesh_draws.build(m_world, gpu, lod);
     m_ui_draws.build(m_world, gpu);
 
     // Capture what every view of the frame shares once, so passes cannot

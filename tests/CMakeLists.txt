@@ -56,6 +56,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/light_cluster_tests.cpp
     rendering_engine/light_selection_tests.cpp
     rendering_engine/material_parameters_tests.cpp
+    rendering_engine/mesh_lod_tests.cpp
     rendering_engine/memory_category_tests.cpp
     rendering_engine/motion_vectors_tests.cpp
     rendering_engine/pass_view_state_tests.cpp

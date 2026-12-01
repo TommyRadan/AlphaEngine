@@ -20,6 +20,7 @@
 #include <core/math/mat4.hpp>
 #include <rendering_engine/draw_records.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/mesh_lod.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
@@ -131,7 +132,7 @@ namespace rendering_engine
          *        world's spatial index is brought up to date first
          *        (@ref render_world::update_spatial_index).
          */
-        void build(render_world& world, gpu::device& device);
+        void build(render_world& world, gpu::device& device, const lod_view& lod);
 
         /**
          * @brief This frame's draws for the scene, depth pre-pass and shadow
@@ -158,6 +159,9 @@ namespace rendering_engine
         struct proxy_resources
         {
             uint32_t generation{0};
+
+            // The level of detail the proxy drew with last frame.
+            uint32_t lod{0};
 
             // An instanced proxy's per-instance stream (records it has room
             // for) and its indirect record, with the arguments last written
