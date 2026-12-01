@@ -1020,7 +1020,8 @@ void runtime::script_host::init(const engine_services& services)
     m_state->physics = services.physics;
     m_state->window = services.window;
     m_state->services = &services;
-    scripting::bind_world(lua, *services.input, *services.time);
+    scripting::bind_world(
+        lua, *services.input, *services.time, services.settings != nullptr ? &services.settings->input : nullptr);
     scripting::bind_physics(*m_state);
     scripting::bind_events(*m_state);
     scripting::bind_ui(*m_state);

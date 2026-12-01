@@ -13,6 +13,7 @@
 #include <functional>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -137,6 +138,19 @@ namespace core
         static axis_binding from_gamepad_axis(gamepad_axis_code axis, float dead_zone = 0.15f, float scale = 1.0f);
         static axis_binding from_key_pair(key_code negative, key_code positive);
     };
+
+    /**
+     * @brief The action binding a binding string names (@c "key:w", @c "mouse_button:left",
+     *        @c "gamepad_button:south", @c "gamepad_axis:left_y-"), or @c std::nullopt when it names none. The
+     *        grammar is the one @ref input_settings::bindings uses, case-insensitive.
+     */
+    std::optional<action_binding> parse_action_binding(std::string_view text);
+
+    /**
+     * @brief The axis binding a binding string names (@c "gamepad_axis:right_x", @c "key_pair:a,d"), with the
+     *        default dead zone and scale, or @c std::nullopt when it names none.
+     */
+    std::optional<axis_binding> parse_axis_binding(std::string_view text);
 
     /**
      * @brief A named layer on the @ref input context stack.
@@ -280,8 +294,14 @@ namespace core
          */
         void bind_action(const std::string& name, std::initializer_list<action_binding> bindings);
 
+        /** @copydoc bind_action(const std::string&, std::initializer_list<action_binding>) */
+        void bind_action(const std::string& name, std::span<const action_binding> bindings);
+
         /** @brief Registers (or replaces) an analog axis for every player; see @ref bind_action. */
         void bind_axis(const std::string& name, std::initializer_list<axis_binding> bindings);
+
+        /** @copydoc bind_axis(const std::string&, std::initializer_list<axis_binding>) */
+        void bind_axis(const std::string& name, std::span<const axis_binding> bindings);
 
         /**
          * @brief Replaces @p player's bindings for the already-registered action @p name, leaving every other
@@ -514,8 +534,8 @@ namespace core
         void complete_listen(const action_binding& binding);
         void complete_listen(const axis_binding& binding);
 
-        action_state build_action_state(const std::string& name, std::initializer_list<action_binding> bindings) const;
-        axis_state build_axis_state(const std::string& name, std::initializer_list<axis_binding> bindings) const;
+        action_state build_action_state(const std::string& name, std::span<const action_binding> bindings) const;
+        axis_state build_axis_state(const std::string& name, std::span<const axis_binding> bindings) const;
         void apply_pending_action_rebind(core::string_id id, const std::string& name);
         void apply_pending_axis_rebind(core::string_id id, const std::string& name);
 

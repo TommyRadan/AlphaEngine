@@ -3,8 +3,9 @@
 
 /**
  * @file event_bindings.cpp
- * @brief The @c events table: engine and custom events for scripts
- *        (runtime/scripting/lua_behavior.hpp lists the API).
+ * @brief The @c events table: engine and custom events for scripts, and
+ *        the @c engine table's @c quit (runtime/scripting/lua_behavior.hpp
+ *        lists the API).
  *
  * A script subscribes a function to an event by name from one of its hooks;
  * the subscription belongs to that behaviour and goes with its script. The
@@ -108,6 +109,16 @@ void runtime::scripting::bind_events(script_host::state& host)
             raise("'" + name + "' is an engine event, which only the engine emits");
         }
         owner->emit(name, payload ? *payload : sol::make_object(state, sol::lua_nil));
+    };
+
+    // engine.quit(): asks the engine to quit, as closing the window does; the frame loop ends once the frame is done.
+    sol::table engine = lua.create_named_table("engine");
+    engine["quit"] = [owner]
+    {
+        if (owner->events != nullptr)
+        {
+            owner->events->emit<core::quit_requested>();
+        }
     };
 
     if (host.events == nullptr)

@@ -310,7 +310,7 @@ namespace core
         //   gamepad_axis:<name>+/-         -- action only: digital trigger past the default threshold
         //   gamepad_axis:<name>            -- axis only: full analog range
         //   key_pair:<negative>,<positive> -- axis only: composite from two keys
-        std::optional<action_binding> parse_action_binding(std::string_view token)
+        std::optional<action_binding> parse_action_token(std::string_view token)
         {
             const std::string lowered = to_lower(token);
             const std::size_t colon = lowered.find(':');
@@ -356,7 +356,7 @@ namespace core
             return std::nullopt;
         }
 
-        std::optional<axis_binding> parse_axis_binding(std::string_view token)
+        std::optional<axis_binding> parse_axis_token(std::string_view token)
         {
             const std::string lowered = to_lower(token);
             const std::size_t colon = lowered.find(':');
@@ -511,6 +511,16 @@ namespace core
     std::optional<std::string> mouse_button_name(mouse_key_code code)
     {
         return mouse_key_code_name(code);
+    }
+
+    std::optional<action_binding> parse_action_binding(std::string_view text)
+    {
+        return parse_action_token(text);
+    }
+
+    std::optional<axis_binding> parse_axis_binding(std::string_view text)
+    {
+        return parse_axis_token(text);
     }
 
     action_binding action_binding::from_key(key_code code)
@@ -856,7 +866,7 @@ namespace core
     }
 
     input::action_state input::build_action_state(const std::string& name,
-                                                  std::initializer_list<action_binding> bindings) const
+                                                  std::span<const action_binding> bindings) const
     {
         action_state state;
 
@@ -866,7 +876,7 @@ namespace core
             std::vector<action_binding> parsed;
             for (const std::string& token : override_it->second)
             {
-                if (const auto binding = parse_action_binding(token))
+                if (const auto binding = parse_action_token(token))
                 {
                     parsed.push_back(*binding);
                 }
@@ -906,8 +916,7 @@ namespace core
         return state;
     }
 
-    input::axis_state input::build_axis_state(const std::string& name,
-                                              std::initializer_list<axis_binding> bindings) const
+    input::axis_state input::build_axis_state(const std::string& name, std::span<const axis_binding> bindings) const
     {
         axis_state state;
 
@@ -917,7 +926,7 @@ namespace core
             std::vector<axis_binding> parsed;
             for (const std::string& token : override_it->second)
             {
-                if (const auto binding = parse_axis_binding(token))
+                if (const auto binding = parse_axis_token(token))
                 {
                     parsed.push_back(*binding);
                 }
@@ -936,12 +945,12 @@ namespace core
             else
             {
                 LOG_WRN("input: axis '%s' has no usable binding override; keeping its compiled default", name.c_str());
-                state.bindings = bindings;
+                state.bindings.assign(bindings.begin(), bindings.end());
             }
         }
         else
         {
-            state.bindings = bindings;
+            state.bindings.assign(bindings.begin(), bindings.end());
         }
 
         return state;
@@ -959,7 +968,7 @@ namespace core
             std::vector<action_binding> parsed;
             for (const pending_binding& entry : it->second)
             {
-                if (auto binding = parse_action_binding(entry.token))
+                if (auto binding = parse_action_token(entry.token))
                 {
                     if (entry.threshold.has_value())
                     {
@@ -1008,7 +1017,7 @@ namespace core
             std::vector<axis_binding> parsed;
             for (const pending_binding& entry : it->second)
             {
-                if (auto binding = parse_axis_binding(entry.token))
+                if (auto binding = parse_axis_token(entry.token))
                 {
                     if (entry.dead_zone.has_value())
                     {
@@ -1047,6 +1056,11 @@ namespace core
 
     void input::bind_action(const std::string& name, std::initializer_list<action_binding> bindings)
     {
+        bind_action(name, std::span<const action_binding>{bindings.begin(), bindings.size()});
+    }
+
+    void input::bind_action(const std::string& name, std::span<const action_binding> bindings)
+    {
         const core::string_id id{name};
         const action_state state = build_action_state(name, bindings);
         for (player_data& player : m_players)
@@ -1057,6 +1071,11 @@ namespace core
     }
 
     void input::bind_axis(const std::string& name, std::initializer_list<axis_binding> bindings)
+    {
+        bind_axis(name, std::span<const axis_binding>{bindings.begin(), bindings.size()});
+    }
+
+    void input::bind_axis(const std::string& name, std::span<const axis_binding> bindings)
     {
         const core::string_id id{name};
         const axis_state state = build_axis_state(name, bindings);

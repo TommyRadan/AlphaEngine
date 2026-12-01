@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -609,7 +610,54 @@ namespace
         int index{core::input::k_default_player};
     };
 
-    void bind_input(sol::state& lua, sol::table& types, core::input* source)
+    // One binding string of an input.bind_action / input.bind_axis list, or for an axis a table holding the
+    // string at [1] with an optional dead_zone and scale.
+    core::action_binding action_binding_of(const sol::object& entry, const std::string& name)
+    {
+        if (entry.is<std::string>())
+        {
+            if (const auto binding = core::parse_action_binding(entry.as<std::string>()))
+            {
+                return *binding;
+            }
+            raise("input.bind_action('" + name + "'): '" + entry.as<std::string>() + "' is not a binding string");
+        }
+        raise("input.bind_action('" + name + "'): a binding is a string such as \"key:w\"");
+    }
+
+    core::axis_binding axis_binding_of(const sol::object& entry, const std::string& name)
+    {
+        std::string text;
+        sol::optional<sol::table> tuning;
+        if (entry.is<std::string>())
+        {
+            text = entry.as<std::string>();
+        }
+        else if (entry.is<sol::table>() && entry.as<sol::table>()[1].is<std::string>())
+        {
+            tuning = entry.as<sol::table>();
+            text = (*tuning)[1].get<std::string>();
+        }
+        else
+        {
+            raise("input.bind_axis('" + name +
+                  "'): a binding is a string such as \"gamepad_axis:right_x\", or a table holding one with "
+                  "dead_zone and scale");
+        }
+        std::optional<core::axis_binding> binding = core::parse_axis_binding(text);
+        if (!binding)
+        {
+            raise("input.bind_axis('" + name + "'): '" + text + "' is not a binding string");
+        }
+        if (tuning)
+        {
+            binding->dead_zone = (*tuning)["dead_zone"].get_or(binding->dead_zone);
+            binding->scale = (*tuning)["scale"].get_or(binding->scale);
+        }
+        return *binding;
+    }
+
+    void bind_input(sol::state& lua, sol::table& types, core::input* source, const core::input_settings* settings)
     {
         sol::usertype<player_ref> player_type = types.new_usertype<player_ref>("input_player", sol::no_constructor);
         player_type["index"] = sol::readonly_property([](const player_ref& self) { return self.index; });
@@ -652,6 +700,31 @@ namespace
         input["mouse_position"] = [source] { return source->mouse_position(); };
         input["mouse_delta"] = [source] { return source->mouse_delta(); };
         input["mouse_wheel_delta"] = [source] { return source->mouse_wheel_delta(); };
+        // A binding list of settings.json's input.bindings that names the action or axis replaces this one, as it
+        // does a native bind_action's.
+        input["bind_action"] = [source](const std::string& name, const sol::table& list)
+        {
+            std::vector<core::action_binding> bindings;
+            for (std::size_t i = 1; i <= list.size(); ++i)
+            {
+                bindings.push_back(action_binding_of(list[i], name));
+            }
+            source->bind_action(name, std::span<const core::action_binding>{bindings});
+        };
+        input["bind_axis"] = [source](const std::string& name, const sol::table& list)
+        {
+            std::vector<core::axis_binding> bindings;
+            for (std::size_t i = 1; i <= list.size(); ++i)
+            {
+                bindings.push_back(axis_binding_of(list[i], name));
+            }
+            source->bind_axis(name, std::span<const core::axis_binding>{bindings});
+        };
+        // Read on every call, so a change to the settings applies at once.
+        input["mouse_sensitivity"] = [settings]
+        { return settings != nullptr ? settings->mouse_sensitivity : core::input_settings{}.mouse_sensitivity; };
+        input["mouse_reversed"] = [settings]
+        { return settings != nullptr ? settings->mouse_reversed : core::input_settings{}.mouse_reversed; };
 
         input["max_players"] = [source] { return source->max_players(); };
         input["player"] = [source](int index) -> player_ref
@@ -779,7 +852,10 @@ runtime::scene& runtime::scripting::scene_ref::resolve() const
     return *scene;
 }
 
-void runtime::scripting::bind_world(sol::state& lua, core::input& input, core::time& clock)
+void runtime::scripting::bind_world(sol::state& lua,
+                                    core::input& input,
+                                    core::time& clock,
+                                    const core::input_settings* settings)
 {
     // The handle types are not globals (a script cannot make one); their
     // tables are kept in the registry, beside the metatables sol2 puts there.
@@ -791,7 +867,7 @@ void runtime::scripting::bind_world(sol::state& lua, core::input& input, core::t
     bind_rigidbody(types);
     bind_audio_source(types);
     bind_components(lua, types);
-    bind_input(lua, types, &input);
+    bind_input(lua, types, &input, settings);
     bind_time(lua, types, &clock);
     lua.registry()["alphaengine.script_types"] = types;
 

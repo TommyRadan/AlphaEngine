@@ -610,6 +610,62 @@ return listener
     CHECK(number(*listener, "quits") == doctest::Approx(1.0f));
 }
 
+TEST_CASE("lua: a script binds actions and axes from binding strings, and reads the mouse settings")
+{
+    engine_fixture fixture;
+    fixture.engine.input->init(*fixture.engine.events, core::input_settings{});
+    runtime::lua_behavior* controls = fixture.attach("controls", "controls.lua", R"(
+local controls = { properties = { forward = false, strafe = 0, sensitivity = 0, reversed = true, refused = "" } }
+function controls:on_start()
+    input.bind_action("forward", { "key:w", "gamepad_axis:left_y-" })
+    input.bind_axis("strafe", { "key_pair:a,d", { "gamepad_axis:left_x", dead_zone = 0.2, scale = 2 } })
+    self.sensitivity = input.mouse_sensitivity()
+    self.reversed = input.mouse_reversed()
+    local ok, problem = pcall(input.bind_action, "broken", { "key:no_such_key" })
+    self.refused = ok and "" or tostring(problem)
+end
+function controls:on_update(dt)
+    self.forward = input.is_action_down("forward")
+    self.strafe = input.get_axis("strafe")
+end
+return controls
+)");
+    REQUIRE(controls != nullptr);
+    fixture.frame();
+    CHECK_FALSE(controls->has_failed());
+    CHECK(number(*controls, "sensitivity") == doctest::Approx(core::input_settings{}.mouse_sensitivity));
+    CHECK_FALSE(flag(*controls, "reversed"));
+    CHECK(text(*controls, "refused").find("key:no_such_key") != std::string::npos);
+    CHECK_FALSE(flag(*controls, "forward"));
+
+    fixture.engine.events->emit<core::key_down>(core::key_down{core::key_code::w});
+    fixture.engine.events->emit<core::key_down>(core::key_down{core::key_code::a});
+    fixture.frame();
+    CHECK(flag(*controls, "forward"));
+    CHECK(number(*controls, "strafe") == doctest::Approx(-1.0f));
+    fixture.engine.input->quit();
+}
+
+TEST_CASE("lua: engine.quit asks the engine to quit")
+{
+    engine_fixture fixture;
+    int quits = 0;
+    core::subscription heard =
+        fixture.engine.events->subscribe<core::quit_requested>([&quits](const core::quit_requested&) { ++quits; });
+    runtime::lua_behavior* quitter = fixture.attach("quitter", "quitter.lua", R"(
+local quitter = {}
+function quitter:on_start()
+    engine.quit()
+end
+return quitter
+)");
+    REQUIRE(quitter != nullptr);
+    fixture.frame();
+    fixture.engine.events->flush();
+    CHECK_FALSE(quitter->has_failed());
+    CHECK(quits == 1);
+}
+
 TEST_CASE("lua: a subscription made outside a hook is an error")
 {
     engine_fixture fixture;
@@ -867,13 +923,13 @@ TEST_CASE("lua: the api.lua stub declares what the host binds, and the host bind
 local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
-local plain_tables = { "input", "physics", "events", "scenes", "prefab", "assets", "materials", "log" }
+local plain_tables = { "input", "physics", "events", "engine", "scenes", "prefab", "assets", "materials", "log" }
 
 function checker:on_start()
     local problems = {}
     local globals = { vec2 = vec2, vec3 = vec3, vec4 = vec4, quat = quat, mat4 = mat4, input = input,
                       physics = physics, events = events, scenes = scenes, prefab = prefab, assets = assets,
-                      materials = materials, log = log }
+                      materials = materials, engine = engine, log = log }
     local known = {}
     for _, entry in ipairs(declared_functions) do
         local owner, name = entry[1], entry[2]

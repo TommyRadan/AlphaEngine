@@ -50,6 +50,7 @@ extern "C"
 namespace core
 {
     struct event_bus;
+    struct input_settings;
 } // namespace core
 
 namespace platform
@@ -245,10 +246,14 @@ namespace runtime
         void bind_math(sol::state& lua);
 
         /**
-         * @brief Registers nodes, scenes, components, @c input (over @p input),
-         *        @c time (over @p clock) and @c log (and @c print).
+         * @brief Registers nodes, scenes, components, @c input (over @p input,
+         *        with the mouse settings of @p settings, the defaults when it
+         *        is null), @c time (over @p clock) and @c log (and @c print).
          */
-        void bind_world(sol::state& lua, core::input& input, core::time& clock);
+        void bind_world(sol::state& lua,
+                        core::input& input,
+                        core::time& clock,
+                        const core::input_settings* settings = nullptr);
 
         /**
          * @brief Registers the @c physics table: raycasts and overlap queries
@@ -256,7 +261,7 @@ namespace runtime
          */
         void bind_physics(script_host::state& host);
 
-        /** @brief Registers the @c events table over @p host's listeners. */
+        /** @brief Registers the @c events table over @p host's listeners, and the @c engine table (@c quit). */
         void bind_events(script_host::state& host);
 
         /**

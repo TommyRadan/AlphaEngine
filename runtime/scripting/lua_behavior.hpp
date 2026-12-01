@@ -209,7 +209,13 @@
  * - @c input — @c is_action_down(name), @c was_action_pressed(name),
  *   @c was_action_released(name), @c get_axis(name) (player 0), @c mouse_position(),
  *   @c mouse_delta(), @c mouse_wheel_delta(), over the actions and axes
- *   bound through @c core::input; @c max_players(), @c assign_keyboard(n),
+ *   bound through @c core::input; @c bind_action(name, bindings) and
+ *   @c bind_axis(name, bindings) register one for every player, from a
+ *   list of binding strings (@c "key:w", @c "gamepad_axis:left_y-",
+ *   @c "key_pair:a,d", the grammar of settings.json's @c input.bindings,
+ *   which still replaces the list) — an axis' entry may be a table holding
+ *   the string with a @c dead_zone and a @c scale; @c mouse_sensitivity()
+ *   and @c mouse_reversed(), the mouse-look settings; @c max_players(), @c assign_keyboard(n),
  *   @c assign_mouse(n), @c keyboard_player(), @c mouse_player(); and
  *   @c player(n), an @c input_player handle over local player @c n (errors
  *   for @c n outside @c [0, max_players())) with @c action(name),
@@ -263,6 +269,9 @@
  *   subscription does: called from the mouse events, in the frame's input
  *   stage, so they keep working while the game is paused. Widgets need a
  *   running engine (a window and a renderer).
+ * - @c engine — @c quit() asks the engine to quit, as closing the window
+ *   does: the frame loop ends after the frame (and @c "quit" reaches the
+ *   listeners in the next input stage).
  * - @c log — @c info, @c warn and @c error, each taking any values as
  *   @c print does, logged under the @c "script" category with the calling
  *   script's file and line; @c print is @c log.info.
