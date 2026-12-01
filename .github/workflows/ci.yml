@@ -443,6 +443,24 @@ jobs:
             echo "::endgroup::"
           done
 
+      # The cooked build: alpha_cook (built with the engine) cooks the crate
+      # project, whose scene draws a glTF model with a PNG texture, into a
+      # directory that must hold neither, and the engine runs it from there.
+      - name: Smoke run (cooked build)
+        if: matrix.name == 'plain'
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          ./Binaries/alpha_cook projects/crate "${RUNNER_TEMP}/cooked-crate" 2>&1 | tee cook-crate.log
+          if find "${RUNNER_TEMP}/cooked-crate" -type f \( -name '*.gltf' -o -name '*.glb' -o -name '*.bin' -o -name '*.png' \) \
+              | grep .; then
+            echo "::error::the cooked content holds source files"
+            exit 1
+          fi
+          xvfb-run -a ./Binaries/AlphaEngine --project "${RUNNER_TEMP}/cooked-crate" \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-cooked-crate.log
+
       # The install folder (cmake/packaging.cmake) must run wherever it is
       # moved: install to a temporary prefix, move the folder, and run the
       # moved executable from inside it on the default project and on one

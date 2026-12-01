@@ -243,10 +243,16 @@ if [ "$demos" = 1 ]; then
         [ "$name" = showcase ] || [ ! -f "$dir/project.json" ] || demo_projects+=("$name")
     done
 fi
-smoke() { # name log frames [project] -- [extra env...]
+smoke() { # name log frames [project name, or an absolute project directory] -- [extra env...]
     local name=$1 log=$2 run_frames=$3 project_args=()
     shift 3
-    if [ "${1:-}" != -- ]; then project_args=(--project "projects/$1"); shift; fi
+    if [ "${1:-}" != -- ]; then
+        case $1 in
+            /*) project_args=(--project "$1") ;;
+            *) project_args=(--project "projects/$1") ;;
+        esac
+        shift
+    fi
     shift
     if env VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation "$@" VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
         ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
@@ -270,6 +276,22 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         smoke "smoke $project (sync)" "$log_dir/smoke-$project-sync.log" "$demo_frames" "$project" -- \
             VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
     done
+    # The cooked build: cook the crate project and run it from content that holds no source model or image.
+    if [ "$demos" = 1 ]; then
+        cooked_dir="$repo_root/$build_dir/cooked-crate"
+        rm -rf "$cooked_dir"
+        if ./Binaries/alpha_cook projects/crate "$cooked_dir" > "$log_dir/cook-crate.log" 2>&1; then
+            sources=$(find "$cooked_dir" -type f \( -name '*.gltf' -o -name '*.glb' -o -name '*.bin' -o -name '*.png' \))
+            if [ -z "$sources" ]; then
+                record "cook crate" pass "no source model or image in the output"
+                smoke "smoke cooked crate" "$log_dir/smoke-cooked-crate.log" "$demo_frames" "$cooked_dir" --
+            else
+                record "cook crate" FAIL "source files in the output: $sources"
+            fi
+        else
+            record "cook crate" FAIL "see ${log_dir#"$repo_root"/}/cook-crate.log"
+        fi
+    fi
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"
 fi
