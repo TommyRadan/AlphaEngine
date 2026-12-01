@@ -7,11 +7,14 @@
 #include <string>
 #include <variant>
 
+#include <core/event.hpp>
+#include <core/event_engine.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
+#include <runtime/physics/physics_world.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/render_extraction.hpp>
 #include <runtime/scene.hpp>
@@ -29,8 +32,13 @@ namespace
 {
     struct engine_fixture
     {
-        explicit engine_fixture(runtime::scripting_settings limits = {}) : engine{settings_with(limits)}
+        explicit engine_fixture(runtime::scripting_settings limits = {}, bool with_physics = false)
+            : engine{settings_with(limits)}
         {
+            if (with_physics)
+            {
+                engine.physics->init(engine.events.get(), *engine.jobs);
+            }
             engine.scripts->init(engine.services());
             engine.scenes->init();
         }
@@ -39,6 +47,7 @@ namespace
         {
             engine.scenes->quit();
             engine.scripts->quit();
+            engine.physics->quit();
         }
 
         engine_fixture(const engine_fixture&) = delete;
@@ -56,6 +65,15 @@ namespace
             engine.scenes->apply_deferred();
             engine.scenes->propagate_transforms();
             runtime::extract_render_proxies(*engine.scenes);
+        }
+
+        // @p count fixed steps of the physics world, which hands its contacts to the scripts.
+        void step(int count)
+        {
+            for (int index = 0; index < count; ++index)
+            {
+                engine.physics->step(1.0 / 64.0);
+            }
         }
 
         // A node named @p name running the script @p text, written to the fixture's directory as @p file.
@@ -401,4 +419,197 @@ return spawner
     CHECK(number(*spawner, "namer_updates") >= 1.0f);
     CHECK(number(*spawner, "counter_updates") >= 1.0f);
     CHECK(fixture.scene().find(core::string_id{"named"}) != nullptr);
+}
+
+TEST_CASE("lua: a script raycasts and queries overlaps, filtered by layer")
+{
+    engine_fixture fixture{{}, true};
+    runtime::lua_behavior* prober = fixture.attach("prober", "prober.lua", R"(
+local prober = { properties = { hit = "", distance = 0, masked = "", missed = false, sphere = 0, box = 0 } }
+function prober:on_start()
+    local scene = self.node:scene()
+    for i, layer in ipairs({ 0, 1 }) do
+        local wall = scene:create_node("wall" .. layer)
+        wall.position = vec3(3 * i, 0, 0)
+        wall:add_component("collider", { shape = "box", fit_to_mesh = false, half_extents = vec3(0.5, 0.5, 0.5),
+                                         layer = layer })
+    end
+end
+function prober:on_update(dt)
+    local hit = physics.raycast(vec3(0, 0, 0), vec3(1, 0, 0), 20)
+    if hit == nil then
+        return
+    end
+    self.hit = hit.node.name
+    self.distance = hit.distance
+    self.masked = physics.raycast(vec3(0, 0, 0), vec3(1, 0, 0), 20, 1 << 1).node.name
+    self.missed = physics.raycast(vec3(0, 0, 0), vec3(0, 1, 0), 20) == nil
+    self.sphere = #physics.overlap_sphere(vec3(3, 0, 0), 1)
+    self.box = #physics.overlap_box(vec3(4.5, 0, 0), vec3(4, 1, 1))
+end
+return prober
+)");
+    REQUIRE(prober != nullptr);
+
+    fixture.frame();
+    fixture.step(1);
+    fixture.frame();
+
+    CHECK_FALSE(prober->has_failed());
+    CHECK(text(*prober, "hit") == "wall0");
+    CHECK(number(*prober, "distance") == doctest::Approx(2.5f));
+    CHECK(text(*prober, "masked") == "wall1");
+    CHECK(flag(*prober, "missed"));
+    CHECK(number(*prober, "sphere") == doctest::Approx(1.0f));
+    CHECK(number(*prober, "box") == doctest::Approx(2.0f));
+}
+
+TEST_CASE("lua: scripts hear the collisions and trigger overlaps of their nodes")
+{
+    engine_fixture fixture{{}, true};
+    fixture.directory.write_file("listener.lua", R"(
+local listener = { properties = { collisions = 0, triggers = 0, other = "", up = 0 } }
+function listener:on_collision_enter(other, point, normal)
+    self.collisions = self.collisions + 1
+    self.other = other.name
+    self.up = normal.z
+end
+function listener:on_trigger_enter(other)
+    self.triggers = self.triggers + 1
+    self.other = other.name
+end
+return listener
+)");
+    const std::string root = fixture.directory.path().generic_string();
+    runtime::lua_behavior* builder = fixture.attach("builder", "builder.lua", R"(
+local builder = { properties = { root = "" } }
+function builder:on_start()
+    local scene = self.node:scene()
+    local ground = scene:create_node("ground")
+    ground.position = vec3(0, 0, -0.5)
+    ground:add_component("collider", { fit_to_mesh = false, half_extents = vec3(10, 10, 0.5) })
+    ground:add_script(self.root .. "/listener.lua")
+
+    local box = scene:create_node("box")
+    box.position = vec3(0, 0, 1)
+    box:add_component("rigidbody", { type = "dynamic" })
+    box:add_component("collider", { fit_to_mesh = false, half_extents = vec3(0.25, 0.25, 0.25) })
+    box:add_script(self.root .. "/listener.lua")
+
+    local zone = scene:create_node("zone")
+    zone.position = vec3(0, 0, 1)
+    zone:add_component("collider", { fit_to_mesh = false, half_extents = vec3(1, 1, 1), trigger = true })
+    zone:add_script(self.root .. "/listener.lua")
+end
+return builder
+)");
+    REQUIRE(builder != nullptr);
+    REQUIRE(builder->set_property("root", runtime::field_value{root}));
+
+    fixture.frame();
+    fixture.step(120);
+    fixture.frame();
+
+    const auto script_on = [&](const char* name) -> runtime::lua_behavior*
+    {
+        runtime::node* found = fixture.scene().find(core::string_id{name});
+        REQUIRE(found != nullptr);
+        auto* holder = found->get_component<runtime::behavior_component>();
+        REQUIRE(holder != nullptr);
+        return holder->get_as<runtime::lua_behavior>();
+    };
+    runtime::lua_behavior* ground = script_on("ground");
+    runtime::lua_behavior* box = script_on("box");
+    runtime::lua_behavior* zone = script_on("zone");
+    REQUIRE(ground != nullptr);
+    REQUIRE(box != nullptr);
+    REQUIRE(zone != nullptr);
+
+    CHECK(number(*ground, "collisions") >= 1.0f);
+    CHECK(text(*ground, "other") == "box");
+    CHECK(number(*ground, "up") > 0.5f);
+    CHECK(number(*box, "collisions") >= 1.0f);
+    CHECK(number(*box, "up") < -0.5f);
+    CHECK(number(*box, "triggers") == doctest::Approx(1.0f));
+    CHECK(number(*zone, "triggers") == doctest::Approx(1.0f));
+    CHECK(text(*zone, "other") == "box");
+}
+
+TEST_CASE("lua: scripts emit and hear custom events, and a script's subscriptions go with it")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* listener = fixture.attach("listener", "listener.lua", R"(
+local listener = { properties = { heard = 0 } }
+function listener:on_start()
+    self.subscription = events.on("ping", function(payload)
+        self.heard = self.heard + payload.value
+        local emitter = self.node:scene():find("emitter")
+        emitter:script().relayed = emitter:script().relayed + 1
+    end)
+end
+return listener
+)");
+    runtime::lua_behavior* emitter = fixture.attach("emitter", "emitter.lua", R"(
+local emitter = { properties = { relayed = 0, refused = false } }
+function emitter:on_update(dt)
+    events.emit("ping", { value = 2 })
+    self.refused = not pcall(events.emit, "quit")
+end
+return emitter
+)");
+    REQUIRE(listener != nullptr);
+    REQUIRE(emitter != nullptr);
+
+    fixture.frame();
+    fixture.frame();
+
+    CHECK_FALSE(listener->has_failed());
+    CHECK_FALSE(emitter->has_failed());
+    CHECK(number(*listener, "heard") == doctest::Approx(4.0f));
+    CHECK(number(*emitter, "relayed") == doctest::Approx(2.0f));
+    CHECK(flag(*emitter, "refused"));
+
+    // Once the listener's node is gone, so is its subscription.
+    fixture.scene().destroy_node(listener->owner());
+    fixture.engine.scenes->apply_deferred();
+    fixture.frame();
+    fixture.frame();
+    CHECK_FALSE(emitter->has_failed());
+    CHECK(number(*emitter, "relayed") == doctest::Approx(2.0f));
+}
+
+TEST_CASE("lua: scripts hear the engine's input events")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* listener = fixture.attach("listener", "listener.lua", R"(
+local listener = { properties = { key = "", button = "", quits = 0 } }
+function listener:on_start()
+    events.on("key_down", function(event) self.key = event.key end)
+    events.on("mouse_down", function(event) self.button = event.button end)
+    events.on("quit", function() self.quits = self.quits + 1 end)
+end
+return listener
+)");
+    REQUIRE(listener != nullptr);
+    fixture.frame();
+
+    fixture.engine.events->emit<core::key_down>(core::key_down{core::key_code::space});
+    fixture.engine.events->emit<core::mouse_key_down>(core::mouse_key_down{core::mouse_key_code::left, 1.0f, 2.0f});
+    fixture.engine.events->emit<core::quit_requested>();
+
+    CHECK_FALSE(listener->has_failed());
+    CHECK(text(*listener, "key") == "space");
+    CHECK(text(*listener, "button") == "left");
+    CHECK(number(*listener, "quits") == doctest::Approx(1.0f));
+}
+
+TEST_CASE("lua: a subscription made outside a hook is an error")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* early = fixture.attach("early", "early.lua", R"(
+events.on("ping", function() end)
+return {}
+)");
+    REQUIRE(early != nullptr);
+    CHECK_FALSE(early->is_loaded());
 }

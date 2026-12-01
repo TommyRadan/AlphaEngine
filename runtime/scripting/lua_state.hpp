@@ -33,15 +33,27 @@ extern "C"
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <core/os/directory_watcher.hpp>
+#include <core/subscription.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
 #include <runtime/scripting/script_host.hpp>
+
+namespace core
+{
+    struct event_bus;
+} // namespace core
+
+namespace runtime::physics
+{
+    struct world;
+} // namespace runtime::physics
 
 namespace runtime
 {
@@ -192,6 +204,15 @@ namespace runtime
          */
         void bind_world(sol::state& lua, core::input& input, core::time& clock);
 
+        /**
+         * @brief Registers the @c physics table: raycasts and overlap queries
+         *        on @p host's physics world.
+         */
+        void bind_physics(script_host::state& host);
+
+        /** @brief Registers the @c events table over @p host's listeners. */
+        void bind_events(script_host::state& host);
+
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);
 
@@ -317,11 +338,82 @@ namespace runtime
         sol::table make_self(const scripting::script_class& script);
 
         /**
-         * @brief Calls @c self[hook](self[, *delta_time]) when @p self has such
-         *        a function; false, with @p error set to the message and a
-         *        traceback, when it raised an error.
+         * @brief Calls @c self[hook](self[, *delta_time], args...) when @p self
+         *        has such a function; false, with @p error set to the message
+         *        and a traceback, when it raised an error.
          */
-        bool call(const sol::table& self, const char* hook, const double* delta_time, std::string& error);
+        bool call(const sol::table& self,
+                  const char* hook,
+                  const double* delta_time,
+                  std::span<const sol::object> args,
+                  std::string& error);
+
+        /**
+         * @brief Calls @p function(args...) under the message handler and the
+         *        budget; false, with @p error set, when it raised an error.
+         */
+        bool call_function(const sol::object& function, std::span<const sol::object> args, std::string& error);
+
+        /**
+         * @brief Runs the hook @p hook of @p behavior's script (with
+         *        @p delta_time first when non-null, then @p args) if the
+         *        behaviour runs a script that defines it and no error has
+         *        stopped it; an error stops it. The behaviour is the
+         *        @ref running one while the hook runs.
+         */
+        static void
+        invoke(lua_behavior& behavior, const char* hook, const double* delta_time, std::span<const sol::object> args);
+
+        /**
+         * @brief Runs the hook @p hook, with @p args, on every enabled
+         *        scripted behaviour of @p target that runs on this host,
+         *        starting one that has not started yet, in the order they were
+         *        added.
+         */
+        void dispatch(node& target, const char* hook, std::span<const sol::object> args);
+
+        /** @brief Stops @p behavior, logging @p error as raised by @p what. */
+        static void fail(lua_behavior& behavior, const char* what, const std::string& error);
+
+        /** @brief A function a script subscribed to an event with (@c events.on). */
+        struct listener
+        {
+            std::uint64_t id{0};
+            /** @brief The behaviour whose hook subscribed it; its listeners go with its script. */
+            lua_behavior* owner{nullptr};
+            sol::object function;
+        };
+
+        /** @brief The behaviour whose hook (or listener) is running, or @c nullptr outside one. */
+        lua_behavior* running{nullptr};
+        /** @brief The listeners, by event name, in the order they subscribed. */
+        std::map<std::string, std::vector<listener>, std::less<>> listeners;
+        std::uint64_t next_listener_id{1};
+        /** @brief How deeply @ref emit calls are nested, to stop an event that emits itself. */
+        int emit_depth{0};
+        /** @brief The engine's event bus, where the engine events and the contacts come from; null for none. */
+        core::event_bus* events{nullptr};
+        /** @brief The physics world the queries run on; null for none. */
+        physics::world* physics{nullptr};
+        /** @brief The host's subscriptions to the engine's event bus. */
+        std::vector<core::subscription> bus_subscriptions;
+
+        /** @brief Subscribes @p function, owned by @p owner, to the event @p name; returns its id. */
+        std::uint64_t subscribe(const std::string& name, lua_behavior& owner, sol::object function);
+
+        /** @brief Removes the listener @p id; false when there is none. */
+        bool unsubscribe(std::uint64_t id);
+
+        /** @brief Removes every listener @p owner subscribed. */
+        void drop_listeners(const lua_behavior& owner);
+
+        /**
+         * @brief Calls every listener of the event @p name with @p payload, in
+         *        the order they subscribed; one that raises an error stops its
+         *        behaviour. A listener subscribed or removed meanwhile is
+         *        called from the next event on.
+         */
+        void emit(std::string_view name, const sol::object& payload);
 
         /** @brief Starts watching the directory of @p script's file, if it is a real file. */
         void watch_file(scripting::script_class& script);

@@ -272,6 +272,11 @@ namespace
         "on_update",
         "on_disable",
         "on_destroy",
+        "on_collision_enter",
+        "on_collision_stay",
+        "on_collision_exit",
+        "on_trigger_enter",
+        "on_trigger_exit",
     };
 
     // Whether @p table, or a table its metatables' __index chain leads to, holds a function named @p name.
@@ -345,6 +350,11 @@ namespace
             {"on_update", "lua on_update"},
             {"on_disable", "lua on_disable"},
             {"on_destroy", "lua on_destroy"},
+            {"on_collision_enter", "lua on_collision_enter"},
+            {"on_collision_stay", "lua on_collision_stay"},
+            {"on_collision_exit", "lua on_collision_exit"},
+            {"on_trigger_enter", "lua on_trigger_enter"},
+            {"on_trigger_exit", "lua on_trigger_exit"},
         };
         const std::string_view name{hook};
         for (const auto& [known, zone] : k_zones)
@@ -680,6 +690,7 @@ sol::table runtime::script_host::state::make_self(const scripting::script_class&
 bool runtime::script_host::state::call(const sol::table& self,
                                        const char* hook,
                                        const double* delta_time,
+                                       std::span<const sol::object> args,
                                        std::string& error)
 {
     PROFILE_SCOPE(hook_zone_name(hook));
@@ -693,6 +704,11 @@ bool runtime::script_host::state::call(const sol::table& self,
     if (delta_time != nullptr)
     {
         lua_pushnumber(raw, static_cast<lua_Number>(*delta_time));
+        ++arguments;
+    }
+    for (const sol::object& argument : args)
+    {
+        argument.push(raw);
         ++arguments;
     }
     int status = LUA_OK;
@@ -716,6 +732,122 @@ bool runtime::script_host::state::call(const sol::table& self,
         lua_gc(raw, LUA_GCCOLLECT);
     }
     return status == LUA_OK;
+}
+
+bool runtime::script_host::state::call_function(const sol::object& function,
+                                                std::span<const sol::object> args,
+                                                std::string& error)
+{
+    PROFILE_SCOPE("lua listener");
+    lua_State* raw = lua.lua_state();
+    const int top = lua_gettop(raw);
+    lua_pushcfunction(raw, &message_handler);
+    function.push(raw);
+    for (const sol::object& argument : args)
+    {
+        argument.push(raw);
+    }
+    int status = LUA_OK;
+    {
+        const scripting::budget_scope armed{budget};
+        status = lua_pcall(raw, static_cast<int>(args.size()), 0, top + 1);
+    }
+    if (status == LUA_ERRMEM)
+    {
+        error = out_of_memory(budget);
+    }
+    else if (status != LUA_OK)
+    {
+        const char* message = lua_tostring(raw, -1);
+        error = message != nullptr ? message : "(no message)";
+    }
+    lua_settop(raw, top);
+    if (status == LUA_ERRMEM)
+    {
+        lua_gc(raw, LUA_GCCOLLECT);
+    }
+    return status == LUA_OK;
+}
+
+std::uint64_t runtime::script_host::state::subscribe(const std::string& name, lua_behavior& owner, sol::object function)
+{
+    const std::uint64_t id = next_listener_id++;
+    listeners[name].push_back(listener{id, &owner, std::move(function)});
+    return id;
+}
+
+bool runtime::script_host::state::unsubscribe(std::uint64_t id)
+{
+    for (auto& [name, list] : listeners)
+    {
+        const auto found =
+            std::find_if(list.begin(), list.end(), [id](const listener& entry) { return entry.id == id; });
+        if (found != list.end())
+        {
+            list.erase(found);
+            return true;
+        }
+    }
+    return false;
+}
+
+void runtime::script_host::state::drop_listeners(const lua_behavior& owner)
+{
+    for (auto& [name, list] : listeners)
+    {
+        std::erase_if(list, [&owner](const listener& entry) { return entry.owner == &owner; });
+    }
+}
+
+void runtime::script_host::state::emit(std::string_view name, const sol::object& payload)
+{
+    // Deep enough for events that trigger one another, shallow enough to stop one that triggers itself.
+    constexpr int k_max_depth = 16;
+    const auto found = listeners.find(name);
+    if (found == listeners.end() || found->second.empty())
+    {
+        return;
+    }
+    if (emit_depth >= k_max_depth)
+    {
+        scripting::raise("event '" + std::string{name} + "' is emitted more than " + std::to_string(k_max_depth) +
+                         " levels deep; does a listener emit the event it listens to?");
+    }
+    // The ids as they stand: a listener can subscribe or unsubscribe others, or itself, while it runs.
+    std::vector<std::uint64_t> ids;
+    ids.reserve(found->second.size());
+    for (const listener& entry : found->second)
+    {
+        ids.push_back(entry.id);
+    }
+    ++emit_depth;
+    const sol::object arguments[] = {payload};
+    for (const std::uint64_t id : ids)
+    {
+        const auto list = listeners.find(name);
+        if (list == listeners.end())
+        {
+            break;
+        }
+        const auto entry = std::find_if(
+            list->second.begin(), list->second.end(), [id](const listener& candidate) { return candidate.id == id; });
+        if (entry == list->second.end() || entry->owner->has_failed())
+        {
+            continue;
+        }
+        // Copied: the listener may remove itself, and the list may grow, while it runs.
+        const listener called = *entry;
+        lua_behavior* previous = running;
+        running = called.owner;
+        std::string error;
+        const bool succeeded = call_function(called.function, arguments, error);
+        running = previous;
+        if (!succeeded)
+        {
+            fail(*called.owner, "a listener", scripting::join({error, " (event '", name, "')"}));
+        }
+    }
+    --emit_depth;
 }
 
 void runtime::script_host::state::watch_file(scripting::script_class& script)
@@ -832,7 +964,11 @@ void runtime::script_host::init(const engine_services& services)
     lua_pop(raw, 1);
 
     scripting::bind_math(lua);
+    m_state->events = services.events;
+    m_state->physics = services.physics;
     scripting::bind_world(lua, *services.input, *services.time);
+    scripting::bind_physics(*m_state);
+    scripting::bind_events(*m_state);
 
     if constexpr (k_hot_reload)
     {
@@ -864,6 +1000,7 @@ void runtime::script_host::quit()
     {
         return;
     }
+    m_state->bus_subscriptions.clear();
     // Normally none is left: the scenes, and every behaviour in them, are
     // gone by now. One that is still alive lets go of the Lua state here and
     // stays idle.
@@ -875,6 +1012,7 @@ void runtime::script_host::quit()
         }
         script->behaviors.clear();
     }
+    m_state->listeners.clear();
     m_state.reset();
 }
 
