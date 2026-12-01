@@ -213,3 +213,11 @@ TEST_CASE("pipeline formats: the two-channel half-float format is a four-byte co
     CHECK_FALSE(gpu::is_compressed_texture_format(gpu::texture_format::rg16_float));
     CHECK(gpu::texture_image_bytes(gpu::texture_format::rg16_float, 640, 360) == size_t{640} * 360 * 4);
 }
+
+TEST_CASE("pipeline formats: the single-channel float format is a four-byte colour format")
+{
+    CHECK(gpu::texel_size_bytes(gpu::texture_format::r32_float) == 4);
+    CHECK_FALSE(gpu::is_depth_texture_format(gpu::texture_format::r32_float));
+    CHECK_FALSE(gpu::is_compressed_texture_format(gpu::texture_format::r32_float));
+    CHECK(gpu::texture_image_bytes(gpu::texture_format::r32_float, 640, 360) == size_t{640} * 360 * 4);
+}
