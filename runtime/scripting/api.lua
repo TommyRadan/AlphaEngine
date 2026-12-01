@@ -310,6 +310,24 @@ function node:ui() end
 ---@return material?
 function node:material() end
 
+---@class lines_props
+---@field positions vec3[] two or more
+---@field colors? vec3[] one per position
+---@field mode? "strip"|"segments" "strip" by default; "segments" draws a line per pair
+---@field material material a "line" material
+
+---@class points_props
+---@field positions vec3[]
+---@field colors? vec3[] one per position
+---@field material material a "points" material
+
+--- Gives the node a line, drawn at its pose; it keeps the material alive.
+---@param props lines_props
+function node:add_lines(props) end
+--- Gives the node a point cloud, drawn at its pose; it keeps the material alive.
+---@param props points_props
+function node:add_points(props) end
+
 ---@class scene
 ---@field root node read only
 ---@field name string read only: the name the scene manager loaded it under
@@ -505,9 +523,10 @@ function assets.path_of(guid) end
 local material = {}
 --- A parameter the template declares, or a built-in template's own setting (a standard material's
 --- base_color, metalness, roughness, emissive, ...; a phong material's diffuse, specular, shininess; a basic
---- material's color): a number, a vec2, vec3 or vec4, or a colour as a vec3 or vec4.
+--- or line material's color; a points material's color, size and size_attenuation): a number, a boolean, a vec2,
+--- vec3 or vec4, or a colour as a vec3 or vec4.
 ---@param name string
----@param value number|vec2|vec3|vec4
+---@param value number|boolean|vec2|vec3|vec4
 function material:set(name, value) end
 --- A declared parameter's components from x on, or nil when the template declares none of that name.
 ---@param name string

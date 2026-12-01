@@ -299,6 +299,12 @@ namespace runtime
          */
         void bind_render(script_host::state& host);
 
+        /**
+         * @brief Adds @c add_lines and @c add_points to the node type. After
+         *        @ref bind_world and @ref bind_materials.
+         */
+        void bind_renderables(script_host::state& host);
+
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);
 
