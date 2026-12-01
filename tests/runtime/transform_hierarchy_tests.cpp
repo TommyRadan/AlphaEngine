@@ -108,6 +108,44 @@ TEST_CASE("hierarchy: detaching children keeps the order of the rest, and new ch
     CHECK(names_of(c.children()) == std::vector<std::string>{"a"});
 }
 
+TEST_CASE("hierarchy: insert places a new or existing child at an index, and the walk follows the new order")
+{
+    scene_fixture fixture;
+    std::vector<std::string> log;
+    runtime::node& parent = fixture.node("parent");
+    runtime::node& a = fixture.node("a", &parent);
+    runtime::node& b = fixture.node("b", &parent);
+    runtime::node& c = fixture.node("c", &parent);
+    runtime::node& elsewhere = fixture.node("elsewhere");
+    runtime::node& d = fixture.node("d", &elsewhere);
+    for (runtime::node* each : {&a, &b, &c, &d})
+    {
+        each->add_component(update_logger{&log});
+    }
+
+    parent.insert(d, 1);
+    CHECK(names_of(parent.children()) == std::vector<std::string>{"a", "d", "b", "c"});
+    CHECK(elsewhere.children().empty());
+    CHECK(d.sibling_index() == 1);
+
+    // Reordering among siblings: later, earlier, and past the end.
+    parent.insert(a, 2);
+    CHECK(names_of(parent.children()) == std::vector<std::string>{"d", "b", "a", "c"});
+    parent.insert(c, 0);
+    CHECK(names_of(parent.children()) == std::vector<std::string>{"c", "d", "b", "a"});
+    parent.insert(c, 99);
+    CHECK(names_of(parent.children()) == std::vector<std::string>{"d", "b", "a", "c"});
+    for (std::size_t i = 0; i < parent.children().size(); ++i)
+    {
+        CHECK(parent.children()[i]->sibling_index() == i);
+    }
+
+    fixture.scene.update();
+    CHECK(log == std::vector<std::string>{"d", "b", "a", "c"});
+
+    CHECK(fixture.scene.root.sibling_index() == 0);
+}
+
 TEST_CASE("hierarchy: a node destroyed among many siblings leaves the rest in order")
 {
     scene_fixture fixture;
