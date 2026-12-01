@@ -6,8 +6,10 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #include <assets/asset_database.hpp>
@@ -19,6 +21,7 @@
 #include <core/os/os.hpp>
 #include <core/profiler.hpp>
 #include <core/time.hpp>
+#include <core/vfs/archive.hpp>
 #include <core/vfs/async_io.hpp>
 #include <core/vfs/vfs.hpp>
 #include <platform/audio_device.hpp>
@@ -284,12 +287,22 @@ namespace runtime
 
         // Mount the content root before anything loads a file: the configured
         // directory (the project's, unless the user's settings name another),
-        // else the content directory beside the executable.
+        // else the content directory beside the executable. A root that is a
+        // file is cooked content packed into an archive.
         const std::filesystem::path content_root = settings->content.root.empty()
                                                        ? platform::base_path() / "content"
                                                        : core::os::utf8_path(settings->content.root);
         LOG_INF("Content root: %s", core::os::path_to_utf8(content_root).c_str());
-        core::default_vfs().mount_directory(content_root);
+        std::error_code root_kind;
+        const bool archived = std::filesystem::is_regular_file(content_root, root_kind);
+        if (archived)
+        {
+            core::default_vfs().mount(std::make_unique<core::archive_mount>(content_root));
+        }
+        else
+        {
+            core::default_vfs().mount_directory(content_root);
+        }
         // Give every asset under the root its GUID. Tools builds write the
         // meta files a scan creates or moves; a shipped build reads them, as
         // its content root may not be writable.
@@ -353,8 +366,12 @@ namespace runtime
         assets->set_database(asset_database.get());
 #if defined(ALPHAENGINE_TOOLS)
         // Tools builds reload a texture whose file under the content root
-        // changes on disk (polled from assets->pump()).
-        assets->enable_hot_reload(content_root);
+        // changes on disk (polled from assets->pump()); an archive's files
+        // do not change.
+        if (!archived)
+        {
+            assets->enable_hot_reload(content_root);
+        }
 #endif
         // Jolt runs its jobs on the engine's worker pool rather than on
         // threads of its own.

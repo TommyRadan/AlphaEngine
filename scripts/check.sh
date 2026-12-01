@@ -291,6 +291,17 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         else
             record "cook crate" FAIL "see ${log_dir#"$repo_root"/}/cook-crate.log"
         fi
+        # The same cook packed into an archive, which the engine mounts as its content root.
+        archived_dir="$repo_root/$build_dir/cooked-crate-archive"
+        rm -rf "$archived_dir"
+        if ./Binaries/alpha_cook --archive projects/crate "$archived_dir" > "$log_dir/cook-crate-archive.log" 2>&1 \
+            && [ -f "$archived_dir/content.apak" ] && [ ! -e "$archived_dir/content" ]; then
+            record "cook crate (archive)" pass "content.apak only"
+            smoke "smoke cooked crate (archive)" "$log_dir/smoke-cooked-crate-archive.log" "$demo_frames" \
+                "$archived_dir" --
+        else
+            record "cook crate (archive)" FAIL "see ${log_dir#"$repo_root"/}/cook-crate-archive.log"
+        fi
     fi
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"

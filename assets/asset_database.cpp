@@ -15,6 +15,7 @@
 #include <core/hash.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/vfs/archive.hpp>
 
 namespace assets
 {
@@ -298,6 +299,25 @@ namespace assets
             LOG_ERR("asset database: could not read the asset manifest %s", label.c_str());
             return false;
         }
+        return parse_manifest(text, label);
+    }
+
+    bool asset_database::read_archived_manifest(const std::filesystem::path& archive)
+    {
+        const std::string label = core::os::path_to_utf8(archive) + ":" + std::string{asset_manifest_name};
+        const core::archive_mount mount{archive};
+        std::vector<std::byte> bytes;
+        std::string error;
+        if (!mount.read(std::string{asset_manifest_name}, bytes, error))
+        {
+            LOG_ERR("asset database: could not read the asset manifest %s: %s", label.c_str(), error.c_str());
+            return false;
+        }
+        return parse_manifest(std::string{reinterpret_cast<const char*>(bytes.data()), bytes.size()}, label);
+    }
+
+    bool asset_database::parse_manifest(const std::string& text, const std::string& label)
+    {
         const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
         if (!document.is_object() || document.value("format", std::string{}) != k_manifest_format ||
             !document.contains("version") || !document["version"].is_number_integer() ||
@@ -343,6 +363,13 @@ namespace assets
         m_cooked = false;
 
         std::error_code manifest_ec;
+        if (std::filesystem::is_regular_file(m_root, manifest_ec))
+        {
+            // Cooked content packed into an archive, its manifest inside.
+            m_cooked = true;
+            read_archived_manifest(m_root);
+            return report;
+        }
         if (const std::filesystem::path manifest = m_root / std::filesystem::path{asset_manifest_name};
             std::filesystem::is_regular_file(manifest, manifest_ec))
         {
