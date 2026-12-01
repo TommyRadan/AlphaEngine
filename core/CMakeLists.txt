@@ -4,6 +4,8 @@
 target_sources(alpha_core PRIVATE
     dense_pool.hpp
     event.hpp
+    guid.cpp
+    guid.hpp
     event_engine.cpp
     event_engine.hpp
     hash.hpp
