@@ -18,6 +18,8 @@ target_sources(alpha_tests PRIVATE
     assets/mesh_generators_tests.cpp
     assets/png_encode_tests.cpp
     assets/skin_bounds_tests.cpp
+    assets/texture_decode_tests.cpp
+    core/async_io_tests.cpp
     core/audio_tests.cpp
     core/dense_pool_tests.cpp
     core/event_bus_tests.cpp
