@@ -29,6 +29,8 @@ target_sources(alpha_assets PRIVATE
     mesh_data.hpp
     mesh_generators.cpp
     mesh_generators.hpp
+    mesh_optimize.cpp
+    mesh_optimize.hpp
     png_encode.cpp
     png_encode.hpp
     sdf_font.cpp

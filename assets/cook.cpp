@@ -20,6 +20,7 @@
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
+#include <assets/mesh_optimize.hpp>
 #include <assets/texture_decode.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -101,7 +102,22 @@ namespace assets
                 LOG_WRN("cook: %s: a model scale other than 1 is not applied yet; cooked at its own scale",
                         label.c_str());
             }
-            const gltf_document document = import_gltf(source);
+            gltf_document document = import_gltf(source);
+            // Every primitive is reordered for the GPU and given its levels of
+            // detail, unless the meta turns either off.
+            const bool optimize = settings.value("optimize", true);
+            const bool lods = settings.value("lods", true);
+            for (gltf_primitive& primitive : document.primitives)
+            {
+                if (optimize)
+                {
+                    optimize_mesh(primitive.geometry);
+                }
+                if (lods)
+                {
+                    generate_lods(primitive.geometry);
+                }
+            }
             return write_cooked_model(document, source_root);
         }
     } // namespace

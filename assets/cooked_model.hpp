@@ -8,7 +8,7 @@
  *
  * A cooked model holds everything @c assets::import_gltf produces —
  * the node hierarchy and root nodes, every primitive's vertex records,
- * indices, bounds and material, the materials, the textures, the skins and
+ * indices, bounds, material and levels of detail (@ref mesh_data::lods), the materials, the textures, the skins and
  * the animation tracks — as little-endian binary after the magic
  * @c "AEMODEL\0" and a format version. Its images come in two kinds: one
  * with a file of its own is written as that file's path relative to the
@@ -37,8 +37,11 @@
 
 namespace assets
 {
-    /** @brief The format version @ref write_cooked_model writes and @ref read_cooked_model reads. */
-    inline constexpr uint32_t cooked_model_version = 1;
+    /**
+     * @brief The format version @ref write_cooked_model writes; @ref read_cooked_model
+     *        reads it and every earlier one (version 1 has no levels of detail).
+     */
+    inline constexpr uint32_t cooked_model_version = 2;
 
     /**
      * @brief @p document in the cooked model format.

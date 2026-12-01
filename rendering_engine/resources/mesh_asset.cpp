@@ -88,6 +88,11 @@ namespace rendering_engine
                 asset->base_vertex = static_cast<int32_t>(placed->vertices.offset / data.vertex_stride);
                 asset->first_index = static_cast<uint32_t>(placed->indices.offset / sizeof(uint32_t));
                 asset->index_count = static_cast<uint32_t>(data.indices.size());
+                if (!data.lods.empty())
+                {
+                    asset->lods = data.lods;
+                    asset->index_count = data.lods.front().index_count;
+                }
                 return asset;
             }
         }
@@ -106,6 +111,11 @@ namespace rendering_engine
             index_descriptor.initial_data = data.indices.data();
             asset->index_buffer = device.create_buffer(index_descriptor);
             asset->index_count = static_cast<uint32_t>(data.indices.size());
+            if (!data.lods.empty())
+            {
+                asset->lods = data.lods;
+                asset->index_count = data.lods.front().index_count;
+            }
         }
         return asset;
     }

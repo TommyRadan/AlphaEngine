@@ -17,7 +17,10 @@
  *   is;
  * - every **model** (glTF / GLB) as a cooked model, @c cooked/<guid>.amodel
  *   (assets/cooked_model.hpp): the imported document, its image files named
- *   by path, so they load from their own cooked textures;
+ *   by path, so they load from their own cooked textures, each primitive
+ *   reordered for the GPU and given its levels of detail
+ *   (assets/mesh_optimize.hpp) unless its meta sets @c optimize or @c lods
+ *   to false;
  * - every other asset (scenes, prefabs, scripts, audio, fonts, shaders) as
  *   a copy at its own path;
  * - an asset manifest, @c asset_manifest.json, listing every asset by GUID
@@ -33,7 +36,7 @@
  * Settings the cook does not apply yet are warned about and the asset is
  * cooked without them: a texture @c compression other than @c "none"
  * (Basis Universal / ASTC / BC encoding is a later step), and a model
- * @c scale other than 1. Shader variants, mesh optimisation and LODs, font
+ * @c scale other than 1. Shader variants, quantised vertex formats, font
  * atlases and audio encoding are later steps too; their assets are copied
  * as they are.
  *

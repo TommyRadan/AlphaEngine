@@ -36,6 +36,21 @@ namespace assets
     compute_position_bounds(const void* vertices, std::size_t byte_count, uint32_t vertex_stride);
 
     /**
+     * @brief One level of detail of indexed geometry: a run of its indices.
+     *
+     * The levels share the vertices; each draws @ref index_count indices from
+     * @ref first_index. @ref error is how far, in object-space units, the
+     * level's surface may lie from the full mesh's, which a renderer turns
+     * into pixels to pick a level by screen size.
+     */
+    struct mesh_lod
+    {
+        uint32_t first_index{0};
+        uint32_t index_count{0};
+        float error{0.0f};
+    };
+
+    /**
      * @brief CPU-side geometry, as built by a procedural builder or an
      *        importer and uploaded by the renderer's asset cache.
      *
@@ -77,6 +92,13 @@ namespace assets
         // position must fill this in (an importer already knows its
         // extents) or the box, and any culling based on it, is wrong.
         std::optional<core::math::aabb> bounds;
+
+        // Levels of detail, finest first, when the geometry has them (the
+        // cook step builds them, assets/mesh_optimize.hpp): the first is the
+        // full mesh, indices [0, its index_count), and each coarser level
+        // follows in @ref indices. Empty for geometry with one level, which
+        // draws every index.
+        std::vector<mesh_lod> lods;
 
         /**
          * @brief Bounds of the positions in @ref vertex_bytes, reading a
