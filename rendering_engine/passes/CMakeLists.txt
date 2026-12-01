@@ -14,6 +14,8 @@ target_sources(alpha_render PRIVATE
     pass.hpp
     pass_list.cpp
     pass_list.hpp
+    pass_view_state.cpp
+    pass_view_state.hpp
     point_shadow_pass.cpp
     point_shadow_pass.hpp
     projection_jitter.cpp
@@ -37,6 +39,7 @@ target_sources(alpha_render PRIVATE
     transient_pool.hpp
     ui_pass.cpp
     ui_pass.hpp
+    view_bind_group.hpp
     view_globals.cpp
     view_globals.hpp
     view_history.cpp
