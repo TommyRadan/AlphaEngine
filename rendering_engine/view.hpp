@@ -10,12 +10,15 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
 namespace rendering_engine
 {
+    struct render_world;
+
     /**
      * @brief What a view is, from one frame to the next: the key its
      *        per-view resource set is kept under.
@@ -102,4 +105,35 @@ namespace rendering_engine
             return !output.valid();
         }
     };
+
+    /**
+     * @brief The pixel rectangle @p viewport covers of a target of
+     *        @p width x @p height: the fractions scaled and rounded to the
+     *        nearest pixel, clamped to the target and at least a pixel.
+     */
+    view_rect viewport_pixels(const camera_viewport& viewport, uint32_t width, uint32_t height);
+
+    /**
+     * @brief Fills @p out with the views @p world's enabled cameras render
+     *        this frame, in the order they render: first every camera with a
+     *        render target (@ref camera_proxy::target), then the main view —
+     *        the camera @ref render_world::active_camera picks on the whole
+     *        swapchain, or no camera when there is none and no other view
+     *        draws to the swapchain, so the swapchain is still cleared —, then
+     *        every camera that draws into a rectangle of the swapchain.
+     *
+     * The views of each group render by ascending camera priority, the
+     * camera created first on a tie: of two render targets, the one a view
+     * of the other samples renders first when it has the lower priority;
+     * of two rectangles of the swapchain, the higher priority draws on top.
+     * A swapchain view takes its size from the @p drawable_width x
+     * @p drawable_height swapchain and a render target's from the target;
+     * a view renders at its camera's render scale, or @p render_scale when
+     * the camera leaves it at 0. Device-free.
+     */
+    void collect_views(const render_world& world,
+                       uint32_t drawable_width,
+                       uint32_t drawable_height,
+                       float render_scale,
+                       std::vector<view>& out);
 } // namespace rendering_engine

@@ -267,6 +267,11 @@ namespace rendering_engine
         // Whether the pass that writes the output clears the whole target
         // first: true for the first view to write it in the frame.
         bool clear{true};
+
+        // Whether the target encodes sRGB on store (an sRGB swapchain, a
+        // render texture): the post chain then hands it linear colour
+        // rather than gamma-encoding it itself.
+        bool srgb{false};
     };
 
     namespace frame_resources

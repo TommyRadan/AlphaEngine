@@ -25,10 +25,10 @@ namespace rendering_engine
      * path), and gamma-2.2 encodes the result before writing to the
      * off-screen LDR target. Without this pass HDR luminance > 1.0
      * saturates to white as soon as it hits the 8-bit backbuffer. The
-     * encode is skipped while @c gpu::device::swapchain_encodes_srgb
-     * reports an sRGB swapchain, which encodes on store: the LDR chain
-     * then carries linear colour to the swapchain, so gamma is applied
-     * once either way.
+     * encode is skipped while the view's output encodes sRGB on store
+     * (@ref view_output::srgb: an sRGB swapchain, a render texture): the
+     * LDR chain then carries linear colour to the output, so gamma is
+     * applied once either way.
      *
      * It resolves into @ref frame_resources::ldr_color rather
      * than straight to the swapchain so the trailing @ref fxaa_pass
@@ -42,11 +42,9 @@ namespace rendering_engine
      * from @c gl_VertexID.
      *
      * @c exposure and the operator default to 1.0 / @ref
-     * tonemap_operator::aces and are baked into the @c Tonemap UBO at
-     * construction. Both are live-tunable through
+     * tonemap_operator::aces. Both are live-tunable through
      * @ref post_settings::exposure and @ref post_settings::tonemap_op:
-     * @ref prepare rewrites the UBO when either differs from what it last
-     * uploaded.
+     * @ref prepare uploads the @c Tonemap block every frame, for each view.
      *
      * Two optional stages ride on the same draw, each selected per frame
      * by picking one of four pipeline variants (the @c USE_AUTO_EXPOSURE /
@@ -62,8 +60,8 @@ namespace rendering_engine
      *    published and @ref color_grading_settings::intensity is positive,
      *    the display-referred colour (after the curve and the gamma encode)
      *    is looked up in that strip LUT and blended with the ungraded
-     *    colour by the intensity, which @ref prepare rewrites into the UBO
-     *    when it changes.
+     *    colour by the intensity, which @ref prepare uploads with the
+     *    rest of the block.
      */
     struct tonemap_pass : pass
     {
@@ -80,9 +78,9 @@ namespace rendering_engine
         tonemap_pass(const tonemap_pass&) = delete;
         tonemap_pass& operator=(const tonemap_pass&) = delete;
 
-        // Picks the variant the frame draws with, rewrites the exposure,
-        // the operator and the grading blend when one changed and rebinds
-        // the inputs whose handles changed.
+        // Picks the variant the view draws with, uploads the exposure, the
+        // operator, the grading blend and the gamma encode, and rebinds the
+        // inputs whose handles changed.
         void prepare(const frame_context& ctx) override;
 
         void record(gpu::command_encoder& encoder, const frame_context& ctx) override;
@@ -97,6 +95,7 @@ namespace rendering_engine
             io.read(frame_resources::scene_color, gpu::resource_state::shader_read);
             io.read_optional(frame_resources::exposure, gpu::resource_state::shader_read);
             io.read_optional(frame_resources::grading_lut, gpu::resource_state::shader_read);
+            io.read_optional(frame_resources::output);
             io.write(frame_resources::ldr_color, gpu::resource_state::render_target);
         }
 
@@ -111,12 +110,6 @@ namespace rendering_engine
         static constexpr size_t variant_auto_exposure = 2;
         static constexpr size_t variant_count = 4;
 
-        // Repacks the { exposure, operator, grading intensity, gamma
-        // encode } block and
-        // writes it to the Tonemap UBO; called by prepare() whenever a
-        // value changes.
-        void upload_uniforms();
-
         // The pipeline variant this frame draws with, picked by prepare().
         size_t m_variant{0};
 
@@ -125,20 +118,11 @@ namespace rendering_engine
         // the variant drawn does not sample it).
         gpu::bind_group build_bind_group(gpu::texture input_color, gpu::texture grading_lut, gpu::texture exposure);
 
-        // CPU-side mirror of the std140 @c Tonemap UBO: the float
-        // exposure scale, the int operator selector, the float grading
-        // blend and the int gamma-encode switch.
-        float m_exposure{1.0f};
-        tonemap_operator m_operator{tonemap_operator::aces};
-        float m_grading_intensity{1.0f};
-        // Whether the shader gamma-encodes: off while the swapchain is an
-        // sRGB format.
-        bool m_encode_gamma{true};
-
         gpu::shader_module m_vertex_shader{};
         std::array<gpu::shader_module, variant_count> m_fragment_shaders{};
         gpu::buffer m_vertex_buffer{};
-        gpu::buffer m_tonemap_ubo{};
+        // This view's Tonemap block in the device's upload buffer.
+        uint32_t m_tonemap_offset{0};
         // {HDR colour @0, Tonemap UBO @1, grading LUT @2, exposure @3},
         // shared by every variant.
         gpu::bind_group_layout m_input_layout{};

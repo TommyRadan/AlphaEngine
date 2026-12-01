@@ -430,6 +430,7 @@ void rendering_engine::renderer::quit()
     m_views.clear();
     m_retired_views.clear();
     m_frame_views.clear();
+    m_primary_view = view_key{};
     m_passes.clear();
     m_pass_list_changed = false;
     m_overlay = nullptr;
@@ -604,6 +605,19 @@ void rendering_engine::renderer::render()
     // once, over the swapchain. The GPU profiler brackets the first view's
     // passes and the once-per-frame ones, one timing per pass.
     const size_t view_stages_end = m_passes.first_index_of(render_stage::ui);
+    // The primary view: the main view, or the first view on the swapchain.
+    const auto main_view_entry =
+        std::find_if(m_frame_views.begin(), m_frame_views.end(), [](const view& v) { return v.key.main(); });
+    const auto first_on_swapchain =
+        std::find_if(m_frame_views.begin(), m_frame_views.end(), [](const view& v) { return v.on_swapchain(); });
+    const size_t primary = static_cast<size_t>((main_view_entry != m_frame_views.end()      ? main_view_entry
+                                                : first_on_swapchain != m_frame_views.end() ? first_on_swapchain
+                                                                                            : m_frame_views.begin()) -
+                                               m_frame_views.begin());
+    if (!m_frame_views.empty())
+    {
+        m_primary_view = m_frame_views[primary].key;
+    }
     auto encoder = gpu.create_command_encoder();
     m_gpu_profiler.begin_frame(*encoder);
     frame_context presenting{};
@@ -621,6 +635,7 @@ void rendering_engine::renderer::render()
             written_outputs.push_back(output);
 
             frame_context ctx = frame;
+            ctx.primary_view = index == primary;
             begin_view(ctx, v, resources, clear_output);
             {
                 PROFILE_SCOPE("passes prepare");
@@ -628,7 +643,7 @@ void rendering_engine::renderer::render()
             }
             {
                 PROFILE_SCOPE("passes record");
-                record_passes(encoder, ctx, index == 0 ? &m_gpu_profiler : nullptr, 0, view_stages_end);
+                record_passes(encoder, ctx, ctx.primary_view ? &m_gpu_profiler : nullptr, 0, view_stages_end);
             }
 
             // Carry the view's camera state over for its next frame's
@@ -684,19 +699,10 @@ void rendering_engine::renderer::render()
 
 void rendering_engine::renderer::collect_views()
 {
-    m_frame_views.clear();
-
-    // The main view: the arbitration's pick for this frame (the
-    // highest-priority enabled camera proxy), or no camera, on the whole
-    // swapchain.
-    view main{};
-    main.camera = m_world.active_camera();
-    main.proxy = m_world.camera(main.camera);
-    main.output_width = m_target_width;
-    main.output_height = m_target_height;
-    main.viewport = view_rect{0, 0, std::max(m_target_width, 1u), std::max(m_target_height, 1u)};
-    main.render_scale = m_render_scale;
-    m_frame_views.push_back(main);
+    // The cameras with a render target first, then the main view (the
+    // arbitration's pick among the rest), then the cameras drawing into a
+    // rectangle of the swapchain.
+    rendering_engine::collect_views(m_world, m_target_width, m_target_height, m_render_scale, m_frame_views);
 }
 
 bool rendering_engine::renderer::update_views()
@@ -756,9 +762,9 @@ rendering_engine::view_resources* rendering_engine::renderer::find_view(const vi
     return found != m_views.end() ? found->get() : nullptr;
 }
 
-rendering_engine::view_resources* rendering_engine::renderer::main_view() const
+rendering_engine::view_resources* rendering_engine::renderer::primary_view() const
 {
-    return find_view(view_key{});
+    return find_view(m_primary_view);
 }
 
 void rendering_engine::renderer::begin_view(frame_context& ctx,
@@ -827,6 +833,7 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     output.target = v.on_swapchain() ? gpu.swapchain_target() : v.output;
     output.viewport = v.viewport;
     output.clear = clear_output;
+    output.srgb = v.on_swapchain() ? gpu.swapchain_encodes_srgb() : true;
     store.publish(frame_resources::output, output);
     store.publish(frame_resources::scene_color, resources.scene_color());
     store.publish(frame_resources::scene_depth, resources.scene_depth());
@@ -1248,6 +1255,18 @@ uint32_t rendering_engine::renderer::target_height() const
     return m_target_height;
 }
 
+uint32_t rendering_engine::renderer::ldr_color_width() const
+{
+    const view_resources* view = primary_view();
+    return view != nullptr ? view->output_width() : 0;
+}
+
+uint32_t rendering_engine::renderer::ldr_color_height() const
+{
+    const view_resources* view = primary_view();
+    return view != nullptr ? view->output_height() : 0;
+}
+
 uint32_t rendering_engine::renderer::render_width() const
 {
     return m_render_width;
@@ -1265,25 +1284,25 @@ std::vector<std::string> rendering_engine::renderer::pass_names() const
 
 rendering_engine::gpu::texture rendering_engine::renderer::scene_color_texture() const
 {
-    const view_resources* view = main_view();
+    const view_resources* view = primary_view();
     return view != nullptr ? view->scene_color().texture : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::scene_depth_texture() const
 {
-    const view_resources* view = main_view();
+    const view_resources* view = primary_view();
     return view != nullptr ? view->scene_depth() : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::ldr_color_texture() const
 {
-    const view_resources* view = main_view();
+    const view_resources* view = primary_view();
     return view != nullptr ? view->ldr_color().texture : gpu::texture{};
 }
 
 const rendering_engine::transient_pool& rendering_engine::renderer::transients() const noexcept
 {
-    const view_resources* view = main_view();
+    const view_resources* view = primary_view();
     return view != nullptr ? view->transients() : m_no_transients;
 }
 
@@ -1306,19 +1325,19 @@ std::string rendering_engine::renderer::frame_graph_dump() const
 
 rendering_engine::gpu::texture rendering_engine::renderer::velocity_texture() const
 {
-    const view_resources* view = main_view();
+    const view_resources* view = primary_view();
     return view != nullptr ? view->resources().get(frame_resources::velocity) : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::directional_shadow_map() const
 {
-    const view_resources* view = main_view();
+    const view_resources* view = primary_view();
     return view != nullptr ? view->resources().get(frame_resources::directional_shadow).map : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::spot_shadow_map() const
 {
-    const view_resources* view = main_view();
+    const view_resources* view = primary_view();
     return view != nullptr ? view->resources().get(frame_resources::spot_shadow).map : gpu::texture{};
 }
 
