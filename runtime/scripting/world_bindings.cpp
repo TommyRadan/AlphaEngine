@@ -36,6 +36,8 @@
 #include <rendering_engine/lighting/light.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
 #include <rendering_engine/lighting/spot_light.hpp>
+#include <rendering_engine/render_proxies.hpp>
+#include <rendering_engine/render_texture.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
@@ -51,6 +53,7 @@ namespace
     using runtime::scripting::make_node_ref;
     using runtime::scripting::node_ref;
     using runtime::scripting::raise;
+    using runtime::scripting::render_texture_handle;
     using runtime::scripting::scene_ref;
 
     std::string label(const runtime::node& target)
@@ -299,6 +302,44 @@ namespace
         type["far_clip"] = sol::property(
             [](const camera_ref& self) { return self.perspective("far_clip").get_far_clip(); },
             [](const camera_ref& self, float value) { self.perspective("far_clip").set_far_clip(value); });
+        type["enabled"] =
+            sol::property([](const camera_ref& self) { return self.resolve().is_enabled(); },
+                          [](const camera_ref& self, bool enabled) { self.resolve().set_enabled(enabled); });
+        // The part of its target the camera draws: x, y, width and height as fractions of the target.
+        type["viewport"] = sol::property(
+            [](const camera_ref& self)
+            {
+                const rendering_engine::camera_viewport& viewport = self.resolve().viewport();
+                return math::vec4{viewport.x, viewport.y, viewport.width, viewport.height};
+            },
+            [](const camera_ref& self, const math::vec4& viewport) {
+                self.resolve().set_viewport(
+                    rendering_engine::camera_viewport{viewport.x, viewport.y, viewport.z, viewport.w});
+            });
+        // What the camera renders into: a render texture, or nil for the window.
+        type["target"] = sol::property(
+            [](const camera_ref& self) -> sol::optional<render_texture_handle>
+            {
+                const std::shared_ptr<rendering_engine::render_texture>& target = self.resolve().target();
+                if (target == nullptr)
+                {
+                    return sol::nullopt;
+                }
+                return render_texture_handle{target};
+            },
+            [](const camera_ref& self, const sol::object& target)
+            {
+                if (target.get_type() == sol::type::lua_nil)
+                {
+                    self.resolve().set_target(nullptr);
+                    return;
+                }
+                if (!target.is<render_texture_handle>())
+                {
+                    raise("a camera's target is a render texture (render.create_texture), or nil for the window");
+                }
+                self.resolve().set_target(target.as<const render_texture_handle&>().texture);
+            });
         // A camera cut (runtime::camera_component::cut): the next frame
         // blends in nothing from before it.
         type["cut"] = [](const camera_ref& self)

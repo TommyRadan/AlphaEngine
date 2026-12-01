@@ -62,6 +62,7 @@ namespace platform
 namespace rendering_engine
 {
     struct environment_probe;
+    class render_texture;
 } // namespace rendering_engine
 
 namespace rendering_engine
@@ -162,6 +163,13 @@ namespace runtime
             /** @brief The loaded asset; null when nothing was loaded (no renderer to load a mesh, texture or font on).
              */
             std::shared_ptr<const void> resource;
+        };
+
+        /** @brief A render texture as a script holds it (@c render.create_texture): a share of the texture. */
+        struct render_texture_handle
+        {
+            /** @brief Never null. */
+            std::shared_ptr<rendering_engine::render_texture> texture;
         };
 
         /** @brief A material instance as a script holds it (@c materials.create): a share of the instance. */

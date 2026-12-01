@@ -1079,6 +1079,43 @@ return probe
     CHECK(text(*probe, "engine").find("running renderer") != std::string::npos);
 }
 
+TEST_CASE("lua: a camera's viewport, enabled flag and target, and render textures needing a running renderer")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* director = fixture.attach("director", "director.lua", R"(
+local director = { properties = { viewport = vec4(), enabled = true, untargeted = false, target = "", texture = "" } }
+function director:on_start()
+    self.node:add_component("camera", { projection = "perspective" })
+    local camera = self.node:camera()
+    camera.viewport = vec4(0.5, 0, 0.5, 1)
+    camera.enabled = false
+    camera.target = nil
+    self.viewport = camera.viewport
+    self.enabled = camera.enabled
+    self.untargeted = camera.target == nil
+    local ok, problem = pcall(function() camera.target = 42 end)
+    self.target = ok and "" or tostring(problem)
+    ok, problem = pcall(render.create_texture, 256, 256)
+    self.texture = ok and "" or tostring(problem)
+end
+return director
+)");
+    REQUIRE(director != nullptr);
+    fixture.frame();
+    CHECK_FALSE(director->has_failed());
+    const std::optional<runtime::field_value> viewport = director->property("viewport");
+    REQUIRE(viewport.has_value());
+    const auto* rect = std::get_if<core::math::vec4>(&*viewport);
+    REQUIRE(rect != nullptr);
+    CHECK(rect->x == doctest::Approx(0.5f));
+    CHECK(rect->z == doctest::Approx(0.5f));
+    CHECK(rect->w == doctest::Approx(1.0f));
+    CHECK_FALSE(flag(*director, "enabled"));
+    CHECK(flag(*director, "untargeted"));
+    CHECK(text(*director, "target").find("a camera's target is a render texture") != std::string::npos);
+    CHECK(text(*director, "texture").find("needs a running renderer") != std::string::npos);
+}
+
 TEST_CASE("lua: a material needs a running renderer, and a node without a mesh has no material")
 {
     engine_fixture fixture;
