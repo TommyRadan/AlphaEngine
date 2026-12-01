@@ -232,6 +232,13 @@ namespace app
         {
             return EXIT_FAILURE;
         }
+#ifndef ALPHAENGINE_HAS_IMGUI
+        if (m_mode == launch_mode::editor)
+        {
+            LOG_ERR("Cannot start: the editor is part of the tools builds (Debug and Development) only");
+            return EXIT_FAILURE;
+        }
+#endif
 
         LOG_INF("Engine starting: initializing subsystems");
 
@@ -240,8 +247,9 @@ namespace app
         // through the services it is handed (install_project).
         runtime::engine engine{std::move(engine_settings)};
 #ifdef ALPHAENGINE_HAS_IMGUI
-        // Tools builds draw the editor over every frame.
-        engine.set_overlay(editor::create_overlay());
+        // Tools builds draw the editor over every frame: the lightweight
+        // overlay over the game, or the standalone editor.
+        engine.set_overlay(m_mode == launch_mode::editor ? editor::create_editor() : editor::create_overlay());
 #endif
 
         try

@@ -160,9 +160,11 @@ include_directories(${CMAKE_SOURCE_DIR})
 #   alpha_app       the application: the project it runs, the engine, the
 #                   frame loop and the start-up and shutdown around them
 #
-# AlphaEngine, the stock executable, is built from alpha_game, an object
-# library with the entry point (app/main.cpp) and every game module
-# (external/); the game's entry point
+# AlphaEngine, the stock executable, is built from its entry point
+# (app/main.cpp) and alpha_game, an object library with every game module
+# (external/); AlphaEditor, the standalone editor, from its entry point
+# (app/editor_main.cpp) and the same alpha_game, so it opens every project
+# the game runs. The game's entry point
 # (app::register_modules, external/modules.cpp) offers each module to the
 # application by name, and the project it runs names the modules to
 # install.
@@ -181,6 +183,7 @@ add_library(alpha_editor STATIC)
 add_library(alpha_app STATIC)
 add_library(alpha_game OBJECT)
 add_executable(AlphaEngine)
+add_executable(AlphaEditor)
 add_executable(alpha_tests EXCLUDE_FROM_ALL)
 # alpha_cook is the cook step's tool (assets/cook_main.cpp): it turns a
 # project's source content into the cooked content a shipped build loads,
@@ -224,9 +227,13 @@ target_link_libraries(alpha_editor PUBLIC alpha_world)
 target_link_libraries(alpha_app PUBLIC alpha_world PRIVATE alpha_editor)
 target_link_libraries(alpha_game PUBLIC alpha_app)
 target_link_libraries(AlphaEngine PRIVATE alpha_game)
-target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app)
+target_link_libraries(AlphaEditor PRIVATE alpha_game)
+# The tests reach the editor's device-free logic (the editor camera's
+# controller), which compiles in every configuration.
+target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app alpha_editor)
 target_link_libraries(alpha_cook PRIVATE alpha_assets)
 add_dependencies(AlphaEngine alpha_cook)
+add_dependencies(AlphaEditor alpha_cook)
 
 # Compiler settings every first-party target shares: libc++ under Clang,
 # and the compiler warnings: -Wall -Wextra and a few more on GCC / Clang,
@@ -295,7 +302,7 @@ endfunction()
 
 foreach(target IN ITEMS
         alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
-        AlphaEngine alpha_tests alpha_cook)
+        AlphaEngine AlphaEditor alpha_tests alpha_cook)
     alpha_target_settings(${target})
 endforeach()
 
@@ -312,6 +319,7 @@ function(alpha_windows_manifest target)
 endfunction()
 
 alpha_windows_manifest(AlphaEngine)
+alpha_windows_manifest(AlphaEditor)
 alpha_windows_manifest(alpha_tests)
 
 target_compile_definitions(alpha_core PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_TOOLS>)
@@ -889,7 +897,7 @@ if(ALPHAENGINE_LTO)
     if(ALPHAENGINE_LTO_SUPPORTED)
         foreach(target IN ITEMS
                 alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
-                shader_registry AlphaEngine alpha_tests alpha_cook)
+                shader_registry AlphaEngine AlphaEditor alpha_tests alpha_cook)
             set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
         endforeach()
     else()

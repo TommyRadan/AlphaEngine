@@ -38,4 +38,18 @@ namespace editor
      *        from then on; all panel state lives in it.
      */
     std::unique_ptr<runtime::overlay> create_overlay();
+
+    /**
+     * @brief A new standalone editor, not yet brought up, as the overlay
+     *        the engine drives: the panels of @ref create_overlay plus a main
+     *        menu, and a scene view through an editor camera of its own.
+     *
+     * It starts in edit mode: the game's clock is paused, so no behaviour,
+     * physics or animation runs while the scene is authored, and the scene
+     * renders through the editor camera, which the viewport's fly controls
+     * move (hold the right mouse button: the mouse looks, W/A/S/D move,
+     * Q/E go down / up, Shift goes faster). The @c AlphaEditor executable
+     * installs it (@c app::launch_mode::editor).
+     */
+    std::unique_ptr<runtime::overlay> create_editor();
 } // namespace editor

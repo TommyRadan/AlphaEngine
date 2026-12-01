@@ -32,38 +32,6 @@ namespace editor
 {
     namespace
     {
-        // The camera component behind the camera the renderer's world
-        // arbitrated, and the node carrying it, or nulls when no camera
-        // renders.
-        struct camera_rig
-        {
-            runtime::node* owner{nullptr};
-            const runtime::camera_component* camera{nullptr};
-        };
-
-        camera_rig find_active_camera(runtime::engine& engine)
-        {
-            camera_rig found;
-            const rendering_engine::camera_proxy_handle active = engine.renderer->world().active_camera();
-            if (!active.valid())
-            {
-                return found;
-            }
-            runtime::scene_manager& scenes = *engine.scenes;
-            for (std::size_t i = 0; i < scenes.scene_count() && found.camera == nullptr; ++i)
-            {
-                scenes.scene_at(i).each<runtime::camera_component>(
-                    [&found, active](runtime::node& owner, const runtime::camera_component& camera)
-                    {
-                        if (camera.proxy() == active)
-                        {
-                            found = camera_rig{&owner, &camera};
-                        }
-                    });
-            }
-            return found;
-        }
-
         // Splits a world (or local) matrix back into position, orientation
         // and scale, so a gizmo edit — which only ever produces a matrix —
         // can be written back onto a core::transform. Mirrors
@@ -112,6 +80,29 @@ namespace editor
             return !ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow);
         }
     } // namespace
+
+    camera_rig find_active_camera(runtime::engine& engine)
+    {
+        camera_rig found;
+        const rendering_engine::camera_proxy_handle active = engine.renderer->world().active_camera();
+        if (!active.valid())
+        {
+            return found;
+        }
+        runtime::scene_manager& scenes = *engine.scenes;
+        for (std::size_t i = 0; i < scenes.scene_count() && found.camera == nullptr; ++i)
+        {
+            scenes.scene_at(i).each<runtime::camera_component>(
+                [&found, active](runtime::node& owner, const runtime::camera_component& camera)
+                {
+                    if (camera.proxy() == active)
+                    {
+                        found = camera_rig{&owner, &camera};
+                    }
+                });
+        }
+        return found;
+    }
 
     // Mode toggle and optional snapping for the transform gizmo
     // drawn over the viewport by draw_gizmo. The W/E/R shortcuts
@@ -169,7 +160,7 @@ namespace editor
     // Inspector toggle.
     void editor_layer::handle_gizmo_shortcuts()
     {
-        if (!viewport_has_focus())
+        if (!viewport_has_focus() || m_scene_view.flying)
         {
             return;
         }

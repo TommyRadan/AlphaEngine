@@ -61,22 +61,27 @@ namespace editor
             ImGui::TextDisabled("right-click for tools");
             if (ImGui::BeginPopupContextWindow())
             {
-                ImGui::MenuItem("Render Targets", nullptr, &m_show.render_targets);
-                ImGui::MenuItem("Console", nullptr, &m_show.console);
-                ImGui::MenuItem("Hierarchy", nullptr, &m_show.hierarchy);
-                ImGui::MenuItem("Inspector", nullptr, &m_show.inspector);
-                ImGui::MenuItem("Profiler", nullptr, &m_show.profiler);
-                ImGui::MenuItem("CPU Timeline", nullptr, &m_show.timeline);
-                ImGui::MenuItem("Scene", nullptr, &m_show.scene);
-                ImGui::MenuItem("Memory", nullptr, &m_show.memory);
-                ImGui::MenuItem("Settings", nullptr, &m_show.settings);
-                ImGui::MenuItem("Post", nullptr, &m_show.post);
-                ImGui::MenuItem("Helpers", nullptr, &m_show.helpers);
-                ImGui::MenuItem("ImGui demo", nullptr, &m_show.demo);
+                draw_panel_menu_items();
                 ImGui::EndPopup();
             }
         }
         ImGui::End();
+    }
+
+    void editor_layer::draw_panel_menu_items()
+    {
+        ImGui::MenuItem("Render Targets", nullptr, &m_show.render_targets);
+        ImGui::MenuItem("Console", nullptr, &m_show.console);
+        ImGui::MenuItem("Hierarchy", nullptr, &m_show.hierarchy);
+        ImGui::MenuItem("Inspector", nullptr, &m_show.inspector);
+        ImGui::MenuItem("Profiler", nullptr, &m_show.profiler);
+        ImGui::MenuItem("CPU Timeline", nullptr, &m_show.timeline);
+        ImGui::MenuItem("Scene", nullptr, &m_show.scene);
+        ImGui::MenuItem("Memory", nullptr, &m_show.memory);
+        ImGui::MenuItem("Settings", nullptr, &m_show.settings);
+        ImGui::MenuItem("Post", nullptr, &m_show.post);
+        ImGui::MenuItem("Helpers", nullptr, &m_show.helpers);
+        ImGui::MenuItem("ImGui demo", nullptr, &m_show.demo);
     }
 } // namespace editor
 
