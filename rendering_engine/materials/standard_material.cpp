@@ -7,6 +7,8 @@
 #include <array>
 #include <cstddef>
 #include <initializer_list>
+#include <span>
+#include <tuple>
 #include <utility>
 
 #include <assets/vertex.hpp>
@@ -27,6 +29,22 @@ namespace
     // 64 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
     constexpr size_t material_ubo_size = 64;
+
+    // The record standard.frag.glsl reads when the template draws by index
+    // (StandardRecord): the params block above, then a texture and a
+    // sampler index of the bindless tables per map, in the order of
+    // record_maps, padded to a multiple of 16.
+    constexpr std::size_t record_map_count = 9;
+    // The two cube maps among them, the environment's.
+    constexpr std::size_t irradiance_map = 6;
+    constexpr std::size_t prefiltered_map = 7;
+    struct standard_record
+    {
+        std::array<float, 16> params{};
+        std::array<uint32_t, 20> maps{};
+    };
+    static_assert(sizeof(standard_record) == 144, "a standard record is four vec4s and five uvec4s");
+    static_assert(2 * record_map_count <= std::tuple_size_v<decltype(standard_record::maps)>);
 
     // Attribute location of the tangent in the position+uv+normal+tangent
     // stream (see tangent_vertex_layout).
@@ -125,6 +143,11 @@ namespace rendering_engine
         prefiltered_entry.dimension = gpu::texture_dimension::cube;
         material_layout.entries.push_back(prefiltered_entry);
         material_layout.entries.push_back({gpu::shader_bindings::material_brdf_lut, gpu::binding_kind::texture});
+
+        // Where the device has the bindless tier, every instance's params
+        // and map indices live in the template's record table instead, so
+        // draws of different instances share their bindings.
+        descriptor.material_record_size = sizeof(standard_record);
 
         descriptor.topology = gpu::primitive_topology::triangles;
         return descriptor;
@@ -629,5 +652,40 @@ namespace rendering_engine
         payload[14] = m_alpha_cutoff;
 
         device().write_buffer(m_material_ubo, payload.data(), material_ubo_size, 0);
+
+        if (!get_template().draws_by_index())
+        {
+            return;
+        }
+        // The same params and, for each map the group binds, its texture's
+        // and its sampler's slots in the bindless tables; an unbound map
+        // names the device's placeholder of its dimension, as the group
+        // binds it (though its keyword, or for the environment's the IBL
+        // flag, keeps it from being read).
+        const std::array<gpu::texture, record_map_count> record_maps = {
+            m_albedo_map.handle(),
+            m_normal_map.handle(),
+            m_orm_map.bound() ? m_orm_map.handle() : m_metalness_map.handle(),
+            m_roughness_map.handle(),
+            m_emissive_map.handle(),
+            m_occlusion_map.handle(),
+            m_environment != nullptr ? m_environment->irradiance() : gpu::texture{},
+            m_environment != nullptr ? m_environment->prefiltered() : gpu::texture{},
+            m_environment != nullptr ? m_environment->brdf_lut() : gpu::texture{},
+        };
+        standard_record record{};
+        record.params = payload;
+        auto& gpu = device();
+        for (std::size_t i = 0; i < record_map_count; ++i)
+        {
+            const bool cube = i == irradiance_map || i == prefiltered_map;
+            const gpu::texture map =
+                record_maps[i].valid()
+                    ? record_maps[i]
+                    : gpu.placeholder_texture(cube ? gpu::texture_dimension::cube : gpu::texture_dimension::d2);
+            record.maps[2 * i] = gpu.texture_bindless_index(map);
+            record.maps[2 * i + 1] = gpu.texture_sampler_bindless_index(map);
+        }
+        write_record(std::as_bytes(std::span{&record, 1}));
     }
 } // namespace rendering_engine

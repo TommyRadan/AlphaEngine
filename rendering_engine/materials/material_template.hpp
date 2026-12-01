@@ -33,6 +33,13 @@
  *     @c material_texture_2d / @c material_texture_cube (see
  *     material_parameters.hpp, whose file comment says why a shader
  *     names them only through those macros).
+ * A template that draws by index (@ref material_template::draws_by_index,
+ * the built-in @c standard on a device with the bindless tier) binds at
+ * group 2 instead the template's table of instance records, and at group 3
+ * the device's bindless tables: its shaders, compiled with
+ * @c AE_MATERIAL_BY_INDEX, read the record at the draw's material slot
+ * (@c u_draw_material_slot, handed from the vertex to the fragment stage)
+ * and sample its maps through the bindless indices the record holds.
  * A game-defined shader includes the headers of the parts it reads, the
  * way the built-in ones do; its vertex inputs are the locations of
  * @ref material_vertex_layout.
