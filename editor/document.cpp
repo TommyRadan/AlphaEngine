@@ -50,12 +50,21 @@ namespace editor
         }
         if (report.failed == 0)
         {
-            m_edits.history.mark_saved();
+            document_history().mark_saved();
         }
     }
 
     void editor_layer::request(document_state::pending_action action, std::string path)
     {
+        if (playing())
+        {
+            if (action != document_state::pending_action::quit)
+            {
+                LOG_WRN("editor: stop playing before opening or starting a scene");
+                return;
+            }
+            stop_play();
+        }
         commit_edits(true);
         if (!m_edits.history.is_dirty())
         {
@@ -104,6 +113,7 @@ namespace editor
         {
             return true;
         }
+        stop_play();
         commit_edits(true);
         if (!m_edits.history.is_dirty())
         {
@@ -117,7 +127,8 @@ namespace editor
     void editor_layer::draw_file_menu_items()
     {
         using pending_action = document_state::pending_action;
-        if (ImGui::MenuItem("New scene"))
+        const bool editing = !playing();
+        if (ImGui::MenuItem("New scene", nullptr, false, editing))
         {
             request(pending_action::new_scene);
         }
@@ -127,12 +138,12 @@ namespace editor
             ImGui::SetTooltip("Open a .scene.json from the Assets panel (double-click it)");
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Save", "Ctrl+S"))
+        if (ImGui::MenuItem("Save", "Ctrl+S", false, editing))
         {
             save_document();
         }
         runtime::scene& active = m_engine->scenes->active_scene();
-        const bool can_save_as = &active != &m_engine->scenes->persistent_scene();
+        const bool can_save_as = editing && &active != &m_engine->scenes->persistent_scene();
         if (ImGui::MenuItem("Save active scene as...", nullptr, false, can_save_as))
         {
             const std::string current =

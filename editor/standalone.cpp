@@ -92,8 +92,9 @@ namespace editor
             draw_panel_menu_items();
             ImGui::EndMenu();
         }
-        ImGui::TextDisabled("|  Edit mode");
-        if (m_edits.history.is_dirty())
+        ImGui::Separator();
+        draw_play_controls();
+        if (document_history().is_dirty())
         {
             ImGui::SameLine();
             ImGui::TextUnformatted("|  unsaved changes");

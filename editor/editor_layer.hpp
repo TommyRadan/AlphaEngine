@@ -29,6 +29,7 @@
 #include <core/math/trs.hpp>
 #include <editor/command_stack.hpp>
 #include <editor/editor_camera.hpp>
+#include <editor/play_session.hpp>
 #include <editor/scene_commands.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/overlay.hpp>
@@ -344,6 +345,29 @@ namespace editor
         // asset_browser_panel.cpp
         void draw_asset_browser_window();
 
+        // -- Play mode (play.cpp) -------------------------------------------
+
+        // Play / Stop, Pause / Resume and Step, in the main menu bar.
+        void draw_play_controls();
+        // Plays the edited scenes as copies, through the game's cameras.
+        void start_play();
+        // Goes back to the edited scenes as they were before Play.
+        void stop_play();
+        // With ALPHAENGINE_EDITOR_PLAY_REHEARSAL set, presses Play, Pause,
+        // Step, Resume and Stop on fixed frames, twice over, so a headless
+        // smoke run goes through play mode.
+        void rehearse_play();
+        bool playing() const noexcept
+        {
+            return m_play.playing();
+        }
+        // The history of the edited scenes, the one saving marks: set aside
+        // while playing.
+        command_stack& document_history() noexcept
+        {
+            return playing() ? m_edit_history : m_edits.history;
+        }
+
         // -- Undo (edits.cpp) -----------------------------------------------
 
         // The Edit menu's items: undo and redo, with what they would do.
@@ -437,6 +461,12 @@ namespace editor
         scene_view_state m_scene_view;
         edit_state m_edits;
         document_state m_document;
+        play_session m_play;
+        // The edit history, set aside while playing: edits made in play
+        // go to a history of their own, dropped on Stop.
+        command_stack m_edit_history;
+        // Frames the play rehearsal has counted; -1 when it is off.
+        int m_rehearsal_frame{-1};
         asset_browser_state m_assets;
 
         // Set once init succeeds, so every entry point early-outs when

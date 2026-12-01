@@ -184,9 +184,23 @@ namespace editor
         {
             return;
         }
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_P, false))
         {
-            save_document();
+            if (playing())
+            {
+                stop_play();
+            }
+            else
+            {
+                start_play();
+            }
+        }
+        else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
+        {
+            if (!playing())
+            {
+                save_document();
+            }
         }
         else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z, false))
         {
