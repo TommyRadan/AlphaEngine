@@ -39,6 +39,8 @@
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>
 #include <Jolt/Physics/Collision/RayCast.h>
@@ -1913,8 +1915,126 @@ namespace runtime::physics
         }
     }
 
-    std::optional<raycast_hit>
-    world::raycast(const core::math::ray& ray, float max_distance, bool include_triggers) const
+    namespace
+    {
+        // Admits a body by trigger state and by its record's query layer; for the queries, on the main thread.
+        template<typename Find>
+        struct query_body_filter final : JPH::BodyFilter
+        {
+            query_body_filter(const Find& find, bool include_triggers, std::uint32_t layer_mask)
+                : m_find{find}, m_include_triggers{include_triggers}, m_layer_mask{layer_mask}
+            {
+            }
+
+            bool ShouldCollideLocked(const JPH::Body& body) const override
+            {
+                if (!m_include_triggers && body.IsSensor())
+                {
+                    return false;
+                }
+                if (m_layer_mask == world::all_layers)
+                {
+                    return true;
+                }
+                const auto* record = m_find(raw_id(body.GetID()));
+                if (record == nullptr)
+                {
+                    return false;
+                }
+                const std::uint32_t layer = record->collider != nullptr ? record->collider->settings.layer : 0;
+                return layer < 32 && (m_layer_mask & (1u << layer)) != 0;
+            }
+
+        private:
+            const Find& m_find;
+            bool m_include_triggers;
+            std::uint32_t m_layer_mask;
+        };
+
+        template<typename Find>
+        query_body_filter(const Find&, bool, std::uint32_t) -> query_body_filter<Find>;
+
+        // The nodes whose bodies in the world @p self overlap @p shape placed at @p center, turned by @p rotation.
+        template<typename Impl>
+        std::vector<runtime::node*> overlapping(const Impl& self,
+                                                const JPH::Shape& shape,
+                                                const math::vec3& center,
+                                                const math::quat& rotation,
+                                                bool include_triggers,
+                                                std::uint32_t layer_mask)
+        {
+            std::vector<runtime::node*> nodes;
+            if (!self.initialized)
+            {
+                return nodes;
+            }
+            const auto find = [&self](std::uint32_t id) { return self.find(id); };
+            const query_body_filter filter{find, include_triggers, layer_mask};
+            JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+            const JPH::RMat44 transform =
+                JPH::RMat44::sRotationTranslation(to_jolt(rotation), to_jolt_position(center));
+            self.system->GetNarrowPhaseQuery().CollideShape(&shape,
+                                                            JPH::Vec3::sReplicate(1.0f),
+                                                            transform,
+                                                            JPH::CollideShapeSettings{},
+                                                            to_jolt_position(center),
+                                                            collector,
+                                                            JPH::BroadPhaseLayerFilter{},
+                                                            JPH::ObjectLayerFilter{},
+                                                            filter);
+            // The library reports hits in no fixed order: report the nodes in the order their records were made.
+            std::vector<const void*> hit;
+            for (const JPH::CollideShapeResult& result : collector.mHits)
+            {
+                if (const body_record* record = self.find(raw_id(result.mBodyID2)))
+                {
+                    hit.push_back(record);
+                }
+            }
+            for (const auto& record : self.records)
+            {
+                if (!record->released && std::find(hit.begin(), hit.end(), record.get()) != hit.end())
+                {
+                    nodes.push_back(record->owner);
+                }
+            }
+            return nodes;
+        }
+    } // namespace
+
+    std::vector<runtime::node*>
+    world::overlap_sphere(const math::vec3& center, float radius, bool include_triggers, std::uint32_t layer_mask) const
+    {
+        if (!(radius > 0.0f) || !std::isfinite(radius))
+        {
+            return {};
+        }
+        const JPH::SphereShape shape{radius};
+        return overlapping(*m_impl, shape, center, math::quat{}, include_triggers, layer_mask);
+    }
+
+    std::vector<runtime::node*> world::overlap_box(const math::vec3& center,
+                                                   const math::vec3& half_extents,
+                                                   const math::quat& rotation,
+                                                   bool include_triggers,
+                                                   std::uint32_t layer_mask) const
+    {
+        for (const float extent : {half_extents.x, half_extents.y, half_extents.z})
+        {
+            if (!(extent > 0.0f) || !std::isfinite(extent))
+            {
+                return {};
+            }
+        }
+        // A zero convex radius, so a small box keeps its exact extent.
+        const JPH::BoxShape shape{to_jolt(half_extents), 0.0f};
+        return overlapping(*m_impl, shape, center, rotation, include_triggers, layer_mask);
+    }
+
+    std::optional<raycast_hit> world::raycast(const core::math::ray& ray,
+                                              float max_distance,
+                                              bool include_triggers,
+                                              std::uint32_t layer_mask) const
     {
         const impl& self = *m_impl;
         const float length = math::length(ray.direction);
@@ -1926,7 +2046,8 @@ namespace runtime::physics
         const math::vec3 direction = ray.direction / length;
         const JPH::RRayCast cast{to_jolt_position(ray.origin), to_jolt(direction * max_distance)};
         JPH::RayCastResult result;
-        const trigger_body_filter filter{include_triggers};
+        const auto find = [&self](std::uint32_t id) { return self.find(id); };
+        const query_body_filter filter{find, include_triggers, layer_mask};
         if (!self.system->GetNarrowPhaseQuery().CastRay(
                 cast, result, JPH::BroadPhaseLayerFilter{}, JPH::ObjectLayerFilter{}, filter))
         {

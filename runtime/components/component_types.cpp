@@ -895,6 +895,7 @@ namespace
         add_collider_field(collider, "points", &collider_settings::points)
             .when([](const collider_component& c) { return c.shape() == collider_shape::convex_hull; });
         add_collider_field(collider, "trigger", &collider_settings::is_trigger);
+        add_collider_field(collider, "layer", &collider_settings::layer);
     }
 
     using runtime::audio_source_component;
