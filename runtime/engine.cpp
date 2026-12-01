@@ -101,6 +101,9 @@ namespace runtime
             surface.native_handle = window.native_handle();
             surface.create_vulkan_surface = &platform::window::create_vulkan_surface;
             surface.destroy_vulkan_surface = &platform::window::destroy_vulkan_surface;
+            surface.create_metal_view = &platform::window::create_metal_view;
+            surface.metal_layer = &platform::window::metal_layer;
+            surface.destroy_metal_view = &platform::window::destroy_metal_view;
             surface.vulkan_instance_extensions = window.vulkan_instance_extensions();
             const platform::window_extent drawable = window.pixel_size();
             surface.width = drawable.width;

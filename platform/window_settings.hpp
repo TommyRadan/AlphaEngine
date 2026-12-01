@@ -59,6 +59,16 @@ namespace platform
          */
         bool vulkan_surface{true};
 
+        /**
+         * @brief Whether the window is created as a Metal window, whose
+         *        Metal view (@ref window::create_metal_view) holds the
+         *        @c CAMetalLayer the Metal backend presents to. Not a saved
+         *        setting: the engine sets it before @ref window::init for
+         *        that backend, and it takes precedence over
+         *        @ref vulkan_surface.
+         */
+        bool metal_view{false};
+
         /** @brief Whether @ref width or @ref height is still the "match the display" placeholder. */
         bool uses_native_resolution() const noexcept;
 

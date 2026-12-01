@@ -6,10 +6,11 @@
  * @brief What a GPU device needs from the window it presents to, handed to
  *        @ref rendering_engine::gpu::device::init by the caller.
  *
- * The window system's objects cross as opaque pointers and its surface
- * factory as plain function pointers, so this header names neither the
- * window system nor a graphics API: the caller fills the description in
- * from its window, and the backend never looks the window up itself.
+ * The window system's objects cross as opaque pointers and its factories
+ * (a Vulkan surface, a Metal view) as plain function pointers, so this
+ * header names neither the window system nor a graphics API: the caller
+ * fills the description in from its window, and the backend never looks
+ * the window up itself.
  */
 
 #pragma once
@@ -35,6 +36,19 @@ namespace rendering_engine::gpu
      */
     using destroy_vulkan_surface_fn = void (*)(void* instance, void* surface);
 
+    /**
+     * @brief Creates the Metal view of a window, which holds its @c CAMetalLayer.
+     * @param native_window The window, as @ref surface_desc::native_window.
+     * @return The view, or null when the window system cannot create one; it has logged why.
+     */
+    using create_metal_view_fn = void* (*)(void* native_window);
+
+    /** @brief The @c CAMetalLayer of a view a @ref create_metal_view_fn created, owned by the view. */
+    using metal_layer_fn = void* (*)(void* view);
+
+    /** @brief Destroys a view a @ref create_metal_view_fn created. */
+    using destroy_metal_view_fn = void (*)(void* view);
+
     /** @brief The window a device presents to, as the window system describes it. */
     struct surface_desc
     {
@@ -53,6 +67,15 @@ namespace rendering_engine::gpu
 
         /** @brief Destroys the surface @ref create_vulkan_surface made. */
         destroy_vulkan_surface_fn destroy_vulkan_surface{nullptr};
+
+        /** @brief Creates the Metal view a Metal device presents through. */
+        create_metal_view_fn create_metal_view{nullptr};
+
+        /** @brief The @c CAMetalLayer of the view @ref create_metal_view made. */
+        metal_layer_fn metal_layer{nullptr};
+
+        /** @brief Destroys the view @ref create_metal_view made. */
+        destroy_metal_view_fn destroy_metal_view{nullptr};
 
         /**
          * @brief The instance extensions the window system needs for the

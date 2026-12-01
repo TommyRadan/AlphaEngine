@@ -101,11 +101,12 @@ namespace platform
 
         /**
          * @brief Initializes SDL video (and the gamepad subsystem) and
-         *        creates the Vulkan-capable window using the dimensions and
-         *        flags in @p settings. A zero width or height ("match the
-         *        display", the release default) is resolved against the
-         *        primary display once video is up and written back to
-         *        @p settings.
+         *        creates the window using the dimensions and flags in
+         *        @p settings, as a Vulkan or Metal window when
+         *        @c vulkan_surface or @c metal_view asks for one. A zero
+         *        width or height ("match the display", the release default)
+         *        is resolved against the primary display once video is up
+         *        and written back to @p settings.
          *
          * The window is resizable and requests a high-pixel-density
          * drawable, so @ref pixel_size may exceed @ref size on scaled
@@ -239,6 +240,26 @@ namespace platform
          * @param surface  Points at the @c VkSurfaceKHR to destroy.
          */
         static void destroy_vulkan_surface(void* instance, void* surface);
+
+        /**
+         * @brief Creates a Metal view over a window made with
+         *        @c window_settings::metal_view, which holds the window's
+         *        @c CAMetalLayer.
+         * @param native_window The window's @ref sdl_window.
+         * @return The view (an @c SDL_MetalView), or null, after logging
+         *         SDL's reason, when it cannot be created: on a platform
+         *         without Metal, always.
+         */
+        static void* create_metal_view(void* native_window);
+
+        /**
+         * @brief The @c CAMetalLayer of a view @ref create_metal_view
+         *        created, owned by the view.
+         */
+        static void* metal_layer(void* view);
+
+        /** @brief Destroys a view @ref create_metal_view created. */
+        static void destroy_metal_view(void* view);
 
     private:
         sdl_window_handle m_window;

@@ -11,6 +11,7 @@
 #include <utility>
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_metal.h>
 #include <SDL3/SDL_vulkan.h>
 
 #include <core/event_engine.hpp>
@@ -129,10 +130,14 @@ namespace platform
                         settings.height);
             }
         }
-        // Vulkan owns presentation through vkQueuePresentKHR, for which the
-        // window is an SDL_WINDOW_VULKAN container; a backend that presents
-        // to the native handle (native_handle) needs no flag at all.
-        SDL_WindowFlags window_flags{settings.vulkan_surface ? SDL_WINDOW_VULKAN : SDL_WindowFlags{0}};
+        // The GPU device owns presentation: Vulkan through
+        // vkQueuePresentKHR, for which the window is an SDL_WINDOW_VULKAN
+        // container, Metal through the CAMetalLayer of an SDL_WINDOW_METAL
+        // window's Metal view (metal_view); a backend that presents to the
+        // native handle (native_handle) needs no flag at all.
+        SDL_WindowFlags window_flags{settings.metal_view       ? SDL_WINDOW_METAL
+                                     : settings.vulkan_surface ? SDL_WINDOW_VULKAN
+                                                               : SDL_WindowFlags{0}};
         // Resizable so the user (and the window manager) can change the size,
         // reported through window_resized; high-pixel-density so the drawable
         // matches the display's native pixel grid instead of a scaled logical
@@ -176,7 +181,8 @@ namespace platform
             set_relative_mouse_mode(true);
         }
 
-        LOG_INF("SDL window created (Vulkan presentation)");
+        LOG_INF("SDL window created (%s presentation)",
+                settings.metal_view ? "Metal" : (settings.vulkan_surface ? "Vulkan" : "native"));
     }
 
     void window::quit()
@@ -246,6 +252,26 @@ namespace platform
     void window::destroy_vulkan_surface(void* instance, void* surface)
     {
         SDL_Vulkan_DestroySurface(static_cast<VkInstance>(instance), *static_cast<VkSurfaceKHR*>(surface), nullptr);
+    }
+
+    void* window::create_metal_view(void* native_window)
+    {
+        SDL_MetalView view = SDL_Metal_CreateView(static_cast<SDL_Window*>(native_window));
+        if (view == nullptr)
+        {
+            LOG_FTL("SDL_Metal_CreateView failed: %s", SDL_GetError());
+        }
+        return view;
+    }
+
+    void* window::metal_layer(void* view)
+    {
+        return SDL_Metal_GetLayer(static_cast<SDL_MetalView>(view));
+    }
+
+    void window::destroy_metal_view(void* view)
+    {
+        SDL_Metal_DestroyView(static_cast<SDL_MetalView>(view));
     }
 
     void window::set_event_filter(event_filter filter)
