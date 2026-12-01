@@ -94,6 +94,18 @@ TEST_CASE("dxil rewrite: locations name the semantics, and a vertex stage's inst
     CHECK(contains(fragment.source, "uint instance : SV_InstanceID;"));
 }
 
+TEST_CASE("dxil rewrite: a point-sprite coordinate parameter becomes the pixel's centre")
+{
+    const gpu::dxil_rewrite_result result = gpu::rewrite_for_dxil(
+        "float4 ps_main(fragment_input input, [[vk::ext_decorate(11, 16)]] float2 pointCoord : POINT_COORD) : "
+        "SV_Target0\n{\n    return float4(pointCoord, 0, 1);\n}\n",
+        gpu::shader_stage::fragment);
+    CHECK(result.error.empty());
+    CHECK(contains(result.source, "#define pointCoord float2(0.5, 0.5)"));
+    CHECK(contains(result.source, "float4 ps_main(fragment_input input) : SV_Target0"));
+    CHECK_FALSE(contains(result.source, "POINT_COORD"));
+}
+
 TEST_CASE("dxil: every library variant the build precompiles compiles to DXIL")
 {
     // shaders/variants.json, the variants a Release build precompiles,

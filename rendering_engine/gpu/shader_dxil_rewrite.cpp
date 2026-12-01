@@ -303,6 +303,7 @@ namespace rendering_engine::gpu
     {
         dxil_rewrite_result result;
         std::string& out = result.source;
+        std::vector<std::string> point_coord_names;
         out.reserve(preprocessed.size() + preprocessed.size() / 16);
         size_t at = 0;
         while (at < preprocessed.size())
@@ -345,8 +346,22 @@ namespace rendering_engine::gpu
 
             std::optional<std::string> reg;
             std::optional<int64_t> location;
+            bool point_coord = false;
             for (const attribute& a : run)
             {
+                if (a.name == "ext_decorate")
+                {
+                    // Decoration 11 (BuiltIn) 16 (PointCoord).
+                    std::string arguments;
+                    for (const char c : a.arguments)
+                    {
+                        if (std::isspace(static_cast<unsigned char>(c)) == 0)
+                        {
+                            arguments.push_back(c);
+                        }
+                    }
+                    point_coord = arguments == "11,16";
+                }
                 if (a.name == "binding")
                 {
                     const size_t comma = a.arguments.find(',');
@@ -412,6 +427,46 @@ namespace rendering_engine::gpu
                 at = end;
                 continue;
             }
+            if (point_coord)
+            {
+                // A fragment parameter Vulkan fills with the position in a
+                // point sprite. Direct3D 12 draws a point as one pixel, so
+                // the parameter goes, with the comma before it, and its name
+                // stands for the pixel's centre.
+                size_t end = at;
+                int depth = 0;
+                while (end < preprocessed.size() &&
+                       !(depth == 0 && (preprocessed[end] == ',' || preprocessed[end] == ')')))
+                {
+                    depth += preprocessed[end] == '(' ? 1 : preprocessed[end] == ')' ? -1 : 0;
+                    ++end;
+                }
+                const std::string_view parameter = preprocessed.substr(at, end - at);
+                const size_t colon = parameter.find(':');
+                std::string_view declaration = parameter.substr(0, colon);
+                while (!declaration.empty() && std::isspace(static_cast<unsigned char>(declaration.back())) != 0)
+                {
+                    declaration.remove_suffix(1);
+                }
+                size_t name_start = declaration.size();
+                while (name_start > 0 && is_identifier_char(declaration[name_start - 1]))
+                {
+                    --name_start;
+                }
+                const std::string name{declaration.substr(name_start)};
+                size_t trimmed = out.size();
+                while (trimmed > 0 && std::isspace(static_cast<unsigned char>(out[trimmed - 1])) != 0)
+                {
+                    --trimmed;
+                }
+                if (trimmed > 0 && out[trimmed - 1] == ',')
+                {
+                    out.resize(trimmed - 1);
+                }
+                point_coord_names.push_back(name);
+                at = end;
+                continue;
+            }
             if (location)
             {
                 // The semantic after the declaration's ':', unless it is a
@@ -450,6 +505,15 @@ namespace rendering_engine::gpu
         if (stage == shader_stage::vertex)
         {
             replace_word_ignoring_case(out, "SV_InstanceID", dxil_instance_index_semantic);
+        }
+        std::string defines;
+        for (const std::string& name : point_coord_names)
+        {
+            defines += "#define " + name + " float2(0.5, 0.5)\n";
+        }
+        if (!defines.empty())
+        {
+            out.insert(0, defines);
         }
         return result;
     }
