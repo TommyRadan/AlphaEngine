@@ -56,6 +56,10 @@ layout(location = 3) in vec3 cameraPosition;
 #ifdef HAS_TANGENTS
 layout(location = 4) in vec4 worldTangent;
 #endif
+#ifdef INSTANCED
+// The instance's tint, which multiplies the base colour.
+layout(location = 5) flat in vec4 tint;
+#endif
 #ifdef AE_MATERIAL_BY_INDEX
 // The draw's material slot, from the vertex stage (include/per_draw.glsl).
 layout(location = BINDING_MATERIAL_SLOT_LOCATION) flat in uint ae_material_slot;
@@ -222,8 +226,13 @@ vec3 ibl_ambient(vec3 N, vec3 V, vec3 albedo, float metalness, float roughness, 
 
 void main()
 {
+#ifdef INSTANCED
+    vec3 albedo = u_material.baseColor.rgb * tint.rgb;
+    float alpha = u_material.baseColor.a * tint.a * u_material.params.z;
+#else
     vec3 albedo = u_material.baseColor.rgb;
     float alpha = u_material.baseColor.a * u_material.params.z;
+#endif
 #ifdef USE_ALBEDO_MAP
     vec4 albedoSample = texture(albedoMap, texCoord);
     albedo *= albedoSample.rgb;

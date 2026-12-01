@@ -346,6 +346,12 @@ namespace rendering_engine
         return (keywords & keyword_bit(material_keyword::skinned)) != 0 && !m_descriptor.skin_attributes.empty();
     }
 
+    bool material_template::instances(uint32_t keywords) const
+    {
+        return (keywords & keyword_bit(material_keyword::instanced)) != 0 &&
+               !m_descriptor.instance_layout.attributes.empty();
+    }
+
     gpu::bind_group_layout material_template::per_material_layout() const
     {
         return m_per_material_layout;
@@ -613,6 +619,10 @@ namespace rendering_engine
             // attribute itself is read.
             attributes.insert(
                 attributes.end(), m_descriptor.skin_attributes.begin(), m_descriptor.skin_attributes.end());
+        }
+        if (instances(keywords))
+        {
+            layouts.push_back(m_descriptor.instance_layout);
         }
         return layouts;
     }

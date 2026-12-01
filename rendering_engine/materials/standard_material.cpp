@@ -16,6 +16,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 
@@ -54,6 +55,12 @@ namespace
     // weights, read by the SKINNED variant (standard.vert.glsl).
     constexpr uint32_t joints_location = 4;
     constexpr uint32_t weights_location = 5;
+
+    // Attribute locations of the INSTANCED variant's per-instance stream
+    // (rendering_engine::mesh_instance): the model matrix's four columns,
+    // then the tint.
+    constexpr uint32_t instance_model_location = 6;
+    constexpr uint32_t instance_tint_location = 10;
 
     // Every keyword the map set can turn on; the tangent flag joins them.
     constexpr uint32_t keywords_default =
@@ -118,6 +125,23 @@ namespace rendering_engine
         descriptor.skin_attributes.push_back(
             {weights_location, 4, gpu::scalar_type::float32, static_cast<uint32_t>(offsetof(skin_vertex, weights))});
         descriptor.skinned_vertex_format = assets::vertex_format::position_uv_normal_tangent_skin;
+
+        // Instancing (the INSTANCED keyword): each instance's model matrix,
+        // one column per attribute, and its tint, from the per-instance
+        // stream an instanced mesh binds at vertex slot 1.
+        auto& instance_layout = descriptor.instance_layout;
+        instance_layout.stride = static_cast<uint32_t>(sizeof(mesh_instance));
+        instance_layout.step_mode = gpu::vertex_step_mode::instance;
+        constexpr uint32_t column_size = sizeof(core::math::vec4);
+        for (uint32_t column = 0; column < 4; ++column)
+        {
+            instance_layout.attributes.push_back(
+                {instance_model_location + column, 4, gpu::scalar_type::float32, column * column_size});
+        }
+        instance_layout.attributes.push_back({instance_tint_location,
+                                              4,
+                                              gpu::scalar_type::float32,
+                                              static_cast<uint32_t>(offsetof(mesh_instance, color))});
 
         // Per-material layout (slot 2): the params UBO plus the PBR
         // samplers, all owned by each instance. The layout is the same
@@ -460,6 +484,16 @@ namespace rendering_engine
         update_keywords();
     }
 
+    void standard_material::set_instanced(bool enabled)
+    {
+        if (m_instanced == enabled)
+        {
+            return;
+        }
+        m_instanced = enabled;
+        update_keywords();
+    }
+
     void standard_material::set_alpha_test(bool enabled)
     {
         if (m_alpha_test == enabled)
@@ -511,6 +545,10 @@ namespace rendering_engine
         if (m_skinned)
         {
             mask |= keyword_bit(material_keyword::skinned);
+        }
+        if (m_instanced)
+        {
+            mask |= keyword_bit(material_keyword::instanced);
         }
         if (m_alpha_test)
         {

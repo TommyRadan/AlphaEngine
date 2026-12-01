@@ -145,6 +145,14 @@ namespace rendering_engine
         std::vector<gpu::vertex_attribute> skin_attributes;
         assets::vertex_format skinned_vertex_format{assets::vertex_format::custom};
 
+        // Instancing support. A template that can draw instanced geometry
+        // names the per-instance stream a variant with
+        // @ref material_keyword::instanced reads after the geometry: the
+        // layout of @c mesh_instance (a model matrix and a tint), stepped
+        // once per instance. Leave its attributes empty for a template
+        // that cannot: the keyword then changes nothing but the defines.
+        gpu::vertex_buffer_layout instance_layout{};
+
         // The pass-owned per-frame layout bound at slot 0, or an invalid
         // handle for materials without one (the per-draw group then
         // takes slot 0).
@@ -323,6 +331,11 @@ namespace rendering_engine
         // the template declares
         // @ref material_template_descriptor::skin_attributes.
         bool skins(uint32_t keywords) const;
+
+        // Whether a variant with @p keywords reads a per-instance stream:
+        // the keyword is set and the template declares
+        // @ref material_template_descriptor::instance_layout.
+        bool instances(uint32_t keywords) const;
 
         // The vertex record a variant with @p keywords reads from slot 0
         // and the narrowest stride it can be bound with (the byte extent
