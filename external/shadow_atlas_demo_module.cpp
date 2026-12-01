@@ -15,20 +15,24 @@
 #include <vector>
 
 // Many shadowed local lights at once: a plaza of pillars and crates under
-// six shadow-casting spot lights in a ring, each in its own tile of the
-// shadow atlas, under a faint ambient fill and no sun. The spot lights
-// sweep their beams slowly around the plaza's centre, so the pillars'
-// shadows turn with them. With the default settings the four most relevant
-// spot lights cast, the first with the largest tile and the rest with
-// smaller ones, and the two furthest are lit unshadowed: the settings'
-// shadowed-light count and the atlas's room are what decide. The plaza
-// lies ahead of the fly camera's start (+X), its ground below the eye.
+// six shadow-casting spot lights in a ring and six shadow-casting point
+// lights drifting between the pillars, every one in tiles of its own in
+// the shadow atlas (a spot light's one tile, a point light's six, one per
+// cube face), under a faint ambient fill and no sun. The spot lights sweep
+// their beams slowly around the plaza's centre and the point lights circle
+// it, so the shadows turn with them. With the default settings the four
+// most relevant lights of each kind cast, the first with the largest tiles
+// and the rest with smaller ones, and the rest are lit unshadowed: the
+// settings' shadowed-light counts and the atlas's room are what decide.
+// The plaza lies ahead of the fly camera's start (+X), its ground below
+// the eye.
 
 namespace
 {
     namespace math = core::math;
 
     constexpr int spot_light_count = 6;
+    constexpr int point_light_count = 6;
 
     constexpr float ground_height = -1.5f;
     constexpr math::vec3 plaza_centre{10.0f, 0.0f, ground_height};
@@ -41,42 +45,53 @@ namespace
                                                 math::vec3{1.0f, 0.9f, 0.55f},
                                                 math::vec3{0.7f, 0.5f, 1.0f}};
 
-    // Swings each spot light's beam around the plaza's centre: the light
-    // stays where it hangs and aims at a point circling the centre.
-    struct beam_sweep final : runtime::behavior
+    // Moves the lights: a spot light stays where it hangs and aims at a
+    // point circling the plaza's centre; a point light circles the centre
+    // itself, at its own height.
+    struct light_sweep final : runtime::behavior
     {
-        struct beam
+        struct mover
         {
             runtime::node* node{nullptr};
             float radius{0.0f};
             float speed{0.0f};
             float phase{0.0f};
+            float height{0.0f};
+            bool spot{false};
         };
 
-        void add(const beam& light)
+        void add(const mover& light)
         {
-            m_beams.push_back(light);
-            aim(light);
+            m_movers.push_back(light);
+            move(light);
         }
 
         void on_update(double delta_time) override
         {
             m_time += static_cast<float>(delta_time);
-            for (const beam& light : m_beams)
+            for (const mover& light : m_movers)
             {
-                aim(light);
+                move(light);
             }
         }
 
     private:
-        void aim(const beam& light) const
+        void move(const mover& light) const
         {
             const float angle = light.phase + light.speed * m_time;
-            light.node->look_at(plaza_centre +
-                                math::vec3{std::cos(angle) * light.radius, std::sin(angle) * light.radius, 0.0f});
+            const math::vec3 around =
+                plaza_centre + math::vec3{std::cos(angle) * light.radius, std::sin(angle) * light.radius, light.height};
+            if (light.spot)
+            {
+                light.node->look_at(around);
+            }
+            else
+            {
+                light.node->transform.set_position(around);
+            }
         }
 
-        std::vector<beam> m_beams;
+        std::vector<mover> m_movers;
         float m_time{0.0f};
     };
 
@@ -102,7 +117,7 @@ GAME_MODULE(shadow_atlas_demo)
 {
     runtime::node& demo = scene.create_node("shadow_atlas_demo");
     auto* materials = runtime::add_behavior<material_owner>(demo);
-    auto* sweep = runtime::add_behavior<beam_sweep>(demo);
+    auto* sweep = runtime::add_behavior<light_sweep>(demo);
     if (materials == nullptr || sweep == nullptr)
     {
         return;
@@ -163,11 +178,34 @@ GAME_MODULE(shadow_atlas_demo)
         holder.transform.set_position(plaza_centre + math::vec3{std::cos(angle) * 9.0f, std::sin(angle) * 9.0f, 6.0f});
         holder.add_component(runtime::light_component{std::move(light)});
 
-        beam_sweep::beam beam{};
+        light_sweep::mover beam{};
         beam.node = &holder;
         beam.radius = 2.0f;
         beam.speed = 0.25f;
         beam.phase = angle;
+        beam.spot = true;
         sweep->add(beam);
+    }
+
+    // The point lights, low between the pillars and the crates, each
+    // circling the centre at a radius and height of its own.
+    for (int i = 0; i < point_light_count; ++i)
+    {
+        auto light = std::make_unique<rendering_engine::point_light>();
+        light->color = palette[static_cast<std::size_t>(spot_light_count - 1 - i)];
+        light->intensity = 25.0f;
+        light->range = 12.0f;
+        light->cast_shadow = true;
+
+        runtime::node& holder = scene.create_node({}, &demo);
+        holder.add_component(runtime::light_component{std::move(light)});
+
+        light_sweep::mover orbit{};
+        orbit.node = &holder;
+        orbit.radius = i % 2 == 0 ? 5.8f : 9.0f;
+        orbit.speed = i % 2 == 0 ? -0.2f : 0.15f;
+        orbit.phase = math::two_pi * static_cast<float>(i) / static_cast<float>(point_light_count);
+        orbit.height = 1.2f + 0.4f * static_cast<float>(i % 3);
+        sweep->add(orbit);
     }
 }
