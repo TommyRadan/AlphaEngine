@@ -146,6 +146,7 @@ namespace core
             return nullptr;
         }
 
+        clip->accounted = memory::tracked_block{memory::tag::audio, clip->samples.size() * sizeof(float)};
         LOG_DBG("core::audio: loaded '%s' (%u frames @ %u Hz)", label.c_str(), clip->frame_count, k_mixer_sample_rate);
         return clip;
     }

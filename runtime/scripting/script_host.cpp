@@ -16,6 +16,7 @@
 
 #include <core/log.hpp>
 #include <core/math/math.hpp>
+#include <core/memory_tracking.hpp>
 #include <core/os/os.hpp>
 #include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
@@ -38,8 +39,8 @@ namespace
     // How many instructions run between two calls of the instruction-count hook.
     constexpr int k_hook_interval = 1000;
 
-    // The state's allocator: the C heap, bounded by the budget's memory limit while a script runs. A free or a
-    // shrink always succeeds, as Lua requires.
+    // The state's allocator: the C heap, bounded by the budget's memory limit while a script runs, with every
+    // block charged to the scripting tag of core::memory. A free or a shrink always succeeds, as Lua requires.
     void* allocate(void* user_data, void* block, std::size_t old_size, std::size_t new_size)
     {
         auto& budget = *static_cast<scripting::script_budget*>(user_data);
@@ -47,6 +48,10 @@ namespace
         const std::size_t held = block != nullptr ? old_size : 0;
         if (new_size == 0)
         {
+            if (block != nullptr)
+            {
+                core::memory::record_free(core::memory::tag::scripting, held);
+            }
             std::free(block);
             budget.memory_used -= held;
             return nullptr;
@@ -62,6 +67,14 @@ namespace
             return nullptr;
         }
         budget.memory_used = budget.memory_used - held + new_size;
+        if (block == nullptr)
+        {
+            core::memory::record_allocation(core::memory::tag::scripting, new_size);
+        }
+        else
+        {
+            core::memory::record_resize(core::memory::tag::scripting, held, new_size);
+        }
         return grown;
     }
 

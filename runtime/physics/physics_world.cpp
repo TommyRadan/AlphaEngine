@@ -18,6 +18,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -56,6 +58,7 @@
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
+#include <core/memory_tracking.hpp>
 #include <core/profiler.hpp>
 #include <runtime/components/drawn_bounds.hpp>
 #include <runtime/node.hpp>
@@ -120,6 +123,72 @@ namespace runtime::physics
         }
 #endif
 
+        // Jolt's allocation functions, charging every block to the physics
+        // tag of core::memory. Jolt's free functions are not handed the
+        // block's size, so each block carries a header just below the
+        // pointer handed out: the size asked for and the distance back to
+        // what malloc returned, which also serves the aligned variants.
+        struct jolt_block_header
+        {
+            std::size_t size;
+            std::size_t offset;
+        };
+
+        void* jolt_tracked_aligned_allocate(std::size_t size, std::size_t alignment)
+        {
+            alignment = std::max(alignment, alignof(std::max_align_t));
+            void* raw = std::malloc(size + alignment + sizeof(jolt_block_header));
+            if (raw == nullptr)
+            {
+                return nullptr;
+            }
+            std::byte* const first = static_cast<std::byte*>(raw) + sizeof(jolt_block_header);
+            const std::size_t misalignment = reinterpret_cast<std::uintptr_t>(first) & (alignment - 1);
+            std::byte* const user = first + (misalignment == 0 ? 0 : alignment - misalignment);
+            const jolt_block_header header{size, static_cast<std::size_t>(user - static_cast<std::byte*>(raw))};
+            std::memcpy(user - sizeof(jolt_block_header), &header, sizeof(header));
+            core::memory::record_allocation(core::memory::tag::physics, size);
+            return user;
+        }
+
+        jolt_block_header jolt_header_of(void* block)
+        {
+            jolt_block_header header{};
+            std::memcpy(&header, static_cast<std::byte*>(block) - sizeof(jolt_block_header), sizeof(header));
+            return header;
+        }
+
+        void jolt_tracked_free(void* block)
+        {
+            if (block == nullptr)
+            {
+                return;
+            }
+            const jolt_block_header header = jolt_header_of(block);
+            core::memory::record_free(core::memory::tag::physics, header.size);
+            std::free(static_cast<std::byte*>(block) - header.offset);
+        }
+
+        void* jolt_tracked_allocate(std::size_t size)
+        {
+            return jolt_tracked_aligned_allocate(size, alignof(std::max_align_t));
+        }
+
+        void* jolt_tracked_reallocate(void* block, std::size_t /*old_size*/, std::size_t new_size)
+        {
+            void* moved = jolt_tracked_allocate(new_size);
+            if (moved == nullptr)
+            {
+                return nullptr;
+            }
+            if (block != nullptr)
+            {
+                std::memcpy(moved, block, std::min(jolt_header_of(block).size, new_size));
+                jolt_tracked_free(block);
+            }
+            return moved;
+        }
+
         void acquire_jolt()
         {
             if (g_jolt_users > 0)
@@ -127,7 +196,11 @@ namespace runtime::physics
                 ++g_jolt_users;
                 return;
             }
-            JPH::RegisterDefaultAllocator();
+            JPH::Allocate = &jolt_tracked_allocate;
+            JPH::Reallocate = &jolt_tracked_reallocate;
+            JPH::Free = &jolt_tracked_free;
+            JPH::AlignedAllocate = &jolt_tracked_aligned_allocate;
+            JPH::AlignedFree = &jolt_tracked_free;
             JPH::Trace = &jolt_trace;
             JPH_IF_ENABLE_ASSERTS(JPH::AssertFailed = &jolt_assert_failed;)
             // The JPH_* configuration this unit was compiled with must match

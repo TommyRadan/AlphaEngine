@@ -15,6 +15,7 @@
 #include <core/math/quat.hpp>
 #include <core/math/ray.hpp>
 #include <core/math/vec3.hpp>
+#include <core/memory_tracking.hpp>
 #include <rendering_engine/debug_draw/debug_draw.hpp>
 #include <rendering_engine/debug_draw/draw_list.hpp>
 #include <rendering_engine/render_world.hpp>
@@ -325,4 +326,18 @@ TEST_CASE("physics: raycasts and overlap queries see only the bodies on the laye
 
     world.quit();
     scene.quit();
+}
+
+TEST_CASE("physics: what Jolt allocates is charged to the physics tag and returned when the world goes")
+{
+    core::event_bus events;
+    core::job_pool jobs;
+    const std::int64_t before = core::memory::stats(core::memory::tag::physics).bytes;
+    {
+        runtime::physics::world world;
+        world.init(&events, jobs);
+        CHECK(core::memory::stats(core::memory::tag::physics).bytes > before);
+        world.quit();
+    }
+    CHECK(core::memory::stats(core::memory::tag::physics).bytes == before);
 }

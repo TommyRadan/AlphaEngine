@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include <core/math/vec3.hpp>
+#include <core/memory_tracking.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/behavior.hpp>
@@ -383,4 +385,14 @@ TEST_CASE("behaviour: a light on a node a behaviour moves follows it in the same
             CHECK(proxy->position.x == doctest::Approx(expected));
         }
     }
+}
+
+TEST_CASE("behaviour: the Lua state's memory is charged to the scripting tag while the script host is up")
+{
+    const std::int64_t before = core::memory::stats(core::memory::tag::scripting).bytes;
+    {
+        engine_fixture fixture;
+        CHECK(core::memory::stats(core::memory::tag::scripting).bytes > before);
+    }
+    CHECK(core::memory::stats(core::memory::tag::scripting).bytes == before);
 }
