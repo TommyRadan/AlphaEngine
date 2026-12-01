@@ -225,7 +225,7 @@ namespace rendering_engine
         // standard instance at the top of each frame, once the device
         // frame is open and before any pass binds the group; returns
         // whether it rebuilt.
-        bool refresh_texture_assets();
+        bool refresh_texture_assets() override;
 
     protected:
         // Opacity lives in the parameter block, so a base params change

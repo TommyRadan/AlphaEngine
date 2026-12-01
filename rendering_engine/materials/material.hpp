@@ -4,14 +4,24 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
+#include <optional>
+#include <string_view>
+#include <vector>
 
+#include <assets/color.hpp>
 #include <assets/image.hpp>
 #include <assets/vertex.hpp>
+#include <core/math/vec2.hpp>
+#include <core/math/vec3.hpp>
+#include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
+#include <rendering_engine/materials/material_parameters.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
 
 namespace rendering_engine
@@ -22,6 +32,7 @@ namespace rendering_engine
     }
 
     struct material_template;
+    struct texture_asset;
 
     // A material *instance*: the thing a @ref draw_item points at. It
     // owns the per-instance state — the shared @ref material_params
@@ -43,14 +54,32 @@ namespace rendering_engine
     // flipped to clockwise, resolved lazily on first use. The depth
     // pre-pass twins (@ref depth_prepass_pipeline and
     // @ref depth_prepassed_pipeline) are resolved the same way.
+    //
+    // A template that declares named parameters, texture slots or keywords
+    // of its own (material_parameters.hpp; a game-defined template does)
+    // is served by this type itself: the instance owns the parameter
+    // block, initialised to the declared defaults, and one binding per
+    // texture slot, in the per-material bind group it builds, and the
+    // setters below write them by name. The names make the surface a
+    // scripting binding can wrap as it is.
     struct material
     {
+        // A new instance of @p tmpl, at the template's default params
+        // (@ref material_template_descriptor::default_params), owning its
+        // declared parameters and texture slots, if any. Prefer
+        // @c material_library::create_material, which makes the instance
+        // type the template names.
+        explicit material(const std::shared_ptr<material_template>& tmpl);
+
         virtual ~material();
 
         material(const material&) = delete;
         material& operator=(const material&) = delete;
 
         material_template& get_template() const;
+
+        // The shared handle to the template, for code that keeps it.
+        const std::shared_ptr<material_template>& get_template_handle() const;
 
         // The pipeline bound for the current params and keywords, with
         // the engine's counter-clockwise front face.
@@ -118,6 +147,48 @@ namespace rendering_engine
         // Off, a lit material rebinds to the @c NO_FOG variant of its
         // template, which carries no fog code.
         void set_fog(bool fog);
+
+        // Write the declared parameter @p name. False, with nothing
+        // written, when the template declares no parameter of that name or
+        // it has another type: a float type takes a float or vector of its
+        // own width, @c int1 / @c uint1 their integer. @ref set_color
+        // writes a @c float4 (or @c float3) from 8-bit components, divided
+        // by 255.
+        bool set_float(std::string_view name, float value);
+        bool set_vector(std::string_view name, const core::math::vec2& value);
+        bool set_vector(std::string_view name, const core::math::vec3& value);
+        bool set_vector(std::string_view name, const core::math::vec4& value);
+        bool set_int(std::string_view name, int32_t value);
+        bool set_uint(std::string_view name, uint32_t value);
+        bool set_color(std::string_view name, const assets::color& color);
+
+        // The declared parameter @p name, its components from @c x on (an
+        // integer converted to float), or nothing when there is none.
+        std::optional<core::math::vec4> parameter(std::string_view name) const;
+
+        // Bind @p texture to the declared slot @p name, or the texture of
+        // @p asset, which the instance keeps alive and follows when it is
+        // replaced (an asynchronous load landing, a hot reload; see
+        // @ref refresh_texture_assets). A texture handed as a handle stays
+        // the caller's, and must outlive its use. Binding a texture sets
+        // the slot's keyword, if it names one; @ref clear_texture clears
+        // both. False when the template declares no slot of that name.
+        bool set_texture(std::string_view name, gpu::texture texture);
+        bool set_texture(std::string_view name, std::shared_ptr<texture_asset> asset);
+        bool clear_texture(std::string_view name);
+
+        // Set or clear the keyword @p name: one of the template's own
+        // keywords (@ref material_template_descriptor::keywords) or an
+        // engine keyword by its define. Rebinds the variant when the key
+        // changes. False when the template knows no such keyword.
+        bool set_keyword(std::string_view name, bool enabled);
+        bool has_keyword(std::string_view name) const;
+
+        // Rebuild the per-material bind group when a texture asset it
+        // samples was replaced since it was built. The material library
+        // calls it for every instance once per frame, with the frame open
+        // and before any pass records. True when it rebuilt.
+        virtual bool refresh_texture_assets();
 
         // Layout of the group bound at @ref per_draw_slot: the draw-data
         // group of a 3D material, a UI quad group's texture group for a ui
@@ -196,6 +267,29 @@ namespace rendering_engine
         gpu::bind_group m_per_material_bind_group{};
 
     private:
+        // One declared texture slot's binding.
+        struct texture_binding
+        {
+            gpu::texture texture{};
+            std::shared_ptr<texture_asset> asset;
+            uint64_t generation{0};
+        };
+
+        // The slot named @p name, or the slot count when there is none.
+        std::size_t texture_slot_index(std::string_view name) const;
+
+        // Write @p size bytes of @p value over the declared parameter
+        // @p name when it has one of @p types, and upload the block.
+        bool write_parameter(std::string_view name,
+                             std::initializer_list<material_parameter_type> types,
+                             const void* value,
+                             std::size_t size);
+
+        bool bind_texture_slot(std::size_t index, texture_binding binding);
+
+        // (Re)create the bind group over the declared resources.
+        void rebuild_declared_bind_group();
+
         // Recompute the key from params + keywords and refresh the bound
         // pipeline; the mirrored and depth pre-pass twins are dropped and
         // resolved lazily.
@@ -204,6 +298,13 @@ namespace rendering_engine
         // The bound key, with the front face flipped to clockwise for a
         // @p mirrored draw.
         pipeline_variant_key facing_key(bool mirrored) const;
+
+        // The declared parameter values (the block's bytes), the buffer
+        // they are uploaded to and the declared texture slots' bindings;
+        // empty for a template that declares none.
+        std::vector<std::byte> m_parameter_values;
+        gpu::buffer m_parameter_buffer{};
+        std::vector<texture_binding> m_texture_bindings;
 
         pipeline_variant_key m_key{};
         gpu::pipeline m_pipeline{};
