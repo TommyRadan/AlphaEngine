@@ -27,7 +27,7 @@ namespace
 
 namespace rendering_engine
 {
-    void mesh_draw_builder::build(render_world& world, gpu::device& device)
+    void mesh_draw_builder::build(render_world& world, gpu::device& device, const lod_view& lod)
     {
         const std::span<const mesh_proxy> proxies = world.meshes();
         m_scene_draws.clear();
@@ -107,15 +107,26 @@ namespace rendering_engine
             item.vertex_stride = geometry->vertex_stride;
             item.vertex_count = source.vertex_count.value_or(geometry->vertex_count);
             // Geometry that carries indices is drawn indexed.
+            uint32_t level_first_index = 0;
             if (geometry->index_buffer.valid())
             {
                 item.index_buffer = geometry->index_buffer;
                 item.index_count = geometry->index_count;
                 item.index_format = gpu::index_format::uint32;
+                // A placed mesh with levels of detail draws the level its
+                // size on screen calls for; an instanced one, whose
+                // instances lie anywhere, its full level.
+                if (!geometry->lods.empty() && !source.instanced && proxy.cull_bounded)
+                {
+                    resources.lod = select_lod(geometry->lods, proxy.cull_bounds, proxy.world, lod, resources.lod);
+                    level_first_index = geometry->lods[resources.lod].first_index;
+                    item.index_count = geometry->lods[resources.lod].index_count;
+                }
             }
             // Where the geometry starts in those buffers: past other meshes'
-            // when it lives in a mesh arena's shared ones.
-            item.first_index = geometry->first_index;
+            // when it lives in a mesh arena's shared ones, and then where its
+            // level of detail starts in its indices.
+            item.first_index = geometry->first_index + level_first_index;
             item.vertex_offset = geometry->base_vertex;
 
             // An instanced draw's record is a placeholder its shaders do not

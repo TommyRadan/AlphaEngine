@@ -140,6 +140,16 @@ namespace rendering_engine
          */
         unsigned int local_light_budget{1024};
 
+        /** @brief Upper bound of @ref lod_error_pixels. */
+        static constexpr float max_lod_error_pixels = 64.0f;
+
+        /**
+         * @brief The most simplification error, in pixels, a mesh's level of
+         *        detail may show: each mesh with levels (a cooked model's)
+         *        draws the coarsest level under it; 0 always draws the full level.
+         */
+        float lod_error_pixels{1.0f};
+
         /**
          * @brief Whether the renderer submits each frame as two command buffers instead of one.
          *

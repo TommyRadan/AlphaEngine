@@ -12,6 +12,8 @@ target_sources(alpha_render PRIVATE
     material_library.cpp
     material_library.hpp
     mesh_draws.cpp
+    mesh_lod.cpp
+    mesh_lod.hpp
     mesh_draws.hpp
     mesh_proxy.hpp
     post_process_settings.cpp
