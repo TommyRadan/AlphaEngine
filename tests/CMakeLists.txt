@@ -43,6 +43,7 @@ target_sources(alpha_tests PRIVATE
     editor/asset_files_tests.cpp
     editor/command_stack_tests.cpp
     editor/editor_camera_tests.cpp
+    editor/play_session_tests.cpp
     editor/scene_commands_tests.cpp
     editor/scene_files_tests.cpp
     platform/crash_handler_tests.cpp
