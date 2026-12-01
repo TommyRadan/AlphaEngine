@@ -1,0 +1,637 @@
+-- SPDX-License-Identifier: MIT
+-- Copyright (c) 2015-2026 Tomislav Radanovic
+
+---@meta
+-- The engine API a script sees, as Lua language server annotations, for
+-- editor autocompletion and type checks: the repository's .luarc.json points
+-- the Lua language server at it, for every script opened in the
+-- repository. Declarations only; the engine never runs this file.
+-- runtime/scripting/lua_behavior.hpp describes the API in full, and the
+-- unit tests check that this file names every global table function the
+-- host binds and that every function it declares exists.
+
+-------------------------------------------------------------------------------
+-- Math values. Values, not references: node.position.x = 1 changes a copy.
+-------------------------------------------------------------------------------
+
+---@class vec2
+---@field x number
+---@field y number
+---@operator add(vec2|number): vec2
+---@operator sub(vec2|number): vec2
+---@operator mul(vec2|number): vec2
+---@operator div(vec2|number): vec2
+---@operator unm: vec2
+---@overload fun(x: number, y: number): vec2
+---@overload fun(s: number): vec2
+---@overload fun(): vec2
+vec2 = {}
+---@return vec2
+function vec2.new(...) end
+---@param a vec2
+---@param b vec2
+---@return number
+function vec2.dot(a, b) end
+---@param v vec2
+---@return number
+function vec2.length(v) end
+---@param v vec2
+---@return vec2
+function vec2.normalize(v) end
+---@param a vec2
+---@param b vec2
+---@return number
+function vec2.distance(a, b) end
+---@param a vec2
+---@param b vec2
+---@param t number
+---@return vec2
+function vec2.lerp(a, b, t) end
+
+---@class vec3
+---@field x number
+---@field y number
+---@field z number
+---@operator add(vec3|number): vec3
+---@operator sub(vec3|number): vec3
+---@operator mul(vec3|number): vec3
+---@operator div(vec3|number): vec3
+---@operator unm: vec3
+---@overload fun(x: number, y: number, z: number): vec3
+---@overload fun(s: number): vec3
+---@overload fun(): vec3
+vec3 = {}
+---@return vec3
+function vec3.new(...) end
+---@param a vec3
+---@param b vec3
+---@return number
+function vec3.dot(a, b) end
+---@param a vec3
+---@param b vec3
+---@return vec3
+function vec3.cross(a, b) end
+---@param v vec3
+---@return number
+function vec3.length(v) end
+---@param v vec3
+---@return vec3
+function vec3.normalize(v) end
+---@param a vec3
+---@param b vec3
+---@return number
+function vec3.distance(a, b) end
+---@param a vec3
+---@param b vec3
+---@param t number
+---@return vec3
+function vec3.lerp(a, b, t) end
+---@return vec3
+function vec3.world_up() end
+---@return vec3
+function vec3.world_forward() end
+---@return vec3
+function vec3.world_right() end
+
+---@class vec4
+---@field x number
+---@field y number
+---@field z number
+---@field w number
+---@operator add(vec4|number): vec4
+---@operator sub(vec4|number): vec4
+---@operator mul(vec4|number|mat4): vec4
+---@operator div(vec4|number): vec4
+---@operator unm: vec4
+---@overload fun(x: number, y: number, z: number, w: number): vec4
+---@overload fun(xyz: vec3, w: number): vec4
+---@overload fun(s: number): vec4
+---@overload fun(): vec4
+vec4 = {}
+---@return vec4
+function vec4.new(...) end
+---@param a vec4
+---@param b vec4
+---@return number
+function vec4.dot(a, b) end
+---@param v vec4
+---@return number
+function vec4.length(v) end
+---@param v vec4
+---@return vec4
+function vec4.normalize(v) end
+---@param a vec4
+---@param b vec4
+---@return number
+function vec4.distance(a, b) end
+---@param a vec4
+---@param b vec4
+---@param t number
+---@return vec4
+function vec4.lerp(a, b, t) end
+
+---@class quat
+---@field w number
+---@field x number
+---@field y number
+---@field z number
+---@operator mul(quat): quat
+---@operator mul(vec3): vec3
+---@operator mul(number): quat
+---@operator add(quat): quat
+---@operator sub(quat): quat
+---@operator unm: quat
+---@overload fun(w: number, x: number, y: number, z: number): quat
+---@overload fun(): quat
+quat = {}
+---@return quat
+function quat.new(...) end
+---@param euler_radians vec3
+---@return quat
+function quat.from_euler(euler_radians) end
+---@param direction vec3
+---@param up? vec3
+---@return quat
+function quat.look_at(direction, up) end
+---@param x vec3
+---@param y vec3
+---@param z vec3
+---@return quat
+function quat.from_basis(x, y, z) end
+---@param a quat
+---@param b quat
+---@param t number
+---@return quat
+function quat.slerp(a, b, t) end
+---@param a quat
+---@param b quat
+---@param t number
+---@return quat
+function quat.nlerp(a, b, t) end
+---@param q quat
+---@return vec3
+function quat.euler(q) end
+---@param q quat
+---@return quat
+function quat.normalize(q) end
+---@param q quat
+---@return quat
+function quat.inverse(q) end
+---@param a quat
+---@param b quat
+---@return number
+function quat.dot(a, b) end
+---@param q quat
+---@return mat4
+function quat.to_mat4(q) end
+
+---@class mat4
+---@operator mul(mat4): mat4
+---@operator mul(vec4): vec4
+---@overload fun(diagonal?: number): mat4
+mat4 = {}
+---@return mat4
+function mat4.new(...) end
+---@param m mat4
+---@param column integer 1-based
+---@param row integer 1-based
+---@return number
+function mat4.get(m, column, row) end
+---@param m mat4
+---@param column integer 1-based
+---@param row integer 1-based
+---@param value number
+function mat4.set(m, column, row, value) end
+---@return mat4
+function mat4.translate(...) end
+---@return mat4
+function mat4.rotate(...) end
+---@return mat4
+function mat4.scale(...) end
+---@param eye vec3
+---@param target vec3
+---@param up vec3
+---@return mat4
+function mat4.look_at(eye, target, up) end
+---@param fov_y number radians
+---@param aspect number
+---@param near number
+---@param far number
+---@return mat4
+function mat4.perspective(fov_y, aspect, near, far) end
+---@return mat4
+function mat4.ortho(left, right, bottom, top, near, far) end
+---@param m mat4
+---@return mat4
+function mat4.inverse(m) end
+---@param m mat4
+---@return mat4
+function mat4.transpose(m) end
+
+-------------------------------------------------------------------------------
+-- Nodes, scenes and components. Handles: a destroyed node reports valid()
+-- false, and any other use of it raises an error.
+-------------------------------------------------------------------------------
+
+---@class node
+---@field name string
+---@field active boolean Changing it from a hook applies after the stage.
+---@field active_in_hierarchy boolean read only
+---@field destroy_pending boolean read only
+---@field position vec3 local
+---@field rotation quat local
+---@field euler vec3 local, radians
+---@field scale vec3 local
+---@field world_position vec3
+---@field world_matrix mat4 read only
+---@field forward vec3 read only
+---@field right vec3 read only
+---@field up vec3 read only
+---@field parent node? nil for the scene root; changing it from a hook applies after the stage
+local node = {}
+---@return boolean
+function node:valid() end
+---@param target vec3
+---@param up? vec3
+function node:look_at(target, up) end
+---@return node[]
+function node:children() end
+---@param name string
+---@return node?
+function node:find(name) end
+---@return scene?
+function node:scene() end
+---@return light?
+function node:light() end
+---@return camera?
+function node:camera() end
+---@return rigidbody?
+function node:rigidbody() end
+---@return audio_source?
+function node:audio_source() end
+--- The self of the node's first scripted behaviour, or of the first running the script at path.
+---@param path? string
+---@return table?
+function node:script(path) end
+---@return table[]
+function node:scripts() end
+--- Attaches the script at the VFS path after the node's other behaviours and returns its self.
+---@param path string
+---@param properties? table declared properties to set before it starts
+---@return table
+function node:add_script(path, properties) end
+--- Adds a component of a registered type ("light", "camera", "mesh", "rigidbody", "collider", ...).
+---@param type string
+---@param fields? table registered fields to set before it attaches
+---@return component
+function node:add_component(type, fields) end
+---@param type string
+---@return component?
+function node:get_component(type) end
+---@param type string
+---@return boolean
+function node:has_component(type) end
+--- Deferred from a hook; false when the node had none.
+---@param type string
+---@return boolean
+function node:remove_component(type) end
+---@return string[]
+function node:components() end
+---@param props? panel_props
+---@return widget
+function node:add_panel(props) end
+---@param props label_props
+---@return widget
+function node:add_label(props) end
+---@return widget?
+function node:ui() end
+
+---@class scene
+---@field root node read only
+---@field name string read only: the name the scene manager loaded it under
+---@field source string? read only: the VFS path of the file it was loaded from
+---@field enabled boolean
+local scene = {}
+---@return boolean
+function scene:valid() end
+---@param name? string
+---@param parent? node
+---@return node
+function scene:create_node(name, parent) end
+--- Deferred until the scene's next drain.
+---@param target node
+function scene:destroy_node(target) end
+---@param name string
+---@return node?
+function scene:find(name) end
+
+--- A component by its registered type: reads and writes the type's registered fields by name.
+---@class component
+---@field type string read only
+---@field node node read only
+---@field [string] any
+local component = {}
+---@return boolean
+function component:valid() end
+-- A rigidbody component also has add_force(f), add_force_at(f, p), add_torque(t), add_impulse(i),
+-- add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); an audio source play(),
+-- stop() and is_playing().
+
+---@class light
+---@field kind "ambient"|"directional"|"point"|"spot" read only
+---@field color vec3
+---@field intensity number
+---@field cast_shadow boolean directional, point and spot
+---@field range number point and spot
+---@field inner_angle number spot, radians
+---@field outer_angle number spot, radians
+
+---@class camera
+---@field priority integer
+---@field main boolean
+---@field field_of_view number perspective only
+---@field near_clip number perspective only
+---@field far_clip number perspective only
+local camera = {}
+--- A camera cut: the next frame blends in nothing from before it.
+function camera:cut() end
+
+---@class rigidbody
+---@field mass number
+---@field linear_velocity vec3
+---@field angular_velocity vec3
+---@field sleeping boolean read only
+local rigidbody = {}
+---@param force vec3
+function rigidbody:add_force(force) end
+---@param force vec3
+---@param point vec3
+function rigidbody:add_force_at(force, point) end
+---@param torque vec3
+function rigidbody:add_torque(torque) end
+---@param impulse vec3
+function rigidbody:add_impulse(impulse) end
+---@param impulse vec3
+---@param point vec3
+function rigidbody:add_impulse_at(impulse, point) end
+---@param impulse vec3
+function rigidbody:add_angular_impulse(impulse) end
+function rigidbody:wake_up() end
+
+---@class audio_source
+---@field playing boolean read only
+---@field gain number
+---@field pitch number
+local audio_source = {}
+function audio_source:play() end
+function audio_source:stop() end
+
+-------------------------------------------------------------------------------
+-- UI widgets.
+-------------------------------------------------------------------------------
+
+---@alias ui_anchor vec2|"top_left"|"top"|"top_right"|"left"|"center"|"right"|"bottom_left"|"bottom"|"bottom_right"
+
+---@class widget_props
+---@field anchor? ui_anchor
+---@field pivot? ui_anchor
+---@field position? vec2 pixels from the anchor
+---@field rotation? number radians
+---@field color? vec4 in [0, 1]
+
+---@class panel_props: widget_props
+---@field size? vec2 pixels, 100 by 100 by default
+
+---@class label_props: widget_props
+---@field font string|asset a TrueType font's VFS path or a font asset
+---@field font_size? number pixels, 16 by default
+---@field text? string
+
+---@class widget
+---@field kind "panel"|"label" read only
+---@field node node read only
+---@field color vec4
+---@field position vec2
+---@field anchor vec2
+---@field pivot vec2
+---@field rotation number
+---@field size vec2 a panel's
+---@field text string a label's
+---@field font_size number a label's
+---@field width number a label's, read only
+local widget = {}
+---@return boolean
+function widget:valid() end
+--- Belongs to the behaviour whose hook set it; nil clears it.
+---@param callback fun()?
+function widget:on_click(callback) end
+---@param callback fun(over: boolean)?
+function widget:on_hover(callback) end
+
+-------------------------------------------------------------------------------
+-- Scenes, prefabs and assets.
+-------------------------------------------------------------------------------
+
+scenes = {}
+--- Loads a scene file, by VFS path or GUID, once the frame's update is done; emits "scene_loaded".
+---@param path_or_guid string
+---@param options? { additive: boolean? }
+function scenes.load(path_or_guid, options) end
+---@param scene_or_name scene|string
+---@return boolean
+function scenes.unload(scene_or_name) end
+---@return scene
+function scenes.active() end
+---@param target scene
+function scenes.set_active(target) end
+---@return scene
+function scenes.persistent() end
+---@param name string
+---@return scene?
+function scenes.find(name) end
+---@return scene[]
+function scenes.loaded() end
+
+prefab = {}
+--- Builds a prefab file under parent (by default the calling script's scene root) and returns its root.
+---@param path_or_guid string
+---@param parent? node
+---@return node
+function prefab.instantiate(path_or_guid, parent) end
+
+---@class asset
+---@field kind "mesh"|"texture"|"audio"|"font" read only
+---@field path string read only: what an asset field takes
+---@field guid string? read only
+---@field loaded boolean read only
+
+assets = {}
+---@param path_or_guid string
+---@param options? { linear: boolean? }
+---@return asset
+function assets.texture(path_or_guid, options) end
+---@param path_or_guid string
+---@return asset
+function assets.font(path_or_guid) end
+---@param path_or_guid string
+---@return asset
+function assets.audio(path_or_guid) end
+--- A procedural shape's key, or "gltf:<model file>#mesh<i>/prim<j>".
+---@param reference string
+---@return asset
+function assets.mesh(reference) end
+---@param path string
+---@return string?
+function assets.guid_of(path) end
+---@param guid string
+---@return string?
+function assets.path_of(guid) end
+
+-------------------------------------------------------------------------------
+-- Physics, events, input, time and the log.
+-------------------------------------------------------------------------------
+
+---@class raycast_hit
+---@field node node
+---@field point vec3
+---@field normal vec3
+---@field distance number
+---@field trigger boolean
+
+physics = {}
+--- Every collider layer.
+---@type integer
+physics.all_layers = 0
+---@param origin vec3
+---@param direction vec3
+---@param max_distance number
+---@param layer_mask? integer bit 1 << layer for each layer seen
+---@param include_triggers? boolean
+---@return raycast_hit?
+function physics.raycast(origin, direction, max_distance, layer_mask, include_triggers) end
+---@param center vec3
+---@param radius number
+---@param layer_mask? integer
+---@param include_triggers? boolean
+---@return node[]
+function physics.overlap_sphere(center, radius, layer_mask, include_triggers) end
+---@param center vec3
+---@param half_extents vec3
+---@param rotation? quat
+---@param layer_mask? integer
+---@param include_triggers? boolean
+---@return node[]
+function physics.overlap_box(center, half_extents, rotation, layer_mask, include_triggers) end
+
+events = {}
+--- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
+--- "key_up", "mouse_down", "mouse_up", "scene_loaded".
+---@param name string
+---@param listener fun(payload: any)
+---@return integer id
+function events.on(name, listener) end
+---@param id integer
+---@return boolean
+function events.off(id) end
+---@param name string
+---@param payload? any
+function events.emit(name, payload) end
+
+---@class input_player
+---@field index integer read only
+local input_player = {}
+---@param name string
+---@return boolean
+function input_player:action(name) end
+---@param name string
+---@return boolean
+function input_player:pressed(name) end
+---@param name string
+---@return boolean
+function input_player:released(name) end
+---@param name string
+---@return number
+function input_player:axis(name) end
+---@param gamepad_id integer
+---@return boolean
+function input_player:assign_gamepad(gamepad_id) end
+function input_player:unassign_gamepad() end
+---@return integer?
+function input_player:gamepad_id() end
+---@param name string
+---@param is_axis boolean
+function input_player:listen(name, is_axis) end
+---@return boolean
+function input_player:listening() end
+function input_player:cancel_listen() end
+
+input = {}
+---@param name string
+---@return boolean
+function input.is_action_down(name) end
+---@param name string
+---@return boolean
+function input.was_action_pressed(name) end
+---@param name string
+---@return boolean
+function input.was_action_released(name) end
+---@param name string
+---@return number
+function input.get_axis(name) end
+---@return vec2
+function input.mouse_position() end
+---@return vec2
+function input.mouse_delta() end
+---@return number
+function input.mouse_wheel_delta() end
+---@return integer
+function input.max_players() end
+---@param index integer
+---@return input_player
+function input.player(index) end
+---@param player integer
+function input.assign_keyboard(player) end
+---@param player integer
+function input.assign_mouse(player) end
+---@return integer
+function input.keyboard_player() end
+---@return integer
+function input.mouse_player() end
+
+--- The engine clock, in seconds.
+---@class time
+---@field delta number read only: the frame's game time, scaled
+---@field unscaled_delta number read only: real time
+---@field fixed_delta number read only
+---@field total number read only: real time since start
+---@field scale number 0 pauses, 1 is real time
+---@field paused boolean
+---@type time
+time = {}
+
+log = {}
+---@param ... any
+function log.info(...) end
+---@param ... any
+function log.warn(...) end
+---@param ... any
+function log.error(...) end
+
+-------------------------------------------------------------------------------
+-- A script returns its class: a table with any of these hooks.
+-------------------------------------------------------------------------------
+
+---@class behaviour
+---@field node node the node the behaviour is attached to
+---@field properties? table defaults of the properties a scene file saves
+---@field on_start? fun(self: behaviour)
+---@field on_enable? fun(self: behaviour)
+---@field on_disable? fun(self: behaviour)
+---@field on_fixed_update? fun(self: behaviour, dt: number)
+---@field on_update? fun(self: behaviour, dt: number)
+---@field on_destroy? fun(self: behaviour)
+---@field on_collision_enter? fun(self: behaviour, other: node, point: vec3, normal: vec3)
+---@field on_collision_stay? fun(self: behaviour, other: node, point: vec3, normal: vec3)
+---@field on_collision_exit? fun(self: behaviour, other: node, point: vec3, normal: vec3)
+---@field on_trigger_enter? fun(self: behaviour, other: node)
+---@field on_trigger_exit? fun(self: behaviour, other: node)

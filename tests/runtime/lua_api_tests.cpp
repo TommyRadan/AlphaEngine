@@ -4,9 +4,14 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
+#include <regex>
+#include <sstream>
 #include <string>
+#include <utility>
 #include <variant>
+#include <vector>
 
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
@@ -801,4 +806,112 @@ return user
     CHECK(text(*user, "missing").find("no texture file 'no/such.png'") != std::string::npos);
     CHECK(text(*user, "unknown").find("no font asset with the GUID") != std::string::npos);
     CHECK(flag(*user, "unloaded_mesh"));
+}
+
+namespace
+{
+    // The names runtime/scripting/api.lua declares: each "function t.f(" or "t.f =" as {t, f}, each
+    // "function c:m(" as a method {c, m}.
+    struct declared_api
+    {
+        std::vector<std::pair<std::string, std::string>> functions;
+        std::vector<std::pair<std::string, std::string>> methods;
+    };
+
+    declared_api read_api_stub()
+    {
+        const std::string text =
+            tests::read_file(std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "runtime" / "scripting" / "api.lua");
+        declared_api api;
+        const std::regex function_line{R"(^function (\w+)([.:])(\w+)\()"};
+        const std::regex field_line{R"(^(\w+)\.(\w+) =)"};
+        std::istringstream lines{text};
+        std::string line;
+        std::smatch match;
+        while (std::getline(lines, line))
+        {
+            if (std::regex_search(line, match, function_line))
+            {
+                (match[2] == "." ? api.functions : api.methods).emplace_back(match[1], match[3]);
+            }
+            else if (std::regex_search(line, match, field_line))
+            {
+                api.functions.emplace_back(match[1], match[2]);
+            }
+        }
+        return api;
+    }
+
+    // @p pairs as a Lua list of {"a", "b"} pairs.
+    std::string lua_pairs(const std::vector<std::pair<std::string, std::string>>& pairs)
+    {
+        std::string list = "{";
+        for (const auto& [first, second] : pairs)
+        {
+            list.append("{\"").append(first).append("\", \"").append(second).append("\"},");
+        }
+        list += "}";
+        return list;
+    }
+} // namespace
+
+TEST_CASE("lua: the api.lua stub declares what the host binds, and the host binds what it declares")
+{
+    const declared_api api = read_api_stub();
+    REQUIRE(api.functions.size() > 50);
+    REQUIRE(api.methods.size() > 30);
+
+    engine_fixture fixture;
+    const std::string script = "local declared_functions = " + lua_pairs(api.functions) +
+                               "\nlocal declared_methods = " + lua_pairs(api.methods) + R"(
+local checker = { properties = { problems = "" } }
+
+-- The global tables whose every entry the stub must declare.
+local plain_tables = { "input", "physics", "events", "scenes", "prefab", "assets", "log" }
+
+function checker:on_start()
+    local problems = {}
+    local globals = { vec2 = vec2, vec3 = vec3, vec4 = vec4, quat = quat, mat4 = mat4, input = input,
+                      physics = physics, events = events, scenes = scenes, prefab = prefab, assets = assets,
+                      log = log }
+    local known = {}
+    for _, entry in ipairs(declared_functions) do
+        local owner, name = entry[1], entry[2]
+        known[owner .. "." .. name] = true
+        local table = globals[owner]
+        if table == nil or table[name] == nil then
+            problems[#problems + 1] = "declared but not bound: " .. owner .. "." .. name
+        end
+    end
+    for _, owner in ipairs(plain_tables) do
+        for name in pairs(globals[owner]) do
+            if not known[owner .. "." .. name] then
+                problems[#problems + 1] = "bound but not declared: " .. owner .. "." .. name
+            end
+        end
+    end
+
+    -- A method is checked on a handle of its class, where one can be made without a renderer.
+    local holder = self.node:scene():create_node("holder")
+    holder:add_component("rigidbody", { type = "dynamic" })
+    holder:add_component("audio_source", {})
+    local instances = { node = self.node, scene = self.node:scene(),
+                        component = holder:get_component("rigidbody"), rigidbody = holder:rigidbody(),
+                        audio_source = holder:audio_source() }
+    for _, entry in ipairs(declared_methods) do
+        local class, name = entry[1], entry[2]
+        local instance = instances[class]
+        if instance ~= nil and type(instance[name]) ~= "function" then
+            problems[#problems + 1] = "declared but not bound: " .. class .. ":" .. name
+        end
+    end
+    self.problems = table.concat(problems, "; ")
+end
+return checker
+)";
+    runtime::lua_behavior* checker = fixture.attach("checker", "checker.lua", script);
+    REQUIRE(checker != nullptr);
+    fixture.frame();
+    CHECK_FALSE(checker->has_failed());
+    CHECK(text(*checker, "problems") == "");
 }

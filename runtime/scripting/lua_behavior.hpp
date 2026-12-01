@@ -70,7 +70,9 @@
  * script does takes the engine down.
  *
  * **The API** a script sees, besides Lua's base, string, table, math, utf8
- * and coroutine libraries:
+ * and coroutine libraries, is listed below; runtime/scripting/api.lua
+ * declares the same API as Lua language server annotations, for an
+ * editor's autocompletion (a unit test keeps the two in step):
  * - @c vec2, @c vec3, @c vec4 — built as @c vec3(x, y, z) (or
  *   @c vec3.new), @c vec3(s), @c vec3() or @c vec4(xyz, w); fields @c x,
  *   @c y, @c z, @c w; @c + @c - @c * @c / (by a vector or a number),
