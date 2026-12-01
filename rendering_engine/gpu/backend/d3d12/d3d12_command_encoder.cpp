@@ -5,24 +5,118 @@
 
 #include <rendering_engine/gpu/backend/d3d12/d3d12_command_encoder.hpp>
 
+#include <algorithm>
+#include <cstring>
+#include <utility>
+
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_device.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
     namespace
     {
-        D3D12_RESOURCE_BARRIER
-        transition(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
+        // Binds what @p bindings hold for @p group through @p root, the
+        // way @p graphics names it (graphics or compute root parameters).
+        void bind_group_parameters(d3d12_device& device,
+                                   ID3D12GraphicsCommandList* list,
+                                   const d3d12_pipeline& pipeline,
+                                   const d3d12_root_bindings::group_binding& binding,
+                                   uint32_t group,
+                                   bool graphics)
         {
-            D3D12_RESOURCE_BARRIER barrier{};
-            barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-            barrier.Transition.pResource = resource;
-            barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-            barrier.Transition.StateBefore = before;
-            barrier.Transition.StateAfter = after;
-            return barrier;
+            d3d12_bind_group* bg = device.lookup_bind_group(binding.group);
+            if (bg == nullptr || pipeline.root == nullptr || group >= max_bind_groups)
+            {
+                return;
+            }
+            const d3d12_group_parameters& parameters = pipeline.root->groups[group];
+            const d3d12_descriptor_range table = device.prepare_bind_group(*bg);
+            if (parameters.table >= 0 && table.valid())
+            {
+                const D3D12_GPU_DESCRIPTOR_HANDLE handle = device.view_heap().gpu(table.index);
+                if (graphics)
+                {
+                    list->SetGraphicsRootDescriptorTable(static_cast<UINT>(parameters.table), handle);
+                }
+                else
+                {
+                    list->SetComputeRootDescriptorTable(static_cast<UINT>(parameters.table), handle);
+                }
+            }
+            if (parameters.sampler_table >= 0 && bg->sampler_table.valid())
+            {
+                const D3D12_GPU_DESCRIPTOR_HANDLE handle = device.sampler_heap().gpu(bg->sampler_table.index);
+                if (graphics)
+                {
+                    list->SetGraphicsRootDescriptorTable(static_cast<UINT>(parameters.sampler_table), handle);
+                }
+                else
+                {
+                    list->SetComputeRootDescriptorTable(static_cast<UINT>(parameters.sampler_table), handle);
+                }
+            }
+            for (size_t i = 0; i < parameters.root_cbvs.size(); ++i)
+            {
+                const D3D12_GPU_VIRTUAL_ADDRESS base =
+                    device.bind_group_buffer_address(*bg, parameters.root_cbv_bindings[i]);
+                const uint32_t offset = i < binding.offset_count ? binding.offsets[i] : 0u;
+                if (base == 0)
+                {
+                    continue;
+                }
+                if (graphics)
+                {
+                    list->SetGraphicsRootConstantBufferView(static_cast<UINT>(parameters.root_cbvs[i]), base + offset);
+                }
+                else
+                {
+                    list->SetComputeRootConstantBufferView(static_cast<UINT>(parameters.root_cbvs[i]), base + offset);
+                }
+            }
+            for (const d3d12_group_parameters::root_buffer& root : parameters.root_buffers)
+            {
+                const D3D12_GPU_VIRTUAL_ADDRESS address = device.bind_group_storage_address(*bg, root.binding);
+                if (address == 0)
+                {
+                    continue;
+                }
+                const auto index = static_cast<UINT>(root.parameter);
+                if (graphics)
+                {
+                    root.uav ? list->SetGraphicsRootUnorderedAccessView(index, address)
+                             : list->SetGraphicsRootShaderResourceView(index, address);
+                }
+                else
+                {
+                    root.uav ? list->SetComputeRootUnorderedAccessView(index, address)
+                             : list->SetComputeRootShaderResourceView(index, address);
+                }
+            }
+        }
+
+        bool store_group(d3d12_root_bindings& bindings,
+                         uint32_t group,
+                         bind_group handle,
+                         std::span<const uint32_t> offsets,
+                         const char* who)
+        {
+            if (group >= max_bind_groups)
+            {
+                LOG_ERR("%s: set_bind_group at %u, past the last group", who, group);
+                return false;
+            }
+            if (offsets.size() > bindings.groups[group].offsets.size())
+            {
+                LOG_ERR("%s: %zu dynamic offsets are more than a group takes", who, offsets.size());
+                return false;
+            }
+            d3d12_root_bindings::group_binding& binding = bindings.groups[group];
+            binding.group = handle;
+            binding.offset_count = static_cast<uint32_t>(offsets.size());
+            std::copy(offsets.begin(), offsets.end(), binding.offsets.begin());
+            return true;
         }
     } // namespace
 
@@ -45,17 +139,21 @@ namespace rendering_engine::gpu::backend::d3d12
         if (m_list == nullptr && !m_device.device_removed())
         {
             m_list = m_device.frame().open_list();
+            if (m_list != nullptr)
+            {
+                m_device.bind_descriptor_heaps(m_list);
+            }
         }
         return m_list;
     }
 
     ID3D12GraphicsCommandList* d3d12_command_encoder::finish()
     {
-        if (m_list != nullptr && m_swapchain_buffer != nullptr)
+        if (m_list != nullptr)
         {
-            const D3D12_RESOURCE_BARRIER barrier =
-                transition(m_swapchain_buffer, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
-            m_list->ResourceBarrier(1, &barrier);
+            m_states.release_holds();
+            m_states.rest_all();
+            m_device.record_transitions(m_list, m_states);
         }
         ID3D12GraphicsCommandList* out = m_list;
         m_list = nullptr;
@@ -69,78 +167,243 @@ namespace rendering_engine::gpu::backend::d3d12
         if (target == nullptr)
         {
             LOG_ERR("d3d12: begin_render_pass on an unknown render target");
-            return std::make_unique<d3d12_render_pass_encoder>(nullptr, 0, 0);
+            return std::make_unique<d3d12_render_pass_encoder>(m_device, nullptr, attachment_formats{}, 0, 0, false);
         }
-        if (!target->is_swapchain || m_device.swapchain().suspended())
+        const bool use_depth = descriptor.use_depth && target->has_depth;
+        const attachment_formats formats = m_device.formats_of(*target, use_depth);
+        if (target->is_swapchain && m_device.swapchain().suspended())
         {
-            return std::make_unique<d3d12_render_pass_encoder>(nullptr, target->width, target->height);
+            return std::make_unique<d3d12_render_pass_encoder>(
+                m_device, nullptr, formats, target->width, target->height, descriptor.parallel);
         }
         ID3D12GraphicsCommandList* cmd = list();
-        d3d12_swapchain& swapchain = m_device.swapchain();
-        ID3D12Resource* buffer = swapchain.current_buffer();
-        if (cmd == nullptr || buffer == nullptr)
+        if (cmd == nullptr)
         {
-            return std::make_unique<d3d12_render_pass_encoder>(nullptr, target->width, target->height);
+            return std::make_unique<d3d12_render_pass_encoder>(
+                m_device, nullptr, formats, target->width, target->height, descriptor.parallel);
         }
-        if (m_swapchain_buffer != buffer)
-        {
-            const D3D12_RESOURCE_BARRIER barrier =
-                transition(buffer, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            cmd->ResourceBarrier(1, &barrier);
-            m_swapchain_buffer = buffer;
-        }
+        m_device.transition_render_pass_attachments(cmd, m_states, *target, descriptor, use_depth);
 
-        const D3D12_CPU_DESCRIPTOR_HANDLE rtv = swapchain.current_rtv();
-        const D3D12_CPU_DESCRIPTOR_HANDLE dsv = swapchain.dsv();
-        const bool use_depth = descriptor.use_depth && target->has_depth;
-        if (descriptor.color[0].load == load_op::clear)
+        std::array<D3D12_CPU_DESCRIPTOR_HANDLE, max_color_attachments> rtvs{};
+        uint32_t rtv_count = 0;
+        D3D12_CPU_DESCRIPTOR_HANDLE dsv{0};
+        uint32_t width = target->width;
+        uint32_t height = target->height;
+        if (target->is_swapchain)
         {
-            const float* color = descriptor.color[0].clear_color.data();
-            cmd->ClearRenderTargetView(rtv, color, 0, nullptr);
+            d3d12_swapchain& swapchain = m_device.swapchain();
+            rtvs[0] = swapchain.current_rtv();
+            rtv_count = 1;
+            dsv = swapchain.dsv();
+            width = swapchain.width();
+            height = swapchain.height();
+            m_wrote_swapchain = true;
         }
-        if (use_depth && descriptor.depth.load == load_op::clear)
+        else
         {
-            cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, descriptor.depth.clear_depth, 0, 0, nullptr);
+            for (const d3d12_attachment& attachment : target->color)
+            {
+                d3d12_texture* tex = m_device.lookup_texture(attachment.tex);
+                if (tex == nullptr || rtv_count >= max_color_attachments)
+                {
+                    continue;
+                }
+                rtvs[rtv_count++] = m_device.attachment_view(*tex, attachment.mip_level, attachment.layer);
+            }
+            if (use_depth)
+            {
+                if (d3d12_texture* tex = m_device.lookup_texture(target->depth.tex))
+                {
+                    dsv = m_device.attachment_view(*tex, target->depth.mip_level, target->depth.layer);
+                }
+            }
         }
-        cmd->OMSetRenderTargets(1, &rtv, FALSE, use_depth ? &dsv : nullptr);
+        for (uint32_t i = 0; i < rtv_count; ++i)
+        {
+            if (descriptor.color[i].load == load_op::clear)
+            {
+                cmd->ClearRenderTargetView(rtvs[i], descriptor.color[i].clear_color.data(), 0, nullptr);
+            }
+        }
+        if (use_depth && dsv.ptr != 0 && descriptor.depth.load == load_op::clear)
+        {
+            D3D12_CLEAR_FLAGS flags = D3D12_CLEAR_FLAG_DEPTH;
+            if (!target->is_swapchain)
+            {
+                if (const d3d12_texture* tex = m_device.lookup_texture(target->depth.tex);
+                    tex != nullptr && tex->planes > 1)
+                {
+                    flags |= D3D12_CLEAR_FLAG_STENCIL;
+                }
+            }
+            cmd->ClearDepthStencilView(dsv,
+                                       flags,
+                                       descriptor.depth.clear_depth,
+                                       static_cast<UINT8>(descriptor.depth.clear_stencil),
+                                       0,
+                                       nullptr);
+        }
+        cmd->OMSetRenderTargets(
+            rtv_count, rtv_count != 0 ? rtvs.data() : nullptr, FALSE, dsv.ptr != 0 ? &dsv : nullptr);
 
-        auto pass = std::make_unique<d3d12_render_pass_encoder>(cmd, swapchain.width(), swapchain.height());
-        pass->set_viewport(0, 0, static_cast<int>(swapchain.width()), static_cast<int>(swapchain.height()));
-        pass->set_scissor(0, 0, static_cast<int>(swapchain.width()), static_cast<int>(swapchain.height()));
+        auto pass =
+            std::make_unique<d3d12_render_pass_encoder>(m_device, cmd, formats, width, height, descriptor.parallel);
+        pass->set_viewport(0, 0, static_cast<int>(width), static_cast<int>(height));
         return pass;
     }
 
     std::unique_ptr<compute_pass_encoder> d3d12_command_encoder::begin_compute_pass()
     {
-        return std::make_unique<d3d12_compute_pass_encoder>();
+        return std::make_unique<d3d12_compute_pass_encoder>(*this);
     }
 
     void d3d12_command_encoder::copy_buffer_to_buffer(
-        buffer /*src*/, size_t /*src_offset*/, buffer /*dst*/, size_t /*dst_offset*/, size_t /*size*/)
+        buffer src, size_t src_offset, buffer dst, size_t dst_offset, size_t size)
     {
+        d3d12_buffer* from = m_device.lookup_buffer(src);
+        d3d12_buffer* to = m_device.lookup_buffer(dst);
+        ID3D12GraphicsCommandList* cmd = list();
+        if (from == nullptr || to == nullptr || cmd == nullptr || size == 0)
+        {
+            return;
+        }
+        m_states.rest_all();
+        m_states.use_buffer(src.id, buffer_read_states, buffer_read_states, resource_state::copy_src);
+        m_states.use_buffer(dst.id, buffer_read_states, buffer_read_states, resource_state::copy_dst);
+        m_device.record_transitions(cmd, m_states);
+        const uint32_t slot = m_device.frame_slot();
+        cmd->CopyBufferRegion(to->resource,
+                              to->region_offset(slot) + dst_offset,
+                              from->resource,
+                              from->region_offset(slot) + src_offset,
+                              size);
     }
 
-    void d3d12_command_encoder::clear_buffer(buffer /*buffer_handle*/,
-                                             size_t /*offset*/,
-                                             size_t /*size*/,
-                                             uint32_t /*value*/)
+    void d3d12_command_encoder::clear_buffer(buffer buffer_handle, size_t offset, size_t size, uint32_t value)
     {
+        d3d12_buffer* buf = m_device.lookup_buffer(buffer_handle);
+        ID3D12GraphicsCommandList* cmd = list();
+        if (buf == nullptr || cmd == nullptr || size == 0)
+        {
+            return;
+        }
+        // A fill without a shader view: copy a run of the value from
+        // staging memory.
+        if (!m_device.fill_buffer(cmd, m_states, buffer_handle.id, *buf, offset, size, value))
+        {
+            LOG_ERR("d3d12: clear_buffer of %zu bytes not recorded", size);
+        }
     }
 
-    void d3d12_command_encoder::enter_states(std::span<const texture_state_use> /*uses*/) {}
-
-    void d3d12_command_encoder::copy_buffer_to_texture(buffer /*src*/,
-                                                       size_t /*src_offset*/,
-                                                       texture /*dst*/,
-                                                       const texture_copy_region& /*region*/)
+    void d3d12_command_encoder::enter_states(std::span<const texture_state_use> uses)
     {
+        // The holds of the previous call have served their purpose if no
+        // barrier took them since: those textures may rest again.
+        m_states.release_holds();
+        if (list() == nullptr)
+        {
+            return;
+        }
+        for (const texture_state_use& use : uses)
+        {
+            const d3d12_texture* tex = m_device.lookup_texture(use.tex);
+            if (tex == nullptr)
+            {
+                continue;
+            }
+            const texture_track_desc desc = tex->track_desc();
+            if (m_states.use_texture(use.tex.id, desc, {}, use.state))
+            {
+                m_states.hold_texture(use.tex.id, desc, {});
+            }
+        }
     }
 
-    void d3d12_command_encoder::copy_texture_to_buffer(texture /*src*/,
-                                                       const texture_copy_region& /*region*/,
-                                                       buffer /*dst*/,
-                                                       size_t /*dst_offset*/)
+    void d3d12_command_encoder::copy_buffer_to_texture(buffer src,
+                                                       size_t src_offset,
+                                                       texture dst,
+                                                       const texture_copy_region& region)
     {
+        d3d12_buffer* from = m_device.lookup_buffer(src);
+        d3d12_texture* to = m_device.lookup_texture(dst);
+        ID3D12GraphicsCommandList* cmd = list();
+        if (from == nullptr || to == nullptr || cmd == nullptr)
+        {
+            return;
+        }
+        // The buffer side is tightly packed, which a placed footprint takes
+        // only when its rows are 256-byte multiples.
+        const uint32_t row = region.width * texel_size_bytes(to->format);
+        if (row % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT != 0 || src_offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0)
+        {
+            LOG_ERR("d3d12: copy_buffer_to_texture: rows of %u bytes are not 256-byte aligned", row);
+            return;
+        }
+        m_states.rest_all();
+        m_states.use_buffer(src.id, buffer_read_states, buffer_read_states, resource_state::copy_src);
+        m_states.use_texture(
+            dst.id, to->track_desc(), single_subresource(region.mip_level, region.layer), resource_state::copy_dst);
+        m_device.record_transitions(cmd, m_states);
+        D3D12_TEXTURE_COPY_LOCATION target{};
+        target.pResource = to->resource;
+        target.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        target.SubresourceIndex = region.mip_level + region.layer * to->mip_levels;
+        D3D12_TEXTURE_COPY_LOCATION source{};
+        source.pResource = from->resource;
+        source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        source.PlacedFootprint.Offset = from->region_offset(m_device.frame_slot()) + src_offset;
+        source.PlacedFootprint.Footprint.Format = to->dxgi;
+        source.PlacedFootprint.Footprint.Width = region.width;
+        source.PlacedFootprint.Footprint.Height = region.height;
+        source.PlacedFootprint.Footprint.Depth = region.depth;
+        source.PlacedFootprint.Footprint.RowPitch = row;
+        cmd->CopyTextureRegion(&target, region.x, region.y, region.z, &source, nullptr);
+    }
+
+    void d3d12_command_encoder::copy_texture_to_buffer(texture src,
+                                                       const texture_copy_region& region,
+                                                       buffer dst,
+                                                       size_t dst_offset)
+    {
+        d3d12_texture* from = m_device.lookup_texture(src);
+        d3d12_buffer* to = m_device.lookup_buffer(dst);
+        ID3D12GraphicsCommandList* cmd = list();
+        if (from == nullptr || to == nullptr || cmd == nullptr)
+        {
+            return;
+        }
+        const uint32_t row = region.width * texel_size_bytes(from->format);
+        if (row % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT != 0 || dst_offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0)
+        {
+            LOG_ERR("d3d12: copy_texture_to_buffer: rows of %u bytes are not 256-byte aligned", row);
+            return;
+        }
+        m_states.rest_all();
+        m_states.use_texture(
+            src.id, from->track_desc(), single_subresource(region.mip_level, region.layer), resource_state::copy_src);
+        m_states.use_buffer(dst.id, buffer_read_states, buffer_read_states, resource_state::copy_dst);
+        m_device.record_transitions(cmd, m_states);
+        D3D12_TEXTURE_COPY_LOCATION source{};
+        source.pResource = from->resource;
+        source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        source.SubresourceIndex = region.mip_level + region.layer * from->mip_levels;
+        D3D12_TEXTURE_COPY_LOCATION target{};
+        target.pResource = to->resource;
+        target.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        target.PlacedFootprint.Offset = to->region_offset(m_device.frame_slot()) + dst_offset;
+        target.PlacedFootprint.Footprint.Format = from->is_depth ? dxgi_depth_srv_format(from->format) : from->dxgi;
+        target.PlacedFootprint.Footprint.Width = region.width;
+        target.PlacedFootprint.Footprint.Height = region.height;
+        target.PlacedFootprint.Footprint.Depth = region.depth;
+        target.PlacedFootprint.Footprint.RowPitch = row;
+        D3D12_BOX box{};
+        box.left = region.x;
+        box.top = region.y;
+        box.front = region.z;
+        box.right = region.x + region.width;
+        box.bottom = region.y + region.height;
+        box.back = region.z + region.depth;
+        cmd->CopyTextureRegion(&target, 0, 0, 0, &source, &box);
     }
 
     void d3d12_command_encoder::push_debug_group(const char* /*name*/) {}
@@ -153,40 +416,204 @@ namespace rendering_engine::gpu::backend::d3d12
 
     // -- Render pass encoder ------------------------------------------------
 
-    d3d12_render_pass_encoder::d3d12_render_pass_encoder(ID3D12GraphicsCommandList* list,
+    d3d12_render_pass_encoder::d3d12_render_pass_encoder(d3d12_device& device,
+                                                         ID3D12GraphicsCommandList* list,
+                                                         const attachment_formats& formats,
                                                          uint32_t width,
-                                                         uint32_t height)
-        : m_list{list}, m_width{width}, m_height{height}
+                                                         uint32_t height,
+                                                         bool takes_secondaries)
+        : m_device{device}, m_list{list}, m_formats{formats}, m_width{width}, m_height{height},
+          m_takes_secondaries{takes_secondaries}
     {
     }
 
-    void d3d12_render_pass_encoder::set_pipeline(pipeline /*pipeline_handle*/) {}
-
-    void d3d12_render_pass_encoder::set_vertex_buffer(uint32_t /*slot*/,
-                                                      buffer /*buffer_handle*/,
-                                                      size_t /*offset*/,
-                                                      uint32_t /*stride_override*/)
+    d3d12_render_pass_encoder::d3d12_render_pass_encoder(d3d12_render_pass_encoder& primary)
+        : m_device{primary.m_device}, m_list{nullptr}, m_formats{primary.m_formats}, m_width{primary.m_width},
+          m_height{primary.m_height}, m_primary{&primary}
     {
     }
 
-    void d3d12_render_pass_encoder::set_index_buffer(buffer /*buffer_handle*/, index_format /*format*/) {}
-
-    void d3d12_render_pass_encoder::set_bind_group(uint32_t /*group*/,
-                                                   bind_group /*bind_group_handle*/,
-                                                   std::span<const uint32_t> /*dynamic_offsets*/)
+    bool d3d12_render_pass_encoder::deferred(std::function<void(d3d12_render_pass_encoder&)> command)
     {
+        if (m_primary == nullptr)
+        {
+            return false;
+        }
+        if (!m_ended)
+        {
+            m_commands.push_back(std::move(command));
+        }
+        return true;
     }
 
-    void d3d12_render_pass_encoder::push_constants(shader_stages /*stages*/,
-                                                   uint32_t /*offset*/,
-                                                   uint32_t /*size*/,
-                                                   const void* /*data*/)
+    void d3d12_render_pass_encoder::set_pipeline(pipeline pipeline_handle)
     {
+        if (deferred([pipeline_handle](d3d12_render_pass_encoder& pass) { pass.set_pipeline(pipeline_handle); }) ||
+            m_list == nullptr)
+        {
+            return;
+        }
+        d3d12_pipeline* record = m_device.lookup_pipeline(pipeline_handle);
+        if (record == nullptr || record->compute || record->root == nullptr)
+        {
+            LOG_ERR("d3d12: set_pipeline: not a graphics pipeline");
+            return;
+        }
+        ID3D12PipelineState* state = m_device.graphics_state(*record, m_formats);
+        if (state == nullptr)
+        {
+            m_pipeline = nullptr;
+            return;
+        }
+        m_pipeline = record;
+        m_list->SetPipelineState(state);
+        m_list->IASetPrimitiveTopology(record->topology);
+        m_list->OMSetStencilRef(m_stencil_reference);
+        if (record->instance_index)
+        {
+            const D3D12_VERTEX_BUFFER_VIEW view = m_device.instance_index_view();
+            m_list->IASetVertexBuffers(d3d12_device::instance_index_slot, 1, &view);
+        }
+        if (m_root != record->root->object.Get())
+        {
+            // A different root signature drops every root binding: what
+            // the pass bound is bound again through the new one.
+            m_root = record->root->object.Get();
+            m_list->SetGraphicsRootSignature(m_root);
+            for (uint32_t group = 0; group < max_bind_groups; ++group)
+            {
+                apply_group(group);
+            }
+            apply_push_constants();
+        }
+    }
+
+    void d3d12_render_pass_encoder::set_vertex_buffer(uint32_t slot,
+                                                      buffer buffer_handle,
+                                                      size_t offset,
+                                                      uint32_t stride_override)
+    {
+        if (deferred([=](d3d12_render_pass_encoder& pass)
+                     { pass.set_vertex_buffer(slot, buffer_handle, offset, stride_override); }) ||
+            m_list == nullptr)
+        {
+            return;
+        }
+        d3d12_buffer* buf = m_device.lookup_buffer(buffer_handle);
+        if (buf == nullptr || buf->resource == nullptr || offset > buf->size)
+        {
+            return;
+        }
+        m_device.ensure_buffer_current(*buf);
+        uint32_t stride = stride_override;
+        if (stride == 0 && m_pipeline != nullptr && slot < m_pipeline->vertex_strides.size())
+        {
+            stride = m_pipeline->vertex_strides[slot];
+        }
+        D3D12_VERTEX_BUFFER_VIEW view{};
+        view.BufferLocation = buf->address + buf->region_offset(m_device.frame_slot()) + offset;
+        view.SizeInBytes = static_cast<UINT>(buf->size - offset);
+        view.StrideInBytes = stride;
+        m_list->IASetVertexBuffers(slot, 1, &view);
+    }
+
+    void d3d12_render_pass_encoder::set_index_buffer(buffer buffer_handle, index_format format)
+    {
+        if (deferred([=](d3d12_render_pass_encoder& pass) { pass.set_index_buffer(buffer_handle, format); }) ||
+            m_list == nullptr)
+        {
+            return;
+        }
+        d3d12_buffer* buf = m_device.lookup_buffer(buffer_handle);
+        if (buf == nullptr || buf->resource == nullptr)
+        {
+            return;
+        }
+        m_device.ensure_buffer_current(*buf);
+        D3D12_INDEX_BUFFER_VIEW view{};
+        view.BufferLocation = buf->address + buf->region_offset(m_device.frame_slot());
+        view.SizeInBytes = static_cast<UINT>(buf->size);
+        view.Format = format == index_format::uint16 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT;
+        m_list->IASetIndexBuffer(&view);
+    }
+
+    void d3d12_render_pass_encoder::set_bind_group(uint32_t group,
+                                                   bind_group bind_group_handle,
+                                                   std::span<const uint32_t> dynamic_offsets)
+    {
+        if (m_primary != nullptr)
+        {
+            std::vector<uint32_t> offsets(dynamic_offsets.begin(), dynamic_offsets.end());
+            deferred([group, bind_group_handle, offsets = std::move(offsets)](d3d12_render_pass_encoder& pass)
+                     { pass.set_bind_group(group, bind_group_handle, offsets); });
+            return;
+        }
+        if (m_list == nullptr ||
+            !store_group(m_bindings, group, bind_group_handle, dynamic_offsets, "d3d12 render pass"))
+        {
+            return;
+        }
+        apply_group(group);
+    }
+
+    void d3d12_render_pass_encoder::apply_group(uint32_t group)
+    {
+        if (m_pipeline == nullptr || !m_bindings.groups[group].group.valid())
+        {
+            return;
+        }
+        bind_group_parameters(m_device, m_list, *m_pipeline, m_bindings.groups[group], group, true);
+    }
+
+    void
+    d3d12_render_pass_encoder::push_constants(shader_stages stages, uint32_t offset, uint32_t size, const void* data)
+    {
+        if (m_primary != nullptr)
+        {
+            std::vector<std::byte> bytes(size);
+            if (data != nullptr)
+            {
+                std::memcpy(bytes.data(), data, size);
+            }
+            deferred([stages, offset, size, bytes = std::move(bytes)](d3d12_render_pass_encoder& pass)
+                     { pass.push_constants(stages, offset, size, bytes.data()); });
+            return;
+        }
+        if (m_list == nullptr || data == nullptr || offset % 4 != 0 || size % 4 != 0 ||
+            offset + size > m_bindings.push_words.size() * 4)
+        {
+            return;
+        }
+        std::memcpy(reinterpret_cast<std::byte*>(m_bindings.push_words.data()) + offset, data, size);
+        m_bindings.push_end = std::max(m_bindings.push_end, offset + size);
+        if (m_pipeline != nullptr && m_pipeline->root->push_constants >= 0)
+        {
+            const uint32_t words = std::min(size / 4,
+                                            m_pipeline->root->push_constant_words -
+                                                std::min(offset / 4, m_pipeline->root->push_constant_words));
+            if (words != 0)
+            {
+                m_list->SetGraphicsRoot32BitConstants(
+                    static_cast<UINT>(m_pipeline->root->push_constants), words, data, offset / 4);
+            }
+        }
+    }
+
+    void d3d12_render_pass_encoder::apply_push_constants()
+    {
+        if (m_pipeline == nullptr || m_pipeline->root->push_constants < 0 || m_bindings.push_end == 0)
+        {
+            return;
+        }
+        const uint32_t words = std::min((m_bindings.push_end + 3) / 4, m_pipeline->root->push_constant_words);
+        m_list->SetGraphicsRoot32BitConstants(
+            static_cast<UINT>(m_pipeline->root->push_constants), words, m_bindings.push_words.data(), 0);
     }
 
     void d3d12_render_pass_encoder::set_viewport(int x, int y, int width, int height)
     {
-        if (m_list == nullptr)
+        if (deferred([=](d3d12_render_pass_encoder& pass) { pass.set_viewport(x, y, width, height); }) ||
+            m_list == nullptr)
         {
             return;
         }
@@ -198,102 +625,229 @@ namespace rendering_engine::gpu::backend::d3d12
         viewport.MinDepth = 0.0f;
         viewport.MaxDepth = 1.0f;
         m_list->RSSetViewports(1, &viewport);
+        set_scissor(x, y, width, height);
     }
 
     void d3d12_render_pass_encoder::set_scissor(int x, int y, int width, int height)
     {
-        if (m_list == nullptr)
+        if (deferred([=](d3d12_render_pass_encoder& pass) { pass.set_scissor(x, y, width, height); }) ||
+            m_list == nullptr)
         {
             return;
         }
         D3D12_RECT rect{};
-        rect.left = x < 0 ? 0 : x;
-        rect.top = y < 0 ? 0 : y;
-        rect.right = x + width;
-        rect.bottom = y + height;
-        if (rect.right > static_cast<LONG>(m_width))
-        {
-            rect.right = static_cast<LONG>(m_width);
-        }
-        if (rect.bottom > static_cast<LONG>(m_height))
-        {
-            rect.bottom = static_cast<LONG>(m_height);
-        }
-        if (rect.right < rect.left)
-        {
-            rect.right = rect.left;
-        }
-        if (rect.bottom < rect.top)
-        {
-            rect.bottom = rect.top;
-        }
+        rect.left = std::max(x, 0);
+        rect.top = std::max(y, 0);
+        rect.right = std::min(x + width, static_cast<int>(m_width));
+        rect.bottom = std::min(y + height, static_cast<int>(m_height));
+        rect.right = std::max(rect.right, rect.left);
+        rect.bottom = std::max(rect.bottom, rect.top);
         m_list->RSSetScissorRects(1, &rect);
     }
 
     void d3d12_render_pass_encoder::set_stencil_reference(uint32_t reference)
     {
+        if (deferred([reference](d3d12_render_pass_encoder& pass) { pass.set_stencil_reference(reference); }))
+        {
+            return;
+        }
+        m_stencil_reference = reference;
         if (m_list != nullptr)
         {
             m_list->OMSetStencilRef(reference);
         }
     }
 
-    void d3d12_render_pass_encoder::draw(uint32_t /*vertex_count*/,
-                                         uint32_t /*instance_count*/,
-                                         uint32_t /*first_vertex*/,
-                                         uint32_t /*first_instance*/)
+    void d3d12_render_pass_encoder::draw(uint32_t vertex_count,
+                                         uint32_t instance_count,
+                                         uint32_t first_vertex,
+                                         uint32_t first_instance)
     {
+        if (deferred([=](d3d12_render_pass_encoder& pass)
+                     { pass.draw(vertex_count, instance_count, first_vertex, first_instance); }) ||
+            m_list == nullptr || m_pipeline == nullptr)
+        {
+            return;
+        }
+        m_list->DrawInstanced(vertex_count, instance_count, first_vertex, first_instance);
     }
 
-    void d3d12_render_pass_encoder::draw_indexed(uint32_t /*index_count*/,
-                                                 uint32_t /*instance_count*/,
-                                                 uint32_t /*first_index*/,
-                                                 int32_t /*base_vertex*/,
-                                                 uint32_t /*first_instance*/)
+    void d3d12_render_pass_encoder::draw_indexed(uint32_t index_count,
+                                                 uint32_t instance_count,
+                                                 uint32_t first_index,
+                                                 int32_t base_vertex,
+                                                 uint32_t first_instance)
     {
+        if (deferred([=](d3d12_render_pass_encoder& pass)
+                     { pass.draw_indexed(index_count, instance_count, first_index, base_vertex, first_instance); }) ||
+            m_list == nullptr || m_pipeline == nullptr)
+        {
+            return;
+        }
+        m_list->DrawIndexedInstanced(index_count, instance_count, first_index, base_vertex, first_instance);
     }
 
-    void d3d12_render_pass_encoder::draw_indexed_indirect(buffer /*indirect_buffer*/, size_t /*offset*/) {}
-
-    void d3d12_render_pass_encoder::multi_draw_indexed_indirect(buffer /*indirect_buffer*/,
-                                                                size_t /*offset*/,
-                                                                uint32_t /*draw_count*/,
-                                                                uint32_t /*stride*/)
+    void d3d12_render_pass_encoder::draw_indexed_indirect(buffer indirect_buffer, size_t offset)
     {
+        multi_draw_indexed_indirect(indirect_buffer, offset, 1, sizeof(D3D12_DRAW_INDEXED_ARGUMENTS));
     }
 
-    void d3d12_render_pass_encoder::draw_indexed_indirect_count(buffer /*indirect_buffer*/,
-                                                                size_t /*offset*/,
-                                                                buffer /*count_buffer*/,
-                                                                size_t /*count_offset*/,
-                                                                uint32_t /*max_draw_count*/,
-                                                                uint32_t /*stride*/)
+    void d3d12_render_pass_encoder::multi_draw_indexed_indirect(buffer indirect_buffer,
+                                                                size_t offset,
+                                                                uint32_t draw_count,
+                                                                uint32_t stride)
     {
+        if (deferred([=](d3d12_render_pass_encoder& pass)
+                     { pass.multi_draw_indexed_indirect(indirect_buffer, offset, draw_count, stride); }) ||
+            m_list == nullptr || m_pipeline == nullptr || draw_count == 0)
+        {
+            return;
+        }
+        d3d12_buffer* buf = m_device.lookup_buffer(indirect_buffer);
+        ID3D12CommandSignature* signature = m_device.draw_indexed_signature(stride);
+        if (buf == nullptr || signature == nullptr)
+        {
+            return;
+        }
+        m_list->ExecuteIndirect(
+            signature, draw_count, buf->resource, buf->region_offset(m_device.frame_slot()) + offset, nullptr, 0);
+    }
+
+    void d3d12_render_pass_encoder::draw_indexed_indirect_count(buffer indirect_buffer,
+                                                                size_t offset,
+                                                                buffer count_buffer,
+                                                                size_t count_offset,
+                                                                uint32_t max_draw_count,
+                                                                uint32_t stride)
+    {
+        if (deferred(
+                [=](d3d12_render_pass_encoder& pass) {
+                    pass.draw_indexed_indirect_count(
+                        indirect_buffer, offset, count_buffer, count_offset, max_draw_count, stride);
+                }) ||
+            m_list == nullptr || m_pipeline == nullptr || max_draw_count == 0)
+        {
+            return;
+        }
+        d3d12_buffer* buf = m_device.lookup_buffer(indirect_buffer);
+        d3d12_buffer* count = m_device.lookup_buffer(count_buffer);
+        ID3D12CommandSignature* signature = m_device.draw_indexed_signature(stride);
+        if (buf == nullptr || count == nullptr || signature == nullptr)
+        {
+            return;
+        }
+        const uint32_t slot = m_device.frame_slot();
+        m_list->ExecuteIndirect(signature,
+                                max_draw_count,
+                                buf->resource,
+                                buf->region_offset(slot) + offset,
+                                count->resource,
+                                count->region_offset(slot) + count_offset);
     }
 
     std::unique_ptr<render_pass_encoder> d3d12_render_pass_encoder::begin_secondary(uint32_t /*lane*/)
     {
-        return std::make_unique<d3d12_render_pass_encoder>(nullptr, m_width, m_height);
+        if (!m_takes_secondaries || m_primary != nullptr)
+        {
+            LOG_ERR("d3d12: begin_secondary: the pass was not begun for secondaries");
+            return nullptr;
+        }
+        return std::unique_ptr<render_pass_encoder>(new d3d12_render_pass_encoder(*this));
     }
 
-    void d3d12_render_pass_encoder::execute_secondary(render_pass_encoder& /*secondary*/) {}
+    void d3d12_render_pass_encoder::execute_secondary(render_pass_encoder& secondary)
+    {
+        auto& other = static_cast<d3d12_render_pass_encoder&>(secondary);
+        if (other.m_primary != this)
+        {
+            LOG_ERR("d3d12: execute_secondary: the encoder is not a secondary of this pass");
+            return;
+        }
+        for (auto& command : other.m_commands)
+        {
+            command(*this);
+        }
+        other.m_commands.clear();
+    }
 
-    void d3d12_render_pass_encoder::end() {}
+    void d3d12_render_pass_encoder::end()
+    {
+        m_ended = true;
+    }
 
     // -- Compute pass encoder -----------------------------------------------
 
-    void d3d12_compute_pass_encoder::set_pipeline(pipeline /*pipeline_handle*/) {}
+    d3d12_compute_pass_encoder::d3d12_compute_pass_encoder(d3d12_command_encoder& encoder) : m_encoder{encoder} {}
 
-    void d3d12_compute_pass_encoder::set_bind_group(uint32_t /*group*/,
-                                                    bind_group /*bind_group_handle*/,
-                                                    std::span<const uint32_t> /*dynamic_offsets*/)
+    void d3d12_compute_pass_encoder::set_pipeline(pipeline pipeline_handle)
     {
+        ID3D12GraphicsCommandList* list = m_encoder.list();
+        d3d12_pipeline* record = m_encoder.device().lookup_pipeline(pipeline_handle);
+        if (list == nullptr || record == nullptr || !record->compute || !record->compute_state)
+        {
+            if (record != nullptr && !record->compute)
+            {
+                LOG_ERR("d3d12: compute set_pipeline: not a compute pipeline");
+            }
+            m_pipeline = nullptr;
+            return;
+        }
+        m_pipeline = record;
+        list->SetPipelineState(record->compute_state.Get());
+        if (m_root != record->root->object.Get())
+        {
+            m_root = record->root->object.Get();
+            list->SetComputeRootSignature(m_root);
+            for (uint32_t group = 0; group < max_bind_groups; ++group)
+            {
+                apply_group(group);
+            }
+        }
     }
 
-    void d3d12_compute_pass_encoder::dispatch(uint32_t /*group_count_x*/,
-                                              uint32_t /*group_count_y*/,
-                                              uint32_t /*group_count_z*/)
+    void d3d12_compute_pass_encoder::set_bind_group(uint32_t group,
+                                                    bind_group bind_group_handle,
+                                                    std::span<const uint32_t> dynamic_offsets)
     {
+        if (m_encoder.list() == nullptr ||
+            !store_group(m_bindings, group, bind_group_handle, dynamic_offsets, "d3d12 compute pass"))
+        {
+            return;
+        }
+        apply_group(group);
+    }
+
+    void d3d12_compute_pass_encoder::apply_group(uint32_t group)
+    {
+        if (m_pipeline == nullptr || !m_bindings.groups[group].group.valid())
+        {
+            return;
+        }
+        bind_group_parameters(
+            m_encoder.device(), m_encoder.list(), *m_pipeline, m_bindings.groups[group], group, false);
+    }
+
+    void d3d12_compute_pass_encoder::dispatch(uint32_t group_count_x, uint32_t group_count_y, uint32_t group_count_z)
+    {
+        ID3D12GraphicsCommandList* list = m_encoder.list();
+        if (list == nullptr || m_pipeline == nullptr)
+        {
+            return;
+        }
+        // Every resource the bound groups name enters the state the
+        // pipeline's shader uses it in, in one barrier ahead of the
+        // dispatch.
+        resource_state_tracker& states = m_encoder.states();
+        states.rest_all();
+        for (uint32_t group = 0; group < max_bind_groups; ++group)
+        {
+            if (m_bindings.groups[group].group.valid())
+            {
+                m_encoder.device().use_compute_bindings(states, *m_pipeline, m_bindings.groups[group].group, group);
+            }
+        }
+        m_encoder.device().record_transitions(list, states);
+        list->Dispatch(group_count_x, group_count_y, group_count_z);
     }
 
     void d3d12_compute_pass_encoder::end() {}

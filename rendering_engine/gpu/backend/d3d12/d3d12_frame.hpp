@@ -23,6 +23,8 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
+#include <unordered_map>
 #include <vector>
 
 #include <rendering_engine/gpu/backend/d3d12/d3d12_common.hpp>
@@ -81,6 +83,40 @@ namespace rendering_engine::gpu::backend::d3d12
         /** @brief Holds @p object until the GPU can no longer be using it. */
         void defer_release(com_ptr<IUnknown> object);
 
+        /** @brief Runs @p release once the GPU can no longer be using what it frees. */
+        void defer(std::function<void()> release);
+
+        /**
+         * @brief The fence value the next signal carries: work recorded
+         *        now has finished once the fence reaches it.
+         */
+        uint64_t next_fence_value() const noexcept
+        {
+            return m_next_value;
+        }
+
+        /** @brief The last fence value the GPU has reached. */
+        uint64_t completed_fence_value() const noexcept;
+
+        /** @brief Signals the fence now and returns the value, for work outside a frame. */
+        uint64_t signal();
+
+        /**
+         * @brief Waits for the frame that last recorded in the current slot,
+         *        so the host may write what that frame read; begin waits for
+         *        it as well, this is for a write before the frame begins.
+         */
+        bool wait_current_slot()
+        {
+            return m_slots.empty() || wait_for(m_slots[m_slot].fence_value);
+        }
+
+        /** @brief Waits until the fence reaches @p value. @return false when the device was removed. */
+        bool wait(uint64_t value)
+        {
+            return wait_for(value);
+        }
+
         /** @brief Whether a wait failed because the device was removed. */
         bool failed() const noexcept
         {
@@ -99,6 +135,7 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             uint64_t fence_value{0};
             com_ptr<IUnknown> object;
+            std::function<void()> release;
         };
 
         bool wait_for(uint64_t value);
@@ -113,6 +150,10 @@ namespace rendering_engine::gpu::backend::d3d12
         uint32_t m_slot{0};
         std::vector<com_ptr<ID3D12GraphicsCommandList>> m_lists;
         std::vector<ID3D12GraphicsCommandList*> m_free_lists;
+        // The allocator of every list still recording. A list opened
+        // between two frames records into the slot about to begin, whose
+        // begin must not reset the allocator under it.
+        std::unordered_map<ID3D12GraphicsCommandList*, ID3D12CommandAllocator*> m_recording;
         std::deque<pending_release> m_releases;
         bool m_failed{false};
     };

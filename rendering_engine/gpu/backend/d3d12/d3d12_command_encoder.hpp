@@ -7,26 +7,39 @@
  *        encoders.
  *
  * Internal to the backend. An encoder opens a command list of the current
- * frame on the first command that records anything, and
- * @ref d3d12_command_encoder::finish closes the list after returning every
- * resource it moved out of its resting state: the swapchain's current
- * buffer rests in @c PRESENT between lists, and a render pass over the
- * swapchain moves it to @c RENDER_TARGET first. A render pass binds its
- * target's views and records its clears; a pass encoder sets the viewport
- * and scissor, and accepts and drops what needs pipelines.
+ * frame on the first command that records anything, binds the
+ * shader-visible descriptor heaps on it, and keeps a
+ * @ref resource_state_tracker of what the list moves out of its resting
+ * states; @ref d3d12_command_encoder::finish returns everything to rest
+ * and hands the list over for execution.
+ *
+ * A render pass moves its attachments into their states, binds their
+ * views and records its clears. A pass encoder binds a pipeline's root
+ * signature and state, and keeps the groups and push constants bound so
+ * a change of pipeline whose root signature differs re-binds them, as a
+ * Vulkan pipeline-layout change keeps compatible sets. A secondary
+ * encoder (a parallel pass's chunk) records its commands into a list of
+ * its own, replayed into the pass on @c execute_secondary in order.
  */
 
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <vector>
 
 #include <rendering_engine/gpu/backend/d3d12/d3d12_common.hpp>
+#include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
+#include <rendering_engine/gpu/pipeline.hpp>
+#include <rendering_engine/gpu/resource_state.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
     class d3d12_device;
+    struct d3d12_pipeline;
 
     class d3d12_command_encoder final : public command_encoder
     {
@@ -50,33 +63,66 @@ namespace rendering_engine::gpu::backend::d3d12
 
         /**
          * @brief Returns what the list moved out of its resting states and
-         *        hands the open list over for submission; null when nothing
-         *        was recorded.
+         *        hands the list over for execution; null when nothing was
+         *        recorded.
          */
         ID3D12GraphicsCommandList* finish();
 
         /** @brief Whether the list renders into the swapchain's current buffer. */
         bool wrote_swapchain() const noexcept
         {
-            return m_swapchain_buffer != nullptr;
+            return m_wrote_swapchain;
+        }
+
+        /** @brief The open list, opened (with the descriptor heaps bound) on first use. */
+        ID3D12GraphicsCommandList* list();
+
+        resource_state_tracker& states() noexcept
+        {
+            return m_states;
+        }
+
+        d3d12_device& device() noexcept
+        {
+            return m_device;
         }
 
     private:
-        ID3D12GraphicsCommandList* list();
-
         d3d12_device& m_device;
         ID3D12GraphicsCommandList* m_list{nullptr};
-        // The swapchain buffer this list moved to RENDER_TARGET, which it
-        // returns to PRESENT in finish.
-        ID3D12Resource* m_swapchain_buffer{nullptr};
+        resource_state_tracker m_states{};
+        bool m_wrote_swapchain{false};
+    };
+
+    /** @brief What a pass encoder binds through a pipeline's root signature, re-applied when the root signature
+     * changes. */
+    struct d3d12_root_bindings
+    {
+        struct group_binding
+        {
+            bind_group group{};
+            std::array<uint32_t, 8> offsets{};
+            uint32_t offset_count{0};
+        };
+        std::array<group_binding, max_bind_groups> groups{};
+        std::array<uint32_t, 32> push_words{};
+        uint32_t push_end{0};
     };
 
     class d3d12_render_pass_encoder final : public render_pass_encoder
     {
     public:
-        /** @brief A pass recording into @p list (null for a pass that records nothing) over a @p width x @p height
-         * target. */
-        d3d12_render_pass_encoder(ID3D12GraphicsCommandList* list, uint32_t width, uint32_t height);
+        /**
+         * @brief A pass recording into @p list over a target with
+         *        @p formats, @p width x @p height; a null @p list records
+         *        nothing.
+         */
+        d3d12_render_pass_encoder(d3d12_device& device,
+                                  ID3D12GraphicsCommandList* list,
+                                  const attachment_formats& formats,
+                                  uint32_t width,
+                                  uint32_t height,
+                                  bool takes_secondaries);
 
         void set_pipeline(pipeline pipeline_handle) override;
         void set_vertex_buffer(uint32_t slot, buffer buffer_handle, size_t offset, uint32_t stride_override) override;
@@ -111,19 +157,47 @@ namespace rendering_engine::gpu::backend::d3d12
         void end() override;
 
     private:
+        // A secondary of @p primary: its commands are kept, not recorded.
+        d3d12_render_pass_encoder(d3d12_render_pass_encoder& primary);
+
+        // Records now, or keeps @p command for the replay of a secondary.
+        bool deferred(std::function<void(d3d12_render_pass_encoder&)> command);
+        void apply_group(uint32_t group);
+        void apply_push_constants();
+
+        d3d12_device& m_device;
         ID3D12GraphicsCommandList* m_list{nullptr};
+        attachment_formats m_formats{};
         uint32_t m_width{0};
         uint32_t m_height{0};
+        bool m_takes_secondaries{false};
+        d3d12_render_pass_encoder* m_primary{nullptr};
+        std::vector<std::function<void(d3d12_render_pass_encoder&)>> m_commands;
+        d3d12_pipeline* m_pipeline{nullptr};
+        ID3D12RootSignature* m_root{nullptr};
+        d3d12_root_bindings m_bindings{};
+        uint32_t m_stencil_reference{0};
+        bool m_ended{false};
     };
 
     class d3d12_compute_pass_encoder final : public compute_pass_encoder
     {
     public:
+        explicit d3d12_compute_pass_encoder(d3d12_command_encoder& encoder);
+
         void set_pipeline(pipeline pipeline_handle) override;
         void set_bind_group(uint32_t group,
                             bind_group bind_group_handle,
                             std::span<const uint32_t> dynamic_offsets) override;
         void dispatch(uint32_t group_count_x, uint32_t group_count_y, uint32_t group_count_z) override;
         void end() override;
+
+    private:
+        void apply_group(uint32_t group);
+
+        d3d12_command_encoder& m_encoder;
+        d3d12_pipeline* m_pipeline{nullptr};
+        ID3D12RootSignature* m_root{nullptr};
+        d3d12_root_bindings m_bindings{};
     };
 } // namespace rendering_engine::gpu::backend::d3d12

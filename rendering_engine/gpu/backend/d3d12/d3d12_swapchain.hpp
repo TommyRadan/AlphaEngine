@@ -89,6 +89,15 @@ namespace rendering_engine::gpu::backend::d3d12
         /** @brief The buffer the next present shows. */
         ID3D12Resource* current_buffer() const noexcept;
 
+        /** @brief The index of @ref current_buffer. */
+        uint32_t current_index() const noexcept;
+
+        /** @brief Buffer @p index, or null. */
+        ID3D12Resource* buffer(uint32_t index) const noexcept
+        {
+            return index < buffer_count ? m_buffers[index].Get() : nullptr;
+        }
+
         D3D12_CPU_DESCRIPTOR_HANDLE current_rtv() const noexcept;
 
         ID3D12Resource* depth_buffer() const noexcept
