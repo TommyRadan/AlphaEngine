@@ -43,6 +43,7 @@ extern "C"
 #include <core/subscription.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/reflection.hpp>
+#include <runtime/scheduler.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
 #include <runtime/scripting/script_debugger.hpp>
 #include <runtime/scripting/script_host.hpp>
@@ -538,6 +539,19 @@ namespace runtime
          *        renderer draws with it; cleared from the renderer when the host goes down.
          */
         std::shared_ptr<rendering_engine::environment_probe> environment;
+
+        /** @brief A model a script spawns under a node once it has loaded (@c node:add_model). */
+        struct model_spawn
+        {
+            /** @brief The behaviour whose hook asked for it; the spawn and its callback go with its script. */
+            lua_behavior* owner{nullptr};
+            /** @brief The pending spawn: a system of the scheduler that runs until it has spawned. */
+            system_registration spawn;
+            /** @brief Called with the model's bounds once it has spawned; nil for none. */
+            sol::object on_spawned;
+        };
+        /** @brief The models scripts asked to spawn, held at stable addresses for their callbacks. */
+        std::vector<std::unique_ptr<model_spawn>> model_spawns;
 
         /** @brief The host's subscriptions to the engine's event bus. */
         std::vector<core::subscription> bus_subscriptions;

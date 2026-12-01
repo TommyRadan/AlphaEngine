@@ -413,6 +413,36 @@ namespace
                                              }
                                              self.label("rotation").set_rotation(radians);
                                          });
+        // A clip is placed like a top-level widget: anchor, pivot, position and size, by default a 100 by 100 rect
+        // centred on its anchor's top-left corner; nil draws the widget unclipped again.
+        type["set_clip"] = [](const widget_ref& self, const sol::object& clip)
+        {
+            ui::element& element = self.resolve();
+            if (clip.get_type() == sol::type::lua_nil)
+            {
+                element.clear_clip();
+                return;
+            }
+            if (clip.get_type() != sol::type::table)
+            {
+                raise("widget:set_clip takes a table (anchor, pivot, position, size), or nil for no clip");
+            }
+            const sol::table props = clip.as<sol::table>();
+            math::vec2 anchor{0.0f, 0.0f};
+            math::vec2 pivot{0.0f, 0.0f};
+            if (const sol::object given = props["anchor"]; given.valid() && given.get_type() != sol::type::lua_nil)
+            {
+                anchor = anchor_of(given, "anchor");
+            }
+            if (const sol::object given = props["pivot"]; given.valid() && given.get_type() != sol::type::lua_nil)
+            {
+                pivot = anchor_of(given, "pivot");
+            }
+            const sol::optional<math::vec2> position = props["position"];
+            const sol::optional<math::vec2> size = props["size"];
+            element.set_clip(ui::layout_rect::anchored(
+                anchor, pivot, position.value_or(math::vec2{0.0f, 0.0f}), size.value_or(math::vec2{100.0f, 100.0f})));
+        };
         // Callbacks: a function, or nil to clear it. They belong to the behaviour whose hook sets them.
         const auto set_callback = [host](const widget_ref& self, const sol::object& function, bool click)
         {

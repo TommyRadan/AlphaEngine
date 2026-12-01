@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -340,5 +341,45 @@ namespace runtime
                 }
             },
             system_options{.order = engine_order::gltf_spawn, .while_paused = true});
+    }
+
+    std::optional<math::aabb> gltf_model_bounds(const rendering_engine::gltf_model& model)
+    {
+        const assets::gltf_document& document = model.document;
+        const auto local_matrix = [](const assets::gltf_node& node)
+        { return math::translate(node.translation) * math::to_mat4(node.rotation) * math::scale(node.scale); };
+        std::optional<math::aabb> bounds;
+        for (std::size_t n = 0; n < document.nodes.size(); ++n)
+        {
+            if (document.nodes[n].primitives.empty())
+            {
+                continue;
+            }
+            // The node's matrix in the file's own (+Y up) space, composed up the parent chain.
+            math::mat4 world = local_matrix(document.nodes[n]);
+            for (std::size_t parent = document.nodes[n].parent; parent != assets::gltf_npos;
+                 parent = document.nodes[parent].parent)
+            {
+                world = local_matrix(document.nodes[parent]) * world;
+            }
+            for (const std::size_t p : document.nodes[n].primitives)
+            {
+                if (p >= model.meshes.size() || model.meshes[p] == nullptr)
+                {
+                    continue;
+                }
+                const math::aabb& box = model.meshes[p]->bounds;
+                for (int corner = 0; corner < 8; ++corner)
+                {
+                    const math::vec3 local{(corner & 1) != 0 ? box.max.x : box.min.x,
+                                           (corner & 2) != 0 ? box.max.y : box.min.y,
+                                           (corner & 4) != 0 ? box.max.z : box.min.z};
+                    const math::vec4 transformed = world * math::vec4{local, 1.0f};
+                    const math::vec3 point = k_gltf_to_engine * math::vec3{transformed.x, transformed.y, transformed.z};
+                    bounds = bounds.has_value() ? math::merge(*bounds, point) : math::aabb{point, point};
+                }
+            }
+        }
+        return bounds;
     }
 } // namespace runtime
