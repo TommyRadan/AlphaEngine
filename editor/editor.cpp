@@ -30,6 +30,7 @@
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/engine.hpp>
+#include <runtime/node.hpp>
 #include <SDL3/SDL.h>
 
 namespace editor
@@ -180,6 +181,9 @@ namespace editor
         m_live = false;
         m_selection.reset();
         m_scene_view = scene_view_state{};
+        // The history goes with the editor; a command holding a deleted
+        // node destroys it as it goes.
+        m_edits = edit_state{};
         LOG_INF("editor: ImGui overlay shut down");
     }
 
@@ -263,6 +267,13 @@ namespace editor
             // before the dockspace fills what is left.
             draw_main_menu();
             ensure_scene_view();
+            handle_edit_shortcuts();
+        }
+        // A selection in the trash was deleted.
+        if (const runtime::node *selected = m_selection.get(), *trash = m_edits.trash.get();
+            selected != nullptr && trash != nullptr && is_in_trash(*selected, *trash))
+        {
+            m_selection.reset();
         }
         const ImGuiID dockspace_id = setup_dockspace();
         if (m_mode == editor_mode::standalone)
@@ -288,6 +299,8 @@ namespace editor
         {
             ImGui::ShowDemoWindow(&m_show.demo);
         }
+        // An edit the panels finished this frame becomes a command.
+        commit_edits(false);
     }
 
     std::unique_ptr<runtime::overlay> create_overlay()

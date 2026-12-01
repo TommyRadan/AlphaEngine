@@ -17,16 +17,22 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <imgui.h>
 #include <ImGuizmo.h>
 
 #include <core/log.hpp>
+#include <core/math/trs.hpp>
+#include <editor/command_stack.hpp>
 #include <editor/editor_camera.hpp>
+#include <editor/scene_commands.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/overlay.hpp>
+#include <runtime/reflection.hpp>
 
 namespace rendering_engine::gpu
 {
@@ -80,6 +86,42 @@ namespace editor
     };
 
     camera_rig find_active_camera(runtime::engine& engine);
+
+    /**
+     * @brief The undo history and the edits still in progress.
+     *
+     * A continuous edit — a gizmo drag, a dragged number in the Inspector —
+     * changes the node live, frame after frame, and becomes one command
+     * once no widget is active any more: the pose or value it started
+     * from, and the one it ended on (@ref editor_layer::commit_edits).
+     */
+    struct edit_state
+    {
+        // A pose edit in progress: the node and the pose it started from.
+        struct pending_pose
+        {
+            runtime::node_handle node;
+            core::math::trs before;
+        };
+
+        // A field edit in progress: the field, its value when the edit
+        // started and the latest value written.
+        struct pending_property
+        {
+            runtime::node_handle node;
+            property_target target;
+            runtime::field_value before;
+            runtime::field_value after;
+        };
+
+        command_stack history;
+        std::optional<pending_pose> pose;
+        std::vector<pending_property> properties;
+        // Where deleted nodes wait for an undo: an inactive node in the
+        // editor's scene. Empty in the overlay, which makes no structural
+        // edits.
+        runtime::node_handle trash;
+    };
 
     /** @brief Which of the optional panels are open; toggled from the FPS overlay's context menu. */
     struct panel_visibility
@@ -240,6 +282,36 @@ namespace editor
         // True for a scene the editor owns rather than the project.
         bool is_editor_scene(const runtime::scene& scene) const noexcept;
 
+        // -- Undo (edits.cpp) -----------------------------------------------
+
+        // The Edit menu's items: undo and redo, with what they would do.
+        void draw_edit_menu_items();
+        // Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z and Delete, while no text field
+        // takes the keys.
+        void handle_edit_shortcuts();
+        // Notes that @p node's pose is about to change, so the edit in
+        // progress starts from @p before.
+        void note_pose_edit(runtime::node& node, const core::math::trs& before);
+        // Notes that a field of @p node changed from @p before to @p after
+        // (written already); one edit until no widget is active.
+        void note_property_edit(runtime::node& node,
+                                const property_target& target,
+                                const runtime::field_value& before,
+                                const runtime::field_value& after);
+        // Records the edits in progress as commands once no widget or gizmo
+        // is active; with @p force, at once.
+        void commit_edits(bool force);
+        // Executes @p edit through the history, after the edits in progress.
+        void execute(std::unique_ptr<command> edit);
+        void undo();
+        void redo();
+        // Deletes @p node through the history (into the trash).
+        void delete_node(runtime::node& node);
+        // Creates a node under @p parent through the history and selects it.
+        void create_node(runtime::node& parent);
+        // True when structural edits can be undone: the trash exists.
+        bool can_edit_structure() const noexcept;
+
         // -- Panels, one file each ----------------------------------------
 
         // fps_overlay.cpp
@@ -250,6 +322,8 @@ namespace editor
 
         // hierarchy_panel.cpp
         void draw_node_row(runtime::node& node);
+        void draw_node_drag_and_drop(runtime::node& node);
+        void draw_node_context_menu(runtime::node& node);
         void draw_save_button(runtime::scene& scene, std::string_view name);
         void draw_hierarchy_window();
 
@@ -299,6 +373,7 @@ namespace editor
 
         editor_mode m_mode;
         scene_view_state m_scene_view;
+        edit_state m_edits;
 
         // Set once init succeeds, so every entry point early-outs when
         // ImGui is not live.
