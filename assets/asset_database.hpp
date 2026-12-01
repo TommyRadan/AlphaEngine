@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file asset_database.hpp
+ * @brief The asset database: a stable GUID for every asset under a
+ *        project's content root, kept in a @c .meta sidecar beside it, and
+ *        the GUID <-> path map that lets a reference survive a rename.
+ *
+ * **Meta files.** Every asset file @c <name> has a sidecar @c <name>.meta,
+ * a JSON object:
+ * @code
+ * {
+ *     "format": "alphaengine.meta",
+ *     "version": 1,
+ *     "guid": "3f2b6c0e9d8a47f1b2c3d4e5f6a7b8c9",
+ *     "importer": "texture",
+ *     "settings": {"color_space": "srgb", "mipmaps": true, "compression": "none"},
+ *     "source_hash": "9ae16a3b2f90404f"
+ * }
+ * @endcode
+ * @c guid is the asset's identity. @c importer names how the asset is
+ * imported, chosen from the file's extension when the meta is made (see
+ * @ref importer_for); @c settings are that importer's import settings,
+ * starting at its defaults (@ref default_import_settings) and edited by
+ * hand: a texture's colour space, mip generation and compression, a
+ * model's scale. They are carried as data for the cook step, which turns
+ * a source asset into its runtime form; loading a source asset directly
+ * does not read them. @c source_hash is the 64-bit FNV-1a digest of the
+ * asset file's bytes, as 16 lowercase hex digits, which is what tells a
+ * moved file from a new one (below). A key the format does not list is
+ * kept when the meta is rewritten.
+ *
+ * **Scanning.** @ref asset_database::scan walks the content root (hidden
+ * entries, whose name starts with a dot, are skipped) and, for every file
+ * whose extension an importer claims:
+ * - with a meta beside it, takes the GUID from the meta, refreshing its
+ *   @c source_hash when the file changed;
+ * - with a meta whose GUID another asset already holds — a file copied
+ *   together with its meta — gives the later one in path order a new GUID
+ *   (@ref scan_report::reassigned);
+ * - without a meta, looks for an orphaned meta (a meta whose asset file is
+ *   gone) with the same @c source_hash and importer: when exactly one
+ *   matches, the file was moved or renamed without its meta, so the meta
+ *   moves beside it and the GUID is kept (@ref scan_report::moved);
+ *   otherwise a new meta with a new GUID and the importer's default
+ *   settings is written (@ref scan_report::created).
+ * A meta left orphaned after that is reported (@ref scan_report::orphaned)
+ * and left on disk: it may belong to a file that is about to come back, and
+ * deleting it would lose its GUID. A file moved together with its meta
+ * needs none of this: the GUID travels in the meta.
+ *
+ * A database made read-only (a shipped build, whose content root may not
+ * be writable) writes nothing: it takes every GUID from the metas on disk,
+ * applies a detected move in memory only, and leaves a file without a meta
+ * out of the map, since any GUID it made up would not survive the run.
+ *
+ * Paths are relative to the content root, with @c / separators — the paths
+ * the VFS reads through the content-root mount — and compared exactly.
+ * Main-thread-only.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <core/guid.hpp>
+
+namespace assets
+{
+    /**
+     * @brief The importer that claims a file by its name, or an empty string
+     *        for a file that is not an asset (a meta file, a glTF's binary
+     *        buffer, anything with an extension no importer takes).
+     *
+     * By extension, ignoring case: @c texture (.png .jpg .jpeg .tga .bmp
+     * .ktx2), @c model (.gltf .glb), @c scene (.scene.json), @c prefab
+     * (.prefab.json), @c script (.lua), @c audio (.wav .ogg .mp3 .flac),
+     * @c font (.ttf .otf), @c shader (.glsl .vert .frag .comp .hlsl).
+     */
+    std::string importer_for(std::string_view file_name);
+
+    /**
+     * @brief The import settings a new meta starts with for @p importer: a
+     *        texture's @c color_space (@c "srgb"), @c mipmaps (true) and
+     *        @c compression (@c "none"); a model's @c scale (1); an empty
+     *        object for the rest.
+     */
+    nlohmann::json default_import_settings(std::string_view importer);
+
+    /** @brief One asset the database knows. */
+    struct asset_record
+    {
+        core::guid guid;
+        /** @brief Relative to the content root, with @c / separators. */
+        std::string path;
+        std::string importer;
+        nlohmann::json settings = nlohmann::json::object();
+    };
+
+    /** @brief What one @ref asset_database::scan found and did, each list in path order. */
+    struct scan_report
+    {
+        /** @brief Assets given a new meta (and GUID). */
+        std::vector<std::string> created;
+        /** @brief Assets found by content where an orphaned meta's file was: its meta moved beside them. */
+        std::vector<std::string> moved;
+        /** @brief Assets whose meta repeated a GUID another asset holds, given a new one. */
+        std::vector<std::string> reassigned;
+        /** @brief Meta files (relative paths) whose asset file is gone, left on disk. */
+        std::vector<std::string> orphaned;
+        /**
+         * @brief Meta files that are not valid meta documents. They are never
+         *        overwritten, since that would lose the GUID they hold; the
+         *        asset beside one stays out of the map until it is fixed or
+         *        removed.
+         */
+        std::vector<std::string> invalid;
+    };
+
+    /**
+     * @brief The GUID <-> path map of the assets under one content root,
+     *        built from their meta files by @ref scan.
+     */
+    struct asset_database
+    {
+        /**
+         * @brief A database over the directory @p root, empty until
+         *        @ref scan; @p writable says whether a scan may write meta
+         *        files (see the file comment).
+         */
+        explicit asset_database(std::filesystem::path root, bool writable = true);
+
+        /**
+         * @brief Rebuilds the map from the files under the root, creating,
+         *        moving and refreshing meta files as the file comment
+         *        describes (when writable), and returns what it did. A root
+         *        that does not exist scans as empty. Problems writing a meta
+         *        are logged and leave that asset out of the map.
+         */
+        scan_report scan();
+
+        /** @brief The asset @p id names, or @c nullptr. */
+        const asset_record* find(const core::guid& id) const;
+
+        /** @brief The asset at @p path (relative, @c / separators), or @c nullptr. */
+        const asset_record* find(std::string_view path) const;
+
+        /** @brief The path of the asset @p id names, or @c std::nullopt. */
+        std::optional<std::string> path_of(const core::guid& id) const;
+
+        /** @brief The GUID of the asset at @p path, or @c std::nullopt. */
+        std::optional<core::guid> guid_of(std::string_view path) const;
+
+        /** @brief Every asset, in path order. */
+        const std::vector<asset_record>& records() const noexcept
+        {
+            return m_records;
+        }
+
+        /** @brief The directory the database scans. */
+        const std::filesystem::path& root() const noexcept
+        {
+            return m_root;
+        }
+
+        /** @brief Whether a scan may write meta files. */
+        bool writable() const noexcept
+        {
+            return m_writable;
+        }
+
+    private:
+        std::filesystem::path m_root;
+        bool m_writable;
+        std::vector<asset_record> m_records;
+        std::unordered_map<core::guid, std::size_t> m_by_guid;
+        std::unordered_map<std::string, std::size_t> m_by_path;
+    };
+
+    /** @brief The file name of @p asset_path's meta: the path with @c ".meta" appended. */
+    std::filesystem::path meta_path_for(const std::filesystem::path& asset_path);
+
+    /**
+     * @brief The digest a meta's @c source_hash holds for @p bytes (FNV-1a
+     *        64), as 16 lowercase hex digits.
+     *
+     * A carriage return right before a line feed is left out of the digest,
+     * so a text asset that git checks out with CRLF line endings on one
+     * machine and LF on another has one hash, and its committed meta does
+     * not change from one checkout to the other.
+     */
+    std::string source_hash_of(std::string_view bytes);
+} // namespace assets

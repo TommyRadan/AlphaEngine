@@ -12,6 +12,7 @@ target_sources(alpha_tests PRIVATE
     app/project_tests.cpp
     app/public_api_tests.cpp
     assets/gltf_importer_tests.cpp
+    assets/asset_database_tests.cpp
     assets/glyph_cache_tests.cpp
     assets/mesh_generators_tests.cpp
     assets/png_encode_tests.cpp

@@ -7,6 +7,8 @@
 # generators, with no dependency on the renderer, the GPU device or the
 # runtime.
 target_sources(alpha_assets PRIVATE
+    asset_database.cpp
+    asset_database.hpp
     cache_key.hpp
     color.hpp
     gltf_importer.cpp

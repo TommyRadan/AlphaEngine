@@ -59,7 +59,7 @@ Each module builds as a static library: `alpha_core` (`core/`), `alpha_platform`
 
 - **`core`** (`alpha_core`) — the foundation, in plain C++ with no SDL: math, logging, settings, time, pools, the event bus, the job pool, input, the audio mixer, the VFS and the OS services core needs. See `core/CLAUDE.md`.
 - **`platform`** (`alpha_platform`) — the OS through SDL3: the window and its event pump, the audio device, paths, log sinks and dynamic libraries. See `platform/CLAUDE.md`.
-- **`assets`** (`alpha_assets`) — CPU decoders and importers (images, KTX2, fonts, meshes, mesh generators, glTF), with no GPU or renderer dependency. See `assets/CLAUDE.md`.
+- **`assets`** (`alpha_assets`) — CPU decoders and importers (images, KTX2, fonts, meshes, mesh generators, glTF) and the asset database (a GUID per asset in a `.meta` sidecar), with no GPU or renderer dependency. See `assets/CLAUDE.md`.
 - **`runtime`** (`alpha_world`) — the composition root and world model: the engine, the scheduler and the frame, scenes, nodes, components and behaviours, render extraction, serialization and reflection, physics, animation and Lua scripting. See `runtime/CLAUDE.md`.
 - **`rendering_engine`** (`alpha_render`) — the renderer, the render world and its proxies, the pass list and resource store, materials, renderables, the asset cache, debug drawing, lighting and cameras. See `rendering_engine/CLAUDE.md`.
 - **`rendering_engine/gpu`** (`alpha_rhi`) — the backend-agnostic RHI, the Vulkan backend, shader compilation and lookup. See `rendering_engine/gpu/CLAUDE.md`.

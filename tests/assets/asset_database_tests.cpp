@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <assets/asset_database.hpp>
+#include <core/guid.hpp>
+#include <core/log.hpp>
+#include <tests/support/test_support.hpp>
+
+namespace
+{
+    // The document of the meta file beside @p asset in @p directory.
+    nlohmann::json meta_of(const tests::temporary_directory& directory, const std::string& asset)
+    {
+        return nlohmann::json::parse(tests::read_file(directory.path() / (asset + ".meta")));
+    }
+
+    core::guid guid_in_meta(const tests::temporary_directory& directory, const std::string& asset)
+    {
+        return core::guid::parse(meta_of(directory, asset)["guid"].get<std::string>()).value();
+    }
+
+    // Moves @p from to @p to inside @p directory, creating @p to's directory.
+    void move_file(const tests::temporary_directory& directory, const std::string& from, const std::string& to)
+    {
+        const std::filesystem::path target = directory.path() / to;
+        std::filesystem::create_directories(target.parent_path());
+        std::filesystem::rename(directory.path() / from, target);
+    }
+
+    // A scan with the log kept to errors: moves and orphans are warned about by design.
+    assets::scan_report quiet_scan(assets::asset_database& database)
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        return database.scan();
+    }
+} // namespace
+
+TEST_CASE("asset database: importers are chosen by extension, and only asset files are claimed")
+{
+    CHECK(assets::importer_for("textures/brick.PNG") == "texture");
+    CHECK(assets::importer_for("sky.ktx2") == "texture");
+    CHECK(assets::importer_for("models/duck.glb") == "model");
+    CHECK(assets::importer_for("models/duck.gltf") == "model");
+    CHECK(assets::importer_for("scenes/start.scene.json") == "scene");
+    CHECK(assets::importer_for("crate.prefab.json") == "prefab");
+    CHECK(assets::importer_for("scripts/bob.lua") == "script");
+    CHECK(assets::importer_for("sfx/hit.wav") == "audio");
+    CHECK(assets::importer_for("fonts/inter.ttf") == "font");
+    CHECK(assets::importer_for("shaders/blur.frag") == "shader");
+    CHECK(assets::importer_for("brick.png.meta").empty());
+    CHECK(assets::importer_for("models/duck.bin").empty());
+    CHECK(assets::importer_for("settings.json").empty());
+    CHECK(assets::importer_for("README").empty());
+
+    CHECK(assets::default_import_settings("texture") ==
+          nlohmann::json{{"color_space", "srgb"}, {"mipmaps", true}, {"compression", "none"}});
+    CHECK(assets::default_import_settings("model") == nlohmann::json{{"scale", 1.0}});
+    CHECK(assets::default_import_settings("script") == nlohmann::json::object());
+}
+
+TEST_CASE("asset database: the source hash tells contents apart and ignores CRLF line endings")
+{
+    CHECK(assets::source_hash_of("").size() == 16);
+    CHECK(assets::source_hash_of("brick") != assets::source_hash_of("brisk"));
+    CHECK(assets::source_hash_of("one\r\ntwo\r\n") == assets::source_hash_of("one\ntwo\n"));
+    CHECK(assets::source_hash_of("one\rtwo") != assets::source_hash_of("onetwo"));
+    CHECK(assets::source_hash_of("\r") != assets::source_hash_of(""));
+}
+
+TEST_CASE("asset database: a scan gives every asset a meta file and a GUID, and a second scan keeps them")
+{
+    tests::temporary_directory directory;
+    directory.write_file("textures/brick.png", "brick pixels");
+    directory.write_file("models/duck.glb", "duck bytes");
+    directory.write_file("models/duck.bin", "not an asset");
+    directory.write_file("notes.txt", "not an asset either");
+    directory.write_file(".hidden/secret.png", "skipped");
+
+    assets::asset_database database{directory.path()};
+    const assets::scan_report first = quiet_scan(database);
+    CHECK(first.created == std::vector<std::string>{"models/duck.glb", "textures/brick.png"});
+    REQUIRE(database.records().size() == 2);
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "models/duck.bin.meta"));
+    CHECK_FALSE(std::filesystem::exists(directory.path() / ".hidden/secret.png.meta"));
+
+    const nlohmann::json meta = meta_of(directory, "textures/brick.png");
+    CHECK(meta["format"] == "alphaengine.meta");
+    CHECK(meta["version"] == 1);
+    CHECK(meta["importer"] == "texture");
+    CHECK(meta["settings"] == assets::default_import_settings("texture"));
+    CHECK(meta["source_hash"] == assets::source_hash_of("brick pixels"));
+
+    const core::guid brick = guid_in_meta(directory, "textures/brick.png");
+    CHECK(database.guid_of("textures/brick.png") == brick);
+    CHECK(database.path_of(brick) == "textures/brick.png");
+    REQUIRE(database.find(brick) != nullptr);
+    CHECK(database.find(brick)->importer == "texture");
+    CHECK(database.find("textures/brick.png") == database.find(brick));
+    CHECK(database.find(core::guid::generate()) == nullptr);
+
+    const std::string meta_text = tests::read_file(directory.path() / "textures/brick.png.meta");
+    assets::asset_database again{directory.path()};
+    const assets::scan_report second = quiet_scan(again);
+    CHECK(second.created.empty());
+    CHECK(again.guid_of("textures/brick.png") == brick);
+    CHECK(tests::read_file(directory.path() / "textures/brick.png.meta") == meta_text);
+}
+
+TEST_CASE("asset database: an asset renamed or moved together with its meta keeps its GUID")
+{
+    tests::temporary_directory directory;
+    directory.write_file("textures/brick.png", "brick pixels");
+    assets::asset_database database{directory.path()};
+    quiet_scan(database);
+    const core::guid brick = database.guid_of("textures/brick.png").value();
+
+    move_file(directory, "textures/brick.png", "walls/old_brick.png");
+    move_file(directory, "textures/brick.png.meta", "walls/old_brick.png.meta");
+    const assets::scan_report report = quiet_scan(database);
+    CHECK(report.created.empty());
+    CHECK(report.moved.empty());
+    CHECK(database.path_of(brick) == "walls/old_brick.png");
+    CHECK_FALSE(database.guid_of("textures/brick.png").has_value());
+}
+
+TEST_CASE("asset database: an asset renamed or moved without its meta is found by its content and keeps its GUID")
+{
+    tests::temporary_directory directory;
+    directory.write_file("textures/brick.png", "brick pixels");
+    directory.write_file("models/duck.glb", "duck bytes");
+    assets::asset_database database{directory.path()};
+    quiet_scan(database);
+    const core::guid brick = database.guid_of("textures/brick.png").value();
+    const core::guid duck = database.guid_of("models/duck.glb").value();
+
+    // A hand-edited setting travels with the GUID.
+    {
+        nlohmann::json meta = meta_of(directory, "textures/brick.png");
+        meta["settings"]["color_space"] = "linear";
+        directory.write_file("textures/brick.png.meta", meta.dump(4));
+    }
+
+    move_file(directory, "textures/brick.png", "walls/brick_wall.png");
+    move_file(directory, "models/duck.glb", "models/rubber_duck.glb");
+    const assets::scan_report report = quiet_scan(database);
+    CHECK(report.moved == std::vector<std::string>{"models/rubber_duck.glb", "walls/brick_wall.png"});
+    CHECK(report.created.empty());
+    CHECK(report.orphaned.empty());
+    CHECK(database.path_of(brick) == "walls/brick_wall.png");
+    CHECK(database.path_of(duck) == "models/rubber_duck.glb");
+    CHECK(database.find(brick)->settings["color_space"] == "linear");
+    CHECK(guid_in_meta(directory, "walls/brick_wall.png") == brick);
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "textures/brick.png.meta"));
+}
+
+TEST_CASE("asset database: an edited asset keeps its GUID and its meta's hash follows the content")
+{
+    tests::temporary_directory directory;
+    directory.write_file("brick.png", "brick pixels");
+    assets::asset_database database{directory.path()};
+    quiet_scan(database);
+    const core::guid brick = database.guid_of("brick.png").value();
+
+    directory.write_file("brick.png", "repainted brick pixels");
+    quiet_scan(database);
+    CHECK(database.guid_of("brick.png") == brick);
+    CHECK(meta_of(directory, "brick.png")["source_hash"] == assets::source_hash_of("repainted brick pixels"));
+
+    // Then moved without its meta: found by the refreshed hash.
+    move_file(directory, "brick.png", "wall.png");
+    const assets::scan_report report = quiet_scan(database);
+    CHECK(report.moved == std::vector<std::string>{"wall.png"});
+    CHECK(database.guid_of("wall.png") == brick);
+}
+
+TEST_CASE("asset database: a copy made together with its meta gets a GUID of its own")
+{
+    tests::temporary_directory directory;
+    directory.write_file("a/brick.png", "brick pixels");
+    assets::asset_database database{directory.path()};
+    quiet_scan(database);
+    const core::guid brick = database.guid_of("a/brick.png").value();
+
+    std::filesystem::create_directories(directory.path() / "b");
+    std::filesystem::copy_file(directory.path() / "a/brick.png", directory.path() / "b/brick.png");
+    std::filesystem::copy_file(directory.path() / "a/brick.png.meta", directory.path() / "b/brick.png.meta");
+    const assets::scan_report report = quiet_scan(database);
+    CHECK(report.reassigned == std::vector<std::string>{"b/brick.png"});
+    CHECK(database.guid_of("a/brick.png") == brick);
+    const std::optional<core::guid> copy = database.guid_of("b/brick.png");
+    REQUIRE(copy.has_value());
+    CHECK(*copy != brick);
+    CHECK(guid_in_meta(directory, "b/brick.png") == *copy);
+}
+
+TEST_CASE("asset database: a meta whose asset is gone is reported and left; an ambiguous match makes a new GUID")
+{
+    tests::temporary_directory directory;
+    directory.write_file("one.png", "same pixels");
+    directory.write_file("two.png", "same pixels");
+    assets::asset_database database{directory.path()};
+    quiet_scan(database);
+    const core::guid one = database.guid_of("one.png").value();
+    const core::guid two = database.guid_of("two.png").value();
+
+    // Both moved without their metas: their content cannot tell them apart.
+    move_file(directory, "one.png", "x/one.png");
+    move_file(directory, "two.png", "x/two.png");
+    const assets::scan_report report = quiet_scan(database);
+    CHECK(report.moved.empty());
+    CHECK(report.created == std::vector<std::string>{"x/one.png", "x/two.png"});
+    CHECK(report.orphaned == std::vector<std::string>{"one.png.meta", "two.png.meta"});
+    CHECK(std::filesystem::exists(directory.path() / "one.png.meta"));
+    CHECK(database.guid_of("x/one.png") != one);
+    CHECK(database.guid_of("x/two.png") != two);
+    CHECK_FALSE(database.path_of(one).has_value());
+}
+
+TEST_CASE("asset database: a read-only database writes nothing and maps only the assets that have a meta")
+{
+    tests::temporary_directory directory;
+    directory.write_file("brick.png", "brick pixels");
+    directory.write_file("duck.glb", "duck bytes");
+    {
+        assets::asset_database writer{directory.path()};
+        quiet_scan(writer);
+    }
+    const core::guid brick = guid_in_meta(directory, "brick.png");
+    directory.write_file("new.png", "new pixels");
+    move_file(directory, "duck.glb", "rubber_duck.glb");
+    const core::guid duck = core::guid::parse(meta_of(directory, "duck.glb")["guid"].get<std::string>()).value();
+
+    assets::asset_database reader{directory.path(), false};
+    const assets::scan_report report = quiet_scan(reader);
+    CHECK(report.created.empty());
+    CHECK(report.moved == std::vector<std::string>{"rubber_duck.glb"});
+    CHECK(reader.guid_of("brick.png") == brick);
+    CHECK(reader.guid_of("rubber_duck.glb") == duck);
+    CHECK_FALSE(reader.guid_of("new.png").has_value());
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "new.png.meta"));
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "rubber_duck.glb.meta"));
+    CHECK(std::filesystem::exists(directory.path() / "duck.glb.meta"));
+}
+
+TEST_CASE("asset database: invalid meta files are ignored, unknown keys are kept, a missing root scans empty")
+{
+    tests::temporary_directory directory;
+    directory.write_file("brick.png", "brick pixels");
+    directory.write_file("brick.png.meta", "{ not json");
+    directory.write_file("duck.glb", "duck bytes");
+    const std::string guid_text = core::guid::generate().to_string();
+    directory.write_file("duck.glb.meta",
+                         R"({"format": "alphaengine.meta", "version": 1, "guid": ")" + guid_text +
+                             R"(", "importer": "model", "settings": {"scale": 0.01}, "author": "someone"})");
+
+    assets::asset_database database{directory.path()};
+    const assets::scan_report report = quiet_scan(database);
+    CHECK(report.invalid == std::vector<std::string>{"brick.png.meta"});
+    // The invalid meta is left as it is, and its asset out of the map, rather than losing the GUID it may hold.
+    CHECK(report.created.empty());
+    CHECK(tests::read_file(directory.path() / "brick.png.meta") == "{ not json");
+    CHECK_FALSE(database.guid_of("brick.png").has_value());
+    const nlohmann::json duck = meta_of(directory, "duck.glb");
+    CHECK(duck["guid"] == guid_text);
+    CHECK(duck["author"] == "someone");
+    CHECK(duck["settings"]["scale"] == 0.01);
+    CHECK(duck["source_hash"] == assets::source_hash_of("duck bytes"));
+    CHECK(database.find(core::guid::parse(guid_text).value())->settings["scale"] == 0.01);
+
+    assets::asset_database missing{directory.path() / "nowhere"};
+    CHECK(quiet_scan(missing).created.empty());
+    CHECK(missing.records().empty());
+}
