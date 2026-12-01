@@ -98,7 +98,32 @@
  * - a scene (@c node:scene()) — @c root, @c create_node([name[, parent]]),
  *   @c destroy_node(node) (deferred, like @c scene::destroy_node),
  *   @c find(name), @c valid().
- * - components — a light: @c kind, @c color, @c intensity,
+ * - components by type — @c node:add_component(type[, fields]) adds a
+ *   component of the type registered under the name @p type (the name a
+ *   scene file uses: @c "light", @c "camera", @c "mesh", @c "rigidbody",
+ *   @c "collider", @c "audio_source", ... and any a game module
+ *   registers), with the registered fields @p fields names set before it
+ *   attaches, and returns a handle to it (an error when the node already
+ *   has one); @c get_component(type) (@c nil when it has none),
+ *   @c has_component(type), @c remove_component(type) (deferred from a
+ *   hook, like @c scene::defer_remove_component; false when it had none)
+ *   and @c components() (the registered names of the node's components).
+ *   A handle reads and writes the type's registered fields by name, each
+ *   as its kind: numbers, booleans, strings (also for an asset reference),
+ *   the math types (a colour is a @c vec3 or @c vec4), an enumeration by
+ *   its value's name, an object (a material) as a table naming its type
+ *   under @c type, e.g.
+ *   @c { type = "standard", base_color = vec4(1, 0, 0, 1) }; a field
+ *   that applies only before attaching (a light's @c kind, a mesh's
+ *   @c mesh) can only be given to @c add_component. It also has
+ *   @c type, @c node and @c valid(), and, for a rigidbody,
+ *   @c add_force(f), @c add_force_at(f, p), @c add_torque(t),
+ *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
+ *   @c wake_up() and @c is_sleeping(); for an audio source, @c play(),
+ *   @c stop() and @c is_playing(). A value of the wrong kind, a field the
+ *   type does not have and a field that does not apply to the component
+ *   (a directional light's @c range) are errors.
+ * - typed component handles — a light: @c kind, @c color, @c intensity,
  *   @c cast_shadow, @c range, @c inner_angle, @c outer_angle (where the
  *   kind has them); a camera: @c priority, @c main, and for a perspective
  *   camera @c field_of_view, @c near_clip, @c far_clip; a rigidbody:
