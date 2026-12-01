@@ -3,5 +3,5 @@
     "version": 1,
     "name": "Fog",
     "content_root": "../../content",
-    "modules": ["camera", "exit", "fog_demo"]
+    "startup_scene": "scenes/fog.scene.json"
 }

@@ -3,5 +3,5 @@
     "version": 1,
     "name": "Skybox",
     "content_root": "../../content",
-    "modules": ["camera", "exit", "skybox_demo"]
+    "startup_scene": "scenes/skybox.scene.json"
 }

@@ -19,7 +19,6 @@
 #   custom_material_demo  a material type the module defines itself, with
 #                 shader assets from the content: spheres with rim light
 #                 and a scrolling pattern, each with an instance of its own
-#   fog_demo      Blinn-Phong spheres receding into linear distance fog
 #   gltf_demo     the .gltf / .glb named by the ALPHAENGINE_GLTF environment
 #                 variable, loaded through the glTF importer and framed
 #   instanced_demo  a lattice of cubes in one instanced draw call
@@ -33,7 +32,6 @@
 #   shadow_atlas_demo  shadow-casting point and spot lights moving over a
 #                 plaza of pillars and crates, each in tiles of the
 #                 shadow atlas
-#   skybox_demo   a procedural sky and an IBL-lit sphere grid
 #   ui_clip_demo  a scroll view: coloured UI rows scrolling through a
 #                 viewport they are clipped to
 #   views_demo    several cameras per frame: a security camera rendering
@@ -42,7 +40,6 @@ target_sources(alpha_game PRIVATE
     camera_module.cpp
     custom_material_demo_module.cpp
     exit_module.cpp
-    fog_demo_module.cpp
     gltf_demo_module.cpp
     instanced_demo_module.cpp
     line_demo_module.cpp
@@ -53,7 +50,6 @@ target_sources(alpha_game PRIVATE
     post_tint_demo_module.cpp
     shadow_atlas_demo_module.cpp
     shadow_demo_module.cpp
-    skybox_demo_module.cpp
     ui_clip_demo_module.cpp
     ui_demo_module.cpp
     views_demo_module.cpp
