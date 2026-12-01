@@ -174,7 +174,9 @@ jobs:
   # glslang, ImGui, and every game module the projects under projects/
   # run), the demo target (alpha_demos) and the unit tests (alpha_tests)
   # with GCC and with Clang + libc++ on Linux, then run the unit tests,
-  # which need no window or GPU. The engine binary itself is not run here
+  # which need no window or GPU. The distribution's Vulkan package has no
+  # DXC, so CMake fetches the pinned release cmake/dxc.cmake names, as in
+  # every Linux job. The engine binary itself is not run here
   # — see the smoke job below for that — so this job proves that the tree
   # compiles, links and passes its unit tests on both Linux toolchains;
   # with only the MSVC matrix a Linux-only breakage would keep CI green.
@@ -632,7 +634,9 @@ jobs:
   # unconditional build dependency. The SDK comes from the LunarG installer
   # at a pinned version so the job is reproducible; CMake's find_package(Vulkan)
   # picks it up through the VULKAN_SDK environment variable. glslang is fetched
-  # from source by CMake for the Vulkan backend's shader compile. The Khronos
+  # from source by CMake for the Vulkan backend's GLSL compile; DXC, the HLSL
+  # compiler, is the SDK's, and its dxcompiler.dll is copied beside the
+  # executable and installed with it (cmake/dxc.cmake). The Khronos
   # validation layer is staged alongside the executable so reviewers can run
   # with VK validation enabled without a system-wide SDK install.
   #
@@ -843,7 +847,7 @@ jobs:
         run: |
           cmake --install build --prefix install-test
           if ($LASTEXITCODE -ne 0) { throw "cmake --install failed" }
-          $expected = @("AlphaEngine.exe", "project.json", "content", "projects\showcase\project.json")
+          $expected = @("AlphaEngine.exe", "dxcompiler.dll", "project.json", "content", "projects\showcase\project.json")
           if ("${{ matrix.configuration }}" -ne "Release") {
             $expected += "VkLayer_khronos_validation.json"
           } else {
@@ -867,6 +871,7 @@ jobs:
           name: AlphaEngine-windows-Debug
           path: |
             Binaries/AlphaEngine.exe
+            Binaries/dxcompiler.dll
             Binaries/VkLayer_khronos_validation.dll
             Binaries/VkLayer_khronos_validation.json
           if-no-files-found: error
@@ -877,7 +882,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AlphaEngine-windows-Release
-          path: Binaries/AlphaEngine.exe
+          path: |
+            Binaries/AlphaEngine.exe
+            Binaries/dxcompiler.dll
           if-no-files-found: error
           retention-days: 14
 
@@ -886,7 +893,7 @@ jobs:
   # macOS runner, building AlphaEngine, every demo executable
   # (alpha_demos) and the unit tests (alpha_tests), then running the unit
   # tests. The Vulkan backend links the Vulkan loader of the LunarG macOS
-  # SDK, which also carries MoltenVK; this job builds against it but does
+  # SDK, which also carries MoltenVK and DXC, the HLSL compiler; this job builds against it but does
   # not run the engine binaries. It keeps the tree compiling and linking
   # with Apple Clang and the macOS SDK, so a portability break in shared
   # code fails CI on the push that makes it.
