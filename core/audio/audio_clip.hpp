@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include <core/memory_tracking.hpp>
+
 namespace core
 {
     /**
@@ -40,5 +42,10 @@ namespace core
         // @ref audio::load_clip decoded it from, or empty for a clip built
         // in memory. A scene file names the clip's file through it.
         std::string key;
+
+        // The bytes of @c samples, charged to the audio tag of core::memory
+        // while the clip lives. @ref audio::load_clip sets it; a clip built
+        // in memory is counted only if its builder sets it too.
+        memory::tracked_block accounted;
     };
 } // namespace core

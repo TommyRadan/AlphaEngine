@@ -13,6 +13,7 @@
 #include <core/event_engine.hpp>
 #include <core/job_pool.hpp>
 #include <core/math/vec3.hpp>
+#include <core/memory_tracking.hpp>
 #include <rendering_engine/debug_draw/debug_draw.hpp>
 #include <rendering_engine/debug_draw/draw_list.hpp>
 #include <rendering_engine/render_world.hpp>
@@ -272,3 +273,17 @@ TEST_CASE("physics: a world steps on the job pool it is given and starts no thre
     scene.quit();
 }
 #endif
+
+TEST_CASE("physics: what Jolt allocates is charged to the physics tag and returned when the world goes")
+{
+    core::event_bus events;
+    core::job_pool jobs;
+    const std::int64_t before = core::memory::stats(core::memory::tag::physics).bytes;
+    {
+        runtime::physics::world world;
+        world.init(&events, jobs);
+        CHECK(core::memory::stats(core::memory::tag::physics).bytes > before);
+        world.quit();
+    }
+    CHECK(core::memory::stats(core::memory::tag::physics).bytes == before);
+}
