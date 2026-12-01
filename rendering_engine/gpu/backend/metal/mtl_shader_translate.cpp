@@ -11,6 +11,64 @@
 
 namespace rendering_engine::gpu::backend::metal
 {
+    uint32_t msl_entry_buffer_indices(std::string_view source, std::string_view entry_point)
+    {
+        // The entry point's declaration is the line that opens with its
+        // stage qualifier and names it before its parameter list.
+        size_t line = 0;
+        size_t open = std::string_view::npos;
+        while (line < source.size())
+        {
+            const size_t end = std::min(source.find('\n', line), source.size());
+            const std::string_view text = source.substr(line, end - line);
+            const bool qualified =
+                text.starts_with("vertex ") || text.starts_with("fragment ") || text.starts_with("kernel ");
+            const size_t name = text.find(std::string{entry_point} + "(");
+            if (qualified && name != std::string_view::npos)
+            {
+                open = line + name + entry_point.size();
+                break;
+            }
+            line = end + 1;
+        }
+        if (open == std::string_view::npos)
+        {
+            return 0;
+        }
+        // The parameters run to the parenthesis that closes the list.
+        int depth = 0;
+        size_t close = open;
+        for (; close < source.size(); ++close)
+        {
+            if (source[close] == '(')
+            {
+                ++depth;
+            }
+            else if (source[close] == ')' && --depth == 0)
+            {
+                break;
+            }
+        }
+        const std::string_view parameters = source.substr(open, close - open);
+        constexpr std::string_view marker = "[[buffer(";
+        uint32_t indices = 0;
+        for (size_t at = parameters.find(marker); at != std::string_view::npos; at = parameters.find(marker, at + 1))
+        {
+            uint32_t index = 0;
+            size_t digit = at + marker.size();
+            while (digit < parameters.size() && parameters[digit] >= '0' && parameters[digit] <= '9')
+            {
+                index = index * 10 + static_cast<uint32_t>(parameters[digit] - '0');
+                ++digit;
+            }
+            if (index < 32)
+            {
+                indices |= 1u << index;
+            }
+        }
+        return indices;
+    }
+
     namespace
     {
         std::optional<spv::ExecutionModel> execution_model(shader_stage stage)
@@ -185,6 +243,7 @@ namespace rendering_engine::gpu::backend::metal
                 }
             }
             shader.needs_buffer_sizes = compiler.needs_buffer_size_buffer();
+            shader.buffer_indices = msl_entry_buffer_indices(shader.source, shader.entry_point);
             return shader;
         }
         catch (const std::exception& failure)

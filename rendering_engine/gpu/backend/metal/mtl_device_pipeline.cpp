@@ -363,10 +363,12 @@ namespace rendering_engine::gpu::backend::metal
         msl_shader info{};
         record.vertex = make_function(*vertex, record.groups, &info);
         record.needs_buffer_sizes = info.needs_buffer_sizes;
+        record.vertex_buffer_indices = info.buffer_indices;
         if (record.vertex != nullptr && fragment != nullptr)
         {
             record.fragment = make_function(*fragment, record.groups, &info);
             record.needs_buffer_sizes = record.needs_buffer_sizes || info.needs_buffer_sizes;
+            record.fragment_buffer_indices = info.buffer_indices;
         }
         if (record.vertex == nullptr || (fragment != nullptr && record.fragment == nullptr))
         {
@@ -399,7 +401,7 @@ namespace rendering_engine::gpu::backend::metal
         const bool strides_known = !has_draw_time_stride(descriptor);
         for (const attachment_formats& formats : descriptor.attachments)
         {
-            if (strides_known && compile_variant(record, formats) != nullptr)
+            if (strides_known && compile_variant(record, formats, descriptor_strides(record)) != nullptr)
             {
                 ++m_compile_stats.compiled_ahead;
             }
@@ -408,7 +410,8 @@ namespace rendering_engine::gpu::backend::metal
         {
             for (const attachment_formats& formats : m_prewarm)
             {
-                if (pipeline_prewarms_for(descriptor, formats) && compile_variant(record, formats) != nullptr)
+                if (pipeline_prewarms_for(descriptor, formats) &&
+                    compile_variant(record, formats, descriptor_strides(record)) != nullptr)
                 {
                     ++m_compile_stats.compiled_ahead;
                 }
@@ -418,16 +421,37 @@ namespace rendering_engine::gpu::backend::metal
         return pipeline{m_pipelines.insert(std::move(record))};
     }
 
-    MTL::RenderPipelineState* mtl_device::compile_variant(mtl_pipeline& record, const attachment_formats& formats)
+    vertex_strides mtl_device::descriptor_strides(const mtl_pipeline& record)
+    {
+        vertex_strides strides{};
+        for (size_t slot = 0; slot < record.descriptor.vertex_buffers.size() && slot < strides.size(); ++slot)
+        {
+            strides[slot] = record.descriptor.vertex_buffers[slot].stride;
+        }
+        return strides;
+    }
+
+    MTL::RenderPipelineState*
+    mtl_device::compile_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides)
     {
         for (const mtl_pipeline_variant& variant : record.variants)
         {
-            if (same_attachment_formats(variant.formats, formats))
+            if (same_attachment_formats(variant.formats, formats) && variant.strides == strides)
             {
                 return variant.state;
             }
         }
         const pipeline_descriptor& descriptor = record.descriptor;
+        for (size_t slot = 0; slot < descriptor.vertex_buffers.size() && slot < strides.size(); ++slot)
+        {
+            if (strides[slot] == 0)
+            {
+                LOG_ERR("metal: a draw left vertex buffer slot %zu without a stride; set_vertex_buffer gives a "
+                        "pipeline that declares none its stride",
+                        slot);
+                return nullptr;
+            }
+        }
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
         MTL::RenderPipelineDescriptor* const state = MTL::RenderPipelineDescriptor::alloc()->init();
         state->setVertexFunction(record.vertex);
@@ -443,7 +467,7 @@ namespace rendering_engine::gpu::backend::metal
                 const vertex_buffer_layout& buffer_layout = descriptor.vertex_buffers[slot];
                 const auto index = static_cast<NS::UInteger>(vertex_buffer_base_index + slot);
                 MTL::VertexBufferLayoutDescriptor* const layout = vertex->layouts()->object(index);
-                layout->setStride(buffer_layout.stride);
+                layout->setStride(strides[slot]);
                 layout->setStepFunction(buffer_layout.step_mode == vertex_step_mode::instance
                                             ? MTL::VertexStepFunctionPerInstance
                                             : MTL::VertexStepFunctionPerVertex);
@@ -490,7 +514,7 @@ namespace rendering_engine::gpu::backend::metal
         }
         else
         {
-            record.variants.push_back({formats, compiled});
+            record.variants.push_back({formats, strides, compiled});
             if (m_archive != nullptr)
             {
                 NS::Error* archive_error = nullptr;
@@ -509,16 +533,17 @@ namespace rendering_engine::gpu::backend::metal
         return compiled;
     }
 
-    MTL::RenderPipelineState* mtl_device::pipeline_variant(mtl_pipeline& record, const attachment_formats& formats)
+    MTL::RenderPipelineState*
+    mtl_device::pipeline_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides)
     {
         for (const mtl_pipeline_variant& variant : record.variants)
         {
-            if (same_attachment_formats(variant.formats, formats))
+            if (same_attachment_formats(variant.formats, formats) && variant.strides == strides)
             {
                 return variant.state;
             }
         }
-        MTL::RenderPipelineState* const compiled = compile_variant(record, formats);
+        MTL::RenderPipelineState* const compiled = compile_variant(record, formats, strides);
         if (compiled != nullptr)
         {
             ++m_compile_stats.compiled_while_recording;
@@ -560,6 +585,7 @@ namespace rendering_engine::gpu::backend::metal
         }
         record.workgroup_size = info.workgroup_size;
         record.needs_buffer_sizes = info.needs_buffer_sizes;
+        record.compute_buffer_indices = info.buffer_indices;
         MTL::ComputePipelineDescriptor* const state = MTL::ComputePipelineDescriptor::alloc()->init();
         state->setComputeFunction(function);
         if (m_archive != nullptr)

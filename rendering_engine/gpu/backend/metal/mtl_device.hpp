@@ -32,16 +32,13 @@
  *
  * @section mtl_stage Coverage
  *
- * The device creates every resource for real: buffers (a @c stream_data
- * buffer in shared memory, every other one private and written through
- * the transfer batch), textures and their uploads, mips and readback,
- * samplers through the sampler cache, memory heaps, render targets, bind
- * groups as argument buffers, and graphics and compute pipeline states
- * from the SPIR-V the engine compiles (mtl_shader_translate.hpp), cached
- * in a binary archive. Every render pass is begun with its attachments'
- * load and store actions, and copies are encoded; the draws and dispatches
- * recorded inside the passes are accepted and dropped, so the frame
- * clears its targets and the window shows the swapchain's clear.
+ * The device runs the whole renderer: every resource is created for real
+ * (buffers in private memory, a @c stream_data one in shared memory,
+ * written through the transfer batch; textures, samplers, memory heaps,
+ * render targets; bind groups as argument buffers; graphics and compute
+ * pipeline states from the engine's SPIR-V, mtl_shader_translate.hpp,
+ * cached in a binary archive), and the encoders (mtl_command_encoder.hpp)
+ * record every pass, draw, dispatch and copy. The bindless tier is off.
  */
 
 #pragma once
@@ -145,10 +142,16 @@ namespace rendering_engine::gpu::backend::metal
         argument_layout arguments{};
     };
 
-    // One compiled form of a graphics pipeline, for one set of attachment formats.
+    // The stride of each vertex buffer slot a pipeline state is built for.
+    using vertex_strides = std::array<uint32_t, max_vertex_buffers>;
+
+    // One compiled form of a graphics pipeline, for one set of attachment
+    // formats and vertex strides (Metal bakes the strides into the state,
+    // so a pass that overrides one draws with a variant of its own).
     struct mtl_pipeline_variant
     {
         attachment_formats formats{};
+        vertex_strides strides{};
         MTL::RenderPipelineState* state{nullptr};
     };
 
@@ -166,6 +169,11 @@ namespace rendering_engine::gpu::backend::metal
         std::array<uint32_t, 3> workgroup_size{1, 1, 1};
         // A function reads the sizes of runtime-sized buffers.
         bool needs_buffer_sizes{false};
+        // The buffer indices below 32 each function takes (msl_shader::buffer_indices),
+        // which a pass binds for it and nothing else.
+        uint32_t vertex_buffer_indices{0};
+        uint32_t fragment_buffer_indices{0};
+        uint32_t compute_buffer_indices{0};
     };
 
     // A resource an argument buffer refers to, which a pass makes resident
@@ -344,10 +352,12 @@ namespace rendering_engine::gpu::backend::metal
         // The attachment formats of a pass over @p target.
         attachment_formats target_formats(const mtl_render_target& target, bool use_depth) const;
 
-        // The variant of @p record for @p formats, compiled now when no
-        // earlier call compiled it (counted as a compile while recording);
-        // null, with the reason logged, when it cannot be compiled.
-        MTL::RenderPipelineState* pipeline_variant(mtl_pipeline& record, const attachment_formats& formats);
+        // The variant of @p record for @p formats and @p strides, compiled
+        // now when no earlier call compiled it (counted as a compile while
+        // recording); null, with the reason logged, when it cannot be
+        // compiled.
+        MTL::RenderPipelineState*
+        pipeline_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides);
 
         // A view of mip level @p level of @p record, for a storage binding.
         MTL::Texture* level_view(mtl_texture& record, uint32_t level);
@@ -422,7 +432,10 @@ namespace rendering_engine::gpu::backend::metal
         MTL::Function* make_function(const mtl_shader_module& module,
                                      const std::array<std::optional<argument_layout>, max_bind_groups>& groups,
                                      msl_shader* info);
-        MTL::RenderPipelineState* compile_variant(mtl_pipeline& record, const attachment_formats& formats);
+        MTL::RenderPipelineState*
+        compile_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides);
+        // The strides @p record's descriptor gives its vertex buffers.
+        static vertex_strides descriptor_strides(const mtl_pipeline& record);
         void release_pipeline(mtl_pipeline& record);
         void open_archive();
         void save_archive();
