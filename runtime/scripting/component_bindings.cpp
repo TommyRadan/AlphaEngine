@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -488,12 +489,37 @@ void runtime::scripting::bind_node_components(sol::usertype<node_ref>& type)
                   "; get it with get_component, or remove it first");
         }
         const engine_services* services = runtime::services_of(target);
+        // A mesh may be given a material instance a script made, which no field can carry: the other fields
+        // are applied, then the mesh is given the instance, before it attaches.
+        std::optional<material_handle> material;
+        sol::optional<sol::table> applied = fields;
+        if (fields && name == "mesh")
+        {
+            const sol::object given = fields->get<sol::object>("material");
+            if (given.is<material_handle>())
+            {
+                material = given.as<material_handle>();
+                sol::table rest = sol::state_view{fields->lua_state()}.create_table();
+                for (const auto& [key, value] : *fields)
+                {
+                    if (!(key.get_type() == sol::type::string && key.as<std::string>() == "material"))
+                    {
+                        rest.set(key, value);
+                    }
+                }
+                applied = rest;
+            }
+        }
         const bool attached = component.attach(target,
                                                [&](void* object)
                                                {
-                                                   if (fields)
+                                                   if (applied)
                                                    {
-                                                       apply_fields(component, object, *fields, services);
+                                                       apply_fields(component, object, *applied, services);
+                                                   }
+                                                   if (material)
+                                                   {
+                                                       give_mesh_material(object, *material);
                                                    }
                                                    return true;
                                                });

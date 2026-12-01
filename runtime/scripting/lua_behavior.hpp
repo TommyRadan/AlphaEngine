@@ -146,6 +146,31 @@
  *   loaded while it lives (a mesh, texture or font loads only in an engine
  *   that renders), and a component field naming an asset of its kind, or a
  *   label's @c font, takes it in place of a path.
+ * - @c materials — @c create(template) makes a new instance of the
+ *   registered material template named @p template (the built-in
+ *   @c "standard", @c "phong", @c "basic", ..., or one a game registered),
+ *   owned by the script and whatever mesh draws with it;
+ *   @c templates() lists the names. A material handle has @c template;
+ *   @c set(name, value) (a parameter the template declares, or a built-in
+ *   template's own setting — a standard material's @c base_color,
+ *   @c metalness, @c roughness, @c emissive, @c emissive_intensity,
+ *   @c occlusion_strength, @c ibl_intensity, @c alpha_cutoff; a phong
+ *   material's @c diffuse, @c specular, @c shininess; a basic material's
+ *   @c color — as a number, a vector, or a colour as a @c vec3 or @c vec4;
+ *   a name the template has not, or a value of another kind, is an error),
+ *   @c get(name) (a declared parameter as a @c vec4, or @c nil),
+ *   @c set_texture(slot, texture) (a declared slot, or a standard
+ *   material's @c albedo_map, @c normal_map, ... maps, given a texture
+ *   asset or a path) and @c clear_texture(slot), @c set_keyword(name,
+ *   enabled) and @c has_keyword(name); and the render state @c opacity,
+ *   @c blending, @c transparent, @c double_sided, @c wireframe,
+ *   @c depth_test, @c depth_write and @c fog, readable and assignable.
+ *   @c node:add_component("mesh", { mesh = ..., material = m }) draws the
+ *   mesh with the instance @p m; @c node:material() is the instance the
+ *   node's mesh draws with when the mesh shares its ownership (a material a
+ *   script or a scene file gave it; one a scene file describes may be
+ *   shared with the meshes built from the same description), or @c nil.
+ *   Materials need a running engine (a renderer).
  * - components by type — @c node:add_component(type[, fields]) adds a
  *   component of the type registered under the name @p type (the name a
  *   scene file uses: @c "light", @c "camera", @c "mesh", @c "rigidbody",
