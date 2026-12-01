@@ -8,33 +8,14 @@
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
 
+#include <vector>
+
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_device.hpp>
+#include <rendering_engine/gpu/backend/metal/mtl_translate.hpp>
 
 namespace rendering_engine::gpu::backend::metal
 {
-    namespace
-    {
-        MTL::LoadAction to_load_action(load_op op)
-        {
-            switch (op)
-            {
-            case load_op::load:
-                return MTL::LoadActionLoad;
-            case load_op::clear:
-                return MTL::LoadActionClear;
-            case load_op::dont_care:
-                return MTL::LoadActionDontCare;
-            }
-            return MTL::LoadActionDontCare;
-        }
-
-        MTL::StoreAction to_store_action(store_op op)
-        {
-            return op == store_op::store ? MTL::StoreActionStore : MTL::StoreActionDontCare;
-        }
-    } // namespace
-
     // -- Render pass ---------------------------------------------------------
 
     mtl_render_pass_encoder::mtl_render_pass_encoder(mtl_device& device,
@@ -262,36 +243,98 @@ namespace rendering_engine::gpu::backend::metal
     std::unique_ptr<render_pass_encoder>
     mtl_command_encoder::begin_render_pass(const render_pass_descriptor& descriptor)
     {
-        if (!m_device.is_swapchain(descriptor.target))
+        const mtl_render_target* target = m_device.lookup_render_target(descriptor.target);
+        if (target == nullptr)
         {
-            const bool open = m_device.note_render_pass_opened(descriptor.target);
-            return std::make_unique<mtl_render_pass_encoder>(m_device, open, nullptr, descriptor.parallel);
+            LOG_ERR("metal: a render pass was begun on an unknown render target");
+            return std::make_unique<mtl_render_pass_encoder>(m_device, false, nullptr, descriptor.parallel);
         }
-        MTL::Texture* const drawable = m_device.acquire_drawable();
+        MTL::Texture* drawable = nullptr;
+        if (target->swapchain)
+        {
+            drawable = m_device.acquire_drawable();
+            if (drawable == nullptr)
+            {
+                // Suspended, or no drawable this frame: the pass records nothing.
+                return std::make_unique<mtl_render_pass_encoder>(m_device, false, nullptr, descriptor.parallel);
+            }
+        }
         MTL::CommandBuffer* const commands = command_buffer();
-        if (drawable == nullptr || commands == nullptr)
+        if (commands == nullptr)
         {
             return std::make_unique<mtl_render_pass_encoder>(m_device, false, nullptr, descriptor.parallel);
         }
 
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
         MTL::RenderPassDescriptor* const pass = MTL::RenderPassDescriptor::renderPassDescriptor();
-        MTL::RenderPassColorAttachmentDescriptor* const color = pass->colorAttachments()->object(0);
-        const color_attachment_op& color_op = descriptor.color[0];
-        color->setTexture(drawable);
-        color->setLoadAction(to_load_action(color_op.load));
-        color->setStoreAction(to_store_action(color_op.store));
-        color->setClearColor(MTL::ClearColor::Make(
-            color_op.clear_color[0], color_op.clear_color[1], color_op.clear_color[2], color_op.clear_color[3]));
-        if (descriptor.use_depth && m_device.swapchain_depth() != nullptr)
+        const auto describe_color = [&](uint32_t index, MTL::Texture* texture, uint32_t level, uint32_t slice)
+        {
+            MTL::RenderPassColorAttachmentDescriptor* const color = pass->colorAttachments()->object(index);
+            const color_attachment_op& op = descriptor.color[index];
+            color->setTexture(texture);
+            color->setLevel(level);
+            color->setSlice(slice);
+            color->setLoadAction(to_mtl_load_action(op.load));
+            color->setStoreAction(to_mtl_store_action(op.store));
+            color->setClearColor(
+                MTL::ClearColor::Make(op.clear_color[0], op.clear_color[1], op.clear_color[2], op.clear_color[3]));
+        };
+        const auto describe_depth = [&](MTL::Texture* texture, uint32_t level, uint32_t slice)
         {
             MTL::RenderPassDepthAttachmentDescriptor* const depth = pass->depthAttachment();
-            depth->setTexture(m_device.swapchain_depth());
-            depth->setLoadAction(to_load_action(descriptor.depth.load));
-            depth->setStoreAction(to_store_action(descriptor.depth.store));
+            depth->setTexture(texture);
+            depth->setLevel(level);
+            depth->setSlice(slice);
+            depth->setLoadAction(to_mtl_load_action(descriptor.depth.load));
+            depth->setStoreAction(to_mtl_store_action(descriptor.depth.store));
             depth->setClearDepth(descriptor.depth.clear_depth);
+            if (has_mtl_stencil(texture->pixelFormat()))
+            {
+                MTL::RenderPassStencilAttachmentDescriptor* const stencil = pass->stencilAttachment();
+                stencil->setTexture(texture);
+                stencil->setLevel(level);
+                stencil->setSlice(slice);
+                stencil->setLoadAction(to_mtl_load_action(descriptor.depth.load));
+                stencil->setStoreAction(to_mtl_store_action(descriptor.depth.store));
+                stencil->setClearStencil(descriptor.depth.clear_stencil);
+            }
+        };
+        bool ok = true;
+        if (target->swapchain)
+        {
+            describe_color(0, drawable, 0, 0);
+            if (descriptor.use_depth && m_device.swapchain_depth() != nullptr)
+            {
+                describe_depth(m_device.swapchain_depth(), 0, 0);
+            }
         }
-        MTL::RenderCommandEncoder* const encoder = commands->renderCommandEncoder(pass);
+        else
+        {
+            const render_target_descriptor& shape = target->descriptor;
+            for (uint32_t i = 0; i < shape.color.size() && i < max_color_attachments; ++i)
+            {
+                const mtl_texture* texture = m_device.lookup_texture(shape.color[i].texture);
+                if (texture == nullptr || texture->texture == nullptr)
+                {
+                    ok = false;
+                    break;
+                }
+                describe_color(i, texture->texture, shape.color[i].mip_level, shape.color[i].layer);
+            }
+            if (ok && descriptor.use_depth && shape.with_depth)
+            {
+                const mtl_texture* texture = m_device.lookup_texture(shape.depth.texture);
+                if (texture == nullptr || texture->texture == nullptr)
+                {
+                    ok = false;
+                }
+                else
+                {
+                    describe_depth(texture->texture, shape.depth.mip_level, shape.depth.layer);
+                }
+            }
+        }
+        MTL::RenderCommandEncoder* const encoder = ok ? commands->renderCommandEncoder(pass) : nullptr;
         if (encoder != nullptr)
         {
             encoder->retain();
@@ -299,7 +342,7 @@ namespace rendering_engine::gpu::backend::metal
         pool->release();
         if (encoder == nullptr)
         {
-            LOG_ERR("metal: the swapchain render pass could not be begun");
+            LOG_ERR("metal: a render pass could not be begun (an attachment of its target is not live)");
             return std::make_unique<mtl_render_pass_encoder>(m_device, false, nullptr, descriptor.parallel);
         }
         m_device.note_render_pass_opened(descriptor.target);
@@ -311,14 +354,62 @@ namespace rendering_engine::gpu::backend::metal
         return std::make_unique<mtl_compute_pass_encoder>();
     }
 
-    void mtl_command_encoder::copy_buffer_to_buffer(
-        buffer /*src*/, size_t /*src_offset*/, buffer /*dst*/, size_t /*dst_offset*/, size_t /*size*/)
+    MTL::BlitCommandEncoder* mtl_command_encoder::blit_encoder()
     {
+        MTL::CommandBuffer* const commands = command_buffer();
+        return commands != nullptr ? commands->blitCommandEncoder() : nullptr;
     }
 
-    void
-    mtl_command_encoder::clear_buffer(buffer /*buffer_handle*/, size_t /*offset*/, size_t /*size*/, uint32_t /*value*/)
+    void mtl_command_encoder::copy_buffer_to_buffer(
+        buffer src, size_t src_offset, buffer dst, size_t dst_offset, size_t size)
     {
+        const mtl_buffer* from = m_device.lookup_buffer(src);
+        const mtl_buffer* to = m_device.lookup_buffer(dst);
+        if (from == nullptr || to == nullptr || src_offset + size > from->size || dst_offset + size > to->size)
+        {
+            LOG_ERR("metal: copy_buffer_to_buffer: unknown buffers or a range past their end");
+            return;
+        }
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        if (MTL::BlitCommandEncoder* const blit = blit_encoder(); blit != nullptr)
+        {
+            blit->copyFromBuffer(from->buffer, src_offset, to->buffer, dst_offset, size);
+            blit->endEncoding();
+        }
+        pool->release();
+    }
+
+    void mtl_command_encoder::clear_buffer(buffer buffer_handle, size_t offset, size_t size, uint32_t value)
+    {
+        const mtl_buffer* target = m_device.lookup_buffer(buffer_handle);
+        if (target == nullptr || offset + size > target->size)
+        {
+            LOG_ERR("metal: clear_buffer: an unknown buffer or a range past its end");
+            return;
+        }
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        if (MTL::BlitCommandEncoder* const blit = blit_encoder(); blit != nullptr)
+        {
+            // A blit fills bytes; a pattern of four equal bytes is one.
+            const auto byte = static_cast<uint8_t>(value & 0xFFu);
+            if (value == byte * 0x01010101u)
+            {
+                blit->fillBuffer(target->buffer, NS::Range::Make(offset, size), byte);
+            }
+            else
+            {
+                const std::vector<uint32_t> pattern((size + 3) / 4, value);
+                MTL::Buffer* const source =
+                    m_device.native_device()->newBuffer(pattern.data(), size, MTL::ResourceStorageModeShared);
+                if (source != nullptr)
+                {
+                    blit->copyFromBuffer(source, 0, target->buffer, offset, size);
+                    m_device.release_deferred(source);
+                }
+            }
+            blit->endEncoding();
+        }
+        pool->release();
     }
 
     void mtl_command_encoder::enter_states(std::span<const texture_state_use> /*uses*/)
@@ -326,18 +417,75 @@ namespace rendering_engine::gpu::backend::metal
         // Metal tracks hazards on every resource of this backend itself.
     }
 
-    void mtl_command_encoder::copy_buffer_to_texture(buffer /*src*/,
-                                                     size_t /*src_offset*/,
-                                                     texture /*dst*/,
-                                                     const texture_copy_region& /*region*/)
+    void mtl_command_encoder::copy_buffer_to_texture(buffer src,
+                                                     size_t src_offset,
+                                                     texture dst,
+                                                     const texture_copy_region& region)
     {
+        const mtl_buffer* from = m_device.lookup_buffer(src);
+        const mtl_texture* to = m_device.lookup_texture(dst);
+        if (from == nullptr || to == nullptr || to->texture == nullptr)
+        {
+            LOG_ERR("metal: copy_buffer_to_texture: unknown buffer or texture");
+            return;
+        }
+        const texture_format format = to->descriptor.format;
+        const uint32_t block = texture_block_extent(format);
+        const size_t row_bytes = static_cast<size_t>((region.width + block - 1) / block) * texel_size_bytes(format);
+        const size_t image_bytes = row_bytes * ((region.height + block - 1) / block);
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        if (MTL::BlitCommandEncoder* const blit = blit_encoder(); blit != nullptr)
+        {
+            blit->copyFromBuffer(from->buffer,
+                                 src_offset,
+                                 row_bytes,
+                                 image_bytes,
+                                 MTL::Size::Make(region.width, region.height, region.depth),
+                                 to->texture,
+                                 region.layer,
+                                 region.mip_level,
+                                 MTL::Origin::Make(region.x, region.y, region.z));
+            blit->endEncoding();
+        }
+        pool->release();
     }
 
-    void mtl_command_encoder::copy_texture_to_buffer(texture /*src*/,
-                                                     const texture_copy_region& /*region*/,
-                                                     buffer /*dst*/,
-                                                     size_t /*dst_offset*/)
+    void mtl_command_encoder::copy_texture_to_buffer(texture src,
+                                                     const texture_copy_region& region,
+                                                     buffer dst,
+                                                     size_t dst_offset)
     {
+        const mtl_texture* from = m_device.lookup_texture(src);
+        const mtl_buffer* to = m_device.lookup_buffer(dst);
+        if (from == nullptr || from->texture == nullptr || to == nullptr)
+        {
+            LOG_ERR("metal: copy_texture_to_buffer: unknown texture or buffer");
+            return;
+        }
+        const texture_format format = from->descriptor.format;
+        const uint32_t block = texture_block_extent(format);
+        const size_t row_bytes = static_cast<size_t>((region.width + block - 1) / block) * texel_size_bytes(format);
+        const size_t image_bytes = row_bytes * ((region.height + block - 1) / block);
+        if (dst_offset + image_bytes * region.depth > to->size)
+        {
+            LOG_ERR("metal: copy_texture_to_buffer: the region does not fit the buffer");
+            return;
+        }
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        if (MTL::BlitCommandEncoder* const blit = blit_encoder(); blit != nullptr)
+        {
+            blit->copyFromTexture(from->texture,
+                                  region.layer,
+                                  region.mip_level,
+                                  MTL::Origin::Make(region.x, region.y, region.z),
+                                  MTL::Size::Make(region.width, region.height, region.depth),
+                                  to->buffer,
+                                  dst_offset,
+                                  row_bytes,
+                                  image_bytes);
+            blit->endEncoding();
+        }
+        pool->release();
     }
 
     void mtl_command_encoder::push_debug_group(const char* name)

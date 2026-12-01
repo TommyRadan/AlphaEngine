@@ -14,9 +14,16 @@ if(APPLE)
         mtl_command_encoder.hpp
         mtl_device.cpp
         mtl_device.hpp
+        mtl_device_buffer.cpp
+        mtl_device_pipeline.cpp
+        mtl_device_texture.cpp
         mtl_factory.cpp
         mtl_metal_cpp.cpp
         mtl_overlay_renderer.cpp
         mtl_overlay_renderer.hpp
+        mtl_shader_translate.cpp
+        mtl_shader_translate.hpp
+        mtl_translate.cpp
+        mtl_translate.hpp
     )
 endif()

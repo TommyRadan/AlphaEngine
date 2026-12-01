@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file mtl_shader_translate.hpp
+ * @brief SPIR-V to the Metal Shading Language, through SPIRV-Cross, laid
+ *        out by the binding model of mtl_argument_layout.hpp. Runs
+ *        without a device.
+ */
+
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+
+#include <rendering_engine/gpu/backend/metal/mtl_argument_layout.hpp>
+#include <rendering_engine/gpu/types.hpp>
+
+namespace rendering_engine::gpu::backend::metal
+{
+    /// @brief An entry point in MSL.
+    struct msl_shader
+    {
+        std::string source;
+        /// The function's name in @ref source.
+        std::string entry_point;
+        /// A compute function's threadgroup size.
+        std::array<uint32_t, 3> workgroup_size{1, 1, 1};
+        /// The function reads the sizes of runtime-sized buffers at @ref buffer_size_buffer_index.
+        bool needs_buffer_sizes{false};
+    };
+
+    /**
+     * @brief @p spirv, a module whose entry point is a @p stage shader, as
+     *        MSL laid out by the binding model above.
+     *
+     * @p groups holds the argument layout of each bind group the pipeline
+     * names, null for an index it leaves out. Returns nothing, with
+     * SPIRV-Cross's reason in @p error, when the module cannot be
+     * translated or reads a set the pipeline does not name.
+     */
+    std::optional<msl_shader> translate_to_msl(std::span<const uint32_t> spirv,
+                                               shader_stage stage,
+                                               std::span<const argument_layout* const> groups,
+                                               std::string& error);
+} // namespace rendering_engine::gpu::backend::metal
