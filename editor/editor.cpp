@@ -256,6 +256,7 @@ namespace editor
         draw_profiler_window();
         draw_timeline_window();
         draw_scene_window();
+        draw_memory_window();
         draw_settings_window();
         draw_post_window();
         draw_helpers_window();

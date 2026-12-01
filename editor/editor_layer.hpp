@@ -56,6 +56,7 @@ namespace editor
         bool console{true};
         bool hierarchy{true};
         bool inspector{true};
+        bool memory{true};
     };
 
     /**
@@ -220,6 +221,9 @@ namespace editor
 
         // scene_panel.cpp
         void draw_scene_window();
+
+        // memory_panel.cpp
+        void draw_memory_window();
 
         // settings_panel.cpp
         void draw_settings_window();

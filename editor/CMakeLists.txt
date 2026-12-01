@@ -16,6 +16,7 @@ target_sources(alpha_editor PRIVATE
     helpers_panel.cpp
     hierarchy_panel.cpp
     inspector_panel.cpp
+    memory_panel.cpp
     post_panel.cpp
     profiler_panel.cpp
     render_targets_panel.cpp

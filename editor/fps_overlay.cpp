@@ -68,6 +68,7 @@ namespace editor
                 ImGui::MenuItem("Profiler", nullptr, &m_show.profiler);
                 ImGui::MenuItem("CPU Timeline", nullptr, &m_show.timeline);
                 ImGui::MenuItem("Scene", nullptr, &m_show.scene);
+                ImGui::MenuItem("Memory", nullptr, &m_show.memory);
                 ImGui::MenuItem("Settings", nullptr, &m_show.settings);
                 ImGui::MenuItem("Post", nullptr, &m_show.post);
                 ImGui::MenuItem("Helpers", nullptr, &m_show.helpers);
