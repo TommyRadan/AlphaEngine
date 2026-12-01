@@ -624,6 +624,6 @@ namespace rendering_engine::gpu::backend::metal
 
     std::unique_ptr<overlay_renderer> mtl_device::create_overlay_renderer()
     {
-        return make_overlay_renderer();
+        return make_overlay_renderer(*this);
     }
 } // namespace rendering_engine::gpu::backend::metal
