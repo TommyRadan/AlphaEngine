@@ -150,6 +150,14 @@ namespace
             {
                 standard->set_alpha_cutoff(number());
             }
+            else if (name == "instanced")
+            {
+                if (value.get_type() != sol::type::boolean)
+                {
+                    raise("material setting 'instanced' is a boolean");
+                }
+                standard->set_instanced(value.as<bool>());
+            }
             else
             {
                 return false;

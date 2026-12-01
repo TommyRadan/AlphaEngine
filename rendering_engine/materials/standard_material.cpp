@@ -494,6 +494,11 @@ namespace rendering_engine
         update_keywords();
     }
 
+    bool standard_material::instanced() const
+    {
+        return m_instanced;
+    }
+
     void standard_material::set_alpha_test(bool enabled)
     {
         if (m_alpha_test == enabled)
