@@ -101,6 +101,15 @@ namespace rendering_engine::gpu::backend::vulkan
     // into a few large pools instead of a long chain of small ones.
     descriptor_pool_budget descriptor_pool_budget_for(uint32_t pool_index);
 
+    // Whether vkCmdDrawIndexedIndirectCount can be used on a device whose
+    // driver is @p driver, given that it reports @c drawIndirectCount.
+    // Not on lavapipe (Mesa's llvmpipe Vulkan driver): it keeps the count
+    // buffer of a draw-count indirect draw for the plain indirect draws
+    // that follow it in the render pass, so after a culled batch whose
+    // count is 0 an instanced draw issues nothing. The culled draws then
+    // go out as zero-instance records, as on a device without the feature.
+    bool draw_indirect_count_usable(VkDriverId driver);
+
     // Whether @p supported (the device's Vulkan 1.2 features) has every
     // descriptor-indexing feature the bindless tier (gpu/bindless.hpp)
     // needs: runtime-sized, partially bound arrays of sampled images and

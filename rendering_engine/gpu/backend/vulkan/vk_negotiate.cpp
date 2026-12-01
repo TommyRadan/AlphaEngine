@@ -163,6 +163,11 @@ namespace rendering_engine::gpu::backend::vulkan
         return budget;
     }
 
+    bool draw_indirect_count_usable(VkDriverId driver)
+    {
+        return driver != VK_DRIVER_ID_MESA_LLVMPIPE;
+    }
+
     bool bindless_features_supported(const VkPhysicalDeviceVulkan12Features& supported)
     {
         return supported.runtimeDescriptorArray == VK_TRUE && supported.descriptorBindingPartiallyBound == VK_TRUE &&
