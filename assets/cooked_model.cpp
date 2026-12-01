@@ -260,9 +260,16 @@ namespace assets
             }
             out.put<uint8_t>(primitive.skinned ? 1 : 0);
             out.index(primitive.material);
+            out.put(static_cast<uint32_t>(geometry.lods.size()));
+            for (const mesh_lod& lod : geometry.lods)
+            {
+                out.put(lod.first_index);
+                out.put(lod.index_count);
+                out.put(lod.error);
+            }
         }
 
-        gltf_primitive read_primitive(reader& in, const std::string& identity)
+        gltf_primitive read_primitive(reader& in, const std::string& identity, uint32_t version)
         {
             gltf_primitive primitive;
             primitive.key = identity + "#" + in.text();
@@ -279,6 +286,20 @@ namespace assets
             }
             primitive.skinned = in.get<uint8_t>() != 0;
             primitive.material = in.index();
+            if (version >= 2)
+            {
+                geometry.lods.resize(in.count(sizeof(uint32_t) * 2 + sizeof(float)));
+                for (mesh_lod& lod : geometry.lods)
+                {
+                    lod.first_index = in.get<uint32_t>();
+                    lod.index_count = in.get<uint32_t>();
+                    lod.error = in.get<float>();
+                    if (static_cast<std::size_t>(lod.first_index) + lod.index_count > geometry.indices.size())
+                    {
+                        throw std::runtime_error{"a level of detail lies past the primitive's indices"};
+                    }
+                }
+            }
             return primitive;
         }
     } // namespace
@@ -392,7 +413,7 @@ namespace assets
                 throw std::runtime_error{"it is not a cooked model"};
             }
             const auto version = in.get<uint32_t>();
-            if (version != cooked_model_version)
+            if (version < 1 || version > cooked_model_version)
             {
                 throw std::runtime_error{"it is cooked model version " + std::to_string(version) +
                                          ", this build reads " + std::to_string(cooked_model_version)};
@@ -419,7 +440,7 @@ namespace assets
             document.primitives.resize(in.count(1));
             for (gltf_primitive& primitive : document.primitives)
             {
-                primitive = read_primitive(in, document.identity);
+                primitive = read_primitive(in, document.identity, version);
             }
 
             document.materials.resize(in.count(1));

@@ -142,7 +142,8 @@ TEST_CASE("cook: a cooked model reads back as the document it was written from")
     assets::gltf_primitive primitive;
     primitive.key = source.identity + "#mesh0/prim0";
     primitive.geometry.vertex_bytes = {std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
-    primitive.geometry.indices = {0, 1, 2};
+    primitive.geometry.indices = {0, 1, 2, 2, 1, 0};
+    primitive.geometry.lods = {assets::mesh_lod{0, 3, 0.0f}, assets::mesh_lod{3, 3, 0.25f}};
     primitive.geometry.vertex_stride = 4;
     primitive.geometry.bounds =
         core::math::aabb{core::math::vec3{-1.0f, -2.0f, -3.0f}, core::math::vec3{1.0f, 2.0f, 3.0f}};
@@ -209,6 +210,10 @@ TEST_CASE("cook: a cooked model reads back as the document it was written from")
     CHECK(read.primitives[0].geometry.vertex_bytes == primitive.geometry.vertex_bytes);
     CHECK(read.primitives[0].geometry.indices == primitive.geometry.indices);
     CHECK(read.primitives[0].geometry.vertex_stride == 4);
+    REQUIRE(read.primitives[0].geometry.lods.size() == 2);
+    CHECK(read.primitives[0].geometry.lods[1].first_index == 3);
+    CHECK(read.primitives[0].geometry.lods[1].index_count == 3);
+    CHECK(read.primitives[0].geometry.lods[1].error == 0.25f);
     REQUIRE(read.primitives[0].geometry.bounds.has_value());
     CHECK(read.primitives[0].geometry.bounds->min.z == -3.0f);
     CHECK(read.primitives[0].skinned);

@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include <assets/mesh_data.hpp>
 #include <assets/vertex.hpp>
 #include <core/math/aabb.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -64,6 +65,8 @@ namespace rendering_engine
         gpu::buffer vertex_buffer{};
         gpu::buffer index_buffer{};
         uint32_t vertex_count{0};
+        // The indices the full mesh draws, from @ref first_index: every
+        // index, or the first level's when the geometry has levels of detail.
         uint32_t index_count{0};
 
         // Where the geometry starts in those buffers, as a draw takes it:
@@ -77,6 +80,11 @@ namespace rendering_engine
         // geometry with buffers of its own; the asset keeps the arena alive.
         std::shared_ptr<mesh_arena> arena;
         mesh_arena_allocation allocation{};
+
+        // The levels of detail, finest first, each a run of the geometry's
+        // indices from @ref first_index (copied from
+        // @c assets::mesh_data::lods); empty for geometry with one level.
+        std::vector<assets::mesh_lod> lods;
 
         // Bytes per vertex in @ref vertex_buffer; carried so consumers set their
         // draw-item vertex stride without assuming a fixed vertex format.
