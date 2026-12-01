@@ -189,7 +189,9 @@
  *   @c materials.create("line")); @c node:add_points(props) a point cloud
  *   from @c positions, @c colors and a @c "points" @c material; and
  *   @c node:add_instances(props) draws @c count copies of @c mesh (a mesh
- *   asset) in one instanced draw with an @c "instanced" @c material, and
+ *   asset) in one instanced draw with an @c "instanced" @c material (unlit)
+ *   or a @c "standard" one set to @c instanced (lit and shadowed, each
+ *   instance's colour tinting the base colour), and
  *   returns an @c instances handle: @c count, @c set_transform(i, m) (a
  *   @c mat4 in world space; the node's pose does not move the instances)
  *   and @c set_color(i, c) (a @c vec3 or @c vec4), for @c i from 1 to

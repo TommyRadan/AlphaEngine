@@ -32,6 +32,7 @@
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/line_material.hpp>
 #include <rendering_engine/materials/point_cloud_material.hpp>
+#include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/renderables/instanced_mesh.hpp>
 #include <rendering_engine/renderables/line_mesh.hpp>
 #include <rendering_engine/renderables/point_cloud.hpp>
@@ -196,8 +197,15 @@ void runtime::scripting::bind_renderables(script_host::state& host)
         {
             raise(what + ": 'count' is a number of instances from 1 to 1000000");
         }
+        // The unlit "instanced" template, or a standard material set to draw instances, lit and shadowed.
+        const sol::object given = props["material"];
+        const auto* standard = given.is<material_handle>() ? dynamic_cast<const rendering_engine::standard_material*>(
+                                                                 given.as<const material_handle&>().instance.get())
+                                                           : nullptr;
         std::shared_ptr<rendering_engine::material> material =
-            material_of<rendering_engine::instanced_material>(props, what, "instanced");
+            standard != nullptr && standard->instanced()
+                ? given.as<const material_handle&>().instance
+                : material_of<rendering_engine::instanced_material>(props, what, "instanced");
         std::shared_ptr<rendering_engine::mesh_asset> geometry = std::static_pointer_cast<rendering_engine::mesh_asset>(
             std::const_pointer_cast<void>(mesh.as<const asset_handle&>().resource));
         if (geometry == nullptr)
