@@ -100,6 +100,11 @@ namespace rendering_engine
         // once per frame (the UI and the overlay).
         const view* current_view{nullptr};
 
+        // Whether the view being rendered is the frame's primary one: the
+        // main view, or without one the first view on the swapchain. The
+        // scene pass fills the renderer's draw statistics from it alone.
+        bool primary_view{true};
+
         // What every pass keeps for the view being rendered (see
         // pass_view_state.hpp); reached through @ref view_state. Never null
         // once the renderer is up.

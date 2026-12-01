@@ -148,8 +148,8 @@ void runtime::frame_capture::write_screenshot(rendering_engine::renderer& render
 {
     namespace gpu = rendering_engine::gpu;
 
-    const std::uint32_t width = renderer.target_width();
-    const std::uint32_t height = renderer.target_height();
+    const std::uint32_t width = renderer.ldr_color_width();
+    const std::uint32_t height = renderer.ldr_color_height();
     gpu::texture_copy_region region{};
     region.width = width;
     region.height = height;
