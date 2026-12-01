@@ -77,8 +77,10 @@ namespace
 
 namespace rendering_engine
 {
-    point_shadow_pass::point_shadow_pass(gpu::device& device, const rendering_engine::shadow_settings& settings)
-        : m_device(&device)
+    point_shadow_pass::point_shadow_pass(gpu::device& device,
+                                         const rendering_engine::shadow_settings& settings,
+                                         bool use_gpu_culling)
+        : m_device(&device), m_use_gpu_culling(use_gpu_culling)
     {
         auto& gpu = *m_device;
 
@@ -263,6 +265,8 @@ namespace rendering_engine
 
     void point_shadow_pass::prepare(const frame_context& ctx)
     {
+        m_culling =
+            &ctx.view_state<shadow_culling_view_state>(this, *m_device, "point shadow pass", m_use_gpu_culling).culling;
         // Nothing but the light list shapes an omni map: the six faces
         // are fixed 90-degree views from the light, independent of the
         // camera, so the pass reads only the world's lights and the
@@ -302,6 +306,9 @@ namespace rendering_engine
         // frustum. A caster without bounds casts into every face.
         m_items.clear();
         m_casters.clear();
+        m_item_bounds.clear();
+        m_item_bounded.clear();
+        m_culling->begin();
         if (!m_has_shadow)
         {
             publish(ctx);
@@ -357,6 +364,8 @@ namespace rendering_engine
             if (draw.drawable)
             {
                 m_items.push_back(draw.item);
+                m_item_bounds.push_back(draw.bounds);
+                m_item_bounded.push_back(draw.bounded ? 1 : 0);
                 prepare_alpha_tested_shadow_pipeline(*m_device, m_alpha_tested, draw.item);
             }
             range.count = m_items.size() - range.first;
@@ -383,6 +392,26 @@ namespace rendering_engine
                 caster.faces |= bit;
             }
         }
+
+        // One culling view per face: the casters that reach it, in order.
+        for (int face = 0; face < point_shadow_face_count; ++face)
+        {
+            const uint32_t bit = 1u << static_cast<uint32_t>(face);
+            m_reaching.clear();
+            for (const caster_range& caster : m_casters)
+            {
+                if ((caster.faces & bit) == 0)
+                {
+                    continue;
+                }
+                for (std::size_t i = caster.first; i < caster.first + caster.count; ++i)
+                {
+                    m_reaching.push_back(static_cast<uint32_t>(i));
+                }
+            }
+            m_culling->add_view(m_items, m_reaching, m_item_bounds, m_item_bounded, &m_alpha_tested);
+        }
+        m_culling->upload(m_light_view_projections);
         publish(ctx);
     }
 
@@ -408,6 +437,7 @@ namespace rendering_engine
     {
         // Render each face. Faces are always cleared (even with no caster)
         // so the lit shader keys off has_shadow, not stale depth.
+        m_culling->cull(encoder);
         for (int face = 0; face < point_shadow_face_count; ++face)
         {
             // Depth-only face target: only the depth ops matter.
@@ -428,6 +458,19 @@ namespace rendering_engine
             // dispatch picks the single-draw or instanced pipeline per item
             // and binds this face's light group with it.
             const uint32_t bit = 1u << static_cast<uint32_t>(face);
+            if (m_culling->active())
+            {
+                shadow_caster_dispatch culled_dispatch(*pass_encoder,
+                                                       m_pipeline,
+                                                       m_instanced.pipeline,
+                                                       m_skinned.pipeline,
+                                                       m_light_bind_group,
+                                                       m_light_offsets[face],
+                                                       &m_alpha_tested);
+                m_culling->draw_view(culled_dispatch, m_items, static_cast<uint32_t>(face));
+                pass_encoder->end();
+                continue;
+            }
             shadow_caster_dispatch dispatch(*pass_encoder,
                                             m_pipeline,
                                             m_instanced.pipeline,

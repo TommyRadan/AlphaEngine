@@ -55,8 +55,10 @@ namespace
 
 namespace rendering_engine
 {
-    spot_shadow_pass::spot_shadow_pass(gpu::device& device, const rendering_engine::shadow_settings& settings)
-        : m_device(&device)
+    spot_shadow_pass::spot_shadow_pass(gpu::device& device,
+                                       const rendering_engine::shadow_settings& settings,
+                                       bool use_gpu_culling)
+        : m_device(&device), m_use_gpu_culling(use_gpu_culling)
     {
         auto& gpu = *m_device;
 
@@ -212,6 +214,8 @@ namespace rendering_engine
 
     void spot_shadow_pass::prepare(const frame_context& ctx)
     {
+        m_culling =
+            &ctx.view_state<shadow_culling_view_state>(this, *m_device, "spot shadow pass", m_use_gpu_culling).culling;
         // Nothing but the light list shapes a spot map: it is a fixed
         // perspective view from the light, independent of the camera, so
         // the pass reads only the world's lights and the frame's mesh
@@ -219,6 +223,9 @@ namespace rendering_engine
         auto& gpu = *m_device;
         m_culled = 0;
         m_items.clear();
+        m_item_bounds.clear();
+        m_item_bounded.clear();
+        m_culling->begin();
 
         // The view's most relevant shadow-casting spot light, with its
         // index among the packed spot lights so the lit shader can match
@@ -286,9 +293,20 @@ namespace rendering_engine
             if (draw.drawable)
             {
                 m_items.push_back(draw.item);
+                m_item_bounds.push_back(draw.bounds);
+                m_item_bounded.push_back(draw.bounded ? 1 : 0);
                 prepare_alpha_tested_shadow_pipeline(*m_device, m_alpha_tested, draw.item);
             }
         }
+
+        // The one view, every caster in order.
+        m_reaching.resize(m_items.size());
+        for (std::size_t i = 0; i < m_items.size(); ++i)
+        {
+            m_reaching[i] = static_cast<uint32_t>(i);
+        }
+        m_culling->add_view(m_items, m_reaching, m_item_bounds, m_item_bounded, &m_alpha_tested);
+        m_culling->upload({&m_light_view_projection, 1});
         publish(ctx);
     }
 
@@ -319,6 +337,10 @@ namespace rendering_engine
         descriptor.depth.load = gpu::load_op::clear;
         descriptor.depth.clear_depth = 1.0f;
 
+        if (m_has_shadow)
+        {
+            m_culling->cull(encoder);
+        }
         auto pass_encoder = encoder.begin_render_pass(descriptor);
 
         if (!m_has_shadow)
@@ -334,9 +356,16 @@ namespace rendering_engine
                                         m_light_bind_group,
                                         m_light_offset,
                                         &m_alpha_tested);
-        for (const auto& item : m_items)
+        if (m_culling->active())
         {
-            dispatch.draw(item);
+            m_culling->draw_view(dispatch, m_items, 0);
+        }
+        else
+        {
+            for (const auto& item : m_items)
+            {
+                dispatch.draw(item);
+            }
         }
 
         pass_encoder->end();

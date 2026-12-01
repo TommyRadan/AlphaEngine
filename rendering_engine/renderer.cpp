@@ -229,9 +229,9 @@ void rendering_engine::renderer::init(const render_services& services)
     // shadow-casting point light's cube and spot light's map, which the
     // scene pass samples the same frame.
     const shadow_settings shadow_config = services.shadows != nullptr ? *services.shadows : shadow_settings{};
-    auto shadow = std::make_unique<shadow_pass>(device, shadow_config);
-    auto point_shadow = std::make_unique<point_shadow_pass>(device, shadow_config);
-    auto spot_shadow = std::make_unique<spot_shadow_pass>(device, shadow_config);
+    auto shadow = std::make_unique<shadow_pass>(device, shadow_config, graphics.gpu_culling);
+    auto point_shadow = std::make_unique<point_shadow_pass>(device, shadow_config, graphics.gpu_culling);
+    auto spot_shadow = std::make_unique<spot_shadow_pass>(device, shadow_config, graphics.gpu_culling);
     // Above the parallel draw threshold the scene pass records its draws
     // from the job pool's workers (Vulkan only); 0 keeps it serial.
     const uint32_t parallel_draw_threshold = graphics.parallel_draw_threshold;

@@ -263,11 +263,14 @@ namespace
 
 namespace rendering_engine
 {
-    shadow_pass::shadow_pass(gpu::device& device, const rendering_engine::shadow_settings& settings)
+    shadow_pass::shadow_pass(gpu::device& device,
+                             const rendering_engine::shadow_settings& settings,
+                             bool use_gpu_culling)
         : m_device(&device), m_resolution(std::max(settings.resolution, 1u)),
           m_cascade_count(std::clamp(static_cast<int>(settings.cascade_count), 1, max_shadow_cascades)),
           m_distance(std::max(settings.distance, min_log_split_near)), m_bias(std::max(settings.bias, 0.0f)),
-          m_pcf_kernel(std::clamp(settings.pcf_kernel, 1u, rendering_engine::shadow_settings::max_pcf_kernel))
+          m_pcf_kernel(std::clamp(settings.pcf_kernel, 1u, rendering_engine::shadow_settings::max_pcf_kernel)),
+          m_use_gpu_culling(use_gpu_culling)
     {
         auto& gpu = *m_device;
 
@@ -474,6 +477,9 @@ namespace rendering_engine
 
     void shadow_pass::prepare(const frame_context& ctx)
     {
+        m_culling =
+            &ctx.view_state<shadow_culling_view_state>(this, *m_device, "directional shadow pass", m_use_gpu_culling)
+                 .culling;
         auto& gpu = *m_device;
         m_culled = 0;
 
@@ -493,6 +499,9 @@ namespace rendering_engine
         m_active_cascades = 0;
         m_items.clear();
         m_casters.clear();
+        m_item_bounds.clear();
+        m_item_bounded.clear();
+        m_culling->begin();
 
         if (caster != nullptr)
         {
@@ -602,6 +611,8 @@ namespace rendering_engine
                 if (draw.drawable)
                 {
                     m_items.push_back(draw.item);
+                    m_item_bounds.push_back(draw.bounds);
+                    m_item_bounded.push_back(draw.bounded ? 1 : 0);
                     prepare_alpha_tested_shadow_pipeline(*m_device, m_alpha_tested, draw.item);
                 }
                 range.count = m_items.size() - range.first;
@@ -624,6 +635,28 @@ namespace rendering_engine
                 m_light_offsets[cascade] =
                     gpu::upload(gpu, m_light_view_projections[cascade].data(), sizeof(math::mat4)).dynamic_offset();
             }
+
+            // One culling view per active cascade: the casters that reach
+            // it, in order, against the cascade's final box.
+            for (int cascade = 0; cascade < m_active_cascades; ++cascade)
+            {
+                const uint32_t bit = 1u << static_cast<uint32_t>(cascade);
+                m_reaching.clear();
+                for (const caster_range& range : m_casters)
+                {
+                    if ((range.cascades & bit) == 0)
+                    {
+                        continue;
+                    }
+                    for (std::size_t i = range.first; i < range.first + range.count; ++i)
+                    {
+                        m_reaching.push_back(static_cast<uint32_t>(i));
+                    }
+                }
+                m_culling->add_view(m_items, m_reaching, m_item_bounds, m_item_bounded, &m_alpha_tested);
+            }
+            m_culling->upload(std::span<const math::mat4>(m_light_view_projections.data(),
+                                                          static_cast<std::size_t>(m_active_cascades)));
         }
 
         // Published every frame, caster or not: the scene pass binds the
@@ -650,6 +683,7 @@ namespace rendering_engine
         // no caster, so the lit shader keys off the enabled flag and the
         // cascade count rather than stale depth; the target has no colour
         // attachment, so only the depth ops matter.
+        m_culling->cull(encoder);
         for (int cascade = 0; cascade < m_cascade_count; ++cascade)
         {
             const bool active = cascade < m_active_cascades;
@@ -680,6 +714,12 @@ namespace rendering_engine
                                             m_light_bind_group,
                                             m_light_offsets[cascade],
                                             &m_alpha_tested);
+            if (m_culling->active())
+            {
+                m_culling->draw_view(dispatch, m_items, static_cast<uint32_t>(cascade));
+                pass_encoder->end();
+                continue;
+            }
             for (const auto& range : m_casters)
             {
                 if ((range.cascades & bit) == 0)
