@@ -26,6 +26,7 @@ extern "C"
 
 #include <sol/sol.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -179,10 +180,73 @@ namespace runtime
         bool failed{false};
     };
 
+    namespace scripting
+    {
+        /**
+         * @brief The limits the host's Lua state runs under (see
+         *        @ref script_host::init), and what has been spent of them.
+         *
+         * The state's allocator and its instruction-count hook both reach it
+         * through the allocator's user data (@c lua_getallocf), so it lives
+         * as long as the state. The limits apply only while @ref armed: inside
+         * a call into a script.
+         */
+        struct script_budget
+        {
+            /** @brief The most instructions one call may run; 0 for no limit. */
+            std::uint64_t instruction_limit{0};
+            /** @brief Instructions the current call has run, in steps of the hook's interval. */
+            std::uint64_t instructions{0};
+            /** @brief The most bytes the state may hold; 0 for no limit. */
+            std::size_t memory_limit{0};
+            /** @brief Bytes the state holds. */
+            std::size_t memory_used{0};
+            /** @brief A call into a script is running, so the limits apply. */
+            bool armed{false};
+        };
+
+        /**
+         * @brief Arms @p budget for one call into a script: a fresh instruction
+         *        count, restored with the arming on destruction, so a call
+         *        nested in another (a script attaching a script, whose hooks
+         *        run at once) gets a budget of its own and hands the outer
+         *        one back.
+         */
+        class budget_scope
+        {
+        public:
+            explicit budget_scope(script_budget& budget) noexcept
+                : m_budget{budget}, m_instructions{budget.instructions}, m_armed{budget.armed}
+            {
+                m_budget.instructions = 0;
+                m_budget.armed = true;
+            }
+
+            ~budget_scope()
+            {
+                m_budget.instructions = m_instructions;
+                m_budget.armed = m_armed;
+            }
+
+            budget_scope(const budget_scope&) = delete;
+            budget_scope& operator=(const budget_scope&) = delete;
+            budget_scope(budget_scope&&) = delete;
+            budget_scope& operator=(budget_scope&&) = delete;
+
+        private:
+            script_budget& m_budget;
+            std::uint64_t m_instructions;
+            bool m_armed;
+        };
+    } // namespace scripting
+
     struct script_host::state
     {
-        state();
+        /** @brief A state whose limits are @p limits (the spent counts are ignored). */
+        explicit state(const scripting::script_budget& limits);
 
+        /** @brief Declared before @ref lua, which allocates through it until it is closed. */
+        scripting::script_budget budget;
         sol::state lua;
         std::map<std::string, std::unique_ptr<scripting::script_class>, std::less<>> scripts;
 
