@@ -1,0 +1,8 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Lua sample",
+    "content_root": "../../content",
+    "startup_scene": "scenes/lua_sample.scene.json",
+    "modules": ["exit"]
+}
