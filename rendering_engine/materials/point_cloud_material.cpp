@@ -27,8 +27,8 @@ namespace rendering_engine
         material_template_descriptor descriptor{};
         descriptor.name = "points";
         // The sprite map takes the shared albedo-map binding.
-        descriptor.vertex_shader = gpu::shader_variant{"materials/points.vert.glsl"};
-        descriptor.fragment_shader = gpu::shader_variant{"materials/points.frag.glsl"};
+        descriptor.vertex_shader = gpu::shader_variant{"materials/points.hlsl"};
+        descriptor.fragment_shader = gpu::shader_variant{"materials/points.hlsl"};
 
         gpu::vertex_buffer_layout vertex_layout{};
         // Stride = 0 — the per-point stride is supplied at

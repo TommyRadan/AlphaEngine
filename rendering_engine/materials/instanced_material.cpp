@@ -34,8 +34,8 @@ namespace rendering_engine
     {
         material_template_descriptor descriptor{};
         descriptor.name = "instanced";
-        descriptor.vertex_shader = gpu::shader_variant{"materials/instanced.vert.glsl"};
-        descriptor.fragment_shader = gpu::shader_variant{"materials/instanced.frag.glsl"};
+        descriptor.vertex_shader = gpu::shader_variant{"materials/instanced.hlsl"};
+        descriptor.fragment_shader = gpu::shader_variant{"materials/instanced.hlsl"};
 
         // Slot 0: the shared geometry stream. Stride 0 — the per-renderable
         // stride is supplied at set_vertex_buffer time. Only the position is

@@ -37,8 +37,8 @@ namespace rendering_engine
     {
         material_template_descriptor descriptor{};
         descriptor.name = "line";
-        descriptor.vertex_shader = gpu::shader_variant{"materials/line.vert.glsl"};
-        descriptor.fragment_shader = gpu::shader_variant{"materials/line.frag.glsl"};
+        descriptor.vertex_shader = gpu::shader_variant{"materials/line.hlsl"};
+        descriptor.fragment_shader = gpu::shader_variant{"materials/line.hlsl"};
 
         gpu::vertex_buffer_layout vertex_layout{};
         // Stride = 0 — the per-vertex stride is supplied at

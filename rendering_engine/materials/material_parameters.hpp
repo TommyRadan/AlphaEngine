@@ -72,8 +72,8 @@ namespace rendering_engine
     /** @brief The std140 (and std430) base alignment of a @p type member: a @c vec3 aligns like a @c vec4. */
     uint32_t material_parameter_alignment(material_parameter_type type);
 
-    /** @brief The GLSL spelling of @p type (@c "vec4", ...). */
-    const char* material_parameter_glsl_type(material_parameter_type type);
+    /** @brief The spelling of @p type in @p language: GLSL's @c "vec4", HLSL's @c "float4", ... */
+    const char* material_parameter_type_name(material_parameter_type type, gpu::shader_language language);
 
     /** @brief One parameter of a template, as the game declares it. */
     struct material_parameter
@@ -197,12 +197,14 @@ namespace rendering_engine
      *        stages with: @c AE_MATERIAL_SET (@p material_set),
      *        @c AE_MATERIAL_PARAMS (the block's members, when there are
      *        parameters) and @c AE_MATERIAL_TEXTURES (the slots'
-     *        declarations, when there are textures), which
-     *        @c include/per_material.glsl expands; and, for a record read by
-     *        index, @c AE_MATERIAL_TEXTURE_WORDS and each slot's index as
+     *        declarations, when there are textures), spelled in the
+     *        template's shader @p language, which @c include/per_material.glsl
+     *        or @c include/per_material.hlsli expands; and, for a record read
+     *        by index, @c AE_MATERIAL_TEXTURE_WORDS and each slot's index as
      *        @c AE_MATERIAL_TEXTURE_<name>.
      */
     gpu::shader_defines material_declaration_defines(const material_parameter_layout& layout,
                                                      const std::vector<material_texture_slot>& textures,
-                                                     uint32_t material_set);
+                                                     uint32_t material_set,
+                                                     gpu::shader_language language);
 } // namespace rendering_engine

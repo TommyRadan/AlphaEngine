@@ -48,16 +48,16 @@ namespace rendering_engine
     ui_material::create_template(gpu::device& device, gpu::bind_group_layout frame_layout, ui_shading shading)
     {
         material_template_descriptor descriptor{};
-        descriptor.vertex_shader = gpu::shader_variant{"materials/ui.vert.glsl"};
+        descriptor.vertex_shader = gpu::shader_variant{"materials/ui.hlsl"};
         if (shading == ui_shading::distance_field)
         {
             descriptor.name = "ui_distance_field";
-            descriptor.fragment_shader = gpu::shader_variant{"materials/ui.frag.glsl", {{"UI_DISTANCE_FIELD", ""}}};
+            descriptor.fragment_shader = gpu::shader_variant{"materials/ui.hlsl", {{"UI_DISTANCE_FIELD", ""}}};
         }
         else
         {
             descriptor.name = "ui";
-            descriptor.fragment_shader = gpu::shader_variant{"materials/ui.frag.glsl"};
+            descriptor.fragment_shader = gpu::shader_variant{"materials/ui.hlsl"};
         }
 
         gpu::vertex_buffer_layout vertex_layout{};

@@ -28,8 +28,8 @@ namespace rendering_engine
         material_template_descriptor descriptor{};
         descriptor.name = "phong";
         // The diffuse map takes the shared albedo-map binding.
-        descriptor.vertex_shader = gpu::shader_variant{"materials/phong.vert.glsl"};
-        descriptor.fragment_shader = gpu::shader_variant{"materials/phong.frag.glsl"};
+        descriptor.vertex_shader = gpu::shader_variant{"materials/phong.hlsl"};
+        descriptor.fragment_shader = gpu::shader_variant{"materials/phong.hlsl"};
 
         gpu::vertex_buffer_layout vertex_layout{};
         // Stride = 0 — per-renderable strides are supplied at

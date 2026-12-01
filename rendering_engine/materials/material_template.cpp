@@ -162,7 +162,10 @@ namespace rendering_engine
                 m_texture_keyword_masks.push_back(keyword.empty() ? 0u : keyword_mask(keyword).value_or(0u));
             }
             m_declaration_defines =
-                material_declaration_defines(m_parameter_layout, m_descriptor.textures, per_material_slot());
+                material_declaration_defines(m_parameter_layout,
+                                             m_descriptor.textures,
+                                             per_material_slot(),
+                                             gpu::shader_language_of(m_descriptor.fragment_shader.path));
             // The declared resources make the record as well, so every such
             // template draws by index where it can (include/per_material.glsl
             // reads either way).
