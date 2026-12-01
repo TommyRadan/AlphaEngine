@@ -166,6 +166,11 @@ namespace rendering_engine::gpu::backend::d3d12
             return m_frame;
         }
 
+        ID3D12CommandQueue* queue() const noexcept
+        {
+            return m_queue.Get();
+        }
+
         d3d12_swapchain& swapchain() noexcept
         {
             return m_swapchain;

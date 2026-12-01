@@ -143,13 +143,18 @@ namespace editor
     // Brings up the SDL3 platform backend on the live window and the GPU
     // device's overlay renderer, which draws into the debug pass's
     // swapchain render pass. The platform backend is told which graphics
-    // API the window presents through, which it needs to know for any
-    // window of its own it creates.
+    // API the window presents through (Metal, Vulkan, or, for a window with
+    // neither, Direct3D's), which it needs to know for any window of its
+    // own it creates.
     bool editor_layer::init_backends()
     {
         SDL_Window* const window = m_engine->window->sdl_window();
         const bool metal = m_engine->settings->graphics.backend == rendering_engine::graphics_backend::metal;
-        if (!(metal ? ImGui_ImplSDL3_InitForMetal(window) : ImGui_ImplSDL3_InitForVulkan(window)))
+        const bool vulkan = (SDL_GetWindowFlags(window) & SDL_WINDOW_VULKAN) != 0;
+        const bool initialised = metal    ? ImGui_ImplSDL3_InitForMetal(window)
+                                 : vulkan ? ImGui_ImplSDL3_InitForVulkan(window)
+                                          : ImGui_ImplSDL3_InitForOther(window);
+        if (!initialised)
         {
             LOG_ERR("editor: the ImGui SDL3 platform backend failed to initialise");
             return false;

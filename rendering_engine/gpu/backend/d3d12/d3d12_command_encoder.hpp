@@ -157,6 +157,28 @@ namespace rendering_engine::gpu::backend::d3d12
         void execute_secondary(render_pass_encoder& secondary) override;
         void end() override;
 
+        /** @brief The list the pass records into; null for a secondary or a pass that records nothing. */
+        ID3D12GraphicsCommandList* native_list() const noexcept
+        {
+            return m_primary == nullptr ? m_list : nullptr;
+        }
+
+        const attachment_formats& formats() const noexcept
+        {
+            return m_formats;
+        }
+
+        /**
+         * @brief Forgets the pipeline and root signature bound on the list,
+         *        after code outside the encoder (the overlay) bound its own,
+         *        so the next draw binds them again.
+         */
+        void forget_bound_state() noexcept
+        {
+            m_pipeline = nullptr;
+            m_root = nullptr;
+        }
+
     private:
         // A secondary of @p primary: its commands are kept, not recorded.
         d3d12_render_pass_encoder(d3d12_render_pass_encoder& primary);

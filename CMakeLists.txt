@@ -599,6 +599,12 @@ target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/
 # The SDL3 backend needs the SDL headers; the Vulkan backend links
 # against the loader (default Vulkan prototypes).
 target_link_libraries(imgui PUBLIC SDL3::SDL3-static Vulkan::Vulkan)
+# On Windows the Direct3D 12 backend draws the overlay through ImGui's
+# Direct3D 12 renderer.
+if(WIN32)
+    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
+    target_link_libraries(imgui PUBLIC d3d12 dxgi)
+endif()
 target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
 target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
 target_link_libraries(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
