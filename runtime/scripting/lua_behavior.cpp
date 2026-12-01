@@ -360,6 +360,11 @@ sol::object runtime::script_host::state::self_of(const lua_behavior& behavior)
     return behavior.m_instance->self;
 }
 
+const runtime::scripting::script_class* runtime::script_host::state::script_of(const lua_behavior& behavior)
+{
+    return behavior.m_instance->script;
+}
+
 void runtime::register_lua_behavior(type_registry& registry)
 {
     registry

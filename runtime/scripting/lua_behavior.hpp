@@ -91,8 +91,14 @@
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
  *   @c camera(), @c rigidbody(), @c audio_source() (@c nil when the node
- *   has none); @c script() (the @c self of the node's first scripted
- *   behaviour, @c nil when it has none); @c valid(). Changing @c active or @c parent from a hook is
+ *   has none); @c script([path]) (the @c self of the node's first scripted behaviour, or of the first running the
+ *   script at @p path; @c nil when there is none), @c scripts() (every
+ *   scripted behaviour's @c self, in the order they were added),
+ *   @c add_script(path[, properties]) (attaches the script at the VFS path
+ *   @p path after the node's other behaviours, with the declared properties
+ *   @p properties names set before it starts, and returns its @c self; a
+ *   script that does not load, an undeclared property and a value of
+ *   another kind are errors); @c valid(). Changing @c active or @c parent from a hook is
  *   applied once the stage that ran the hook finishes (after the fixed
  *   step, or after the update), as the native deferred commands are.
  * - a scene (@c node:scene()) — @c root, @c create_node([name[, parent]]),

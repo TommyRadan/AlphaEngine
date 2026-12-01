@@ -343,3 +343,62 @@ return holder
     CHECK_FALSE(flag(*holder, "valid_after"));
     CHECK(flag(*holder, "refused"));
 }
+
+TEST_CASE("lua: a script attaches scripts with properties, several to one node, and reaches each one")
+{
+    engine_fixture fixture;
+    fixture.directory.write_file("namer.lua", R"(
+local namer = { properties = { label = "unnamed", updates = 0 } }
+function namer:on_start()
+    self.node.name = self.label
+end
+function namer:on_update(dt)
+    self.updates = self.updates + 1
+end
+return namer
+)");
+    fixture.directory.write_file("counter.lua", R"(
+local counter = { properties = { updates = 0 } }
+function counter:on_update(dt)
+    self.updates = self.updates + 1
+end
+return counter
+)");
+    const std::string root = fixture.directory.path().generic_string();
+    runtime::lua_behavior* spawner = fixture.attach("spawner", "spawner.lua", R"(
+local spawner = { properties = { root = "", count = 0, label = "", missing = false, undeclared = false,
+                                 wrong_kind = false, namer_updates = 0, counter_updates = 0 } }
+function spawner:on_start()
+    self.child = self.node:scene():create_node("child")
+    self.child:add_script(self.root .. "/namer.lua", { label = "named" })
+    self.child:add_script(self.root .. "/counter.lua")
+    self.missing = not pcall(function() self.child:add_script(self.root .. "/missing.lua") end)
+    self.undeclared = not pcall(function() self.child:add_script(self.root .. "/counter.lua", { speed = 1 }) end)
+    self.wrong_kind = not pcall(function() self.child:add_script(self.root .. "/namer.lua", { label = 3 }) end)
+end
+function spawner:on_update(dt)
+    self.count = #self.child:scripts()
+    self.label = self.child:script().label
+    self.namer_updates = self.child:script(self.root .. "/namer.lua").updates
+    self.counter_updates = self.child:script(self.root .. "/counter.lua").updates
+end
+return spawner
+)");
+    REQUIRE(spawner != nullptr);
+    REQUIRE(spawner->set_property("root", runtime::field_value{root}));
+
+    fixture.frame();
+    fixture.frame();
+    fixture.frame();
+
+    CHECK_FALSE(spawner->has_failed());
+    CHECK(number(*spawner, "count") == doctest::Approx(2.0f));
+    CHECK(text(*spawner, "label") == "named");
+    CHECK(flag(*spawner, "missing"));
+    CHECK(flag(*spawner, "undeclared"));
+    CHECK(flag(*spawner, "wrong_kind"));
+    // Added during the first frame's walk, the child's scripts first run on the second.
+    CHECK(number(*spawner, "namer_updates") >= 1.0f);
+    CHECK(number(*spawner, "counter_updates") >= 1.0f);
+    CHECK(fixture.scene().find(core::string_id{"named"}) != nullptr);
+}
