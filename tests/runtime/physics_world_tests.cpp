@@ -12,6 +12,8 @@
 
 #include <core/event_engine.hpp>
 #include <core/job_pool.hpp>
+#include <core/math/quat.hpp>
+#include <core/math/ray.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/debug_draw/debug_draw.hpp>
 #include <rendering_engine/debug_draw/draw_list.hpp>
@@ -272,3 +274,55 @@ TEST_CASE("physics: a world steps on the job pool it is given and starts no thre
     scene.quit();
 }
 #endif
+
+TEST_CASE("physics: raycasts and overlap queries see only the bodies on the layers their mask names")
+{
+    core::event_bus events;
+    core::job_pool jobs;
+    runtime::scene scene;
+    scene.init();
+    std::deque<runtime::physics::collider_state> colliders;
+    runtime::physics::world world;
+    world.init(&events, jobs);
+
+    // Three unit boxes along +x, on layers 0, 1 and 2; the last is a trigger.
+    std::vector<runtime::node*> boxes;
+    for (std::uint32_t index = 0; index < 3; ++index)
+    {
+        runtime::node& box = scene.create_node();
+        box.transform.set_position(core::math::vec3{3.0f * static_cast<float>(index), 0.0f, 0.0f});
+        runtime::physics::collider_state& shape = colliders.emplace_back();
+        shape.settings.layer = index;
+        shape.settings.is_trigger = index == 2;
+        world.attach(box, shape);
+        boxes.push_back(&box);
+    }
+    world.step(k_step_seconds);
+
+    const core::math::ray along_x{core::math::vec3{-5.0f, 0.0f, 0.0f}, core::math::vec3{1.0f, 0.0f, 0.0f}};
+    const std::optional<runtime::physics::raycast_hit> first = world.raycast(along_x, 20.0f);
+    REQUIRE(first.has_value());
+    CHECK(first->node == boxes[0]);
+    CHECK(first->distance == doctest::Approx(4.5f));
+    const std::optional<runtime::physics::raycast_hit> second = world.raycast(along_x, 20.0f, false, 1u << 1);
+    REQUIRE(second.has_value());
+    CHECK(second->node == boxes[1]);
+    CHECK_FALSE(world.raycast(along_x, 20.0f, false, 1u << 2).has_value());
+    const std::optional<runtime::physics::raycast_hit> trigger = world.raycast(along_x, 20.0f, true, 1u << 2);
+    REQUIRE(trigger.has_value());
+    CHECK(trigger->node == boxes[2]);
+    CHECK(trigger->trigger);
+
+    CHECK(world.overlap_sphere(core::math::vec3{3.0f, 0.0f, 0.0f}, 1.0f) == std::vector<runtime::node*>{boxes[1]});
+    CHECK(world.overlap_sphere(core::math::vec3{3.0f, 0.0f, 0.0f}, 1.0f, false, 1u << 0).empty());
+    const core::math::vec3 everything{10.0f, 2.0f, 2.0f};
+    CHECK(world.overlap_box(core::math::vec3{3.0f, 0.0f, 0.0f}, everything, core::math::quat{}) ==
+          std::vector<runtime::node*>{boxes[0], boxes[1]});
+    CHECK(world.overlap_box(core::math::vec3{3.0f, 0.0f, 0.0f}, everything, core::math::quat{}, true) ==
+          std::vector<runtime::node*>{boxes[0], boxes[1], boxes[2]});
+    CHECK(world.overlap_box(core::math::vec3{3.0f, 0.0f, 0.0f}, everything, core::math::quat{}, true, 0b101) ==
+          std::vector<runtime::node*>{boxes[0], boxes[2]});
+
+    world.quit();
+    scene.quit();
+}
