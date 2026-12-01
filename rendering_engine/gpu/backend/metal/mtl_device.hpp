@@ -166,6 +166,8 @@ namespace rendering_engine::gpu::backend::metal
         std::vector<mtl_pipeline_variant> variants;
         MTL::DepthStencilState* depth_stencil{nullptr};
         MTL::ComputePipelineState* compute_state{nullptr};
+        // A compute pipeline's shader, for hot reload.
+        shader_module compute_shader{};
         std::array<uint32_t, 3> workgroup_size{1, 1, 1};
         // A function reads the sizes of runtime-sized buffers.
         bool needs_buffer_sizes{false};
@@ -281,6 +283,11 @@ namespace rendering_engine::gpu::backend::metal
         std::unique_ptr<overlay_renderer> create_overlay_renderer() override;
 
         texture placeholder_texture(texture_dimension dimension) const noexcept override;
+
+#if defined(ALPHAENGINE_TOOLS)
+        bool reload_shader_modules(const std::vector<shader_module_update>& updates) override;
+        bool shader_module_live(shader_module module) override;
+#endif
 
         // -- Backend-internal, for the encoders --------------------------
 
