@@ -246,7 +246,7 @@ namespace rendering_engine::gpu::backend::d3d12
                 m_slots[slot].fence_value = std::max(m_slots[slot].fence_value, value);
             }
         }
-        m_free_lists.push_back(list);
+        recycle(list, closed);
         return closed;
     }
 
@@ -297,8 +297,18 @@ namespace rendering_engine::gpu::backend::d3d12
             return;
         }
         m_recording.erase(list);
-        list->Close();
-        m_free_lists.push_back(list);
+        recycle(list, SUCCEEDED(list->Close()));
+    }
+
+    void d3d12_frame::recycle(ID3D12GraphicsCommandList* list, bool closed)
+    {
+        if (closed)
+        {
+            m_free_lists.push_back(list);
+            return;
+        }
+        // Never executed, so nothing in flight holds it.
+        std::erase_if(m_lists, [list](const com_ptr<ID3D12GraphicsCommandList>& held) { return held.Get() == list; });
     }
 
     bool d3d12_frame::wait_idle()
