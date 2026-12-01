@@ -9,6 +9,7 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -29,7 +30,8 @@ namespace rendering_engine
     namespace gpu
     {
         struct device;
-    }
+        struct render_pass_encoder;
+    } // namespace gpu
 
     struct material_template;
     struct texture_asset;
@@ -216,6 +218,18 @@ namespace rendering_engine
         // is valid.
         uint32_t per_material_slot() const;
 
+        // The group a scene draw binds at @ref per_material_slot: the
+        // template's record table when it draws by index
+        // (material_template::draws_by_index), so every instance of a
+        // variant binds the same, else @ref per_material_bind_group.
+        gpu::bind_group draw_bind_group() const;
+
+        // Binds what a scene draw with this instance binds past the
+        // per-draw group: @ref draw_bind_group, and the device's bindless
+        // group when the template draws by index. Nothing when the
+        // template has no per-material resources.
+        void bind_groups(gpu::render_pass_encoder& encoder) const;
+
         // The instance's slot in its template's record table, which a draw
         // record carries (draw_data.hpp) so a template that draws by index
         // reads the instance's record there; 0 for a template that does not.
@@ -258,6 +272,11 @@ namespace rendering_engine
         // base params (opacity): called after every params change, once
         // the variant has been rebound.
         virtual void on_params_changed() {}
+
+        // Writes @p bytes as the instance's record in its template's table,
+        // laid out as the template's shaders read it; nothing for a
+        // template that does not draw by index.
+        void write_record(std::span<const std::byte> bytes);
 
         // Destroy @ref m_per_material_bind_group if valid and null it.
         void release_per_material_bind_group();

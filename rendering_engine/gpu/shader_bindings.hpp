@@ -75,6 +75,17 @@ namespace rendering_engine::gpu::shader_bindings
     // shadow resources above, so this is the next free number.
     constexpr uint32_t material_occlusion_map = 21;
 
+    // Set 2 of a template drawing by index (materials/material_template.hpp):
+    // the template's table of instance records, in place of an instance's
+    // params block and maps.
+    constexpr uint32_t material_records = 3;
+
+    // Not a binding: the varying location a template drawing by index hands
+    // the draw's material slot from the vertex to the fragment stage at
+    // (include/per_draw.glsl), the last of the sixteen every device has, so
+    // a material's own varyings keep the ones below it.
+    constexpr uint32_t material_slot_location = 15;
+
     // Set 0 as well: the local-light shadow tiles (a storage buffer, one
     // entry per tile) and the depth atlas they are rendered into. 9-21 are
     // spent by the shadow / material resources above, so this resumes at 22.

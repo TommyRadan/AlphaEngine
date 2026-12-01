@@ -10,6 +10,7 @@
 
 #include <assets/color.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
+#include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/texture.hpp>
@@ -24,6 +25,10 @@ namespace rendering_engine
     {
         rebind_variant();
         m_template->register_instance(this);
+        if (m_template->draws_by_index())
+        {
+            m_record_slot = m_template->allocate_record();
+        }
     }
 
     material::material(const std::shared_ptr<material_template>& tmpl)
@@ -65,6 +70,10 @@ namespace rendering_engine
         // rendering_engine::renderer::quit tears it down); the template
         // they share outlives them through the shared handle.
         m_template->unregister_instance(this);
+        if (m_template->draws_by_index())
+        {
+            m_template->release_record(m_record_slot);
+        }
         release_per_material_bind_group();
         if (m_parameter_buffer.valid())
         {
@@ -455,6 +464,33 @@ namespace rendering_engine
     gpu::bind_group material::per_material_bind_group() const
     {
         return m_per_material_bind_group;
+    }
+
+    gpu::bind_group material::draw_bind_group() const
+    {
+        return m_template->draws_by_index() ? m_template->record_group() : m_per_material_bind_group;
+    }
+
+    void material::bind_groups(gpu::render_pass_encoder& encoder) const
+    {
+        const gpu::bind_group group = draw_bind_group();
+        if (!group.valid())
+        {
+            return;
+        }
+        encoder.set_bind_group(per_material_slot(), group);
+        if (m_template->draws_by_index())
+        {
+            encoder.set_bind_group(gpu::bindless_group, device().bindless_bind_group());
+        }
+    }
+
+    void material::write_record(std::span<const std::byte> bytes)
+    {
+        if (m_template->draws_by_index())
+        {
+            m_template->write_record(m_record_slot, bytes);
+        }
     }
 
     assets::vertex_format material::required_vertex_format() const

@@ -455,6 +455,12 @@ namespace rendering_engine::gpu
         virtual bind_group_layout bindless_bind_group_layout() const noexcept;
         virtual bind_group bindless_bind_group() const noexcept;
 
+        // The 1x1 placeholder texture of @p dimension (2D or cube) a bind
+        // group samples in place of a texture slot it leaves empty; invalid
+        // on a device that substitutes none. Its bindless slots stand in
+        // the same way for an empty slot read through the bindless tables.
+        virtual texture placeholder_texture(texture_dimension dimension) const noexcept;
+
         // The slot of @p texture in the texture table, assigned when a
         // single-sampled texture with @c texture_usage_sampled is
         // created; @c invalid_bindless_index for any other texture, or

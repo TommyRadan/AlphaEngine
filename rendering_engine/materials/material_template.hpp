@@ -61,6 +61,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -73,6 +74,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/materials/material_parameters.hpp>
+#include <rendering_engine/materials/material_records.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
 
 namespace rendering_engine
@@ -185,6 +187,18 @@ namespace rendering_engine
 
         gpu::primitive_topology topology{gpu::primitive_topology::triangles};
 
+        // The size of an instance's record, a multiple of 16, for a
+        // template that draws by index; 0 for one that does not. Where the
+        // device has the bindless tier (@c gpu::device_features::bindless)
+        // and the template a per-frame layout, the template then keeps
+        // every instance's record (its parameters and the bindless indices
+        // of its textures, laid out as the template's shaders read them)
+        // in one table, and its variants read the record of the draw's
+        // material slot (@c u_draw_material_slot) through the
+        // @c AE_MATERIAL_BY_INDEX define instead of an instance's group:
+        // see @ref draws_by_index.
+        std::size_t material_record_size{0};
+
         // Whether the depth pre-pass may lay this template's opaque
         // surfaces down through their vertex stage alone (see
         // @ref material::draws_in_depth_prepass). Clear it for a template
@@ -267,6 +281,34 @@ namespace rendering_engine
         uint32_t per_draw_slot() const;
         uint32_t per_material_slot() const;
 
+        // Whether the template draws by index: every variant binds, in
+        // place of an instance's group, the template's record table
+        // (@ref record_group, at @ref per_material_slot) and the device's
+        // bindless group (at @c gpu::bindless_group), and reads the
+        // record of the draw's material slot, so draws of different
+        // instances that share a variant share every binding and one
+        // indirect draw covers them. Instances keep their own group too,
+        // for the passes that bind it (the alpha-tested shadow casters).
+        bool draws_by_index() const noexcept
+        {
+            return m_records != nullptr;
+        }
+
+        // The group over the record table; invalid unless
+        // @ref draws_by_index. It is replaced when the table grows.
+        gpu::bind_group record_group() const noexcept
+        {
+            return m_record_group;
+        }
+
+        // A slot in the record table for a new instance, and its release
+        // when the instance goes; only while @ref draws_by_index.
+        uint32_t allocate_record();
+        void release_record(uint32_t slot);
+
+        // Writes @p bytes as @p slot's record, uploading it when it changed.
+        void write_record(uint32_t slot, std::span<const std::byte> bytes);
+
         // Whether a variant with @p keywords skins: the keyword is set and
         // the template declares
         // @ref material_template_descriptor::skin_attributes.
@@ -345,6 +387,15 @@ namespace rendering_engine
 
         gpu::bind_group_layout m_per_draw_layout{};
         gpu::bind_group_layout m_per_material_layout{};
+
+        // The record table of a template drawing by index (null for one
+        // that does not): the records, the storage buffer they are
+        // uploaded to, its capacity in records, and the group over it.
+        std::unique_ptr<material_records> m_records;
+        gpu::bind_group_layout m_record_layout{};
+        gpu::buffer m_record_buffer{};
+        uint32_t m_record_capacity{0};
+        gpu::bind_group m_record_group{};
 
         std::unordered_map<uint32_t, shader_set> m_shaders;
         std::unordered_map<uint64_t, gpu::pipeline> m_pipelines;
