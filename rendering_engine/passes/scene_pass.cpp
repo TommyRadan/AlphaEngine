@@ -71,16 +71,11 @@ namespace rendering_engine
         constexpr size_t point_shadow_ubo_size =
             point_shadow_face_count * sizeof(core::math::mat4) + 2 * 4 * sizeof(float);
 
-        // Spot shadow data shares the per-frame group too, in a block
-        // holding a single perspective matrix (rather than the
-        // directional block's auto-fitted orthographic cascades).
-        constexpr uint32_t spot_shadow_binding = gpu::shader_bindings::spot_shadow;
-        constexpr uint32_t spot_shadow_map_binding = gpu::shader_bindings::spot_shadow_map;
-
-        // std140 layout of the SpotShadow block: mat4 lightViewProj at
-        // offset 0, vec4 params at offset 64 (x enabled, y bias, z caster
-        // spot index). 80 bytes total.
-        constexpr size_t spot_shadow_ubo_size = sizeof(core::math::mat4) + 4 * sizeof(float);
+        // The local-light shadow atlas and the storage buffer of its tiles
+        // share the per-frame group too; each shadowed local light names
+        // its first tile in its packed entry.
+        constexpr uint32_t local_shadow_tiles_binding = gpu::shader_bindings::local_shadow_tiles;
+        constexpr uint32_t local_shadow_atlas_binding = gpu::shader_bindings::local_shadow_atlas;
     } // namespace
 
     // What the pass keeps for one view: the view's point and spot lights
@@ -143,7 +138,8 @@ namespace rendering_engine
         gpu::texture bound_shadow_map{};
         gpu::sampler bound_shadow_sampler{};
         gpu::texture bound_point_shadow_map{};
-        gpu::texture bound_spot_shadow_map{};
+        gpu::texture bound_shadow_atlas{};
+        gpu::buffer bound_shadow_tiles{};
         light_cluster_data bound_clusters{};
 
         view_globals globals{};
@@ -204,14 +200,29 @@ namespace rendering_engine
         gpu::bind_group_layout_entry point_shadow_map_entry{point_shadow_map_binding, gpu::binding_kind::texture};
         point_shadow_map_entry.dimension = gpu::texture_dimension::cube;
         frame_layout_descriptor.entries.push_back(point_shadow_map_entry);
-        frame_layout_descriptor.entries.push_back(frame_block(spot_shadow_binding));
-        frame_layout_descriptor.entries.push_back({spot_shadow_map_binding, gpu::binding_kind::texture});
+        frame_layout_descriptor.entries.push_back({local_shadow_tiles_binding, gpu::binding_kind::storage_buffer});
+        frame_layout_descriptor.entries.push_back({local_shadow_atlas_binding, gpu::binding_kind::texture});
         m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor);
+
+        // What the tiles binding reads on a frame no local shadow pass
+        // publishes its tiles: one zeroed tile no light names.
+        const gpu_shadow_tile no_tile{};
+        gpu::buffer_descriptor no_tiles_descriptor{};
+        no_tiles_descriptor.size = sizeof(gpu_shadow_tile);
+        no_tiles_descriptor.usage = gpu::buffer_usage_storage;
+        no_tiles_descriptor.initial_data = &no_tile;
+        m_no_shadow_tiles = gpu.create_buffer(no_tiles_descriptor);
+        gpu.set_debug_name(m_no_shadow_tiles, "scene no shadow tiles");
     }
 
     scene_pass::~scene_pass()
     {
         auto& gpu = *m_device;
+        if (m_no_shadow_tiles.valid())
+        {
+            gpu.destroy(m_no_shadow_tiles);
+            m_no_shadow_tiles = {};
+        }
         if (m_frame_layout.valid())
         {
             gpu.destroy(m_frame_layout);
@@ -228,7 +239,7 @@ namespace rendering_engine
                                               const light_cluster_data& clusters,
                                               const directional_shadow_data* shadow,
                                               const point_shadow_data* point_shadow,
-                                              const spot_shadow_data* spot_shadow)
+                                              const local_shadow_data* local_shadows)
     {
         // The shadow maps (and the directional comparison sampler) this
         // pass binds are owned by the shadow passes and reach it through
@@ -239,11 +250,13 @@ namespace rendering_engine
         const gpu::texture shadow_map = shadow != nullptr ? shadow->map : gpu::texture{};
         const gpu::sampler shadow_sampler = shadow != nullptr ? shadow->sampler : gpu::sampler{};
         const gpu::texture point_shadow_map = point_shadow != nullptr ? point_shadow->map : gpu::texture{};
-        const gpu::texture spot_shadow_map = spot_shadow != nullptr ? spot_shadow->map : gpu::texture{};
+        const gpu::texture shadow_atlas = local_shadows != nullptr ? local_shadows->atlas : gpu::texture{};
+        const gpu::buffer shadow_tiles = local_shadows != nullptr ? local_shadows->tiles : m_no_shadow_tiles;
         if (state.frame_bind_group.valid() && shadow_map == state.bound_shadow_map &&
             shadow_sampler == state.bound_shadow_sampler && point_shadow_map == state.bound_point_shadow_map &&
-            spot_shadow_map == state.bound_spot_shadow_map && clusters.params == state.bound_clusters.params &&
-            clusters.clusters == state.bound_clusters.clusters && clusters.indices == state.bound_clusters.indices)
+            shadow_atlas == state.bound_shadow_atlas && shadow_tiles == state.bound_shadow_tiles &&
+            clusters.params == state.bound_clusters.params && clusters.clusters == state.bound_clusters.clusters &&
+            clusters.indices == state.bound_clusters.indices)
         {
             return;
         }
@@ -327,29 +340,29 @@ namespace rendering_engine
         point_map_slot.texture_value = point_shadow_map;
         frame_bind_group_descriptor.entries.push_back(point_map_slot);
 
-        gpu::binding_value spot_shadow_slot{};
-        spot_shadow_slot.binding = spot_shadow_binding;
-        spot_shadow_slot.kind = gpu::binding_kind::uniform_buffer;
-        spot_shadow_slot.buffer_value = gpu.upload_buffer();
-        spot_shadow_slot.size = spot_shadow_ubo_size;
-        frame_bind_group_descriptor.entries.push_back(spot_shadow_slot);
+        // The atlas and its tiles are owned by the local shadow pass. With
+        // nothing published no light names a tile, so the lit shaders read
+        // neither; the atlas binds nothing (a placeholder) and the tiles
+        // the pass's empty stand-in.
+        gpu::binding_value tiles_slot{};
+        tiles_slot.binding = local_shadow_tiles_binding;
+        tiles_slot.kind = gpu::binding_kind::storage_buffer;
+        tiles_slot.buffer_value = shadow_tiles;
+        frame_bind_group_descriptor.entries.push_back(tiles_slot);
 
-        // The spot shadow map is owned by the spot shadow pass. An invalid
-        // handle (nothing published) binds nothing and the lit shader's
-        // enabled flag keeps it unsampled, just like the directional and
-        // omni maps.
-        gpu::binding_value spot_map_slot{};
-        spot_map_slot.binding = spot_shadow_map_binding;
-        spot_map_slot.kind = gpu::binding_kind::texture;
-        spot_map_slot.texture_value = spot_shadow_map;
-        frame_bind_group_descriptor.entries.push_back(spot_map_slot);
+        gpu::binding_value atlas_slot{};
+        atlas_slot.binding = local_shadow_atlas_binding;
+        atlas_slot.kind = gpu::binding_kind::texture;
+        atlas_slot.texture_value = shadow_atlas;
+        frame_bind_group_descriptor.entries.push_back(atlas_slot);
 
         state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
         state.bound_shadow_map = shadow_map;
         state.bound_shadow_sampler = shadow_sampler;
         state.bound_point_shadow_map = point_shadow_map;
-        state.bound_spot_shadow_map = spot_shadow_map;
+        state.bound_shadow_atlas = shadow_atlas;
+        state.bound_shadow_tiles = shadow_tiles;
         state.bound_clusters = clusters;
     }
 
@@ -357,7 +370,7 @@ namespace rendering_engine
                                          const frame_context& ctx,
                                          const directional_shadow_data* shadow,
                                          const point_shadow_data* point_shadow,
-                                         const spot_shadow_data* spot_shadow)
+                                         const local_shadow_data* local_shadows)
     {
         auto& gpu = *m_device;
 
@@ -400,6 +413,10 @@ namespace rendering_engine
         gpu_lights lights_payload{};
         static const view_lights no_lights{};
         pack_lights(ctx.selected_lights != nullptr ? *ctx.selected_lights : no_lights, lights_payload, m_local_lights);
+        if (local_shadows != nullptr)
+        {
+            set_shadow_tiles(std::span(local_shadows->lights).first(local_shadows->light_count), m_local_lights);
+        }
         m_frame_offsets[1] = gpu::upload(gpu, &lights_payload, sizeof(gpu_lights)).dynamic_offset();
         const size_t local_count = std::min<size_t>(m_local_lights.size(), m_local_light_budget);
         if (local_count != 0)
@@ -465,19 +482,6 @@ namespace rendering_engine
         }
         m_frame_offsets[3] = gpu::upload(gpu, point_shadow_payload.data(), point_shadow_ubo_size).dynamic_offset();
 
-        // Upload the spot shadow block: the light-space matrix plus
-        // {enabled, bias, caster spot index}. enabled stays 0 with no
-        // caster so the lit shader skips the (cleared) map.
-        std::array<float, 20> spot_shadow_payload{};
-        if (spot_shadow != nullptr && spot_shadow->active)
-        {
-            std::memcpy(
-                spot_shadow_payload.data(), spot_shadow->light_view_projection.data(), sizeof(core::math::mat4));
-            spot_shadow_payload[16] = 1.0f;
-            spot_shadow_payload[17] = spot_shadow->depth_bias;
-            spot_shadow_payload[18] = static_cast<float>(spot_shadow->light_index);
-        }
-        m_frame_offsets[4] = gpu::upload(gpu, spot_shadow_payload.data(), spot_shadow_ubo_size).dynamic_offset();
         for (size_t block = 1; block < scene_frame_block_count; ++block)
         {
             m_overlay_frame_offsets[block] = m_frame_offsets[block];
@@ -505,14 +509,14 @@ namespace rendering_engine
         // the stats below.
         const directional_shadow_data* shadow = resources.find(frame_resources::directional_shadow);
         const point_shadow_data* point_shadow = resources.find(frame_resources::point_shadow);
-        const spot_shadow_data* spot_shadow = resources.find(frame_resources::spot_shadow);
+        const local_shadow_data* local_shadows = resources.find(frame_resources::local_shadows);
 
         // The per-frame group exists from the first prepare on, camera or
         // not: the depth pre-pass, this pass and the passes that bind it
         // later in the frame all read it.
         view_state& state = ctx.view_state<view_state>(this, *this);
         update_frame_bind_groups(
-            state, resources.get(frame_resources::light_clusters), shadow, point_shadow, spot_shadow);
+            state, resources.get(frame_resources::light_clusters), shadow, point_shadow, local_shadows);
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
         m_pyramid = state.pyramid.get();
@@ -528,7 +532,9 @@ namespace rendering_engine
             // their culling tallies over so the overlay reads one struct.
             m_stats->shadow_culled = shadow != nullptr ? shadow->culled : 0u;
             m_stats->point_shadow_culled = point_shadow != nullptr ? point_shadow->culled : 0u;
-            m_stats->spot_shadow_culled = spot_shadow != nullptr ? spot_shadow->culled : 0u;
+            m_stats->local_shadow_culled = local_shadows != nullptr ? local_shadows->culled : 0u;
+            m_stats->local_shadows = local_shadows != nullptr ? local_shadows->light_count : 0u;
+            m_stats->local_shadows_dropped = local_shadows != nullptr ? local_shadows->unshadowed : 0u;
             if (ctx.selected_lights != nullptr)
             {
                 m_stats->local_lights = ctx.selected_lights->local_count();
@@ -541,7 +547,7 @@ namespace rendering_engine
         // offsets. The blocks are uploaded every frame, camera or not, so a
         // pass that binds the group always finds this frame's slices; a
         // frame without a camera repeats the last view it had.
-        upload_frame_blocks(state, ctx, shadow, point_shadow, spot_shadow);
+        upload_frame_blocks(state, ctx, shadow, point_shadow, local_shadows);
         m_view_projection = state.globals.view_projection;
         scene_view_data view{};
         view.frame_layout = m_frame_layout;

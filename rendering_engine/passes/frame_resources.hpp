@@ -23,6 +23,7 @@
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/lighting/packed_lights.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/view.hpp>
@@ -87,7 +88,7 @@ namespace rendering_engine
      *        that draw with the same camera, lights and shadows.
      */
     /// @brief The uniform blocks of the scene's per-frame group, each a dynamic slot.
-    constexpr size_t scene_frame_block_count = 5;
+    constexpr size_t scene_frame_block_count = 4;
 
     struct scene_view_data
     {
@@ -101,8 +102,8 @@ namespace rendering_engine
         gpu::bind_group frame_group{};
 
         // The dynamic offsets that bind @ref frame_group to this frame's
-        // blocks, in binding order (view_globals, lights, directional,
-        // omni and spot shadow): the view with the temporal-AA jitter the
+        // blocks, in binding order (view_globals, lights, directional and
+        // omni shadow): the view with the temporal-AA jitter the
         // scene was rasterised with.
         std::array<uint32_t, scene_frame_block_count> frame_offsets{};
 
@@ -192,28 +193,35 @@ namespace rendering_engine
         uint32_t culled{0};
     };
 
+    /** @brief Upper bound of the local lights one view shadows through the atlas. */
+    constexpr uint32_t max_local_shadow_lights = shadow_settings::max_spot_shadow_count;
+
     /**
-     * @brief This frame's spot-light shadow: the depth map and the one
-     *        perspective matrix it was rendered with.
+     * @brief This frame's local-light shadows: the depth atlas, the tiles
+     *        the view's shadowed spot lights were rendered into, and which
+     *        packed local light each tile set belongs to.
      */
-    struct spot_shadow_data
+    struct local_shadow_data
     {
-        // The depth map; stable for the producing pass's lifetime.
-        gpu::texture map{};
+        // The depth atlas the tiles are rendered into; stable for the
+        // producing pass's lifetime.
+        gpu::texture atlas{};
 
-        // Whether a shadow-casting spot light was found; everything below
-        // is meaningful only then.
-        bool active{false};
+        // The storage buffer of the view's tiles (@ref gpu_shadow_tile),
+        // the lit shaders' ShadowTiles; one per view of the producing pass.
+        gpu::buffer tiles{};
 
-        // Index of the caster in the packed spot-light array.
-        int light_index{-1};
+        // The lights with a tile this frame, the first @ref light_count of
+        // @ref lights; the scene pass hands each its first tile through
+        // @ref set_shadow_tiles.
+        uint32_t light_count{0};
+        std::array<local_shadow_light, max_local_shadow_lights> lights{};
 
-        core::math::mat4 light_view_projection{};
+        // Shadow-casting lights the view shades with that got no tile:
+        // past the count the settings allow, or with no room left.
+        uint32_t unshadowed{0};
 
-        // Base depth-comparison bias the lit shader slope-scales.
-        float depth_bias{0.0f};
-
-        // Casters culled this frame, for the render stats.
+        // Caster / tile pairs culled this frame, for the render stats.
         uint32_t culled{0};
     };
 
@@ -327,7 +335,7 @@ namespace rendering_engine
         // uploads for the lit materials.
         inline constexpr resource_key<directional_shadow_data> directional_shadow{"directional_shadow"};
         inline constexpr resource_key<point_shadow_data> point_shadow{"point_shadow"};
-        inline constexpr resource_key<spot_shadow_data> spot_shadow{"spot_shadow"};
+        inline constexpr resource_key<local_shadow_data> local_shadows{"local_shadows"};
 
         // Published by the depth pre-pass on a frame it lays the opaque
         // depth down, holding the depth-only target it clears and fills:

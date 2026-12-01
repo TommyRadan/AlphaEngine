@@ -498,10 +498,10 @@ namespace rendering_engine
         gpu::texture directional_shadow_map() const;
 
         /**
-         * @brief Spot-light shadow map the spot shadow pass published for
-         *        the last frame; see @ref directional_shadow_map.
+         * @brief The local-light shadow atlas the local shadow pass
+         *        published for the last frame; see @ref directional_shadow_map.
          */
-        gpu::texture spot_shadow_map() const;
+        gpu::texture shadow_atlas() const;
 
         /** @brief @ref render_world::environment_brdf_lut on @ref world. */
         gpu::texture environment_brdf_lut() const;

@@ -23,7 +23,7 @@ namespace rendering_engine
         gpu_local_light pack_local(const light_proxy& l)
         {
             gpu_local_light slot{};
-            write_vec3(slot.position, l.position, 0.0f);
+            write_vec3(slot.position, l.position, -1.0f);
             write_vec3(slot.color, l.color * l.intensity, 0.0f);
             slot.attenuation[0] = l.range;
             slot.attenuation[1] = l.constant_attenuation;
@@ -70,5 +70,16 @@ namespace rendering_engine
         out.directional_count = static_cast<int32_t>(directional_count);
         out.point_count = static_cast<int32_t>(lights.point.size());
         out.spot_count = static_cast<int32_t>(lights.spot.size());
+    }
+
+    void set_shadow_tiles(std::span<const local_shadow_light> shadows, std::span<gpu_local_light> local) noexcept
+    {
+        for (const local_shadow_light& shadow : shadows)
+        {
+            if (shadow.local_index < local.size())
+            {
+                local[shadow.local_index].position[3] = static_cast<float>(shadow.first_tile);
+            }
+        }
     }
 } // namespace rendering_engine

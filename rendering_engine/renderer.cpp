@@ -28,6 +28,7 @@
 #include <rendering_engine/passes/depth_prepass.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/light_cluster_pass.hpp>
+#include <rendering_engine/passes/local_shadow_pass.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/point_shadow_pass.hpp>
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
@@ -45,7 +46,6 @@
 #include <rendering_engine/passes/shadow_pass.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/passes/skybox_pass.hpp>
-#include <rendering_engine/passes/spot_shadow_pass.hpp>
 #include <rendering_engine/passes/ui_pass.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
@@ -226,12 +226,12 @@ void rendering_engine::renderer::init(const render_services& services)
     // The shadow passes cull the frame's mesh draws, like the scene pass,
     // and size their maps and biases from the shadow settings, fixed at
     // startup: the directional cascades, the view's most relevant
-    // shadow-casting point light's cube and spot light's map, which the
-    // scene pass samples the same frame.
+    // shadow-casting point light's cube and the atlas of its shadowed spot
+    // lights, which the scene pass samples the same frame.
     const shadow_settings shadow_config = services.shadows != nullptr ? *services.shadows : shadow_settings{};
     auto shadow = std::make_unique<shadow_pass>(device, shadow_config, graphics.gpu_culling);
     auto point_shadow = std::make_unique<point_shadow_pass>(device, shadow_config, graphics.gpu_culling);
-    auto spot_shadow = std::make_unique<spot_shadow_pass>(device, shadow_config, graphics.gpu_culling);
+    auto local_shadow = std::make_unique<local_shadow_pass>(device, shadow_config, graphics.gpu_culling);
     // Above the parallel draw threshold the scene pass records its draws
     // from the job pool's workers (Vulkan only); 0 keeps it serial.
     const uint32_t parallel_draw_threshold = graphics.parallel_draw_threshold;
@@ -336,7 +336,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // built-in ones, without an edit here.
     add_pass(std::move(shadow), pass_placement::in(render_stage::shadow));
     add_pass(std::move(point_shadow), pass_placement::in(render_stage::shadow));
-    add_pass(std::move(spot_shadow), pass_placement::in(render_stage::shadow));
+    add_pass(std::move(local_shadow), pass_placement::in(render_stage::shadow));
     // The light clusters head the scene stage: every lit material the
     // scene pass draws walks its fragment's cluster.
     add_pass(std::make_unique<light_cluster_pass>(device, m_local_light_budget),
@@ -1347,10 +1347,10 @@ rendering_engine::gpu::texture rendering_engine::renderer::directional_shadow_ma
     return view != nullptr ? view->resources().get(frame_resources::directional_shadow).map : gpu::texture{};
 }
 
-rendering_engine::gpu::texture rendering_engine::renderer::spot_shadow_map() const
+rendering_engine::gpu::texture rendering_engine::renderer::shadow_atlas() const
 {
     const view_resources* view = primary_view();
-    return view != nullptr ? view->resources().get(frame_resources::spot_shadow).map : gpu::texture{};
+    return view != nullptr ? view->resources().get(frame_resources::local_shadows).atlas : gpu::texture{};
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::environment_brdf_lut() const

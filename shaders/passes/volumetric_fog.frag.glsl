@@ -156,25 +156,24 @@ float volume_point_shadow(vec3 p, int lightIndex)
     return receiver - u_point_shadow.params.y > closest ? 0.0 : 1.0;
 }
 
-// The spot caster's shadow at a point in the medium: one tap of its
-// perspective map. Only reached for points inside the cone (the caller
-// skips zero cone attenuation first), so the point is in front of the
-// light and the divide is safe.
-float volume_spot_shadow(vec3 p, int lightIndex)
+// A spot light's shadow at a point in the medium: one tap of its tile of
+// the shadow atlas, when it has one. Only reached for points inside the
+// cone (the caller skips zero cone attenuation first), so the point is in
+// front of the light and the divide is safe.
+float volume_spot_shadow(vec3 p, LocalLight source)
 {
-    if (u_spot_shadow.params.x == 0.0 || lightIndex != int(u_spot_shadow.params.z))
+    int tileIndex = local_shadow_tile(source);
+    if (tileIndex < 0)
     {
         return 1.0;
     }
-    vec4 lightClip = u_spot_shadow.lightViewProj * vec4(p, 1.0);
-    vec3 proj = lightClip.xyz / lightClip.w;
-    proj.xy = ndc_to_uv(proj.xy);
-    if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0)
+    ShadowTile tile = shadow_tiles[tileIndex];
+    vec3 coord = shadow_tile_coord(tile, p);
+    if (coord.z > 1.0)
     {
         return 1.0;
     }
-    float closest = texture(spotShadowMap, proj.xy).r;
-    return proj.z - u_spot_shadow.params.y > closest ? 0.0 : 1.0;
+    return coord.z - tile.params.x > shadow_atlas_depth(tile, coord.xy) ? 0.0 : 1.0;
 }
 
 // Light scattered toward the camera per unit of scattering coefficient
@@ -219,7 +218,7 @@ vec3 in_scattered_light(vec3 p, vec3 rayDir, float g)
             continue;
         }
         float phase = henyey_greenstein(dot(L, rayDir), g);
-        light += source.color.rgb * atten * phase * volume_spot_shadow(p, i);
+        light += source.color.rgb * atten * phase * volume_spot_shadow(p, source);
     }
 
     return light;

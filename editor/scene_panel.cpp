@@ -77,16 +77,17 @@ namespace editor
                                   "no bounds (fullscreen effects, gizmos) and are always drawn.");
             }
             ImGui::Text("Frustum culled: %u", stats.culled);
-            ImGui::Text("Shadow culled: %u (omni %u, spot %u)",
+            ImGui::Text("Shadow culled: %u (omni %u, atlas %u)",
                         stats.shadow_culled,
                         stats.point_shadow_culled,
-                        stats.spot_shadow_culled);
+                        stats.local_shadow_culled);
             if (ImGui::IsItemHovered())
             {
                 ImGui::SetTooltip("Caster/cascade pairs skipped across the directional shadow cascades,\n"
                                   "caster/face pairs skipped across the six omni shadow faces, and\n"
-                                  "casters skipped by the spot shadow pass.");
+                                  "caster/tile pairs skipped across the shadow atlas's tiles.");
             }
+            ImGui::Text("Atlas shadows: %u (%u without a tile)", stats.local_shadows, stats.local_shadows_dropped);
             ImGui::Text("Draw calls: %u", stats.draw_calls);
             ImGui::Text("Binds: %u pipelines, %u materials", stats.pipeline_binds, stats.material_binds);
             ImGui::Text("Instances: %u", stats.instances);
