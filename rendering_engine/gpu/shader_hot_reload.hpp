@@ -28,7 +28,7 @@
  * pipeline built from them — material-template variants, pass pipelines
  * and compute pipelines alike — releasing the old objects through the
  * backend's deferred destroy. A compile error leaves every pipeline as it
- * was: glslang's full message is logged, the changed files stay pending,
+ * was: the compiler's full message is logged, the changed files stay pending,
  * and the next change anywhere under the root retries them. Release
  * builds compile none of it.
  */

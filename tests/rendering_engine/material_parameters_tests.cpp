@@ -38,8 +38,8 @@ namespace
     {
         rendering_engine::material_template_descriptor descriptor{};
         descriptor.name = "rim";
-        descriptor.vertex_shader.path = "game/rim.vert.glsl";
-        descriptor.fragment_shader.path = "game/rim.frag.glsl";
+        descriptor.vertex_shader.path = "game/rim.hlsl";
+        descriptor.fragment_shader.path = "game/rim.hlsl";
         descriptor.parameters = {{"tint", material_parameter_type::float4, {1.0f, 1.0f, 1.0f, 1.0f}}};
         descriptor.textures = {{"albedo", rendering_engine::gpu::texture_dimension::d2, "USE_ALBEDO_MAP"}};
         descriptor.keywords = {"SCROLL"};
@@ -61,7 +61,7 @@ TEST_CASE("material parameters: members are laid out in declaration order by the
     CHECK(layout.find("tint")->offset == 16);
     CHECK(layout.find("offset")->offset == 32);
     CHECK(layout.find("axis")->offset == 48);
-    // A scalar packs into the vec3's trailing four bytes, as in GLSL.
+    // A scalar packs into the float3's trailing four bytes, as std140 lays it out.
     CHECK(layout.find("count")->offset == 60);
     CHECK(layout.find("mask")->offset == 64);
     CHECK(layout.size == 80);
@@ -91,7 +91,7 @@ TEST_CASE("material parameters: the defaults are written at each member's offset
     CHECK(count == -3);
 }
 
-TEST_CASE("material parameters: names are GLSL identifiers outside the reserved prefixes")
+TEST_CASE("material parameters: names are identifiers outside the reserved prefixes")
 {
     CHECK(rendering_engine::valid_material_identifier("rim_power"));
     CHECK(rendering_engine::valid_material_identifier("SCROLL_UV2"));
@@ -170,50 +170,18 @@ TEST_CASE("material parameters: the generated defines declare the block and the 
 {
     const rendering_engine::material_parameter_layout layout = rendering_engine::layout_material_parameters(
         {{"tint", material_parameter_type::float4, {}}, {"speed", material_parameter_type::float1, {}}});
-    const rendering_engine::gpu::shader_defines defines =
-        rendering_engine::material_declaration_defines(layout,
-                                                       {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""}},
-                                                       2,
-                                                       rendering_engine::gpu::shader_language::glsl);
+    const rendering_engine::gpu::shader_defines defines = rendering_engine::material_declaration_defines(
+        layout, {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""}}, 2);
     CHECK(define_value(defines, "AE_MATERIAL_SET") == "2");
-    CHECK(define_value(defines, "AE_MATERIAL_PARAMS") == "vec4 tint; float speed;");
+    CHECK(define_value(defines, "AE_MATERIAL_PARAMS") == "float4 tint; float speed;");
     const std::string textures = define_value(defines, "AE_MATERIAL_TEXTURES");
-    CHECK(textures.find("binding = 4) uniform texture2D ae_texture_albedo;") != std::string::npos);
-    CHECK(textures.find("binding = 36) uniform sampler ae_sampler_albedo;") != std::string::npos);
+    CHECK(textures.find("[[vk::binding(4, 2)]] Texture2D ae_texture_albedo;") != std::string::npos);
+    CHECK(textures.find("[[vk::binding(36, 2)]] SamplerState ae_sampler_albedo;") != std::string::npos);
 
-    const rendering_engine::gpu::shader_defines none = rendering_engine::material_declaration_defines(
-        rendering_engine::layout_material_parameters({}), {}, 2, rendering_engine::gpu::shader_language::glsl);
+    const rendering_engine::gpu::shader_defines none =
+        rendering_engine::material_declaration_defines(rendering_engine::layout_material_parameters({}), {}, 2);
     CHECK(define_value(none, "AE_MATERIAL_PARAMS") == "<absent>");
     CHECK(define_value(none, "AE_MATERIAL_TEXTURES") == "<absent>");
-}
-
-TEST_CASE("material parameters: a shader reads the declarations through the per-material macros")
-{
-    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
-    const rendering_engine::material_parameter_layout layout = rendering_engine::layout_material_parameters(
-        {{"tint", material_parameter_type::float4, {}}, {"speed", material_parameter_type::float1, {}}});
-    rendering_engine::gpu::shader_compile_options options{};
-    options.name = "material parameters test";
-    options.defines =
-        rendering_engine::material_declaration_defines(layout,
-                                                       {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""},
-                                                        {"sky", rendering_engine::gpu::texture_dimension::cube, ""}},
-                                                       2,
-                                                       rendering_engine::gpu::shader_language::glsl);
-    const std::vector<uint32_t> spirv = rendering_engine::gpu::compile_glsl_to_spirv(
-        "#version 450\n"
-        "#include \"include/per_material.glsl\"\n"
-        "layout(location = 0) in vec2 uv;\n"
-        "layout(location = 0) out vec4 out_color;\n"
-        "void main()\n"
-        "{\n"
-        "    vec4 albedo = texture(material_texture_2d(albedo), uv * material_param(speed));\n"
-        "    vec4 sky = texture(material_texture_cube(sky), vec3(uv, 1.0));\n"
-        "    out_color = albedo * sky * material_param(tint);\n"
-        "}\n",
-        rendering_engine::gpu::shader_stage::fragment,
-        options);
-    CHECK_FALSE(spirv.empty());
 }
 
 TEST_CASE("material parameters: a record read by index holds the block, then two indices per texture slot")
@@ -232,75 +200,13 @@ TEST_CASE("material parameters: a record read by index holds the block, then two
         rendering_engine::material_declaration_defines(layout,
                                                        {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""},
                                                         {"sky", rendering_engine::gpu::texture_dimension::cube, ""}},
-                                                       2,
-                                                       rendering_engine::gpu::shader_language::glsl);
+                                                       2);
     CHECK(define_value(defines, "AE_MATERIAL_TEXTURE_WORDS") == "1");
     CHECK(define_value(defines, "AE_MATERIAL_TEXTURE_albedo") == "0u");
     CHECK(define_value(defines, "AE_MATERIAL_TEXTURE_sky") == "1u");
 }
 
-TEST_CASE("material parameters: the per-material macros compile against a record read by index")
-{
-    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
-    const rendering_engine::material_parameter_layout layout = rendering_engine::layout_material_parameters(
-        {{"tint", material_parameter_type::float4, {}}, {"speed", material_parameter_type::float1, {}}});
-    rendering_engine::gpu::shader_compile_options options{};
-    options.name = "material parameters by index test";
-    options.defines =
-        rendering_engine::material_declaration_defines(layout,
-                                                       {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""},
-                                                        {"sky", rendering_engine::gpu::texture_dimension::cube, ""}},
-                                                       2,
-                                                       rendering_engine::gpu::shader_language::glsl);
-    options.defines.emplace_back("AE_MATERIAL_BY_INDEX", "");
-    const std::vector<uint32_t> fragment = rendering_engine::gpu::compile_glsl_to_spirv(
-        "#version 450\n"
-        "#include \"include/per_material.glsl\"\n"
-        "layout(location = 0) in vec2 uv;\n"
-        "layout(location = 0) out vec4 out_color;\n"
-        "void main()\n"
-        "{\n"
-        "    vec4 albedo = texture(material_texture_2d(albedo), uv * material_param(speed));\n"
-        "    vec4 sky = texture(material_texture_cube(sky), vec3(uv, 1.0));\n"
-        "    out_color = albedo * sky * material_param(tint);\n"
-        "}\n",
-        rendering_engine::gpu::shader_stage::fragment,
-        options);
-    CHECK_FALSE(fragment.empty());
-
-    // The vertex stage hands the slot on from include/per_draw.glsl alone,
-    // around the shader's own main, and may read the record too.
-    options.defines.emplace_back("AE_MATERIAL_VERTEX_STAGE", "");
-    const std::vector<uint32_t> vertex = rendering_engine::gpu::compile_glsl_to_spirv(
-        "#version 450\n"
-        "#include \"include/per_draw.glsl\"\n"
-        "#include \"include/per_material.glsl\"\n"
-        "layout(location = 0) in vec3 position;\n"
-        "void main()\n"
-        "{\n"
-        "    gl_Position = u_draw.modelMatrix * vec4(position * material_param(speed), 1.0);\n"
-        "}\n",
-        rendering_engine::gpu::shader_stage::vertex,
-        options);
-    CHECK_FALSE(vertex.empty());
-}
-
-TEST_CASE("material parameters: the defines spell the block and the slots in HLSL for an HLSL template")
-{
-    const rendering_engine::material_parameter_layout layout = rendering_engine::layout_material_parameters(
-        {{"tint", material_parameter_type::float4, {}}, {"speed", material_parameter_type::float1, {}}});
-    const rendering_engine::gpu::shader_defines defines =
-        rendering_engine::material_declaration_defines(layout,
-                                                       {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""}},
-                                                       2,
-                                                       rendering_engine::gpu::shader_language::hlsl);
-    CHECK(define_value(defines, "AE_MATERIAL_PARAMS") == "float4 tint; float speed;");
-    const std::string textures = define_value(defines, "AE_MATERIAL_TEXTURES");
-    CHECK(textures.find("[[vk::binding(4, 2)]] Texture2D ae_texture_albedo;") != std::string::npos);
-    CHECK(textures.find("[[vk::binding(36, 2)]] SamplerState ae_sampler_albedo;") != std::string::npos);
-}
-
-TEST_CASE("material parameters: an HLSL shader reads the declarations through the per-material macros either way")
+TEST_CASE("material parameters: a shader reads the declarations through the per-material macros either way")
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const rendering_engine::material_parameter_layout layout = rendering_engine::layout_material_parameters(
@@ -342,8 +248,7 @@ TEST_CASE("material parameters: an HLSL shader reads the declarations through th
             layout,
             {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""},
              {"sky", rendering_engine::gpu::texture_dimension::cube, ""}},
-            2,
-            rendering_engine::gpu::shader_language::hlsl);
+            2);
         if (by_index)
         {
             options.defines.emplace_back("AE_MATERIAL_BY_INDEX", "");

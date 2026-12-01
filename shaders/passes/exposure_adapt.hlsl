@@ -8,7 +8,7 @@
 // a 1 x 1 target. The last reduction level is 4 x 4, so four bilinear taps
 // at the quarter points average it (and so the whole frame); the ratio of
 // its channels is the log2 geometric-mean luminance of the metered pixels
-// (see exposure_luminance.frag.glsl). That becomes a target brightness in
+// (see exposure_luminance.hlsl). That becomes a target brightness in
 // EV100 (log2(L * S / K) with the usual S = 100, K = 12.5, i.e.
 // log2 L + 3), clamped to the configured [min, max] range, and the adapted
 // brightness eases toward it from last frame's value with an exponential

@@ -55,7 +55,8 @@ TEST_CASE("asset database: importers are chosen by extension, and only asset fil
     CHECK(assets::importer_for("scripts/bob.lua") == "script");
     CHECK(assets::importer_for("sfx/hit.wav") == "audio");
     CHECK(assets::importer_for("fonts/inter.ttf") == "font");
-    CHECK(assets::importer_for("shaders/blur.frag") == "shader");
+    CHECK(assets::importer_for("shaders/blur.hlsl") == "shader");
+    CHECK(assets::importer_for("shaders/include/blur_common.hlsli") == "shader");
     CHECK(assets::importer_for("brick.png.meta").empty());
     CHECK(assets::importer_for("models/duck.bin").empty());
     CHECK(assets::importer_for("settings.json").empty());

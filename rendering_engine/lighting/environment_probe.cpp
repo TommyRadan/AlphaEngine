@@ -247,7 +247,7 @@ namespace
 
     // The GPU compute path's three kernels (shaders/passes/ibl_*.hlsl)
     // convolve the derived tables directly into storage images. Their
-    // shared dir_for_face (shaders/include/ibl_common.glsl) mirrors the CPU
+    // shared dir_for_face (shaders/include/ibl_common.hlsli) mirrors the CPU
     // @ref dir_for_face_uv so the hardware samplerCube and the written
     // cube agree on orientation.
 } // namespace

@@ -87,7 +87,7 @@ jobs:
           # must start with the SPDX identifier line (line 2 after a shebang).
           # Directory pathspecs recurse; vendor/ is deliberately not listed.
           files=$(git ls-files -- core platform runtime assets rendering_engine editor app external tests shaders cmake scripts CMakeLists.txt .github/workflows \
-            | grep -E '(\.(cpp|hpp|h|c|glsl|cmake|ps1|yml)|CMakeLists\.txt)$')
+            | grep -E '(\.(cpp|hpp|h|c|hlsl|hlsli|cmake|ps1|yml)|CMakeLists\.txt)$')
           echo "Checking $(echo "${files}" | wc -l) files"
           failed=0
           for file in ${files}; do
@@ -171,7 +171,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # build-linux: compile the full AlphaEngine target (the Vulkan backend,
-  # glslang, ImGui, and every game module the projects under projects/
+  # ImGui, and every game module the projects under projects/
   # run), the demo target (alpha_demos) and the unit tests (alpha_tests)
   # with GCC and with Clang + libc++ on Linux, then run the unit tests,
   # which need no window or GPU. The distribution's Vulkan package has no
@@ -198,8 +198,8 @@ jobs:
             cc: clang
             cxx: clang++
             # CMakeLists.txt puts the AlphaEngine target on libc++ but leaves
-            # the fetched C++ dependencies (glslang, ImGui) on the default
-            # libstdc++, and a libc++ TU cannot link a libstdc++ glslang
+            # the fetched C++ dependencies (Jolt, ImGui) on the default
+            # libstdc++, and a libc++ TU cannot link a libstdc++ library
             # (std::__1::vector vs std::vector in the mangled names). Build
             # the whole tree against libc++ so the engine links.
             cmake_args: -DCMAKE_CXX_FLAGS=-stdlib=libc++
@@ -658,8 +658,7 @@ jobs:
   # leaves out, and running the unit tests. The Vulkan SDK is an
   # unconditional build dependency. The SDK comes from the LunarG installer
   # at a pinned version so the job is reproducible; CMake's find_package(Vulkan)
-  # picks it up through the VULKAN_SDK environment variable. glslang is fetched
-  # from source by CMake for the Vulkan backend's GLSL compile; DXC, the HLSL
+  # picks it up through the VULKAN_SDK environment variable. DXC, the HLSL
   # compiler, is the SDK's, and its dxcompiler.dll is copied beside the
   # executable and installed with a Debug or Development build, which
   # compiles shaders at run time (cmake/dxc.cmake); a Release build runs on
@@ -996,7 +995,7 @@ jobs:
           key: ccache-macos-appleclang-${{ matrix.configuration }}-${{ github.sha }}
           restore-keys: ccache-macos-appleclang-${{ matrix.configuration }}-
 
-      # SDL3, glslang and Jolt build with precompiled headers, and ccache
+      # SDL3 and Jolt build with precompiled headers, and ccache
       # does not cache a compile that uses one, close to half of the
       # build's compiles. Without them every compile is cacheable, so a
       # warm cache serves the whole build.

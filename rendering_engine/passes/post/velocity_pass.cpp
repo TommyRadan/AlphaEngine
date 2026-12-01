@@ -34,10 +34,10 @@ namespace
     // prevViewProj * inverse(curViewProj) matrix, after the frame's
     // temporal-AA jitter is subtracted from its NDC position, and the
     // motion vector is the UV delta the TAA resolve reads history at. The
-    // depth helpers it includes live in shaders/include/depth_utils.glsl.
+    // depth helpers it includes live in shaders/include/depth_utils.hlsli.
 
     // std140 layout of the Reprojection block (shaders/include/
-    // reprojection.glsl): the camera reprojection, the jitter, the
+    // reprojection.hlsli): the camera reprojection, the jitter, the
     // jittered, current and previous view-projections, the inverse
     // projection and the object depth slack.
     struct reprojection_block

@@ -34,7 +34,7 @@
  *
  * So NDC and texture coordinates differ only by the direction of y:
  * @ref ndc_to_texture and @ref texture_to_ndc map between them, and
- * `shaders/include/coordinates.glsl` holds the same functions for the
+ * `shaders/include/coordinates.hlsli` holds the same functions for the
  * shaders (a fullscreen pass's coordinate, a shadow-map lookup, a
  * reprojection).
  *

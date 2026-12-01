@@ -11,10 +11,9 @@
  * it. Vulkan itself only requires uniqueness within a set.
  *
  * This header is the single owner of that table. The build generates
- * @c shaders/include/bindings.glsl and @c shaders/include/bindings.hlsli
- * from it (see @c cmake/generate_shader_bindings.cmake): each constant
- * below becomes a @c BINDING_<NAME> macro, so a GLSL shader spells
- * @c layout(set = 0, binding = BINDING_PER_FRAME), an HLSL one
+ * @c shaders/include/bindings.hlsli from it (see
+ * @c cmake/generate_shader_bindings.cmake): each constant below becomes a
+ * @c BINDING_<NAME> macro, so a shader spells
  * @c [[vk::binding(BINDING_PER_FRAME, 0)]], and the C++ side spells
  * @c shader_bindings::per_frame, and the two can never drift apart.
  *
@@ -79,7 +78,7 @@ namespace rendering_engine::gpu::shader_bindings
 
     // Not a binding: the varying location a template drawing by index hands
     // the draw's material slot from the vertex to the fragment stage at
-    // (include/per_draw.glsl), the last of the sixteen every device has, so
+    // (include/per_draw.hlsli), the last of the sixteen every device has, so
     // a material's own varyings keep the ones below it.
     constexpr uint32_t material_slot_location = 15;
 
@@ -155,7 +154,7 @@ namespace rendering_engine::gpu::shader_bindings
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to
     // gpu::bindless_group, bindless_texture_binding and
-    // bindless_sampler_binding. shaders/include/bindless.glsl declares
+    // bindless_sampler_binding. shaders/include/bindless.hlsli declares
     // them.
     constexpr uint32_t bindless_set = 3;
     constexpr uint32_t bindless_textures = 0;

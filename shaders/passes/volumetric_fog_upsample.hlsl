@@ -16,7 +16,7 @@
 // them matches the pixel takes the closest one outright.
 //
 // Texel i of the march stands for full-resolution pixel 2i (see
-// volumetric_fog.frag.glsl), so an even pixel sits exactly on its texel
+// volumetric_fog.hlsl), so an even pixel sits exactly on its texel
 // and an odd one halfway between two.
 
 [[vk::binding(0, 0)]] Texture2D marchedFog;
@@ -25,7 +25,7 @@
 [[vk::binding(1 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState sceneDepth_sampler;
 
 // The volumetric_fog_pass params block, the same std140 layout the march
-// declares (see volumetric_fog.frag.glsl); only the inverse projection
+// declares (see volumetric_fog.hlsl); only the inverse projection
 // is read here.
 struct VolumetricFog
 {

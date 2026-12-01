@@ -12,9 +12,8 @@ appends every variant it compiles to that file, one JSON object per line
 the manifest, keeping the variants already listed (a hand-listed variant
 stays), each listed once, in a stable order. A material variant drawing by
 index (AE_MATERIAL_BY_INDEX, on a device with the bindless tier) is listed
-with its twin too, which a device without the tier compiles: the same
-definitions without AE_MATERIAL_BY_INDEX and AE_MATERIAL_VERTEX_STAGE, which
-the template adds only when it draws by index.
+with its twin without that definition too, which a device without the
+tier compiles.
 
     record_shader_variants.py <records>...            merge into the manifest
     record_shader_variants.py --check <records>...    fail if one is missing
@@ -30,8 +29,6 @@ import sys
 
 MANIFEST = pathlib.Path(__file__).resolve().parent.parent / "shaders" / "variants.json"
 BY_INDEX = "AE_MATERIAL_BY_INDEX"
-# The definitions a template adds only when it draws by index.
-BY_INDEX_ONLY = {BY_INDEX, "AE_MATERIAL_VERTEX_STAGE"}
 
 
 def variant_key(variant):
@@ -66,7 +63,7 @@ def with_twins(variants):
     for variant in variants:
         if any(name == BY_INDEX for name, _ in variant["defines"]):
             twin = dict(variant)
-            twin["defines"] = [pair for pair in variant["defines"] if pair[0] not in BY_INDEX_ONLY]
+            twin["defines"] = [pair for pair in variant["defines"] if pair[0] != BY_INDEX]
             out.append(twin)
     return out
 

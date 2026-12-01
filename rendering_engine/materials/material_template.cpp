@@ -144,7 +144,7 @@ namespace rendering_engine
         {
             // The declared resources make the per-material layout: the
             // parameter block, then one texture per slot, at the bindings
-            // the generated GLSL declares.
+            // the generated declarations name.
             m_parameter_layout = layout_material_parameters(m_descriptor.parameters);
             if (!m_parameter_layout.members.empty())
             {
@@ -162,12 +162,9 @@ namespace rendering_engine
                 m_texture_keyword_masks.push_back(keyword.empty() ? 0u : keyword_mask(keyword).value_or(0u));
             }
             m_declaration_defines =
-                material_declaration_defines(m_parameter_layout,
-                                             m_descriptor.textures,
-                                             per_material_slot(),
-                                             gpu::shader_language_of(m_descriptor.fragment_shader.path));
+                material_declaration_defines(m_parameter_layout, m_descriptor.textures, per_material_slot());
             // The declared resources make the record as well, so every such
-            // template draws by index where it can (include/per_material.glsl
+            // template draws by index where it can (include/per_material.hlsli
             // reads either way).
             if (m_descriptor.material_record_size == 0)
             {
@@ -580,12 +577,6 @@ namespace rendering_engine
         // rebuild every variant built from them in place.
         gpu::shader_variant vertex = m_descriptor.vertex_shader;
         vertex.defines = variant_defines(keywords, m_descriptor.vertex_shader.defines);
-        if (draws_by_index())
-        {
-            // include/per_draw.glsl hands the fragment stage the draw's
-            // material slot from the vertex stage alone.
-            vertex.defines.emplace_back("AE_MATERIAL_VERTEX_STAGE", "");
-        }
         shaders.vertex = gpu::create_library_shader_module(*m_device, vertex, gpu::shader_stage::vertex);
 
         gpu::shader_variant fragment = m_descriptor.fragment_shader;

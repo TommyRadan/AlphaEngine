@@ -373,7 +373,7 @@ string(JSON ALPHAENGINE_DEFAULT_PROJECT SET "${ALPHAENGINE_DEFAULT_PROJECT}"
     content_root "\"${CMAKE_SOURCE_DIR}/content\"")
 file(GENERATE OUTPUT "$<TARGET_FILE_DIR:AlphaEngine>/project.json" CONTENT "${ALPHAENGINE_DEFAULT_PROJECT}\n")
 
-# Shaders — the GLSL sources under shaders/ are embedded into the
+# Shaders — the HLSL sources under shaders/ are embedded into the
 # shader_registry library at build time (see shaders/CMakeLists.txt) and
 # looked up through rendering_engine/gpu/shader_library. Tools builds
 # (Debug and Development) also know where the source tree's shaders/
@@ -456,40 +456,6 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(json)
 target_link_libraries(alpha_core PUBLIC nlohmann_json::nlohmann_json)
-
-# glslang — fetched and built statically. Compiles GLSL to SPIR-V at
-# runtime for the Vulkan backend's shader modules (cached on disk by
-# rendering_engine/gpu/shader_compiler).
-# ENABLE_OPT=OFF drops the SPIRV-Tools optimizer dependency: glslang's
-# CMake hard-errors with ENABLE_OPT=ON unless SPIRV-Tools and
-# SPIRV-Headers sit in its External/ directory, which a shallow tag
-# fetch does not provide. Turning the optimizer on means fetching those
-# two repositories as well; the engine ships unoptimised SPIR-V for now.
-# ENABLE_RTTI stays ON: the shader compiler derives its #include
-# resolver from glslang's polymorphic TShader::Includer and drives
-# TShader / TProgram from RTTI-enabled engine code, and UBSan's vptr
-# check (part of -fsanitize=undefined) references those classes'
-# typeinfo, which a -fno-rtti glslang would never emit — the sanitizer
-# build then fails to link.
-set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
-set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
-set(ENABLE_RTTI ON CACHE BOOL "" FORCE)
-set(ENABLE_CTEST OFF CACHE BOOL "" FORCE)
-set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
-set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    glslang
-    GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git
-    GIT_TAG 15.0.0
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(glslang)
-target_link_libraries(alpha_rhi PRIVATE
-    glslang::glslang
-    glslang::SPIRV
-    glslang::glslang-default-resource-limits)
 
 # stb and cgltf — vendored single-header libraries behind the CPU asset
 # module's image, font and glTF decoders.
@@ -616,9 +582,9 @@ target_compile_definitions(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:ALPH
 # - the shared (DLL) MSVC runtime like the rest of the build — Jolt
 #   defaults to the static one, which fails the link with a runtime
 #   mismatch;
-# - RTTI on, as for glslang above: engine code derives from Jolt's
-#   interfaces (contact listener, layer filters), and UBSan's vptr check
-#   needs the typeinfo a -fno-rtti library never emits;
+# - RTTI on: engine code derives from Jolt's interfaces (contact
+#   listener, layer filters), and UBSan's vptr check needs the typeinfo a
+#   -fno-rtti library never emits;
 # - the GPU compute interfaces (DX12 / Vulkan / Metal / CPU, which need
 #   dxc), the debug renderer, the profiler, object streams and floating-
 #   point exceptions off — the engine uses none of them and draws its
@@ -896,8 +862,8 @@ function(alpha_system_includes)
         endif()
     endforeach()
 endfunction()
-alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nlohmann_json glslang::glslang glslang::SPIRV
-    glslang::glslang-default-resource-limits GPUOpen::VulkanMemoryAllocator imgui ktx_read meshoptimizer doctest::doctest)
+alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nlohmann_json
+    GPUOpen::VulkanMemoryAllocator imgui ktx_read meshoptimizer doctest::doctest)
 
 # Every module's sources and links are in place: add the include checks.
 alpha_add_module_include_checks()
@@ -907,7 +873,7 @@ alpha_add_module_include_checks()
 # toolchain able to (a static library of LTO objects is archived with the
 # toolchain's LTO-aware archiver, gcc-ar or llvm-ar, which CMake picks).
 # Only the engine's own targets are compiled for it: the fetched libraries
-# (SDL3, glslang, Jolt, KTX, Lua, ImGui) stay ordinary objects, which an
+# (SDL3, Jolt, KTX, Lua, ImGui) stay ordinary objects, which an
 # LTO link takes as they are, so their own flags and options never meet
 # the engine's. A toolchain without support is reported and the build goes
 # on without LTO; ALPHAENGINE_LTO=OFF turns it off.

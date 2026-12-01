@@ -20,7 +20,7 @@
 
 namespace
 {
-    // The sky is shaders/passes/skybox.{vert,frag}.glsl drawn over the
+    // The sky is shaders/passes/skybox.hlsl drawn over the
     // shared fullscreen triangle, pinned to the far plane so the depth
     // test rejects it wherever scene geometry already wrote a nearer depth.
 

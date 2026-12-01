@@ -55,7 +55,7 @@ namespace rendering_engine
         second = 2,
     };
 
-    /** @brief One view, in the std140 layout of @c CullView (include/gpu_cull.glsl). */
+    /** @brief One view, in the std140 layout of @c CullView (include/gpu_cull.hlsli). */
     struct gpu_cull_view
     {
         core::math::mat4 view_projection{};

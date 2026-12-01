@@ -82,43 +82,24 @@ namespace rendering_engine
         return 16;
     }
 
-    const char* material_parameter_type_name(material_parameter_type type, gpu::shader_language language)
+    const char* material_parameter_type_name(material_parameter_type type)
     {
-        if (language == gpu::shader_language::hlsl)
-        {
-            switch (type)
-            {
-            case material_parameter_type::float1:
-                return "float";
-            case material_parameter_type::float2:
-                return "float2";
-            case material_parameter_type::float3:
-                return "float3";
-            case material_parameter_type::float4:
-                return "float4";
-            case material_parameter_type::int1:
-                return "int";
-            case material_parameter_type::uint1:
-                return "uint";
-            }
-            return "float4";
-        }
         switch (type)
         {
         case material_parameter_type::float1:
             return "float";
         case material_parameter_type::float2:
-            return "vec2";
+            return "float2";
         case material_parameter_type::float3:
-            return "vec3";
+            return "float3";
         case material_parameter_type::float4:
-            return "vec4";
+            return "float4";
         case material_parameter_type::int1:
             return "int";
         case material_parameter_type::uint1:
             return "uint";
         }
-        return "vec4";
+        return "float4";
     }
 
     const material_parameter_member* material_parameter_layout::find(std::string_view name) const
@@ -197,8 +178,8 @@ namespace rendering_engine
         {
             return false;
         }
-        // gl_ is GLSL's, ae_ / AE_ the engine's, and a double underscore is
-        // reserved to the GLSL implementation.
+        // ae_ / AE_ are the engine's; gl_ (SPIR-V's GLSL-named built-ins)
+        // and a double underscore are kept for the compilers.
         return !starts_with(name, "gl_") && !starts_with(name, "ae_") && !starts_with(name, "AE_") &&
                name.find("__") == std::string_view::npos;
     }
@@ -279,8 +260,7 @@ namespace rendering_engine
 
     gpu::shader_defines material_declaration_defines(const material_parameter_layout& layout,
                                                      const std::vector<material_texture_slot>& textures,
-                                                     uint32_t material_set,
-                                                     gpu::shader_language language)
+                                                     uint32_t material_set)
     {
         gpu::shader_defines defines;
         defines.emplace_back("AE_MATERIAL_SET", std::to_string(material_set));
@@ -293,7 +273,7 @@ namespace rendering_engine
                 {
                     block += ' ';
                 }
-                block += material_parameter_type_name(member.type, language);
+                block += material_parameter_type_name(member.type);
                 block += ' ';
                 block += member.name;
                 block += ';';
@@ -312,21 +292,11 @@ namespace rendering_engine
                 {
                     declarations += ' ';
                 }
-                if (language == gpu::shader_language::hlsl)
-                {
-                    const char* type = slot.dimension == gpu::texture_dimension::cube ? "TextureCube" : "Texture2D";
-                    declarations += "[[vk::binding(" + std::to_string(binding) + ", " + set + ")]] " + type +
-                                    " ae_texture_" + slot.name + ";";
-                    declarations += " [[vk::binding(" + std::to_string(binding + gpu::shader_bindings::sampler_offset) +
-                                    ", " + set + ")]] SamplerState ae_sampler_" + slot.name + ";";
-                    continue;
-                }
-                const char* type = slot.dimension == gpu::texture_dimension::cube ? "textureCube" : "texture2D";
-                declarations += "layout(set = " + set + ", binding = " + std::to_string(binding) + ") uniform " + type +
+                const char* type = slot.dimension == gpu::texture_dimension::cube ? "TextureCube" : "Texture2D";
+                declarations += "[[vk::binding(" + std::to_string(binding) + ", " + set + ")]] " + type +
                                 " ae_texture_" + slot.name + ";";
-                declarations += " layout(set = " + set +
-                                ", binding = " + std::to_string(binding + gpu::shader_bindings::sampler_offset) +
-                                ") uniform sampler ae_sampler_" + slot.name + ";";
+                declarations += " [[vk::binding(" + std::to_string(binding + gpu::shader_bindings::sampler_offset) +
+                                ", " + set + ")]] SamplerState ae_sampler_" + slot.name + ";";
             }
             defines.emplace_back("AE_MATERIAL_TEXTURES", std::move(declarations));
         }

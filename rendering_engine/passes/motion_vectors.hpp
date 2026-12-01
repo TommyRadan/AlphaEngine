@@ -5,7 +5,7 @@
  * @file motion_vectors.hpp
  * @brief The maths of the screen-space motion vectors the velocity pass
  *        writes, mirrored by shaders/passes/velocity.hlsl and
- *        shaders/passes/object_velocity.{vert,frag}.glsl.
+ *        shaders/passes/object_velocity.hlsl.
  *
  * Device-free so it is unit-testable. A motion vector is the UV-space
  * displacement of the surface under a pixel since the previous frame,
@@ -42,7 +42,7 @@ namespace rendering_engine
     inline constexpr float object_velocity_depth_bias = 0.001f;
 
     // The NDC position @p ndc as a texture coordinate (top-left origin, y
-    // down), as coordinates.glsl's ndc_to_uv.
+    // down), as coordinates.hlsli's ndc_to_uv.
     core::math::vec2 ndc_to_uv(const core::math::vec2& ndc);
 
     // The motion of a point at @p current_clip this frame and

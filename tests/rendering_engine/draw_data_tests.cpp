@@ -22,7 +22,7 @@ namespace
     }
 } // namespace
 
-TEST_CASE("draw data: the record keeps the std430 layout per_draw.glsl reads")
+TEST_CASE("draw data: the record keeps the std430 layout per_draw.hlsli reads")
 {
     CHECK(sizeof(gpu_draw_data) == 208);
     CHECK(offsetof(gpu_draw_data, model) == 0);

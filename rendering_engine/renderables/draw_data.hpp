@@ -4,7 +4,7 @@
 /**
  * @file draw_data.hpp
  * @brief The per-draw record every placed 3D draw reads from the frame's
- *        draw-data buffer (shaders/include/per_draw.glsl), the draw index
+ *        draw-data buffer (shaders/include/per_draw.hlsli), the draw index
  *        that selects it, and the helpers that build and bind them.
  *
  * The renderer's @ref mesh_draw_builder writes one @ref gpu_draw_data per
@@ -63,7 +63,7 @@ namespace rendering_engine
 
     /**
      * @brief One draw's record in the draw-data buffer, in the std430
-     *        layout of @c DrawData in shaders/include/per_draw.glsl.
+     *        layout of @c DrawData in shaders/include/per_draw.hlsli.
      *
      * @ref normal holds the 3x3 normal matrix in its upper-left, identity
      * elsewhere, widened so the shader reads it as @c mat3(normalMatrix).

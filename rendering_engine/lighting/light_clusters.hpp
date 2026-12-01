@@ -18,7 +18,7 @@
  * The cluster of a point is found from its view-space position through
  * the camera's unjittered projection, by the same functions on the CPU
  * (here, for the tests and the editor) and in
- * @c shaders/include/light_clusters.glsl, so the clusters and the
+ * @c shaders/include/light_clusters.hlsli, so the clusters and the
  * fragments that look them up never disagree, whatever the temporal-AA
  * jitter or the coordinate convention.
  */
@@ -95,7 +95,7 @@ namespace rendering_engine
 
     /**
      * @brief std140 mirror of the @c LightClusterParams block
-     *        (shaders/include/light_clusters.glsl), 240 bytes.
+     *        (shaders/include/light_clusters.hlsli), 240 bytes.
      */
     struct gpu_light_cluster_params
     {

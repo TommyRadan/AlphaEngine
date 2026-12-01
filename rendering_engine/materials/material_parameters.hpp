@@ -5,7 +5,7 @@
  * @file material_parameters.hpp
  * @brief The declared per-material resources of a material template: its
  *        named parameters, its texture slots and its own keywords, how
- *        they are laid out, and the GLSL a template's shaders read them
+ *        they are laid out, and the HLSL a template's shaders read them
  *        through.
  *
  * Plain data and pure functions, with no device: the template
@@ -17,14 +17,14 @@
  *
  * A template that declares parameters or textures compiles its stages
  * with defines generated here, and its shaders read them only through
- * the macros of @c shaders/include/per_material.glsl:
+ * the macros of @c shaders/include/per_material.hlsli:
  *
  * @code
- * #include "include/per_material.glsl"
+ * #include "include/per_material.hlsli"
  *
- * vec4 tint = material_param(tint);                       // a parameter by name
- * vec4 albedo = texture(material_texture_2d(albedo), uv); // a texture slot by name
- * #ifdef SCROLL                                           // a template keyword
+ * float4 tint = material_param(tint);                                          // a parameter by name
+ * float4 albedo = material_texture_2d(albedo).Sample(material_sampler(albedo), uv); // a texture slot by name
+ * #ifdef SCROLL                                                                // a template keyword
  * @endcode
  *
  * The macros are the stable contract, not the bindings behind them: an
@@ -55,13 +55,13 @@
 
 namespace rendering_engine
 {
-    /** @brief The GLSL type of one parameter. */
+    /** @brief The shader type of one parameter. */
     enum class material_parameter_type : uint8_t
     {
         float1, /**< @c float */
-        float2, /**< @c vec2 */
-        float3, /**< @c vec3 */
-        float4, /**< @c vec4 */
+        float2, /**< @c float2 */
+        float3, /**< @c float3 */
+        float4, /**< @c float4 */
         int1,   /**< @c int */
         uint1,  /**< @c uint */
     };
@@ -69,11 +69,11 @@ namespace rendering_engine
     /** @brief The byte size of a @p type value. */
     uint32_t material_parameter_size(material_parameter_type type);
 
-    /** @brief The std140 (and std430) base alignment of a @p type member: a @c vec3 aligns like a @c vec4. */
+    /** @brief The std140 (and std430) base alignment of a @p type member: a @c float3 aligns like a @c float4. */
     uint32_t material_parameter_alignment(material_parameter_type type);
 
-    /** @brief The spelling of @p type in @p language: GLSL's @c "vec4", HLSL's @c "float4", ... */
-    const char* material_parameter_type_name(material_parameter_type type, gpu::shader_language language);
+    /** @brief The HLSL spelling of @p type: @c "float4", @c "uint", ... */
+    const char* material_parameter_type_name(material_parameter_type type);
 
     /** @brief One parameter of a template, as the game declares it. */
     struct material_parameter
@@ -135,7 +135,7 @@ namespace rendering_engine
     /**
      * @brief Lays @p parameters out in declaration order by the std140 rules
      *        (each member at the next multiple of its base alignment), which
-     *        is what the GLSL block @ref material_parameter_glsl declares.
+     *        is what the block @ref material_declaration_defines declares.
      */
     material_parameter_layout layout_material_parameters(const std::vector<material_parameter>& parameters);
 
@@ -165,7 +165,7 @@ namespace rendering_engine
      */
     uint32_t material_texture_binding(uint32_t index);
 
-    /** @brief Whether @p name can name a parameter, slot or keyword: a GLSL identifier, not reserved. */
+    /** @brief Whether @p name can name a parameter, slot or keyword: an identifier, not reserved. */
     bool valid_material_identifier(std::string_view name);
 
     /**
@@ -179,7 +179,7 @@ namespace rendering_engine
                                                               const std::vector<std::string>& keywords);
 
     /**
-     * @brief The @c uvec4 words of an instance record that hold the
+     * @brief The @c uint4 words of an instance record that hold the
      *        texture and sampler indices of @p texture_count slots, two per
      *        slot; at least one, so the record is a multiple of 16 bytes.
      */
@@ -197,14 +197,12 @@ namespace rendering_engine
      *        stages with: @c AE_MATERIAL_SET (@p material_set),
      *        @c AE_MATERIAL_PARAMS (the block's members, when there are
      *        parameters) and @c AE_MATERIAL_TEXTURES (the slots'
-     *        declarations, when there are textures), spelled in the
-     *        template's shader @p language, which @c include/per_material.glsl
-     *        or @c include/per_material.hlsli expands; and, for a record read
+     *        declarations, when there are textures), which
+     *        @c include/per_material.hlsli expands; and, for a record read
      *        by index, @c AE_MATERIAL_TEXTURE_WORDS and each slot's index as
      *        @c AE_MATERIAL_TEXTURE_<name>.
      */
     gpu::shader_defines material_declaration_defines(const material_parameter_layout& layout,
                                                      const std::vector<material_texture_slot>& textures,
-                                                     uint32_t material_set,
-                                                     gpu::shader_language language);
+                                                     uint32_t material_set);
 } // namespace rendering_engine

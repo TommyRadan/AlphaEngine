@@ -47,8 +47,8 @@
  * pass is a dynamic-rendering instance (vkCmdBeginRendering) over the
  * target's attachment views: there is no VkRenderPass or VkFramebuffer,
  * and a graphics pipeline is compiled against attachment formats
- * alone. Shaders are runtime SPIR-V via
- * @ref gpu::compile_glsl_to_spirv.
+ * alone. Shaders arrive as SPIR-V from
+ * @ref gpu::compile_library_shader.
  * Recording is single-threaded except inside a render pass begun with
  * render_pass_descriptor::parallel: its draws go into secondary
  * command buffers, one per recording lane (acquire_secondary_command_
