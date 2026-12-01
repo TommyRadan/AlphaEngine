@@ -32,6 +32,8 @@ target_sources(alpha_rhi PRIVATE
     shader_hot_reload.hpp
     shader_library.cpp
     shader_library.hpp
+    spirv_reflection.cpp
+    spirv_reflection.hpp
     surface.hpp
     texture.hpp
     types.hpp

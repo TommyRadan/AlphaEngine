@@ -4,9 +4,10 @@
 /**
  * @file vk_device_shader.cpp
  * @brief @c vk_device::create_shader_module wraps the SPIR-V byte
- *        blob the engine has already produced via
- *        @ref gpu::compile_glsl_to_spirv into a @c VkShaderModule.
- *        The Vulkan backend never sees GLSL source.
+ *        blob the engine has already produced (@ref gpu::compile_library_shader)
+ *        into a @c VkShaderModule, and reflects what the code binds, which
+ *        every pipeline built from it is checked against. The Vulkan
+ *        backend never sees shader source.
  */
 
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>
@@ -25,6 +26,12 @@ namespace rendering_engine::gpu::backend::vulkan
 
         vk_shader_module record{};
         record.stage = descriptor.stage;
+        record.reflection = reflect_spirv(descriptor.spirv);
+        if (!record.reflection.has_value())
+        {
+            LOG_WRN("vk_device::create_shader_module: the SPIR-V could not be reflected; pipelines built from the "
+                    "module are not checked against it");
+        }
 
         VkShaderModuleCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
