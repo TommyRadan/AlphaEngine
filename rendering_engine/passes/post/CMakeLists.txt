@@ -15,6 +15,8 @@ target_sources(alpha_render PRIVATE
     motion_blur_pass.hpp
     taa_pass.cpp
     taa_pass.hpp
+    taa_resolve_math.cpp
+    taa_resolve_math.hpp
     tonemap_pass.cpp
     tonemap_pass.hpp
     velocity_pass.cpp
