@@ -1,0 +1,74 @@
+{
+    "format": "alphaengine.scene",
+    "version": 3,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "beacon",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:0.3x0.3x2:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.2, 0.2, 0.25, 1.0],
+                                "roughness": 0.5
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/lua_sample/beacon.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "lamp",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 1.3],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.3, 0.3, 0.3]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:16x24:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [1.0, 0.8, 0.3, 1.0],
+                                "emissive": [1.0, 0.7, 0.2],
+                                "emissive_intensity": 0.5
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "point",
+                        "color": [1.0, 0.75, 0.35],
+                        "intensity": 0.5,
+                        "range": 6.0
+                    }
+                }
+            ]
+        }
+    ]
+}
