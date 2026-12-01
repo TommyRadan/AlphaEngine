@@ -323,6 +323,10 @@ namespace rendering_engine
         // (Re)create the bind group over the declared resources.
         void rebuild_declared_bind_group();
 
+        // Write the declared resources as the instance's record, when the
+        // template draws by index.
+        void write_declared_record();
+
         // Recompute the key from params + keywords and refresh the bound
         // pipeline; the mirrored and depth pre-pass twins are dropped and
         // resolved lazily.
@@ -339,6 +343,8 @@ namespace rendering_engine
         gpu::buffer m_parameter_buffer{};
         std::vector<texture_binding> m_texture_bindings;
         uint32_t m_record_slot{0};
+        // Scratch for the record write_declared_record builds.
+        std::vector<std::byte> m_record_bytes;
 
         pipeline_variant_key m_key{};
         gpu::pipeline m_pipeline{};

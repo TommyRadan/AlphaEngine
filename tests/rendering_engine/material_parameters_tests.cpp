@@ -211,6 +211,73 @@ TEST_CASE("material parameters: a shader reads the declarations through the per-
     CHECK_FALSE(spirv.empty());
 }
 
+TEST_CASE("material parameters: a record read by index holds the block, then two indices per texture slot")
+{
+    const rendering_engine::material_parameter_layout layout = rendering_engine::layout_material_parameters(
+        {{"tint", material_parameter_type::float4, {}}, {"speed", material_parameter_type::float1, {}}});
+    CHECK(layout.size == 32);
+    // The index words are uvec4s holding two slots each, at least one.
+    CHECK(rendering_engine::material_record_texture_words(0) == 1);
+    CHECK(rendering_engine::material_record_texture_words(2) == 1);
+    CHECK(rendering_engine::material_record_texture_words(3) == 2);
+    CHECK(rendering_engine::material_record_size(layout, 3) == 32 + 2 * 16);
+    CHECK(rendering_engine::material_record_size(rendering_engine::layout_material_parameters({}), 0) == 16);
+
+    const rendering_engine::gpu::shader_defines defines =
+        rendering_engine::material_declaration_defines(layout,
+                                                       {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""},
+                                                        {"sky", rendering_engine::gpu::texture_dimension::cube, ""}},
+                                                       2);
+    CHECK(define_value(defines, "AE_MATERIAL_TEXTURE_WORDS") == "1");
+    CHECK(define_value(defines, "AE_MATERIAL_TEXTURE_albedo") == "0u");
+    CHECK(define_value(defines, "AE_MATERIAL_TEXTURE_sky") == "1u");
+}
+
+TEST_CASE("material parameters: the per-material macros compile against a record read by index")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    const rendering_engine::material_parameter_layout layout = rendering_engine::layout_material_parameters(
+        {{"tint", material_parameter_type::float4, {}}, {"speed", material_parameter_type::float1, {}}});
+    rendering_engine::gpu::shader_compile_options options{};
+    options.name = "material parameters by index test";
+    options.defines =
+        rendering_engine::material_declaration_defines(layout,
+                                                       {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""},
+                                                        {"sky", rendering_engine::gpu::texture_dimension::cube, ""}},
+                                                       2);
+    options.defines.emplace_back("AE_MATERIAL_BY_INDEX", "");
+    const std::vector<uint32_t> fragment = rendering_engine::gpu::compile_glsl_to_spirv(
+        "#version 450\n"
+        "#include \"include/per_material.glsl\"\n"
+        "layout(location = 0) in vec2 uv;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main()\n"
+        "{\n"
+        "    vec4 albedo = texture(material_texture_2d(albedo), uv * material_param(speed));\n"
+        "    vec4 sky = texture(material_texture_cube(sky), vec3(uv, 1.0));\n"
+        "    out_color = albedo * sky * material_param(tint);\n"
+        "}\n",
+        rendering_engine::gpu::shader_stage::fragment,
+        options);
+    CHECK_FALSE(fragment.empty());
+
+    // The vertex stage hands the slot on from include/per_draw.glsl alone,
+    // around the shader's own main, and may read the record too.
+    options.defines.emplace_back("AE_MATERIAL_VERTEX_STAGE", "");
+    const std::vector<uint32_t> vertex = rendering_engine::gpu::compile_glsl_to_spirv(
+        "#version 450\n"
+        "#include \"include/per_draw.glsl\"\n"
+        "#include \"include/per_material.glsl\"\n"
+        "layout(location = 0) in vec3 position;\n"
+        "void main()\n"
+        "{\n"
+        "    gl_Position = u_draw.modelMatrix * vec4(position * material_param(speed), 1.0);\n"
+        "}\n",
+        rendering_engine::gpu::shader_stage::vertex,
+        options);
+    CHECK_FALSE(vertex.empty());
+}
+
 TEST_CASE("material parameters: a template descriptor is checked before it builds")
 {
     CHECK_FALSE(rendering_engine::validate_material_template(valid_descriptor()).has_value());

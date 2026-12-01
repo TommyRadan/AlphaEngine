@@ -163,6 +163,14 @@ namespace rendering_engine
             }
             m_declaration_defines =
                 material_declaration_defines(m_parameter_layout, m_descriptor.textures, per_material_slot());
+            // The declared resources make the record as well, so every such
+            // template draws by index where it can (include/per_material.glsl
+            // reads either way).
+            if (m_descriptor.material_record_size == 0)
+            {
+                m_descriptor.material_record_size =
+                    material_record_size(m_parameter_layout, m_descriptor.textures.size());
+            }
         }
         // The per-draw layout is always created, even when empty, so the
         // slot numbering (frame, draw, material) is the same for every

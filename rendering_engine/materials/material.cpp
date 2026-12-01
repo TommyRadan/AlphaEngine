@@ -250,6 +250,7 @@ namespace rendering_engine
         }
         std::memcpy(m_parameter_values.data() + member->offset, value, size);
         device().write_buffer(m_parameter_buffer, m_parameter_values.data(), m_parameter_values.size(), 0);
+        write_declared_record();
         return true;
     }
 
@@ -295,6 +296,32 @@ namespace rendering_engine
             descriptor.entries.push_back(slot);
         }
         m_per_material_bind_group = device().create_bind_group(descriptor);
+        write_declared_record();
+    }
+
+    void material::write_declared_record()
+    {
+        if (!m_template->draws_by_index() || !m_template->declares_resources())
+        {
+            return;
+        }
+        // The parameter block, then a texture and a sampler index per slot
+        // (material_record_size); an empty slot names the device's
+        // placeholder of its dimension, as the bind group binds it.
+        const material_parameter_layout& layout = m_template->parameter_layout();
+        m_record_bytes.assign(m_template->descriptor().material_record_size, std::byte{0});
+        std::copy(m_parameter_values.begin(), m_parameter_values.end(), m_record_bytes.begin());
+        auto& gpu = device();
+        const std::vector<material_texture_slot>& slots = m_template->texture_slots();
+        for (std::size_t i = 0; i < m_texture_bindings.size(); ++i)
+        {
+            const gpu::texture bound = m_texture_bindings[i].texture;
+            const gpu::texture texture = bound.valid() ? bound : gpu.placeholder_texture(slots[i].dimension);
+            const std::array<uint32_t, 2> indices = {gpu.texture_bindless_index(texture),
+                                                     gpu.texture_sampler_bindless_index(texture)};
+            std::memcpy(m_record_bytes.data() + layout.size + i * sizeof(indices), indices.data(), sizeof(indices));
+        }
+        write_record(m_record_bytes);
     }
 
     material_template& material::get_template() const
