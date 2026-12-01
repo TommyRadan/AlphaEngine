@@ -917,6 +917,174 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
+  # smoke-windows-d3d12: the Direct3D 12 backend's smoke run. GitHub's
+  # Windows runners have no GPU, but Windows ships WARP, its software
+  # rasterizer, which implements Direct3D 12, so a Debug AlphaEngine runs
+  # there with --backend d3d12 on WARP (--d3d12-adapter warp) and the
+  # Direct3D 12 debug layer on (--d3d12-debug-layer on), which routes
+  # every debug-layer error to the log as an [ERR] line; --fail-on-error
+  # fails the run on any [ERR] / [FTL] line or a non-zero exit, as the
+  # Linux smoke runs do on lavapipe. The debug layer comes with Windows'
+  # Graphics Tools optional feature, which the runner image leaves out, so
+  # the job installs it first, and checks the log for the lines that say
+  # the run was on WARP with the layer on, so a run that silently fell
+  # back to anything else fails. A small window and a modest frame count
+  # keep WARP inside the timeout.
+  #
+  # The Vulkan SDK is installed as in the build job: the configure needs
+  # it on every platform, and its DXC library is what the engine compiles
+  # HLSL with. The compiler cache starts from the build job's Debug entry.
+  # ---------------------------------------------------------------------------
+  smoke-windows-d3d12:
+    name: smoke (windows d3d12)
+    runs-on: windows-latest
+    env:
+      VULKAN_SDK_VERSION: "1.3.296.0"
+      SCCACHE_VERSION: "0.18.0"
+      SCCACHE_DIR: ${{ github.workspace }}\.sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install the Direct3D 12 debug layer (Graphics Tools)
+        shell: pwsh
+        run: |
+          $name = "Tools.Graphics.DirectX~~~~0.0.1.0"
+          $capability = Get-WindowsCapability -Online -Name $name
+          Write-Host "Graphics Tools: $($capability.State)"
+          if ($capability.State -ne "Installed")
+          {
+            Add-WindowsCapability -Online -Name $name | Out-Host
+          }
+          $layer = Join-Path $env:SystemRoot "System32\d3d12SDKLayers.dll"
+          if (-not (Test-Path $layer)) { throw "The Direct3D 12 debug layer is missing: $layer" }
+          Write-Host "Found $layer"
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $version = "${env:VULKAN_SDK_VERSION}"
+          $url = "https://sdk.lunarg.com/sdk/download/$version/windows/VulkanSDK-$version-Installer.exe"
+          Write-Host "Downloading Vulkan SDK $version from $url"
+          $maxAttempts = 4
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++)
+          {
+            try
+            {
+              Invoke-WebRequest -Uri $url -OutFile VulkanSDK.exe -UseBasicParsing
+              break
+            }
+            catch
+            {
+              if ($attempt -eq $maxAttempts) { throw }
+              $delay = [math]::Pow(2, $attempt)
+              Write-Host "Download attempt $attempt failed: $($_.Exception.Message). Retrying in $delay s..."
+              Start-Sleep -Seconds $delay
+            }
+          }
+          Start-Process -FilePath .\VulkanSDK.exe `
+            -ArgumentList "--accept-licenses","--default-answer","--confirm-command","install" `
+            -Wait -NoNewWindow
+          $sdk = "C:\VulkanSDK\$version"
+          if (-not (Test-Path $sdk)) { throw "Vulkan SDK install failed: $sdk missing" }
+          "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          Write-Host "Installed Vulkan SDK at $sdk"
+
+      - name: Install sccache
+        shell: pwsh
+        run: |
+          $version = "${env:SCCACHE_VERSION}"
+          $archive = "sccache-v$version-x86_64-pc-windows-msvc"
+          $url = "https://github.com/mozilla/sccache/releases/download/v$version/$archive.zip"
+          $maxAttempts = 4
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++)
+          {
+            try
+            {
+              Invoke-WebRequest -Uri $url -OutFile sccache.zip -UseBasicParsing
+              break
+            }
+            catch
+            {
+              if ($attempt -eq $maxAttempts) { throw }
+              $delay = [math]::Pow(2, $attempt)
+              Write-Host "Download attempt $attempt failed: $($_.Exception.Message). Retrying in $delay s..."
+              Start-Sleep -Seconds $delay
+            }
+          }
+          Expand-Archive -Path sccache.zip -DestinationPath sccache-extracted
+          $sccacheDir = (Resolve-Path "sccache-extracted\$archive").Path
+          if (-not (Test-Path "$sccacheDir\sccache.exe")) { throw "sccache.exe missing after extraction" }
+          $sccacheDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Set up MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+            build/_deps/*-subbuild
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
+
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-windows-msvc-d3d12-smoke-${{ github.sha }}
+          restore-keys: |
+            sccache-windows-msvc-d3d12-smoke-
+            sccache-windows-msvc-Debug-
+
+      - name: Configure (MSVC Debug)
+        shell: pwsh
+        run: |
+          cmake -S . -B build `
+            -G Ninja `
+            -DCMAKE_BUILD_TYPE=Debug `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded `
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
+
+      - name: Build engine
+        shell: pwsh
+        run: |
+          cmake --build build --target AlphaEngine
+          if ($LASTEXITCODE -ne 0) { throw "cmake build failed" }
+
+      - name: Smoke run (d3d12, WARP, debug layer)
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          .\Binaries\AlphaEngine.exe --backend d3d12 --d3d12-adapter warp --d3d12-debug-layer on `
+            --width 640 --height 360 --frames 120 --fail-on-error 2>&1 | Tee-Object -FilePath smoke-d3d12.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "the smoke run exited with $code" }
+          $log = Get-Content smoke-d3d12.log -Raw
+          if ($log -notmatch "d3d12: debug layer enabled") { throw "the run did not enable the Direct3D 12 debug layer" }
+          if ($log -notmatch "d3d12: adapter '.*' \(software\)") { throw "the run did not render on WARP" }
+
+      - name: Upload smoke log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs-windows-d3d12
+          path: smoke-*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
   # build-macos: Apple Clang build matrix (Debug + Release) on an arm64
   # macOS runner, building AlphaEngine, every demo executable
   # (alpha_demos) and the unit tests (alpha_tests), then running the unit
