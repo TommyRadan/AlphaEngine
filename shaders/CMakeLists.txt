@@ -14,44 +14,47 @@
 
 set(ALPHAENGINE_SHADER_SOURCES
     include/bindless.glsl
+    include/bindless.hlsli
     include/brdf.glsl
+    include/brdf.hlsli
     include/constants.glsl
+    include/constants.hlsli
     include/coordinates.glsl
+    include/coordinates.hlsli
     include/depth_utils.glsl
     include/fog.glsl
+    include/fog.hlsli
     include/gpu_cull.glsl
     include/ibl_common.glsl
     include/light_clusters.glsl
+    include/light_clusters.hlsli
     include/lights.glsl
+    include/lights.hlsli
     include/per_draw.glsl
+    include/per_draw.hlsli
     include/per_frame.glsl
+    include/per_frame.hlsli
     include/per_material.glsl
+    include/per_material.hlsli
     include/reprojection.glsl
     include/shadows.glsl
-    materials/basic.frag.glsl
-    materials/basic.vert.glsl
-    materials/grid.frag.glsl
-    materials/grid.vert.glsl
-    materials/instanced.frag.glsl
-    materials/instanced.vert.glsl
-    materials/line.frag.glsl
-    materials/line.vert.glsl
-    materials/phong.frag.glsl
-    materials/phong.vert.glsl
-    materials/points.frag.glsl
-    materials/points.vert.glsl
-    materials/standard.frag.glsl
-    materials/standard.vert.glsl
-    materials/ui.frag.glsl
-    materials/ui.vert.glsl
+    include/shadows.hlsli
+    materials/basic.hlsl
+    materials/grid.hlsl
+    materials/instanced.hlsl
+    materials/line.hlsl
+    materials/phong.hlsl
+    materials/points.hlsl
+    materials/standard.hlsl
+    materials/ui.hlsl
     passes/bloom_blur.frag.glsl
     passes/bloom_composite.frag.glsl
     passes/bloom_threshold.frag.glsl
+    passes/depth_pyramid_copy.comp.glsl
+    passes/depth_pyramid_reduce.comp.glsl
     passes/exposure_adapt.frag.glsl
     passes/exposure_downsample.frag.glsl
     passes/exposure_luminance.frag.glsl
-    passes/depth_pyramid_copy.comp.glsl
-    passes/depth_pyramid_reduce.comp.glsl
     passes/exposure_store.frag.glsl
     passes/fullscreen.vert.glsl
     passes/fxaa.frag.glsl
@@ -67,9 +70,9 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/object_velocity.frag.glsl
     passes/object_velocity.vert.glsl
     passes/shadow.vert.glsl
-    passes/shadow_clear.vert.glsl
     passes/shadow_alpha.frag.glsl
     passes/shadow_alpha.vert.glsl
+    passes/shadow_clear.vert.glsl
     passes/shadow_instanced.vert.glsl
     passes/shadow_skinned.vert.glsl
     passes/skybox.frag.glsl

@@ -27,8 +27,8 @@ namespace rendering_engine
     {
         material_template_descriptor descriptor{};
         descriptor.name = "basic";
-        descriptor.vertex_shader = gpu::shader_variant{"materials/basic.vert.glsl"};
-        descriptor.fragment_shader = gpu::shader_variant{"materials/basic.frag.glsl"};
+        descriptor.vertex_shader = gpu::shader_variant{"materials/basic.hlsl"};
+        descriptor.fragment_shader = gpu::shader_variant{"materials/basic.hlsl"};
 
         gpu::vertex_buffer_layout vertex_layout{};
         // Stride = 0 — per-renderable strides are supplied at

@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+// Blinn-Phong lit surface. The vertex stage hands the fragment stage the
+// world-space position and normal, plus the camera position the per-frame
+// block carries; the fragment stage adds ambient + per-light diffuse and
+// specular for the packed directional lights and the point and spot lights
+// of the fragment's light cluster, the directional / spot casters'
+// shadows, and distance fog. The per-frame, lights, shadow and fog code is
+// shared with standard_material through the includes.
+//
+// NO_FOG (injected when the material's fog flag is off) compiles the
+// fog blend out entirely; every other keyword is ignored here.
+
+#include "include/bindings.hlsli"
+#include "include/per_frame.hlsli"
+#include "include/per_draw.hlsli"
+#include "include/lights.hlsli"
+#include "include/light_clusters.hlsli"
+#include "include/shadows.hlsli"
+#include "include/fog.hlsli"
+
+struct vertex_input
+{
+    [[vk::location(0)]] float3 position : POSITION;
+    [[vk::location(1)]] float2 uv : TEXCOORD0;
+    [[vk::location(2)]] float3 normal : NORMAL;
+    uint instance : SV_InstanceID;
+};
+
+struct vertex_output
+{
+    // The depth pre-pass runs this same stage in a depth-only pipeline and
+    // the scene pass then compares against the depth it wrote, so the clip
+    // position must come out bit-identical in both pipelines.
+    precise float4 position : SV_Position;
+    [[vk::location(0)]] float3 worldPosition : WORLD_POSITION;
+    [[vk::location(1)]] float3 worldNormal : WORLD_NORMAL;
+    [[vk::location(2)]] float2 texCoord : TEXCOORD0;
+    [[vk::location(3)]] float3 cameraPosition : CAMERA_POSITION;
+};
+
+// A constant buffer: float4 diffuseColor at 0, float4 specular (rgb
+// colour, a shininess) at 16, float4 misc (x useTexture) at 32; 48 bytes.
+struct Material
+{
+    float4 diffuseColor;
+    float4 specular; // rgb specular colour, a shininess
+    float4 misc;     // x useTexture
+};
+
+[[vk::binding(BINDING_MATERIAL_PARAMS, 2)]] ConstantBuffer<Material> u_material;
+[[vk::binding(BINDING_MATERIAL_ALBEDO_MAP, 2)]] Texture2D diffuseMap;
+[[vk::binding(BINDING_MATERIAL_ALBEDO_MAP + BINDING_SAMPLER_OFFSET, 2)]] SamplerState diffuseMap_sampler;
+
+vertex_output vs_main(vertex_input input)
+{
+    DrawData draw = draw_record(input.instance);
+    vertex_output output;
+    float4 world = mul(draw.modelMatrix, float4(input.position, 1.0));
+    output.worldPosition = world.xyz;
+    // The per-draw normal matrix is the inverse-transpose of the
+    // model's 3x3, so non-uniform scale does not skew the normal.
+    output.worldNormal = mul((float3x3)draw.normalMatrix, input.normal);
+    output.texCoord = input.uv;
+    output.cameraPosition = u_frame.cameraPosition.xyz;
+    output.position = mul(u_frame.viewProjectionMatrix, world);
+    return output;
+}
+
+float4 ps_main(vertex_output input) : SV_Target0
+{
+    float3 N = normalize(input.worldNormal);
+    float3 V = normalize(input.cameraPosition - input.worldPosition);
+
+    float3 diffuseAlbedo = u_material.diffuseColor.rgb;
+    if (u_material.misc.x != 0.0)
+    {
+        diffuseAlbedo *= diffuseMap.Sample(diffuseMap_sampler, input.texCoord).rgb;
+    }
+    float3 specularColor = u_material.specular.rgb;
+    float shininess = max(u_material.specular.a, 1.0);
+
+    float3 result = u_lights.ambient.rgb * diffuseAlbedo;
+
+    for (int i = 0; i < u_lights.counts.x; ++i)
+    {
+        float3 L = normalize(-u_lights.directional[i].direction.xyz);
+        float nDotL = max(dot(N, L), 0.0);
+        float3 radiance = u_lights.directional[i].color.rgb;
+        float shadow = directional_shadow(input.worldPosition, i, N, L);
+        result += shadow * nDotL * radiance * diffuseAlbedo;
+        if (nDotL > 0.0)
+        {
+            float3 H = normalize(L + V);
+            float nDotH = max(dot(N, H), 0.0);
+            result += shadow * pow(nDotH, shininess) * radiance * specularColor;
+        }
+    }
+
+    // The point and spot lights of this fragment's cluster, in packed
+    // order: its point lights first, then its spot lights.
+    uint2 cluster = light_cluster(input.worldPosition);
+    for (uint k = 0u; k < cluster.y; ++k)
+    {
+        int index = int(light_cluster_indices[cluster.x + k]);
+        LocalLight light = local_lights[index];
+        float3 toLight = light.position.xyz - input.worldPosition;
+        float dist = length(toLight);
+        if (index < u_lights.counts.y)
+        {
+            float atten = local_light_falloff(light, dist);
+            if (atten <= 0.0)
+            {
+                continue;
+            }
+            float3 L = toLight / max(dist, 0.0001);
+            float3 radiance = light.color.rgb * atten;
+            float nDotL = max(dot(N, L), 0.0);
+            result += nDotL * radiance * diffuseAlbedo;
+            if (nDotL > 0.0)
+            {
+                float3 H = normalize(L + V);
+                float nDotH = max(dot(N, H), 0.0);
+                result += pow(nDotH, shininess) * radiance * specularColor;
+            }
+        }
+        else
+        {
+            int i = index - u_lights.counts.y;
+            float3 L = toLight / max(dist, 0.0001);
+            float atten = spot_attenuation(light, L, dist);
+            if (atten <= 0.0)
+            {
+                continue;
+            }
+            float3 radiance = light.color.rgb * atten;
+            float shadow = spot_shadow(input.worldPosition, i, N, L);
+            float nDotL = max(dot(N, L), 0.0);
+            result += shadow * nDotL * radiance * diffuseAlbedo;
+            if (nDotL > 0.0)
+            {
+                float3 H = normalize(L + V);
+                float nDotH = max(dot(N, H), 0.0);
+                result += shadow * pow(nDotH, shininess) * radiance * specularColor;
+            }
+        }
+    }
+
+#ifndef NO_FOG
+    result = apply_fog(result, input.worldPosition, input.cameraPosition);
+#endif
+    return float4(result, u_material.diffuseColor.a);
+}

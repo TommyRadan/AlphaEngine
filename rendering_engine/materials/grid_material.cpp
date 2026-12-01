@@ -38,8 +38,8 @@ namespace rendering_engine
         // plane points for the fragment ray-march; the fragment stage takes
         // its fade radius as a GRID_FADE_DISTANCE define shared by every
         // variant of this template.
-        descriptor.vertex_shader = gpu::shader_variant{"materials/grid.vert.glsl"};
-        descriptor.fragment_shader = gpu::shader_variant{"materials/grid.frag.glsl"};
+        descriptor.vertex_shader = gpu::shader_variant{"materials/grid.hlsl"};
+        descriptor.fragment_shader = gpu::shader_variant{"materials/grid.hlsl"};
         descriptor.fragment_shader.defines.emplace_back("GRID_FADE_DISTANCE", std::to_string(fade_distance));
 
         gpu::vertex_buffer_layout vertex_layout{};

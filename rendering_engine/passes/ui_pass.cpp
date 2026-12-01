@@ -18,7 +18,7 @@ namespace rendering_engine
 {
     namespace
     {
-        // std140 layout of the UiFrame block (shaders/materials/ui.vert.glsl):
+        // std140 layout of the UiFrame block (shaders/materials/ui.hlsl):
         // mat4 projection at 0, vec4 viewport at 64 (size in pixels, then
         // its reciprocal). 80 bytes.
         struct ui_frame_block

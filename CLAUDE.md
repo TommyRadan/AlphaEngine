@@ -69,7 +69,7 @@ Each module builds as a static library: `alpha_core` (`core/`), `alpha_platform`
 - **`app`** (`alpha_app`) — the application: the project it runs (`project.json`), the engine, the frame loop and the start-up and shutdown around them; and the public API game code includes, `<alpha/...>` (`app/include/alpha/`). See `app/CLAUDE.md`.
 - **`projects`** — one directory per project, each with its `project.json`: `showcase`, the default, and one per other showcase.
 - **`external`** — the maintained native sample: gameplay as C++ game modules, registered by the game's entry point (`app::register_modules`), for what native code does that scripts do not (a material type, a render pass) and the public gameplay API; every other project is a scene file and Lua scripts. See `external/CLAUDE.md`.
-- **`shaders`** — the GLSL sources, embedded at build time. See `shaders/CLAUDE.md`.
+- **`shaders`** — the HLSL and GLSL sources, embedded at build time. See `shaders/CLAUDE.md`.
 - **`tests`** (`alpha_tests`) — the unit tests: a doctest executable linking the engine libraries, one file per area under the directory of the module it tests, run with no window, GPU or audio device. See `tests/CLAUDE.md`.
 
 ### Dependency rules

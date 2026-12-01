@@ -31,7 +31,7 @@ namespace
     // not a flag in here.
     constexpr size_t material_ubo_size = 64;
 
-    // The record standard.frag.glsl reads when the template draws by index
+    // The record standard.hlsl reads when the template draws by index
     // (StandardRecord): the params block above, then a texture and a
     // sampler index of the bindless tables per map, in the order of
     // record_maps, padded to a multiple of 16.
@@ -52,7 +52,7 @@ namespace
     constexpr uint32_t tangent_location = 3;
 
     // Attribute locations of the skinned record's joint indices and
-    // weights, read by the SKINNED variant (standard.vert.glsl).
+    // weights, read by the SKINNED variant (standard.hlsl).
     constexpr uint32_t joints_location = 4;
     constexpr uint32_t weights_location = 5;
 
@@ -90,8 +90,8 @@ namespace rendering_engine
     {
         material_template_descriptor descriptor{};
         descriptor.name = "standard";
-        descriptor.vertex_shader = gpu::shader_variant{"materials/standard.vert.glsl"};
-        descriptor.fragment_shader = gpu::shader_variant{"materials/standard.frag.glsl"};
+        descriptor.vertex_shader = gpu::shader_variant{"materials/standard.hlsl"};
+        descriptor.fragment_shader = gpu::shader_variant{"materials/standard.hlsl"};
 
         // Position+uv+normal+tangent stream; the layout helper bakes the
         // attribute offsets that match vertex_position_uv_normal_tangent.

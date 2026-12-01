@@ -7,7 +7,7 @@
  *        up by path.
  *
  * A shader is named by its path relative to a @c shaders/ directory,
- * forward slashes, e.g. @c "materials/standard.frag.glsl" or
+ * forward slashes, e.g. @c "materials/standard.hlsl" or
  * @c "include/fog.glsl". The same names are what a shader's @c #include
  * directive resolves against, so a shader includes @c "include/fog.glsl"
  * no matter where it lives. A name resolves, in this order, to:

@@ -16,7 +16,7 @@
 namespace rendering_engine
 {
     // One vertex of the stream the ui material reads
-    // (shaders/materials/ui.vert.glsl). UI space is drawable pixels with
+    // (shaders/materials/ui.hlsl). UI space is drawable pixels with
     // (0, 0) at the top-left corner, +x right and +y down, and nothing is
     // baked into a vertex that depends on the drawable's size: the shader
     // resolves each position against the live pixel size from the ui
