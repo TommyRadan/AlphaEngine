@@ -13,8 +13,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <core/log.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
+#include <core/os/os.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/light_component.hpp>
@@ -565,4 +567,29 @@ TEST_CASE("scene serializer: a scene no engine made hands its factories and sett
     CHECK(component->label == "loose");
     CHECK(component->made_with == nullptr);
     CHECK(component->set_with == nullptr);
+}
+
+TEST_CASE("scene serializer: every scene file under content/ reads and saves again byte for byte")
+{
+    // ALPHAENGINE_SOURCE_DIR is the repository root, which the test target defines. With no engine behind the
+    // test, an entry the load cannot rebuild (a game module's behaviour, a mesh with no asset cache) is kept as it
+    // was written, so what this checks is that each file is exactly what a save writes.
+    const std::filesystem::path scenes = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "content" / "scenes";
+    REQUIRE(std::filesystem::is_directory(scenes));
+    int count = 0;
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator{scenes})
+    {
+        if (!entry.is_regular_file() || !core::os::path_to_utf8(entry.path().filename()).ends_with(".scene.json"))
+        {
+            continue;
+        }
+        INFO(core::os::path_to_utf8(entry.path()));
+        // A save writes LF line endings; git may check the file out with CRLF.
+        std::string text = tests::read_file(entry.path());
+        std::erase(text, '\r');
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        CHECK(resave(text) == text);
+        ++count;
+    }
+    CHECK(count > 0);
 }
