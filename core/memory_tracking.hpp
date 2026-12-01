@@ -33,6 +33,7 @@ namespace core::memory
         audio,
         physics,
         scripting,
+        io,
         other,
         count
     };

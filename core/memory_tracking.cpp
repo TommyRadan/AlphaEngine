@@ -43,6 +43,8 @@ namespace core::memory
             return "physics";
         case tag::scripting:
             return "scripting";
+        case tag::io:
+            return "io";
         case tag::other:
         case tag::count:
             break;
