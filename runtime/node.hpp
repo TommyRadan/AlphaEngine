@@ -180,6 +180,19 @@ namespace runtime
         void add(node& child);
 
         /**
+         * @brief Attaches @p child below this node as its child number
+         *        @p index: @ref add, then a move among the children so that
+         *        @p child stands at @p index (or last, past the end).
+         *
+         * Also reorders a node that is already a child. The order of the
+         * children is the order the walk visits them in, and the order a
+         * scene file lists them in.
+         *
+         * Not callable during a traversal — see the class notes.
+         */
+        void insert(node& child, std::size_t index);
+
+        /**
          * @brief Detaches @p child, returning it to world space. No-op if not a child.
          *
          * The detached child becomes a root, so its effective-active state
@@ -192,6 +205,9 @@ namespace runtime
 
         /** @brief Parent node, or @c nullptr when this node is a root. */
         node* parent() const noexcept;
+
+        /** @brief This node's place among its parent's @ref children; 0 for a root. */
+        std::size_t sibling_index() const noexcept;
 
         /**
          * @brief Direct children, in insertion order.
