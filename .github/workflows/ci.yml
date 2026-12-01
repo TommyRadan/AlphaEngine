@@ -442,6 +442,22 @@ jobs:
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-editor-sync-validation.log
 
+      # Play mode: the editor presses Play, Pause, Step, Resume and Stop on
+      # fixed frames, twice over, on the default project (played in place)
+      # and on crate (a scene file, played as a copy).
+      - name: Smoke run (editor, play mode)
+        timeout-minutes: 8
+        env:
+          ALPHAENGINE_EDITOR_PLAY_REHEARSAL: "1"
+        run: |
+          set -euo pipefail
+          xvfb-run -a ./Binaries/AlphaEditor \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-editor-play.log
+          xvfb-run -a ./Binaries/AlphaEditor --project projects/crate \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-editor-play-crate.log
+
       - name: Smoke run (demo projects)
         timeout-minutes: 30
         run: |
