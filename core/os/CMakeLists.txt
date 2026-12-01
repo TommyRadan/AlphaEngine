@@ -6,4 +6,6 @@ target_sources(alpha_core PRIVATE
     directory_watcher.hpp
     os.cpp
     os.hpp
+    tcp_socket.cpp
+    tcp_socket.hpp
 )

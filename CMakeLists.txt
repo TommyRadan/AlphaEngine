@@ -397,6 +397,10 @@ target_link_libraries(alpha_platform PRIVATE SDL3::SDL3-static)
 if(WIN32)
     target_link_libraries(alpha_platform PRIVATE dbghelp)
 endif()
+# The TCP sockets of core/os/tcp_socket.cpp, which the script debugger listens on, are Winsock on Windows.
+if(WIN32)
+    target_link_libraries(alpha_core PRIVATE ws2_32)
+endif()
 # The unit tests call platform's pure SDL translations, whose headers name SDL types.
 target_link_libraries(alpha_tests PRIVATE SDL3::SDL3-static)
 
