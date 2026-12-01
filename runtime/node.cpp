@@ -133,6 +133,48 @@ void runtime::node::add(node& child)
     child.refresh_active(m_effective_active);
 }
 
+void runtime::node::insert(node& child, std::size_t index)
+{
+    if (reject_during_traversal("insert"))
+    {
+        defer([this, &child, index] { insert(child, index); });
+        return;
+    }
+
+    add(child);
+    if (child.m_parent != this)
+    {
+        return;
+    }
+    compact_children();
+    const std::size_t from = child.m_sibling_index;
+    const std::size_t to = std::min(index, m_children.size() - 1);
+    if (from == to)
+    {
+        return;
+    }
+    const auto first = m_children.begin();
+    using difference = std::vector<node*>::difference_type;
+    if (to < from)
+    {
+        std::rotate(first + static_cast<difference>(to),
+                    first + static_cast<difference>(from),
+                    first + static_cast<difference>(from) + 1);
+    }
+    else
+    {
+        std::rotate(first + static_cast<difference>(from),
+                    first + static_cast<difference>(from) + 1,
+                    first + static_cast<difference>(to) + 1);
+    }
+    for (std::size_t i = std::min(from, to); i <= std::max(from, to); ++i)
+    {
+        m_children[i]->m_sibling_index = static_cast<uint32_t>(i);
+    }
+    // The walk visits children in this order, so it is taken again.
+    g_structure_changes.fetch_add(1, std::memory_order_relaxed);
+}
+
 void runtime::node::remove(node& child)
 {
     if (child.m_parent != this)
@@ -169,6 +211,16 @@ void runtime::node::detach_from_parent()
 runtime::node* runtime::node::parent() const noexcept
 {
     return m_parent;
+}
+
+std::size_t runtime::node::sibling_index() const noexcept
+{
+    if (m_parent == nullptr)
+    {
+        return 0;
+    }
+    m_parent->compact_children();
+    return m_sibling_index;
 }
 
 const std::vector<runtime::node*>& runtime::node::children() const noexcept
