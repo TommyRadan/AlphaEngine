@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file gpu_culling.hpp
+ * @brief The GPU half of a pass's culling: tests a cull plan's draws on the
+ *        GPU and issues each batch's survivors as one draw-count indirect
+ *        call.
+ */
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include <core/math/mat4.hpp>
+#include <core/math/vec4.hpp>
+#include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/passes/cull_plan.hpp>
+
+namespace rendering_engine
+{
+    namespace gpu
+    {
+        struct device;
+        struct command_encoder;
+        struct render_pass_encoder;
+    } // namespace gpu
+
+    class depth_pyramid;
+
+    /** @brief Views one cull plan can test against (a cube's six faces fit). */
+    constexpr uint32_t max_cull_views = 8;
+
+    /**
+     * @brief Which test a culling dispatch runs (see @ref gpu_culling).
+     *
+     * @c single keeps every draw in its view's frustum. A two-phase view
+     * keeps, in @c first, the draws in the frustum that were visible the
+     * frame before, and in @c second those in the frustum that were not and
+     * that the depth pyramid built from the first phase's depth does not
+     * hide, recording who is visible for the next frame.
+     */
+    enum class cull_phase : uint32_t
+    {
+        single = 0,
+        first = 1,
+        second = 2,
+    };
+
+    /** @brief One view, in the std140 layout of @c CullView (include/gpu_cull.glsl). */
+    struct gpu_cull_view
+    {
+        core::math::mat4 view_projection{};
+        std::array<core::math::vec4, 6> planes{};
+        std::array<uint32_t, 4> flags{};
+    };
+
+    static_assert(sizeof(gpu_cull_view) == 176, "a cull view is a mat4, six vec4s and a uvec4");
+
+    /** @brief The views block, in the std140 layout of @c CullViews. */
+    struct gpu_cull_views
+    {
+        std::array<gpu_cull_view, max_cull_views> views{};
+        std::array<uint32_t, 4> counts{};
+        std::array<uint32_t, 4> pyramid{};
+    };
+
+    static_assert(sizeof(gpu_cull_views) == 176 * max_cull_views + 32, "the views block has no padding");
+
+    /**
+     * @brief Culls one pass's cull plan on the GPU and draws what survives.
+     *
+     * Each frame the pass plans its draws (@ref cull_plan), hands the plan
+     * and its views' view-projections to @ref upload in its prepare, records
+     * one or two culling dispatches in its record (@ref cull) and, inside
+     * its render pass, issues each batch with @ref draw: one
+     * @c draw_indexed_indirect_count over the batch's records, its draw
+     * count read from the buffer the dispatch wrote. A dispatch tests every
+     * member against its view (shaders/passes/gpu_cull.comp.glsl), then
+     * gathers each batch's kept members, in order, into the batch's records
+     * (gpu_cull_compact.comp.glsl); a draw names its record by its first
+     * instance. The records and counts come in two sets, so a two-phase
+     * pass draws its first phase from one while the second phase's dispatch
+     * writes the other.
+     *
+     * With @c history, the culling keeps one visibility word per draw
+     * record (the resident draw records' slots, @ref set_history_slots)
+     * across frames, for two-phase occlusion culling; it starts at zero, so
+     * a draw first seen is drawn in the second phase.
+     *
+     * @ref supported is false on a device without compute or indirect draws:
+     * the pass then draws directly, as it would without GPU culling.
+     */
+    class gpu_culling
+    {
+    public:
+        gpu_culling(gpu::device& device, const char* name, bool history);
+        ~gpu_culling();
+
+        gpu_culling(const gpu_culling&) = delete;
+        gpu_culling& operator=(const gpu_culling&) = delete;
+        gpu_culling(gpu_culling&&) = delete;
+        gpu_culling& operator=(gpu_culling&&) = delete;
+
+        /** @brief Whether the device can cull on the GPU and draw indirect. */
+        bool supported() const noexcept
+        {
+            return m_cull_pipeline.valid() && m_compact_pipeline.valid();
+        }
+
+        /** @brief Makes room for history words of draw records [0, @p slots). */
+        void set_history_slots(std::size_t slots);
+
+        /**
+         * @brief Uploads @p plan's members and batches for this frame, with
+         *        @p view_projections, one per view the plan's batches name.
+         *        Main thread, inside the device's frame.
+         */
+        void upload(const cull_plan& plan, std::span<const core::math::mat4> view_projections);
+
+        /**
+         * @brief Records the culling of this frame's plan in @p phase into
+         *        record set @p record_set (0 or 1), testing the second
+         *        phase against @p pyramid when it is given.
+         */
+        void cull(gpu::command_encoder& encoder, cull_phase phase, uint32_t record_set, const depth_pyramid* pyramid);
+
+        /**
+         * @brief Issues batch @p batch's kept draws from record set
+         *        @p record_set. The caller has bound the batch's pipeline,
+         *        groups and buffers and pushed a draw index of 0.
+         */
+        void draw(gpu::render_pass_encoder& encoder, uint32_t batch, uint32_t record_set) const;
+
+        /** @brief Number of members this frame. */
+        uint32_t member_count() const noexcept
+        {
+            return m_member_count;
+        }
+
+    private:
+        // Grows @p buffer to hold @p bytes; true when it was reallocated.
+        bool ensure(gpu::buffer& buffer, std::size_t& capacity, std::size_t bytes, uint32_t usage, const char* label);
+        void rebuild_groups(gpu::texture pyramid);
+
+        gpu::device* m_device;
+        const char* m_name;
+        bool m_history_enabled;
+
+        gpu::shader_module m_cull_shader{};
+        gpu::shader_module m_compact_shader{};
+        gpu::bind_group_layout m_layout{};
+        gpu::pipeline m_cull_pipeline{};
+        gpu::pipeline m_compact_pipeline{};
+        // A 1x1 pyramid bound when the dispatch tests none.
+        gpu::texture m_empty_pyramid{};
+
+        gpu::buffer m_members{};
+        std::size_t m_members_capacity{0};
+        gpu::buffer m_batches{};
+        std::size_t m_batches_capacity{0};
+        gpu::buffer m_verdicts{};
+        std::size_t m_verdicts_capacity{0};
+        std::array<gpu::buffer, 2> m_records{};
+        std::array<std::size_t, 2> m_records_capacity{};
+        std::array<gpu::buffer, 2> m_counts{};
+        std::array<std::size_t, 2> m_counts_capacity{};
+        gpu::buffer m_history{};
+        std::size_t m_history_capacity{0};
+
+        // One group per record set, over the buffers above and the pyramid
+        // texture they were built with.
+        std::array<gpu::bind_group, 2> m_groups{};
+        gpu::texture m_group_pyramid{};
+        bool m_groups_stale{true};
+
+        // This frame's views (their flags set per dispatch), member count
+        // and batches, whose first records and sizes the draws read.
+        gpu_cull_views m_views{};
+        uint32_t m_member_count{0};
+        std::vector<gpu_cull_batch> m_frame_batches;
+    };
+} // namespace rendering_engine
