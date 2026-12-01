@@ -4,6 +4,8 @@
 target_sources(alpha_render PRIVATE
     depth_prepass.cpp
     depth_prepass.hpp
+    cull_plan.cpp
+    cull_plan.hpp
     frame_graph.cpp
     frame_graph.hpp
     frame_resources.hpp

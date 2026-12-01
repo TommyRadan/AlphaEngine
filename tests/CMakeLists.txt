@@ -37,6 +37,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/asset_cache_guid_tests.cpp
     rendering_engine/bindless_tests.cpp
     rendering_engine/coordinate_convention_tests.cpp
+    rendering_engine/cull_plan_tests.cpp
     rendering_engine/debug_draw_tests.cpp
     rendering_engine/draw_data_tests.cpp
     rendering_engine/draw_records_tests.cpp
