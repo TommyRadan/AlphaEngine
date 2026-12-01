@@ -203,7 +203,9 @@ namespace rendering_engine::gpu::backend::vulkan
 
     struct vk_command_encoder : public command_encoder
     {
-        explicit vk_command_encoder(vk_device& device);
+        // An encoder of the graphics queue, or with @p queue compute, of
+        // the async compute queue (vk_device::create_async_compute_encoder).
+        explicit vk_command_encoder(vk_device& device, gpu::queue_kind queue = gpu::queue_kind::graphics);
         ~vk_command_encoder() override;
 
         std::unique_ptr<render_pass_encoder> begin_render_pass(const render_pass_descriptor& descriptor) override;

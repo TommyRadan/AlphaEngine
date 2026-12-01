@@ -68,6 +68,7 @@ namespace rendering_engine::gpu::backend::vulkan
         uint32_t best_graphics = 0;
         uint32_t best_present = 0;
         uint32_t best_timestamp_bits = 0;
+        std::optional<queue_slot> best_async_compute;
 
         for (auto gpu : gpus)
         {
@@ -183,6 +184,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 best_discrete = discrete;
                 best_graphics = *graphics_family;
                 best_present = *present_family;
+                best_async_compute = vulkan::async_compute_queue(qfs, *graphics_family);
                 best_timestamp_bits = qfs[*graphics_family].timestampValidBits;
                 m_has_memory_budget = has_memory_budget;
                 m_has_device_fault = has_device_fault;
@@ -199,6 +201,17 @@ namespace rendering_engine::gpu::backend::vulkan
         m_physical_device = best;
         m_graphics_queue_family = best_graphics;
         m_present_queue_family = best_present;
+        m_async_compute_queue = best_async_compute;
+        if (m_async_compute_queue.has_value())
+        {
+            LOG_INF("Vulkan: async compute on queue %u of family %u",
+                    m_async_compute_queue->index,
+                    m_async_compute_queue->family);
+        }
+        else
+        {
+            LOG_INF("Vulkan: no queue for async compute; it shares the graphics queue");
+        }
         m_timestamp_valid_bits = best_timestamp_bits;
 
         VkPhysicalDeviceProperties props{};
@@ -281,6 +294,11 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         return m_graphics_queue_family;
     }
+    std::optional<queue_slot> vk_physical_device::async_compute_queue() const noexcept
+    {
+        return m_async_compute_queue;
+    }
+
     uint32_t vk_physical_device::present_queue_family() const noexcept
     {
         return m_present_queue_family;

@@ -11,6 +11,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_logical_device.hpp>
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <stdexcept>
 #include <vector>
@@ -30,17 +31,24 @@ namespace rendering_engine::gpu::backend::vulkan
 
     void vk_logical_device::create_logical_device(device_features& grants)
     {
-        const float queue_priority = 1.0f;
+        // One queue per distinct family, and the async compute queue: a
+        // queue of a family of its own, or the graphics family's second.
+        const std::array<float, 2> queue_priorities{1.0f, 1.0f};
+        const std::optional<queue_slot> async = m_physical_device.async_compute_queue();
         std::set<uint32_t> unique_families{m_physical_device.graphics_queue_family(),
                                            m_physical_device.present_queue_family()};
+        if (async.has_value())
+        {
+            unique_families.insert(async->family);
+        }
         std::vector<VkDeviceQueueCreateInfo> queue_infos;
         for (uint32_t family : unique_families)
         {
             VkDeviceQueueCreateInfo qi{};
             qi.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
             qi.queueFamilyIndex = family;
-            qi.queueCount = 1;
-            qi.pQueuePriorities = &queue_priority;
+            qi.queueCount = async.has_value() && async->family == family ? async->index + 1 : 1;
+            qi.pQueuePriorities = queue_priorities.data();
             queue_infos.push_back(qi);
         }
 
@@ -186,6 +194,11 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         vkGetDeviceQueue(m_device, m_physical_device.graphics_queue_family(), 0, &m_graphics_queue);
         vkGetDeviceQueue(m_device, m_physical_device.present_queue_family(), 0, &m_present_queue);
+        m_compute_queue = m_graphics_queue;
+        if (async.has_value())
+        {
+            vkGetDeviceQueue(m_device, async->family, async->index, &m_compute_queue);
+        }
 
         // The core 1.3 entry points the backend records through,
         // resolved from the device so a call skips the loader's
@@ -371,6 +384,12 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         return m_graphics_queue;
     }
+
+    VkQueue vk_logical_device::compute_queue() const noexcept
+    {
+        return m_compute_queue;
+    }
+
     VkQueue vk_logical_device::present_queue() const noexcept
     {
         return m_present_queue;

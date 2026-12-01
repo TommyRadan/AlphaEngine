@@ -75,7 +75,13 @@ namespace rendering_engine::gpu::backend::vulkan
         // compute or transfer queue exists, so ownership transfers
         // translate to plain barriers.
         const auto families = [this](gpu::queue_kind) { return m_physical_device.graphics_queue_family(); };
-        vulkan::record_transitions(m_device.cmd_pipeline_barrier2(), cmd, batches, images, buffers, families);
+        vulkan::record_transitions(m_device.cmd_pipeline_barrier2(),
+                                   cmd,
+                                   batches,
+                                   images,
+                                   buffers,
+                                   families,
+                                   records_for_compute_only_queue(states));
     }
 
     void vk_device::transition_render_pass_attachments(VkCommandBuffer cmd,

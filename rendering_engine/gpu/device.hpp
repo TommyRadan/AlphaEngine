@@ -57,6 +57,11 @@ namespace rendering_engine::gpu
     {
         // Compute pipelines and storage bindings.
         bool compute{false};
+        // A queue of its own runs async compute (@ref device::submit_async):
+        // a dedicated compute queue, or a second graphics queue. Without
+        // one, async compute encoders run on the graphics queue, with the
+        // same synchronisation.
+        bool async_compute{false};
         // @c draw_indexed_indirect; @c multi_draw_indirect adds a draw
         // count above one per call.
         bool indirect_draw{false};
@@ -589,6 +594,28 @@ namespace rendering_engine::gpu
         // their resting states (see gpu/resource_state.hpp), so an
         // encoder may also be recorded before one submitted ahead of it.
         virtual void submit(std::unique_ptr<command_encoder> encoder) = 0;
+
+        // An encoder for the async compute queue: compute passes, copies
+        // and fills only, never a render pass. It records into a command
+        // buffer of that queue's family, and every barrier it records
+        // keeps to the stages that queue runs.
+        virtual std::unique_ptr<command_encoder> create_async_compute_encoder();
+
+        // Submit an encoder from @ref create_async_compute_encoder to the
+        // async compute queue at once, inside the frame bracket. It runs
+        // after every earlier frame's work, may overlap this frame's
+        // graphics work, and signals the returned value (0 when nothing
+        // was submitted) on the device's async timeline. A graphics
+        // submission that reads what it wrote waits that value
+        // (@ref wait_async); the frame's last submission waits it anyway,
+        // so the frame's end covers its async work. Buffers both queues
+        // use are shared between their queue families, so no ownership
+        // transfer is needed.
+        virtual uint64_t submit_async(std::unique_ptr<command_encoder> encoder);
+
+        // Make the next @ref submit wait the async timeline for @p value
+        // before any of its commands run.
+        virtual void wait_async(uint64_t value);
 
         // -- Overlay ------------------------------------------------------
 

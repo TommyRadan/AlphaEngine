@@ -11,6 +11,8 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_frame.hpp>
 
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -66,6 +68,23 @@ namespace rendering_engine::gpu::backend::vulkan
                 throw std::runtime_error{"vkCreateCommandPool failed"};
             }
         }
+        // The async compute queue's family needs pools of its own.
+        const std::optional<queue_slot> async = m_physical_device.async_compute_queue();
+        if (async.has_value() && async->family != m_physical_device.graphics_queue_family())
+        {
+            VkCommandPoolCreateInfo compute_info = info;
+            compute_info.queueFamilyIndex = async->family;
+            for (uint32_t slot = 0; slot < m_frames_in_flight; ++slot)
+            {
+                frame_command_slot& frame_slot = m_frame_command_slots[slot];
+                if (!vk_check(vkCreateCommandPool(m_device.handle(), &compute_info, nullptr, &frame_slot.compute_pool),
+                              "vkCreateCommandPool (compute)"))
+                {
+                    frame_slot.compute_pool = VK_NULL_HANDLE;
+                    throw std::runtime_error{"vkCreateCommandPool failed"};
+                }
+            }
+        }
     }
 
     void vk_frame::destroy_command_pools()
@@ -89,6 +108,13 @@ namespace rendering_engine::gpu::backend::vulkan
                 }
             }
             slot.lanes.clear();
+            slot.compute_buffers.clear();
+            slot.compute_next = 0;
+            if (slot.compute_pool != VK_NULL_HANDLE)
+            {
+                vkDestroyCommandPool(m_device.handle(), slot.compute_pool, nullptr);
+                slot.compute_pool = VK_NULL_HANDLE;
+            }
         }
     }
 
@@ -119,6 +145,14 @@ namespace rendering_engine::gpu::backend::vulkan
             m_timeline = VK_NULL_HANDLE;
             throw std::runtime_error{"vk sync objects"};
         }
+        if (!vk_check(vkCreateSemaphore(m_device.handle(), &ti, nullptr, &m_async_timeline),
+                      "vkCreateSemaphore (async timeline)"))
+        {
+            m_async_timeline = VK_NULL_HANDLE;
+            throw std::runtime_error{"vk sync objects"};
+        }
+        m_async_value = 0;
+        m_async_waited = 0;
         m_slot_serial.fill(0);
         m_submit_serial = 0;
         m_completed_submit_serial = 0;
@@ -142,6 +176,11 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             vkDestroySemaphore(m_device.handle(), m_timeline, nullptr);
             m_timeline = VK_NULL_HANDLE;
+        }
+        if (m_async_timeline != VK_NULL_HANDLE)
+        {
+            vkDestroySemaphore(m_device.handle(), m_async_timeline, nullptr);
+            m_async_timeline = VK_NULL_HANDLE;
         }
         m_slot_serial.fill(0);
     }
@@ -217,6 +256,8 @@ namespace rendering_engine::gpu::backend::vulkan
         m_in_frame = false;
         m_held = VK_NULL_HANDLE;
         m_held_uses_image = false;
+        m_held_async_wait = 0;
+        m_pending_async_wait = 0;
         m_image_wait_pending = false;
     }
 
@@ -225,15 +266,31 @@ namespace rendering_engine::gpu::backend::vulkan
         m_image_wait_pending = true;
     }
 
-    bool vk_frame::queue_submit(VkCommandBuffer cmd, bool wait_image, VkSemaphore render_finished, uint64_t serial)
+    bool vk_frame::queue_submit(
+        VkCommandBuffer cmd, bool wait_image, VkSemaphore render_finished, uint64_t serial, uint64_t async_wait)
     {
         // The acquire's semaphore is waited where the image is first
         // written: the colour-attachment stage, which the barrier that
         // moves the image out of the presentation layout starts from.
-        VkSemaphoreSubmitInfoKHR wait{};
-        wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR;
-        wait.semaphore = m_image_available[m_frame_slot];
-        wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT_KHR;
+        // Async compute work is waited before any command: what it wrote
+        // may be read at any stage.
+        std::array<VkSemaphoreSubmitInfoKHR, 2> waits{};
+        uint32_t wait_count = 0;
+        if (wait_image)
+        {
+            VkSemaphoreSubmitInfoKHR& wait = waits[wait_count++];
+            wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR;
+            wait.semaphore = m_image_available[m_frame_slot];
+            wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT_KHR;
+        }
+        if (async_wait != 0 && m_async_timeline != VK_NULL_HANDLE)
+        {
+            VkSemaphoreSubmitInfoKHR& wait = waits[wait_count++];
+            wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR;
+            wait.semaphore = m_async_timeline;
+            wait.value = async_wait;
+            wait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR;
+        }
 
         // Both signals cover everything the submission (and, in queue
         // order, every earlier one) executed.
@@ -261,8 +318,8 @@ namespace rendering_engine::gpu::backend::vulkan
 
         VkSubmitInfo2KHR si{};
         si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2_KHR;
-        si.waitSemaphoreInfoCount = wait_image ? 1u : 0u;
-        si.pWaitSemaphoreInfos = &wait;
+        si.waitSemaphoreInfoCount = wait_count;
+        si.pWaitSemaphoreInfos = waits.data();
         si.commandBufferInfoCount = cmd != VK_NULL_HANDLE ? 1u : 0u;
         si.pCommandBufferInfos = &buffer;
         si.signalSemaphoreInfoCount = signal_count;
@@ -283,7 +340,7 @@ namespace rendering_engine::gpu::backend::vulkan
             // destroyed right after its submit) is freed while it
             // executes.
             const uint64_t serial = m_submit_serial + 1;
-            if (queue_submit(cmd, false, VK_NULL_HANDLE, serial))
+            if (queue_submit(cmd, false, VK_NULL_HANDLE, serial, 0))
             {
                 m_submit_serial = serial;
                 m_slot_serial[m_frame_slot] = serial;
@@ -293,6 +350,8 @@ namespace rendering_engine::gpu::backend::vulkan
         submit_held();
         m_held = cmd;
         m_held_uses_image = uses_image;
+        m_held_async_wait = m_pending_async_wait;
+        m_pending_async_wait = 0;
     }
 
     void vk_frame::submit_held()
@@ -305,12 +364,15 @@ namespace rendering_engine::gpu::backend::vulkan
         // signal. When it is the frame's first to render into the
         // acquired image, it waits the image's semaphore.
         const bool wait_image = m_held_uses_image && m_image_wait_pending;
-        if (queue_submit(m_held, wait_image, VK_NULL_HANDLE, 0) && wait_image)
+        const uint64_t async_wait = m_held_async_wait;
+        if (queue_submit(m_held, wait_image, VK_NULL_HANDLE, 0, async_wait))
         {
-            m_image_wait_pending = false;
+            m_image_wait_pending = m_image_wait_pending && !wait_image;
+            m_async_waited = std::max(m_async_waited, async_wait);
         }
         m_held = VK_NULL_HANDLE;
         m_held_uses_image = false;
+        m_held_async_wait = 0;
     }
 
     bool vk_frame::end_frame_submissions(VkSemaphore render_finished)
@@ -327,8 +389,14 @@ namespace rendering_engine::gpu::backend::vulkan
         // for the next acquire, and not presented.
         const VkCommandBuffer cmd = m_held;
         const bool uses_image = m_held_uses_image;
+        // The frame's serial covers its async work: the last submission
+        // waits every async value nothing has waited yet.
+        const uint64_t async_wait =
+            std::max({m_held_async_wait, m_pending_async_wait, m_async_value > m_async_waited ? m_async_value : 0});
         m_held = VK_NULL_HANDLE;
         m_held_uses_image = false;
+        m_held_async_wait = 0;
+        m_pending_async_wait = 0;
         if (m_device.device_lost())
         {
             return false;
@@ -336,7 +404,7 @@ namespace rendering_engine::gpu::backend::vulkan
         const bool wait_image = m_image_wait_pending;
         const bool present = render_finished != VK_NULL_HANDLE && (uses_image || !wait_image);
         const uint64_t serial = m_submit_serial + 1;
-        if (!queue_submit(cmd, wait_image, present ? render_finished : VK_NULL_HANDLE, serial))
+        if (!queue_submit(cmd, wait_image, present ? render_finished : VK_NULL_HANDLE, serial, async_wait))
         {
             // Nothing signals the render-finished semaphore or the
             // serial now: the slot keeps waiting for nothing newer, and
@@ -345,9 +413,89 @@ namespace rendering_engine::gpu::backend::vulkan
             return false;
         }
         m_image_wait_pending = false;
+        m_async_waited = std::max(m_async_waited, async_wait);
         m_submit_serial = serial;
         m_slot_serial[m_frame_slot] = serial;
         return present;
+    }
+
+    VkCommandBuffer vk_frame::acquire_compute_command_buffer()
+    {
+        frame_command_slot& slot = m_frame_command_slots[m_frame_slot];
+        if (slot.compute_pool == VK_NULL_HANDLE)
+        {
+            return acquire_frame_command_buffer();
+        }
+        if (m_device.device_lost())
+        {
+            return VK_NULL_HANDLE;
+        }
+        if (slot.compute_next < slot.compute_buffers.size())
+        {
+            return slot.compute_buffers[slot.compute_next++];
+        }
+        VkCommandBufferAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        ai.commandPool = slot.compute_pool;
+        ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        ai.commandBufferCount = 1;
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        if (!vk_check(vkAllocateCommandBuffers(m_device.handle(), &ai, &cmd), "vkAllocateCommandBuffers (compute)"))
+        {
+            return VK_NULL_HANDLE;
+        }
+        slot.compute_buffers.push_back(cmd);
+        ++slot.compute_next;
+        return cmd;
+    }
+
+    uint64_t vk_frame::submit_async(VkCommandBuffer cmd)
+    {
+        if (!m_in_frame || cmd == VK_NULL_HANDLE || m_async_timeline == VK_NULL_HANDLE || m_device.device_lost())
+        {
+            return 0;
+        }
+        // After every submission of the previous frames: their serial is
+        // signalled by their last submission. The current frame's own
+        // earlier work is not waited for; a graphics producer of what the
+        // async work reads would have to be submitted and signalled first.
+        VkSemaphoreSubmitInfoKHR wait{};
+        wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR;
+        wait.semaphore = m_timeline;
+        wait.value = m_submit_serial;
+        wait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR;
+
+        const uint64_t value = m_async_value + 1;
+        VkSemaphoreSubmitInfoKHR signal{};
+        signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR;
+        signal.semaphore = m_async_timeline;
+        signal.value = value;
+        signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR;
+
+        VkCommandBufferSubmitInfoKHR buffer{};
+        buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO_KHR;
+        buffer.commandBuffer = cmd;
+
+        VkSubmitInfo2KHR si{};
+        si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2_KHR;
+        si.waitSemaphoreInfoCount = m_submit_serial != 0 ? 1u : 0u;
+        si.pWaitSemaphoreInfos = &wait;
+        si.commandBufferInfoCount = 1;
+        si.pCommandBufferInfos = &buffer;
+        si.signalSemaphoreInfoCount = 1;
+        si.pSignalSemaphoreInfos = &signal;
+        if (!m_device.check_queue_result(m_device.queue_submit2()(m_device.compute_queue(), 1, &si, VK_NULL_HANDLE),
+                                         "vkQueueSubmit2 (async compute)"))
+        {
+            return 0;
+        }
+        m_async_value = value;
+        return value;
+    }
+
+    void vk_frame::wait_async(uint64_t value) noexcept
+    {
+        m_pending_async_wait = std::max(m_pending_async_wait, value);
     }
 
     bool vk_frame::wait_slot(uint32_t slot)
@@ -410,6 +558,13 @@ namespace rendering_engine::gpu::backend::vulkan
             vk_check(vkResetCommandPool(m_device.handle(), slot.pool, 0), "vkResetCommandPool (frame)");
         }
         slot.next = 0;
+        // The frame's async work was waited by its last submission, so
+        // the same wait proved the compute buffers complete too.
+        if (slot.compute_pool != VK_NULL_HANDLE)
+        {
+            vk_check(vkResetCommandPool(m_device.handle(), slot.compute_pool, 0), "vkResetCommandPool (compute)");
+        }
+        slot.compute_next = 0;
         // The secondaries of this slot's frame were executed by its
         // primary, so the same wait proved them complete.
         for (frame_command_slot::lane& lane : slot.lanes)

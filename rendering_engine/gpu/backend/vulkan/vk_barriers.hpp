@@ -33,6 +33,13 @@ namespace rendering_engine::gpu::backend::vulkan
     // The union of the stages and accesses of every bit of @p state.
     vk_state_sync state_sync(gpu::resource_state state) noexcept;
 
+    // @p sync as a queue without graphics (a dedicated compute queue)
+    // can record it: only the compute, transfer, indirect and host stages
+    // and the accesses they make. What the graphics stages of the other
+    // queue do on either side is ordered by the semaphores between the
+    // two queues' submissions, which carry the memory dependency.
+    vk_state_sync compute_queue_sync(vk_state_sync sync) noexcept;
+
     // The image layout of a texture in @p state, which is a single state.
     VkImageLayout state_layout(gpu::resource_state state) noexcept;
 
@@ -51,11 +58,13 @@ namespace rendering_engine::gpu::backend::vulkan
     using queue_family_resolver = std::function<uint32_t(gpu::queue_kind queue)>;
 
     // Record every batch of @p batches into @p cmd as one
-    // vkCmdPipelineBarrier2 each, in order.
+    // vkCmdPipelineBarrier2 each, in order; @p compute_only for a command
+    // buffer of a queue without graphics (see compute_queue_sync).
     void record_transitions(PFN_vkCmdPipelineBarrier2KHR pipeline_barrier2,
                             VkCommandBuffer cmd,
                             const std::vector<gpu::transition_batch>& batches,
                             const image_resolver& images,
                             const buffer_resolver& buffers,
-                            const queue_family_resolver& families);
+                            const queue_family_resolver& families,
+                            bool compute_only = false);
 } // namespace rendering_engine::gpu::backend::vulkan
