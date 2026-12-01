@@ -21,6 +21,17 @@ namespace rendering_engine
     /** @brief The lowercase name of @p backend (`vulkan`). */
     const char* graphics_backend_name(graphics_backend backend) noexcept;
 
+    /** @brief Where the passes that can run on the async compute queue run (@ref graphics_settings). */
+    enum class async_compute_mode
+    {
+        automatic, /**< On the async compute queue when the device has one of its own, in place otherwise. */
+        on,        /**< Always as async work, on the graphics queue when the device has no other. */
+        off,       /**< In place, on the graphics queue. */
+    };
+
+    /** @brief The lowercase name of @p mode (`auto`, `on`, `off`). */
+    const char* async_compute_mode_name(async_compute_mode mode) noexcept;
+
     /** @brief GPU backend configuration. */
     struct graphics_settings
     {
@@ -111,5 +122,16 @@ namespace rendering_engine
          * during rendering-engine init.
          */
         bool split_submit{false};
+
+        /**
+         * @brief Where the passes that can run on the async compute queue run (the light-cluster build).
+         *
+         * `auto` (the default) submits them to the device's async compute queue when it has one of its own and
+         * records them in place otherwise; `on` submits them as async work even without one, on the graphics
+         * queue with the same semaphores, which exercises the frame graph's cross-queue synchronisation on any
+         * device; `off` records them in place. The frame renders the same either way. Read once during
+         * rendering-engine init.
+         */
+        async_compute_mode async_compute{async_compute_mode::automatic};
     };
 } // namespace rendering_engine

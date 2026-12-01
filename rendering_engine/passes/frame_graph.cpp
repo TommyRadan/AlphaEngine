@@ -269,6 +269,66 @@ namespace rendering_engine
             }
         }
 
+        // The async compute passes: a running pass that asked for it and
+        // depends on nothing earlier in the frame, joined by the first
+        // running pass that conflicts with it.
+        for (size_t k = 0; k < passes.size(); ++k)
+        {
+            const pass_io_builder* declared = passes[k].declared;
+            if (!kept[k] || declared == nullptr || !declared->is_async_compute())
+            {
+                continue;
+            }
+            const auto& uses = declared->uses();
+            const auto touches = [&](const pass_io_builder& other, bool other_writes_only)
+            {
+                for (const resource_use& mine : uses)
+                {
+                    for (const resource_use& theirs : other.uses())
+                    {
+                        if (mine.name != theirs.name)
+                        {
+                            continue;
+                        }
+                        const bool mine_writes = mine.access == resource_access::write;
+                        const bool theirs_writes = theirs.access == resource_access::write;
+                        if (other_writes_only ? theirs_writes && !mine_writes : mine_writes || theirs_writes)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
+            bool independent =
+                std::none_of(uses.begin(),
+                             uses.end(),
+                             [](const resource_use& use) { return use.access == resource_access::read_unordered; });
+            // A pass that declares nothing may touch anything: before this
+            // one it may produce what it reads, after it it joins it.
+            const auto opaque = [&](size_t j)
+            { return passes[j].declared == nullptr || passes[j].declared->uses().empty(); };
+            for (size_t j = 0; independent && j < k; ++j)
+            {
+                // An earlier pass writing what this one reads.
+                independent = !(kept[j] && (opaque(j) || touches(*passes[j].declared, true)));
+            }
+            if (!independent)
+            {
+                continue;
+            }
+            graph_async_pass scheduled{k, graph_async_pass::no_join};
+            for (size_t j = k + 1; j < passes.size(); ++j)
+            {
+                if (kept[j] && (opaque(j) || touches(*passes[j].declared, false)))
+                {
+                    scheduled.join = j;
+                    break;
+                }
+            }
+            result.async_passes.push_back(scheduled);
+        }
+
         // The barrier plan: one tracker key per declared resource, every
         // resource sampled and resting in shader_read, as the backend's
         // textures are.

@@ -59,6 +59,20 @@ namespace rendering_engine
             return std::nullopt;
         }
 
+        std::optional<async_compute_mode> parse_async_compute_mode(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const async_compute_mode mode :
+                 {async_compute_mode::automatic, async_compute_mode::on, async_compute_mode::off})
+            {
+                if (core::equals_ignoring_case(text, async_compute_mode_name(mode)))
+                {
+                    return mode;
+                }
+            }
+            return std::nullopt;
+        }
+
         std::optional<tonemap_curve> parse_tonemap_curve(std::string_view text)
         {
             text = core::trim(text);
@@ -158,11 +172,23 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_SPLIT_SUBMIT")
             .with_cli("--split-submit", core::settings_cli_style::presence)
             .with_help("  --split-submit           submit each frame as two command buffers\n");
+        graphics_section
+            .add_choice(
+                "async_compute",
+                [](std::string_view s) { return parse_async_compute_mode(s).has_value(); },
+                [](graphics_settings& s, std::string_view text) { s.async_compute = *parse_async_compute_mode(text); },
+                [](const graphics_settings& s) -> std::string { return async_compute_mode_name(s.async_compute); },
+                "auto, on or off")
+            .with_env("ALPHAENGINE_ASYNC_COMPUTE")
+            .with_cli("--async-compute")
+            .with_help("  --async-compute <mode>   async compute queue use: auto, on (also on the graphics\n"
+                       "                           queue) or off\n");
         graphics_section.set_log_resolved(
             [](const graphics_settings& s)
             {
                 LOG_INF("Graphics settings resolved: backend=%s temporal_aa=%s depth_prepass=%s anisotropy=%u "
-                        "frames_in_flight=%u parallel_draw_threshold=%u local_light_budget=%u split_submit=%s",
+                        "frames_in_flight=%u parallel_draw_threshold=%u local_light_budget=%u split_submit=%s "
+                        "async_compute=%s",
                         graphics_backend_name(s.backend),
                         core::on_off(s.temporal_aa),
                         core::on_off(s.depth_prepass),
@@ -170,7 +196,8 @@ namespace rendering_engine
                         s.frames_in_flight,
                         s.parallel_draw_threshold,
                         s.local_light_budget,
-                        core::on_off(s.split_submit));
+                        core::on_off(s.split_submit),
+                        async_compute_mode_name(s.async_compute));
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);

@@ -290,6 +290,24 @@ namespace rendering_engine
             return m_side_effects;
         }
 
+        /**
+         * @brief Marks the pass as able to run on the async compute queue:
+         *        it records compute passes, copies and fills only, never a
+         *        render pass. The frame graph schedules it there when no
+         *        pass before it in the frame produces what it reads (see
+         *        frame_graph.hpp); otherwise it records in place.
+         */
+        void async_compute() noexcept
+        {
+            m_async_compute = true;
+        }
+
+        /// Whether the pass declared @ref async_compute.
+        bool is_async_compute() const noexcept
+        {
+            return m_async_compute;
+        }
+
         /// Every declared use, in declaration order.
         const std::vector<resource_use>& uses() const noexcept
         {
@@ -310,6 +328,7 @@ namespace rendering_engine
 
         std::vector<resource_use> m_uses;
         bool m_side_effects{false};
+        bool m_async_compute{false};
     };
 
     /**
