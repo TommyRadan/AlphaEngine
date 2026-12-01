@@ -18,6 +18,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/coordinates.glsl
     include/depth_utils.glsl
     include/fog.glsl
+    include/gpu_cull.glsl
     include/ibl_common.glsl
     include/light_clusters.glsl
     include/lights.glsl
@@ -48,9 +49,13 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/exposure_adapt.frag.glsl
     passes/exposure_downsample.frag.glsl
     passes/exposure_luminance.frag.glsl
+    passes/depth_pyramid_copy.comp.glsl
+    passes/depth_pyramid_reduce.comp.glsl
     passes/exposure_store.frag.glsl
     passes/fullscreen.vert.glsl
     passes/fxaa.frag.glsl
+    passes/gpu_cull.comp.glsl
+    passes/gpu_cull_compact.comp.glsl
     passes/ibl_brdf_lut.comp.glsl
     passes/ibl_irradiance.comp.glsl
     passes/ibl_prefilter.comp.glsl

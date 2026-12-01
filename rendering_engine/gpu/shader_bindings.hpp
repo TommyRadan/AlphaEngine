@@ -113,6 +113,28 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t light_cluster_indices = 30;
     constexpr uint32_t light_cluster_bounds = 31;
 
+    // Set 0 of the GPU culling kernels, which bind it alone
+    // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.comp.glsl): the
+    // views a dispatch tests against, the members and batches of the
+    // pass's cull plan, each member's verdict, the indirect records and
+    // per-batch counts the compaction writes, the scene's per-draw
+    // visibility history, and the depth pyramid the occlusion test reads.
+    constexpr uint32_t cull_views = 0;
+    constexpr uint32_t cull_members = 1;
+    constexpr uint32_t cull_batches = 2;
+    constexpr uint32_t cull_verdicts = 3;
+    constexpr uint32_t cull_records = 4;
+    constexpr uint32_t cull_counts = 5;
+    constexpr uint32_t cull_history = 6;
+    constexpr uint32_t cull_depth_pyramid = 7;
+
+    // Set 0 of the depth pyramid kernels (passes/depth_pyramid.hpp,
+    // shaders/passes/depth_pyramid*.comp.glsl): the scene depth the first
+    // level copies, the level a reduction reads and the level it writes.
+    constexpr uint32_t depth_pyramid_source = 8;
+    constexpr uint32_t depth_pyramid_previous = 9;
+    constexpr uint32_t depth_pyramid_target = 10;
+
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to
     // gpu::bindless_group, bindless_texture_binding and

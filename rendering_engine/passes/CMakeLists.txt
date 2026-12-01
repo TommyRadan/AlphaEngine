@@ -4,11 +4,15 @@
 target_sources(alpha_render PRIVATE
     depth_prepass.cpp
     depth_prepass.hpp
+    depth_pyramid.cpp
+    depth_pyramid.hpp
     cull_plan.cpp
     cull_plan.hpp
     frame_graph.cpp
     frame_graph.hpp
     frame_resources.hpp
+    gpu_culling.cpp
+    gpu_culling.hpp
     light_cluster_pass.cpp
     light_cluster_pass.hpp
     motion_vectors.cpp
