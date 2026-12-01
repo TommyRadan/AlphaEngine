@@ -80,6 +80,14 @@ namespace rendering_engine
         // other pixel moves with the camera. An instanced draw never
         // reports motion: its per-instance transforms keep no history.
         bool moved{false};
+
+        // Whether what the draw puts on screen may differ from the frame
+        // before, whatever the view: the proxy was created, placed, given a
+        // new description or joint palette, or moved the frame before, or an
+        // instanced one had instances or draw arguments written. A shadow
+        // pass keeps a tile's depth only while no caster reaching it
+        // changed.
+        bool changed{false};
     };
 
     /**
