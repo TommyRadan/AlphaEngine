@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <string>
 
+#include <core/hash.hpp>
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
 
@@ -258,6 +259,9 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return nullptr;
         }
+        core::fnv1a_64_hasher digest;
+        digest.mix(blob->GetBufferPointer(), blob->GetBufferSize());
+        root->digest = digest.value();
         return root;
     }
 
@@ -311,7 +315,19 @@ namespace rendering_engine::gpu::backend::d3d12
         d3d12_pipeline* created = m_pipelines.lookup(handle.id);
         for (const attachment_formats& formats : descriptor.attachments)
         {
-            graphics_state(*created, formats);
+            graphics_state(*created, formats, false);
+        }
+        if (descriptor.attachments.empty())
+        {
+            // A pipeline that names no formats (a material's) compiles for
+            // every pre-warmed set it fits.
+            for (const attachment_formats& formats : m_prewarm_formats)
+            {
+                if (pipeline_prewarms_for(descriptor, formats))
+                {
+                    graphics_state(*created, formats, false);
+                }
+            }
         }
         return handle;
     }
@@ -345,9 +361,10 @@ namespace rendering_engine::gpu::backend::d3d12
         D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = record.root->object.Get();
         desc.CS = bytecode(module);
-        if (!check(m_device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&record.compute_state)),
-                   "CreateComputePipelineState"))
+        record.compute_state = m_pipeline_cache.compute(desc, record.root->digest);
+        if (!record.compute_state)
         {
+            LOG_ERR("d3d12: CreateComputePipelineState failed");
             m_messages.drain();
             return {};
         }
@@ -451,16 +468,17 @@ namespace rendering_engine::gpu::backend::d3d12
         }
         desc.SampleDesc.Count = std::max(formats.sample_count, 1u);
 
-        com_ptr<ID3D12PipelineState> state;
-        if (!check(m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&state)), "CreateGraphicsPipelineState"))
+        com_ptr<ID3D12PipelineState> state = m_pipeline_cache.graphics(desc, record.root->digest);
+        if (!state)
         {
+            LOG_ERR("d3d12: CreateGraphicsPipelineState failed");
             m_messages.drain();
-            return nullptr;
         }
         return state;
     }
 
-    ID3D12PipelineState* d3d12_device::graphics_state(d3d12_pipeline& record, const attachment_formats& formats)
+    ID3D12PipelineState*
+    d3d12_device::graphics_state(d3d12_pipeline& record, const attachment_formats& formats, bool recording)
     {
         if (record.compute || record.failed)
         {
@@ -478,6 +496,15 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             record.failed = true;
             return nullptr;
+        }
+        if (recording)
+        {
+            ++m_compile_stats.compiled_while_recording;
+            ++m_compile_stats.compiled_while_recording_this_frame;
+        }
+        else
+        {
+            ++m_compile_stats.compiled_ahead;
         }
         record.variants.push_back(d3d12_graphics_variant{formats, state});
         return record.variants.back().state.Get();
@@ -508,13 +535,33 @@ namespace rendering_engine::gpu::backend::d3d12
         m_pipelines.remove(handle.id);
     }
 
-    void d3d12_device::prewarm_attachment_formats(const attachment_formats& /*formats*/) {}
+    void d3d12_device::prewarm_attachment_formats(const attachment_formats& formats)
+    {
+        for (const attachment_formats& known : m_prewarm_formats)
+        {
+            if (same_attachment_formats(known, formats))
+            {
+                return;
+            }
+        }
+        m_prewarm_formats.push_back(formats);
+        // Every pipeline created before the set was named, and fitting it,
+        // compiles for it now.
+        m_pipelines.for_each(
+            [&](d3d12_pipeline& record)
+            {
+                if (!record.compute && pipeline_prewarms_for(record.graphics, formats))
+                {
+                    graphics_state(record, formats, false);
+                }
+            });
+    }
 
     void d3d12_device::set_pipeline_compile_jobs(core::job_pool* /*jobs*/) {}
 
     pipeline_compile_stats d3d12_device::compile_stats() const
     {
-        return pipeline_compile_stats{};
+        return m_compile_stats;
     }
 
     void d3d12_device::set_debug_name(pipeline handle, const char* name)

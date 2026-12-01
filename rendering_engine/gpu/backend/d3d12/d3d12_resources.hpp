@@ -249,6 +249,8 @@ namespace rendering_engine::gpu::backend::d3d12
     struct d3d12_root_signature
     {
         com_ptr<ID3D12RootSignature> object;
+        // A digest of the serialised signature, for the pipeline cache.
+        uint64_t digest{0};
         int32_t push_constants{-1};
         uint32_t push_constant_words{0};
         std::array<d3d12_group_parameters, max_bind_groups> groups{};
@@ -278,9 +280,17 @@ namespace rendering_engine::gpu::backend::d3d12
         bool failed{false};
     };
 
+    /**
+     * @brief A set of timestamp queries: a query heap, and a read-back
+     *        buffer each timestamp is resolved into as it is written, with
+     *        the fence value after which its value is there.
+     */
     struct d3d12_query_set
     {
         uint32_t count{0};
+        ID3D12QueryHeap* heap{nullptr};
+        buffer readback{};
+        std::vector<uint64_t> written;
     };
 
     struct d3d12_memory_heap
