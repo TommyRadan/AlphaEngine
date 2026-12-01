@@ -128,7 +128,6 @@ namespace editor
             {"LDR colour (tonemapped)", renderer.ldr_color_texture()},
             {"Spot shadow map", renderer.spot_shadow_map()},
             {"Velocity", renderer.velocity_texture()},
-            {"TAA resolve", renderer.taa_resolve_texture()},
             {"IBL BRDF LUT", renderer.environment_brdf_lut()},
         };
         // Then every transient of the frame graph. A transient's contents

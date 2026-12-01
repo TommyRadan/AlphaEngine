@@ -313,9 +313,5 @@ namespace rendering_engine
         // exposure), published while auto exposure holds a valid one;
         // tonemap takes its exposure from it then.
         inline constexpr resource_key<gpu::texture> exposure{"exposure"};
-
-        // This frame's temporal-AA resolve, which FXAA samples in place of
-        // the LDR target while it is published.
-        inline constexpr resource_key<gpu::texture> taa_resolve{"taa_resolve"};
     } // namespace frame_resources
 } // namespace rendering_engine

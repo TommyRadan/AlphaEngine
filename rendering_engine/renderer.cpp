@@ -277,11 +277,23 @@ void rendering_engine::renderer::init(const render_services& services)
     // the scene; it draws nothing until post_settings::volumetric enables
     // it.
     auto volumetric_fog = std::make_unique<volumetric_fog_pass>(device, scene_frame_layout, width, height);
-    // Per-pixel motion vectors, reconstructed from the scene depth, drive
-    // the TAA history reprojection and motion blur; the pass is always
+    // Per-pixel motion vectors, the camera's reconstructed from the scene
+    // depth and the moved draws' drawn over it, drive the TAA history
+    // reprojection and motion blur; the pass is always
     // built, since motion blur can be switched on at runtime, and draws
     // only while one of the two consumes it.
     auto velocity = std::make_unique<velocity_pass>(device, width, height);
+    // Temporal AA resolves the projection-jittered frames the scene pass
+    // produces (Halton sub-pixel offsets from frame_context::jitter,
+    // published only while this is registered) into a stable,
+    // supersampled HDR image, which it hands the passes after it as the
+    // scene colour, so motion blur, bloom, auto exposure and tonemap all
+    // see the resolved image.
+    std::unique_ptr<taa_pass> taa;
+    if (taa_enabled)
+    {
+        taa = std::make_unique<taa_pass>(device, width, height);
+    }
     // Motion blur smears the HDR image along those vectors into a target
     // of its own, which it hands the passes after it in place of the scene
     // colour; bloom blurs the bright pixels of that image back into it,
@@ -291,19 +303,9 @@ void rendering_engine::renderer::init(const render_services& services)
     auto bloom = std::make_unique<bloom_pass>(device, width, height);
     auto auto_exposure = std::make_unique<auto_exposure_pass>(device);
     auto tonemap = std::make_unique<tonemap_pass>(device);
-    // Temporal AA optionally slots in between tonemap and FXAA: it
-    // accumulates the projection-jittered frames the scene pass produces
-    // (Halton sub-pixel offsets from frame_context::jitter, published only
-    // while this is registered) into a stable, supersampled LDR image,
-    // then FXAA cleans up whatever spatial edges remain.
-    std::unique_ptr<taa_pass> taa;
-    if (taa_enabled)
-    {
-        taa = std::make_unique<taa_pass>(device, width, height);
-    }
-    // FXAA closes the post chain: it samples the TAA resolve while one is
-    // published (else the LDR target) and writes the anti-aliased image to
-    // the swapchain.
+    // FXAA closes the post chain: it samples the LDR target and writes it
+    // to the swapchain, anti-aliased when temporal AA is off (FXAA is its
+    // alternative, not a pass after it) and copied otherwise.
     auto fxaa = std::make_unique<fxaa_pass>(device, width, height);
     // The UI pass owns the pixel-space projection the ui template reads at
     // slot 0; it follows the drawable through pass::resize.
@@ -352,6 +354,10 @@ void rendering_engine::renderer::init(const render_services& services)
     // the post chain consumes the colour.
     add_pass(std::move(velocity), pass_placement::in(render_stage::post));
     add_pass(std::move(volumetric_fog), pass_placement::in(render_stage::post));
+    if (taa)
+    {
+        add_pass(std::move(taa), pass_placement::in(render_stage::post));
+    }
     add_pass(std::move(motion_blur), pass_placement::in(render_stage::post));
     add_pass(std::move(bloom), pass_placement::in(render_stage::post));
     add_pass(std::move(auto_exposure), pass_placement::in(render_stage::post));
@@ -361,10 +367,6 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::make_unique<light_cluster_heatmap_pass>(device, scene_frame_layout),
              pass_placement::in(render_stage::post));
     set_pass_enabled(builtin_passes::light_cluster_heatmap, false);
-    if (taa)
-    {
-        add_pass(std::move(taa), pass_placement::in(render_stage::post));
-    }
     add_pass(std::move(fxaa), pass_placement::in(render_stage::post));
     add_pass(std::move(ui), pass_placement::in(render_stage::ui));
 #if defined(ALPHAENGINE_TOOLS)
@@ -1171,11 +1173,6 @@ std::string rendering_engine::renderer::frame_graph_dump() const
 rendering_engine::gpu::texture rendering_engine::renderer::velocity_texture() const
 {
     return m_resources.get(frame_resources::velocity);
-}
-
-rendering_engine::gpu::texture rendering_engine::renderer::taa_resolve_texture() const
-{
-    return m_resources.get(frame_resources::taa_resolve);
 }
 
 rendering_engine::gpu::texture rendering_engine::renderer::directional_shadow_map() const
