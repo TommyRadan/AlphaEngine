@@ -447,7 +447,8 @@ jobs:
       # project, whose scene draws a glTF model with a PNG texture, into a
       # directory that must hold neither, and the engine runs it from there;
       # then cooks it again packed into an archive, which the engine mounts
-      # as its content root.
+      # as its content root; then cooks the streaming demo and runs it, with
+      # synchronization validation, while its textures stream.
       - name: Smoke run (cooked build)
         if: matrix.name == 'plain'
         timeout-minutes: 8
@@ -468,6 +469,12 @@ jobs:
           xvfb-run -a ./Binaries/AlphaEngine --project "${RUNNER_TEMP}/cooked-crate-archive" \
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-cooked-crate-archive.log
+          # The streaming demo cooked: its textures stream by screen size within the project's budget.
+          ./Binaries/alpha_cook --archive projects/streaming "${RUNNER_TEMP}/cooked-streaming" 2>&1 | tee cook-streaming.log
+          VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
+            xvfb-run -a ./Binaries/AlphaEngine --project "${RUNNER_TEMP}/cooked-streaming" \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-cooked-streaming.log
 
       # The install folder (cmake/packaging.cmake) must run wherever it is
       # moved: install to a temporary prefix, move the folder, and run the
