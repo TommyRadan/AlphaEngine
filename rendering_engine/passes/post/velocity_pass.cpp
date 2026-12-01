@@ -3,10 +3,11 @@
 
 #include <rendering_engine/passes/post/velocity_pass.hpp>
 
-#include <array>
-#include <cstring>
+#include <cstddef>
 #include <string>
 
+#include <assets/vertex.hpp>
+#include <core/math/frustum.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
@@ -15,7 +16,14 @@
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
+#include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/materials/material_template.hpp>
+#include <rendering_engine/materials/pipeline_variant.hpp>
+#include <rendering_engine/mesh_draws.hpp>
+#include <rendering_engine/passes/motion_vectors.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/passes/projection_jitter.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
 {
@@ -27,9 +35,52 @@ namespace
     // motion vector is the UV delta the TAA resolve reads history at. The
     // depth helpers it includes live in shaders/include/depth_utils.glsl.
 
-    // std140 layout of the Reprojection block: mat4 reprojection at
-    // offset 0, vec4 jitter (xy = this frame's NDC jitter) at offset 64.
-    constexpr size_t reproj_ubo_size = sizeof(core::math::mat4) + 4 * sizeof(float);
+    // std140 layout of the Reprojection block (shaders/include/
+    // reprojection.glsl): the camera reprojection, the jitter, the
+    // jittered, current and previous view-projections, the inverse
+    // projection and the object depth slack.
+    struct reprojection_block
+    {
+        core::math::mat4 reprojection;
+        core::math::vec4 jitter;
+        core::math::mat4 jittered_view_projection;
+        core::math::mat4 view_projection;
+        core::math::mat4 previous_view_projection;
+        core::math::mat4 inverse_projection;
+        core::math::vec4 depth_tolerance;
+    };
+    static_assert(sizeof(reprojection_block) == 352, "the Reprojection block is five mat4s and two vec4s");
+    constexpr size_t reproj_ubo_size = sizeof(reprojection_block);
+
+    // Vertex attribute locations of the object pipelines, shared with
+    // shaders/passes/object_velocity.vert.glsl and the standard material's
+    // skinning variant.
+    constexpr uint32_t position_location = 0;
+    constexpr uint32_t joints_location = 4;
+    constexpr uint32_t weights_location = 5;
+
+    // The slot the object pipelines read the draw-data group at.
+    constexpr uint32_t draw_slot = 1;
+
+    // Whether @p draw is one the object pipelines write motion for: drawn
+    // and moved, not instanced, through an opaque, depth-tested,
+    // depth-writing triangle material (what the scene depth holds).
+    bool writes_object_motion(const rendering_engine::mesh_draw& draw)
+    {
+        if (!draw.drawable || !draw.moved)
+        {
+            return false;
+        }
+        const rendering_engine::draw_item& item = draw.item;
+        if (item.mat == nullptr || item.instance_buffer.valid() || item.indirect_buffer.valid() ||
+            item.draw_index == rendering_engine::no_draw_index || !item.per_draw_bind_group.valid())
+        {
+            return false;
+        }
+        const rendering_engine::material_params& params = item.mat->params();
+        return !params.transparent && params.depth_test && params.depth_write &&
+               item.mat->get_template().descriptor().topology == rendering_engine::gpu::primitive_topology::triangles;
+    }
 } // namespace
 
 namespace rendering_engine
@@ -91,9 +142,25 @@ namespace rendering_engine
         pipeline_descriptor.blend = blend;
         pipeline_descriptor.rasterizer = rasterizer;
         pipeline_descriptor.bind_group_layouts.push_back(m_layout);
+        // The object pipelines' push range, so switching from this pipeline
+        // to theirs keeps slot 0 bound.
+        pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
         // It writes its own rg16f target, without depth.
         pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rg16_float)};
         m_pipeline = gpu.create_pipeline(pipeline_descriptor);
+
+        // The object pipelines, rigid and skinned.
+        m_draw_layout = gpu.create_bind_group_layout(draw_data_layout_descriptor());
+        m_object_vertex_shader =
+            gpu::create_library_shader_module(gpu, "passes/object_velocity.vert.glsl", gpu::shader_stage::vertex);
+        m_skinned_object_vertex_shader = gpu::create_library_shader_module(
+            gpu,
+            gpu::shader_variant{"passes/object_velocity.vert.glsl", {{"SKINNED", "1"}}},
+            gpu::shader_stage::vertex);
+        m_object_fragment_shader =
+            gpu::create_library_shader_module(gpu, "passes/object_velocity.frag.glsl", gpu::shader_stage::fragment);
+        m_object_pipeline = create_object_pipeline(m_object_vertex_shader, false);
+        m_skinned_object_pipeline = create_object_pipeline(m_skinned_object_vertex_shader, true);
 
         // The input bind group is built lazily by prepare(): the scene depth
         // it samples is looked up in the frame's store and rebound whenever
@@ -111,10 +178,27 @@ namespace rendering_engine
             m_bind_group = {};
         }
         m_velocity.release(gpu);
-        if (m_pipeline.valid())
+        for (gpu::pipeline* pipeline : {&m_pipeline, &m_object_pipeline, &m_skinned_object_pipeline})
         {
-            gpu.destroy(m_pipeline);
-            m_pipeline = {};
+            if (pipeline->valid())
+            {
+                gpu.destroy(*pipeline);
+                *pipeline = {};
+            }
+        }
+        if (m_draw_layout.valid())
+        {
+            gpu.destroy(m_draw_layout);
+            m_draw_layout = {};
+        }
+        for (gpu::shader_module* module :
+             {&m_object_vertex_shader, &m_skinned_object_vertex_shader, &m_object_fragment_shader})
+        {
+            if (module->valid())
+            {
+                gpu.destroy(*module);
+                *module = {};
+            }
         }
         if (m_layout.valid())
         {
@@ -135,6 +219,77 @@ namespace rendering_engine
         {
             gpu.destroy(m_vertex_shader);
             m_vertex_shader = {};
+        }
+    }
+
+    gpu::pipeline velocity_pass::create_object_pipeline(gpu::shader_module vertex_shader, bool skinned)
+    {
+        // The leading position of every mesh record, with the stride each
+        // draw supplies (the records differ in width); a skinned draw's
+        // record also carries its joint indices and weights.
+        gpu::vertex_buffer_layout vertex_layout{};
+        vertex_layout.stride = 0;
+        vertex_layout.attributes.push_back({position_location, 3, gpu::scalar_type::float32, 0});
+        if (skinned)
+        {
+            using skin_vertex = assets::vertex_position_uv_normal_tangent_skin;
+            gpu::vertex_attribute joints_attribute{
+                joints_location, 4, gpu::scalar_type::uint16, static_cast<uint32_t>(offsetof(skin_vertex, joints))};
+            joints_attribute.normalized = false;
+            vertex_layout.attributes.push_back(joints_attribute);
+            vertex_layout.attributes.push_back({weights_location,
+                                                4,
+                                                gpu::scalar_type::float32,
+                                                static_cast<uint32_t>(offsetof(skin_vertex, weights))});
+        }
+
+        // No depth attachment: the fragment stage compares against the
+        // scene depth itself. Both faces rasterise, since a back face fails
+        // that comparison wherever a front face covers it.
+        gpu::depth_state depth{};
+        depth.test_enabled = false;
+        depth.write_enabled = false;
+        depth.compare = gpu::compare_function::always;
+
+        gpu::blend_state blend{};
+        blend.enabled = false;
+
+        gpu::rasterizer_state rasterizer{};
+        rasterizer.cull = gpu::cull_mode::none;
+        rasterizer.front = gpu::front_face::counter_clockwise;
+        rasterizer.polygon = gpu::polygon_mode::fill;
+
+        gpu::pipeline_descriptor pipeline_descriptor{};
+        pipeline_descriptor.vertex_shader = vertex_shader;
+        pipeline_descriptor.fragment_shader = m_object_fragment_shader;
+        pipeline_descriptor.vertex_buffers.push_back(vertex_layout);
+        pipeline_descriptor.depth = depth;
+        pipeline_descriptor.blend = blend;
+        pipeline_descriptor.rasterizer = rasterizer;
+        pipeline_descriptor.bind_group_layouts.push_back(m_layout);
+        pipeline_descriptor.bind_group_layouts.push_back(m_draw_layout);
+        pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
+        pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rg16_float)};
+        return m_device->create_pipeline(pipeline_descriptor);
+    }
+
+    void velocity_pass::collect_moved_draws(const frame_context& ctx)
+    {
+        // The draws the camera sees, as the scene pass culls them: by layer,
+        // then by the unjittered frustum.
+        const uint32_t camera_mask = ctx.active_camera->culling_mask;
+        const core::math::frustum& view_frustum = ctx.active_camera->frustum;
+        for (const mesh_draw& draw : ctx.scene_draws)
+        {
+            if ((draw.layer_mask & camera_mask) == 0 || !writes_object_motion(draw))
+            {
+                continue;
+            }
+            if (draw.bounded && !view_frustum.intersects(draw.bounds))
+            {
+                continue;
+            }
+            m_moved.push_back(draw.item);
         }
     }
 
@@ -173,6 +328,7 @@ namespace rendering_engine
     void velocity_pass::prepare(const frame_context& ctx)
     {
         m_action = frame_action::none;
+        m_moved.clear();
         if (!m_enabled)
         {
             return;
@@ -220,12 +376,21 @@ namespace rendering_engine
         // switch, the frame after a no-camera frame) reproject against this
         // frame so every pixel reports zero motion.
         const core::math::mat4& prev_view_proj = ctx.has_prev_view_projection ? ctx.prev_view_projection : view_proj;
-        const core::math::mat4 reprojection = prev_view_proj * core::math::inverse(view_proj);
-        std::array<float, 20> reproj_payload{};
-        std::memcpy(reproj_payload.data(), reprojection.data(), sizeof(core::math::mat4));
-        reproj_payload[16] = ctx.jitter.x;
-        reproj_payload[17] = ctx.jitter.y;
-        m_reproj_offset = gpu::upload(gpu, reproj_payload.data(), reproj_ubo_size).dynamic_offset();
+        reprojection_block block{};
+        block.reprojection = camera_reprojection(view_proj, prev_view_proj);
+        block.jitter = core::math::vec4{ctx.jitter.x, ctx.jitter.y, 0.0f, 0.0f};
+        // The scene pass rasterised with the jittered projection: the
+        // object pipelines place their vertices with it too, so each covers
+        // the pixels it covered in the scene depth.
+        block.jittered_view_projection = jitter_projection(projection, ctx.jitter) * view;
+        block.view_projection = view_proj;
+        block.previous_view_projection = prev_view_proj;
+        block.inverse_projection = core::math::inverse(projection);
+        block.depth_tolerance =
+            core::math::vec4{object_velocity_depth_tolerance, object_velocity_depth_bias, 0.0f, 0.0f};
+        m_reproj_offset = gpu::upload(gpu, &block, reproj_ubo_size).dynamic_offset();
+
+        collect_moved_draws(ctx);
 
         // Bind this frame's scene depth. The handle is stable today, but a
         // resized scene target swaps its attachment, so compare against the
@@ -258,6 +423,38 @@ namespace rendering_engine
             pass_encoder->set_bind_group(0, m_bind_group, {&m_reproj_offset, 1});
             pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
             pass_encoder->draw(3);
+
+            // The moved draws over the camera motion.
+            gpu::pipeline bound_pipeline{};
+            gpu::bind_group bound_draw_group{};
+            for (const draw_item& item : m_moved)
+            {
+                const gpu::pipeline pipeline = item.mat->is_skinned() ? m_skinned_object_pipeline : m_object_pipeline;
+                if (!pipeline.valid())
+                {
+                    continue;
+                }
+                if (pipeline != bound_pipeline)
+                {
+                    pass_encoder->set_pipeline(pipeline);
+                    pass_encoder->set_bind_group(0, m_bind_group, {&m_reproj_offset, 1});
+                    bound_pipeline = pipeline;
+                    bound_draw_group = {};
+                }
+                bind_per_draw(*pass_encoder, item, draw_slot, bound_draw_group);
+                pass_encoder->set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);
+                if (item.index_buffer.valid())
+                {
+                    pass_encoder->set_index_buffer(item.index_buffer, item.index_format);
+                    pass_encoder->draw_indexed(
+                        item.index_count, item.instance_count, item.first_index, item.vertex_offset);
+                }
+                else
+                {
+                    pass_encoder->draw(
+                        item.vertex_count, item.instance_count, static_cast<uint32_t>(item.vertex_offset));
+                }
+            }
         }
         pass_encoder->end();
     }

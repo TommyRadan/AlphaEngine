@@ -3,11 +3,14 @@
 
 #pragma once
 
+#include <vector>
+
 #include <core/math/math.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/transient_pool.hpp>
+#include <rendering_engine/renderables/draw_item.hpp>
 
 namespace rendering_engine
 {
@@ -22,9 +25,9 @@ namespace rendering_engine
      * supersampled image instead of relying on the neighbourhood clamp to
      * hide the misalignment.
      *
-     * The vectors are reconstructed from the scene depth buffer and the
-     * camera matrices alone — a single fullscreen pass, no second geometry
-     * draw. Each pixel's depth plus the current inverse view-projection
+     * Every pixel first gets the camera's motion, reconstructed from the
+     * scene depth buffer and the camera matrices in a fullscreen draw.
+     * Each pixel's depth plus the current inverse view-projection
      * gives its world position; re-projecting that world position through
      * the previous frame's view-projection gives where it sat on screen
      * last frame, and the difference is the motion vector. One
@@ -37,10 +40,22 @@ namespace rendering_engine
      * reconstructed point is then the surface actually under the pixel and
      * both ends of the vector sit on the unjittered pixel grid the history
      * accumulates on, so a static camera yields exactly zero motion and a
-     * moving one no Halton-indexed sub-pixel bias. This captures camera
-     * motion for the static world; independently animated objects need
-     * their own previous-frame transforms (a multi-target geometry pass)
-     * and remain future work.
+     * moving one no Halton-indexed sub-pixel bias.
+     *
+     * Then the draws that moved on their own since the previous frame
+     * (@ref mesh_draw::moved: a changed world matrix or joint palette) are
+     * drawn over it, in the same render pass, through two pipelines of the
+     * pass's own (rigid and skinned, like the shadow passes' casters): each
+     * vertex is placed by its draw record's current and previous model
+     * matrix (and palette; shaders/passes/object_velocity.vert.glsl), and
+     * the fragment writes the difference of the two unjittered projections
+     * where it is the surface the scene depth holds — compared in the
+     * fragment stage, since the pass has no depth attachment of its own
+     * (object_velocity.frag.glsl, @ref object_fragment_visible). Only opaque,
+     * depth-writing, triangle draws the camera's layers and frustum keep
+     * qualify; an instanced draw keeps no per-instance history and moves
+     * with the camera, as do lines, points and transparent surfaces. The
+     * maths is @c passes/motion_vectors.hpp, shared with the unit tests.
      *
      * Runs after the scene/skybox passes (so the depth buffer is final) and
      * before its consumers, @ref motion_blur_pass and @ref taa_pass. The
@@ -102,8 +117,22 @@ namespace rendering_engine
         // reprojection UBO, remembering the handle in @ref m_bound_depth.
         void rebuild_bind_group(gpu::texture scene_depth);
 
+        // Builds the rigid (@p skinned false) or skinned object pipeline
+        // over @p vertex_shader.
+        gpu::pipeline create_object_pipeline(gpu::shader_module vertex_shader, bool skinned);
+
+        // Collects this frame's moved draws into @ref m_moved (see the
+        // class comment).
+        void collect_moved_draws(const frame_context& ctx);
+
         gpu::shader_module m_vertex_shader{};
         gpu::shader_module m_fragment_shader{};
+
+        // The object pipelines' stages: the vertex stage without and with
+        // SKINNED, and the fragment stage both share.
+        gpu::shader_module m_object_vertex_shader{};
+        gpu::shader_module m_skinned_object_vertex_shader{};
+        gpu::shader_module m_object_fragment_shader{};
 
         gpu::buffer m_vertex_buffer{};
         // This frame's reprojection block in the device's upload buffer.
@@ -112,6 +141,15 @@ namespace rendering_engine
         // {sceneDepth @0, reprojection @1}.
         gpu::bind_group_layout m_layout{};
         gpu::pipeline m_pipeline{};
+
+        // The draw-data group's layout (slot 1 of the object pipelines) and
+        // the object pipelines.
+        gpu::bind_group_layout m_draw_layout{};
+        gpu::pipeline m_object_pipeline{};
+        gpu::pipeline m_skinned_object_pipeline{};
+
+        // This frame's moved draws, collected by prepare().
+        std::vector<draw_item> m_moved;
 
         // A target over the frame graph's velocity transient.
         transient_target m_velocity{};

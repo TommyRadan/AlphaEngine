@@ -21,7 +21,10 @@
 //
 // Background pixels (depth at the far plane) reproject through the same
 // matrix, so a panning or rotating camera still produces correct motion
-// for the skybox.
+// for the skybox. This is every pixel's camera motion; the velocity pass
+// then draws the draws that moved on their own over it
+// (object_velocity.frag.glsl). rendering_engine::reprojected_motion
+// (passes/motion_vectors.hpp) is the same computation in C++.
 
 #include "include/coordinates.glsl"
 
@@ -32,11 +35,7 @@ layout(set = 0, binding = 0) uniform texture2D sceneDepth_texture;
 layout(set = 0, binding = 0 + BINDING_SAMPLER_OFFSET) uniform sampler sceneDepth_sampler;
 #define sceneDepth sampler2D(sceneDepth_texture, sceneDepth_sampler)
 
-layout(set = 0, binding = 1, std140) uniform Reprojection
-{
-    mat4 reprojection; // prevViewProj * inverse(curViewProj), unjittered
-    vec4 jitter;       // xy = this frame's projection jitter in NDC
-} u_reproj;
+#include "include/reprojection.glsl"
 
 void main()
 {
