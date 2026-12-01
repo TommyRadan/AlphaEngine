@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -197,7 +198,27 @@ namespace rendering_engine::gpu
         uint32_t memory_type_bits{0};
     };
 
-    /// The device memory held by textures, as @ref device::memory_stats reports it.
+    /// The most memory heaps a device reports in @ref memory_usage::heaps.
+    constexpr uint32_t max_memory_heaps = 16;
+
+    /// One memory heap of the device: how much of it the process holds and
+    /// how much it may hold before allocations start to fail or to evict.
+    struct memory_heap_budget
+    {
+        /// The heap is device-local (video memory on a discrete GPU).
+        bool device_local{false};
+        /// The heap's size.
+        uint64_t size{0};
+        /// Bytes of the heap this process uses, as the driver reports them
+        /// (with VK_EXT_memory_budget), or the bytes allocated from it otherwise.
+        uint64_t usage{0};
+        /// Bytes of the heap this process can use, as the driver reports them
+        /// (with VK_EXT_memory_budget), or an estimate from the heap's size.
+        uint64_t budget{0};
+    };
+
+    /// The device memory the engine holds, by category, and the budget of
+    /// every memory heap, as @ref device::memory_stats reports them.
     struct memory_usage
     {
         /// Bytes of textures with memory of their own that can be attached to a render target.
@@ -206,7 +227,35 @@ namespace rendering_engine::gpu
         uint64_t texture_bytes{0};
         /// Bytes of the memory heaps (@ref memory_heap), shared by the textures placed in them.
         uint64_t heap_bytes{0};
+        /// Bytes of vertex and index buffers (@ref buffer_memory_category).
+        uint64_t mesh_bytes{0};
+        /// Bytes of every other buffer: uniform, storage, indirect and copy buffers.
+        uint64_t buffer_bytes{0};
+        /// The device's memory heaps, the first @ref heap_count of them filled.
+        std::array<memory_heap_budget, max_memory_heaps> heaps{};
+        uint32_t heap_count{0};
+        /// The budget figures come from the driver (VK_EXT_memory_budget)
+        /// rather than from the allocator's own tally and the heaps' sizes.
+        bool driver_budget{false};
     };
+
+    /// The categories of device memory @ref memory_usage counts a buffer under.
+    enum class buffer_memory_category
+    {
+        /// Vertex and index data: what @ref memory_usage::mesh_bytes counts.
+        mesh,
+        /// Everything else: what @ref memory_usage::buffer_bytes counts.
+        other,
+    };
+
+    /// The category a buffer created for @p usage is counted under: a buffer
+    /// a draw reads vertices or indices from is mesh memory, whatever else
+    /// it is bound as.
+    constexpr buffer_memory_category categorize_buffer(buffer_usage usage) noexcept
+    {
+        return (usage & (buffer_usage_vertex | buffer_usage_index)) != 0u ? buffer_memory_category::mesh
+                                                                          : buffer_memory_category::other;
+    }
 
     /// @brief Bytes in the per-frame upload buffer, shared by every frame in flight.
     constexpr size_t upload_buffer_size = size_t{1} << 20;
@@ -265,7 +314,8 @@ namespace rendering_engine::gpu
         // frames in flight that may use its textures have retired.
         virtual memory_heap create_memory_heap(const memory_heap_descriptor& descriptor) = 0;
 
-        // The device memory held by the textures and heaps alive now.
+        // The device memory held by the textures, heaps and buffers alive
+        // now, by category, and the budget of every memory heap.
         virtual memory_usage memory_stats() const = 0;
 
         // The anisotropic-filtering level of the samplers baked onto

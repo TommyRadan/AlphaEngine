@@ -105,13 +105,28 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
         line["pipelines"] = {{"compiled_ahead", compiles.compiled_ahead},
                              {"compiled_while_recording", compiles.compiled_while_recording_this_frame}};
 
-        // The device memory the textures hold: render targets and other
-        // textures with memory of their own, and the heaps the frame
-        // graph's transients share.
+        // The device memory by category: render targets and other textures
+        // with memory of their own, the heaps the frame graph's transients
+        // share, mesh buffers and other buffers; and how much of the
+        // device-local heaps the process uses against their budget.
         const rendering_engine::gpu::memory_usage memory = renderer.device().memory_stats();
+        std::uint64_t device_local_usage = 0;
+        std::uint64_t device_local_budget = 0;
+        for (std::uint32_t i = 0; i < memory.heap_count; ++i)
+        {
+            if (memory.heaps[i].device_local)
+            {
+                device_local_usage += memory.heaps[i].usage;
+                device_local_budget += memory.heaps[i].budget;
+            }
+        }
         line["memory"] = {{"render_target_bytes", memory.render_target_bytes},
                           {"texture_bytes", memory.texture_bytes},
-                          {"heap_bytes", memory.heap_bytes}};
+                          {"heap_bytes", memory.heap_bytes},
+                          {"mesh_bytes", memory.mesh_bytes},
+                          {"buffer_bytes", memory.buffer_bytes},
+                          {"device_local_usage_bytes", device_local_usage},
+                          {"device_local_budget_bytes", device_local_budget}};
 
         nlohmann::json stages = nlohmann::json::object();
         const auto& stage_timings = systems.stage_timings();

@@ -19,8 +19,9 @@ stats: every field of every frame except "timing", "pipelines" and
 (mean CPU render time, mean CPU time of the scheduler stages, mean GPU
 frame time), and so are the pipeline compiles (variants compiled ahead of
 the draw, those compiled while a frame recorded, and the last frame that
-compiled one) and the texture memory of the last frame (render targets
-and the transient heaps they share, then every other texture).
+compiled one) and the device memory of the last frame (render targets
+and the transient heaps they share, every other texture, mesh buffers and
+other buffers).
 
 dir: compares every *.png and *.jsonl the two directories share.
 
@@ -211,9 +212,13 @@ def compare_stats(a_path, b_path):
         mib = 1024.0 * 1024.0
         targets = (last.get("render_target_bytes", 0) + last.get("heap_bytes", 0)) / mib
         heaps = last.get("heap_bytes", 0) / mib
-        return f"{targets:7.2f} MiB targets ({heaps:.2f} in heaps), {last.get('texture_bytes', 0) / mib:.2f} MiB other"
+        textures = last.get("texture_bytes", 0) / mib
+        meshes = last.get("mesh_bytes", 0) / mib
+        buffers = last.get("buffer_bytes", 0) / mib
+        return (f"{targets:7.2f} MiB targets ({heaps:.2f} in heaps), {textures:.2f} MiB other textures, "
+                f"{meshes:.2f} MiB meshes, {buffers:.2f} MiB buffers")
 
-    print(f"       texture memory     A {memory(a)}   B {memory(b)}")
+    print(f"       device memory      A {memory(a)}   B {memory(b)}")
     return ok
 
 
