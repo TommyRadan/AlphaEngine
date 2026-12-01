@@ -21,6 +21,8 @@ target_sources(alpha_assets PRIVATE
     glyph_cache.hpp
     image.cpp
     image.hpp
+    ktx2_layout.cpp
+    ktx2_layout.hpp
     ktx2_writer.cpp
     ktx2_writer.hpp
     mesh_data.cpp
