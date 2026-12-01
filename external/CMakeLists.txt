@@ -10,18 +10,10 @@
 #
 #   camera        the player's fly camera, in the projects of these modules
 #   exit          quits on Escape, in the projects of these modules
-#   shadow_demo   a field of PBR spheres and tall pillars on a wide ground
-#                 plane under a slowly orbiting shadow-casting sun,
-#                 showcasing the auto-fit directional shadow frustum
-#   physics_demo  a few crates dropped onto a pedestal that stands in a gap
-#                 of the shadow demo's field, on its ground plane
-#   ui_demo       a quit button in the bottom-right corner
 #   custom_material_demo  a material type the module defines itself, with
 #                 shader assets from the content: spheres with rim light
 #                 and a scrolling pattern, each with an instance of its own
 #   instanced_demo  a lattice of cubes in one instanced draw call
-#   many_lights_demo  200 moving point and spot lights over a hall of
-#                 pillars, lit through the light clusters
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
 #                 module registers before tonemap, with bloom switched off
 #                 through the renderer's pass API
@@ -37,14 +29,10 @@ target_sources(alpha_game PRIVATE
     custom_material_demo_module.cpp
     exit_module.cpp
     instanced_demo_module.cpp
-    many_lights_demo_module.cpp
     modules.cpp
-    physics_demo_module.cpp
     post_tint_demo_module.cpp
     shadow_atlas_demo_module.cpp
-    shadow_demo_module.cpp
     stress_demo_module.cpp
-    ui_demo_module.cpp
     views_demo_module.cpp
 )
 

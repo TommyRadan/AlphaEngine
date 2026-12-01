@@ -1,6 +1,6 @@
 -- Rises and sinks while slowly turning about the up axis. Attached to a
--- pillar of the shadow demo (external/shadow_demo_module.cpp); edit and
--- save it while a Debug build runs to see it reload.
+-- pillar of the showcase's shadow demo (content/scenes/showcase.scene.json);
+-- edit and save it while a Debug build runs to see it reload.
 local bob = {
     properties = {
         height = 0.75, -- how far above its resting place the node rises
