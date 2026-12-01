@@ -31,6 +31,7 @@ target_sources(alpha_tests PRIVATE
     core/pool_tests.cpp
     core/profiler_tests.cpp
     core/settings_tests.cpp
+    core/tcp_socket_tests.cpp
     core/time_tests.cpp
     core/transform_tests.cpp
     platform/crash_handler_tests.cpp
