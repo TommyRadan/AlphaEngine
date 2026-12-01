@@ -21,38 +21,75 @@ function lattice_wave:on_start()
         count = side * side * side,
         material = paint,
     })
-    self.base = {}
+    -- Every cube's transform, as one flat list of 16 numbers per cube, column by column, handed to the
+    -- instances in one call each frame. The entries no frame changes (the zeros, the cube size along Y,
+    -- the position along X and Z, and the 1) are written here, once. Each cube's phase on the wave is kept
+    -- as its cosine and sine times the cube size, so a frame turns every cube with sums of products alone.
+    self.transforms = {}
+    self.cos_phase = {}
+    self.sin_phase = {}
+    self.height = {}
+    local colors = {}
+    local size = self.cube_size
     local centre = (side - 1) * 0.5
     for i = 0, side - 1 do
         for j = 0, side - 1 do
             for k = 0, side - 1 do
                 local index = (i * side + j) * side + k + 1
-                self.base[index] = vec3((i - centre) * self.spacing + self.forward, (j - centre) * self.spacing,
+                local base = vec3((i - centre) * self.spacing + self.forward, (j - centre) * self.spacing,
                     (k - centre) * self.spacing)
+                local phase = base.x + base.y + base.z
+                self.cos_phase[index] = math.cos(phase) * size
+                self.sin_phase[index] = math.sin(phase) * size
+                self.height[index] = base.y
+                local offset = (index - 1) * 16
+                local transforms = self.transforms
+                for element = 1, 16 do
+                    transforms[offset + element] = 0
+                end
+                transforms[offset + 6] = size
+                transforms[offset + 13] = base.x
+                transforms[offset + 15] = base.z
+                transforms[offset + 16] = 1
                 -- An RGB gradient across the lattice's cells.
                 local r = 40 + (215 * i) // (side - 1)
                 local g = 40 + (215 * j) // (side - 1)
                 local b = 40 + (215 * k) // (side - 1)
-                self.instances:set_color(index, vec3(r / 255, g / 255, b / 255))
+                offset = (index - 1) * 4
+                colors[offset + 1] = r / 255
+                colors[offset + 2] = g / 255
+                colors[offset + 3] = b / 255
+                colors[offset + 4] = 1
             end
         end
     end
-    self.scale = mat4.scale(vec3(self.cube_size, self.cube_size, self.cube_size))
+    self.instances:set_colors(colors)
     self.time = 0
 end
 
 function lattice_wave:on_update(dt)
     self.time = self.time + dt
-    local spin_axis = vec3(0, 1, 0)
-    local instances = self.instances
-    local scale = self.scale
-    for index, base in ipairs(self.base) do
-        -- A travelling sine wave across the lattice plus a spin of each cube.
-        local phase = base.x + base.y + base.z
-        local bob = math.sin(self.time * 2 + phase) * 0.25
-        local position = vec3(base.x, base.y + bob, base.z)
-        instances:set_transform(index, mat4.translate(position) * mat4.rotate(self.time + phase, spin_axis) * scale)
+    local time = self.time
+    -- A travelling sine wave across the lattice plus a spin of each cube about Y, by the angle-sum identities:
+    -- the spin's cosine and sine are cos(time + phase) and sin(time + phase), the bob sin(2 time + phase).
+    local cos_time, sin_time = math.cos(time), math.sin(time)
+    local cos_twice, sin_twice = math.cos(time * 2), math.sin(time * 2)
+    local bob = 0.25 / self.cube_size
+    local transforms, cos_phases, sin_phases, heights = self.transforms, self.cos_phase, self.sin_phase, self.height
+    local offset = 0
+    for index = 1, #heights do
+        local cos_phase, sin_phase = cos_phases[index], sin_phases[index]
+        local c = cos_time * cos_phase - sin_time * sin_phase
+        local s = sin_time * cos_phase + cos_time * sin_phase
+        -- The translation, times the rotation, times the cube's scale.
+        transforms[offset + 1] = c
+        transforms[offset + 3] = -s
+        transforms[offset + 9] = s
+        transforms[offset + 11] = c
+        transforms[offset + 14] = heights[index] + (sin_twice * cos_phase + cos_twice * sin_phase) * bob
+        offset = offset + 16
     end
+    self.instances:set_transforms(transforms)
 end
 
 return lattice_wave
