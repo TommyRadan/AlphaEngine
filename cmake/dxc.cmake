@@ -100,10 +100,29 @@ endif()
 # The library's real file (the SDK's may be a chain of symbolic links),
 # copied beside the executables under the name the loader asks for.
 file(REAL_PATH "${ALPHAENGINE_DXC_LIBRARY}" alpha_dxc_library_file)
+# On Windows DXC signs the DXIL it compiles for the Direct3D 12 backend with
+# its validator, dxil.dll, which it loads from beside itself; Direct3D 12
+# refuses unsigned DXIL. The validator beside the library found is copied
+# with it (alpha_dxc_validator_file, empty when there is none).
+set(alpha_dxc_validator_file "")
+set(alpha_dxc_validator_copy "")
+if(WIN32)
+    get_filename_component(alpha_dxc_library_dir "${alpha_dxc_library_file}" DIRECTORY)
+    if(EXISTS "${alpha_dxc_library_dir}/dxil.dll")
+        set(alpha_dxc_validator_file "${alpha_dxc_library_dir}/dxil.dll")
+        set(alpha_dxc_validator_copy COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${alpha_dxc_validator_file}" "$<TARGET_FILE_DIR:AlphaEngine>/dxil.dll")
+        message(STATUS "DXC: the validator, ${alpha_dxc_validator_file}")
+    else()
+        message(WARNING "DXC: no dxil.dll beside ${alpha_dxc_library_file}; the DXIL it compiles is unsigned, "
+            "which Direct3D 12 refuses")
+    endif()
+endif()
 add_custom_target(alpha_dxc_runtime
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:AlphaEngine>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${alpha_dxc_library_file}" "$<TARGET_FILE_DIR:AlphaEngine>/${alpha_dxc_library_name}"
+    ${alpha_dxc_validator_copy}
     COMMENT "Copying ${alpha_dxc_library_name} beside the executables"
     VERBATIM)
 

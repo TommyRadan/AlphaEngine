@@ -121,6 +121,11 @@ install(FILES
 install(FILES "$<TARGET_FILE_DIR:AlphaEngine>/${alpha_dxc_library_name}"
     DESTINATION .
     CONFIGURATIONS Debug Development)
+if(alpha_dxc_validator_file)
+    install(FILES "$<TARGET_FILE_DIR:AlphaEngine>/dxil.dll"
+        DESTINATION .
+        CONFIGURATIONS Debug Development)
+endif()
 
 install(FILES "${alpha_install_project_file}" DESTINATION .)
 install(DIRECTORY "${alpha_install_content_root}/" DESTINATION content)

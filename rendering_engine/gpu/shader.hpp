@@ -21,9 +21,10 @@ namespace rendering_engine::gpu
     {
         shader_stage stage{shader_stage::vertex};
 
-        // SPIR-V byte blob, produced upstream by
-        // @ref rendering_engine::gpu::compile_library_shader.
-        std::vector<uint32_t> spirv;
+        // The stage's code, in the form @c device::shader_code_target
+        // names: SPIR-V words, or a DXIL container in whole words, produced
+        // upstream by @ref rendering_engine::gpu::compile_library_shader.
+        std::vector<uint32_t> code;
     };
 
 #if defined(ALPHAENGINE_TOOLS)
@@ -33,7 +34,8 @@ namespace rendering_engine::gpu
     struct shader_module_update
     {
         shader_module module{};
-        std::vector<uint32_t> spirv;
+        // In the form @c device::shader_code_target names.
+        std::vector<uint32_t> code;
     };
 #endif
 

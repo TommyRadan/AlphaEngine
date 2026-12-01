@@ -104,7 +104,7 @@ namespace rendering_engine::gpu
     {
         shader_module_descriptor descriptor{};
         descriptor.stage = stage;
-        descriptor.spirv = compile_library_shader(variant, stage);
+        descriptor.code = compile_library_shader(variant, stage, device.shader_code_target());
         const shader_module module = device.create_shader_module(descriptor);
 #if defined(ALPHAENGINE_TOOLS)
         if (shader_hot_reload* reload = shader_hot_reload::active();
@@ -273,7 +273,7 @@ namespace rendering_engine::gpu
                 std::vector<uint32_t> spirv;
                 try
                 {
-                    spirv = compile_library_shader(tracked->variant, tracked->stage);
+                    spirv = compile_library_shader(tracked->variant, tracked->stage, m_device->shader_code_target());
                 }
                 catch (const std::exception& error)
                 {

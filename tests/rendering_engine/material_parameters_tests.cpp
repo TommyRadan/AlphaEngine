@@ -173,10 +173,20 @@ TEST_CASE("material parameters: the generated defines declare the block and the 
     const rendering_engine::gpu::shader_defines defines = rendering_engine::material_declaration_defines(
         layout, {{"albedo", rendering_engine::gpu::texture_dimension::d2, ""}}, 2);
     CHECK(define_value(defines, "AE_MATERIAL_SET") == "2");
-    CHECK(define_value(defines, "AE_MATERIAL_PARAMS") == "float4 tint; float speed;");
+    CHECK(define_value(defines, "AE_MATERIAL_PARAMS") ==
+          "float4 tint; float speed; uint ae_pad_0; uint ae_pad_1; uint ae_pad_2;");
     const std::string textures = define_value(defines, "AE_MATERIAL_TEXTURES");
     CHECK(textures.find("[[vk::binding(4, 2)]] Texture2D ae_texture_albedo;") != std::string::npos);
     CHECK(textures.find("[[vk::binding(36, 2)]] SamplerState ae_sampler_albedo;") != std::string::npos);
+
+    // The gap std140 / std430 leave before a float2 or a float3 is spelt out,
+    // so a tighter packing lays the members out at the same offsets.
+    const rendering_engine::material_parameter_layout gaps =
+        rendering_engine::layout_material_parameters({{"power", material_parameter_type::float1, {}},
+                                                      {"scroll", material_parameter_type::float2, {}},
+                                                      {"axis", material_parameter_type::float3, {}}});
+    CHECK(define_value(rendering_engine::material_declaration_defines(gaps, {}, 2), "AE_MATERIAL_PARAMS") ==
+          "float power; uint ae_pad_0; float2 scroll; float3 axis; uint ae_pad_1;");
 
     const rendering_engine::gpu::shader_defines none =
         rendering_engine::material_declaration_defines(rendering_engine::layout_material_parameters({}), {}, 2);

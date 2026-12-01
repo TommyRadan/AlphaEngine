@@ -3,10 +3,12 @@
 
 /**
  * @file shader_compiler.hpp
- * @brief Shader compilation to SPIR-V: HLSL through DXC.
+ * @brief Shader compilation: HLSL through DXC, to SPIR-V or DXIL.
  *
- * The engine ships SPIR-V byte blobs, which the Vulkan backend turns into
- * shader modules. A library shader is an HLSL file (@c .hlsl; its headers
+ * A compile produces the code a backend makes its shader modules from
+ * (@ref shader_target): SPIR-V for the Vulkan backend, a DXIL container
+ * for the Direct3D 12 one, which a DXIL compile gets the shader's Vulkan
+ * attributes rewritten for first (@c shader_dxil_rewrite.hpp). A library shader is an HLSL file (@c .hlsl; its headers
  * are @c .hlsli), compiled by DXC (loaded at run time, see
  * @c shader_compiler_dxc.hpp) from the entry point its stage names
  * (@ref default_entry_point).
@@ -50,6 +52,9 @@ namespace rendering_engine::gpu
 {
     /** @brief Preprocessor definitions, each a (name, value) pair; an empty value defines a flag. */
     using shader_defines = std::vector<std::pair<std::string, std::string>>;
+
+    /** @brief The lowercase name of @p target (`spirv`, `dxil`). */
+    std::string_view shader_target_name(shader_target target);
 
     /**
      * @brief The entry point an HLSL shader's @p stage starts at: @c vs_main,
@@ -104,6 +109,12 @@ namespace rendering_engine::gpu
     std::vector<uint32_t>
     compile_hlsl_to_spirv(std::string_view source, shader_stage stage, const shader_compile_options& options);
 
+    /** @brief @ref compile_hlsl_to_spirv for @p target: SPIR-V, or a DXIL container in whole words. */
+    std::vector<uint32_t> compile_hlsl(std::string_view source,
+                                       shader_stage stage,
+                                       const shader_compile_options& options,
+                                       shader_target target);
+
     /**
      * @brief Compile the HLSL library shader at @p path, which doubles as
      *        the diagnostic name, from the stage's @ref default_entry_point;
@@ -120,11 +131,15 @@ namespace rendering_engine::gpu
      *         without runtime compilation, the build did not compile the
      *         variant.
      */
-    std::vector<uint32_t>
-    compile_library_shader(std::string_view path, shader_stage stage, const shader_defines& defines = {});
+    std::vector<uint32_t> compile_library_shader(std::string_view path,
+                                                 shader_stage stage,
+                                                 const shader_defines& defines = {},
+                                                 shader_target target = shader_target::spirv);
 
     /** @brief @ref compile_library_shader for a @ref shader_variant. */
-    std::vector<uint32_t> compile_library_shader(const shader_variant& variant, shader_stage stage);
+    std::vector<uint32_t> compile_library_shader(const shader_variant& variant,
+                                                 shader_stage stage,
+                                                 shader_target target = shader_target::spirv);
 
     /**
      * @brief Whether a library shader compiles at run time; otherwise it
@@ -153,9 +168,12 @@ namespace rendering_engine::gpu
      *        under: a digest of the path, the stage, the definitions and the
      *        text of the source and of every file it (transitively)
      *        includes, so an edited shader or header never matches a stale
-     *        build.
+     *        build; and, for DXIL, the target.
      */
-    uint64_t precompiled_shader_key(std::string_view path, shader_stage stage, const shader_defines& defines);
+    uint64_t precompiled_shader_key(std::string_view path,
+                                    shader_stage stage,
+                                    const shader_defines& defines,
+                                    shader_target target = shader_target::spirv);
 
     /**
      * @brief The library files a compile of @p path reads: @p path itself,

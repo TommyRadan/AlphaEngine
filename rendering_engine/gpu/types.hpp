@@ -36,6 +36,15 @@ namespace rendering_engine::gpu
         uint8,
     };
 
+    /** @brief The code a compile produces. */
+    enum class shader_target
+    {
+        /** @brief SPIR-V words, for the Vulkan backend. */
+        spirv,
+        /** @brief A DXIL container (in whole words), for the Direct3D 12 backend. */
+        dxil,
+    };
+
     // How much of the graphics API's own validation a device turns on,
     // for a backend whose validation is part of its runtime rather than a
     // layer the environment loads (Direct3D 12's debug layer; Vulkan's

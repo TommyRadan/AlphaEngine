@@ -317,6 +317,11 @@ namespace rendering_engine::gpu
         // copied. Valid after @ref init.
         virtual texture_usage format_support(texture_format format) const = 0;
 
+        // The code @ref create_shader_module takes
+        // (@c shader_module_descriptor::code): SPIR-V by default, a DXIL
+        // container on Direct3D 12. Shaders are compiled for it.
+        virtual shader_target shader_code_target() const noexcept;
+
         // -- Resource creation --------------------------------------------
 
         virtual buffer create_buffer(const buffer_descriptor& descriptor) = 0;

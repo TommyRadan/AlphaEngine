@@ -121,7 +121,8 @@ namespace rendering_engine
 
         gpu::shader_module_descriptor shader_descriptor{};
         shader_descriptor.stage = gpu::shader_stage::compute;
-        shader_descriptor.spirv = gpu::compile_library_shader("passes/light_clusters.hlsl", gpu::shader_stage::compute);
+        shader_descriptor.code = gpu::compile_library_shader(
+            "passes/light_clusters.hlsl", gpu::shader_stage::compute, {}, gpu.shader_code_target());
         m_shader = gpu.create_shader_module(shader_descriptor);
 
         gpu::bind_group_layout_descriptor layout_descriptor{};

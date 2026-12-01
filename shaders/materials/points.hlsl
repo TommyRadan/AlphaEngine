@@ -23,12 +23,16 @@ struct vertex_output
     // position, and with it the sprite size that decides which pixels a
     // point covers, must come out bit-identical in both pipelines.
     precise float4 position : SV_Position;
-    [[vk::builtin("PointSize")]] precise float pointSize : PSIZE;
     [[vk::location(0)]] float3 pointColor : COLOR0;
+    // Last, so the fragment input below is a prefix of this output: on
+    // Direct3D 12 the point size is an ordinary output, and a stage's
+    // inputs must sit in the registers the previous stage wrote them to.
+    [[vk::builtin("PointSize")]] precise float pointSize : PSIZE;
 };
 
 struct fragment_input
 {
+    float4 position : SV_Position;
     [[vk::location(0)]] float3 pointColor : COLOR0;
 };
 

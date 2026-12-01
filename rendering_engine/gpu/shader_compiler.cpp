@@ -51,6 +51,13 @@ namespace rendering_engine::gpu
         constexpr std::string_view cache_format_tag = "alphaengine-spirv-cache-3";
 
         constexpr uint32_t spirv_magic = 0x07230203u;
+        // "DXBC", the first word of a DXIL container.
+        constexpr uint32_t dxil_magic = 0x43425844u;
+
+        uint32_t magic_of(shader_target target)
+        {
+            return target == shader_target::dxil ? dxil_magic : spirv_magic;
+        }
 
         // -- cache key ---------------------------------------------------
 
@@ -234,18 +241,21 @@ namespace rendering_engine::gpu
             }
         }
 
-        std::filesystem::path cache_file(uint64_t key)
+        std::filesystem::path cache_file(uint64_t key, shader_target target)
         {
             char name[32];
-            std::snprintf(name, sizeof(name), "%016llx.spv", static_cast<unsigned long long>(key));
+            std::snprintf(name,
+                          sizeof(name),
+                          target == shader_target::dxil ? "%016llx.dxil" : "%016llx.spv",
+                          static_cast<unsigned long long>(key));
             return cache().directory / name;
         }
 
-        // A cached blob for key, or empty. Anything that is not a
-        // well-formed SPIR-V module is treated as a miss and overwritten.
-        std::vector<uint32_t> load_cached(uint64_t key)
+        // A cached blob for key, or empty. Anything that does not start
+        // with the target's magic word is treated as a miss and overwritten.
+        std::vector<uint32_t> load_cached(uint64_t key, shader_target target)
         {
-            const std::filesystem::path file = cache_file(key);
+            const std::filesystem::path file = cache_file(key, target);
             std::ifstream in{file, std::ios::binary | std::ios::ate};
             if (!in)
             {
@@ -258,7 +268,7 @@ namespace rendering_engine::gpu
             }
             std::vector<uint32_t> words(static_cast<std::size_t>(size) / sizeof(uint32_t));
             in.seekg(0);
-            if (!in.read(reinterpret_cast<char*>(words.data()), size) || words.front() != spirv_magic)
+            if (!in.read(reinterpret_cast<char*>(words.data()), size) || words.front() != magic_of(target))
             {
                 return {};
             }
@@ -268,9 +278,9 @@ namespace rendering_engine::gpu
         // Writes the blob next to its siblings through a temporary so a
         // crash mid-write never leaves a truncated .spv behind. Failure
         // only costs a recompile next launch, so it is logged, not thrown.
-        void store_cached(uint64_t key, const std::vector<uint32_t>& words)
+        void store_cached(uint64_t key, shader_target target, const std::vector<uint32_t>& words)
         {
-            const std::filesystem::path file = cache_file(key);
+            const std::filesystem::path file = cache_file(key, target);
             std::filesystem::path temp = file;
             temp += ".tmp";
             {
@@ -309,8 +319,11 @@ namespace rendering_engine::gpu
         // result. configuration is the text the compile is driven with
         // besides the source (see cache_key).
         template<typename Compile>
-        std::vector<uint32_t>
-        compile_cached(std::string_view source, shader_stage stage, std::string_view configuration, Compile&& compile)
+        std::vector<uint32_t> compile_cached(std::string_view source,
+                                             shader_stage stage,
+                                             std::string_view configuration,
+                                             shader_target target,
+                                             Compile&& compile)
         {
             resolve_cache_directory();
             cache_state& state = cache();
@@ -319,7 +332,7 @@ namespace rendering_engine::gpu
 
             if (cache_enabled)
             {
-                std::vector<uint32_t> cached = load_cached(key);
+                std::vector<uint32_t> cached = load_cached(key, target);
                 if (!cached.empty())
                 {
                     ++state.stats.hits;
@@ -331,7 +344,7 @@ namespace rendering_engine::gpu
             std::vector<uint32_t> spirv = std::forward<Compile>(compile)();
             if (cache_enabled)
             {
-                store_cached(key, spirv);
+                store_cached(key, target, spirv);
             }
             return spirv;
         }
@@ -402,10 +415,12 @@ namespace rendering_engine::gpu
             return text + ")";
         }
 
-        std::vector<uint32_t>
-        precompiled_variant(std::string_view path, shader_stage stage, const shader_defines& defines)
+        std::vector<uint32_t> precompiled_variant(std::string_view path,
+                                                  shader_stage stage,
+                                                  const shader_defines& defines,
+                                                  shader_target target)
         {
-            const uint64_t key = precompiled_shader_key(path, stage, defines);
+            const uint64_t key = precompiled_shader_key(path, stage, defines, target);
             std::size_t count = 0;
             const detail::precompiled_shader* table = detail::precompiled_shaders(count);
             const detail::precompiled_shader* end = table + count;
@@ -417,7 +432,8 @@ namespace rendering_engine::gpu
             if (found == end || found->key != key)
             {
                 const std::string message =
-                    "shader variant " + describe_variant(path, stage, defines) +
+                    "shader variant " + describe_variant(path, stage, defines) + " (" +
+                    std::string{shader_target_name(target)} + ")" +
                     " was not compiled into this build, which compiles no shader at run time; list it in "
                     "shaders/variants.json (scripts/record_shader_variants.py records them), or match its source "
                     "to the one the build compiled";
@@ -460,10 +476,23 @@ namespace rendering_engine::gpu
         return std::nullopt;
     }
 
-    uint64_t precompiled_shader_key(std::string_view path, shader_stage stage, const shader_defines& defines)
+    std::string_view shader_target_name(shader_target target)
+    {
+        return target == shader_target::dxil ? "dxil" : "spirv";
+    }
+
+    uint64_t precompiled_shader_key(std::string_view path,
+                                    shader_stage stage,
+                                    const shader_defines& defines,
+                                    shader_target target)
     {
         core::fnv1a_64_hasher hasher;
         hasher.mix(precompiled_format_tag);
+        if (target == shader_target::dxil)
+        {
+            hasher.mix("dxil");
+            hasher.mix("\0", 1);
+        }
         hasher.mix(path);
         hasher.mix("\0", 1);
         hasher.mix_value(static_cast<int>(stage));
@@ -500,13 +529,21 @@ namespace rendering_engine::gpu
     std::vector<uint32_t>
     compile_hlsl_to_spirv(std::string_view source, shader_stage stage, const shader_compile_options& options)
     {
+        return compile_hlsl(source, stage, options, shader_target::spirv);
+    }
+
+    std::vector<uint32_t> compile_hlsl(std::string_view source,
+                                       shader_stage stage,
+                                       const shader_compile_options& options,
+                                       shader_target target)
+    {
         const std::string name = options.name.empty() ? std::string{"<inline>"} : std::string{options.name};
         const std::string entry_point =
             std::string{options.entry_point.empty() ? default_entry_point(stage) : options.entry_point};
 
-        // The configuration the key hashes: the entry point, then each
-        // definition as DXC is handed it.
-        std::string configuration = entry_point + "\n";
+        // The configuration the key hashes: the target, the entry point,
+        // then each definition as DXC is handed it.
+        std::string configuration = std::string{shader_target_name(target)} + "\n" + entry_point + "\n";
         for (const auto& [define, value] : options.defines)
         {
             configuration += define;
@@ -519,10 +556,12 @@ namespace rendering_engine::gpu
             source,
             stage,
             configuration,
+            target,
             [&]
             {
-                detail::dxc_output output = detail::compile_with_dxc(source, stage, options.defines, name, entry_point);
-                if (output.spirv.empty())
+                detail::dxc_output output =
+                    detail::compile_with_dxc(source, stage, options.defines, name, entry_point, target);
+                if (output.code.empty())
                 {
                     fail(name, stage, "failed to compile", output.diagnostics.c_str());
                 }
@@ -530,17 +569,19 @@ namespace rendering_engine::gpu
                 {
                     LOG_WRN("shader '%s' (%s): %s", name.c_str(), stage_name(stage), output.diagnostics.c_str());
                 }
-                return std::move(output.spirv);
+                return std::move(output.code);
             });
     }
 
-    std::vector<uint32_t>
-    compile_library_shader(std::string_view path, shader_stage stage, const shader_defines& defines)
+    std::vector<uint32_t> compile_library_shader(std::string_view path,
+                                                 shader_stage stage,
+                                                 const shader_defines& defines,
+                                                 shader_target target)
     {
         record_variant(path, stage, defines);
         if (!runtime_shader_compilation())
         {
-            return precompiled_variant(path, stage, defines);
+            return precompiled_variant(path, stage, defines, target);
         }
         const auto ends_with = [path](std::string_view suffix)
         { return path.size() >= suffix.size() && path.substr(path.size() - suffix.size()) == suffix; };
@@ -551,12 +592,13 @@ namespace rendering_engine::gpu
         shader_compile_options options{};
         options.defines = defines;
         options.name = path;
-        return compile_hlsl_to_spirv(shader_library::source(path), stage, options);
+        return compile_hlsl(shader_library::source(path), stage, options, target);
     }
 
-    std::vector<uint32_t> compile_library_shader(const shader_variant& variant, shader_stage stage)
+    std::vector<uint32_t>
+    compile_library_shader(const shader_variant& variant, shader_stage stage, shader_target target)
     {
-        return compile_library_shader(variant.path, stage, variant.defines);
+        return compile_library_shader(variant.path, stage, variant.defines, target);
     }
 
     std::vector<std::string> shader_dependencies(std::string_view path)
