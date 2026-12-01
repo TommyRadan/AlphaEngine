@@ -90,6 +90,7 @@ namespace rendering_engine
             const uint32_t slot = handle.index;
             const bool rebuild = !resources.record_built || resources.record_stale || all_changed ||
                                  (m_records.at(slot).flags & draw_data_flags::moved) != 0;
+            draw.changed = rebuild;
             if (rebuild && !skinned)
             {
                 const core::math::mat4& previous_world = proxy.has_history ? proxy.previous_world : proxy.world;
@@ -142,7 +143,10 @@ namespace rendering_engine
                 // One indexed-indirect draw over the shared geometry: the
                 // per-instance stream carries the transforms (bound to
                 // vertex slot 1), the indirect record the counts.
+                const mesh_indirect_args written = resources.indirect_args;
+                const bool pending = proxy.instances.dirty_end > proxy.instances.dirty_begin;
                 drawable = geometry->index_buffer.valid() && sync_instances(device, proxy, resources);
+                draw.changed = draw.changed || pending || resources.indirect_args != written;
                 if (drawable)
                 {
                     item.indirect_buffer = resources.indirect_buffer;
