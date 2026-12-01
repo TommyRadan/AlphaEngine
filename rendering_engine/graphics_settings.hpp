@@ -20,6 +20,13 @@ namespace rendering_engine
         metal,  /**< Metal, on Apple platforms; elsewhere the engine brings up Vulkan instead, with a warning. */
     };
 
+    /** @brief The backend the engine brings up when nothing asks for another: Metal on Apple platforms, else Vulkan. */
+#if defined(__APPLE__)
+    inline constexpr graphics_backend default_graphics_backend = graphics_backend::metal;
+#else
+    inline constexpr graphics_backend default_graphics_backend = graphics_backend::vulkan;
+#endif
+
     /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`, `metal`). */
     const char* graphics_backend_name(graphics_backend backend) noexcept;
 
@@ -51,7 +58,7 @@ namespace rendering_engine
     struct graphics_settings
     {
         /** @brief GPU backend the engine brings up at startup. Read once during @ref runtime::engine construction. */
-        graphics_backend backend{graphics_backend::vulkan};
+        graphics_backend backend{default_graphics_backend};
 
         /** @brief The adapter the Direct3D 12 backend renders on; read once, at device creation. */
         d3d12_adapter adapter{d3d12_adapter::hardware};
