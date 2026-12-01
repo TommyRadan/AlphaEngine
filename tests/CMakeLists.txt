@@ -68,6 +68,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/material_parameters_tests.cpp
     rendering_engine/mesh_lod_tests.cpp
     rendering_engine/memory_category_tests.cpp
+    rendering_engine/metal_argument_layout_tests.cpp
     rendering_engine/motion_vectors_tests.cpp
     rendering_engine/pass_view_state_tests.cpp
     rendering_engine/pipeline_formats_tests.cpp
