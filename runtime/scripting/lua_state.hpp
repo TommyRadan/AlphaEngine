@@ -340,5 +340,8 @@ namespace runtime
 
         /** @brief @p behavior's @c self, or nil when it runs no loaded script. */
         static sol::object self_of(const lua_behavior& behavior);
+
+        /** @brief The script @p behavior runs, or @c nullptr when it runs none or the host is gone. */
+        static const scripting::script_class* script_of(const lua_behavior& behavior);
     };
 } // namespace runtime
