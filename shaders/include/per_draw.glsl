@@ -10,7 +10,8 @@
 // The draw-data group sits at set 1 (the per-draw slot of every 3D
 // material and shadow pipeline): the records at BINDING_DRAWS and the
 // frame's joint palettes at BINDING_PER_DRAW_JOINTS. The draw index is the
-// pipeline's push constants (offset 0, four bytes, vertex + fragment).
+// pipeline's push constants (offset 0, four bytes, vertex + fragment), plus,
+// in a vertex stage, the instance index (see u_draw below).
 //
 // u_draw names the draw's record, so a stage reads u_draw.modelMatrix as
 // it would a block of its own:
@@ -53,7 +54,17 @@ layout(set = 1, binding = BINDING_DRAWS, std430) readonly buffer DrawRecords
     DrawData records[];
 } u_draws;
 
+// A draw's record is its pushed index plus its instance index: a direct draw
+// pushes its own index and draws instance 0, while an indirect draw a culling
+// pass wrote pushes 0 and names its record by its first instance, so one
+// indirect call covers many draws. A fragment stage has no instance index; it
+// defines PER_DRAW_PUSHED_INDEX before including this file and reads the
+// pushed index alone, which only a direct draw can use.
+#ifdef PER_DRAW_PUSHED_INDEX
 #define u_draw (u_draws.records[u_draw_index.index])
+#else
+#define u_draw (u_draws.records[u_draw_index.index + uint(gl_InstanceIndex)])
+#endif
 
 #ifdef SKINNED
 layout(set = 1, binding = BINDING_PER_DRAW_JOINTS, std430) readonly buffer JointMatrices

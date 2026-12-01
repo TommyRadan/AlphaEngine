@@ -13,6 +13,8 @@
 // define, the default below only keeps the file compiling on its own.
 
 #include "include/per_frame.glsl"
+// The grid is drawn directly: its pushed index names its record.
+#define PER_DRAW_PUSHED_INDEX
 #include "include/per_draw.glsl"
 
 #ifndef GRID_FADE_DISTANCE
