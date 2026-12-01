@@ -101,6 +101,15 @@ namespace rendering_engine::gpu::backend::metal
             face->setReadMask(stencil.read_mask);
             face->setWriteMask(stencil.write_mask);
         }
+
+        // Whether a vertex buffer slot of @p descriptor leaves its stride to
+        // the draw (a stride of 0, set per draw by set_vertex_buffer).
+        bool has_draw_time_stride(const pipeline_descriptor& descriptor)
+        {
+            return std::any_of(descriptor.vertex_buffers.begin(),
+                               descriptor.vertex_buffers.end(),
+                               [](const vertex_buffer_layout& layout) { return layout.stride == 0; });
+        }
     } // namespace
 
     // -- Shader modules and layouts ----------------------------------------------
@@ -384,14 +393,18 @@ namespace rendering_engine::gpu::backend::metal
         record.depth_stencil = m_device->newDepthStencilState(depth);
         depth->release();
 
+        // A slot whose stride the draw supplies (set_vertex_buffer) has no
+        // stride until then, and Metal bakes strides into the state, so
+        // such a pipeline compiles at its first draw instead of ahead.
+        const bool strides_known = !has_draw_time_stride(descriptor);
         for (const attachment_formats& formats : descriptor.attachments)
         {
-            if (compile_variant(record, formats) != nullptr)
+            if (strides_known && compile_variant(record, formats) != nullptr)
             {
                 ++m_compile_stats.compiled_ahead;
             }
         }
-        if (descriptor.attachments.empty())
+        if (strides_known && descriptor.attachments.empty())
         {
             for (const attachment_formats& formats : m_prewarm)
             {
