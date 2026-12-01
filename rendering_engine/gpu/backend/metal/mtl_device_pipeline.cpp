@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <system_error>
 #include <utility>
 
@@ -511,6 +512,7 @@ namespace rendering_engine::gpu::backend::metal
     MTL::RenderPipelineState*
     mtl_device::pipeline_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides)
     {
+        const std::lock_guard lock{m_variant_mutex};
         for (const mtl_pipeline_variant& variant : record.variants)
         {
             if (same_attachment_formats(variant.formats, formats) && variant.strides == strides)
