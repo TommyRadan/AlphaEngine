@@ -269,9 +269,10 @@ namespace rendering_engine::gpu::backend::d3d12
                 m_recording.erase(it);
             }
             slots.push_back(slot);
-            closed = d3d12_check(list->Close(), "ID3D12GraphicsCommandList::Close") && closed;
+            const bool list_closed = d3d12_check(list->Close(), "ID3D12GraphicsCommandList::Close");
+            closed = list_closed && closed;
             native.push_back(list);
-            m_free_lists.push_back(list);
+            recycle(list, list_closed);
         }
         if (closed && !native.empty())
         {
