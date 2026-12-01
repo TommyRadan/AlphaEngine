@@ -192,11 +192,18 @@
  *   asset) in one instanced draw with an @c "instanced" @c material (unlit)
  *   or a @c "standard" one set to @c instanced (lit and shadowed, each
  *   instance's colour tinting the base colour), and
- *   returns an @c instances handle: @c count, @c set_transform(i, m) (a
- *   @c mat4 in world space; the node's pose does not move the instances)
+ *   returns an @c instances handle (@c node:instances() returns it again,
+ *   or @c nil for a node that draws none): @c count, @c set_transform(i, m)
+ *   (a @c mat4 in world space; the node's pose does not move the instances)
  *   and @c set_color(i, c) (a @c vec3 or @c vec4), for @c i from 1 to
- *   @c count. The node keeps the material alive while it draws; one
- *   renderable per node, and each needs a node of a running engine's scene.
+ *   @c count, and their batched forms, which write many instances in one
+ *   call: @c set_transforms(list[, first]) (16 numbers per instance, each
+ *   @c mat4 column by column, or a @c mat4 each) and
+ *   @c set_colors(list[, first]) (4 numbers per instance, or a @c vec3 or
+ *   @c vec4 each), from instance @c first (1 by default) on; a list that
+ *   runs past @c count, or holds anything else, is an error. The node
+ *   keeps the material alive while it draws; one renderable per node, and
+ *   each needs a node of a running engine's scene.
  * - components by type — @c node:add_component(type[, fields]) adds a
  *   component of the type registered under the name @p type (the name a
  *   scene file uses: @c "light", @c "camera", @c "mesh", @c "rigidbody",

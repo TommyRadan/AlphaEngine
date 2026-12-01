@@ -22,6 +22,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -143,6 +145,199 @@ namespace
         return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
     }
 
+    assets::color to_color(const math::vec4& rgba)
+    {
+        return assets::color{to_byte(rgba.x), to_byte(rgba.y), to_byte(rgba.z), to_byte(rgba.w)};
+    }
+
+    // The colour at the top of @p lua's stack, from a vec3 (opaque) or a vec4; none for anything else.
+    std::optional<assets::color> color_at_top(lua_State* lua)
+    {
+        if (sol::stack::check<math::vec4>(lua, -1, &sol::no_panic))
+        {
+            return to_color(sol::stack::get<math::vec4>(lua, -1));
+        }
+        if (sol::stack::check<math::vec3>(lua, -1, &sol::no_panic))
+        {
+            return to_color(math::vec4{sol::stack::get<math::vec3>(lua, -1), 1.0f});
+        }
+        return std::nullopt;
+    }
+
+    // Puts the Lua stack back to the height it had when built, whether a batch read finished or raised.
+    struct stack_restore
+    {
+        lua_State* lua;
+        int top;
+
+        explicit stack_restore(lua_State* state) : lua{state}, top{lua_gettop(state)} {}
+        ~stack_restore()
+        {
+            lua_settop(lua, top);
+        }
+        stack_restore(const stack_restore&) = delete;
+        stack_restore& operator=(const stack_restore&) = delete;
+    };
+
+    /**
+     * @brief The list a batched write (@c set_transforms, @c set_colors) was handed, pushed on the Lua stack
+     *        and read there with raw accesses, so the whole list costs one call into the host.
+     *
+     * A list is either flat, @c width numbers per instance, or holds one value per instance (a @c mat4, a
+     * colour); its first entry tells which.
+     */
+    struct batch_list
+    {
+        lua_State* lua{nullptr};
+        int index{0};
+        bool flat{false};
+        std::size_t count{0};
+
+        // Pushes entry @p key (1-based) and returns its Lua type.
+        int push(std::size_t key) const
+        {
+            return lua_rawgeti(lua, index, static_cast<lua_Integer>(key));
+        }
+
+        // The @p width numbers of instance @p instance (0-based) of a flat list into @p out; an error naming
+        // @p what when an entry is not a number.
+        void numbers(std::size_t instance, int width, float* out, const std::string& what) const
+        {
+            const std::size_t first = instance * static_cast<std::size_t>(width) + 1;
+            for (int element = 0; element < width; ++element)
+            {
+                const std::size_t key = first + static_cast<std::size_t>(element);
+                if (push(key) != LUA_TNUMBER)
+                {
+                    raise(what + ": entry " + std::to_string(key) + " is not a number");
+                }
+                out[element] = static_cast<float>(lua_tonumber(lua, -1));
+                lua_pop(lua, 1);
+            }
+        }
+    };
+
+    // Pushes @p list, a table of @p width numbers per instance or of one value per instance, and counts its
+    // instances; an error naming @p what when it is no table, or a flat one of a length @p width does not divide.
+    batch_list open_batch(lua_State* lua, const sol::object& list, std::size_t width, const std::string& what)
+    {
+        if (list.get_type() != sol::type::table)
+        {
+            raise(what + ": the list is a table");
+        }
+        list.push(lua);
+        batch_list batch{lua, lua_gettop(lua)};
+        const std::size_t length = lua_rawlen(lua, batch.index);
+        if (length == 0)
+        {
+            return batch;
+        }
+        batch.flat = batch.push(1) == LUA_TNUMBER;
+        lua_pop(lua, 1);
+        if (batch.flat && length % width != 0)
+        {
+            raise(what + ": " + std::to_string(length) + " numbers are not " + std::to_string(width) + " per instance");
+        }
+        batch.count = batch.flat ? length / width : length;
+        return batch;
+    }
+
+    // The 0-based slot of instance @p first (1-based; 1 when nil) where a batch of @p count of @p instances
+    // starts; an error naming @p what when @p first is no whole number, or the batch runs outside
+    // [1, @p instances].
+    std::uint32_t
+    batch_slot(std::uint32_t instances, const sol::object& first, std::size_t count, const std::string& what)
+    {
+        double start = 1.0;
+        const sol::type type = first.get_type();
+        if (type != sol::type::lua_nil && type != sol::type::none)
+        {
+            if (type != sol::type::number || std::floor(first.as<double>()) != first.as<double>())
+            {
+                raise(what + ": 'first' is an instance number");
+            }
+            start = first.as<double>();
+        }
+        if (start < 1.0 || start > static_cast<double>(instances))
+        {
+            raise(what + ": instance " + std::to_string(static_cast<std::int64_t>(start)) + " is outside 1 to " +
+                  std::to_string(instances));
+        }
+        const auto slot = static_cast<std::uint32_t>(start) - 1;
+        if (count > instances - slot)
+        {
+            raise(what + ": " + std::to_string(count) + " instances from " + std::to_string(slot + 1) +
+                  " run past instance " + std::to_string(instances));
+        }
+        return slot;
+    }
+
+    // instances:set_transforms(list [, first]): 16 numbers per instance, column by column, or a mat4 each.
+    void set_transforms(lua_State* lua,
+                        rendering_engine::instanced_mesh& target,
+                        const sol::object& list,
+                        const sol::object& first)
+    {
+        const std::string what = "instances:set_transforms";
+        const stack_restore restore{lua};
+        const batch_list batch = open_batch(lua, list, 16, what);
+        const std::uint32_t slot = batch_slot(target.instance_count(), first, batch.count, what);
+        // The list is read in full before anything is written, into a buffer kept from one call to the next
+        // so a list written every frame costs no allocation.
+        thread_local std::vector<math::mat4> transforms;
+        transforms.resize(batch.count);
+        for (std::size_t i = 0; i < batch.count; ++i)
+        {
+            math::mat4& transform = transforms[i];
+            if (batch.flat)
+            {
+                batch.numbers(i, 16, transform.m, what);
+                continue;
+            }
+            batch.push(i + 1);
+            if (!sol::stack::check<math::mat4>(lua, -1, &sol::no_panic))
+            {
+                raise(what + ": entry " + std::to_string(i + 1) + " is not a mat4");
+            }
+            transform = sol::stack::get<math::mat4>(lua, -1);
+            lua_pop(lua, 1);
+        }
+        target.set_instance_transforms(slot, std::span<const math::mat4>{transforms.data(), batch.count});
+    }
+
+    // instances:set_colors(list [, first]): 4 numbers per instance (red, green, blue, alpha), or a vec3 or a
+    // vec4 each.
+    void set_colors(lua_State* lua,
+                    rendering_engine::instanced_mesh& target,
+                    const sol::object& list,
+                    const sol::object& first)
+    {
+        const std::string what = "instances:set_colors";
+        const stack_restore restore{lua};
+        const batch_list batch = open_batch(lua, list, 4, what);
+        const std::uint32_t slot = batch_slot(target.instance_count(), first, batch.count, what);
+        std::vector<assets::color> colors(batch.count);
+        for (std::size_t i = 0; i < batch.count; ++i)
+        {
+            if (batch.flat)
+            {
+                float rgba[4]{};
+                batch.numbers(i, 4, rgba, what);
+                colors[i] = to_color(math::vec4{rgba[0], rgba[1], rgba[2], rgba[3]});
+                continue;
+            }
+            batch.push(i + 1);
+            const std::optional<assets::color> color = color_at_top(lua);
+            if (!color)
+            {
+                raise(what + ": entry " + std::to_string(i + 1) + " is not a vec3 or a vec4");
+            }
+            colors[i] = *color;
+            lua_pop(lua, 1);
+        }
+        target.set_instance_colors(slot, colors);
+    }
+
     void require_no_renderable(const runtime::node& target, const std::string& what)
     {
         if (target.has_component<runtime::renderable_component>())
@@ -177,8 +372,22 @@ void runtime::scripting::bind_renderables(script_host::state& host)
         {
             raise("an instance's colour is a vec3 or a vec4");
         }
-        self.resolve().set_instance_color(
-            self.slot(index), assets::color{to_byte(rgba.x), to_byte(rgba.y), to_byte(rgba.z), to_byte(rgba.w)});
+        self.resolve().set_instance_color(self.slot(index), to_color(rgba));
+    };
+    instances_type["set_transforms"] =
+        [](const instances_ref& self, const sol::object& list, const sol::object& first, sol::this_state lua)
+    { set_transforms(lua, self.resolve(), list, first); };
+    instances_type["set_colors"] =
+        [](const instances_ref& self, const sol::object& list, const sol::object& first, sol::this_state lua)
+    { set_colors(lua, self.resolve(), list, first); };
+    node_type["instances"] = [](const node_ref& self) -> sol::optional<instances_ref>
+    {
+        const auto* drawn = self.resolve().get_component<runtime::renderable_component>();
+        if (drawn == nullptr || drawn->get_as<rendering_engine::instanced_mesh>() == nullptr)
+        {
+            return sol::nullopt;
+        }
+        return instances_ref{self};
     };
 
     // The instances carry world transforms, so the node's pose does not move them.

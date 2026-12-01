@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <regex>
 #include <sstream>
@@ -15,8 +16,12 @@
 
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
+#include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/render_world.hpp>
+#include <rendering_engine/renderables/instanced_mesh.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/light_component.hpp>
+#include <runtime/components/renderable_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
@@ -129,6 +134,37 @@ namespace
         const std::string* held = std::get_if<std::string>(&*value);
         REQUIRE(held != nullptr);
         return *held;
+    }
+
+    // Gives @p owner @p count instances with no material or geometry, as node:add_instances would without a GPU.
+    void give_instances(runtime::node& owner, std::uint32_t count)
+    {
+        owner.add_component(
+            runtime::renderable_component{std::make_unique<rendering_engine::instanced_mesh>(nullptr, count)});
+    }
+
+    // The instance snapshot of @p owner's instances, as the render extraction last captured it.
+    rendering_engine::mesh_instances& captured(runtime::node& owner)
+    {
+        const auto* drawn = owner.get_component<runtime::renderable_component>();
+        REQUIRE(drawn != nullptr);
+        rendering_engine::mesh_proxy* proxy = owner.scene()->world()->mesh(drawn->proxy());
+        REQUIRE(proxy != nullptr);
+        return proxy->instances;
+    }
+
+    // Whether @p record holds the identity transform and an opaque white tint, as an instance nothing wrote.
+    bool untouched(const rendering_engine::mesh_instance& record)
+    {
+        const rendering_engine::mesh_instance fresh{};
+        for (int element = 0; element < 16; ++element)
+        {
+            if (record.model.m[element] != fresh.model.m[element])
+            {
+                return false;
+            }
+        }
+        return record.color.x == 1.0f && record.color.y == 1.0f && record.color.z == 1.0f && record.color.w == 1.0f;
     }
 } // namespace
 
@@ -1140,6 +1176,153 @@ return probe
     CHECK(text(*probe, "mesh").find("'mesh' is a mesh asset") != std::string::npos);
     CHECK(text(*probe, "count").find("'count' is a number of instances") != std::string::npos);
     CHECK(text(*probe, "material").find("'material' is a material") != std::string::npos);
+}
+
+TEST_CASE("lua: instances take many transforms and colours in one call, from a first instance on")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* writer = fixture.attach("writer", "writer.lua", R"(
+local writer = { properties = { found = false, count = 0, none = false, batch = false } }
+function writer:on_start()
+    local instances = self.node:instances()
+    self.found = instances ~= nil
+    self.count = instances.count
+    self.none = self.node:scene():create_node("bare"):instances() == nil
+    -- Instances 3 and 4 from a flat list, column by column; instance 1 from a list of mat4s.
+    local flat = {}
+    for i = 1, 32 do
+        flat[i] = i
+    end
+    instances:set_transforms(flat, 3)
+    instances:set_transforms({ mat4.translate(vec3(1, 2, 3)) })
+    -- Instances 5 and 6 from a vec3 and a vec4, instance 2 from four numbers; an empty list writes nothing.
+    instances:set_colors({ vec3(1, 0, 0), vec4(0, 1, 0, 0.5) }, 5)
+    instances:set_colors({ 0, 0, 1, 1 }, 2)
+    instances:set_transforms({}, 6)
+end
+function writer:on_update()
+    if self.batch then
+        self.batch = false
+        local transforms = {}
+        for i = 1, 3 do
+            transforms[i] = mat4.scale(vec3(i, i, i))
+        end
+        self.node:instances():set_transforms(transforms, 2)
+    end
+end
+return writer
+)");
+    REQUIRE(writer != nullptr);
+    runtime::node& owner = writer->owner();
+    give_instances(owner, 6);
+    fixture.frame();
+    CHECK_FALSE(writer->has_failed());
+    CHECK(flag(*writer, "found"));
+    CHECK(number(*writer, "count") == 6.0f);
+    CHECK(flag(*writer, "none"));
+
+    const std::vector<rendering_engine::mesh_instance>& records = captured(owner).records;
+    REQUIRE(records.size() == 6);
+    CHECK(records[0].model.m[12] == 1.0f);
+    CHECK(records[0].model.m[13] == 2.0f);
+    CHECK(records[0].model.m[14] == 3.0f);
+    for (int element = 0; element < 16; ++element)
+    {
+        CHECK(records[2].model.m[element] == static_cast<float>(element + 1));
+        CHECK(records[3].model.m[element] == static_cast<float>(element + 17));
+    }
+    CHECK(records[1].color.z == 1.0f);
+    CHECK(records[1].color.x == 0.0f);
+    CHECK(records[4].color.x == 1.0f);
+    CHECK(records[4].color.w == 1.0f);
+    CHECK(records[5].color.y == 1.0f);
+    CHECK(records[5].color.w == doctest::Approx(128.0f / 255.0f));
+    CHECK(records[5].model.m[12] == 0.0f);
+
+    // As the renderer does once it has uploaded them: the records are clean until the next write, whose
+    // instances 2 to 4 are captured as one changed span.
+    rendering_engine::mesh_instances& snapshot = captured(owner);
+    snapshot.dirty_begin = 0;
+    snapshot.dirty_end = 0;
+    REQUIRE(writer->set_property("batch", runtime::field_value{true}));
+    fixture.frame();
+    CHECK_FALSE(writer->has_failed());
+    CHECK(captured(owner).dirty_begin == 1);
+    CHECK(captured(owner).dirty_end == 4);
+    for (std::uint32_t slot = 1; slot < 4; ++slot)
+    {
+        CHECK(captured(owner).records[slot].model.m[0] == static_cast<float>(slot));
+    }
+    CHECK(captured(owner).records[0].model.m[12] == 1.0f);
+}
+
+TEST_CASE("lua: a batched instance write refuses a malformed list or one outside the instances with a script error")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* writer = fixture.attach("writer", "writer.lua", R"(
+local writer = { properties = {
+    kind = "", length = "", entry = "", number = "", past = "", past_first = "", zero = "", fraction = "",
+    text = "", color = "", color_length = "", missing = "" } }
+local function problem(f, ...)
+    local ok, message = pcall(f, ...)
+    return ok and "" or tostring(message)
+end
+local function matrices(count)
+    local list = {}
+    for i = 1, count do
+        list[i] = mat4.translate(vec3(i, 0, 0))
+    end
+    return list
+end
+function writer:on_start()
+    local instances = self.node:instances()
+    self.kind = problem(instances.set_transforms, instances, "a list")
+    self.missing = problem(instances.set_transforms, instances)
+    local fifteen = {}
+    for i = 1, 15 do
+        fifteen[i] = 0
+    end
+    self.length = problem(instances.set_transforms, instances, fifteen)
+    self.entry = problem(instances.set_transforms, instances, { mat4.translate(vec3(9, 9, 9)), 5 })
+    local flat = {}
+    for i = 1, 16 do
+        flat[i] = 0
+    end
+    flat[7] = "seven"
+    self.number = problem(instances.set_transforms, instances, flat)
+    self.past = problem(instances.set_transforms, instances, matrices(7))
+    self.past_first = problem(instances.set_transforms, instances, matrices(2), 6)
+    self.zero = problem(instances.set_transforms, instances, matrices(1), 0)
+    self.fraction = problem(instances.set_transforms, instances, matrices(1), 1.5)
+    self.text = problem(instances.set_transforms, instances, matrices(1), "2")
+    self.color = problem(instances.set_colors, instances, { vec3(1, 0, 0), 3 })
+    self.color_length = problem(instances.set_colors, instances, { 1, 0, 0, 1, 1 })
+end
+return writer
+)");
+    REQUIRE(writer != nullptr);
+    runtime::node& owner = writer->owner();
+    give_instances(owner, 6);
+    fixture.frame();
+    CHECK_FALSE(writer->has_failed());
+    CHECK(text(*writer, "kind").find("instances:set_transforms: the list is a table") != std::string::npos);
+    CHECK(text(*writer, "missing").find("instances:set_transforms: the list is a table") != std::string::npos);
+    CHECK(text(*writer, "length").find("15 numbers are not 16 per instance") != std::string::npos);
+    CHECK(text(*writer, "entry").find("entry 2 is not a mat4") != std::string::npos);
+    CHECK(text(*writer, "number").find("entry 7 is not a number") != std::string::npos);
+    CHECK(text(*writer, "past").find("7 instances from 1 run past instance 6") != std::string::npos);
+    CHECK(text(*writer, "past_first").find("2 instances from 6 run past instance 6") != std::string::npos);
+    CHECK(text(*writer, "zero").find("instance 0 is outside 1 to 6") != std::string::npos);
+    CHECK(text(*writer, "fraction").find("'first' is an instance number") != std::string::npos);
+    CHECK(text(*writer, "text").find("'first' is an instance number") != std::string::npos);
+    CHECK(text(*writer, "color").find("instances:set_colors: entry 2 is not a vec3 or a vec4") != std::string::npos);
+    CHECK(text(*writer, "color_length").find("5 numbers are not 4 per instance") != std::string::npos);
+
+    // A refused list writes none of its entries, not even the ones before the one at fault.
+    for (const rendering_engine::mesh_instance& record : captured(owner).records)
+    {
+        CHECK(untouched(record));
+    }
 }
 
 TEST_CASE("lua: a material needs a running renderer, and a node without a mesh has no material")

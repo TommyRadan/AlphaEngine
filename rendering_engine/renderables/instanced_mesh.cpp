@@ -3,7 +3,9 @@
 
 #include <rendering_engine/renderables/instanced_mesh.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include <assets/mesh_data.hpp>
 #include <core/log.hpp>
@@ -16,12 +18,22 @@ rendering_engine::instanced_mesh::instanced_mesh(gpu::device& device, material* 
 {
 }
 
+rendering_engine::instanced_mesh::instanced_mesh(material* mat, uint32_t instance_count)
+    : mesh_source{mat, "instanced_mesh"}, m_instance_count{instance_count}, m_instances(instance_count)
+{
+}
+
 void rendering_engine::instanced_mesh::upload_geometry(const std::vector<assets::vertex_position_uv_normal>& vertices,
                                                        const std::vector<uint32_t>& indices)
 {
     if (vertices.empty() || indices.empty())
     {
         LOG_WRN("instanced_mesh::upload_geometry: empty geometry");
+        return;
+    }
+    if (m_device == nullptr)
+    {
+        LOG_WRN("instanced_mesh::upload_geometry: built without a device, so it draws only set_geometry's mesh");
         return;
     }
 
@@ -53,19 +65,33 @@ void rendering_engine::instanced_mesh::reserve_instances(uint32_t capacity)
     changed();
 }
 
-void rendering_engine::instanced_mesh::mark_dirty(uint32_t index)
+void rendering_engine::instanced_mesh::mark_dirty(uint32_t begin, uint32_t end)
 {
     if (m_dirty_begin == m_dirty_end)
     {
-        m_dirty_begin = index;
-        m_dirty_end = index + 1;
+        m_dirty_begin = begin;
+        m_dirty_end = end;
     }
     else
     {
-        m_dirty_begin = index < m_dirty_begin ? index : m_dirty_begin;
-        m_dirty_end = index + 1 > m_dirty_end ? index + 1 : m_dirty_end;
+        m_dirty_begin = begin < m_dirty_begin ? begin : m_dirty_begin;
+        m_dirty_end = end > m_dirty_end ? end : m_dirty_end;
     }
     changed();
+}
+
+bool rendering_engine::instanced_mesh::fits(uint32_t first, std::size_t count, const char* what) const
+{
+    if (first > instance_capacity() || count > instance_capacity() - first)
+    {
+        LOG_WRN("instanced_mesh::%s: %zu records from %u run past the capacity of %u",
+                what,
+                count,
+                first,
+                instance_capacity());
+        return false;
+    }
+    return true;
 }
 
 void rendering_engine::instanced_mesh::set_instance_count(uint32_t count)
@@ -94,7 +120,7 @@ void rendering_engine::instanced_mesh::set_instance_transform(uint32_t index, co
     }
     m_instances[index].model = transform;
     m_world_bounds_dirty = true;
-    mark_dirty(index);
+    mark_dirty(index, index + 1);
 }
 
 void rendering_engine::instanced_mesh::set_instance_color(uint32_t index, const assets::color& color)
@@ -108,7 +134,41 @@ void rendering_engine::instanced_mesh::set_instance_color(uint32_t index, const 
                                                 static_cast<float>(color.g) / 255.0f,
                                                 static_cast<float>(color.b) / 255.0f,
                                                 static_cast<float>(color.a) / 255.0f};
-    mark_dirty(index);
+    mark_dirty(index, index + 1);
+}
+
+void rendering_engine::instanced_mesh::set_instance_transforms(uint32_t first,
+                                                               std::span<const core::math::mat4> transforms)
+{
+    if (transforms.empty() || !fits(first, transforms.size(), "set_instance_transforms"))
+    {
+        return;
+    }
+    mesh_instance* records = m_instances.data() + first;
+    for (std::size_t i = 0; i < transforms.size(); ++i)
+    {
+        records[i].model = transforms[i];
+    }
+    m_world_bounds_dirty = true;
+    mark_dirty(first, first + static_cast<uint32_t>(transforms.size()));
+}
+
+void rendering_engine::instanced_mesh::set_instance_colors(uint32_t first, std::span<const assets::color> colors)
+{
+    if (colors.empty() || !fits(first, colors.size(), "set_instance_colors"))
+    {
+        return;
+    }
+    mesh_instance* records = m_instances.data() + first;
+    for (std::size_t i = 0; i < colors.size(); ++i)
+    {
+        const assets::color& color = colors[i];
+        records[i].color = core::math::vec4{static_cast<float>(color.r) / 255.0f,
+                                            static_cast<float>(color.g) / 255.0f,
+                                            static_cast<float>(color.b) / 255.0f,
+                                            static_cast<float>(color.a) / 255.0f};
+    }
+    mark_dirty(first, first + static_cast<uint32_t>(colors.size()));
 }
 
 rendering_engine::mesh_description rendering_engine::instanced_mesh::describe() const

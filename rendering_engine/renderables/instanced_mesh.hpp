@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <assets/color.hpp>
@@ -51,6 +53,11 @@ namespace rendering_engine
         // @ref set_instance_count. Geometry given to @ref upload_geometry is
         // uploaded to @p device.
         instanced_mesh(gpu::device& device, material* mat, uint32_t instance_count);
+
+        // An instanced mesh with no device, which draws only the geometry
+        // given to @ref set_geometry: @ref upload_geometry refuses, with a
+        // warning. What runs without a GPU (the unit tests) builds one so.
+        instanced_mesh(material* mat, uint32_t instance_count);
 
         // Upload the shared geometry drawn once per instance, as a private
         // mesh this instanced mesh alone draws. Vertices use the
@@ -101,11 +108,25 @@ namespace rendering_engine
         // Defaults to opaque white. @p index must be < the capacity.
         void set_instance_color(uint32_t index, const assets::color& color);
 
-    private:
-        // Widen the changed span to cover record @p index.
-        void mark_dirty(uint32_t index);
+        // World transforms of the instances from @p first on, one per entry
+        // of @p transforms, marked changed as one span. Nothing is written,
+        // with a warning, when they run past the capacity.
+        void set_instance_transforms(uint32_t first, std::span<const core::math::mat4> transforms);
 
-        // The device private geometry is uploaded to; it outlives the source.
+        // Tints of the instances from @p first on, one per entry of
+        // @p colors, marked changed as one span. Nothing is written, with a
+        // warning, when they run past the capacity.
+        void set_instance_colors(uint32_t first, std::span<const assets::color> colors);
+
+    private:
+        // Widen the changed span to cover records [@p begin, @p end).
+        void mark_dirty(uint32_t begin, uint32_t end);
+
+        // Whether @p count records from @p first fit in the capacity; a warning naming @p what otherwise.
+        bool fits(uint32_t first, std::size_t count, const char* what) const;
+
+        // The device private geometry is uploaded to, which outlives the
+        // source; null for a mesh built without one.
         gpu::device* m_device{nullptr};
         uint32_t m_instance_count{0};
 
