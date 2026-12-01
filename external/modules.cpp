@@ -19,7 +19,6 @@ void register_camera_module(runtime::game_module_registry& registry);
 void register_exit_module(runtime::game_module_registry& registry);
 void register_custom_material_demo_module(runtime::game_module_registry& registry);
 void register_post_tint_demo_module(runtime::game_module_registry& registry);
-void register_stress_demo_module(runtime::game_module_registry& registry);
 
 void app::register_modules(application& application)
 {
@@ -28,5 +27,4 @@ void app::register_modules(application& application)
     register_exit_module(registry);
     register_custom_material_demo_module(registry);
     register_post_tint_demo_module(registry);
-    register_stress_demo_module(registry);
 }
