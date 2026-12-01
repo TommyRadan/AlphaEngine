@@ -342,11 +342,25 @@ function instances:set_transform(i, transform) end
 ---@param i integer
 ---@param color vec3|vec4
 function instances:set_color(i, color) end
+--- The world-space transforms of instances first, first + 1, ... (first is 1 by default), in one call: a flat
+--- list of 16 numbers per instance, each mat4 column by column (the order of mat4:get's columns and rows), or
+--- a list of mat4s. Far cheaper than set_transform per instance; a list that runs past count is an error.
+---@param transforms number[]|mat4[]
+---@param first? integer
+function instances:set_transforms(transforms, first) end
+--- The tints of instances first, first + 1, ... (first is 1 by default), in one call: a flat list of 4 numbers
+--- per instance (red, green, blue, alpha), or a list of vec3s or vec4s.
+---@param colors number[]|vec3[]|vec4[]
+---@param first? integer
+function instances:set_colors(colors, first) end
 
 --- Gives the node count copies of a mesh in one instanced draw; it keeps the material alive.
 ---@param props instances_props
 ---@return instances
 function node:add_instances(props) end
+--- The instances the node draws (node:add_instances), or nil when it draws none.
+---@return instances?
+function node:instances() end
 
 --- Gives the node a line, drawn at its pose; it keeps the material alive.
 ---@param props lines_props
