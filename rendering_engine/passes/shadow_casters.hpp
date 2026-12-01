@@ -9,18 +9,30 @@
 
 #pragma once
 
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include <core/math/aabb.hpp>
+#include <core/math/mat4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
+#include <rendering_engine/passes/cull_plan.hpp>
+#include <rendering_engine/passes/pass_view_state.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 
 namespace rendering_engine::gpu
 {
     struct device;
+    struct command_encoder;
     struct render_pass_encoder;
 } // namespace rendering_engine::gpu
 
 namespace rendering_engine
 {
+    class gpu_culling;
+
     /**
      * @brief The instanced twin of a shadow pass's depth-only pipeline.
      *
@@ -151,6 +163,22 @@ namespace rendering_engine
     void destroy_alpha_tested_shadow_pipeline(gpu::device& device, alpha_tested_shadow_pipeline& alpha);
 
     /**
+     * @brief Whether a shadow pass can hand @p item to GPU culling: a
+     *        single, indexed draw with a draw record and a draw-data group
+     *        (not an instanced batch). @p bounded says whether the caster
+     *        has world bounds to test.
+     */
+    bool shadow_cullable(const draw_item& item, bool bounded);
+
+    /**
+     * @brief The key a GPU-culled shadow batch shares (see @ref cull_plan):
+     *        the pipeline @p item casts with (single, skinned or, when
+     *        @p alpha has one for its material, alpha-tested, with the
+     *        material group), its buffers and its draw-data group.
+     */
+    cull_batch_key shadow_batch_key(const draw_item& item, const alpha_tested_shadow_pipeline* alpha);
+
+    /**
      * @brief Records caster draw items into an open shadow render pass.
      *
      * Picks the single-draw, the instanced or the skinned pipeline per item
@@ -182,7 +210,21 @@ namespace rendering_engine
 
         void draw(const draw_item& item);
 
+        /**
+         * @brief Issues GPU-culled batch @p batch from record set
+         *        @p record_set of @p culling, whose members all draw as
+         *        @p item does (same pipeline, groups and buffers): binds
+         *        @p item's state with a pushed draw index of 0 and lets each
+         *        kept draw name its record by its first instance.
+         */
+        void draw_batch(const draw_item& item, const gpu_culling& culling, uint32_t batch, uint32_t record_set);
+
     private:
+        // Binds the pipeline @p item casts with, the light group and, for
+        // an alpha-tested caster, its material group; false when the item
+        // cannot cast.
+        bool bind_caster(const draw_item& item);
+
         // The alpha-tested pipeline, when @p item is a single draw it can
         // cut out; invalid otherwise.
         gpu::pipeline alpha_tested_pipeline(const draw_item& item) const;
@@ -209,5 +251,88 @@ namespace rendering_engine
         // The pipeline currently set on the encoder; invalid until the
         // first draw.
         gpu::pipeline m_bound_pipeline{};
+    };
+
+    /**
+     * @brief GPU culling for a shadow pass's views (cascades, cube faces or
+     *        the one spot view): every view's casters in one cull plan, one
+     *        frustum-culling dispatch for all of them, and each view's walk.
+     *
+     * In prepare the pass hands each view's casters, in the order it draws
+     * them, to @ref add_view (the items it collected, which of them reach
+     * the view, and each one's bounds), then the views' view-projections to
+     * @ref upload; in record it records @ref cull before its first render
+     * pass and @ref draw_view inside each view's pass, which issues the
+     * direct casters and the batches in that order. Runs of cullable
+     * casters (@ref shadow_cullable) that cast with the same pipeline and
+     * buffers (@ref shadow_batch_key) become one draw-count indirect call.
+     * Inactive (the pass draws as before) when the setting is off, the
+     * device cannot, or no view has a batch.
+     */
+    class shadow_culling
+    {
+    public:
+        shadow_culling(gpu::device& device, const char* name, bool enabled);
+        ~shadow_culling();
+
+        shadow_culling(const shadow_culling&) = delete;
+        shadow_culling& operator=(const shadow_culling&) = delete;
+        shadow_culling(shadow_culling&&) = delete;
+        shadow_culling& operator=(shadow_culling&&) = delete;
+
+        /** @brief Starts a frame's plan. */
+        void begin();
+
+        /**
+         * @brief Adds the next view: @p items[@p reaching[k]] for each k, in
+         *        that order, each with @p bounds and @p bounded at the same
+         *        index of @p items.
+         */
+        void add_view(std::span<const draw_item> items,
+                      std::span<const uint32_t> reaching,
+                      std::span<const core::math::aabb> bounds,
+                      std::span<const uint8_t> bounded,
+                      const alpha_tested_shadow_pipeline* alpha);
+
+        /** @brief Uploads the plan with one view-projection per view added. */
+        void upload(std::span<const core::math::mat4> view_projections);
+
+        /** @brief Whether this frame's casters go through the plan. */
+        bool active() const noexcept
+        {
+            return m_active;
+        }
+
+        /** @brief Records this frame's culling dispatch. */
+        void cull(gpu::command_encoder& encoder);
+
+        /** @brief Draws view @p view's walk through @p dispatch. */
+        void draw_view(shadow_caster_dispatch& dispatch, std::span<const draw_item> items, uint32_t view) const;
+
+        /** @brief Draw calls view @p view's walk issues. */
+        uint32_t draw_calls(uint32_t view) const;
+
+    private:
+        std::unique_ptr<gpu_culling> m_culling;
+        cull_plan m_plan;
+        std::vector<cull_candidate> m_candidates;
+        // Per view: its walk in the plan and the items its candidates are.
+        std::vector<std::size_t> m_walks;
+        std::vector<std::vector<uint32_t>> m_view_items;
+        bool m_active{false};
+    };
+
+    /**
+     * @brief What a shadow pass keeps for one view: its @ref shadow_culling,
+     *        whose buffers the view's culling writes and reads within the
+     *        frame, so two views never share them.
+     */
+    struct shadow_culling_view_state final : pass_view_state
+    {
+        shadow_culling_view_state(gpu::device& device, const char* name, bool enabled) : culling(device, name, enabled)
+        {
+        }
+
+        shadow_culling culling;
     };
 } // namespace rendering_engine
