@@ -313,6 +313,15 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         else
             record "cook streaming" FAIL "see ${log_dir#"$repo_root"/}/cook-streaming.log"
         fi
+        # The level-of-detail demo cooked, so its meshes carry the levels the cook builds.
+        lod_dir="$repo_root/$build_dir/cooked-lod"
+        rm -rf "$lod_dir"
+        if ./Binaries/alpha_cook --archive projects/lod "$lod_dir" > "$log_dir/cook-lod.log" 2>&1; then
+            record "cook lod" pass "content.apak"
+            smoke "smoke cooked lod" "$log_dir/smoke-cooked-lod.log" "$demo_frames" "$lod_dir" --
+        else
+            record "cook lod" FAIL "see ${log_dir#"$repo_root"/}/cook-lod.log"
+        fi
     fi
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"
