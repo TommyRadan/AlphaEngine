@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <thread>
 #include <vector>
@@ -10,6 +11,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_pipeline_variants.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
+#include <rendering_engine/gpu/types.hpp>
 
 namespace
 {
@@ -202,4 +204,12 @@ TEST_CASE("pipeline formats: threads that add the same formats at once share one
     }
     CHECK(added_total == 1);
     CHECK(table.count.load() == 1);
+}
+
+TEST_CASE("pipeline formats: the two-channel half-float format is a four-byte colour format")
+{
+    CHECK(gpu::texel_size_bytes(gpu::texture_format::rg16_float) == 4);
+    CHECK_FALSE(gpu::is_depth_texture_format(gpu::texture_format::rg16_float));
+    CHECK_FALSE(gpu::is_compressed_texture_format(gpu::texture_format::rg16_float));
+    CHECK(gpu::texture_image_bytes(gpu::texture_format::rg16_float, 640, 360) == size_t{640} * 360 * 4);
 }
