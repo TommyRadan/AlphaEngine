@@ -25,6 +25,7 @@ namespace core
     struct input;
     struct job_pool;
     struct time;
+    class async_io;
 } // namespace core
 namespace platform
 {
@@ -79,6 +80,8 @@ namespace runtime
         scheduler* systems{nullptr};
         /** @brief The worker pool. */
         core::job_pool* jobs{nullptr};
+        /** @brief The I/O thread: asynchronous whole-file and range reads through the VFS, by priority. */
+        core::async_io* io{nullptr};
         /** @brief The event bus: input, window, collision and quit events. */
         core::event_bus* events{nullptr};
         /** @brief The audio mixer. */

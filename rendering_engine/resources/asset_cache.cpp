@@ -27,6 +27,7 @@
 #include <core/os/directory_watcher.hpp>
 #include <core/os/os.hpp>
 #include <core/profiler.hpp>
+#include <core/vfs/async_io.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
@@ -393,6 +394,11 @@ namespace rendering_engine
         m_jobs = jobs;
     }
 
+    void asset_cache::set_io(core::async_io* io)
+    {
+        m_io = io;
+    }
+
     gpu::device& asset_cache::device()
     {
         if (m_device == nullptr)
@@ -493,6 +499,29 @@ namespace rendering_engine
         }
     }
 
+    void asset_cache::submit_after_read(const std::shared_ptr<pending_job>& job,
+                                        const std::filesystem::path& path,
+                                        std::function<void(std::vector<std::byte>, std::string)> take)
+    {
+        {
+            std::lock_guard<std::mutex> lock{m_pending_mutex};
+            m_pending.push_back(job);
+        }
+        m_io->read({.path = path},
+                   [this, job, take = std::move(take)](core::io_ticket& ticket)
+                   {
+                       take(ticket.take_bytes(), ticket.error());
+                       if (m_jobs != nullptr)
+                       {
+                           m_jobs->dispatch([this, job] { run_pending(job); });
+                       }
+                       else
+                       {
+                           run_pending(job);
+                       }
+                   });
+    }
+
     void asset_cache::run_pending(const std::shared_ptr<pending_job>& job)
     {
         // The closure keeps its own results and catches its own failures.
@@ -521,6 +550,10 @@ namespace rendering_engine
             assets::compressed_format_support support;
             assets::decoded_texture decoded;
             std::string error;
+            // The file's bytes and the read's failure, when the I/O thread
+            // read it.
+            std::vector<std::byte> bytes;
+            std::string read_error;
         };
         auto state = std::make_shared<decode_state>();
         state->path = readable_file(path);
@@ -534,11 +567,25 @@ namespace rendering_engine
         }
 
         auto job = std::make_shared<pending_job>();
-        job->run = [state]
+        const bool read_first = m_io != nullptr;
+        job->run = [state, read_first]
         {
             try
             {
-                state->decoded = assets::decode_texture_file(state->path, state->space, state->support);
+                if (!read_first)
+                {
+                    state->decoded = assets::decode_texture_file(state->path, state->space, state->support);
+                }
+                else if (state->read_error.empty())
+                {
+                    state->decoded = assets::decode_texture_bytes(
+                        state->bytes.data(), state->bytes.size(), state->path, state->space, state->support);
+                    state->bytes = {};
+                }
+                else
+                {
+                    state->error = state->read_error;
+                }
             }
             catch (const std::exception& e)
             {
@@ -607,7 +654,21 @@ namespace rendering_engine
             };
             job->abandon = [asset] { asset->state = texture_asset::load_state::failed; };
         }
-        submit(job);
+        if (read_first)
+        {
+            submit_after_read(job,
+                              state->path,
+                              [state](std::vector<std::byte> bytes, std::string error)
+                              {
+                                  state->bytes = std::move(bytes);
+                                  state->read_error =
+                                      error.empty() && state->bytes.empty() ? "empty file" : std::move(error);
+                              });
+        }
+        else
+        {
+            submit(job);
+        }
     }
 
     std::shared_ptr<texture_asset> asset_cache::load_texture_async(const std::filesystem::path& path,

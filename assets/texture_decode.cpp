@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -253,6 +254,33 @@ namespace assets
             fail(label, error);
         }
         return decode_ktx2(bytes.data(), bytes.size(), space, support, label);
+    }
+
+    decoded_texture decode_texture_bytes(const std::byte* bytes,
+                                         std::size_t size,
+                                         const std::filesystem::path& path,
+                                         color_space space,
+                                         const compressed_format_support& support)
+    {
+        PROFILE_SCOPE("asset decode texture");
+        const std::string label = core::os::path_to_utf8(path);
+        if (is_ktx2_path(path))
+        {
+            return decode_ktx2(bytes, size, space, support, label);
+        }
+        decoded_texture decoded;
+        try
+        {
+            decoded.image = image{reinterpret_cast<const std::uint8_t*>(bytes), size};
+        }
+        catch (const std::runtime_error&)
+        {
+            fail(label, "not a readable image");
+        }
+        decoded.width = decoded.image.get_width();
+        decoded.height = decoded.image.get_height();
+        decoded.format = texel_format::rgba8;
+        return decoded;
     }
 
     decoded_texture decode_ktx2(const std::byte* bytes,

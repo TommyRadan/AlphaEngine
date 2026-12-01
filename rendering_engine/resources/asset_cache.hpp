@@ -43,6 +43,7 @@ namespace assets
 namespace core
 {
     struct job_pool;
+    class async_io;
 
     namespace os
     {
@@ -172,6 +173,15 @@ namespace rendering_engine
          *        the caller and still completes through @ref pump.
          */
         void set_jobs(core::job_pool* jobs);
+
+        /**
+         * @brief Installs the I/O thread asynchronous texture loads read
+         *        their file on before they decode on the worker pool. With
+         *        none installed (or @c nullptr) the worker reads the file
+         *        itself. The thread must outlive the cache's @ref quit, which
+         *        waits for every read it queued.
+         */
+        void set_io(core::async_io* io);
 
         /**
          * @brief Returns the texture decoded from @p path, loading it on a miss.
@@ -507,6 +517,13 @@ namespace rendering_engine
         // Queues @p job and hands its `run` to the worker pool.
         void submit(const std::shared_ptr<pending_job>& job);
 
+        // Queues @p job, reads @p path on the I/O thread, hands the bytes to
+        // @p take (on the I/O thread) and then @p job's `run` to the worker
+        // pool. Falls back to submit when no I/O thread is installed.
+        void submit_after_read(const std::shared_ptr<pending_job>& job,
+                               const std::filesystem::path& path,
+                               std::function<void(std::vector<std::byte>, std::string)> take);
+
         // Runs @p job's worker half (on whichever thread) and flags it done.
         void run_pending(const std::shared_ptr<pending_job>& job);
 
@@ -548,6 +565,7 @@ namespace rendering_engine
 
         // Asynchronous loading.
         core::job_pool* m_jobs{nullptr};
+        core::async_io* m_io{nullptr};
         std::shared_ptr<texture_asset> m_placeholder;
         mutable std::mutex m_pending_mutex;
         std::condition_variable m_pending_changed;
