@@ -1075,6 +1075,24 @@ jobs:
           if ($log -notmatch "d3d12: debug layer enabled") { throw "the run did not enable the Direct3D 12 debug layer" }
           if ($log -notmatch "d3d12: adapter '.*' \(software\)") { throw "the run did not render on WARP" }
 
+      - name: Smoke run every other project (d3d12, WARP, debug layer)
+        timeout-minutes: 45
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($project in Get-ChildItem projects -Directory) {
+            if ($project.Name -eq "showcase") { continue }
+            $log = "smoke-d3d12-$($project.Name).log"
+            Write-Host "::group::$($project.Name)"
+            .\Binaries\AlphaEngine.exe --project $project.FullName --backend d3d12 --d3d12-adapter warp `
+              --d3d12-debug-layer on --width 640 --height 360 --frames 60 --fail-on-error 2>&1 |
+              Tee-Object -FilePath $log
+            $code = $LASTEXITCODE
+            Write-Host "::endgroup::"
+            if ($code -ne 0) { $failed += "$($project.Name) (exit $code)" }
+          }
+          if ($failed.Count -ne 0) { throw "these projects failed on d3d12: $($failed -join ', ')" }
+
       - name: Upload smoke log
         if: failure()
         uses: actions/upload-artifact@v4
