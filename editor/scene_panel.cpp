@@ -84,6 +84,8 @@ namespace editor
                                   "and caster/tile pairs skipped across the shadow atlas's tiles.");
             }
             ImGui::Text("Atlas shadows: %u (%u without a tile)", stats.local_shadows, stats.local_shadows_dropped);
+            ImGui::Text(
+                "Atlas tiles: %u rendered, %u kept", stats.local_shadow_tiles_rendered, stats.local_shadow_tiles_kept);
             ImGui::Text("Draw calls: %u", stats.draw_calls);
             ImGui::Text("Binds: %u pipelines, %u materials", stats.pipeline_binds, stats.material_binds);
             ImGui::Text("Instances: %u", stats.instances);

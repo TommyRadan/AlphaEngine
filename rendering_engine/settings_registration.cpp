@@ -296,6 +296,8 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_SHADOWED_POINT_LIGHTS")
             .with_cli("--shadowed-point-lights")
             .with_help("  --shadowed-point-lights <n>  point lights a view shadows, 0 to 4\n");
+        shadows_section.add_flag("cache_static_tiles", &shadow_settings::cache_static_tiles)
+            .with_env("ALPHAENGINE_SHADOW_CACHE");
         shadows_section.set_log_resolved(
             [](const shadow_settings& s)
             {

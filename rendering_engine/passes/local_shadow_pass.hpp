@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -36,7 +38,14 @@ namespace rendering_engine
      * the light's rank among the lights of its kind
      * (@ref shadow_atlas_tile_size); and renders the scene's depth from each
      * light that got them into its tiles, through a viewport over each tile
-     * in one render pass that clears the atlas. A spot light's tile holds a
+     * in one render pass over the atlas. A tile whose light and casters
+     * stayed as they were since the frame before (the same rectangle, the
+     * same view, the same draws reaching it, none of which changed:
+     * @ref shadow_tile_cache) keeps its depth and is not rendered again,
+     * while @ref shadow_settings::cache_static_tiles is set; a tile that is
+     * rendered is first cleared on its own, and the whole atlas is cleared
+     * when no tile is kept. The atlas is shared by the views, so a view
+     * keeps none of its tiles after another view drew into it. A spot light's tile holds a
      * perspective view whose vertical field of view is twice the light's
      * outer cone half-angle, so the tile exactly covers the cone. A point
      * light's six tiles hold the six faces of a cube around it, +X, -X, +Y,
@@ -167,6 +176,10 @@ namespace rendering_engine
                               const gpu::depth_bias_state& depth_bias);
         void destroy_pipelines(caster_pipelines& pipelines);
 
+        // The words of caster @p item (of @ref m_items) its tiles' caster
+        // signatures fold in (shadow_caster_signature).
+        std::array<uint64_t, 6> caster_words(std::size_t item) const noexcept;
+
         // Adds a tile holding @p view_projection, its entry in the tiles
         // buffer (with @p far_plane) and its culling view.
         void add_tile(const shadow_atlas_tile& tile,
@@ -177,6 +190,12 @@ namespace rendering_engine
         // The device this pass creates its resources on and releases them
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
+
+        // Per tile of this frame, whether it keeps the depth it holds, and
+        // the culling view of each tile that is drawn.
+        std::vector<uint8_t> m_tile_kept;
+        std::vector<uint32_t> m_tile_view;
+        uint32_t m_tiles_kept{0};
 
         // Publishes this frame's atlas and tiles
         // (@ref frame_resources::local_shadows); the end of every prepare().
@@ -189,6 +208,16 @@ namespace rendering_engine
         uint32_t m_min_tile_size{0};
         uint32_t m_max_spot_lights{0};
         uint32_t m_max_point_lights{0};
+        bool m_cache_tiles{true};
+
+        // The view state whose tiles the atlas holds: the one that drew into
+        // it last. Another view's tiles are all drawn again.
+        const void* m_atlas_writer{nullptr};
+
+        // Clears one tile: the fullscreen triangle at the far depth.
+        gpu::buffer m_clear_vertices{};
+        gpu::shader_module m_clear_shader{};
+        gpu::pipeline m_clear_pipeline{};
 
         // The depth atlas and the depth-only target over it. The atlas is
         // owned here (the target imports it), so it is released after it.
@@ -213,9 +242,8 @@ namespace rendering_engine
         gpu::bind_group m_light_bind_group{};
 
         // This frame's tiles, in the order prepare() planned them, and their
-        // view-projections, one culling view each.
+        // entries in the tiles buffer.
         std::vector<tile_view> m_tiles;
-        std::vector<core::math::mat4> m_view_projections;
         std::vector<gpu_shadow_tile> m_tile_entries;
 
         // Reused across frames so the allocations persist. The casters
@@ -224,6 +252,13 @@ namespace rendering_engine
         std::vector<draw_item> m_items;
         std::vector<core::math::aabb> m_item_bounds;
         std::vector<uint8_t> m_item_bounded;
+        // Beside @ref m_items: whether each caster changed since the frame
+        // before (mesh_draw::changed), and its proxy's handle index.
+        std::vector<uint8_t> m_item_changed;
+        std::vector<uint32_t> m_item_proxies;
+        // The view-projections of the tiles drawn this frame, one culling
+        // view each.
+        std::vector<core::math::mat4> m_drawn_view_projections;
         // Per tile, the casters reaching it, as indices into m_items.
         std::vector<std::vector<uint32_t>> m_tile_items;
 

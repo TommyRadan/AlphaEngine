@@ -307,6 +307,59 @@ namespace rendering_engine
         }
     }
 
+    bool shadow_tile_cache::keep(const shadow_atlas_tile& tile,
+                                 const core::math::mat4& view_projection,
+                                 uint64_t casters,
+                                 bool casters_changed)
+    {
+        for (entry& known : m_entries)
+        {
+            if (!(known.tile == tile))
+            {
+                continue;
+            }
+            const bool same =
+                !known.seen && known.view_projection == view_projection && known.casters == casters && !casters_changed;
+            known.view_projection = view_projection;
+            known.casters = casters;
+            known.seen = true;
+            return same;
+        }
+        m_entries.push_back({tile, view_projection, casters, true});
+        return false;
+    }
+
+    void shadow_tile_cache::end_frame()
+    {
+        std::erase_if(m_entries, [](const entry& known) { return !known.seen; });
+        for (entry& known : m_entries)
+        {
+            known.seen = false;
+        }
+    }
+
+    void shadow_tile_cache::invalidate() noexcept
+    {
+        m_entries.clear();
+    }
+
+    uint64_t shadow_caster_signature(uint64_t signature, std::span<const uint64_t> caster) noexcept
+    {
+        // FNV-1a over the words' bytes: order-dependent, so the same casters
+        // in another order, which draw the same depth, sign differently and
+        // only cost a redraw.
+        constexpr uint64_t prime = 0x100000001b3ull;
+        for (const uint64_t word : caster)
+        {
+            for (int byte = 0; byte < 8; ++byte)
+            {
+                signature ^= (word >> (byte * 8)) & 0xffu;
+                signature *= prime;
+            }
+        }
+        return signature;
+    }
+
     uint32_t shadow_atlas_tile_size(uint32_t base_size, uint32_t rank, uint32_t min_size) noexcept
     {
         const auto level = static_cast<uint32_t>(std::bit_width(rank + 1u) - 1u);

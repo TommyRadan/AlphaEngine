@@ -479,6 +479,8 @@ namespace rendering_engine
             m_stats->local_shadow_culled = local_shadows != nullptr ? local_shadows->culled : 0u;
             m_stats->local_shadows = local_shadows != nullptr ? local_shadows->light_count : 0u;
             m_stats->local_shadows_dropped = local_shadows != nullptr ? local_shadows->unshadowed : 0u;
+            m_stats->local_shadow_tiles_rendered = local_shadows != nullptr ? local_shadows->tiles_rendered : 0u;
+            m_stats->local_shadow_tiles_kept = local_shadows != nullptr ? local_shadows->tiles_kept : 0u;
             if (ctx.selected_lights != nullptr)
             {
                 m_stats->local_lights = ctx.selected_lights->local_count();

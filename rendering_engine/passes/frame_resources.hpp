@@ -196,6 +196,11 @@ namespace rendering_engine
 
         // Caster / tile pairs culled this frame, for the render stats.
         uint32_t culled{0};
+
+        // Tiles rendered this frame, and tiles that kept the depth they
+        // held because nothing they show changed.
+        uint32_t tiles_rendered{0};
+        uint32_t tiles_kept{0};
     };
 
     /**
