@@ -9,6 +9,7 @@
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
 {
@@ -60,7 +61,11 @@ namespace rendering_engine
         instance_layout.attributes.push_back({instance_color_location, 4, gpu::scalar_type::float32, 4 * vec4_size});
         descriptor.vertex_layouts = {geometry_layout, instance_layout};
 
-        // No per-draw bind group: the per-instance data is a vertex stream.
+        // The per-instance data is a vertex stream, but the per-draw layout
+        // (slot 1) is the draw-data group every mesh draw binds
+        // (draw_data.hpp), so a pass switches between this template's
+        // pipelines and the others' without rebinding it.
+        descriptor.draw_layout = draw_data_layout_descriptor();
         descriptor.frame_layout = frame_layout;
 
         // Per-material layout (slot 2): the flat-tint UBO owned by each

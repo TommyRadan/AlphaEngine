@@ -14,6 +14,7 @@
 #include <core/profiler.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/vertex_format_check.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 
@@ -154,8 +155,8 @@ void rendering_engine::render_world::set_mesh_world(mesh_proxy_handle mesh, cons
         return;
     }
     proxy->world = world;
-    proxy->per_draw = make_per_draw_payload(world);
-    proxy->mirrored = is_mirrored(proxy->per_draw.model);
+    proxy->normal = normal_matrix(world);
+    proxy->mirrored = is_mirrored(world);
     if (proxy->source.bounds.has_value() && proxy->source.placed)
     {
         proxy->world_bounds = core::math::transform(*proxy->source.bounds, world);

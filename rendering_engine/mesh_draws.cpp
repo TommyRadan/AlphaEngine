@@ -3,14 +3,17 @@
 
 #include <rendering_engine/mesh_draws.hpp>
 
+#include <algorithm>
+
 #include <core/log.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_world.hpp>
-#include <rendering_engine/renderables/per_draw_ubo.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 
 namespace
@@ -29,7 +32,10 @@ namespace rendering_engine
         const std::span<const mesh_proxy> proxies = world.meshes();
         m_scene_draws.clear();
         m_overlay_draws.clear();
+        m_records.clear();
+        m_joint_matrices.clear();
         m_scene_draws.reserve(proxies.size());
+        m_records.reserve(proxies.size());
 
         for (std::size_t position = 0; position < proxies.size(); ++position)
         {
@@ -82,6 +88,10 @@ namespace rendering_engine
                 item.index_format = gpu::index_format::uint32;
             }
 
+            // The draw's record: its placement, and for a skinned draw where
+            // its palette lands in the joint buffer. An instanced draw's
+            // record is a placeholder its shaders do not read.
+            gpu_draw_data record = make_draw_data(proxy.world, proxy.normal, proxy.world);
             if (source.instanced)
             {
                 // One indexed-indirect draw over the shared geometry: the
@@ -98,18 +108,32 @@ namespace rendering_engine
             }
             else
             {
-                // The model + normal matrix the pass pushes; a mirroring
-                // placement draws with the clockwise-front-face variant. A
-                // skinned draw also binds its joint palette.
-                item.per_draw_push = &proxy.per_draw;
+                // A mirroring placement draws with the clockwise-front-face
+                // variant.
                 item.mirrored = proxy.mirrored;
                 if (skinned)
                 {
-                    drawable = sync_joints(device, proxy, resources);
-                    item.per_draw_bind_group = resources.skin_group;
+                    drawable = append_joints(proxy, resources, record);
                 }
             }
+            if (drawable)
+            {
+                item.draw_index = static_cast<uint32_t>(m_records.size());
+                m_records.push_back(record);
+            }
             draw.drawable = drawable;
+        }
+
+        // Every mesh draw reads its record through the one draw-data group;
+        // without it nothing can be drawn this frame.
+        const bool uploaded = upload_draw_data(device);
+        for (std::vector<mesh_draw>* list : {&m_scene_draws, &m_overlay_draws})
+        {
+            for (mesh_draw& draw : *list)
+            {
+                draw.drawable = draw.drawable && uploaded;
+                draw.item.per_draw_bind_group = draw.drawable ? m_draw_group : gpu::bind_group{};
+            }
         }
 
         // Proxies destroyed since the last frame leave resources behind in
@@ -199,7 +223,7 @@ namespace rendering_engine
         return true;
     }
 
-    bool mesh_draw_builder::sync_joints(gpu::device& device, const mesh_proxy& proxy, proxy_resources& resources)
+    bool mesh_draw_builder::append_joints(const mesh_proxy& proxy, proxy_resources& resources, gpu_draw_data& record)
     {
         if (proxy.joints.empty())
         {
@@ -213,43 +237,85 @@ namespace rendering_engine
             return false;
         }
 
-        const gpu::bind_group_layout layout = proxy.source.mat->per_draw_layout();
-        if (resources.skin_group.valid() && resources.skin_layout != layout)
+        record.first_joint = static_cast<uint32_t>(m_joint_matrices.size());
+        record.previous_first_joint = record.first_joint;
+        record.joint_count = static_cast<uint32_t>(proxy.joints.size());
+        record.flags |= draw_data_flags::skinned;
+        m_joint_matrices.insert(m_joint_matrices.end(), proxy.joints.begin(), proxy.joints.end());
+        return true;
+    }
+
+    bool mesh_draw_builder::upload_draw_data(gpu::device& device)
+    {
+        if (!m_draw_layout.valid())
         {
-            // The material moved to another skinned variant layout.
-            device.destroy(resources.skin_group);
-            resources.skin_group = {};
+            m_draw_layout = device.create_bind_group_layout(draw_data_layout_descriptor());
         }
 
-        if (!resources.joint_buffer.valid() || resources.joint_capacity < proxy.joints.size())
+        // Grows @p buffer to hold @p wanted elements of @p element_size
+        // bytes (at least one, since an empty storage buffer cannot be
+        // bound), with headroom so a frame that adds a few draws does not
+        // reallocate; the old buffer is released through the device, which
+        // defers the free until no frame still reads it.
+        const auto ensure =
+            [&device](gpu::buffer& buffer, std::size_t& capacity, std::size_t wanted, std::size_t element_size)
         {
-            // A larger palette than the buffer holds: reallocate, and rebuild
-            // the group that references the old buffer.
-            if (resources.joint_buffer.valid())
+            if (buffer.valid() && capacity >= std::max<std::size_t>(wanted, 1))
             {
-                device.destroy(resources.joint_buffer);
+                return false;
             }
-            if (resources.skin_group.valid())
+            if (buffer.valid())
             {
-                device.destroy(resources.skin_group);
-                resources.skin_group = {};
+                device.destroy(buffer);
             }
-            resources.joint_buffer = create_joint_buffer(device, proxy.joints.size());
-            resources.joint_capacity = proxy.joints.size();
-            resources.joints_revision = 0;
-        }
-        if (resources.joints_revision != proxy.joints_revision)
+            const std::size_t grown = std::max<std::size_t>({wanted + wanted / 2, capacity, 64});
+            gpu::buffer_descriptor descriptor{};
+            descriptor.size = grown * element_size;
+            descriptor.usage = gpu::buffer_usage_storage | gpu::buffer_usage_copy_dst;
+            descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
+            buffer = device.create_buffer(descriptor);
+            capacity = buffer.valid() ? grown : 0;
+            return true;
+        };
+
+        bool rebuilt = ensure(m_draws_buffer, m_draws_capacity, m_records.size(), sizeof(gpu_draw_data));
+        rebuilt = ensure(m_joints_buffer, m_joints_capacity, m_joint_matrices.size(), joint_matrix_size) || rebuilt;
+        if (!m_draws_buffer.valid() || !m_joints_buffer.valid())
         {
-            write_joint_buffer(device, resources.joint_buffer, proxy.joints);
-            resources.joints_revision = proxy.joints_revision;
+            return false;
         }
 
-        if (!resources.skin_group.valid())
+        if (rebuilt || !m_draw_group.valid())
         {
-            resources.skin_group = create_skinned_per_draw_bind_group(device, layout, resources.joint_buffer);
-            resources.skin_layout = layout;
+            if (m_draw_group.valid())
+            {
+                device.destroy(m_draw_group);
+            }
+            gpu::bind_group_descriptor descriptor{};
+            descriptor.layout = m_draw_layout;
+            gpu::binding_value draws_slot{};
+            draws_slot.binding = gpu::shader_bindings::draws;
+            draws_slot.kind = gpu::binding_kind::storage_buffer;
+            draws_slot.buffer_value = m_draws_buffer;
+            descriptor.entries.push_back(draws_slot);
+            gpu::binding_value joints_slot{};
+            joints_slot.binding = gpu::shader_bindings::per_draw_joints;
+            joints_slot.kind = gpu::binding_kind::storage_buffer;
+            joints_slot.buffer_value = m_joints_buffer;
+            descriptor.entries.push_back(joints_slot);
+            m_draw_group = device.create_bind_group(descriptor);
         }
-        return resources.skin_group.valid();
+
+        if (!m_records.empty())
+        {
+            device.write_buffer(m_draws_buffer, m_records.data(), m_records.size() * sizeof(gpu_draw_data), 0);
+        }
+        if (!m_joint_matrices.empty())
+        {
+            device.write_buffer(
+                m_joints_buffer, m_joint_matrices.data(), m_joint_matrices.size() * joint_matrix_size, 0);
+        }
+        return m_draw_group.valid();
     }
 
     void mesh_draw_builder::release(gpu::device& device)
@@ -261,20 +327,32 @@ namespace rendering_engine
         m_resources.clear();
         m_scene_draws.clear();
         m_overlay_draws.clear();
+        if (m_draw_group.valid())
+        {
+            device.destroy(m_draw_group);
+            m_draw_group = {};
+        }
+        if (m_draw_layout.valid())
+        {
+            device.destroy(m_draw_layout);
+            m_draw_layout = {};
+        }
+        if (m_draws_buffer.valid())
+        {
+            device.destroy(m_draws_buffer);
+            m_draws_buffer = {};
+            m_draws_capacity = 0;
+        }
+        if (m_joints_buffer.valid())
+        {
+            device.destroy(m_joints_buffer);
+            m_joints_buffer = {};
+            m_joints_capacity = 0;
+        }
     }
 
     void mesh_draw_builder::release(gpu::device& device, proxy_resources& resources)
     {
-        if (resources.skin_group.valid())
-        {
-            device.destroy(resources.skin_group);
-            resources.skin_group = {};
-        }
-        if (resources.joint_buffer.valid())
-        {
-            device.destroy(resources.joint_buffer);
-            resources.joint_buffer = {};
-        }
         if (resources.indirect_buffer.valid())
         {
             device.destroy(resources.indirect_buffer);

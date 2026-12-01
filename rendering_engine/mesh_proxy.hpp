@@ -18,7 +18,6 @@
 #include <core/math/mat4.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/render_proxies.hpp>
-#include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace rendering_engine
 {
@@ -136,7 +135,7 @@ namespace rendering_engine
      *
      * Owned by a @ref render_world and written only through its API: the
      * description (@ref render_world::set_mesh_source), the placement
-     * (@ref render_world::set_mesh_world, which keeps @ref per_draw,
+     * (@ref render_world::set_mesh_world, which keeps @ref normal,
      * @ref mirrored and @ref world_bounds consistent with @ref world), the
      * visibility, the instance snapshot and the joint palette. The passes
      * build their draws from it and nothing else.
@@ -145,10 +144,10 @@ namespace rendering_engine
     {
         mesh_description source;
 
-        // The world matrix the geometry is placed by, and the PerDraw block
-        // (model and normal matrix) built from it.
+        // The world matrix the geometry is placed by, and its normal matrix
+        // (see @ref normal_matrix), which its draw record carries.
         core::math::mat4 world{};
-        per_draw_payload per_draw{};
+        core::math::mat4 normal{};
 
         // Whether @ref world reverses triangle winding (a negative
         // determinant), so the draw uses the material's clockwise-front-face

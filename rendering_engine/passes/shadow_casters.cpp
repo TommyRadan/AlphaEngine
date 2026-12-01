@@ -15,7 +15,7 @@
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
-#include <rendering_engine/renderables/per_draw_ubo.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
 {
@@ -32,9 +32,9 @@ namespace
     constexpr uint32_t joints_location = 4;
     constexpr uint32_t weights_location = 5;
 
-    // The slot a skinned caster's per-draw group binds at (set 1 in the
-    // skinned shadow stage).
-    constexpr uint32_t skin_slot = 1;
+    // The slot every caster pipeline reads the draw-data group at (set 1
+    // in the shadow stages).
+    constexpr uint32_t draw_slot = 1;
 
     // Locations shared with shaders/passes/shadow_alpha.vert.glsl, and the
     // texture coordinate's offset in every record a standard material
@@ -44,8 +44,8 @@ namespace
     static_assert(offsetof(assets::vertex_position_uv_normal_tangent, uv) == alpha_uv_offset);
 
     // Slot of the caster's per-material group under the alpha-tested
-    // pipeline (the light group is at 0).
-    constexpr uint32_t alpha_material_slot = 1;
+    // pipeline (the light group is at 0, the draw-data group at 1).
+    constexpr uint32_t alpha_material_slot = 2;
 
     // Whether @p item is a single draw the alpha-tested pipeline can cut
     // out: its material is alpha-tested, rigid, and has a per-material
@@ -61,6 +61,7 @@ namespace rendering_engine
 {
     instanced_shadow_pipeline create_instanced_shadow_pipeline(gpu::device& device,
                                                                gpu::bind_group_layout light_layout,
+                                                               gpu::bind_group_layout draw_layout,
                                                                const gpu::depth_state& depth,
                                                                const gpu::blend_state& blend,
                                                                const gpu::rasterizer_state& rasterizer,
@@ -99,9 +100,12 @@ namespace rendering_engine
         pipeline_descriptor.blend = blend;
         pipeline_descriptor.rasterizer = rasterizer;
         pipeline_descriptor.depth_bias = depth_bias;
-        // Only the light group: the model matrices come from the vertex
-        // stream, so there is no per-draw set.
+        // The model matrices come from the vertex stream, but the pipeline
+        // shares the other casters' layout (the light group, the draw-data
+        // group and the draw index), so switching to it disturbs no binding.
         pipeline_descriptor.bind_group_layouts.push_back(light_layout);
+        pipeline_descriptor.bind_group_layouts.push_back(draw_layout);
+        pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
         // Every shadow pass renders a depth32f shadow map alone.
         pipeline_descriptor.attachments = {gpu::attachment_formats::depth_only(gpu::texture_format::depth32_float)};
         instanced.pipeline = device.create_pipeline(pipeline_descriptor);
@@ -125,6 +129,7 @@ namespace rendering_engine
 
     skinned_shadow_pipeline create_skinned_shadow_pipeline(gpu::device& device,
                                                            gpu::bind_group_layout light_layout,
+                                                           gpu::bind_group_layout draw_layout,
                                                            const gpu::depth_state& depth,
                                                            const gpu::blend_state& blend,
                                                            const gpu::rasterizer_state& rasterizer,
@@ -134,7 +139,6 @@ namespace rendering_engine
 
         skinned.vertex_shader =
             gpu::create_library_shader_module(device, "passes/shadow_skinned.vert.glsl", gpu::shader_stage::vertex);
-        skinned.skin_layout = device.create_bind_group_layout(skinned_per_draw_layout_descriptor());
 
         // Slot 0: the skinned record's position, joint indices (four
         // uint16 values read as a uvec4) and weights; the stride comes with
@@ -159,8 +163,8 @@ namespace rendering_engine
         pipeline_descriptor.rasterizer = rasterizer;
         pipeline_descriptor.depth_bias = depth_bias;
         pipeline_descriptor.bind_group_layouts.push_back(light_layout);
-        pipeline_descriptor.bind_group_layouts.push_back(skinned.skin_layout);
-        // The caster pushes its PerDraw block, as a single draw does.
+        pipeline_descriptor.bind_group_layouts.push_back(draw_layout);
+        // The caster pushes its draw index, as a single draw does.
         pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
         // Every shadow pass renders a depth32f shadow map alone.
         pipeline_descriptor.attachments = {gpu::attachment_formats::depth_only(gpu::texture_format::depth32_float)};
@@ -176,11 +180,6 @@ namespace rendering_engine
             device.destroy(skinned.pipeline);
             skinned.pipeline = {};
         }
-        if (skinned.skin_layout.valid())
-        {
-            device.destroy(skinned.skin_layout);
-            skinned.skin_layout = {};
-        }
         if (skinned.vertex_shader.valid())
         {
             device.destroy(skinned.vertex_shader);
@@ -189,6 +188,7 @@ namespace rendering_engine
     }
 
     alpha_tested_shadow_pipeline make_alpha_tested_shadow_pipeline(gpu::bind_group_layout light_layout,
+                                                                   gpu::bind_group_layout draw_layout,
                                                                    const gpu::depth_state& depth,
                                                                    const gpu::blend_state& blend,
                                                                    const gpu::rasterizer_state& rasterizer,
@@ -196,6 +196,7 @@ namespace rendering_engine
     {
         alpha_tested_shadow_pipeline alpha{};
         alpha.light_layout = light_layout;
+        alpha.draw_layout = draw_layout;
         alpha.depth = depth;
         alpha.blend = blend;
         alpha.rasterizer = rasterizer;
@@ -241,6 +242,7 @@ namespace rendering_engine
         pipeline_descriptor.rasterizer = alpha.rasterizer;
         pipeline_descriptor.depth_bias = alpha.depth_bias;
         pipeline_descriptor.bind_group_layouts.push_back(alpha.light_layout);
+        pipeline_descriptor.bind_group_layouts.push_back(alpha.draw_layout);
         pipeline_descriptor.bind_group_layouts.push_back(alpha.material_layout);
         pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
         alpha.pipeline = device.create_pipeline(pipeline_descriptor);
@@ -292,9 +294,9 @@ namespace rendering_engine
     void shadow_caster_dispatch::draw(const draw_item& item)
     {
         // An item with a per-instance stream carries its transforms there;
-        // any other one needs its PerDraw block.
+        // any other one needs its draw record.
         const bool instanced = item.instance_buffer.valid();
-        if (!instanced && item.per_draw_push == nullptr)
+        if (!instanced && (item.draw_index == no_draw_index || !item.per_draw_bind_group.valid()))
         {
             // No model matrix to place the caster with: nothing sensible
             // could be rasterized into the map.
@@ -306,13 +308,9 @@ namespace rendering_engine
             return;
         }
 
-        // A skinned caster is posed by the joint palette its per-draw group
-        // carries; without one there is no pose to cast.
+        // A skinned caster is posed by the joint palette its record points
+        // at in the draw-data group.
         const bool skinned = !instanced && item.mat != nullptr && item.mat->is_skinned();
-        if (skinned && !item.per_draw_bind_group.valid())
-        {
-            return;
-        }
 
         // Switch pipelines only when the item kind changes; the light group
         // is re-bound with it since every pipeline takes it at slot 0.
@@ -330,6 +328,7 @@ namespace rendering_engine
             m_encoder.set_bind_group(0, m_light_bind_group, {&m_light_offset, 1});
             m_bound_pipeline = wanted;
             m_bound_material_group = {};
+            m_bound_draw_group = {};
         }
         if (alpha_tested.valid())
         {
@@ -351,13 +350,9 @@ namespace rendering_engine
         }
         else
         {
-            // The same block the scene pass pushes, and for a skinned
-            // caster the same palette group it binds.
-            push_per_draw(m_encoder, item);
-            if (skinned)
-            {
-                m_encoder.set_bind_group(skin_slot, item.per_draw_bind_group);
-            }
+            // The same record the scene pass reads, through the same
+            // draw-data group.
+            bind_per_draw(m_encoder, item, draw_slot, m_bound_draw_group);
         }
 
         if (item.index_buffer.valid())

@@ -279,10 +279,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // transitions the IBL convolution needs are implemented, so
         // the GPU prefilter path is taken.
         m_features.compute_prefilter = true;
-        // Every pipeline that draws a renderable declares the 128-byte
-        // PerDraw push-constant range. The spec guarantees
-        // min_push_constants_size bytes, so only a non-conformant device
-        // falls short, and it could create none of those pipelines.
+        // The portable binding model promises min_push_constants_size
+        // bytes of push constants. The spec guarantees as many, so only a
+        // non-conformant device falls short.
         if (limits.maxPushConstantsSize < min_push_constants_size)
         {
             LOG_FTL("Vulkan maxPushConstantsSize is %u, below the required %u bytes",

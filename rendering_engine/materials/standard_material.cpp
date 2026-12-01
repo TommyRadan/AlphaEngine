@@ -14,7 +14,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
-#include <rendering_engine/renderables/per_draw_ubo.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 
 namespace
@@ -79,9 +79,10 @@ namespace rendering_engine
         descriptor.vertex_format_without_tangents = assets::vertex_format::position_uv_normal;
         descriptor.tangent_location = tangent_location;
 
-        // No per-draw bindings for a rigid draw: the model + normal matrix
-        // are pushed (per_draw_ubo.hpp), so the per-draw layout (slot 1)
-        // is empty.
+        // The per-draw layout (slot 1) is the draw-data group every mesh
+        // draw binds: the draw records, indexed by the pushed draw index,
+        // and the joint palettes (draw_data.hpp).
+        descriptor.draw_layout = draw_data_layout_descriptor();
         descriptor.frame_layout = frame_layout;
 
         // Skinning (the SKINNED keyword): the joint indices, fetched as a
@@ -99,7 +100,6 @@ namespace rendering_engine
         descriptor.skin_attributes.push_back(
             {weights_location, 4, gpu::scalar_type::float32, static_cast<uint32_t>(offsetof(skin_vertex, weights))});
         descriptor.skinned_vertex_format = assets::vertex_format::position_uv_normal_tangent_skin;
-        descriptor.skinned_draw_layout = skinned_per_draw_layout_descriptor();
 
         // Per-material layout (slot 2): the params UBO plus the PBR
         // samplers, all owned by each instance. The layout is the same

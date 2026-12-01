@@ -119,10 +119,9 @@ namespace rendering_engine
         // template, which carries no fog code.
         void set_fog(bool fog);
 
-        // Layout renderables build their per-draw bind group
-        // against (model matrix, per-draw textures, options). Follows the
-        // bound variant: a skinning variant's layout also carries the
-        // joint-matrix storage buffer.
+        // Layout of the group bound at @ref per_draw_slot: the draw-data
+        // group of a 3D material, a UI quad group's texture group for a ui
+        // one.
         gpu::bind_group_layout per_draw_layout() const;
 
         // Whether the bound variant skins its vertices (the SKINNED keyword

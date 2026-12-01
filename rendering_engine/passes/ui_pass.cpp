@@ -11,8 +11,8 @@
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/materials/ui_material.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_state.hpp>
-#include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace rendering_engine
 {
@@ -121,6 +121,7 @@ namespace rendering_engine
         auto pass_encoder = encoder.begin_render_pass(descriptor);
 
         draw_state_tracker tracker;
+        gpu::bind_group bound_draw_group{};
         // The pass begins with the scissor over the whole target.
         const ui_scissor whole = full_scissor(m_width, m_height);
         ui_scissor scissor = whole;
@@ -143,6 +144,7 @@ namespace rendering_engine
             if (change.pipeline)
             {
                 pass_encoder->set_pipeline(pipeline);
+                bound_draw_group = {};
                 // Every pipeline built on the ui template reads the
                 // UiFrame group at slot 0; a material with some other
                 // per-frame layout gets nothing bound there by this pass.
@@ -156,10 +158,9 @@ namespace rendering_engine
                 pass_encoder->set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
             }
 
-            // The per-draw data pushed or bound, as in the scene pass: a
-            // quad group's texture group here; a draw without per-draw
-            // resources records nothing.
-            bind_per_draw(*pass_encoder, item, item.mat->per_draw_slot());
+            // The per-draw group bound, as in the scene pass: a quad group's
+            // texture group here; a draw without one records nothing.
+            bind_per_draw(*pass_encoder, item, item.mat->per_draw_slot(), bound_draw_group);
             pass_encoder->set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);
             if (item.index_buffer.valid())
             {

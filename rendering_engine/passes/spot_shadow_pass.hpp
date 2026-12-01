@@ -36,8 +36,8 @@ namespace rendering_engine
      * fragment shaders sample it to occlude that light's contribution.
      *
      * Like @ref shadow_pass and @ref point_shadow_pass it culls the
-     * frame's mesh draws (@ref frame_context::scene_draws) and pushes the
-     * PerDraw block each carries (or, for an instanced batch, reads its
+     * frame's mesh draws (@ref frame_context::scene_draws) and reads the
+     * draw record each points at (or, for an instanced batch, reads its
      * per-instance transform stream through the instanced pipeline twin, and
      * poses a skinned one by its joint palette through the skinned twin),
      * so every mesh proxy casts with no per-proxy wiring; only the
@@ -114,9 +114,11 @@ namespace rendering_engine
         skinned_shadow_pipeline m_skinned{};
 
         // Per-light bind group (slot 0): the light-space view-projection
-        // matrix at binding 0. The per-draw model matrix is each caster's
-        // pushed PerDraw block.
+        // matrix at binding 0. The model matrix is each caster's draw
+        // record, read through the draw-data group at slot 1.
         gpu::bind_group_layout m_light_layout{};
+        // The draw-data group's layout (slot 1 of every caster pipeline).
+        gpu::bind_group_layout m_draw_layout{};
         // Over the device's upload buffer, bound with this frame's
         // view-projection block at m_light_offset.
         gpu::bind_group m_light_bind_group{};

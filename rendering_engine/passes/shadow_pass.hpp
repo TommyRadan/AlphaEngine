@@ -50,8 +50,8 @@ namespace rendering_engine
      * to unshadowed lighting.
      *
      * The pass culls the same mesh draws as the @ref scene_pass
-     * (@ref frame_context::scene_draws) and pushes the same PerDraw block
-     * each carries, so every mesh proxy casts without any per-proxy
+     * (@ref frame_context::scene_draws) and reads the same draw record
+     * each points at, so every mesh proxy casts without any per-proxy
      * wiring; only the depth-only pipeline (vertex stage only, rasteriser
      * depth bias against acne) and the light-space matrices differ.
      * Instanced batches cast through the instanced twin of that pipeline,
@@ -147,9 +147,12 @@ namespace rendering_engine
 
         // The light bind group (slot 0): a cascade's light-space
         // view-projection at binding 0, read from the device's upload
-        // buffer at that cascade's offset in m_light_offsets. The per-draw
-        // model matrix is each caster's pushed PerDraw block.
+        // buffer at that cascade's offset in m_light_offsets. The model
+        // matrix is each caster's draw record, read through the draw-data
+        // group at slot 1.
         gpu::bind_group_layout m_light_layout{};
+        // The draw-data group's layout (slot 1 of every caster pipeline).
+        gpu::bind_group_layout m_draw_layout{};
         gpu::bind_group m_light_bind_group{};
         std::array<uint32_t, max_shadow_cascades> m_light_offsets{};
 

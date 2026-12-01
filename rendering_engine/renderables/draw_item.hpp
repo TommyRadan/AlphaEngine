@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 #include <rendering_engine/gpu/handle.hpp>
@@ -14,7 +15,6 @@
 namespace rendering_engine
 {
     struct material;
-    struct per_draw_payload;
 
     // The render queue a draw item's @ref draw_item::sort_key buckets it
     // into: opaque draws sort front-to-back so the depth test rejects
@@ -139,17 +139,16 @@ namespace rendering_engine
     // is its record size. Used together with @ref indirect_buffer by an
     // instanced mesh proxy (see @ref instanced_mesh).
     //
-    // @ref per_draw_push, when set, is the draw's PerDraw block (see
-    // per_draw_ubo.hpp): the pass pushes it right before the draw as
-    // push constants. It points at the block a mesh proxy carries, which
-    // stays put until the frame ends, so it stays valid while the frame
-    // records from the list it was collected into (the depth pre-pass and
-    // the scene pass share one); the bytes are copied when pushed.
+    // @ref draw_index, unless @ref no_draw_index, is the index of the
+    // draw's record in the frame's draw-data buffer (see draw_data.hpp):
+    // the pass pushes it right before the draw as push constants, and the
+    // shader reads the model matrix, the normal matrix, the previous
+    // model matrix and the joint palettes from that record.
     //
     // @ref per_draw_bind_group, when valid, is bound at the material's
-    // per-draw slot: a UI quad group's texture group, or a skinned draw's
-    // private group carrying its joint palette. A rigid 3D draw has none.
-    // @ref bind_per_draw records the push and the group.
+    // per-draw slot: the frame's draw-data group for a mesh draw, a UI
+    // quad group's texture group for a UI draw. @ref bind_per_draw records
+    // the push and the group.
     //
     // @ref first_index and @ref vertex_offset address a sub-range of the
     // bound geometry, so several meshes can live in one vertex / index
@@ -166,8 +165,9 @@ namespace rendering_engine
         gpu::buffer indirect_buffer{};
         gpu::buffer instance_buffer{};
         gpu::bind_group per_draw_bind_group{};
-        // The PerDraw block the pass pushes, or null; see above.
-        const per_draw_payload* per_draw_push{nullptr};
+        // The index of the draw's record the pass pushes, or none; see
+        // above.
+        uint32_t draw_index{std::numeric_limits<uint32_t>::max()};
         uint32_t vertex_count{0};
         uint32_t index_count{0};
         uint32_t vertex_stride{0};

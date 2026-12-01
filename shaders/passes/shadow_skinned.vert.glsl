@@ -5,10 +5,10 @@
 
 // Depth-only stage for skinned casters, shared by the directional shadow
 // pass, each face of the omni shadow pass and the spot shadow pass. The
-// skinned twin of shadow.vert.glsl: the vertex is moved by the joint
-// palette of the caster's per-draw group (set 1) exactly as the standard
+// skinned twin of shadow.vert.glsl: the vertex is moved by the caster's
+// joint palette in the draw-data group (set 1) exactly as the standard
 // material's SKINNED variant moves it (include/per_draw.glsl), then placed
-// by the pushed model matrix, so the shadow matches the drawn pose.
+// by its model matrix, so the shadow matches the drawn pose.
 
 #define SKINNED
 #include "include/per_draw.glsl"

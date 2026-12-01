@@ -21,8 +21,8 @@
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_state.hpp>
-#include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace rendering_engine
 {
@@ -772,6 +772,7 @@ namespace rendering_engine
     void scene_pass::dispatch(gpu::render_pass_encoder& pass_encoder, draw_phase phase, size_t first, size_t last) const
     {
         draw_state_tracker tracker;
+        gpu::bind_group bound_draw_group{};
         bool first_iter = true;
         for (size_t i = first; i < last && i < m_items.size(); ++i)
         {
@@ -795,6 +796,7 @@ namespace rendering_engine
             if (change.pipeline)
             {
                 pass_encoder.set_pipeline(pipeline);
+                bound_draw_group = {};
 
                 // Per-frame bind group bound once per walk after the
                 // first pipeline change; the binding sticks across
@@ -814,12 +816,11 @@ namespace rendering_engine
                 pass_encoder.set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
             }
 
-            // Instanced draws keep their per-instance data in a vertex
-            // stream (slot 1), not a PerDraw block, so the per-draw data is
-            // optional. A mesh proxy's block is pushed, in the pre-pass as in
-            // the shading pass, and a skinned one also binds its
-            // joint-palette group.
-            bind_per_draw(pass_encoder, item, item.mat->per_draw_slot());
+            // The draw's index into the frame's draw records is pushed, in
+            // the pre-pass as in the shading pass, and the draw-data group
+            // bound when the walk has not bound it yet. Instanced draws keep
+            // their per-instance data in a vertex stream (slot 1).
+            bind_per_draw(pass_encoder, item, item.mat->per_draw_slot(), bound_draw_group);
             pass_encoder.set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);
             if (item.instance_buffer.valid())
             {

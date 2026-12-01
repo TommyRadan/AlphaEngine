@@ -170,7 +170,7 @@ namespace rendering_engine
 
     gpu::bind_group_layout material::per_draw_layout() const
     {
-        return m_template->per_draw_layout(m_key.keywords);
+        return m_template->per_draw_layout();
     }
 
     bool material::is_skinned() const
