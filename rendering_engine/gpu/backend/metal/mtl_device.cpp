@@ -134,6 +134,8 @@ namespace rendering_engine::gpu::backend::metal
         m_features.depth_bias_clamp = true;
         m_features.independent_blend = true;
         m_features.debug_labels = true;
+        // Compute writes cube-map mip levels through a view of each level.
+        m_features.compute_prefilter = true;
 
         m_limits = {};
         m_limits.max_texture_size_2d = 16384;

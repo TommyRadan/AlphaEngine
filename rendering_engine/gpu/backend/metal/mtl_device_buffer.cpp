@@ -182,6 +182,7 @@ namespace rendering_engine::gpu::backend::metal
     {
         if (m_transfer_blit == nullptr)
         {
+            NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
             if (m_transfer_commands == nullptr)
             {
                 m_transfer_commands = m_queue->commandBuffer();
@@ -190,6 +191,7 @@ namespace rendering_engine::gpu::backend::metal
             }
             m_transfer_blit = m_transfer_commands->blitCommandEncoder();
             m_transfer_blit->retain();
+            pool->release();
         }
         return m_transfer_blit;
     }
