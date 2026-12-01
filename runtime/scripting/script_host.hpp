@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include <runtime/scheduler.hpp>
@@ -80,6 +81,21 @@ namespace runtime
          * also while the game is paused, since a load replaces scenes that
          * may be in the middle of a walk when it is asked for.
          *
+         * **The debugger.** In tools builds, with
+         * @c scripting_settings::debugger_port set, the host listens on that
+         * port of the loopback interface for an editor speaking the Debug
+         * Adapter Protocol (runtime/scripting/script_debugger.hpp): it can
+         * set breakpoints, stop on script errors, step, and inspect and
+         * evaluate in the frames of a stop. The client is served once a frame
+         * by a system of the @c update stage (also while paused), and from
+         * inside a stop until it resumes, which holds the whole engine. With
+         * @c scripting_settings::debugger_wait, @ref init waits for an editor
+         * to attach before it returns. An editor connects to
+         * @c 127.0.0.1:<port> as a DAP server: VS Code through a launch
+         * configuration's @c debugServer property (with a Lua debug type
+         * installed, so it skips that type's own adapter), Neovim through
+         * nvim-dap's @c server adapter.
+         *
          * **Budgets.** One call into a script — a hook, or a script's
          * top-level code as it loads — may run at most
          * @c scripting_settings::instruction_budget Lua instructions, counted
@@ -103,9 +119,16 @@ namespace runtime
         /** @brief The Lua side, or @c nullptr outside @ref init / @ref quit. */
         state* get_state() noexcept;
 
+        /** @brief The port the script debugger listens on; 0 when there is none. */
+        std::uint16_t debugger_port() const noexcept;
+
+        /** @brief Whether an editor is attached to the script debugger (connected, and done configuring it). */
+        bool debugger_attached() const noexcept;
+
     private:
         std::unique_ptr<state> m_state;
         system_registration m_reload_poll;
         system_registration m_scene_loads;
+        system_registration m_debugger_poll;
     };
 } // namespace runtime

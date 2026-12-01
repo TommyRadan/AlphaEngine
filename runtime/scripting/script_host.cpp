@@ -78,14 +78,22 @@ namespace
         return grown;
     }
 
-    // The instruction-count hook: stops the running call once it has spent its budget. luaL_error adds the
-    // file and line the script was at.
-    void count_instructions(lua_State* state, lua_Debug* /*event*/)
+    // The debug hook: an instruction count stops the running call once it has spent its budget (luaL_error adds
+    // the file and line the script was at); a line goes to the debugger.
+    void debug_hook(lua_State* state, lua_Debug* event)
     {
         void* user_data = nullptr;
         lua_getallocf(state, &user_data);
         auto& budget = *static_cast<scripting::script_budget*>(user_data);
-        if (!budget.armed || budget.instruction_limit == 0)
+        if (event->event == LUA_HOOKLINE)
+        {
+            if (budget.debugger != nullptr)
+            {
+                budget.debugger->on_line(state, event);
+            }
+            return;
+        }
+        if (event->event != LUA_HOOKCOUNT || !budget.armed || budget.instruction_limit == 0)
         {
             return;
         }
@@ -148,6 +156,14 @@ namespace
                 lua_replace(state, 1);
             }
             break;
+        }
+
+        // A debugger asked to stop on errors stops here, with the stack the error was raised in still intact.
+        void* user_data = nullptr;
+        lua_getallocf(state, &user_data);
+        if (auto* debugger = static_cast<scripting::script_budget*>(user_data)->debugger)
+        {
+            debugger->on_error(state, lua_tostring(state, 1));
         }
 
         luaL_traceback(state, state, lua_tostring(state, 1), 1);
@@ -380,6 +396,16 @@ namespace
         return "lua hook";
     }
 } // namespace
+
+void runtime::scripting::install_hook(lua_State* main, const script_budget& budget)
+{
+    int mask = budget.instruction_limit != 0 ? LUA_MASKCOUNT : 0;
+    if (budget.debugger != nullptr && budget.debugger->wants_line_events())
+    {
+        mask |= LUA_MASKLINE;
+    }
+    lua_sethook(main, mask != 0 ? &debug_hook : nullptr, mask, k_hook_interval);
+}
 
 void runtime::scripting::raise(const std::string& message)
 {
@@ -964,11 +990,8 @@ void runtime::script_host::init(const engine_services& services)
         .memory_limit = static_cast<std::size_t>(limits.memory_limit_mb) << 20,
     });
     sol::state& lua = m_state->lua;
-    if (limits.instruction_budget != 0)
-    {
-        // Coroutines a script creates inherit the hook.
-        lua_sethook(lua.lua_state(), &count_instructions, LUA_MASKCOUNT, k_hook_interval);
-    }
+    // Coroutines a script creates inherit the hook.
+    scripting::install_hook(lua.lua_state(), m_state->budget);
 
     // A small, safe library: nothing that reaches the file system or the
     // process (io, os, package), no debug library, and no way to run a file
@@ -1017,6 +1040,42 @@ void runtime::script_host::init(const engine_services& services)
         },
         system_options{.order = engine_order::script_scene_loads, .while_paused = true});
 
+    if (limits.debugger_port != 0)
+    {
+#if defined(ALPHAENGINE_TOOLS)
+        auto debugger = std::make_unique<scripting::script_debugger>(raw, m_state->budget);
+        std::string error;
+        if (debugger->listen(static_cast<std::uint16_t>(limits.debugger_port), &error))
+        {
+            LOG_INF("Script debugger listening on 127.0.0.1:%u (Debug Adapter Protocol)", limits.debugger_port);
+            m_state->budget.debugger = debugger.get();
+            m_state->debugger = std::move(debugger);
+            // A tool: serves the editor once a frame, also while the game is paused.
+            m_debugger_poll = systems.add(
+                stage::update,
+                "script_debugger",
+                [this](const frame_time&)
+                {
+                    if (m_state && m_state->debugger)
+                    {
+                        m_state->debugger->poll(0);
+                    }
+                },
+                system_options{.order = engine_order::script_reload, .while_paused = true});
+            if (limits.debugger_wait)
+            {
+                m_state->debugger->wait_for_client();
+            }
+        }
+        else
+        {
+            LOG_WRN("The script debugger cannot listen on port %u: %s", limits.debugger_port, error.c_str());
+        }
+#else
+        LOG_WRN("The script debugger is in tools builds only; scripting.debugger_port is ignored");
+#endif
+    }
+
     if constexpr (k_hot_reload)
     {
         // A tool, not game logic: it counts real time and keeps polling
@@ -1040,11 +1099,14 @@ void runtime::script_host::quit()
     LOG_INF("Quit Script Host");
     m_reload_poll.reset();
     m_scene_loads.reset();
+    m_debugger_poll.reset();
     if (!m_state)
     {
         return;
     }
     m_state->bus_subscriptions.clear();
+    m_state->budget.debugger = nullptr;
+    m_state->debugger.reset();
     // Normally none is left: the scenes, and every behaviour in them, are
     // gone by now. One that is still alive lets go of the Lua state here and
     // stays idle.
@@ -1065,4 +1127,14 @@ void runtime::script_host::quit()
 runtime::script_host::state* runtime::script_host::get_state() noexcept
 {
     return m_state.get();
+}
+
+std::uint16_t runtime::script_host::debugger_port() const noexcept
+{
+    return m_state && m_state->debugger ? m_state->debugger->port() : std::uint16_t{0};
+}
+
+bool runtime::script_host::debugger_attached() const noexcept
+{
+    return m_state && m_state->debugger && m_state->debugger->attached();
 }

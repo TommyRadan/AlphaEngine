@@ -121,14 +121,28 @@ namespace runtime
                 .with_help("  --script-memory-limit <MiB>\n"
                            "                           most memory the Lua state may hold (0 = no limit; "
                            "default 256)\n");
+            section.add_count("debugger_port", &scripting_settings::debugger_port, 0u, 65'535u)
+                .with_env("ALPHAENGINE_SCRIPT_DEBUGGER_PORT")
+                .with_cli("--script-debugger-port")
+                .with_help("  --script-debugger-port <port>\n"
+                           "                           loopback port the script debugger (Debug Adapter Protocol) "
+                           "listens on; tools builds only (0 = off; default 0)\n");
+            section.add_flag("debugger_wait", &scripting_settings::debugger_wait)
+                .with_env("ALPHAENGINE_SCRIPT_DEBUGGER_WAIT")
+                .with_cli("--script-debugger-wait", core::settings_cli_style::presence)
+                .with_help("  --script-debugger-wait     wait at start-up until an editor attaches to the script "
+                           "debugger\n");
             section.set_log_resolved(
                 [](const scripting_settings& s)
                 {
-                    LOG_INF("Scripting settings resolved: instruction_budget=%u%s memory_limit=%u MiB%s",
+                    LOG_INF("Scripting settings resolved: instruction_budget=%u%s memory_limit=%u MiB%s "
+                            "debugger_port=%u%s",
                             s.instruction_budget,
                             s.instruction_budget == 0 ? " (no limit)" : "",
                             s.memory_limit_mb,
-                            s.memory_limit_mb == 0 ? " (no limit)" : "");
+                            s.memory_limit_mb == 0 ? " (no limit)" : "",
+                            s.debugger_port,
+                            s.debugger_port == 0 ? " (off)" : (s.debugger_wait ? " (waits for an editor)" : ""));
                 });
         }
 
