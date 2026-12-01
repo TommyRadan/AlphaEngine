@@ -20,6 +20,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_command_encoder.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_overlay_renderer.hpp>
+#include <rendering_engine/gpu/backend/metal/mtl_translate.hpp>
 
 namespace rendering_engine::gpu::backend::metal
 {
@@ -28,13 +29,6 @@ namespace rendering_engine::gpu::backend::metal
         // Offsets a buffer binding takes: Metal needs 256 bytes for a
         // constant buffer offset on every Mac GPU family.
         constexpr uint32_t k_buffer_offset_alignment = 256;
-
-        // The swapchain's colour format: an 8-bit UNORM layer the tonemap
-        // gamma-encodes into, as the Vulkan backend prefers.
-        constexpr MTL::PixelFormat k_drawable_format = MTL::PixelFormatBGRA8Unorm;
-
-        // The depth plane of the swapchain target.
-        constexpr MTL::PixelFormat k_swapchain_depth_format = MTL::PixelFormatDepth32Float;
 
         // A property of CAMetalLayer that metal-cpp does not wrap, set
         // through the Objective-C runtime.
@@ -125,7 +119,7 @@ namespace rendering_engine::gpu::backend::metal
             throw std::runtime_error{"metal: the window's Metal view has no layer"};
         }
         m_layer->setDevice(m_device);
-        m_layer->setPixelFormat(k_drawable_format);
+        m_layer->setPixelFormat(drawable_pixel_format);
         m_layer->setFramebufferOnly(true);
         set_layer_flag(m_layer, "setDisplaySyncEnabled:", surface.vsync);
 
@@ -196,6 +190,9 @@ namespace rendering_engine::gpu::backend::metal
         set_debug_name(m_upload_buffer, "upload ring");
         m_upload_ring = upload_ring{upload_size, m_frames_in_flight};
 
+        create_placeholders();
+        open_archive();
+
         m_frame_number = 0;
         m_frame_slot = 0;
         m_initialized = true;
@@ -213,21 +210,25 @@ namespace rendering_engine::gpu::backend::metal
             return;
         }
         const autorelease_scope pool;
+        flush_transfers();
         wait_idle();
+        save_archive();
         m_upload_buffer = {};
         m_upload_mapped = nullptr;
-        m_buffers.for_each(
-            [](mtl_buffer& record)
-            {
-                if (record.buffer != nullptr)
-                {
-                    record.buffer->release();
-                }
-            });
+        // What callers leaked goes with the device.
+        m_bind_groups.for_each([this](mtl_bind_group& record) { release_deferred(record.arguments); });
+        m_pipelines.for_each([this](mtl_pipeline& record) { release_pipeline(record); });
+        m_textures.for_each([this](mtl_texture& record) { release_texture(record); });
+        m_buffers.for_each([this](mtl_buffer& record) { release_deferred(record.buffer); });
+        m_memory_heaps.for_each([this](mtl_memory_heap& record) { release_deferred(record.heap); });
         m_buffers.clear();
         m_mesh_bytes = 0;
         m_buffer_bytes = 0;
         m_textures.clear();
+        m_render_target_bytes = 0;
+        m_texture_bytes = 0;
+        m_heap_bytes = 0;
+        m_placeholders = {};
         m_render_targets.clear();
         m_samplers.clear();
         m_shader_modules.clear();
@@ -236,7 +237,14 @@ namespace rendering_engine::gpu::backend::metal
         m_bind_groups.clear();
         m_query_sets.clear();
         m_memory_heaps.clear();
-        release_completed(m_frame_number);
+        m_prewarm.clear();
+        release_completed(~uint64_t{0});
+        m_sampler_cache.clear([](uint64_t native) { reinterpret_cast<MTL::SamplerState*>(native)->release(); });
+        for (auto& [source, library] : m_libraries)
+        {
+            library->release();
+        }
+        m_libraries.clear();
         if (m_drawable != nullptr)
         {
             m_drawable->release();
@@ -313,6 +321,8 @@ namespace rendering_engine::gpu::backend::metal
 
     void mtl_device::commit(MTL::CommandBuffer* command_buffer)
     {
+        // Uploads queued before this command buffer run ahead of it.
+        flush_transfers();
         command_buffer->addCompletedHandler([](MTL::CommandBuffer* completed) { report_completion(completed); });
         command_buffer->commit();
         command_buffer->retain();
@@ -359,6 +369,7 @@ namespace rendering_engine::gpu::backend::metal
             const std::lock_guard lock{m_upload_mutex};
             m_upload_ring.begin_frame(m_frame_slot);
         }
+        m_compile_stats.compiled_while_recording_this_frame = 0;
         m_frame_open = true;
     }
 
@@ -462,7 +473,7 @@ namespace rendering_engine::gpu::backend::metal
             return;
         }
         MTL::TextureDescriptor* const descriptor =
-            MTL::TextureDescriptor::texture2DDescriptor(k_swapchain_depth_format, m_width, m_height, false);
+            MTL::TextureDescriptor::texture2DDescriptor(swapchain_depth_pixel_format, m_width, m_height, false);
         descriptor->setStorageMode(MTL::StorageModePrivate);
         descriptor->setUsage(MTL::TextureUsageRenderTarget);
         m_swapchain_depth = m_device->newTexture(descriptor);
@@ -546,8 +557,8 @@ namespace rendering_engine::gpu::backend::metal
         case texture_format::rgba8_srgb:
             return sample_copy | texture_usage_render_attachment;
         case texture_format::rgb8_unorm:
-            // Metal has no 24-bit format.
-            return 0;
+            // Stored as RGBA8, its texels widened on upload.
+            return texture_usage_sampled | texture_usage_copy_dst;
         case texture_format::depth24:
         case texture_format::depth32_float:
         case texture_format::depth24_stencil8:
@@ -568,163 +579,14 @@ namespace rendering_engine::gpu::backend::metal
         return 0;
     }
 
-    // -- Buffers ---------------------------------------------------------------
-
-    buffer mtl_device::create_buffer(const buffer_descriptor& descriptor)
-    {
-        if (descriptor.size == 0)
-        {
-            LOG_ERR("metal: create_buffer with a zero size");
-            return {};
-        }
-        const autorelease_scope pool;
-        mtl_buffer record{};
-        record.size = descriptor.size;
-        record.usage = descriptor.usage;
-        record.hint = descriptor.hint;
-        record.buffer = m_device->newBuffer(descriptor.size, MTL::ResourceStorageModeShared);
-        if (record.buffer == nullptr)
-        {
-            LOG_ERR("metal: a buffer of %zu bytes could not be created", descriptor.size);
-            return {};
-        }
-        if (descriptor.initial_data != nullptr)
-        {
-            std::memcpy(record.buffer->contents(), descriptor.initial_data, descriptor.size);
-        }
-        else
-        {
-            std::memset(record.buffer->contents(), 0, descriptor.size);
-        }
-        (categorize_buffer(record.usage) == buffer_memory_category::mesh ? m_mesh_bytes : m_buffer_bytes) +=
-            record.size;
-        return buffer{m_buffers.insert(record)};
-    }
-
-    void mtl_device::destroy(buffer handle)
-    {
-        if (mtl_buffer* record = m_buffers.lookup(handle.id); record != nullptr)
-        {
-            (categorize_buffer(record->usage) == buffer_memory_category::mesh ? m_mesh_bytes : m_buffer_bytes) -=
-                record->size;
-            release_deferred(record->buffer);
-            m_buffers.remove(handle.id);
-        }
-    }
-
-    void mtl_device::set_debug_name(buffer handle, const char* name)
-    {
-        const mtl_buffer* record = m_buffers.lookup(handle.id);
-        if (record == nullptr || record->buffer == nullptr || name == nullptr)
-        {
-            return;
-        }
-        const autorelease_scope pool;
-        record->buffer->setLabel(NS::String::string(name, NS::UTF8StringEncoding));
-    }
-
-    void mtl_device::write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset)
-    {
-        const mtl_buffer* record = m_buffers.lookup(buffer_handle.id);
-        if (record == nullptr || record->buffer == nullptr)
-        {
-            LOG_ERR("metal: write_buffer to an unknown buffer");
-            return;
-        }
-        if (offset > record->size || size > record->size - offset)
-        {
-            LOG_ERR("metal: write_buffer of %zu bytes at %zu past the end of a %zu-byte buffer",
-                    size,
-                    offset,
-                    record->size);
-            return;
-        }
-        std::memcpy(static_cast<std::byte*>(record->buffer->contents()) + offset, data, size);
-    }
-
-    bool mtl_device::read_buffer(buffer buffer_handle, void* out, size_t size, size_t offset)
-    {
-        const mtl_buffer* record = m_buffers.lookup(buffer_handle.id);
-        if (record == nullptr || record->buffer == nullptr || record->hint != buffer_usage_hint::stream_data ||
-            offset > record->size || size > record->size - offset)
-        {
-            return false;
-        }
-        std::memcpy(out, static_cast<const std::byte*>(record->buffer->contents()) + offset, size);
-        return true;
-    }
-
-    upload_allocation mtl_device::allocate_upload(size_t size)
-    {
-        if (m_upload_mapped == nullptr)
-        {
-            return {};
-        }
-        const std::lock_guard lock{m_upload_mutex};
-        const std::optional<size_t> offset = m_upload_ring.allocate(size, k_buffer_offset_alignment);
-        if (!offset.has_value())
-        {
-            static bool logged = false;
-            if (!logged)
-            {
-                logged = true;
-                LOG_ERR("metal: the upload ring (%zu bytes) is full", m_upload_ring.capacity());
-            }
-            return {};
-        }
-        return upload_allocation{m_upload_buffer, *offset, size, m_upload_mapped + *offset};
-    }
-
-    buffer mtl_device::upload_buffer() const noexcept
-    {
-        return m_upload_buffer;
-    }
-
-    // -- Textures --------------------------------------------------------------
-
-    texture mtl_device::create_texture(const texture_descriptor& descriptor)
-    {
-        if (descriptor.width == 0 || descriptor.height == 0)
-        {
-            LOG_ERR("metal: create_texture with a zero extent");
-            return {};
-        }
-        return texture{m_textures.insert({descriptor})};
-    }
-
-    texture_memory_requirements mtl_device::texture_memory(const texture_descriptor& descriptor)
-    {
-        const uint32_t layers = effective_array_layers(descriptor.dimension, descriptor.array_layers);
-        const uint32_t depth = descriptor.dimension == texture_dimension::d3 ? descriptor.depth : 1u;
-        uint64_t size = 0;
-        const uint32_t levels = effective_mip_level_count(descriptor);
-        for (uint32_t level = 0; level < levels; ++level)
-        {
-            size += texture_image_bytes(descriptor.format,
-                                        std::max(descriptor.width >> level, 1u),
-                                        std::max(descriptor.height >> level, 1u),
-                                        std::max(depth >> level, 1u));
-        }
-        texture_memory_requirements requirements{};
-        requirements.size = size * layers * std::max(descriptor.sample_count, 1u);
-        requirements.alignment = 65536;
-        requirements.memory_type_bits = 1;
-        return requirements;
-    }
-
-    memory_heap mtl_device::create_memory_heap(const memory_heap_descriptor& descriptor)
-    {
-        return memory_heap{m_memory_heaps.insert({descriptor.size})};
-    }
-
-    void mtl_device::destroy(memory_heap handle)
-    {
-        m_memory_heaps.remove(handle.id);
-    }
+    // -- Memory ---------------------------------------------------------------
 
     memory_usage mtl_device::memory_stats() const
     {
         memory_usage usage{};
+        usage.render_target_bytes = m_render_target_bytes;
+        usage.texture_bytes = m_texture_bytes;
+        usage.heap_bytes = m_heap_bytes;
         usage.mesh_bytes = m_mesh_bytes;
         usage.buffer_bytes = m_buffer_bytes;
         if (m_device != nullptr)
@@ -737,215 +599,6 @@ namespace rendering_engine::gpu::backend::metal
             usage.driver_budget = true;
         }
         return usage;
-    }
-
-    void mtl_device::destroy(texture handle)
-    {
-        m_textures.remove(handle.id);
-    }
-
-    void mtl_device::write_texture(texture /*texture_handle*/, const void* /*data*/, size_t /*size*/) {}
-
-    bool mtl_device::write_texture_region(texture texture_handle,
-                                          const texture_write_region& /*region*/,
-                                          const void* /*data*/,
-                                          size_t /*size*/)
-    {
-        return m_textures.lookup(texture_handle.id) != nullptr;
-    }
-
-    bool mtl_device::read_texture(texture /*texture_handle*/,
-                                  const texture_copy_region& /*region*/,
-                                  void* /*out*/,
-                                  size_t /*size*/)
-    {
-        LOG_ERR("metal: read_texture is not available on this device yet");
-        return false;
-    }
-
-    void mtl_device::write_texture_3d(texture /*texture_handle*/, const void* /*data*/, size_t /*size*/) {}
-
-    void
-    mtl_device::write_cube_face(texture /*texture_handle*/, cube_face /*face*/, const void* /*data*/, size_t /*size*/)
-    {
-    }
-
-    void mtl_device::generate_mipmaps(texture /*texture_handle*/) {}
-
-    void mtl_device::set_texture_anisotropy(float level)
-    {
-        m_anisotropy = std::clamp(level, 1.0f, m_limits.max_anisotropy);
-    }
-
-    sampler mtl_device::create_sampler(const sampler_descriptor& descriptor)
-    {
-        return sampler{m_samplers.insert({descriptor})};
-    }
-
-    void mtl_device::destroy(sampler handle)
-    {
-        m_samplers.remove(handle.id);
-    }
-
-    // -- Render targets --------------------------------------------------------
-
-    render_target mtl_device::create_render_target(const render_target_descriptor& descriptor)
-    {
-        if (const char* problem = validate_render_target_descriptor(descriptor); problem != nullptr)
-        {
-            LOG_ERR("metal: create_render_target: %s", problem);
-            return {};
-        }
-        mtl_render_target record{};
-        record.descriptor = descriptor;
-        const uint32_t layers = render_target_layer_count(descriptor);
-        auto allocate = [&](attachment_desc& attachment, bool depth)
-        {
-            if (attachment.texture.valid())
-            {
-                return;
-            }
-            texture_descriptor texture_desc{};
-            texture_desc.dimension = descriptor.dimension;
-            texture_desc.format = attachment.format;
-            texture_desc.width = descriptor.width;
-            texture_desc.height = descriptor.height;
-            texture_desc.array_layers = layers;
-            texture_desc.sample_count = descriptor.sample_count;
-            texture_desc.usage = texture_usage_default | texture_usage_render_attachment;
-            texture_desc.mipmap_filter = mipmap_mode::none;
-            if (depth)
-            {
-                texture_desc.min_filter = filter_mode::nearest;
-                texture_desc.mag_filter = filter_mode::nearest;
-            }
-            texture_desc.address_u = address_mode::clamp_edge;
-            texture_desc.address_v = address_mode::clamp_edge;
-            texture_desc.address_w = address_mode::clamp_edge;
-            attachment.texture = create_texture(texture_desc);
-            record.owned.push_back(attachment.texture);
-        };
-        for (attachment_desc& attachment : record.descriptor.color)
-        {
-            allocate(attachment, false);
-        }
-        if (record.descriptor.with_depth)
-        {
-            allocate(record.descriptor.depth, true);
-        }
-        return render_target{m_render_targets.insert(std::move(record))};
-    }
-
-    void mtl_device::destroy(render_target handle)
-    {
-        if (is_swapchain(handle))
-        {
-            return;
-        }
-        if (mtl_render_target* record = m_render_targets.lookup(handle.id); record != nullptr)
-        {
-            for (const texture owned : record->owned)
-            {
-                destroy(owned);
-            }
-            m_render_targets.remove(handle.id);
-        }
-    }
-
-    texture mtl_device::render_target_color_texture(render_target handle, uint32_t index)
-    {
-        const mtl_render_target* record = m_render_targets.lookup(handle.id);
-        if (record == nullptr || record->swapchain || index >= record->descriptor.color.size())
-        {
-            return {};
-        }
-        return record->descriptor.color[index].texture;
-    }
-
-    texture mtl_device::render_target_depth_texture(render_target handle)
-    {
-        const mtl_render_target* record = m_render_targets.lookup(handle.id);
-        if (record == nullptr || record->swapchain || !record->descriptor.with_depth)
-        {
-            return {};
-        }
-        return record->descriptor.depth.texture;
-    }
-
-    // -- Shaders, layouts, pipelines and bind groups ---------------------------
-
-    shader_module mtl_device::create_shader_module(const shader_module_descriptor& descriptor)
-    {
-        if (descriptor.spirv.empty())
-        {
-            LOG_ERR("metal: create_shader_module with no SPIR-V");
-            return {};
-        }
-        return shader_module{m_shader_modules.insert({descriptor.stage})};
-    }
-
-    void mtl_device::destroy(shader_module handle)
-    {
-        m_shader_modules.remove(handle.id);
-    }
-
-    bind_group_layout mtl_device::create_bind_group_layout(const bind_group_layout_descriptor& descriptor)
-    {
-        return bind_group_layout{m_bind_group_layouts.insert({descriptor.entries})};
-    }
-
-    void mtl_device::destroy(bind_group_layout handle)
-    {
-        m_bind_group_layouts.remove(handle.id);
-    }
-
-    pipeline mtl_device::create_pipeline(const pipeline_descriptor& descriptor)
-    {
-        if (!descriptor.vertex_shader.valid())
-        {
-            LOG_ERR("metal: create_pipeline without a vertex shader");
-            return {};
-        }
-        return pipeline{m_pipelines.insert({false})};
-    }
-
-    pipeline mtl_device::create_compute_pipeline(const compute_pipeline_descriptor& descriptor)
-    {
-        if (!descriptor.compute_shader.valid())
-        {
-            LOG_ERR("metal: create_compute_pipeline without a compute shader");
-            return {};
-        }
-        return pipeline{m_pipelines.insert({true})};
-    }
-
-    void mtl_device::destroy(pipeline handle)
-    {
-        m_pipelines.remove(handle.id);
-    }
-
-    void mtl_device::prewarm_attachment_formats(const attachment_formats& /*formats*/) {}
-
-    void mtl_device::set_pipeline_compile_jobs(core::job_pool* /*jobs*/) {}
-
-    pipeline_compile_stats mtl_device::compile_stats() const
-    {
-        return {};
-    }
-
-    bind_group mtl_device::create_bind_group(const bind_group_descriptor& descriptor)
-    {
-        if (m_bind_group_layouts.lookup(descriptor.layout.id) == nullptr)
-        {
-            LOG_ERR("metal: create_bind_group with an unknown layout");
-            return {};
-        }
-        return bind_group{m_bind_groups.insert({descriptor.layout})};
-    }
-
-    void mtl_device::destroy(bind_group handle)
-    {
-        m_bind_groups.remove(handle.id);
     }
 
     // -- Queries ---------------------------------------------------------------

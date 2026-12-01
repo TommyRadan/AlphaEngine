@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file mtl_device_buffer.cpp
+ * @brief Buffers, the transfer batch and the per-frame upload ring of the Metal device.
+ *
+ * A @c stream_data buffer, which the host writes in place and reads
+ * back, is in shared memory. Every other buffer is in private memory and
+ * is written through a staging copy that a blit in the open transfer
+ * batch moves into it; the batch is committed ahead of the next command
+ * buffer, and the queue runs it after the work committed before it, with
+ * Metal ordering the blit against every read of the buffer. So a write
+ * lands before every later read and after every earlier one, which is
+ * what @c device::write_buffer promises for both @c static_data and
+ * @c dynamic_data buffers, without a copy per frame slot.
+ */
+
+#define LOG_CATEGORY "gpu"
+
+#include <rendering_engine/gpu/backend/metal/mtl_device.hpp>
+
+#include <cstring>
+#include <optional>
+
+#include <Foundation/Foundation.hpp>
+#include <Metal/Metal.hpp>
+
+#include <core/log.hpp>
+
+namespace rendering_engine::gpu::backend::metal
+{
+    namespace
+    {
+        // Offsets a buffer binding takes: Metal needs 256 bytes for a
+        // constant buffer offset on every Mac GPU family.
+        constexpr size_t k_upload_alignment = 256;
+    } // namespace
+
+    buffer mtl_device::create_buffer(const buffer_descriptor& descriptor)
+    {
+        if (descriptor.size == 0)
+        {
+            LOG_ERR("metal: create_buffer with a zero size");
+            return {};
+        }
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        mtl_buffer record{};
+        record.size = descriptor.size;
+        record.usage = descriptor.usage;
+        record.hint = descriptor.hint;
+        const bool shared = descriptor.hint == buffer_usage_hint::stream_data;
+        record.buffer = m_device->newBuffer(descriptor.size,
+                                            shared ? MTL::ResourceStorageModeShared : MTL::ResourceStorageModePrivate);
+        if (record.buffer == nullptr)
+        {
+            pool->release();
+            LOG_ERR("metal: a buffer of %zu bytes could not be created", descriptor.size);
+            return {};
+        }
+        if (shared)
+        {
+            if (descriptor.initial_data != nullptr)
+            {
+                std::memcpy(record.buffer->contents(), descriptor.initial_data, descriptor.size);
+            }
+            else
+            {
+                std::memset(record.buffer->contents(), 0, descriptor.size);
+            }
+        }
+        else if (descriptor.initial_data != nullptr)
+        {
+            if (MTL::Buffer* const staging = staging_buffer(descriptor.initial_data, descriptor.size);
+                staging != nullptr)
+            {
+                transfer_encoder()->copyFromBuffer(staging, 0, record.buffer, 0, descriptor.size);
+            }
+        }
+        else
+        {
+            transfer_encoder()->fillBuffer(record.buffer, NS::Range::Make(0, descriptor.size), 0);
+        }
+        pool->release();
+        (categorize_buffer(record.usage) == buffer_memory_category::mesh ? m_mesh_bytes : m_buffer_bytes) +=
+            record.size;
+        return buffer{m_buffers.insert(record)};
+    }
+
+    void mtl_device::destroy(buffer handle)
+    {
+        if (mtl_buffer* record = m_buffers.lookup(handle.id); record != nullptr)
+        {
+            (categorize_buffer(record->usage) == buffer_memory_category::mesh ? m_mesh_bytes : m_buffer_bytes) -=
+                record->size;
+            release_deferred(record->buffer);
+            m_buffers.remove(handle.id);
+        }
+    }
+
+    void mtl_device::set_debug_name(buffer handle, const char* name)
+    {
+        const mtl_buffer* record = m_buffers.lookup(handle.id);
+        if (record == nullptr || record->buffer == nullptr || name == nullptr)
+        {
+            return;
+        }
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        record->buffer->setLabel(NS::String::string(name, NS::UTF8StringEncoding));
+        pool->release();
+    }
+
+    void mtl_device::write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset)
+    {
+        const mtl_buffer* record = m_buffers.lookup(buffer_handle.id);
+        if (record == nullptr || record->buffer == nullptr || data == nullptr || size == 0)
+        {
+            return;
+        }
+        if (offset > record->size || size > record->size - offset)
+        {
+            LOG_ERR("metal: write_buffer of %zu bytes at %zu past the end of a %zu-byte buffer",
+                    size,
+                    offset,
+                    record->size);
+            return;
+        }
+        if (record->hint == buffer_usage_hint::stream_data)
+        {
+            std::memcpy(static_cast<std::byte*>(record->buffer->contents()) + offset, data, size);
+            return;
+        }
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        if (MTL::Buffer* const staging = staging_buffer(data, size); staging != nullptr)
+        {
+            transfer_encoder()->copyFromBuffer(staging, 0, record->buffer, offset, size);
+        }
+        pool->release();
+    }
+
+    bool mtl_device::read_buffer(buffer buffer_handle, void* out, size_t size, size_t offset)
+    {
+        const mtl_buffer* record = m_buffers.lookup(buffer_handle.id);
+        if (record == nullptr || record->buffer == nullptr || record->hint != buffer_usage_hint::stream_data ||
+            offset > record->size || size > record->size - offset)
+        {
+            return false;
+        }
+        std::memcpy(out, static_cast<const std::byte*>(record->buffer->contents()) + offset, size);
+        return true;
+    }
+
+    upload_allocation mtl_device::allocate_upload(size_t size)
+    {
+        if (m_upload_mapped == nullptr)
+        {
+            return {};
+        }
+        const std::lock_guard lock{m_upload_mutex};
+        const std::optional<size_t> offset = m_upload_ring.allocate(size, k_upload_alignment);
+        if (!offset.has_value())
+        {
+            static bool logged = false;
+            if (!logged)
+            {
+                logged = true;
+                LOG_ERR("metal: the upload ring (%zu bytes) is full", m_upload_ring.capacity());
+            }
+            return {};
+        }
+        return upload_allocation{m_upload_buffer, *offset, size, m_upload_mapped + *offset};
+    }
+
+    buffer mtl_device::upload_buffer() const noexcept
+    {
+        return m_upload_buffer;
+    }
+
+    // -- Transfer batch --------------------------------------------------------
+
+    MTL::BlitCommandEncoder* mtl_device::transfer_encoder()
+    {
+        if (m_transfer_blit == nullptr)
+        {
+            if (m_transfer_commands == nullptr)
+            {
+                m_transfer_commands = m_queue->commandBuffer();
+                m_transfer_commands->retain();
+                m_transfer_commands->setLabel(NS::String::string("transfers", NS::UTF8StringEncoding));
+            }
+            m_transfer_blit = m_transfer_commands->blitCommandEncoder();
+            m_transfer_blit->retain();
+        }
+        return m_transfer_blit;
+    }
+
+    MTL::Buffer* mtl_device::staging_buffer(const void* data, size_t size)
+    {
+        MTL::Buffer* const staging = m_device->newBuffer(data, size, MTL::ResourceStorageModeShared);
+        if (staging == nullptr)
+        {
+            LOG_ERR("metal: no staging buffer for an upload of %zu bytes", size);
+            return nullptr;
+        }
+        release_deferred(staging);
+        return staging;
+    }
+
+    void mtl_device::flush_transfers()
+    {
+        if (m_transfer_commands == nullptr)
+        {
+            return;
+        }
+        if (m_transfer_blit != nullptr)
+        {
+            m_transfer_blit->endEncoding();
+            m_transfer_blit->release();
+            m_transfer_blit = nullptr;
+        }
+        MTL::CommandBuffer* const commands = m_transfer_commands;
+        m_transfer_commands = nullptr;
+        commit(commands);
+        commands->release();
+    }
+} // namespace rendering_engine::gpu::backend::metal

@@ -32,12 +32,16 @@
  *
  * @section mtl_stage Coverage
  *
- * The device covers the frame: the layer, the drawable, frames in flight,
- * the upload ring and buffers in shared memory, and the render passes
- * over the swapchain, which clear and present. Every other resource is a
- * handle the device keeps the description of, and the draws, dispatches
- * and copies recorded against them are accepted and dropped, so the
- * whole renderer runs on it and the window shows the swapchain's clear.
+ * The device creates every resource for real: buffers (a @c stream_data
+ * buffer in shared memory, every other one private and written through
+ * the transfer batch), textures and their uploads, mips and readback,
+ * samplers through the sampler cache, memory heaps, render targets, bind
+ * groups as argument buffers, and graphics and compute pipeline states
+ * from the SPIR-V the engine compiles (mtl_shader_translate.hpp), cached
+ * in a binary archive. Every render pass is begun with its attachments'
+ * load and store actions, and copies are encoded; the draws and dispatches
+ * recorded inside the passes are accepted and dropped, so the frame
+ * clears its targets and the window shows the swapchain's clear.
  */
 
 #pragma once
@@ -47,18 +51,34 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <rendering_engine/gpu/backend/handle_pool.hpp>
+#include <rendering_engine/gpu/backend/metal/mtl_shader_translate.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/sampler_cache.hpp>
 #include <rendering_engine/gpu/upload_ring.hpp>
 
 namespace MTL
 {
+    class BinaryArchive;
+    class BlitCommandEncoder;
     class Buffer;
     class CommandBuffer;
     class CommandQueue;
+    class ComputePipelineState;
+    class DepthStencilState;
     class Device;
+    class Function;
+    class Heap;
+    class Library;
+    class RenderPipelineDescriptor;
+    class RenderPipelineState;
+    class Resource;
+    class SamplerState;
     class Texture;
 } // namespace MTL
 
@@ -85,7 +105,18 @@ namespace rendering_engine::gpu::backend::metal
 
     struct mtl_texture
     {
+        MTL::Texture* texture{nullptr};
         texture_descriptor descriptor{};
+        uint32_t mip_levels{1};
+        uint32_t layers{1};
+        // The sampler the texture is read through when a bind group names
+        // none, shared through the device's sampler cache.
+        MTL::SamplerState* sampler{nullptr};
+        // A view of each mip level, made the first time a bind group binds
+        // the level as a storage texture.
+        std::vector<MTL::Texture*> level_views;
+        uint64_t memory_bytes{0};
+        bool counted_as_target{false};
     };
 
     struct mtl_render_target
@@ -99,27 +130,59 @@ namespace rendering_engine::gpu::backend::metal
 
     struct mtl_sampler
     {
-        sampler_descriptor descriptor{};
+        MTL::SamplerState* state{nullptr};
     };
 
     struct mtl_shader_module
     {
         shader_stage stage{shader_stage::vertex};
+        std::vector<uint32_t> spirv;
     };
 
     struct mtl_bind_group_layout
     {
-        std::vector<bind_group_layout_entry> entries;
+        bind_group_layout_descriptor descriptor{};
+        argument_layout arguments{};
+    };
+
+    // One compiled form of a graphics pipeline, for one set of attachment formats.
+    struct mtl_pipeline_variant
+    {
+        attachment_formats formats{};
+        MTL::RenderPipelineState* state{nullptr};
     };
 
     struct mtl_pipeline
     {
         bool compute{false};
+        pipeline_descriptor descriptor{};
+        // The argument layout of each bind group, captured at creation.
+        std::array<std::optional<argument_layout>, max_bind_groups> groups{};
+        MTL::Function* vertex{nullptr};
+        MTL::Function* fragment{nullptr};
+        std::vector<mtl_pipeline_variant> variants;
+        MTL::DepthStencilState* depth_stencil{nullptr};
+        MTL::ComputePipelineState* compute_state{nullptr};
+        std::array<uint32_t, 3> workgroup_size{1, 1, 1};
+        // A function reads the sizes of runtime-sized buffers.
+        bool needs_buffer_sizes{false};
+    };
+
+    // A resource an argument buffer refers to, which a pass makes resident
+    // before it reads the group.
+    struct mtl_bound_resource
+    {
+        MTL::Resource* resource{nullptr};
+        bool written{false};
+        shader_stages stages{0};
     };
 
     struct mtl_bind_group
     {
         bind_group_layout layout{};
+        MTL::Buffer* arguments{nullptr};
+        uint32_t dynamic_count{0};
+        std::vector<mtl_bound_resource> resources;
     };
 
     struct mtl_query_set
@@ -129,6 +192,7 @@ namespace rendering_engine::gpu::backend::metal
 
     struct mtl_memory_heap
     {
+        MTL::Heap* heap{nullptr};
         uint64_t size{0};
     };
 
@@ -174,6 +238,8 @@ namespace rendering_engine::gpu::backend::metal
         void destroy(memory_heap handle) override;
 
         void set_debug_name(buffer handle, const char* name) override;
+        void set_debug_name(texture handle, const char* name) override;
+        void set_debug_name(pipeline handle, const char* name) override;
 
         void write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset) override;
         bool read_buffer(buffer buffer_handle, void* out, size_t size, size_t offset) override;
@@ -211,6 +277,8 @@ namespace rendering_engine::gpu::backend::metal
 
         std::unique_ptr<overlay_renderer> create_overlay_renderer() override;
 
+        texture placeholder_texture(texture_dimension dimension) const noexcept override;
+
         // -- Backend-internal, for the encoders --------------------------
 
         MTL::Device* native_device() const noexcept
@@ -247,6 +315,46 @@ namespace rendering_engine::gpu::backend::metal
         // Release @p object once every frame that could still use it has
         // completed.
         void release_deferred(NS::Object* object);
+
+        const mtl_buffer* lookup_buffer(buffer handle) const
+        {
+            return m_buffers.lookup(handle.id);
+        }
+
+        mtl_texture* lookup_texture(texture handle)
+        {
+            return m_textures.lookup(handle.id);
+        }
+
+        const mtl_render_target* lookup_render_target(render_target handle) const
+        {
+            return m_render_targets.lookup(handle.id);
+        }
+
+        mtl_pipeline* lookup_pipeline(pipeline handle)
+        {
+            return m_pipelines.lookup(handle.id);
+        }
+
+        const mtl_bind_group* lookup_bind_group(bind_group handle) const
+        {
+            return m_bind_groups.lookup(handle.id);
+        }
+
+        // The attachment formats of a pass over @p target.
+        attachment_formats target_formats(const mtl_render_target& target, bool use_depth) const;
+
+        // The variant of @p record for @p formats, compiled now when no
+        // earlier call compiled it (counted as a compile while recording);
+        // null, with the reason logged, when it cannot be compiled.
+        MTL::RenderPipelineState* pipeline_variant(mtl_pipeline& record, const attachment_formats& formats);
+
+        // A view of mip level @p level of @p record, for a storage binding.
+        MTL::Texture* level_view(mtl_texture& record, uint32_t level);
+
+        // Commits the uploads and copies queued so far ahead of the work
+        // committed next.
+        void flush_transfers();
 
         // Counts a render pass opened on @p target in the frame's
         // statistics; false, counting nothing, for a target that is not
@@ -286,6 +394,38 @@ namespace rendering_engine::gpu::backend::metal
         void create_swapchain_depth();
         void release_completed(uint64_t completed_frame);
         void wait_idle();
+
+        // The blit encoder of the open transfer batch, which
+        // @ref flush_transfers commits ahead of the next command buffer.
+        MTL::BlitCommandEncoder* transfer_encoder();
+        // A shared buffer holding @p size bytes of @p data, released once
+        // the frame that copies from it has completed.
+        MTL::Buffer* staging_buffer(const void* data, size_t size);
+        // Copies tightly packed texels into a region of @p record.
+        bool upload_region(mtl_texture& record,
+                           uint32_t level,
+                           uint32_t layer,
+                           uint32_t x,
+                           uint32_t y,
+                           uint32_t z,
+                           uint32_t width,
+                           uint32_t height,
+                           uint32_t depth,
+                           const void* data,
+                           size_t size);
+        MTL::SamplerState* cached_sampler(const sampler_descriptor& descriptor);
+        void create_placeholders();
+        void release_texture(mtl_texture& record);
+
+        // The function of @p module's entry point under the bind groups of
+        // @p groups; null, with the reason logged, when it cannot be built.
+        MTL::Function* make_function(const mtl_shader_module& module,
+                                     const std::array<std::optional<argument_layout>, max_bind_groups>& groups,
+                                     msl_shader* info);
+        MTL::RenderPipelineState* compile_variant(mtl_pipeline& record, const attachment_formats& formats);
+        void release_pipeline(mtl_pipeline& record);
+        void open_archive();
+        void save_archive();
 
         MTL::Device* m_device{nullptr};
         MTL::CommandQueue* m_queue{nullptr};
@@ -334,6 +474,28 @@ namespace rendering_engine::gpu::backend::metal
         handle_pool<mtl_bind_group> m_bind_groups;
         handle_pool<mtl_query_set> m_query_sets;
         handle_pool<mtl_memory_heap> m_memory_heaps;
+
+        // The open transfer batch: uploads, mip generation and the copies a
+        // texture's creation needs, in one command buffer.
+        MTL::CommandBuffer* m_transfer_commands{nullptr};
+        MTL::BlitCommandEncoder* m_transfer_blit{nullptr};
+
+        sampler_cache m_sampler_cache;
+        // The 1x1 textures an empty texture slot reads: 2D, cube, 2D array, 3D.
+        std::array<texture, 4> m_placeholders{};
+        // Compiled MSL, keyed by its source, shared by every pipeline whose
+        // stage translates to the same source.
+        std::unordered_map<std::string, MTL::Library*> m_libraries;
+        // The pipeline cache: a binary archive in the shader cache directory.
+        MTL::BinaryArchive* m_archive{nullptr};
+        std::string m_archive_path;
+        bool m_archive_dirty{false};
+        std::vector<attachment_formats> m_prewarm;
+        pipeline_compile_stats m_compile_stats{};
+
+        uint64_t m_render_target_bytes{0};
+        uint64_t m_texture_bytes{0};
+        uint64_t m_heap_bytes{0};
 
         float m_anisotropy{1.0f};
         bool m_initialized{false};

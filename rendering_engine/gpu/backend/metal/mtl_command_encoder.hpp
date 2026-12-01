@@ -24,6 +24,7 @@
 
 namespace MTL
 {
+    class BlitCommandEncoder;
     class CommandBuffer;
     class RenderCommandEncoder;
 } // namespace MTL
@@ -146,6 +147,8 @@ namespace rendering_engine::gpu::backend::metal
 
     private:
         MTL::CommandBuffer* command_buffer();
+        // A blit encoder on the command buffer, for one copy; the caller ends it.
+        MTL::BlitCommandEncoder* blit_encoder();
 
         mtl_device& m_device;
         MTL::CommandBuffer* m_command_buffer{nullptr};

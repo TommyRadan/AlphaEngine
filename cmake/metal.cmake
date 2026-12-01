@@ -9,6 +9,11 @@
 # QuartzCore and Foundation frameworks, and ALPHAENGINE_HAS_METAL tells
 # the backend dispatch (rendering_engine/gpu/factory.cpp) that the
 # backend is there.
+#
+# The backend translates the engine's SPIR-V to the Metal Shading
+# Language with SPIRV-Cross (its core, GLSL and MSL libraries): the Vulkan
+# SDK's, which the LunarG SDK on macOS ships, or else the release of the
+# same SDK version fetched and built here.
 
 if(NOT APPLE)
     return()
@@ -28,3 +33,55 @@ FetchContent_MakeAvailable(metal_cpp)
 target_include_directories(alpha_rhi SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
 target_compile_definitions(alpha_rhi PRIVATE ALPHAENGINE_HAS_METAL)
 target_link_libraries(alpha_rhi PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+
+set(ALPHAENGINE_SPIRV_CROSS_TAG "vulkan-sdk-1.3.296.0")
+
+set(alpha_spirv_cross_roots)
+if(DEFINED ENV{VULKAN_SDK})
+    list(APPEND alpha_spirv_cross_roots "$ENV{VULKAN_SDK}")
+endif()
+foreach(include_dir IN LISTS Vulkan_INCLUDE_DIRS)
+    get_filename_component(root "${include_dir}" DIRECTORY)
+    list(APPEND alpha_spirv_cross_roots "${root}")
+endforeach()
+find_path(ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR spirv_msl.hpp
+    PATHS ${alpha_spirv_cross_roots}
+    PATH_SUFFIXES include/spirv_cross
+    NO_DEFAULT_PATH NO_CACHE)
+set(alpha_spirv_cross_libraries)
+foreach(part IN ITEMS msl glsl core)
+    find_library(ALPHAENGINE_SPIRV_CROSS_${part} spirv-cross-${part}
+        PATHS ${alpha_spirv_cross_roots}
+        PATH_SUFFIXES lib
+        NO_DEFAULT_PATH NO_CACHE)
+    if(ALPHAENGINE_SPIRV_CROSS_${part})
+        list(APPEND alpha_spirv_cross_libraries "${ALPHAENGINE_SPIRV_CROSS_${part}}")
+    endif()
+endforeach()
+
+if(ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR AND ALPHAENGINE_SPIRV_CROSS_msl AND ALPHAENGINE_SPIRV_CROSS_glsl AND
+   ALPHAENGINE_SPIRV_CROSS_core)
+    message(STATUS "SPIRV-Cross: the Vulkan SDK's, ${ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR}")
+    target_include_directories(alpha_rhi SYSTEM PRIVATE "${ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR}")
+    target_link_libraries(alpha_rhi PRIVATE ${alpha_spirv_cross_libraries})
+else()
+    message(STATUS "SPIRV-Cross: fetching ${ALPHAENGINE_SPIRV_CROSS_TAG}")
+    set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_CPP OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_REFLECT OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_C_API OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_ENABLE_UTIL OFF CACHE BOOL "" FORCE)
+    set(SPIRV_CROSS_SKIP_INSTALL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        spirv_cross
+        GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Cross.git
+        GIT_TAG ${ALPHAENGINE_SPIRV_CROSS_TAG}
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(spirv_cross)
+    set_property(DIRECTORY ${spirv_cross_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
+    target_include_directories(alpha_rhi SYSTEM PRIVATE ${spirv_cross_SOURCE_DIR})
+    target_link_libraries(alpha_rhi PRIVATE spirv-cross-msl spirv-cross-glsl spirv-cross-core)
+endif()
