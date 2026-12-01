@@ -14,6 +14,8 @@ target_sources(alpha_render PRIVATE
     material.hpp
     material_parameters.cpp
     material_parameters.hpp
+    material_records.cpp
+    material_records.hpp
     material_template.cpp
     material_template.hpp
     phong_material.cpp
