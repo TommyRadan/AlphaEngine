@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -13,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <core/math/constants.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
@@ -533,11 +535,33 @@ TEST_CASE("reflection: a clone of a scripted behaviour runs the same script with
     CHECK(saved_components(*loaded.front()) == saved_components(copy));
 }
 
+TEST_CASE("reflection: a camera made from the default settings has a 70 degree vertical field of view")
+{
+    engine_fixture fixture;
+    REQUIRE(fixture.engine.settings->camera.field_of_view == 70.0f);
+
+    const runtime::type_info* camera_type = runtime::default_type_registry().find("camera");
+    REQUIRE(camera_type != nullptr);
+    runtime::node& eye = fixture.scene().create_node(core::string_id{"eye"});
+    REQUIRE(camera_type->attach(eye, nullptr));
+    const runtime::camera_component* camera = eye.get_component<runtime::camera_component>();
+    REQUIRE(camera != nullptr);
+    const auto* perspective = dynamic_cast<const rendering_engine::perspective_camera*>(camera->get());
+    REQUIRE(perspective != nullptr);
+
+    const float half_angle = 35.0f * core::math::pi / 180.0f;
+    CHECK(perspective->get_field_of_view() == doctest::Approx(2.0f * half_angle));
+    // The projection's [1][1], column-major: the y scale, 1 / tan(fov / 2).
+    const float y_scale = perspective->get_projection_matrix().m[1 * 4 + 1];
+    CHECK(y_scale == doctest::Approx(1.0f / std::tan(half_angle)));
+}
+
 TEST_CASE("reflection: a camera made with its scene's services keeps their field of view through a clone and a load")
 {
     engine_fixture fixture;
     // Not the compiled default, so a factory that missed the scene's services would show.
-    fixture.engine.settings->camera.field_of_view = 1.25f;
+    fixture.engine.settings->camera.field_of_view = 40.0f;
+    const float expected = 40.0f * core::math::pi / 180.0f;
 
     const runtime::type_info* camera_type = runtime::default_type_registry().find("camera");
     REQUIRE(camera_type != nullptr);
@@ -551,15 +575,15 @@ TEST_CASE("reflection: a camera made with its scene's services keeps their field
         REQUIRE(perspective != nullptr);
         return perspective->get_field_of_view();
     };
-    CHECK(field_of_view(source) == 1.25f);
+    CHECK(field_of_view(source) == doctest::Approx(expected));
 
     runtime::node& copy = fixture.scene().clone(source);
-    CHECK(field_of_view(copy) == 1.25f);
+    CHECK(field_of_view(copy) == doctest::Approx(expected));
 
     const auto parsed = runtime::scene_document::parse(runtime::save_subtree(source).to_string());
     REQUIRE(parsed.has_value());
     const std::vector<runtime::node*> loaded = runtime::instantiate(*parsed, fixture.scene().root);
     REQUIRE(loaded.size() == 1);
-    CHECK(field_of_view(*loaded.front()) == 1.25f);
+    CHECK(field_of_view(*loaded.front()) == doctest::Approx(expected));
     CHECK(saved_components(copy) == saved_components(*loaded.front()));
 }

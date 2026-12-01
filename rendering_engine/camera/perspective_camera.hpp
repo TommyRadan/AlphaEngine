@@ -42,7 +42,9 @@ namespace rendering_engine
 
         const core::math::mat4 get_projection_matrix() const final;
 
+        /** @brief Sets the vertical field of view, in radians. */
         void set_field_of_view(float value);
+        /** @brief The vertical field of view, in radians. */
         float get_field_of_view() const noexcept;
 
         void set_aspect_ratio(float value) final;
