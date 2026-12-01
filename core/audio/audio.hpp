@@ -28,6 +28,8 @@
 namespace core
 {
     struct audio_clip;
+    class audio_stream;
+    class async_io;
 
     /**
      * @brief Owns a fixed-voice-cap software mixer and a weak-ref cache of
@@ -125,8 +127,30 @@ namespace core
          * gracefully rather than take engine start-up down with it. Runs
          * whether or not a playback device is open: decoding needs no
          * device.
+         *
+         * A clip longer than the stream threshold (@ref set_stream_threshold)
+         * in a format a stream converts (@ref wav_streamable) is not decoded:
+         * the clip only says where its samples lie (@ref audio_clip::stream),
+         * and every voice that plays it streams them from the file through a
+         * ring of a couple of seconds (@ref audio_stream), read a chunk at a
+         * time on the I/O thread (@ref set_io) and resampled by the mix, so
+         * music and ambience cost the ring, not the whole decoded clip.
          */
         std::shared_ptr<audio_clip> load_clip(const std::filesystem::path& path);
+
+        /**
+         * @brief Clips of at least @p seconds stream instead of decoding
+         *        whole (see @ref load_clip), from the next load on; 0 never
+         *        streams. 10 seconds until set.
+         */
+        void set_stream_threshold(double seconds) noexcept;
+
+        /**
+         * @brief The I/O thread streamed clips read on; null (the default)
+         *        reads them on the main thread in @ref update. It must outlive
+         *        @ref quit.
+         */
+        void set_io(async_io* io) noexcept;
 
         /**
          * @brief Starts playing @p params on a free voice.
@@ -241,6 +265,7 @@ namespace core
             std::uint32_t index{0};
             std::uint32_t generation{0};
             const audio_clip* clip{nullptr}; // play
+            audio_stream* stream{nullptr};   // play, a streamed clip's
             core::math::vec3 position{};     // play, set_position, set_listener
             core::math::vec3 right{};        // set_listener
             float gain{1.0f};                // play, set_gain
@@ -264,6 +289,8 @@ namespace core
             bool active{false};
             std::uint32_t generation{1};
             std::shared_ptr<audio_clip> clip;
+            // The voice's stream, for a streamed clip; the main thread fills it.
+            std::shared_ptr<audio_stream> stream;
         };
 
         struct listener_record
@@ -289,7 +316,8 @@ namespace core
             bool active{false};
             std::uint32_t generation{0};
             const audio_clip* clip{nullptr};
-            double cursor{0.0}; // fractional read position, in source frames
+            audio_stream* stream{nullptr}; // a streamed clip's frames
+            double cursor{0.0};            // fractional read position, in source frames
             bool paused{false};
             float gain{1.0f};
             float pitch{1.0f};
@@ -312,6 +340,11 @@ namespace core
             std::vector<float> scratch; // the device-less advance's mix buffer
         };
 
+        // A streamed clip of @p path when it is long enough and in a format a
+        // stream converts; null otherwise.
+        std::shared_ptr<audio_clip> open_streamed(const std::filesystem::path& path, const std::string& label);
+        // Main thread: tops up the stream of every voice playing a streamed clip.
+        void pump_streams();
         // Decodes @p bytes (a whole WAV file already read into memory) and
         // converts it to the mixer format, or returns nullptr and logs why.
         std::shared_ptr<audio_clip> decode_wav(const std::vector<std::byte>& bytes, const std::string& label);
@@ -344,6 +377,17 @@ namespace core
         // each) to out, advancing/looping/finishing every active voice by
         // that many frames.
         void mix_frames(float* out, std::size_t frame_count) noexcept;
+        // Mixes @p frame_count frames of streamed voice @p v (slot @p index)
+        // at @p rate into @p out with the given gains.
+        void mix_stream(voice& v,
+                        std::size_t index,
+                        double rate,
+                        float left_gain,
+                        float right_gain,
+                        float* out,
+                        std::size_t frame_count) noexcept;
+        // Ends voice @p v (slot @p index) and reports it to the main thread.
+        void finish(voice& v, std::size_t index) noexcept;
 
         std::unordered_map<std::string, std::weak_ptr<audio_clip>> m_clips;
 
@@ -361,9 +405,17 @@ namespace core
         std::uint64_t m_commands_posted{0};
         std::vector<command> m_overflow; // posted while the queue was full, oldest first
         bool m_overflow_warned{false};
-        // Clips of stopped voices, each with the number of commands the mix
-        // must have applied before it no longer reads it.
-        std::vector<std::pair<std::uint64_t, std::shared_ptr<audio_clip>>> m_retired_clips;
+        // Clips (and streams) of stopped voices, each with the number of
+        // commands the mix must have applied before it no longer reads them.
+        struct retired_voice
+        {
+            std::uint64_t after{0};
+            std::shared_ptr<audio_clip> clip;
+            std::shared_ptr<audio_stream> stream;
+        };
+        std::vector<retired_voice> m_retired_clips;
+        double m_stream_threshold{10.0};
+        async_io* m_io{nullptr};
 
         // Shared between the main thread and the mix.
         spsc_queue<command> m_commands;
