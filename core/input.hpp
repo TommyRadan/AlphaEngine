@@ -29,6 +29,15 @@ namespace core
     struct event_bus;
     class settings_registry;
 
+    /**
+     * @brief The name a binding string uses for the physical key @p code (@c "space", @c "a", @c "f1", ...), or
+     *        @c std::nullopt for a key with no name.
+     */
+    std::optional<std::string> key_name(key_code code);
+
+    /** @brief The name a binding string uses for the mouse button @p code (@c "left", ...), or @c std::nullopt. */
+    std::optional<std::string> mouse_button_name(mouse_key_code code);
+
     /** @brief Input / mouse configuration. */
     struct input_settings
     {
