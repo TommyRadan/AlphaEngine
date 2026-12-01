@@ -182,6 +182,12 @@ add_library(alpha_app STATIC)
 add_library(alpha_game OBJECT)
 add_executable(AlphaEngine)
 add_executable(alpha_tests EXCLUDE_FROM_ALL)
+# alpha_cook is the cook step's tool (assets/cook_main.cpp): it turns a
+# project's source content into the cooked content a shipped build loads,
+# on the CPU asset module alone, so it starts no window or GPU device.
+# The engine depends on it, so every build of the engine has its cook.
+add_executable(alpha_cook)
+target_sources(alpha_cook PRIVATE assets/cook_main.cpp)
 
 # The module dependencies. A module's public headers use the types of the
 # modules it links PUBLIC, so those reach its dependents as well: the
@@ -219,6 +225,8 @@ target_link_libraries(alpha_app PUBLIC alpha_world PRIVATE alpha_editor)
 target_link_libraries(alpha_game PUBLIC alpha_app)
 target_link_libraries(AlphaEngine PRIVATE alpha_game)
 target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app)
+target_link_libraries(alpha_cook PRIVATE alpha_assets)
+add_dependencies(AlphaEngine alpha_cook)
 
 # Compiler settings every first-party target shares: libc++ under Clang,
 # and the compiler warnings: -Wall -Wextra and a few more on GCC / Clang,
@@ -287,7 +295,7 @@ endfunction()
 
 foreach(target IN ITEMS
         alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
-        AlphaEngine alpha_tests)
+        AlphaEngine alpha_tests alpha_cook)
     alpha_target_settings(${target})
 endforeach()
 
@@ -856,7 +864,7 @@ if(ALPHAENGINE_LTO)
     if(ALPHAENGINE_LTO_SUPPORTED)
         foreach(target IN ITEMS
                 alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
-                shader_registry AlphaEngine alpha_tests)
+                shader_registry AlphaEngine alpha_tests alpha_cook)
             set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
         endforeach()
     else()

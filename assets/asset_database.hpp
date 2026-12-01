@@ -55,6 +55,24 @@
  * applies a detected move in memory only, and leaves a file without a meta
  * out of the map, since any GUID it made up would not survive the run.
  *
+ * **Cooked content.** A content root the cook step wrote (see
+ * assets/cook.hpp) holds an asset manifest, @c asset_manifest.json, in
+ * place of the meta files: one entry per asset with its GUID, its source
+ * path, importer and settings, and the cooked file that stands in for the
+ * source (@ref asset_record::cooked), if any. A scan of a root with a
+ * manifest reads the manifest alone and writes nothing; the source files it
+ * names need not exist there, which is the point of cooking them.
+ * @code
+ * {
+ *     "format": "alphaengine.asset_manifest",
+ *     "version": 1,
+ *     "assets": [
+ *         {"guid": "3f2b...", "path": "textures/brick.png", "importer": "texture",
+ *          "settings": {...}, "cooked": "cooked/3f2b....ktx2"}
+ *     ]
+ * }
+ * @endcode
+ *
  * Paths are relative to the content root, with @c / separators — the paths
  * the VFS reads through the content-root mount — and compared exactly.
  * Main-thread-only.
@@ -105,7 +123,22 @@ namespace assets
         std::string path;
         std::string importer;
         nlohmann::json settings = nlohmann::json::object();
+        /**
+         * @brief In cooked content, the file that stands in for the source
+         *        (relative to the content root, @c / separators); empty when
+         *        the source itself is what loads.
+         */
+        std::string cooked;
     };
+
+    /** @brief The name of the asset manifest at the root of cooked content. */
+    inline constexpr std::string_view asset_manifest_name = "asset_manifest.json";
+
+    /**
+     * @brief Writes @p records as an asset manifest (see the file comment)
+     *        to @p path; false, with an error logged, when it cannot.
+     */
+    bool write_asset_manifest(const std::filesystem::path& path, const std::vector<asset_record>& records);
 
     /** @brief What one @ref asset_database::scan found and did, each list in path order. */
     struct scan_report
@@ -161,6 +194,19 @@ namespace assets
         /** @brief The GUID of the asset at @p path, or @c std::nullopt. */
         std::optional<core::guid> guid_of(std::string_view path) const;
 
+        /**
+         * @brief The cooked file that stands in for the asset at @p path
+         *        (see @ref asset_record::cooked), or @c std::nullopt when it
+         *        has none or the database does not know @p path.
+         */
+        std::optional<std::string> cooked_path_of(std::string_view path) const;
+
+        /** @brief Whether the last @ref scan read an asset manifest: the root holds cooked content. */
+        bool cooked() const noexcept
+        {
+            return m_cooked;
+        }
+
         /** @brief Every asset, in path order. */
         const std::vector<asset_record>& records() const noexcept
         {
@@ -180,8 +226,12 @@ namespace assets
         }
 
     private:
+        // Fills the map from the asset manifest at @p path; false when it cannot be read.
+        bool read_manifest(const std::filesystem::path& path);
+
         std::filesystem::path m_root;
         bool m_writable;
+        bool m_cooked{false};
         std::vector<asset_record> m_records;
         std::unordered_map<core::guid, std::size_t> m_by_guid;
         std::unordered_map<std::string, std::size_t> m_by_path;

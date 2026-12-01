@@ -12,7 +12,11 @@
 #include <string_view>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
+#include <assets/asset_database.hpp>
 #include <assets/color.hpp>
+#include <assets/cook.hpp>
 #include <assets/cooked_model.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
@@ -59,6 +63,18 @@ namespace
     std::string_view as_text(const std::vector<std::byte>& bytes)
     {
         return std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+    }
+
+    // Copies the crate model, its buffer and its texture, the content the crate project cooks, into @p root.
+    void copy_crate_content(const std::filesystem::path& root)
+    {
+        const std::filesystem::path content = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "content";
+        for (const char* file :
+             {"models/crate.gltf", "models/crate.bin", "textures/crate.png", "scenes/crate.scene.json"})
+        {
+            std::filesystem::create_directories((root / file).parent_path());
+            std::filesystem::copy_file(content / file, root / file);
+        }
     }
 } // namespace
 
@@ -245,4 +261,107 @@ TEST_CASE("cook: bytes that are not a whole cooked model are refused")
     std::string versioned{whole};
     versioned[8] = static_cast<char>(99);
     CHECK_THROWS_AS(assets::read_cooked_model(versioned, "x.glb", none), std::runtime_error);
+}
+
+TEST_CASE("cook: a project cooks into content with no source model or image, which the asset database reads")
+{
+    tests::temporary_directory source;
+    copy_crate_content(source.path() / "content");
+    source.write_file("content/notes.txt", "not an asset");
+    source.write_file("project.json",
+                      R"({"format": "alphaengine.project", "version": 1, "name": "Crate", "modules": ["camera"]})");
+
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), output.path(), &report));
+    }
+    CHECK(report.ok());
+    CHECK(report.textures == 1);
+    CHECK(report.models == 1);
+    CHECK(report.copied == 1);
+
+    const nlohmann::json project = nlohmann::json::parse(tests::read_file(output.path() / "project.json"));
+    CHECK(project["content_root"] == "content");
+    CHECK(project["name"] == "Crate");
+    CHECK(project["modules"] == nlohmann::json{"camera"});
+
+    // No source glTF, buffer or image, and nothing no importer claims, reaches the cooked content.
+    const std::filesystem::path content = output.path() / "content";
+    for (const char* absent : {"models/crate.gltf", "models/crate.bin", "textures/crate.png", "notes.txt"})
+    {
+        CAPTURE(absent);
+        CHECK_FALSE(std::filesystem::exists(content / absent));
+    }
+    CHECK(std::filesystem::exists(content / "scenes/crate.scene.json"));
+
+    // The cooked root's database comes from the manifest, with the GUIDs the source metas hold.
+    assets::asset_database original{source.path() / "content"};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        original.scan();
+    }
+    assets::asset_database cooked{content};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        cooked.scan();
+    }
+    CHECK(cooked.cooked());
+    CHECK_FALSE(original.cooked());
+    CHECK(cooked.records().size() == 3);
+    const core::guid texture = original.guid_of("textures/crate.png").value();
+    const core::guid model = original.guid_of("models/crate.gltf").value();
+    CHECK(cooked.guid_of("textures/crate.png") == texture);
+    CHECK(cooked.find(texture)->settings == assets::default_import_settings("texture"));
+    CHECK(cooked.cooked_path_of("textures/crate.png") == "cooked/" + texture.to_string() + ".ktx2");
+    CHECK(cooked.cooked_path_of("models/crate.gltf") == "cooked/" + model.to_string() + ".amodel");
+    CHECK_FALSE(cooked.cooked_path_of("scenes/crate.scene.json").has_value());
+
+    // The cooked texture is the source image with its mips, sRGB; the cooked model names its image by its path
+    // under the content root, which reaches the cooked texture.
+    const assets::image png{core::os::path_to_utf8(source.path() / "content/textures/crate.png")};
+    std::vector<std::byte> ktx2;
+    REQUIRE(core::os::read_file(content / *cooked.cooked_path_of("textures/crate.png"), ktx2));
+    const assets::decoded_texture decoded = decode(ktx2, assets::color_space::srgb);
+    REQUIRE(decoded.has_levels());
+    CHECK(decoded.levels.size() == assets::build_mip_chain(png).size());
+    CHECK(decoded.levels.front() == image_bytes(png));
+
+    std::vector<std::byte> amodel;
+    REQUIRE(core::os::read_file(content / *cooked.cooked_path_of("models/crate.gltf"), amodel));
+    std::vector<std::string> images;
+    const assets::gltf_document document = assets::read_cooked_model(as_text(amodel),
+                                                                     "models/crate.gltf",
+                                                                     [&images](const std::string& path)
+                                                                     {
+                                                                         images.push_back(path);
+                                                                         return std::optional<assets::image>{};
+                                                                     });
+    CHECK(images == std::vector<std::string>{"textures/crate.png"});
+    REQUIRE(document.primitives.size() == 1);
+    CHECK(document.primitives[0].key == document.identity + "#mesh0/prim0");
+    CHECK(document.primitives[0].geometry.indices.size() == 36);
+}
+
+TEST_CASE("cook: an asset that does not cook is reported, and the rest still cook")
+{
+    tests::temporary_directory source;
+    source.write_file("broken.png", "not a png");
+    source.write_file("scripts/ok.lua", "return {}");
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        report = assets::cook_content(source.path(), output.path());
+    }
+    CHECK_FALSE(report.ok());
+    CHECK(report.failed == std::vector<std::string>{"broken.png"});
+    CHECK(report.copied == 1);
+    CHECK(std::filesystem::exists(output.path() / "scripts/ok.lua"));
+    CHECK(std::filesystem::exists(output.path() / assets::asset_manifest_name));
+
+    assets::cook_report missing;
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    CHECK_FALSE(assets::cook_project(source.path() / "no_project.json", output.path(), &missing));
 }

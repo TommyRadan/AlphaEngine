@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file cook.hpp
+ * @brief The cook step: turns a project's source content into the
+ *        runtime-ready content a shipped build loads, with no source glTF
+ *        or image file in it.
+ *
+ * The cook scans the source content root with an asset database (writing
+ * any missing meta file, as a tools build does) and writes, under the
+ * output content root:
+ * - every **texture** as a KTX2 file, @c cooked/<guid>.ktx2: RGBA8 in the
+ *   colour space its meta's @c color_space names (@c "srgb" or
+ *   @c "linear"), with its mip chain when @c mipmaps is set
+ *   (assets/ktx2_writer.hpp); a source that is already KTX2 is copied as it
+ *   is;
+ * - every **model** (glTF / GLB) as a cooked model, @c cooked/<guid>.amodel
+ *   (assets/cooked_model.hpp): the imported document, its image files named
+ *   by path, so they load from their own cooked textures;
+ * - every other asset (scenes, prefabs, scripts, audio, fonts, shaders) as
+ *   a copy at its own path;
+ * - an asset manifest, @c asset_manifest.json, listing every asset by GUID
+ *   with its source path, importer, settings and cooked file
+ *   (assets/asset_database.hpp), which the engine's asset database reads in
+ *   place of meta files, so a reference by path or by GUID reaches the
+ *   cooked file.
+ * Only files an importer claims are content; anything else under the
+ * source root (a glTF's .bin buffers, notes) is left out. Nothing is
+ * deleted from the output, so cook into a fresh directory to drop what an
+ * earlier cook wrote.
+ *
+ * Settings the cook does not apply yet are warned about and the asset is
+ * cooked without them: a texture @c compression other than @c "none"
+ * (Basis Universal / ASTC / BC encoding is a later step), and a model
+ * @c scale other than 1. Shader variants, mesh optimisation and LODs, font
+ * atlases, audio encoding and a packed archive are later steps too; their
+ * assets are copied as they are.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace assets
+{
+    /** @brief What @ref cook_content did. */
+    struct cook_report
+    {
+        std::size_t textures{0};
+        std::size_t models{0};
+        std::size_t copied{0};
+        /** @brief Source paths that could not be cooked, each with its reason logged. */
+        std::vector<std::string> failed;
+
+        /** @brief Whether every asset was cooked. */
+        bool ok() const noexcept
+        {
+            return failed.empty();
+        }
+    };
+
+    /**
+     * @brief Cooks the content under @p source_root into @p output_root (see
+     *        the file comment), creating it as needed.
+     *
+     * An asset that fails (an image that does not decode, a glTF that does
+     * not import) is logged and listed in @ref cook_report::failed; the rest
+     * still cook, and the manifest lists the failed asset with no cooked
+     * file. Reads files directly from disk, not through the VFS mounts.
+     */
+    cook_report cook_content(const std::filesystem::path& source_root, const std::filesystem::path& output_root);
+
+    /**
+     * @brief Cooks the project whose file is @p project (a @c project.json,
+     *        or the directory holding one) into @p output_directory: its
+     *        content root into @c <output>/content and a copy of the project
+     *        file, @c <output>/project.json, whose @c content_root is
+     *        @c "content", so @c AlphaEngine @c --project @c <output> runs the
+     *        cooked build.
+     *
+     * Reads only the project's @c content_root (relative to the project
+     * file, @c "content" by default); every other key is copied as it is.
+     * False, with the reason logged, when the project cannot be read or an
+     * asset failed to cook; @p report, when given, receives what the cook
+     * did.
+     */
+    bool cook_project(const std::filesystem::path& project,
+                      const std::filesystem::path& output_directory,
+                      cook_report* report = nullptr);
+} // namespace assets
