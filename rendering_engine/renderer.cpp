@@ -239,7 +239,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // per-frame selection keeps to.
     m_local_light_budget = std::max(graphics.local_light_budget, 1u);
     auto scene = std::make_unique<scene_pass>(
-        device, services.jobs, &m_render_stats, parallel_draw_threshold, m_local_light_budget);
+        device, services.jobs, &m_render_stats, parallel_draw_threshold, m_local_light_budget, graphics.gpu_culling);
     // The optional depth pre-pass lays the opaque depth down over the
     // scene pass's own draw list and per-frame group. It is always
     // registered and records nothing while disabled, so set_depth_prepass

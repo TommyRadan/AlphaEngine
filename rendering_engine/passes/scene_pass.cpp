@@ -99,6 +99,15 @@ namespace rendering_engine
             local_lights_descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
             local_lights_buffer = device->create_buffer(local_lights_descriptor);
             device->set_debug_name(local_lights_buffer, "scene local lights");
+
+            if (owner.m_use_gpu_culling)
+            {
+                culling = std::make_unique<gpu_culling>(*device, "scene pass", true);
+                if (culling->supported())
+                {
+                    pyramid = std::make_unique<depth_pyramid>(*device);
+                }
+            }
         }
 
         ~view_state() override
@@ -139,15 +148,22 @@ namespace rendering_engine
 
         view_globals globals{};
         view_globals overlay_globals{};
+
+        // The view's GPU culling, with its draws' visibility history, and
+        // the depth pyramid its second phase tests against; null without
+        // GPU culling.
+        std::unique_ptr<gpu_culling> culling;
+        std::unique_ptr<depth_pyramid> pyramid;
     };
 
     scene_pass::scene_pass(gpu::device& device,
                            core::job_pool* jobs,
                            render_stats* stats,
                            uint32_t parallel_draw_threshold,
-                           uint32_t local_light_budget)
+                           uint32_t local_light_budget,
+                           bool use_gpu_culling)
         : m_device(&device), m_jobs(jobs), m_stats(stats), m_local_light_budget(std::max(local_light_budget, 1u)),
-          m_parallel_draw_threshold(parallel_draw_threshold)
+          m_parallel_draw_threshold(parallel_draw_threshold), m_use_gpu_culling(use_gpu_culling)
     {
         auto& gpu = *m_device;
 
@@ -480,6 +496,9 @@ namespace rendering_engine
         m_items.clear();
         m_pipelines.clear();
         m_depth_item_end = 0;
+        m_gpu_culled = false;
+        m_two_phase = false;
+        m_opaque_end = 0;
 
         // The shadow passes prepared ahead of this one this frame; their
         // maps, fits and culling tallies feed the groups, the uploads and
@@ -495,6 +514,8 @@ namespace rendering_engine
         update_frame_bind_groups(
             state, resources.get(frame_resources::light_clusters), shadow, point_shadow, spot_shadow);
         m_frame_bind_group = state.frame_bind_group;
+        m_culling = state.culling.get();
+        m_pyramid = state.pyramid.get();
 
         // Reset this frame's stats up front. The mesh proxy count is known
         // regardless of whether a camera is attached; the draw totals stay
@@ -521,6 +542,7 @@ namespace rendering_engine
         // pass that binds the group always finds this frame's slices; a
         // frame without a camera repeats the last view it had.
         upload_frame_blocks(state, ctx, shadow, point_shadow, spot_shadow);
+        m_view_projection = state.globals.view_projection;
         scene_view_data view{};
         view.frame_layout = m_frame_layout;
         view.frame_group = m_frame_bind_group;
@@ -577,6 +599,8 @@ namespace rendering_engine
                                              m_marks);
         }
         m_collected.clear();
+        m_collected_bounds.clear();
+        m_collected_bounded.clear();
         m_sort_entries.clear();
         m_material_ranks.clear();
         for (const mesh_draw& draw : ctx.scene_draws)
@@ -598,6 +622,8 @@ namespace rendering_engine
             if (draw.drawable)
             {
                 m_collected.push_back(draw.item);
+                m_collected_bounds.push_back(has_bounds ? bounds : core::math::aabb{});
+                m_collected_bounded.push_back(has_bounds ? 1 : 0);
             }
 
             float view_depth = 0.0f;
@@ -659,6 +685,8 @@ namespace rendering_engine
             m_pipelines.push_back(pipelines);
         }
 
+        plan_gpu_culling(ctx);
+
         // Tally this frame's draw statistics for the debug overlay. Each
         // item is one draw call; primitive / vertex counts scale by the
         // item's instance count and land under the topology its
@@ -670,6 +698,17 @@ namespace rendering_engine
             m_stats->submitted = submitted;
             m_stats->culled = culled;
             m_stats->draw_calls = static_cast<uint32_t>(m_items.size());
+            if (m_gpu_culled)
+            {
+                // A GPU-culled batch is one indirect call per phase,
+                // however many of its draws the culling keeps.
+                uint32_t calls = 0;
+                for (const cull_segment& segment : m_plan.segments(m_walk))
+                {
+                    calls += segment.batch && m_two_phase ? 2u : 1u;
+                }
+                m_stats->draw_calls = calls;
+            }
             // The binds a serial walk of the shading pass issues (see
             // @ref dispatch); a parallel walk adds a pipeline and a
             // material bind per chunk after the first.
@@ -696,6 +735,14 @@ namespace rendering_engine
     void scene_pass::record_depth_prepass(gpu::command_encoder& encoder,
                                           const gpu::render_pass_descriptor& descriptor) const
     {
+        if (m_gpu_culled)
+        {
+            // One frustum-culling dispatch serves the pre-pass and the
+            // shading pass after it.
+            m_culling->cull(encoder, cull_phase::single, 0, nullptr);
+            record_walk(encoder, descriptor, draw_phase::depth_prepass, walk_part::all, 0);
+            return;
+        }
         record_phase(encoder, descriptor, draw_phase::depth_prepass);
     }
 
@@ -721,7 +768,34 @@ namespace rendering_engine
         // no-camera frames. (The depth pre-pass never runs without a
         // camera, so the depth is cleared here too.) prepare() left the
         // list empty, so the walk draws nothing.
-        record_phase(encoder, descriptor, draw_phase::shading);
+        if (!m_gpu_culled)
+        {
+            record_phase(encoder, descriptor, draw_phase::shading);
+            return;
+        }
+        if (!m_two_phase)
+        {
+            // With the pre-pass, the culling it recorded serves this walk.
+            if (!m_depth_prepassed)
+            {
+                m_culling->cull(encoder, cull_phase::single, 0, nullptr);
+            }
+            record_walk(encoder, descriptor, draw_phase::shading, walk_part::all, 0);
+            return;
+        }
+
+        // Two phases: the opaque draws visible the frame before, the depth
+        // pyramid of what they left, then the opaque draws it does not hide
+        // and the transparent queue, over the first phase's colour and
+        // depth.
+        m_culling->cull(encoder, cull_phase::first, 0, nullptr);
+        record_walk(encoder, descriptor, draw_phase::shading, walk_part::opaque, 0);
+        m_pyramid->build(encoder, m_scene_depth, m_depth_width, m_depth_height);
+        m_culling->cull(encoder, cull_phase::second, 1, m_pyramid);
+        gpu::render_pass_descriptor second = descriptor;
+        second.color[0].load = gpu::load_op::load;
+        second.depth.load = gpu::load_op::load;
+        record_walk(encoder, second, draw_phase::shading, walk_part::rest, 1);
     }
 
     uint32_t scene_pass::plan_chunks(size_t draw_count) const
@@ -888,5 +962,180 @@ namespace rendering_engine
                 pass_encoder.draw(item.vertex_count, item.instance_count, static_cast<uint32_t>(item.vertex_offset));
             }
         }
+    }
+    void scene_pass::plan_gpu_culling(const frame_context& ctx)
+    {
+        if (m_culling == nullptr || !m_culling->supported() || ctx.active_camera == nullptr || m_items.empty())
+        {
+            return;
+        }
+
+        // The list sorts the opaque queue first.
+        m_opaque_end = m_items.size();
+        for (std::size_t i = 0; i < m_items.size(); ++i)
+        {
+            if (m_items[i].mat->params().transparent)
+            {
+                m_opaque_end = i;
+                break;
+            }
+        }
+
+        // An opaque, indexed, non-instanced draw with world bounds and a
+        // record of its own can be culled on the GPU; a run of them that
+        // binds the same pipelines, material, buffers and per-draw group
+        // is one batch.
+        m_candidates.assign(m_items.size(), cull_candidate{});
+        uint32_t history_slots = 0;
+        for (std::size_t i = 0; i < m_opaque_end; ++i)
+        {
+            const draw_item& item = m_items[i];
+            const std::size_t collected = m_sort_entries[i].index;
+            cull_candidate& candidate = m_candidates[i];
+            candidate.eligible = m_collected_bounded[collected] != 0 && item.index_buffer.valid() &&
+                                 !item.indirect_buffer.valid() && !item.instance_buffer.valid() &&
+                                 item.instance_count <= 1 && item.draw_index != no_draw_index &&
+                                 m_pipelines[i].shading.valid();
+            if (!candidate.eligible)
+            {
+                continue;
+            }
+            candidate.key = {m_pipelines[i].shading.id,
+                             m_pipelines[i].depth.id,
+                             reinterpret_cast<uintptr_t>(item.mat),
+                             (static_cast<uint64_t>(item.vertex_stride) << 32) | item.vertex_buffer.id,
+                             (static_cast<uint64_t>(item.index_format) << 32) | item.index_buffer.id,
+                             item.per_draw_bind_group.id};
+            candidate.bounds = m_collected_bounds[collected];
+            candidate.index_count = item.index_count;
+            candidate.first_index = item.first_index;
+            candidate.base_vertex = item.vertex_offset;
+            candidate.draw_index = item.draw_index;
+            history_slots = std::max(history_slots, item.draw_index + 1);
+        }
+
+        m_plan.clear();
+        m_walk = m_plan.add_view(m_candidates, 0);
+        if (m_plan.batches().empty())
+        {
+            return;
+        }
+
+        // The culling tests against the view the pass rasterises with,
+        // jitter included: its frustum is the one the draws are clipped to.
+        m_culling->set_history_slots(history_slots);
+        m_culling->upload(m_plan, {&m_view_projection, 1});
+        m_gpu_culled = true;
+
+        // The second phase tests against the depth the first leaves, which
+        // a frame with the pre-pass has already laid down whole.
+        const gpu::texture scene_depth = ctx.resources->get(frame_resources::scene_depth);
+        m_two_phase = !m_depth_prepassed && m_pyramid != nullptr && scene_depth.valid();
+        m_scene_depth = scene_depth;
+        m_depth_width = ctx.viewport_width;
+        m_depth_height = ctx.viewport_height;
+    }
+
+    void scene_pass::record_walk(gpu::command_encoder& encoder,
+                                 const gpu::render_pass_descriptor& descriptor,
+                                 draw_phase phase,
+                                 walk_part part,
+                                 uint32_t record_set) const
+    {
+        auto pass_encoder = encoder.begin_render_pass(descriptor);
+        draw_state_tracker tracker;
+        gpu::bind_group bound_draw_group{};
+        bool first_iter = true;
+
+        // The rest walks its batches (the second phase's survivors) before
+        // the direct draws that follow the opaque queue.
+        const std::span<const cull_segment> segments = m_plan.segments(m_walk);
+        const int rounds = part == walk_part::rest ? 2 : 1;
+        for (int round = 0; round < rounds; ++round)
+        {
+            for (const cull_segment& segment : segments)
+            {
+                std::size_t i = 0;
+                if (segment.batch)
+                {
+                    if (part == walk_part::rest && round != 0)
+                    {
+                        continue;
+                    }
+                    i = m_plan.batch_candidate(segment.index);
+                }
+                else
+                {
+                    i = segment.index;
+                    const bool opaque = i < m_opaque_end;
+                    if ((part == walk_part::opaque && !opaque) || (part == walk_part::rest && (round == 0 || opaque)))
+                    {
+                        continue;
+                    }
+                }
+
+                const gpu::pipeline pipeline =
+                    phase == draw_phase::depth_prepass ? m_pipelines[i].depth : m_pipelines[i].shading;
+                if (!pipeline.valid())
+                {
+                    continue;
+                }
+                const draw_item& item = m_items[i];
+                const draw_state_change change = tracker.advance(pipeline.id, item.mat);
+                if (change.pipeline)
+                {
+                    pass_encoder->set_pipeline(pipeline);
+                    bound_draw_group = {};
+                    if (first_iter)
+                    {
+                        pass_encoder->set_bind_group(0, m_frame_bind_group, m_frame_offsets);
+                        first_iter = false;
+                    }
+                }
+                if (change.material && item.mat->per_material_bind_group().valid())
+                {
+                    pass_encoder->set_bind_group(item.mat->per_material_slot(), item.mat->per_material_bind_group());
+                }
+
+                if (segment.batch)
+                {
+                    // Every draw of the batch names its record by its first
+                    // instance, so the pushed index is 0.
+                    draw_item batch_item = item;
+                    batch_item.draw_index = 0;
+                    bind_per_draw(*pass_encoder, batch_item, item.mat->per_draw_slot(), bound_draw_group);
+                    pass_encoder->set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);
+                    pass_encoder->set_index_buffer(item.index_buffer, item.index_format);
+                    m_culling->draw(*pass_encoder, segment.index, record_set);
+                    continue;
+                }
+
+                bind_per_draw(*pass_encoder, item, item.mat->per_draw_slot(), bound_draw_group);
+                pass_encoder->set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);
+                if (item.instance_buffer.valid())
+                {
+                    pass_encoder->set_vertex_buffer(1, item.instance_buffer, 0, item.instance_stride);
+                }
+                if (item.index_buffer.valid())
+                {
+                    pass_encoder->set_index_buffer(item.index_buffer, item.index_format);
+                    if (item.indirect_buffer.valid())
+                    {
+                        pass_encoder->draw_indexed_indirect(item.indirect_buffer, 0);
+                    }
+                    else
+                    {
+                        pass_encoder->draw_indexed(
+                            item.index_count, item.instance_count, item.first_index, item.vertex_offset);
+                    }
+                }
+                else
+                {
+                    pass_encoder->draw(
+                        item.vertex_count, item.instance_count, static_cast<uint32_t>(item.vertex_offset));
+                }
+            }
+        }
+        pass_encoder->end();
     }
 } // namespace rendering_engine
