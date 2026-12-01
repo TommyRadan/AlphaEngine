@@ -63,6 +63,7 @@ target_sources(alpha_tests PRIVATE
     runtime/behavior_tests.cpp
     runtime/camera_cut_tests.cpp
     runtime/game_module_tests.cpp
+    runtime/lua_api_tests.cpp
     runtime/node_handle_tests.cpp
     runtime/physics_world_tests.cpp
     runtime/prefab_tests.cpp
