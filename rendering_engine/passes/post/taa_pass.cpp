@@ -14,19 +14,17 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/passes/post/taa_resolve_math.hpp>
 
 namespace
 {
-    // The resolve is shaders/passes/taa_resolve.frag.glsl, drawn over the
-    // shared fullscreen triangle. u_taa.params.xy is (1/width, 1/height),
-    // the per-texel step the neighbourhood taps walk by, and params.z is
-    // the history feedback weight — baked to 0 while the history is
-    // unusable and to frame_context::post.taa.feedback thereafter (see
-    // rendering_engine/post_settings.hpp's taa_settings::feedback for what
-    // the steady-state weight trades off).
-
-    // std140 rounds the single vec4 block up to a 16-byte allocation.
+    // The resolve's params block: {1/width, 1/height, history feedback,
+    // variance gamma}, one std140 vec4.
     constexpr size_t taa_ubo_size = 16;
+
+    // The history and the resolved scene colour share the HDR format.
+    constexpr rendering_engine::gpu::texture_format history_format =
+        rendering_engine::gpu::texture_format::rgba16_float;
 } // namespace
 
 namespace rendering_engine
@@ -36,20 +34,17 @@ namespace rendering_engine
         auto& gpu = *m_device;
 
         // Degenerate backbuffer (no settings, zero-sized window): leave the
-        // pass disabled so it publishes no resolve and FXAA keeps sampling
-        // the raw tonemap output.
+        // pass disabled so the scene colour flows on unresolved.
         if (width == 0 || height == 0)
         {
             return;
         }
 
-        // -- Shaders --------------------------------------------------
         m_vertex_shader =
             gpu::create_library_shader_module(gpu, "passes/fullscreen.vert.glsl", gpu::shader_stage::vertex);
         m_resolve_shader =
             gpu::create_library_shader_module(gpu, "passes/taa_resolve.frag.glsl", gpu::shader_stage::fragment);
 
-        // -- Fullscreen-triangle vertex buffer ------------------------
         gpu::buffer_descriptor vb_descriptor{};
         vb_descriptor.size = fullscreen_triangle_vertices.size() * sizeof(float);
         vb_descriptor.usage = gpu::buffer_usage_vertex;
@@ -57,26 +52,18 @@ namespace rendering_engine
         vb_descriptor.initial_data = fullscreen_triangle_vertices.data();
         m_vertex_buffer = gpu.create_buffer(vb_descriptor);
 
-        // -- Resolve params: texel step + history feedback -------------
-        // Uploaded every frame by prepare(). The feedback starts at 0 so
-        // the first frame ignores the still undefined history.
-        m_inv_width = 1.0f / static_cast<float>(width);
-        m_inv_height = 1.0f / static_cast<float>(height);
-
-        // -- Bind-group layout ----------------------------------------
         gpu::bind_group_layout_descriptor resolve_layout{};
-        resolve_layout.entries.push_back({0, gpu::binding_kind::texture});
-        resolve_layout.entries.push_back({1, gpu::binding_kind::texture});
-        resolve_layout.entries.push_back({2, gpu::binding_kind::texture});
-        gpu::bind_group_layout_entry params_entry{3, gpu::binding_kind::uniform_buffer};
+        for (uint32_t binding = 0; binding < 4; ++binding)
+        {
+            resolve_layout.entries.push_back({binding, gpu::binding_kind::texture});
+        }
+        gpu::bind_group_layout_entry params_entry{4, gpu::binding_kind::uniform_buffer};
         params_entry.has_dynamic_offset = true;
         resolve_layout.entries.push_back(params_entry);
         m_resolve_layout = gpu.create_bind_group_layout(resolve_layout);
 
-        // -- Targets --------------------------------------------------
-        create_targets(width, height);
+        create_history(m_history, width, height);
 
-        // -- Pipeline -------------------------------------------------
         gpu::vertex_buffer_layout vertex_layout{};
         vertex_layout.stride = sizeof(float) * 2;
         vertex_layout.attributes.push_back({0, 2, gpu::scalar_type::float32, 0});
@@ -102,100 +89,162 @@ namespace rendering_engine
         pipeline_descriptor.blend = blend;
         pipeline_descriptor.rasterizer = rasterizer;
         pipeline_descriptor.bind_group_layouts.push_back(m_resolve_layout);
-        // It resolves into its rgba8 history targets, without depth.
-        pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba8_unorm)};
+        // It writes the history half and the resolved scene colour, both
+        // rgba16f, without depth.
+        gpu::attachment_formats formats{};
+        formats.color[0] = history_format;
+        formats.color[1] = history_format;
+        formats.color_count = 2;
+        pipeline_descriptor.attachments = {formats};
         m_resolve_pipeline = gpu.create_pipeline(pipeline_descriptor);
 
-        // The resolve bind groups sample the LDR image and the motion
-        // vectors, which are looked up in the frame's store; prepare()
-        // builds them on the first frame and rebuilds them whenever either
-        // handle changes.
         m_enabled = true;
     }
 
-    void taa_pass::create_targets(uint32_t width, uint32_t height)
+    taa_pass::~taa_pass()
     {
         auto& gpu = *m_device;
-
-        // Both rgba8, no depth: the post chain runs depth-disabled and the
-        // image is already tonemapped LDR at this point.
-        for (auto& half : m_targets)
+        destroy_bind_groups();
+        destroy_targets();
+        m_output.release(gpu);
+        destroy_history(m_history);
+        if (m_resolve_pipeline.valid())
         {
-            gpu::render_target_descriptor descriptor{};
-            descriptor.color = {{gpu::texture_format::rgba8_unorm}};
-            descriptor.width = width;
-            descriptor.height = height;
-            descriptor.with_depth = false;
-            half.target = gpu.create_render_target(descriptor);
-            half.texture = gpu.render_target_color_texture(half.target);
+            gpu.destroy(m_resolve_pipeline);
+        }
+        if (m_resolve_layout.valid())
+        {
+            gpu.destroy(m_resolve_layout);
+        }
+        if (m_vertex_buffer.valid())
+        {
+            gpu.destroy(m_vertex_buffer);
+        }
+        if (m_resolve_shader.valid())
+        {
+            gpu.destroy(m_resolve_shader);
+        }
+        if (m_vertex_shader.valid())
+        {
+            gpu.destroy(m_vertex_shader);
         }
     }
 
-    void taa_pass::destroy_resolve_bind_groups()
+    void taa_pass::create_history(taa_view_history& history, uint32_t width, uint32_t height)
     {
         auto& gpu = *m_device;
-        for (auto& half : m_targets)
+        for (gpu::texture& texture : history.textures)
         {
-            if (half.resolve_bind_group.valid())
+            gpu::texture_descriptor descriptor{};
+            descriptor.dimension = gpu::texture_dimension::d2;
+            descriptor.format = history_format;
+            descriptor.width = width;
+            descriptor.height = height;
+            descriptor.mipmaps = false;
+            descriptor.usage = gpu::texture_usage_default | gpu::texture_usage_render_attachment;
+            // Linear and clamped: the Catmull-Rom fetch folds its inner taps
+            // into bilinear ones, and taps past the edge repeat it.
+            descriptor.min_filter = gpu::filter_mode::linear;
+            descriptor.mag_filter = gpu::filter_mode::linear;
+            descriptor.mipmap_filter = gpu::mipmap_mode::none;
+            descriptor.address_u = gpu::address_mode::clamp_edge;
+            descriptor.address_v = gpu::address_mode::clamp_edge;
+            descriptor.address_w = gpu::address_mode::clamp_edge;
+            texture = gpu.create_texture(descriptor);
+        }
+        history.width = width;
+        history.height = height;
+        history.write_index = 0;
+        history.valid = false;
+    }
+
+    void taa_pass::destroy_history(taa_view_history& history)
+    {
+        for (gpu::texture& texture : history.textures)
+        {
+            if (texture.valid())
             {
-                gpu.destroy(half.resolve_bind_group);
-                half.resolve_bind_group = {};
+                m_device->destroy(texture);
+                texture = {};
+            }
+        }
+        history.valid = false;
+    }
+
+    void taa_pass::rebuild_targets()
+    {
+        destroy_targets();
+        for (size_t index = 0; index < m_targets.size(); ++index)
+        {
+            gpu::render_target_descriptor descriptor{};
+            descriptor.color.push_back({history_format, m_history.textures[index]});
+            descriptor.color.push_back({history_format, m_output.texture()});
+            descriptor.width = m_output.width();
+            descriptor.height = m_output.height();
+            descriptor.with_depth = false;
+            m_targets[index] = m_device->create_render_target(descriptor);
+        }
+    }
+
+    void taa_pass::destroy_targets()
+    {
+        for (gpu::render_target& target : m_targets)
+        {
+            if (target.valid())
+            {
+                m_device->destroy(target);
+                target = {};
             }
         }
     }
 
-    void taa_pass::rebuild_resolve_bind_groups(gpu::texture current_color, gpu::texture velocity)
+    void taa_pass::rebuild_bind_groups(gpu::texture current_color, gpu::texture velocity, gpu::texture depth)
     {
         auto& gpu = *m_device;
-
         // Safe mid-frame: the device defers the destroy until the command
         // buffer that may still reference the old groups has retired.
-        destroy_resolve_bind_groups();
-
-        for (size_t index = 0; index < m_targets.size(); ++index)
+        destroy_bind_groups();
+        for (size_t index = 0; index < m_bind_groups.size(); ++index)
         {
-            gpu::bind_group_descriptor resolve_bind_group_descriptor{};
-            resolve_bind_group_descriptor.layout = m_resolve_layout;
-
-            gpu::binding_value current_slot{};
-            current_slot.binding = 0;
-            current_slot.kind = gpu::binding_kind::texture;
-            current_slot.texture_value = current_color;
-            resolve_bind_group_descriptor.entries.push_back(current_slot);
-
+            gpu::bind_group_descriptor descriptor{};
+            descriptor.layout = m_resolve_layout;
             // The half being written samples the other half as history.
-            gpu::binding_value history_slot{};
-            history_slot.binding = 1;
-            history_slot.kind = gpu::binding_kind::texture;
-            history_slot.texture_value = m_targets[1 - index].texture;
-            resolve_bind_group_descriptor.entries.push_back(history_slot);
-
-            gpu::binding_value velocity_slot{};
-            velocity_slot.binding = 2;
-            velocity_slot.kind = gpu::binding_kind::texture;
-            velocity_slot.texture_value = velocity;
-            resolve_bind_group_descriptor.entries.push_back(velocity_slot);
-
+            const std::array<gpu::texture, 4> textures = {
+                current_color, m_history.textures[1 - index], velocity, depth};
+            for (uint32_t binding = 0; binding < textures.size(); ++binding)
+            {
+                gpu::binding_value slot{};
+                slot.binding = binding;
+                slot.kind = gpu::binding_kind::texture;
+                slot.texture_value = textures[binding];
+                descriptor.entries.push_back(slot);
+            }
             gpu::binding_value params_slot{};
-            params_slot.binding = 3;
+            params_slot.binding = 4;
             params_slot.kind = gpu::binding_kind::uniform_buffer;
             params_slot.buffer_value = gpu.upload_buffer();
             params_slot.size = taa_ubo_size;
-            resolve_bind_group_descriptor.entries.push_back(params_slot);
-
-            m_targets[index].resolve_bind_group = gpu.create_bind_group(resolve_bind_group_descriptor);
+            descriptor.entries.push_back(params_slot);
+            m_bind_groups[index] = gpu.create_bind_group(descriptor);
         }
         m_bound_current = current_color;
         m_bound_velocity = velocity;
+        m_bound_depth = depth;
     }
 
-    void taa_pass::write_params(float feedback)
+    void taa_pass::destroy_bind_groups()
     {
-        auto& gpu = *m_device;
-        // Rewrite the whole vec4 so the texel step (xy) travels with the
-        // feedback weight (z).
-        const std::array<float, 4> params = {m_inv_width, m_inv_height, feedback, 0.0f};
-        m_params_offset = gpu::upload(gpu, params.data(), taa_ubo_size).dynamic_offset();
+        for (gpu::bind_group& group : m_bind_groups)
+        {
+            if (group.valid())
+            {
+                m_device->destroy(group);
+                group = {};
+            }
+        }
+        m_bound_current = {};
+        m_bound_velocity = {};
+        m_bound_depth = {};
     }
 
     void taa_pass::resize(uint32_t width, uint32_t height)
@@ -204,151 +253,96 @@ namespace rendering_engine
         {
             return;
         }
-        auto& gpu = *m_device;
-
-        // Create the replacements before releasing the old targets so the
-        // published resolve handle changes and FXAA rebinds. The releases are safe here: resize
-        // runs between frames, and a deferred-execution backend retires
-        // the attachments only once the last command buffer that sampled
-        // them has finished.
-        const std::array<gpu::render_target, 2> old_targets = {m_targets[0].target, m_targets[1].target};
-        create_targets(width, height);
-        for (const auto& old : old_targets)
-        {
-            if (old.valid())
-            {
-                gpu.destroy(old);
-            }
-        }
-
-        // The resolve bind groups sample the replaced targets as history:
-        // drop them and forget the inputs they were built with so the next
-        // record() rebuilds them against the new pair (and whatever LDR /
-        // velocity handles that frame publishes).
-        destroy_resolve_bind_groups();
-        m_bound_current = {};
-        m_bound_velocity = {};
-
-        // The history is a differently sized image of a differently
-        // projected frame: drop it. Pin the feedback to 0 again so the
-        // first frame at the new size resolves from the current image
-        // alone, exactly like the first frame after construction. The
-        // params block is uploaded by the next prepare() with the new
-        // texel step.
-        m_inv_width = 1.0f / static_cast<float>(width);
-        m_inv_height = 1.0f / static_cast<float>(height);
-        m_first_frame = true;
-    }
-
-    taa_pass::~taa_pass()
-    {
-        auto& gpu = *m_device;
-
-        destroy_resolve_bind_groups();
-        // Each render target owns its colour attachment, so destroying the
-        // target releases the texture too.
-        for (auto& half : m_targets)
-        {
-            if (half.target.valid())
-            {
-                gpu.destroy(half.target);
-                half.target = {};
-                half.texture = {};
-            }
-        }
-        if (m_resolve_pipeline.valid())
-        {
-            gpu.destroy(m_resolve_pipeline);
-            m_resolve_pipeline = {};
-        }
-        if (m_resolve_layout.valid())
-        {
-            gpu.destroy(m_resolve_layout);
-            m_resolve_layout = {};
-        }
-        if (m_vertex_buffer.valid())
-        {
-            gpu.destroy(m_vertex_buffer);
-            m_vertex_buffer = {};
-        }
-        if (m_resolve_shader.valid())
-        {
-            gpu.destroy(m_resolve_shader);
-            m_resolve_shader = {};
-        }
-        if (m_vertex_shader.valid())
-        {
-            gpu.destroy(m_vertex_shader);
-            m_vertex_shader = {};
-        }
+        // Runs between frames; the device defers the releases until no
+        // command buffer still samples them. The targets and bind groups
+        // over the old history go with it, and the next prepare() rebuilds
+        // them.
+        destroy_bind_groups();
+        destroy_targets();
+        destroy_history(m_history);
+        create_history(m_history, width, height);
     }
 
     void taa_pass::prepare(const frame_context& ctx)
     {
+        m_draw = false;
         if (!m_enabled)
         {
             return;
         }
 
-        // The history belongs to the camera it was accumulated from. A
-        // frame with no camera, or with a different one (attach / detach,
-        // a switch, a teleport by reattaching), restarts the accumulation
-        // so nothing ghosts against a stale image.
-        if (ctx.active_camera == nullptr || ctx.active_camera_handle != m_history_camera)
-        {
-            m_first_frame = true;
-        }
-        m_history_camera = ctx.active_camera != nullptr ? ctx.active_camera_handle : camera_proxy_handle{};
-
-        // Bind this frame's LDR image and motion vectors. Both handles are
-        // stable from frame to frame, but a resize recreates the targets
-        // behind them (and resize() forgets the bound pair so the new
-        // history is picked up), so compare against what the groups were
-        // built with and rebuild on change — the first frame included.
-        m_draw_index = m_write_index;
-        accumulation_target& write = m_targets[m_draw_index];
-        const gpu::texture current = ctx.resources->get(frame_resources::ldr_color).texture;
+        const gpu::texture current = ctx.resources->get(frame_resources::scene_color).texture;
         const gpu::texture velocity = ctx.resources->get(frame_resources::velocity);
-        if (current != m_bound_current || velocity != m_bound_velocity || !write.resolve_bind_group.valid())
+        const gpu::texture depth = ctx.resources->get(frame_resources::scene_depth);
+        const bool output_changed = m_output.follow(*m_device, *ctx.transients, frame_resources::scene_color.name);
+        if (!current.valid() || !velocity.valid() || !depth.valid() || !m_output.target().valid())
         {
-            rebuild_resolve_bind_groups(current, velocity);
+            return;
         }
-        ctx.resources->publish(frame_resources::taa_resolve, write.texture);
 
-        // While the history is unusable the feedback is pinned to 0
-        // (current frame only); every later frame accumulates with the
-        // runtime-tunable steady-state weight from frame_context::post.
-        // Uploaded every frame, inside the frame bracket.
-        write_params(m_first_frame ? 0.0f : ctx.post.taa.feedback);
+        // The history follows the size of the image it accumulates.
+        if (m_history.width != m_output.width() || m_history.height != m_output.height())
+        {
+            destroy_bind_groups();
+            destroy_targets();
+            destroy_history(m_history);
+            create_history(m_history, m_output.width(), m_output.height());
+        }
+        if (output_changed || !m_targets[0].valid())
+        {
+            rebuild_targets();
+        }
+        if (current != m_bound_current || velocity != m_bound_velocity || depth != m_bound_depth ||
+            !m_bind_groups[0].valid())
+        {
+            rebuild_bind_groups(current, velocity, depth);
+        }
 
-        // This frame's half will hold a real frame of this camera once
-        // record() draws it: swap the roles so the next frame reads it as
-        // history, and switch to the steady-state feedback so subsequent
-        // frames accumulate.
-        m_write_index = 1u - m_write_index;
-        m_first_frame = false;
+        // The history belongs to the camera it was accumulated from. A
+        // frame with no camera, or with a different one, restarts it so
+        // nothing ghosts against a stale image.
+        if (ctx.active_camera == nullptr || ctx.active_camera_handle != m_history.camera)
+        {
+            m_history.valid = false;
+        }
+        m_history.camera = ctx.active_camera != nullptr ? ctx.active_camera_handle : camera_proxy_handle{};
+
+        const float feedback = m_history.valid ? ctx.post.taa.feedback : 0.0f;
+        const std::array<float, 4> params = {1.0f / static_cast<float>(m_output.width()),
+                                             1.0f / static_cast<float>(m_output.height()),
+                                             feedback,
+                                             taa_variance_gamma};
+        m_params_offset = gpu::upload(*m_device, params.data(), taa_ubo_size).dynamic_offset();
+
+        ctx.resources->publish(frame_resources::scene_color, color_target{m_output.target(), m_output.texture()});
+
+        // This frame's half holds a real frame of this camera once record()
+        // draws it: the next frame reads it as history.
+        m_draw_index = m_history.write_index;
+        m_history.write_index = 1u - m_history.write_index;
+        m_history.valid = ctx.active_camera != nullptr;
+        m_draw = true;
     }
 
     void taa_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
     {
-        if (!m_enabled)
+        if (!m_draw)
         {
             return;
         }
 
-        // Resolve: blend the current LDR frame with the clamped history
-        // (the other half of the pair) into this frame's half, which the
-        // next pass (FXAA) samples and the next frame reads as history.
-        const accumulation_target& write = m_targets[m_draw_index];
         gpu::render_pass_descriptor descriptor{};
-        descriptor.target = write.target;
-        descriptor.color[0].load = gpu::load_op::clear;
-        descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+        descriptor.target = m_targets[m_draw_index];
+        for (uint32_t i = 0; i < 2; ++i)
+        {
+            descriptor.color[i].load = gpu::load_op::clear;
+            descriptor.color[i].store = gpu::store_op::store;
+        }
         descriptor.use_depth = false;
 
         auto pass_encoder = encoder.begin_render_pass(descriptor);
         pass_encoder->set_pipeline(m_resolve_pipeline);
-        pass_encoder->set_bind_group(0, write.resolve_bind_group, {&m_params_offset, 1});
+        pass_encoder->set_bind_group(0, m_bind_groups[m_draw_index], {&m_params_offset, 1});
         pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
         pass_encoder->draw(3);
         pass_encoder->end();

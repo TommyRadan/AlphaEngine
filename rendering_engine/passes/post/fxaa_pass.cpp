@@ -219,13 +219,10 @@ namespace rendering_engine
 
     void fxaa_pass::prepare(const frame_context& ctx)
     {
-        // Sample the TAA resolve when temporal AA produced one this frame,
-        // otherwise the raw tonemap output. The resolve alternates between
-        // the TAA pass's two ping-pong targets and either handle changes
-        // when its target is recreated (a resize), so look the group up by
-        // handle and build one on a miss — the first frame included.
-        const gpu::texture resolve = ctx.resources->get(frame_resources::taa_resolve);
-        const gpu::texture input = resolve.valid() ? resolve : ctx.resources->get(frame_resources::ldr_color).texture;
+        // Sample the tonemap output. Its handle changes when the renderer
+        // recreates the target (a resize), so look the group up by handle
+        // and build one on a miss — the first frame included.
+        const gpu::texture input = ctx.resources->get(frame_resources::ldr_color).texture;
         m_input_bind_group = bind_group_for(input);
         m_target = ctx.resources->get(frame_resources::swapchain);
 
@@ -236,9 +233,13 @@ namespace rendering_engine
         // always stays in the chain because it is what writes the
         // swapchain — degrades to a straight copy instead of skipping the
         // draw.
-        if (m_rcp_frame_dirty || ctx.post.fxaa.enabled != m_applied_enabled)
+        //
+        // FXAA is the alternative to temporal AA, which resolves the edges
+        // earlier, in HDR: with temporal AA running it copies.
+        const bool apply = ctx.post.fxaa.enabled && !ctx.post.taa.enabled;
+        if (m_rcp_frame_dirty || apply != m_applied_enabled)
         {
-            if (ctx.post.fxaa.enabled)
+            if (apply)
             {
                 write_rcp_frame(m_pending_width, m_pending_height);
             }
@@ -247,7 +248,7 @@ namespace rendering_engine
                 write_rcp_frame(0, 0);
             }
             m_rcp_frame_dirty = false;
-            m_applied_enabled = ctx.post.fxaa.enabled;
+            m_applied_enabled = apply;
         }
     }
 

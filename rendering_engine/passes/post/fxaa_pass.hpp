@@ -49,16 +49,18 @@ namespace rendering_engine
      * skipping the draw, and @ref record only pays for that rewrite when
      * the flag actually changed.
      *
+     * FXAA is the alternative to temporal AA, not a pass after it: while
+     * @c post.taa.enabled holds, the TAA pass has resolved the edges in
+     * HDR and this pass bakes the zero step and copies.
+     *
      * The image it samples is not a constructor input: each frame it
-     * takes @ref frame_resources::taa_resolve while that is published
-     * (temporal AA on) and @ref frame_resources::ldr_color otherwise, and
-     * binds an input bind group built against that handle. It writes the
-     * result into @ref frame_resources::swapchain.
-     * The TAA resolve alternates between two ping-pong targets from frame
-     * to frame, so the groups are kept in a two-entry cache keyed by
-     * handle: a handle seen before is rebound without work, a new one (the
-     * first frame, a resize that recreated a target) replaces the entry
-     * it displaces — which is how a resize reaches this pass.
+     * takes @ref frame_resources::ldr_color and binds an input bind group
+     * built against that handle. It writes the result into
+     * @ref frame_resources::swapchain. The groups are kept in a two-entry
+     * cache keyed by handle: a handle seen before is rebound without work,
+     * a new one (the first frame, a resize that recreated the target)
+     * replaces the entry it displaces — which is how a resize reaches this
+     * pass.
      */
     struct fxaa_pass : pass
     {
@@ -81,12 +83,10 @@ namespace rendering_engine
             return builtin_passes::fxaa;
         }
 
-        // The tonemapped LDR target is the input the pass falls back to;
-        // the TAA resolve replaces it while one is published.
+        // The tonemapped LDR target is the input.
         void declare_io(pass_io_builder& io) const override
         {
             io.read(frame_resources::ldr_color, gpu::resource_state::shader_read);
-            io.read_optional(frame_resources::taa_resolve, gpu::resource_state::shader_read);
             io.write(frame_resources::swapchain);
         }
 

@@ -447,12 +447,6 @@ namespace rendering_engine
         gpu::texture velocity_texture() const;
 
         /**
-         * @brief The last frame's temporal-AA resolve output, or an
-         *        invalid handle while temporal AA is off.
-         */
-        gpu::texture taa_resolve_texture() const;
-
-        /**
          * @brief Directional-light cascaded shadow map the shadow pass
          *        published for the last frame: a depth 2D-array texture,
          *        one layer per cascade, holding cleared, unused depth while
