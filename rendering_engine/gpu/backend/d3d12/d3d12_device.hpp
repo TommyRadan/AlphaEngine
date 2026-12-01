@@ -254,6 +254,7 @@ namespace rendering_engine::gpu::backend::d3d12
         /** @brief Brings the current frame slot's copy of a multi-buffered @p record up to date before it is read. */
         void ensure_buffer_current(d3d12_buffer& record)
         {
+            const std::lock_guard lock{m_record_mutex};
             ensure_host_region_current(record);
         }
 
@@ -408,6 +409,10 @@ namespace rendering_engine::gpu::backend::d3d12
         std::unordered_map<uint64_t, std::vector<std::vector<std::byte>>> m_mip_sources;
         std::unordered_map<uint32_t, com_ptr<ID3D12CommandSignature>> m_draw_signatures;
         d3d12_pipeline_cache m_pipeline_cache;
+        // Held by what a parallel pass's secondaries reach from their
+        // workers and may change: a pipeline's variants, a host-visible
+        // buffer's region, the command signatures.
+        std::recursive_mutex m_record_mutex;
         std::vector<attachment_formats> m_prewarm_formats;
         pipeline_compile_stats m_compile_stats{};
 

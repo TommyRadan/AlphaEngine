@@ -233,6 +233,29 @@ namespace rendering_engine::gpu::backend::d3d12
         return closed;
     }
 
+    bool d3d12_frame::execute(std::span<ID3D12GraphicsCommandList* const> lists)
+    {
+        bool closed = true;
+        std::vector<ID3D12CommandList*> native;
+        native.reserve(lists.size());
+        for (ID3D12GraphicsCommandList* list : lists)
+        {
+            if (list == nullptr)
+            {
+                continue;
+            }
+            m_recording.erase(list);
+            closed = d3d12_check(list->Close(), "ID3D12GraphicsCommandList::Close") && closed;
+            native.push_back(list);
+            m_free_lists.push_back(list);
+        }
+        if (closed && !native.empty())
+        {
+            m_queue->ExecuteCommandLists(static_cast<UINT>(native.size()), native.data());
+        }
+        return closed && !native.empty();
+    }
+
     void d3d12_frame::discard(ID3D12GraphicsCommandList* list)
     {
         if (list == nullptr)
