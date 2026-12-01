@@ -29,9 +29,15 @@
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
 #include <assets/texture_decode.hpp>
+#include <core/guid.hpp>
 #include <rendering_engine/resources/font_asset.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
+
+namespace assets
+{
+    struct asset_database;
+} // namespace assets
 
 namespace core
 {
@@ -402,6 +408,43 @@ namespace rendering_engine
          */
         stats statistics() const;
 
+        /**
+         * @brief Installs the asset database the GUID overloads look assets
+         *        up in (@c nullptr for none). The engine installs the content
+         *        root's; the database must outlive its use here.
+         */
+        void set_database(const assets::asset_database* database) noexcept;
+
+        /** @brief The installed asset database, or @c nullptr. */
+        const assets::asset_database* database() const noexcept;
+
+        /**
+         * @brief The path, relative to the content root, of the asset @p id
+         *        names in the installed database, or @c std::nullopt (no
+         *        database, or a GUID it does not know).
+         */
+        std::optional<std::filesystem::path> path_of(const core::guid& id) const;
+
+        /**
+         * @name Loading by GUID
+         * Each overload looks @p id up in the installed asset database and
+         * loads the file it names exactly as the path overload does, so an
+         * asset loaded by GUID and by path is one asset. A GUID the database
+         * does not know (or no database) is logged and loads like a file
+         * that does not exist: the synchronous loaders throw, the
+         * asynchronous ones hand back an asset that ends up failed.
+         * @{
+         */
+        std::shared_ptr<texture_asset> load_texture(const core::guid& id,
+                                                    assets::color_space space = assets::color_space::srgb);
+        std::shared_ptr<texture_asset> load_texture_async(const core::guid& id,
+                                                          assets::color_space space = assets::color_space::srgb);
+        gltf_model load_gltf(const core::guid& id, const assets::gltf_import_options& options = {});
+        std::shared_ptr<gltf_asset> load_gltf_async(const core::guid& id,
+                                                    const assets::gltf_import_options& options = {});
+        std::shared_ptr<font_asset> load_font(const core::guid& id);
+        /** @} */
+
         /** @brief Number of textures with at least one live handle (see @ref statistics for the index size). */
         std::size_t texture_count() const;
         /** @brief Number of fonts with at least one live handle (see @ref statistics for the index size). */
@@ -410,6 +453,11 @@ namespace rendering_engine
         std::size_t mesh_count() const;
 
     private:
+        // The path @p id names in the database, or, logged, one no file has.
+        std::filesystem::path path_for(const core::guid& id) const;
+
+        const assets::asset_database* m_database{nullptr};
+
         // One piece of asynchronous work. `run` executes on a worker (or
         // inline without a pool) and touches only the state its closure
         // owns, never the device or the indices; `done` is then set under

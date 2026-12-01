@@ -13,6 +13,7 @@
 #include <system_error>
 #include <utility>
 
+#include <assets/asset_database.hpp>
 #include <assets/color.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
@@ -794,6 +795,69 @@ namespace rendering_engine
         std::unique_lock lock{m_mutex};
         m_textures[key] = asset;
         return asset;
+    }
+
+    void asset_cache::set_database(const assets::asset_database* database) noexcept
+    {
+        m_database = database;
+    }
+
+    const assets::asset_database* asset_cache::database() const noexcept
+    {
+        return m_database;
+    }
+
+    std::optional<std::filesystem::path> asset_cache::path_of(const core::guid& id) const
+    {
+        if (m_database == nullptr)
+        {
+            return std::nullopt;
+        }
+        const std::optional<std::string> path = m_database->path_of(id);
+        if (!path.has_value())
+        {
+            return std::nullopt;
+        }
+        return core::os::utf8_path(*path);
+    }
+
+    std::filesystem::path asset_cache::path_for(const core::guid& id) const
+    {
+        if (std::optional<std::filesystem::path> path = path_of(id))
+        {
+            return *path;
+        }
+        LOG_ERR("asset cache: %s %s",
+                m_database == nullptr ? "no asset database to look up GUID" : "the asset database has no GUID",
+                id.to_string().c_str());
+        // A name no file has, so the load fails the way a missing file does.
+        return core::os::utf8_path("<missing asset " + id.to_string() + ">");
+    }
+
+    std::shared_ptr<texture_asset> asset_cache::load_texture(const core::guid& id, assets::color_space space)
+    {
+        return load_texture(path_for(id), space);
+    }
+
+    std::shared_ptr<texture_asset> asset_cache::load_texture_async(const core::guid& id, assets::color_space space)
+    {
+        return load_texture_async(path_for(id), space);
+    }
+
+    gltf_model asset_cache::load_gltf(const core::guid& id, const assets::gltf_import_options& options)
+    {
+        return load_gltf(path_for(id), options);
+    }
+
+    std::shared_ptr<gltf_asset> asset_cache::load_gltf_async(const core::guid& id,
+                                                             const assets::gltf_import_options& options)
+    {
+        return load_gltf_async(path_for(id), options);
+    }
+
+    std::shared_ptr<font_asset> asset_cache::load_font(const core::guid& id)
+    {
+        return load_font(path_for(id));
     }
 
     std::shared_ptr<font_asset> asset_cache::load_font(const std::filesystem::path& path)
