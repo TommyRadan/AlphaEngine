@@ -576,8 +576,12 @@ namespace rendering_engine::gpu::backend::vulkan
         handle_pool<vk_bind_group> m_bind_groups;
         handle_pool<vk_render_target> m_render_targets;
         handle_pool<vk_memory_heap> m_heaps;
-        // The bytes memory_stats reports, kept as textures and heaps come and go.
+        // The bytes memory_stats reports by category, kept as textures,
+        // heaps and buffers come and go; the heap budgets are read from the
+        // allocator when memory_stats is called.
         memory_usage m_memory{};
+        // The counter of m_memory a buffer created for @p usage is counted in.
+        uint64_t& buffer_bytes_of(buffer_usage usage) noexcept;
 
         // The components, in bring-up order. quit shuts them down
         // explicitly (see quit); their destructors release nothing.

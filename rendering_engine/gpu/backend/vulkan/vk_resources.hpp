@@ -50,6 +50,9 @@ namespace rendering_engine::gpu::backend::vulkan
         size_t size{0};
         buffer_usage usage{0};
         buffer_usage_hint hint{buffer_usage_hint::static_data};
+        // The bytes of the allocation above, counted in memory_stats under
+        // the category categorize_buffer gives @c usage.
+        uint64_t memory_bytes{0};
 
         // Persistent map for host-visible buffers (dynamic / stream
         // hint), owned by the allocation and released with it. Null for
