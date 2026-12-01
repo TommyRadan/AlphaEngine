@@ -13,6 +13,7 @@ target_sources(alpha_world PRIVATE
     material_bindings.cpp
     math_bindings.cpp
     physics_bindings.cpp
+    render_bindings.cpp
     scene_bindings.cpp
     script_debugger.cpp
     script_debugger.hpp

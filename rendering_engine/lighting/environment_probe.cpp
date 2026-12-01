@@ -252,6 +252,11 @@ namespace
     // cube agree on orientation.
 } // namespace
 
+core::math::vec3 rendering_engine::cube_face_direction(int face, float u, float v)
+{
+    return dir_for_face_uv(face, u, v);
+}
+
 namespace rendering_engine
 {
     environment_probe::environment_probe(gpu::device& device,

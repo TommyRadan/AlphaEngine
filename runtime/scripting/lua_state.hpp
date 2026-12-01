@@ -60,6 +60,11 @@ namespace platform
 
 namespace rendering_engine
 {
+    struct environment_probe;
+} // namespace rendering_engine
+
+namespace rendering_engine
+{
     struct material;
 } // namespace rendering_engine
 
@@ -288,6 +293,12 @@ namespace runtime
          */
         void bind_materials(script_host::state& host);
 
+        /**
+         * @brief Registers the @c render table and the environment handle
+         *        type over @p host's renderer. After @ref bind_world.
+         */
+        void bind_render(script_host::state& host);
+
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);
 
@@ -515,6 +526,12 @@ namespace runtime
         };
         /** @brief The widget callbacks, in the order their widgets first got one. */
         std::vector<widget_callbacks> widgets;
+
+        /**
+         * @brief The environment a script made the renderer's (@c render.set_environment), kept alive while the
+         *        renderer draws with it; cleared from the renderer when the host goes down.
+         */
+        std::shared_ptr<rendering_engine::environment_probe> environment;
 
         /** @brief The host's subscriptions to the engine's event bus. */
         std::vector<core::subscription> bus_subscriptions;

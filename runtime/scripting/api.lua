@@ -672,6 +672,45 @@ function input.mouse_player() end
 ---@type time
 time = {}
 
+---@class fog_settings
+---@field mode? "linear"|"exponential"|"none" "linear" by default
+---@field color? vec3 linear
+---@field near? number linear fog: where it starts
+---@field far? number linear fog: where it is full
+---@field density? number exponential fog
+---@field height_density? number
+---@field height_falloff? number
+---@field reference_height? number
+
+---@class sky_settings
+---@field horizon? vec3
+---@field zenith? vec3
+---@field ground? vec3
+---@field zenith_exponent? number
+---@field ground_exponent? number
+---@field sun_direction? vec3 toward the sun
+---@field sun_color? vec3
+---@field sun_sharpness? number
+---@field sun_intensity? number
+---@field glow_sharpness? number
+---@field glow_intensity? number
+---@field face_size? integer texels along a cube face's edge, 256 by default
+
+--- An image-based-lighting environment and sky background.
+---@class environment
+
+render = {}
+--- Sets the scene-wide distance fog; nil turns it off.
+---@param settings fog_settings?
+function render.set_fog(settings) end
+--- Builds an environment from the engine's procedural sky.
+---@param settings? sky_settings
+---@return environment
+function render.create_sky(settings) end
+--- Makes the environment the scene's background and lit materials' ambient; nil clears it.
+---@param environment environment?
+function render.set_environment(environment) end
+
 engine = {}
 --- Asks the engine to quit, as closing the window does; the frame loop ends after the frame.
 function engine.quit() end

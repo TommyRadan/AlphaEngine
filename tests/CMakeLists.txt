@@ -65,6 +65,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/pass_view_state_tests.cpp
     rendering_engine/pipeline_formats_tests.cpp
     rendering_engine/pipeline_variant_tests.cpp
+    rendering_engine/procedural_sky_tests.cpp
     rendering_engine/range_allocator_tests.cpp
     rendering_engine/resource_state_tests.cpp
     rendering_engine/sampler_cache_tests.cpp

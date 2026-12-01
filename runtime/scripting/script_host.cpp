@@ -20,6 +20,8 @@
 #include <core/os/os.hpp>
 #include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
+#include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/renderer.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
 
@@ -1028,6 +1030,7 @@ void runtime::script_host::init(const engine_services& services)
     scripting::bind_scenes(*m_state);
     scripting::bind_assets(*m_state);
     scripting::bind_materials(*m_state);
+    scripting::bind_render(*m_state);
 
     // Runs while paused too: a pause menu may load a level.
     m_scene_loads = systems.add(
@@ -1107,6 +1110,14 @@ void runtime::script_host::quit()
         return;
     }
     m_state->bus_subscriptions.clear();
+    if (m_state->environment != nullptr)
+    {
+        if (m_state->services != nullptr && m_state->services->renderer != nullptr)
+        {
+            m_state->services->renderer->set_environment(nullptr);
+        }
+        m_state->environment.reset();
+    }
     m_state->budget.debugger = nullptr;
     m_state->debugger.reset();
     // Normally none is left: the scenes, and every behaviour in them, are

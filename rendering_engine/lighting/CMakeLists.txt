@@ -18,6 +18,8 @@ target_sources(alpha_render PRIVATE
     packed_lights.hpp
     point_light.cpp
     point_light.hpp
+    procedural_sky.cpp
+    procedural_sky.hpp
     spot_light.cpp
     spot_light.hpp
 )

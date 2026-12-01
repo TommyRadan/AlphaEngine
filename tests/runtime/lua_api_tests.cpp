@@ -923,13 +923,13 @@ TEST_CASE("lua: the api.lua stub declares what the host binds, and the host bind
 local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
-local plain_tables = { "input", "physics", "events", "engine", "scenes", "prefab", "assets", "materials", "log" }
+local plain_tables = { "input", "physics", "events", "engine", "render", "scenes", "prefab", "assets", "materials", "log" }
 
 function checker:on_start()
     local problems = {}
     local globals = { vec2 = vec2, vec3 = vec3, vec4 = vec4, quat = quat, mat4 = mat4, input = input,
                       physics = physics, events = events, scenes = scenes, prefab = prefab, assets = assets,
-                      materials = materials, engine = engine, log = log }
+                      materials = materials, engine = engine, render = render, log = log }
     local known = {}
     for _, entry in ipairs(declared_functions) do
         local owner, name = entry[1], entry[2]
@@ -970,6 +970,34 @@ return checker
     fixture.frame();
     CHECK_FALSE(checker->has_failed());
     CHECK(text(*checker, "problems") == "");
+}
+
+TEST_CASE("lua: the render settings check their arguments, then need a running renderer")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { mode = "", color = "", renderer = "", sky = "", environment = "" } }
+local function problem(f, ...)
+    local ok, message = pcall(f, ...)
+    return ok and "" or tostring(message)
+end
+function probe:on_start()
+    self.mode = problem(render.set_fog, { mode = "thick" })
+    self.color = problem(render.set_fog, { color = 3 })
+    self.renderer = problem(render.set_fog, { mode = "linear", color = vec3(0.5, 0.5, 0.5), near = 3, far = 18 })
+    self.sky = problem(render.create_sky, { sun_direction = vec3(0, 0, 0) })
+    self.environment = problem(render.set_environment, 42)
+end
+return probe
+)");
+    REQUIRE(probe != nullptr);
+    fixture.frame();
+    CHECK_FALSE(probe->has_failed());
+    CHECK(text(*probe, "mode").find("'thick'") != std::string::npos);
+    CHECK(text(*probe, "color").find("'color' is a vec3") != std::string::npos);
+    CHECK(text(*probe, "renderer").find("needs a running renderer") != std::string::npos);
+    CHECK(text(*probe, "sky").find("'sun_direction' has no direction") != std::string::npos);
+    CHECK(text(*probe, "environment").find("render.set_environment takes an environment") != std::string::npos);
 }
 
 TEST_CASE("lua: a material needs a running renderer, and a node without a mesh has no material")
