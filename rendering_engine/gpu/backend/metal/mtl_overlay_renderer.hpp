@@ -14,12 +14,11 @@
 
 namespace rendering_engine::gpu::backend::metal
 {
+    class mtl_device;
+
     /**
-     * @brief The overlay renderer of the Metal device, or null in a build
-     *        that does not link ImGui.
-     *
-     * It answers ImGui's texture requests, so the context runs its frames
-     * and the editor works, and records nothing: the overlay is not drawn.
+     * @brief The overlay renderer of @p device, over ImGui's Metal backend,
+     *        or null in a build that does not link ImGui.
      */
-    std::unique_ptr<overlay_renderer> make_overlay_renderer();
+    std::unique_ptr<overlay_renderer> make_overlay_renderer(mtl_device& device);
 } // namespace rendering_engine::gpu::backend::metal
