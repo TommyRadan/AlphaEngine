@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <rendering_engine/gpu/backend/metal/mtl_shader_translate.hpp>
+
+#include <algorithm>
+#include <exception>
+#include <utility>
+
+#include <spirv_msl.hpp>
+
+namespace rendering_engine::gpu::backend::metal
+{
+    namespace
+    {
+        std::optional<spv::ExecutionModel> execution_model(shader_stage stage)
+        {
+            switch (stage)
+            {
+            case shader_stage::vertex:
+                return spv::ExecutionModelVertex;
+            case shader_stage::fragment:
+                return spv::ExecutionModelFragment;
+            case shader_stage::compute:
+                return spv::ExecutionModelGLCompute;
+            case shader_stage::geometry:
+            case shader_stage::tessellation_control:
+            case shader_stage::tessellation_evaluation:
+                break;
+            }
+            return std::nullopt;
+        }
+
+        spirv_cross::MSLResourceBinding resource_binding(spv::ExecutionModel model,
+                                                         uint32_t set,
+                                                         uint32_t binding,
+                                                         spirv_cross::SPIRType::BaseType type)
+        {
+            spirv_cross::MSLResourceBinding resource{};
+            resource.stage = model;
+            resource.desc_set = set;
+            resource.binding = binding;
+            resource.basetype = type;
+            resource.count = 1;
+            return resource;
+        }
+
+        // The descriptor sets @p compiler's module reads.
+        std::vector<uint32_t> used_sets(const spirv_cross::CompilerMSL& compiler)
+        {
+            const spirv_cross::ShaderResources resources = compiler.get_shader_resources();
+            std::vector<uint32_t> sets;
+            auto collect = [&](const spirv_cross::SmallVector<spirv_cross::Resource>& list)
+            {
+                for (const spirv_cross::Resource& resource : list)
+                {
+                    if (compiler.has_decoration(resource.id, spv::DecorationDescriptorSet))
+                    {
+                        sets.push_back(compiler.get_decoration(resource.id, spv::DecorationDescriptorSet));
+                    }
+                }
+            };
+            collect(resources.uniform_buffers);
+            collect(resources.storage_buffers);
+            collect(resources.storage_images);
+            collect(resources.sampled_images);
+            collect(resources.separate_images);
+            collect(resources.separate_samplers);
+            std::sort(sets.begin(), sets.end());
+            sets.erase(std::unique(sets.begin(), sets.end()), sets.end());
+            return sets;
+        }
+    } // namespace
+
+    std::optional<msl_shader> translate_to_msl(std::span<const uint32_t> spirv,
+                                               shader_stage stage,
+                                               std::span<const argument_layout* const> groups,
+                                               std::string& error)
+    {
+        const std::optional<spv::ExecutionModel> model = execution_model(stage);
+        if (!model.has_value())
+        {
+            error = "Metal runs vertex, fragment and compute shaders only";
+            return std::nullopt;
+        }
+        try
+        {
+            spirv_cross::CompilerMSL compiler{std::vector<uint32_t>(spirv.begin(), spirv.end())};
+
+            for (const uint32_t set : used_sets(compiler))
+            {
+                if (set >= groups.size() || groups[set] == nullptr)
+                {
+                    error = "the shader reads bind group " + std::to_string(set) + ", which the pipeline does not name";
+                    return std::nullopt;
+                }
+            }
+
+            spirv_cross::CompilerMSL::Options options = compiler.get_msl_options();
+            options.platform = spirv_cross::CompilerMSL::Options::macOS;
+            options.set_msl_version(3, 0);
+            options.argument_buffers = true;
+            options.argument_buffers_tier = spirv_cross::CompilerMSL::Options::ArgumentBuffersTier::Tier2;
+            options.pad_argument_buffer_resources = true;
+            options.dynamic_offsets_buffer_index = dynamic_offset_buffer_index;
+            options.buffer_size_buffer_index = buffer_size_buffer_index;
+            compiler.set_msl_options(options);
+
+            for (uint32_t set = 0; set < groups.size(); ++set)
+            {
+                const argument_layout* const layout = groups[set];
+                if (layout == nullptr)
+                {
+                    continue;
+                }
+                compiler.set_argument_buffer_device_address_space(set, true);
+                for (const argument_slot& slot : layout->slots)
+                {
+                    switch (slot.kind)
+                    {
+                    case binding_kind::uniform_buffer:
+                    case binding_kind::storage_buffer:
+                    {
+                        spirv_cross::MSLResourceBinding resource =
+                            resource_binding(*model, set, slot.binding, spirv_cross::SPIRType::Void);
+                        resource.msl_buffer = slot.member;
+                        compiler.add_msl_resource_binding(resource);
+                        if (slot.dynamic_offset)
+                        {
+                            compiler.add_dynamic_buffer(
+                                set, slot.binding, set * max_dynamic_offsets_per_group + slot.dynamic_index);
+                        }
+                        break;
+                    }
+                    case binding_kind::texture:
+                    {
+                        spirv_cross::MSLResourceBinding image =
+                            resource_binding(*model, set, slot.binding, spirv_cross::SPIRType::Image);
+                        image.msl_texture = slot.member;
+                        // A combined image-sampler at the binding reads both members.
+                        image.msl_sampler = slot.sampler_member;
+                        compiler.add_msl_resource_binding(image);
+                        spirv_cross::MSLResourceBinding sampler = resource_binding(
+                            *model, set, sampler_binding(slot.binding), spirv_cross::SPIRType::Sampler);
+                        sampler.msl_sampler = slot.sampler_member;
+                        compiler.add_msl_resource_binding(sampler);
+                        break;
+                    }
+                    case binding_kind::storage_texture:
+                    {
+                        spirv_cross::MSLResourceBinding image =
+                            resource_binding(*model, set, slot.binding, spirv_cross::SPIRType::Image);
+                        image.msl_texture = slot.member;
+                        compiler.add_msl_resource_binding(image);
+                        break;
+                    }
+                    case binding_kind::sampler:
+                        break;
+                    }
+                }
+            }
+
+            spirv_cross::MSLResourceBinding push = resource_binding(
+                *model, spirv_cross::kPushConstDescSet, spirv_cross::kPushConstBinding, spirv_cross::SPIRType::Void);
+            push.msl_buffer = push_constant_buffer_index;
+            compiler.add_msl_resource_binding(push);
+
+            msl_shader shader{};
+            shader.source = compiler.compile();
+            const spirv_cross::SmallVector<spirv_cross::EntryPoint> entry_points =
+                compiler.get_entry_points_and_stages();
+            if (entry_points.empty())
+            {
+                error = "the module has no entry point";
+                return std::nullopt;
+            }
+            shader.entry_point =
+                compiler.get_cleansed_entry_point_name(entry_points[0].name, entry_points[0].execution_model);
+            if (stage == shader_stage::compute)
+            {
+                for (uint32_t axis = 0; axis < 3; ++axis)
+                {
+                    shader.workgroup_size[axis] =
+                        std::max(compiler.get_execution_mode_argument(spv::ExecutionModeLocalSize, axis), 1u);
+                }
+            }
+            shader.needs_buffer_sizes = compiler.needs_buffer_size_buffer();
+            return shader;
+        }
+        catch (const std::exception& failure)
+        {
+            error = failure.what();
+            return std::nullopt;
+        }
+    }
+} // namespace rendering_engine::gpu::backend::metal

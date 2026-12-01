@@ -110,5 +110,10 @@ target_sources(alpha_tests PRIVATE
     runtime/transform_hierarchy_tests.cpp
 )
 
+# The Metal backend's translation to MSL is built on Apple platforms only.
+if(APPLE)
+    target_sources(alpha_tests PRIVATE rendering_engine/metal_shader_translate_tests.cpp)
+endif()
+
 # The repository root, where a test finds the project files under projects/.
 target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
