@@ -7,9 +7,10 @@
 # this directory; that path is also what a shader's #include resolves.
 # Add a new shader by listing it here - the list is explicit, no GLOB.
 #
-# include/bindings.glsl is not a checked-in file: it is generated from
-# rendering_engine/gpu/shader_bindings.hpp so the C++ binding table is
-# the single owner of the numbers (cmake/generate_shader_bindings.cmake).
+# include/bindings.glsl and include/bindings.hlsli are not checked-in
+# files: they are generated from rendering_engine/gpu/shader_bindings.hpp
+# so the C++ binding table is the single owner of the numbers
+# (cmake/generate_shader_bindings.cmake).
 
 set(ALPHAENGINE_SHADER_SOURCES
     include/bindless.glsl
@@ -85,27 +86,29 @@ set(ALPHAENGINE_SHADER_SOURCES
 set(ALPHAENGINE_SHADER_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated/shaders)
 set(ALPHAENGINE_SHADER_BINDINGS_HEADER ${CMAKE_SOURCE_DIR}/rendering_engine/gpu/shader_bindings.hpp)
 set(ALPHAENGINE_SHADER_BINDINGS_GLSL ${ALPHAENGINE_SHADER_GENERATED_DIR}/include/bindings.glsl)
+set(ALPHAENGINE_SHADER_BINDINGS_HLSL ${ALPHAENGINE_SHADER_GENERATED_DIR}/include/bindings.hlsli)
 set(ALPHAENGINE_SHADER_REGISTRY_SOURCE ${ALPHAENGINE_SHADER_GENERATED_DIR}/shader_registry.cpp)
 
-# 1. bindings.glsl from the C++ binding table.
+# 1. bindings.glsl and bindings.hlsli from the C++ binding table.
 add_custom_command(
-    OUTPUT ${ALPHAENGINE_SHADER_BINDINGS_GLSL}
+    OUTPUT ${ALPHAENGINE_SHADER_BINDINGS_GLSL} ${ALPHAENGINE_SHADER_BINDINGS_HLSL}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${ALPHAENGINE_SHADER_GENERATED_DIR}/include
     COMMAND ${CMAKE_COMMAND}
         -DINPUT=${ALPHAENGINE_SHADER_BINDINGS_HEADER}
         -DOUTPUT=${ALPHAENGINE_SHADER_BINDINGS_GLSL}
+        -DOUTPUT_HLSL=${ALPHAENGINE_SHADER_BINDINGS_HLSL}
         -P ${CMAKE_SOURCE_DIR}/cmake/generate_shader_bindings.cmake
     DEPENDS
         ${ALPHAENGINE_SHADER_BINDINGS_HEADER}
         ${CMAKE_SOURCE_DIR}/cmake/generate_shader_bindings.cmake
-    COMMENT "Generating shaders/include/bindings.glsl from shader_bindings.hpp"
+    COMMENT "Generating shaders/include/bindings.{glsl,hlsli} from shader_bindings.hpp"
     VERBATIM
 )
 
-# 2. The registry: every listed file plus the generated bindings.glsl,
-#    keyed by its path relative to shaders/.
-set(shader_keys include/bindings.glsl)
-set(shader_files ${ALPHAENGINE_SHADER_BINDINGS_GLSL})
+# 2. The registry: every listed file plus the generated binding headers,
+#    keyed by their paths relative to shaders/.
+set(shader_keys include/bindings.glsl include/bindings.hlsli)
+set(shader_files ${ALPHAENGINE_SHADER_BINDINGS_GLSL} ${ALPHAENGINE_SHADER_BINDINGS_HLSL})
 foreach(shader IN LISTS ALPHAENGINE_SHADER_SOURCES)
     list(APPEND shader_keys ${shader})
     list(APPEND shader_files ${CMAKE_CURRENT_SOURCE_DIR}/${shader})

@@ -26,6 +26,8 @@ target_sources(alpha_rhi PRIVATE
     shader_bindings.hpp
     shader_compiler.cpp
     shader_compiler.hpp
+    shader_compiler_dxc.cpp
+    shader_compiler_dxc.hpp
     shader_hot_reload.cpp
     shader_hot_reload.hpp
     shader_library.cpp

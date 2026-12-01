@@ -33,8 +33,9 @@
  *    (cmake/embed_shaders.cmake generates the registry), the fallback
  *    for every built-in shader.
  *
- * The generated @c include/bindings.glsl, which mirrors the C++ binding
- * table, always comes from the embedded registry.
+ * The generated @c include/bindings.glsl and @c include/bindings.hlsli,
+ * which mirror the C++ binding table, always come from the embedded
+ * registry.
  *
  * A file read from the VFS or the override root is kept until
  * @ref refresh drops it, which the tools-build hot reload
