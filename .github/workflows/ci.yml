@@ -1203,6 +1203,130 @@ jobs:
         run: ccache --show-stats --verbose
 
   # ---------------------------------------------------------------------------
+  # smoke-macos-metal: runs the Debug engine on the Metal backend, on the
+  # runner's Metal device, with Metal's API validation layer and shader
+  # validation on. The engine's --fail-on-error fails the run on any
+  # [ERR] / [FTL] line, which includes a command buffer that completed with
+  # an error; the validation layer aborts the process on an error and
+  # logs a warning (MTL_DEBUG_LAYER_WARNING_MODE=nslog), since its
+  # warnings are performance hints a correct frame can trip, such as a
+  # clear-only pass ending without a draw. The log
+  # must also show the Metal device coming up, so a silent fallback to
+  # another backend fails the job.
+  # ---------------------------------------------------------------------------
+  smoke-macos-metal:
+    name: smoke (macos metal)
+    runs-on: macos-15
+    env:
+      VULKAN_SDK_VERSION: "1.3.296.0"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      MTL_DEBUG_LAYER: "1"
+      MTL_DEBUG_LAYER_WARNING_MODE: nslog
+      MTL_SHADER_VALIDATION: "1"
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Ninja and ccache
+        run: |
+          set -euxo pipefail
+          brew install ninja ccache
+          cmake --version
+          clang++ --version
+
+      # The configure needs the Vulkan SDK on every platform (the Vulkan
+      # backend is always built, and DXC comes from it).
+      - name: Install Vulkan SDK
+        run: |
+          set -euo pipefail
+          url="https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/mac/vulkansdk-macos-${VULKAN_SDK_VERSION}.zip"
+          curl --fail --location --retry 4 --retry-all-errors --retry-delay 2 --output "${RUNNER_TEMP}/vulkansdk.zip" "${url}"
+          unzip -q "${RUNNER_TEMP}/vulkansdk.zip" -d "${RUNNER_TEMP}/vulkansdk-installer"
+          app=$(find "${RUNNER_TEMP}/vulkansdk-installer" -maxdepth 1 -name 'InstallVulkan*.app' | head -1)
+          if [ -z "${app}" ]; then
+            echo "No InstallVulkan*.app in the SDK archive" >&2
+            exit 1
+          fi
+          root="${HOME}/VulkanSDK/${VULKAN_SDK_VERSION}"
+          "${app}/Contents/MacOS/$(basename "${app}" .app)" \
+            --root "${root}" --accept-licenses --default-answer --confirm-command install copy_only=1
+          sdk="${root}/macOS"
+          if [ ! -f "${sdk}/include/vulkan/vulkan.h" ]; then
+            echo "Vulkan SDK install failed: ${sdk}/include/vulkan/vulkan.h missing" >&2
+            exit 1
+          fi
+          echo "VULKAN_SDK=${sdk}" >> "${GITHUB_ENV}"
+          echo "${sdk}/bin" >> "${GITHUB_PATH}"
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+            build/_deps/*-subbuild
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/*.cmake') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-macos-smoke-metal-debug-${{ github.sha }}
+          restore-keys: |
+            ccache-macos-smoke-metal-debug-
+            ccache-macos-appleclang-Debug-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
+
+      - name: Build engine
+        run: cmake --build build --target AlphaEngine
+
+      - name: Metal device
+        run: system_profiler SPDisplaysDataType || true
+
+      # A small window keeps the run short on the runner's virtual GPU.
+      - name: Smoke run (Metal, API and shader validation)
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          ./Binaries/AlphaEngine --backend metal \
+            --width 640 --height 360 --frames 300 --fail-on-error \
+            2>&1 | tee smoke-metal.log
+          if ! grep -q "metal: device '" smoke-metal.log; then
+            echo "The run did not bring the Metal device up" >&2
+            exit 1
+          fi
+
+      # The logs and the engine's crash reports, whose stack names the
+      # call a validation abort came from.
+      - name: Upload smoke log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs-macos-metal
+          path: |
+            smoke-*.log
+            ~/Library/Application Support/AlphaEngine/AlphaEngine/crashes/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Compiler cache statistics
+        if: always()
+        run: ccache --show-stats --verbose
+
+  # ---------------------------------------------------------------------------
   # comment-artifacts: on pull requests, post (or update) a sticky comment
   # linking to the workflow run summary where the uploaded Debug/Release
   # artifacts can be downloaded. Gated on successful build.
