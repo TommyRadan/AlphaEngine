@@ -8,6 +8,8 @@
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
 
+#include <algorithm>
+#include <cstring>
 #include <vector>
 
 #include <core/log.hpp>
@@ -16,14 +18,71 @@
 
 namespace rendering_engine::gpu::backend::metal
 {
+    namespace
+    {
+        // Makes the resources a bind group's argument buffer refers to
+        // resident for the stages that read them.
+        void use_group_resources(MTL::RenderCommandEncoder* encoder, const mtl_bind_group& group)
+        {
+            for (const mtl_bound_resource& bound : group.resources)
+            {
+                MTL::RenderStages stages = 0;
+                if ((bound.stages & shader_stages_vertex) != 0u)
+                {
+                    stages |= MTL::RenderStageVertex;
+                }
+                if ((bound.stages & shader_stages_fragment) != 0u)
+                {
+                    stages |= MTL::RenderStageFragment;
+                }
+                if (stages == 0)
+                {
+                    stages = MTL::RenderStageVertex | MTL::RenderStageFragment;
+                }
+                encoder->useResource(bound.resource,
+                                     bound.written ? MTL::ResourceUsageRead | MTL::ResourceUsageWrite
+                                                   : MTL::ResourceUsageRead,
+                                     stages);
+            }
+        }
+
+        size_t index_size(index_format format)
+        {
+            return format == index_format::uint16 ? 2 : 4;
+        }
+
+        // The highest byte the pipeline's push-constant ranges reach.
+        uint32_t push_extent(const pipeline_descriptor& descriptor)
+        {
+            uint32_t extent = 0;
+            for (const push_constant_range& range : descriptor.push_constant_ranges)
+            {
+                extent = std::max(extent, range.offset + range.size);
+            }
+            return std::min(extent, push_constant_capacity);
+        }
+    } // namespace
+
     // -- Render pass ---------------------------------------------------------
 
     mtl_render_pass_encoder::mtl_render_pass_encoder(mtl_device& device,
                                                      bool open,
                                                      MTL::RenderCommandEncoder* encoder,
-                                                     bool parallel)
-        : m_device(device), m_encoder(encoder), m_open(open), m_parallel(parallel)
+                                                     bool parallel,
+                                                     const attachment_formats& formats,
+                                                     uint32_t width,
+                                                     uint32_t height)
+        : m_device(device), m_encoder(encoder), m_formats(formats), m_width(width), m_height(height), m_open(open),
+          m_parallel(parallel)
     {
+    }
+
+    mtl_render_pass_encoder::~mtl_render_pass_encoder()
+    {
+        if (!m_ended)
+        {
+            end();
+        }
     }
 
     bool mtl_render_pass_encoder::inline_recording()
@@ -32,7 +91,7 @@ namespace rendering_engine::gpu::backend::metal
         {
             return false;
         }
-        if (!m_parallel || m_secondary)
+        if (!m_parallel || m_secondary || m_replaying)
         {
             return true;
         }
@@ -45,105 +104,391 @@ namespace rendering_engine::gpu::backend::metal
         return false;
     }
 
+    bool mtl_render_pass_encoder::record(command call)
+    {
+        if (!m_secondary)
+        {
+            return false;
+        }
+        if (!m_ended)
+        {
+            m_commands.push_back(std::move(call));
+        }
+        return true;
+    }
+
     void mtl_render_pass_encoder::tally_draw(uint32_t vertex_count)
     {
-        if (m_secondary)
-        {
-            ++m_tally.draws;
-            m_tally.vertices += vertex_count;
-            return;
-        }
         m_device.note_draws(1, vertex_count, 0, 0);
     }
 
     void mtl_render_pass_encoder::tally_draw_indexed(uint32_t index_count)
     {
-        if (m_secondary)
-        {
-            ++m_tally.draws_indexed;
-            m_tally.indices += index_count;
-            return;
-        }
         m_device.note_draws(0, 0, 1, index_count);
     }
 
-    mtl_render_pass_encoder::~mtl_render_pass_encoder()
+    void mtl_render_pass_encoder::bind_offsets()
     {
-        if (!m_ended)
+        m_encoder->setVertexBytes(m_offsets.data(), sizeof(m_offsets), dynamic_offset_buffer_index);
+        m_encoder->setFragmentBytes(m_offsets.data(), sizeof(m_offsets), dynamic_offset_buffer_index);
+    }
+
+    void mtl_render_pass_encoder::bind_push_constants()
+    {
+        const uint32_t extent = m_pipeline != nullptr ? push_extent(m_pipeline->descriptor) : 0;
+        if (extent == 0)
         {
-            end();
+            return;
+        }
+        m_encoder->setVertexBytes(m_push.data(), extent, push_constant_buffer_index);
+        m_encoder->setFragmentBytes(m_push.data(), extent, push_constant_buffer_index);
+    }
+
+    void mtl_render_pass_encoder::reset_viewport()
+    {
+        m_encoder->setViewport(
+            MTL::Viewport{0.0, 0.0, static_cast<double>(m_width), static_cast<double>(m_height), 0.0, 1.0});
+        m_encoder->setScissorRect(MTL::ScissorRect{0, 0, m_width, m_height});
+        m_scissor_empty = false;
+    }
+
+    void mtl_render_pass_encoder::set_pipeline(pipeline pipeline_handle)
+    {
+        if (record([pipeline_handle](mtl_render_pass_encoder& pass) { pass.set_pipeline(pipeline_handle); }) ||
+            !inline_recording())
+        {
+            return;
+        }
+        mtl_pipeline* record = m_device.lookup_pipeline(pipeline_handle);
+        if (record == nullptr || record->compute || record->vertex == nullptr)
+        {
+            LOG_ERR("metal: set_pipeline: %llu is not a live graphics pipeline",
+                    static_cast<unsigned long long>(pipeline_handle.id));
+            m_pipeline = nullptr;
+            return;
+        }
+        m_pipeline = record;
+        m_pipeline_handle = pipeline_handle;
+        const pipeline_descriptor& descriptor = record->descriptor;
+        m_strides.fill(0);
+        for (size_t slot = 0; slot < descriptor.vertex_buffers.size() && slot < m_strides.size(); ++slot)
+        {
+            m_strides[slot] = descriptor.vertex_buffers[slot].stride;
+        }
+        m_state_dirty = true;
+        if (record->depth_stencil != nullptr && m_formats.has_depth)
+        {
+            m_encoder->setDepthStencilState(record->depth_stencil);
+        }
+        m_encoder->setCullMode(to_mtl_cull_mode(descriptor.rasterizer.cull));
+        m_encoder->setFrontFacingWinding(to_mtl_winding(descriptor.rasterizer.front));
+        m_encoder->setTriangleFillMode(to_mtl_fill_mode(descriptor.rasterizer.polygon));
+        if (descriptor.depth_bias.enabled)
+        {
+            m_encoder->setDepthBias(
+                descriptor.depth_bias.constant, descriptor.depth_bias.slope, descriptor.depth_bias.clamp);
+        }
+        else
+        {
+            m_encoder->setDepthBias(0.0f, 0.0f, 0.0f);
+        }
+        // A function that reads the offset table or the push constants
+        // needs them bound, whatever was bound before.
+        bind_offsets();
+        bind_push_constants();
+    }
+
+    bool mtl_render_pass_encoder::prepare_draw()
+    {
+        if (m_pipeline == nullptr || m_scissor_empty)
+        {
+            return false;
+        }
+        if (m_state_dirty)
+        {
+            MTL::RenderPipelineState* const state = m_device.pipeline_variant(*m_pipeline, m_formats, m_strides);
+            if (state == nullptr)
+            {
+                m_pipeline = nullptr;
+                return false;
+            }
+            if (state != m_bound_state)
+            {
+                m_encoder->setRenderPipelineState(state);
+                m_bound_state = state;
+            }
+            m_state_dirty = false;
+        }
+        return true;
+    }
+
+    void mtl_render_pass_encoder::set_vertex_buffer(uint32_t slot,
+                                                    buffer buffer_handle,
+                                                    size_t offset,
+                                                    uint32_t stride_override)
+    {
+        if (record([=](mtl_render_pass_encoder& pass)
+                   { pass.set_vertex_buffer(slot, buffer_handle, offset, stride_override); }) ||
+            !inline_recording())
+        {
+            return;
+        }
+        const mtl_buffer* source = m_device.lookup_buffer(buffer_handle);
+        if (source == nullptr || slot >= max_vertex_buffers)
+        {
+            LOG_ERR("metal: set_vertex_buffer: an unknown buffer or a slot past %u", max_vertex_buffers);
+            return;
+        }
+        m_encoder->setVertexBuffer(source->buffer, offset, vertex_buffer_base_index + slot);
+        if (stride_override != 0 && m_pipeline != nullptr && m_strides[slot] != stride_override)
+        {
+            m_strides[slot] = stride_override;
+            m_state_dirty = true;
         }
     }
 
-    void mtl_render_pass_encoder::set_pipeline(pipeline /*pipeline_handle*/) {}
-
-    void mtl_render_pass_encoder::set_vertex_buffer(uint32_t /*slot*/,
-                                                    buffer /*buffer_handle*/,
-                                                    size_t /*offset*/,
-                                                    uint32_t /*stride_override*/)
+    void mtl_render_pass_encoder::set_index_buffer(buffer buffer_handle, index_format format)
     {
+        if (record([=](mtl_render_pass_encoder& pass) { pass.set_index_buffer(buffer_handle, format); }) ||
+            !inline_recording())
+        {
+            return;
+        }
+        const mtl_buffer* source = m_device.lookup_buffer(buffer_handle);
+        m_index_buffer = source != nullptr ? source->buffer : nullptr;
+        m_index_format = format;
     }
 
-    void mtl_render_pass_encoder::set_index_buffer(buffer /*buffer_handle*/, index_format /*format*/) {}
-
-    void mtl_render_pass_encoder::set_bind_group(uint32_t /*group*/,
-                                                 bind_group /*bind_group_handle*/,
-                                                 std::span<const uint32_t> /*dynamic_offsets*/)
+    void mtl_render_pass_encoder::set_bind_group(uint32_t group,
+                                                 bind_group bind_group_handle,
+                                                 std::span<const uint32_t> dynamic_offsets)
     {
+        if (m_secondary)
+        {
+            std::vector<uint32_t> offsets(dynamic_offsets.begin(), dynamic_offsets.end());
+            record([group, bind_group_handle, offsets = std::move(offsets)](mtl_render_pass_encoder& pass)
+                   { pass.set_bind_group(group, bind_group_handle, offsets); });
+            return;
+        }
+        if (!inline_recording())
+        {
+            return;
+        }
+        const mtl_bind_group* record = m_device.lookup_bind_group(bind_group_handle);
+        if (record == nullptr || group >= max_bind_groups || dynamic_offsets.size() != record->dynamic_count)
+        {
+            LOG_ERR("metal: set_bind_group: bind group %llu at slot %u is not live or takes %u dynamic offsets, %zu "
+                    "given; not bound",
+                    static_cast<unsigned long long>(bind_group_handle.id),
+                    group,
+                    record != nullptr ? record->dynamic_count : 0u,
+                    dynamic_offsets.size());
+            return;
+        }
+        if (m_groups[group] != bind_group_handle)
+        {
+            m_encoder->setVertexBuffer(record->arguments, 0, group);
+            m_encoder->setFragmentBuffer(record->arguments, 0, group);
+            use_group_resources(m_encoder, *record);
+            m_groups[group] = bind_group_handle;
+        }
+        if (!dynamic_offsets.empty())
+        {
+            std::copy(dynamic_offsets.begin(),
+                      dynamic_offsets.end(),
+                      m_offsets.begin() + static_cast<ptrdiff_t>(group * max_dynamic_offsets_per_group));
+            bind_offsets();
+        }
     }
 
-    void mtl_render_pass_encoder::push_constants(shader_stages /*stages*/,
-                                                 uint32_t /*offset*/,
-                                                 uint32_t /*size*/,
-                                                 const void* /*data*/)
+    void mtl_render_pass_encoder::push_constants(shader_stages stages, uint32_t offset, uint32_t size, const void* data)
     {
+        if (m_secondary)
+        {
+            std::vector<uint8_t> bytes(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + size);
+            record([stages, offset, bytes = std::move(bytes)](mtl_render_pass_encoder& pass)
+                   { pass.push_constants(stages, offset, static_cast<uint32_t>(bytes.size()), bytes.data()); });
+            return;
+        }
+        if (!inline_recording() || data == nullptr)
+        {
+            return;
+        }
+        const uint64_t end = static_cast<uint64_t>(offset) + size;
+        bool covered = false;
+        if (m_pipeline != nullptr)
+        {
+            for (const push_constant_range& range : m_pipeline->descriptor.push_constant_ranges)
+            {
+                if (range.stages == stages && offset >= range.offset && end <= uint64_t{range.offset} + range.size)
+                {
+                    covered = true;
+                }
+            }
+        }
+        if (size == 0 || offset % 4u != 0u || size % 4u != 0u || !covered || end > push_constant_capacity)
+        {
+            if (!m_push_reported)
+            {
+                m_push_reported = true;
+                LOG_ERR("metal: push_constants: %u bytes at offset %u for stages 0x%x do not match a push-constant "
+                        "range of the bound pipeline; the push is dropped",
+                        size,
+                        offset,
+                        stages);
+            }
+            return;
+        }
+        std::memcpy(m_push.data() + offset, data, size);
+        bind_push_constants();
     }
 
-    void mtl_render_pass_encoder::set_viewport(int /*x*/, int /*y*/, int /*width*/, int /*height*/) {}
+    void mtl_render_pass_encoder::set_viewport(int x, int y, int width, int height)
+    {
+        if (record([=](mtl_render_pass_encoder& pass) { pass.set_viewport(x, y, width, height); }) ||
+            !inline_recording())
+        {
+            return;
+        }
+        // Metal's window origin is the top-left corner and its NDC y points
+        // up, which is the engine's convention: the viewport maps as given.
+        m_encoder->setViewport(MTL::Viewport{static_cast<double>(x),
+                                             static_cast<double>(y),
+                                             static_cast<double>(width),
+                                             static_cast<double>(height),
+                                             0.0,
+                                             1.0});
+        set_scissor(x, y, width, height);
+    }
 
-    void mtl_render_pass_encoder::set_scissor(int /*x*/, int /*y*/, int /*width*/, int /*height*/) {}
+    void mtl_render_pass_encoder::set_scissor(int x, int y, int width, int height)
+    {
+        if (record([=](mtl_render_pass_encoder& pass) { pass.set_scissor(x, y, width, height); }) ||
+            !inline_recording())
+        {
+            return;
+        }
+        // Metal refuses a rectangle outside the target, and an empty one:
+        // the rectangle is clamped, and an empty one drops the draws.
+        const int64_t left = std::clamp<int64_t>(x, 0, m_width);
+        const int64_t top = std::clamp<int64_t>(y, 0, m_height);
+        const int64_t right = std::clamp<int64_t>(int64_t{x} + std::max(width, 0), 0, m_width);
+        const int64_t bottom = std::clamp<int64_t>(int64_t{y} + std::max(height, 0), 0, m_height);
+        m_scissor_empty = right <= left || bottom <= top;
+        if (!m_scissor_empty)
+        {
+            m_encoder->setScissorRect(MTL::ScissorRect{static_cast<NS::UInteger>(left),
+                                                       static_cast<NS::UInteger>(top),
+                                                       static_cast<NS::UInteger>(right - left),
+                                                       static_cast<NS::UInteger>(bottom - top)});
+        }
+    }
 
-    void mtl_render_pass_encoder::set_stencil_reference(uint32_t /*reference*/) {}
+    void mtl_render_pass_encoder::set_stencil_reference(uint32_t reference)
+    {
+        if (record([reference](mtl_render_pass_encoder& pass) { pass.set_stencil_reference(reference); }) ||
+            !inline_recording())
+        {
+            return;
+        }
+        m_encoder->setStencilReferenceValue(reference);
+    }
 
     void mtl_render_pass_encoder::draw(uint32_t vertex_count,
-                                       uint32_t /*instance_count*/,
-                                       uint32_t /*first_vertex*/,
-                                       uint32_t /*first_instance*/)
+                                       uint32_t instance_count,
+                                       uint32_t first_vertex,
+                                       uint32_t first_instance)
     {
-        if (inline_recording())
+        if (record([=](mtl_render_pass_encoder& pass)
+                   { pass.draw(vertex_count, instance_count, first_vertex, first_instance); }) ||
+            !inline_recording())
         {
-            tally_draw(vertex_count);
+            return;
         }
+        tally_draw(vertex_count);
+        if (vertex_count == 0 || instance_count == 0 || !prepare_draw())
+        {
+            return;
+        }
+        m_encoder->drawPrimitives(to_mtl_primitive_type(m_pipeline->descriptor.topology),
+                                  first_vertex,
+                                  vertex_count,
+                                  instance_count,
+                                  first_instance);
     }
 
     void mtl_render_pass_encoder::draw_indexed(uint32_t index_count,
-                                               uint32_t /*instance_count*/,
-                                               uint32_t /*first_index*/,
-                                               int32_t /*base_vertex*/,
-                                               uint32_t /*first_instance*/)
+                                               uint32_t instance_count,
+                                               uint32_t first_index,
+                                               int32_t base_vertex,
+                                               uint32_t first_instance)
     {
-        if (inline_recording())
+        if (record([=](mtl_render_pass_encoder& pass)
+                   { pass.draw_indexed(index_count, instance_count, first_index, base_vertex, first_instance); }) ||
+            !inline_recording())
         {
-            tally_draw_indexed(index_count);
+            return;
+        }
+        tally_draw_indexed(index_count);
+        if (index_count == 0 || instance_count == 0 || m_index_buffer == nullptr || !prepare_draw())
+        {
+            return;
+        }
+        m_encoder->drawIndexedPrimitives(to_mtl_primitive_type(m_pipeline->descriptor.topology),
+                                         index_count,
+                                         to_mtl_index_type(m_index_format),
+                                         m_index_buffer,
+                                         first_index * index_size(m_index_format),
+                                         instance_count,
+                                         base_vertex,
+                                         first_instance);
+    }
+
+    void mtl_render_pass_encoder::draw_indexed_indirect(buffer indirect_buffer, size_t offset)
+    {
+        multi_draw_indexed_indirect(indirect_buffer, offset, 1, 20);
+    }
+
+    void mtl_render_pass_encoder::multi_draw_indexed_indirect(buffer indirect_buffer,
+                                                              size_t offset,
+                                                              uint32_t draw_count,
+                                                              uint32_t stride)
+    {
+        if (record([=](mtl_render_pass_encoder& pass)
+                   { pass.multi_draw_indexed_indirect(indirect_buffer, offset, draw_count, stride); }) ||
+            !inline_recording())
+        {
+            return;
+        }
+        const mtl_buffer* source = m_device.lookup_buffer(indirect_buffer);
+        if (source == nullptr || m_index_buffer == nullptr || !prepare_draw())
+        {
+            return;
+        }
+        // The records are Metal's MTLDrawIndexedPrimitivesIndirectArguments
+        // as they are Vulkan's: five 32-bit words in the same order.
+        for (uint32_t i = 0; i < draw_count; ++i)
+        {
+            m_encoder->drawIndexedPrimitives(to_mtl_primitive_type(m_pipeline->descriptor.topology),
+                                             to_mtl_index_type(m_index_format),
+                                             m_index_buffer,
+                                             0,
+                                             source->buffer,
+                                             offset + static_cast<size_t>(i) * stride);
         }
     }
 
-    void mtl_render_pass_encoder::draw_indexed_indirect(buffer /*indirect_buffer*/, size_t /*offset*/) {}
-
-    void mtl_render_pass_encoder::multi_draw_indexed_indirect(buffer /*indirect_buffer*/,
-                                                              size_t /*offset*/,
-                                                              uint32_t /*draw_count*/,
-                                                              uint32_t /*stride*/)
-    {
-    }
-
-    void mtl_render_pass_encoder::draw_indexed_indirect_count(buffer /*indirect_buffer*/,
-                                                              size_t /*offset*/,
+    void mtl_render_pass_encoder::draw_indexed_indirect_count(buffer indirect_buffer,
+                                                              size_t offset,
                                                               buffer /*count_buffer*/,
                                                               size_t /*count_offset*/,
-                                                              uint32_t /*max_draw_count*/,
-                                                              uint32_t /*stride*/)
+                                                              uint32_t max_draw_count,
+                                                              uint32_t stride)
     {
+        // Metal reads no draw count: every record up to the maximum is
+        // issued, as device_features::draw_indirect_count promises the
+        // writer, which keeps the ones past the count at zero instances.
+        multi_draw_indexed_indirect(indirect_buffer, offset, max_draw_count, stride);
     }
 
     std::unique_ptr<render_pass_encoder> mtl_render_pass_encoder::begin_secondary(uint32_t /*lane*/)
@@ -153,24 +498,38 @@ namespace rendering_engine::gpu::backend::metal
             LOG_ERR("metal: begin_secondary needs an open render pass begun with render_pass_descriptor::parallel");
             return nullptr;
         }
-        // A secondary records the pass's draws, which the device does not
-        // encode; it shares nothing with the pass.
-        auto secondary = std::make_unique<mtl_render_pass_encoder>(m_device, true, nullptr, false);
+        auto secondary =
+            std::make_unique<mtl_render_pass_encoder>(m_device, true, nullptr, false, m_formats, m_width, m_height);
         secondary->m_secondary = true;
+        // A secondary starts like a fresh pass: no state carries into it.
+        secondary->m_commands.emplace_back(
+            [](mtl_render_pass_encoder& pass)
+            {
+                pass.m_pipeline = nullptr;
+                pass.m_bound_state = nullptr;
+                pass.m_index_buffer = nullptr;
+                pass.m_groups = {};
+                pass.reset_viewport();
+            });
         return secondary;
     }
 
     void mtl_render_pass_encoder::execute_secondary(render_pass_encoder& secondary)
     {
         auto* const ours = dynamic_cast<mtl_render_pass_encoder*>(&secondary);
-        if (ours == nullptr || !ours->m_secondary || !ours->m_ended || ours->m_executed)
+        if (ours == nullptr || !ours->m_secondary || !ours->m_ended || ours->m_executed || !m_open || m_secondary)
         {
             LOG_ERR("metal: execute_secondary needs an ended secondary encoder of this pass, executed once");
             return;
         }
         ours->m_executed = true;
-        m_device.note_draws(
-            ours->m_tally.draws, ours->m_tally.vertices, ours->m_tally.draws_indexed, ours->m_tally.indices);
+        m_replaying = true;
+        for (const command& call : ours->m_commands)
+        {
+            call(*this);
+        }
+        m_replaying = false;
+        ours->m_commands.clear();
     }
 
     void mtl_render_pass_encoder::end()
@@ -190,21 +549,101 @@ namespace rendering_engine::gpu::backend::metal
 
     // -- Compute pass --------------------------------------------------------
 
-    void mtl_compute_pass_encoder::set_pipeline(pipeline /*pipeline_handle*/) {}
-
-    void mtl_compute_pass_encoder::set_bind_group(uint32_t /*group*/,
-                                                  bind_group /*bind_group_handle*/,
-                                                  std::span<const uint32_t> /*dynamic_offsets*/)
+    mtl_compute_pass_encoder::mtl_compute_pass_encoder(mtl_device& device, MTL::ComputeCommandEncoder* encoder)
+        : m_device(device), m_encoder(encoder)
     {
     }
 
-    void mtl_compute_pass_encoder::dispatch(uint32_t /*group_count_x*/,
-                                            uint32_t /*group_count_y*/,
-                                            uint32_t /*group_count_z*/)
+    mtl_compute_pass_encoder::~mtl_compute_pass_encoder()
     {
+        if (!m_ended)
+        {
+            end();
+        }
     }
 
-    void mtl_compute_pass_encoder::end() {}
+    void mtl_compute_pass_encoder::set_pipeline(pipeline pipeline_handle)
+    {
+        if (m_encoder == nullptr)
+        {
+            return;
+        }
+        mtl_pipeline* record = m_device.lookup_pipeline(pipeline_handle);
+        if (record == nullptr || !record->compute || record->compute_state == nullptr)
+        {
+            LOG_ERR("metal: set_pipeline: %llu is not a live compute pipeline",
+                    static_cast<unsigned long long>(pipeline_handle.id));
+            m_pipeline = nullptr;
+            return;
+        }
+        m_pipeline = record;
+        m_encoder->setComputePipelineState(record->compute_state);
+        m_encoder->setBytes(m_offsets.data(), sizeof(m_offsets), dynamic_offset_buffer_index);
+        const std::array<uint8_t, push_constant_capacity> zeros{};
+        m_encoder->setBytes(zeros.data(), zeros.size(), push_constant_buffer_index);
+    }
+
+    void mtl_compute_pass_encoder::set_bind_group(uint32_t group,
+                                                  bind_group bind_group_handle,
+                                                  std::span<const uint32_t> dynamic_offsets)
+    {
+        if (m_encoder == nullptr)
+        {
+            return;
+        }
+        const mtl_bind_group* record = m_device.lookup_bind_group(bind_group_handle);
+        if (record == nullptr || group >= max_bind_groups || dynamic_offsets.size() != record->dynamic_count)
+        {
+            LOG_ERR("metal: set_bind_group: bind group %llu at slot %u is not live or takes %u dynamic offsets, %zu "
+                    "given; not bound",
+                    static_cast<unsigned long long>(bind_group_handle.id),
+                    group,
+                    record != nullptr ? record->dynamic_count : 0u,
+                    dynamic_offsets.size());
+            return;
+        }
+        m_encoder->setBuffer(record->arguments, 0, group);
+        for (const mtl_bound_resource& bound : record->resources)
+        {
+            m_encoder->useResource(bound.resource,
+                                   bound.written ? MTL::ResourceUsageRead | MTL::ResourceUsageWrite
+                                                 : MTL::ResourceUsageRead);
+        }
+        if (!dynamic_offsets.empty())
+        {
+            std::copy(dynamic_offsets.begin(),
+                      dynamic_offsets.end(),
+                      m_offsets.begin() + static_cast<ptrdiff_t>(group * max_dynamic_offsets_per_group));
+            m_encoder->setBytes(m_offsets.data(), sizeof(m_offsets), dynamic_offset_buffer_index);
+        }
+    }
+
+    void mtl_compute_pass_encoder::dispatch(uint32_t group_count_x, uint32_t group_count_y, uint32_t group_count_z)
+    {
+        if (m_encoder == nullptr || m_pipeline == nullptr || group_count_x == 0 || group_count_y == 0 ||
+            group_count_z == 0)
+        {
+            return;
+        }
+        const std::array<uint32_t, 3>& size = m_pipeline->workgroup_size;
+        m_encoder->dispatchThreadgroups(MTL::Size::Make(group_count_x, group_count_y, group_count_z),
+                                        MTL::Size::Make(size[0], size[1], size[2]));
+    }
+
+    void mtl_compute_pass_encoder::end()
+    {
+        if (m_ended)
+        {
+            return;
+        }
+        m_ended = true;
+        if (m_encoder != nullptr)
+        {
+            m_encoder->endEncoding();
+            m_encoder->release();
+            m_encoder = nullptr;
+        }
+    }
 
     // -- Command encoder -----------------------------------------------------
 
@@ -224,11 +663,13 @@ namespace rendering_engine::gpu::backend::metal
         {
             // Autoreleased by the queue: retained here until the device has
             // committed it.
+            NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
             m_command_buffer = m_device.queue()->commandBuffer();
             if (m_command_buffer != nullptr)
             {
                 m_command_buffer->retain();
             }
+            pool->release();
         }
         return m_command_buffer;
     }
@@ -247,7 +688,8 @@ namespace rendering_engine::gpu::backend::metal
         if (target == nullptr)
         {
             LOG_ERR("metal: a render pass was begun on an unknown render target");
-            return std::make_unique<mtl_render_pass_encoder>(m_device, false, nullptr, descriptor.parallel);
+            return std::make_unique<mtl_render_pass_encoder>(
+                m_device, false, nullptr, descriptor.parallel, attachment_formats{}, 0, 0);
         }
         MTL::Texture* drawable = nullptr;
         if (target->swapchain)
@@ -256,13 +698,15 @@ namespace rendering_engine::gpu::backend::metal
             if (drawable == nullptr)
             {
                 // Suspended, or no drawable this frame: the pass records nothing.
-                return std::make_unique<mtl_render_pass_encoder>(m_device, false, nullptr, descriptor.parallel);
+                return std::make_unique<mtl_render_pass_encoder>(
+                    m_device, false, nullptr, descriptor.parallel, attachment_formats{}, 0, 0);
             }
         }
         MTL::CommandBuffer* const commands = command_buffer();
         if (commands == nullptr)
         {
-            return std::make_unique<mtl_render_pass_encoder>(m_device, false, nullptr, descriptor.parallel);
+            return std::make_unique<mtl_render_pass_encoder>(
+                m_device, false, nullptr, descriptor.parallel, attachment_formats{}, 0, 0);
         }
 
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
@@ -343,15 +787,34 @@ namespace rendering_engine::gpu::backend::metal
         if (encoder == nullptr)
         {
             LOG_ERR("metal: a render pass could not be begun (an attachment of its target is not live)");
-            return std::make_unique<mtl_render_pass_encoder>(m_device, false, nullptr, descriptor.parallel);
+            return std::make_unique<mtl_render_pass_encoder>(
+                m_device, false, nullptr, descriptor.parallel, attachment_formats{}, 0, 0);
         }
         m_device.note_render_pass_opened(descriptor.target);
-        return std::make_unique<mtl_render_pass_encoder>(m_device, true, encoder, descriptor.parallel);
+        const bool use_depth = descriptor.use_depth && (target->swapchain ? m_device.swapchain_depth() != nullptr
+                                                                          : target->descriptor.with_depth);
+        // The target's extent is its attachments' at the level they are attached at.
+        const uint32_t width = target->descriptor.width;
+        const uint32_t height = target->descriptor.height;
+        return std::make_unique<mtl_render_pass_encoder>(
+            m_device, true, encoder, descriptor.parallel, m_device.target_formats(*target, use_depth), width, height);
     }
 
     std::unique_ptr<compute_pass_encoder> mtl_command_encoder::begin_compute_pass()
     {
-        return std::make_unique<mtl_compute_pass_encoder>();
+        MTL::CommandBuffer* const commands = command_buffer();
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        MTL::ComputeCommandEncoder* encoder = commands != nullptr ? commands->computeCommandEncoder() : nullptr;
+        if (encoder != nullptr)
+        {
+            encoder->retain();
+        }
+        pool->release();
+        if (encoder == nullptr)
+        {
+            LOG_ERR("metal: a compute pass could not be begun");
+        }
+        return std::make_unique<mtl_compute_pass_encoder>(m_device, encoder);
     }
 
     MTL::BlitCommandEncoder* mtl_command_encoder::blit_encoder()
