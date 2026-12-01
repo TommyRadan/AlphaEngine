@@ -1,0 +1,336 @@
+{
+    "format": "alphaengine.scene",
+    "version": 3,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "views_demo",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/split_screen.lua"
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/quit_on_escape.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "ground",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, -1.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "plane:40x40:1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "phong",
+                            "fields": {
+                                "diffuse": [0.5882353, 0.5882353, 0.627451, 1.0]
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "name": "ring",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": 0.4
+                    }
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "name": "shape",
+            "parent": 3,
+            "active": true,
+            "transform": {
+                "position": [2.5, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.3137255, 0.2745098, 1.0],
+                                "roughness": 0.4
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "name": "shape",
+            "parent": 3,
+            "active": true,
+            "transform": {
+                "position": [-1.09278474e-07, 2.5, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:1x1x1:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.3529412, 0.7843137, 0.4313725, 1.0],
+                                "roughness": 0.4
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "name": "shape",
+            "parent": 3,
+            "active": true,
+            "transform": {
+                "position": [-2.5, -2.1855695e-07, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:64x128:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.3137255, 0.5098039, 0.9019608, 1.0],
+                                "roughness": 0.4
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 7,
+            "name": "shape",
+            "parent": 3,
+            "active": true,
+            "transform": {
+                "position": [2.9812202e-08, -2.5, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "box:1x1x1:1x1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9019608, 0.7843137, 0.2745098, 1.0],
+                                "roughness": 0.4
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 8,
+            "name": "ambient",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "ambient",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 0.2
+                    }
+                }
+            ]
+        },
+        {
+            "id": 9,
+            "name": "sun",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [0.9414675, 0.05374298, 0.27906483, -0.1813101],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "directional",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 1.2,
+                        "cast_shadow": true
+                    }
+                }
+            ]
+        },
+        {
+            "id": 10,
+            "name": "security_camera",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, -7.0, 3.0],
+                "rotation": [0.6926661, -0.14217505, 0.14217505, 0.69266605],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.05,
+                        "near_clip": 0.1,
+                        "far_clip": 200.0,
+                        "priority": 0,
+                        "main": false,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/pan.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 11,
+            "name": "monitor",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [5.0, 0.0, 1.0],
+                "rotation": [0.5, 0.5, -0.5, -0.5],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "plane:3.2x3.2:1x1:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.0, 0.0, 0.0, 1.0],
+                                "emissive": [1.0, 1.0, 1.0]
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 12,
+            "name": "first_camera",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [-8.0, 0.0, 2.5],
+                "rotation": [0.99513334, 0.0, 0.09853762, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.05,
+                        "near_clip": 0.1,
+                        "far_clip": 200.0,
+                        "priority": 0,
+                        "main": false,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                }
+            ]
+        },
+        {
+            "id": 13,
+            "name": "second_camera",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [-2.0, 8.0, 7.0],
+                "rotation": [0.77399427, 0.1916677, 0.2765766, -0.5363784],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.05,
+                        "near_clip": 0.1,
+                        "far_clip": 200.0,
+                        "priority": 0,
+                        "main": false,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                }
+            ]
+        }
+    ]
+}

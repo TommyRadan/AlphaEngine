@@ -3,5 +3,5 @@
     "version": 1,
     "name": "Views",
     "content_root": "../../content",
-    "modules": ["exit", "views_demo"]
+    "startup_scene": "scenes/views.scene.json"
 }
