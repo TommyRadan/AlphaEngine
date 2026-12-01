@@ -29,6 +29,7 @@
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
+#include <runtime/components/prefab_instance_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
@@ -67,7 +68,7 @@ namespace runtime
     namespace
     {
         constexpr const char* k_format = "alphaengine.scene";
-        constexpr int64_t k_version = 2;
+        constexpr int64_t k_version = 3;
 
         // A quaternion further than this from unit length was not written by
         // a save (which stores the transform's normalised rotation); it is
@@ -693,11 +694,13 @@ namespace runtime
         {
             const std::type_index placeholder_type{typeid(placeholder_component)};
             const std::type_index behavior_type{typeid(behavior_component)};
+            const std::type_index instance_type{typeid(prefab_instance_component)};
+            const std::type_index prefab_node_type{typeid(prefab_node_component)};
 
             json entries = json::array();
             for (const std::type_index type : owner.component_types())
             {
-                if (type == placeholder_type)
+                if (type == placeholder_type || type == instance_type || type == prefab_node_type)
                 {
                     continue;
                 }
@@ -746,8 +749,249 @@ namespace runtime
             return entries;
         }
 
+        // The entry of @p nodes whose "id" is @p id, or null.
+        json* find_entry(json& nodes, int64_t id)
+        {
+            for (json& entry : nodes)
+            {
+                const auto it = entry.is_object() ? entry.find("id") : entry.end();
+                if (it != entry.end() && it->is_number_integer() && it->get<int64_t>() == id)
+                {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
+        void save_node(save_state& state, node& target, const json& parent_id);
+
+        // Whether @p a and @p b, the values of field @p field_name of
+        // component type @p type_name in a prefab and in an instance, are the
+        // same value: asset references are compared by the reference they
+        // resolve to (one may carry a GUID the other lacks), anything else as
+        // written.
+        bool same_value(const save_state& state,
+                        const std::string& type_name,
+                        const std::string& field_name,
+                        const json& a,
+                        const json& b)
+        {
+            const type_info* type = state.registry.find(type_name);
+            const field_info* field = type != nullptr ? type->find_field(field_name) : nullptr;
+            if (field != nullptr && field->kind == field_kind::asset_ref)
+            {
+                std::string problem;
+                const std::optional<std::string> left = decode_asset_reference(a, state.database, problem);
+                const std::optional<std::string> right = decode_asset_reference(b, state.database, problem);
+                return left.has_value() && right.has_value() && *left == *right;
+            }
+            return a == b;
+        }
+
+        // The component entries of @p entries by type, skipping placeholders;
+        // the first of a type wins.
+        std::unordered_map<std::string, const json*> components_by_type(const json& entries)
+        {
+            std::unordered_map<std::string, const json*> by_type;
+            if (!entries.is_array())
+            {
+                return by_type;
+            }
+            for (const json& component : entries)
+            {
+                if (component.is_object() && component.contains("type") && component["type"].is_string() &&
+                    !component.contains("placeholder"))
+                {
+                    by_type.emplace(component["type"].get<std::string>(), &component);
+                }
+            }
+            return by_type;
+        }
+
+        // Appends to @p overrides what @p live, the node of a prefab instance
+        // made from prefab entry @p original, differs from it in; the root's
+        // name, flag and pose belong to the instance entry, not to overrides.
+        void
+        diff_prefab_node(save_state& state, node& live, const json& original, int64_t id, bool is_root, json& overrides)
+        {
+            const auto add = [&overrides, id](const std::string& property, json value)
+            {
+                json item = json::object();
+                item["node"] = json::array({id});
+                item["property"] = property;
+                item["value"] = std::move(value);
+                overrides.push_back(std::move(item));
+            };
+            if (!is_root)
+            {
+                const std::string name{live.name().view()};
+                if (original.value("name", std::string{}) != name)
+                {
+                    add("name", json(name));
+                }
+                if (original.value("active", true) != live.is_active())
+                {
+                    add("active", json(live.is_active()));
+                }
+                const core::math::vec3 position = live.transform.get_position();
+                const core::math::quat rotation = live.transform.get_quaternion();
+                const core::math::vec3 scale = live.transform.get_scale();
+                const json pose = original.value("transform", json::object());
+                const std::array<std::pair<const char*, json>, 3> parts = {{
+                    {"position", number_array({position.x, position.y, position.z})},
+                    {"rotation", number_array({rotation.w, rotation.x, rotation.y, rotation.z})},
+                    {"scale", number_array({scale.x, scale.y, scale.z})},
+                }};
+                for (const auto& [part, value] : parts)
+                {
+                    if (!pose.contains(part) || pose[part] != value)
+                    {
+                        add(std::string{"transform."} + part, value);
+                    }
+                }
+            }
+
+            const json live_components = save_components(state, live);
+            // The pointers components_by_type returns point into these, which outlive them.
+            const json original_components = original.value("components", json::array());
+            const auto prefab_components = components_by_type(original_components);
+            const auto instance_components = components_by_type(live_components);
+            for (const auto& [type_name, component] : instance_components)
+            {
+                const auto in_prefab = prefab_components.find(type_name);
+                if (in_prefab == prefab_components.end())
+                {
+                    note(state,
+                         live,
+                         "a " + type_name +
+                             " component added to a prefab instance is not saved (an instance stores overrides of "
+                             "its prefab's properties only)");
+                    continue;
+                }
+                const json prefab_fields = in_prefab->second->value("fields", json::object());
+                const json instance_fields = component->value("fields", json::object());
+                for (const auto& [field_name, value] : instance_fields.items())
+                {
+                    if (!prefab_fields.contains(field_name) ||
+                        !same_value(state, type_name, field_name, prefab_fields[field_name], value))
+                    {
+                        std::string property = type_name;
+                        property += '.';
+                        property += field_name;
+                        add(property, value);
+                    }
+                }
+            }
+            for (const auto& [type_name, component] : prefab_components)
+            {
+                if (!instance_components.contains(type_name))
+                {
+                    note(state,
+                         live,
+                         "a " + type_name +
+                             " component removed from a prefab instance comes back on load (an instance stores "
+                             "overrides of its prefab's properties only)");
+                }
+            }
+        }
+
+        // Writes @p root, the root of a prefab instance, as a prefab entry:
+        // its own name, flag and pose, the prefab it links to and what its
+        // nodes override of the prefab as it was read; then any node added
+        // right under the root, as an ordinary child of the entry.
+        void save_prefab_instance(save_state& state,
+                                  node& root,
+                                  const prefab_instance_component& link,
+                                  const json& parent_id)
+        {
+            const int64_t id = state.next_id++;
+            json prefab_nodes = scene_io::contents_of(link.prefab).value("nodes", json::array());
+            json overrides = json::array();
+            std::vector<node*> added;
+
+            // Depth first, parents before children, as the prefab lists them.
+            std::vector<std::pair<node*, bool>> pending{{&root, true}};
+            while (!pending.empty())
+            {
+                auto [current, is_root] = pending.back();
+                pending.pop_back();
+                if (current->is_destroy_pending())
+                {
+                    continue;
+                }
+                const auto* from_prefab = current->get_component<prefab_node_component>();
+                if (from_prefab == nullptr)
+                {
+                    if (current->parent() == &root)
+                    {
+                        added.push_back(current);
+                    }
+                    else
+                    {
+                        note(state,
+                             *current,
+                             "a node added inside a prefab instance, below its root, is not saved; add it under the "
+                             "instance's root, or to the prefab");
+                    }
+                    continue;
+                }
+                if (!is_root && current->get_component<prefab_instance_component>() != nullptr)
+                {
+                    note(state, *current, "a prefab instance inside another is not saved; nesting is not supported");
+                    continue;
+                }
+                if (const json* original = find_entry(prefab_nodes, from_prefab->id))
+                {
+                    diff_prefab_node(state, *current, *original, from_prefab->id, is_root, overrides);
+                }
+                else
+                {
+                    note(state, *current, "a node of a prefab instance is no longer in its prefab; not saved");
+                }
+                const auto& children = current->children();
+                for (auto child = children.rbegin(); child != children.rend(); ++child)
+                {
+                    if (*child != nullptr)
+                    {
+                        pending.emplace_back(*child, false);
+                    }
+                }
+            }
+
+            const core::math::vec3 position = root.transform.get_position();
+            const core::math::quat rotation = root.transform.get_quaternion();
+            const core::math::vec3 scale = root.transform.get_scale();
+            json transform = json::object();
+            transform["position"] = number_array({position.x, position.y, position.z});
+            transform["rotation"] = number_array({rotation.w, rotation.x, rotation.y, rotation.z});
+            transform["scale"] = number_array({scale.x, scale.y, scale.z});
+
+            json entry = json::object();
+            entry["id"] = id;
+            entry["name"] = std::string{root.name().view()};
+            entry["parent"] = parent_id;
+            entry["active"] = root.is_active();
+            entry["transform"] = std::move(transform);
+            entry["prefab"] = encode_asset_reference(link.reference, state.database);
+            entry["overrides"] = std::move(overrides);
+            state.nodes.push_back(std::move(entry));
+
+            for (node* child : added)
+            {
+                save_node(state, *child, json(id));
+            }
+        }
+
         void save_node(save_state& state, node& target, const json& parent_id)
         {
+            if (const auto* link = target.get_component<prefab_instance_component>(); link != nullptr)
+            {
+                if (!target.is_destroy_pending())
+                {
+                    save_prefab_instance(state, target, *link, parent_id);
+                }
+                return;
+            }
             if (target.is_destroy_pending())
             {
                 return;
@@ -1047,15 +1291,16 @@ namespace runtime
             return value.is_primitive() ? print_scalar(value) : std::string{"?"};
         }
 
-        // Upgrades a version 1 document to version 2 in place. Version 2
-        // changes only how an asset reference may be written — also as
-        // {"guid", "path"} — so a version 1 reference, a path string, is a
-        // valid version 2 reference as it is, and the migration only
-        // restamps the version; the next save writes each reference whose
-        // file the asset database knows with its GUID.
-        void migrate_from_v1(json& document)
+        // Upgrades a version 1 or 2 document to the current version in
+        // place. Version 2 changed only how an asset reference may be
+        // written — also as {"guid", "path"} — so a version 1 reference, a
+        // path string, is a valid reference as it is; version 3 added prefab
+        // entries, which an older document has none of. The migration
+        // therefore only restamps the version; the next save writes each
+        // reference whose file the asset database knows with its GUID.
+        void migrate(json& document)
         {
-            document["version"] = 2;
+            document["version"] = k_version;
         }
 
         // The scene a file loads as: its file name up to the first dot.
@@ -1064,6 +1309,278 @@ namespace runtime
             const std::string file = core::os::path_to_utf8(path.filename());
             const std::size_t dot = file.find('.');
             return dot == std::string::npos || dot == 0 ? file : file.substr(0, dot);
+        }
+        node* instantiate_prefab_entry(
+            load_state& state, runtime::scene& scene, const json& entry, node& parent, bool in_prefab);
+
+        // Builds the node entries @p nodes under @p parent, in file order,
+        // recording each created node by its id in @p by_id and each top-level
+        // one in @p roots. @p in_prefab is set while building a prefab's own
+        // nodes, where a prefab entry (a nested prefab) is not supported yet.
+        void instantiate_entries(load_state& state,
+                                 runtime::scene& scene,
+                                 const json& nodes,
+                                 node& parent,
+                                 std::vector<node*>& roots,
+                                 std::unordered_map<int64_t, node*>& by_id,
+                                 bool in_prefab)
+        {
+            for (const json& entry : nodes)
+            {
+                if (!entry.is_object())
+                {
+                    LOG_WRN("scene load: a node entry is not an object; skipped");
+                    continue;
+                }
+
+                // The format lists every parent before its children.
+                node* target_parent = &parent;
+                const auto parent_it = entry.find("parent");
+                if (parent_it != entry.end() && !parent_it->is_null())
+                {
+                    const auto found =
+                        parent_it->is_number_integer() ? by_id.find(parent_it->get<int64_t>()) : by_id.end();
+                    if (found != by_id.end())
+                    {
+                        target_parent = found->second;
+                    }
+                    else
+                    {
+                        LOG_WRN("scene load: node %s names parent %s, which is not listed before it; placed at the top "
+                                "level",
+                                describe_id(entry.value("id", json(nullptr))).c_str(),
+                                describe_id(*parent_it).c_str());
+                    }
+                }
+
+                if (entry.contains("prefab"))
+                {
+                    node* instance = instantiate_prefab_entry(state, scene, entry, *target_parent, in_prefab);
+                    const auto instance_id = entry.find("id");
+                    if (instance != nullptr && instance_id != entry.end() && instance_id->is_number_integer())
+                    {
+                        by_id.emplace(instance_id->get<int64_t>(), instance);
+                    }
+                    if (instance != nullptr && target_parent == &parent)
+                    {
+                        roots.push_back(instance);
+                    }
+                    continue;
+                }
+
+                const auto name_it = entry.find("name");
+                const std::string name =
+                    name_it != entry.end() && name_it->is_string() ? name_it->get<std::string>() : "";
+                node& created = scene.create_node(core::string_id{name}, target_parent);
+
+                const auto id_it = entry.find("id");
+                if (id_it != entry.end() && id_it->is_number_integer())
+                {
+                    if (!by_id.emplace(id_it->get<int64_t>(), &created).second)
+                    {
+                        LOG_WRN("scene load: node id %s is used twice; children name the first",
+                                describe_id(*id_it).c_str());
+                    }
+                }
+
+                apply_transform(created, entry);
+
+                const auto components = entry.find("components");
+                if (components != entry.end() && components->is_array())
+                {
+                    for (std::size_t position = 0; position < components->size(); ++position)
+                    {
+                        load_component(state, created, position, (*components)[position]);
+                    }
+                }
+
+                // After the components, so a disabled node hides them through
+                // the usual on_active_changed (as scene::clone does it).
+                const auto active = entry.find("active");
+                if (active != entry.end() && active->is_boolean() && !active->get<bool>())
+                {
+                    created.set_active(false);
+                }
+
+                if (target_parent == &parent)
+                {
+                    roots.push_back(&created);
+                }
+            }
+        }
+        // Applies one override of a prefab instance to the prefab's node
+        // entries @p nodes (see the header for the form); a malformed one, or
+        // one whose node, component or property the prefab no longer has, is
+        // warned about and skipped, so the prefab's value stands.
+        void apply_override(json& nodes, const json& item, const std::string& label)
+        {
+            const auto node_it = item.is_object() ? item.find("node") : item.end();
+            const auto property_it = item.is_object() ? item.find("property") : item.end();
+            const auto value_it = item.is_object() ? item.find("value") : item.end();
+            if (node_it == item.end() || !node_it->is_array() || node_it->empty() || property_it == item.end() ||
+                !property_it->is_string() || value_it == item.end())
+            {
+                LOG_WRN("scene load: prefab %s: an override is not {\"node\", \"property\", \"value\"}; skipped",
+                        label.c_str());
+                return;
+            }
+            if (node_it->size() != 1 || !(*node_it)[0].is_number_integer())
+            {
+                LOG_WRN(
+                    "scene load: prefab %s: an override names a node inside a nested prefab, which is not supported; "
+                    "skipped",
+                    label.c_str());
+                return;
+            }
+            const int64_t id = (*node_it)[0].get<int64_t>();
+            const std::string property = property_it->get<std::string>();
+            json* target = find_entry(nodes, id);
+            if (target == nullptr)
+            {
+                LOG_WRN("scene load: prefab %s has no node %lld for the override of '%s'; skipped",
+                        label.c_str(),
+                        static_cast<long long>(id),
+                        property.c_str());
+                return;
+            }
+            if (property == "name" || property == "active")
+            {
+                (*target)[property] = *value_it;
+                return;
+            }
+            const std::size_t dot = property.find('.');
+            const std::string head = property.substr(0, dot);
+            const std::string rest = dot == std::string::npos ? std::string{} : property.substr(dot + 1);
+            if (head == "transform" && (rest == "position" || rest == "rotation" || rest == "scale"))
+            {
+                (*target)["transform"][rest] = *value_it;
+                return;
+            }
+            const auto components = target->find("components");
+            if (!rest.empty() && components != target->end() && components->is_array())
+            {
+                for (json& component : *components)
+                {
+                    if (component.is_object() && component.value("type", std::string{}) == head &&
+                        !component.contains("placeholder"))
+                    {
+                        component["fields"][rest] = *value_it;
+                        return;
+                    }
+                }
+            }
+            LOG_WRN("scene load: prefab %s: node %lld has no property '%s' to override; skipped",
+                    label.c_str(),
+                    static_cast<long long>(id),
+                    property.c_str());
+        }
+
+        node* instantiate_prefab_entry(
+            load_state& state, runtime::scene& scene, const json& entry, node& parent, bool in_prefab)
+        {
+            const std::string where = "node " + describe_id(entry.value("id", json(nullptr)));
+            if (in_prefab)
+            {
+                LOG_WRN("scene load: %s is a prefab inside a prefab; nested prefabs are not supported yet, so it is "
+                        "skipped",
+                        where.c_str());
+                return nullptr;
+            }
+            std::string problem;
+            const std::optional<std::string> reference =
+                decode_asset_reference(entry["prefab"], database_of(state.services), problem);
+            if (!reference.has_value())
+            {
+                LOG_WRN("scene load: %s: its \"prefab\" %s; skipped", where.c_str(), problem.c_str());
+                return nullptr;
+            }
+            std::string error;
+            const std::optional<scene_document> prefab = scene_document::read(core::os::utf8_path(*reference), &error);
+            if (!prefab.has_value())
+            {
+                LOG_WRN("scene load: %s: the prefab %s could not be read (%s); skipped",
+                        where.c_str(),
+                        reference->c_str(),
+                        error.c_str());
+                return nullptr;
+            }
+
+            // The prefab's root, its first top-level node, and the nodes
+            // under it; anything else at its top level is not part of it.
+            json patched = scene_io::contents_of(*prefab)["nodes"];
+            json kept = json::array();
+            std::unordered_map<int64_t, bool> inside;
+            int64_t root_id = 0;
+            for (const json& node_entry : patched)
+            {
+                const auto id = node_entry.is_object() ? node_entry.find("id") : node_entry.end();
+                if (id == node_entry.end() || !id->is_number_integer())
+                {
+                    continue;
+                }
+                const auto parent_id = node_entry.find("parent");
+                const bool top = parent_id == node_entry.end() || parent_id->is_null();
+                const bool under = !top && parent_id->is_number_integer() && inside.contains(parent_id->get<int64_t>());
+                if ((top && kept.empty()) || under)
+                {
+                    if (top)
+                    {
+                        root_id = id->get<int64_t>();
+                    }
+                    inside.emplace(id->get<int64_t>(), true);
+                    kept.push_back(node_entry);
+                }
+                else if (top)
+                {
+                    LOG_WRN("scene load: prefab %s has more than one top-level node; only the first is the prefab",
+                            reference->c_str());
+                }
+            }
+            if (kept.empty())
+            {
+                LOG_WRN("scene load: %s: the prefab %s has no node; skipped", where.c_str(), reference->c_str());
+                return nullptr;
+            }
+
+            // The instance's own name, flag and pose replace the root's; then
+            // the overrides, over the prefab as it is now.
+            json& root = kept[0];
+            for (const char* key : {"name", "active", "transform"})
+            {
+                if (const auto own = entry.find(key); own != entry.end())
+                {
+                    root[key] = *own;
+                }
+            }
+            if (const auto overrides = entry.find("overrides"); overrides != entry.end())
+            {
+                if (overrides->is_array())
+                {
+                    for (const json& item : *overrides)
+                    {
+                        apply_override(kept, item, *reference);
+                    }
+                }
+                else
+                {
+                    LOG_WRN("scene load: %s: \"overrides\" is not an array; ignored", where.c_str());
+                }
+            }
+
+            std::vector<node*> created_roots;
+            std::unordered_map<int64_t, node*> created;
+            instantiate_entries(state, scene, kept, parent, created_roots, created, true);
+            const auto made_root = created.find(root_id);
+            if (made_root == created.end())
+            {
+                return nullptr;
+            }
+            for (const auto& [id, made] : created)
+            {
+                made->add_component(prefab_node_component{id});
+            }
+            made_root->second->add_component(prefab_instance_component{*reference, *prefab});
+            return made_root->second;
         }
     } // namespace
 
@@ -1122,9 +1639,9 @@ namespace runtime
             return fail("\"nodes\" is missing or not an array");
         }
         const int64_t source_version = version->get<int64_t>();
-        if (source_version == 1)
+        if (source_version < k_version)
         {
-            migrate_from_v1(document);
+            migrate(document);
         }
         return scene_io::make(std::move(document), source_version);
     }
@@ -1227,71 +1744,7 @@ namespace runtime
             return roots;
         }
 
-        for (const json& entry : *nodes)
-        {
-            if (!entry.is_object())
-            {
-                LOG_WRN("scene load: a node entry is not an object; skipped");
-                continue;
-            }
-
-            // The format lists every parent before its children.
-            node* target_parent = &parent;
-            const auto parent_it = entry.find("parent");
-            if (parent_it != entry.end() && !parent_it->is_null())
-            {
-                const auto found = parent_it->is_number_integer() ? by_id.find(parent_it->get<int64_t>()) : by_id.end();
-                if (found != by_id.end())
-                {
-                    target_parent = found->second;
-                }
-                else
-                {
-                    LOG_WRN(
-                        "scene load: node %s names parent %s, which is not listed before it; placed at the top level",
-                        describe_id(entry.value("id", json(nullptr))).c_str(),
-                        describe_id(*parent_it).c_str());
-                }
-            }
-
-            const auto name_it = entry.find("name");
-            const std::string name = name_it != entry.end() && name_it->is_string() ? name_it->get<std::string>() : "";
-            node& created = scene->create_node(core::string_id{name}, target_parent);
-
-            const auto id_it = entry.find("id");
-            if (id_it != entry.end() && id_it->is_number_integer())
-            {
-                if (!by_id.emplace(id_it->get<int64_t>(), &created).second)
-                {
-                    LOG_WRN("scene load: node id %s is used twice; children name the first",
-                            describe_id(*id_it).c_str());
-                }
-            }
-
-            apply_transform(created, entry);
-
-            const auto components = entry.find("components");
-            if (components != entry.end() && components->is_array())
-            {
-                for (std::size_t position = 0; position < components->size(); ++position)
-                {
-                    load_component(state, created, position, (*components)[position]);
-                }
-            }
-
-            // After the components, so a disabled node hides them through
-            // the usual on_active_changed (as scene::clone does it).
-            const auto active = entry.find("active");
-            if (active != entry.end() && active->is_boolean() && !active->get<bool>())
-            {
-                created.set_active(false);
-            }
-
-            if (target_parent == &parent)
-            {
-                roots.push_back(&created);
-            }
-        }
+        instantiate_entries(state, *scene, *nodes, parent, roots, by_id, false);
 
         if (state.kept > 0)
         {
@@ -1355,6 +1808,26 @@ namespace runtime
         instantiate(*document, scene.root);
         LOG_INF("Loaded %zu nodes into scene '%s' from %s", document->node_count(), name.c_str(), label.c_str());
         return &scene;
+    }
+
+    node* instantiate_prefab(std::string_view reference, node& parent)
+    {
+        json link = json(std::string{reference});
+        if (const std::optional<core::guid> id = core::guid::parse(reference))
+        {
+            link = json::object();
+            link["guid"] = id->to_string();
+        }
+        json entry = json::object();
+        entry["id"] = 1;
+        entry["parent"] = nullptr;
+        entry["prefab"] = std::move(link);
+        json document = json::object();
+        document["format"] = k_format;
+        document["version"] = k_version;
+        document["nodes"] = json::array({std::move(entry)});
+        const std::vector<node*> roots = instantiate(scene_io::make(std::move(document), k_version), parent);
+        return roots.empty() ? nullptr : roots.front();
     }
 
     runtime::scene* load_scene(scene_manager& scenes, const core::guid& id, bool additive)
