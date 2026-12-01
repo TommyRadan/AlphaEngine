@@ -39,7 +39,9 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <rendering_engine/gpu/backend/d3d12/d3d12_common.hpp>
@@ -48,9 +50,18 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_frame.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_resources.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_swapchain.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_transfer.hpp>
 #include <rendering_engine/gpu/backend/handle_pool.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/resource_state.hpp>
+#include <rendering_engine/gpu/sampler_cache.hpp>
 #include <rendering_engine/gpu/upload_ring.hpp>
+
+namespace D3D12MA
+{
+    class Allocator;
+    class Pool;
+} // namespace D3D12MA
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -64,6 +75,7 @@ namespace rendering_engine::gpu::backend::d3d12
         void quit() override;
 
         texture_usage format_support(texture_format format) const override;
+        shader_target shader_code_target() const noexcept override;
 
         buffer create_buffer(const buffer_descriptor& descriptor) override;
         texture create_texture(const texture_descriptor& descriptor) override;
@@ -128,6 +140,19 @@ namespace rendering_engine::gpu::backend::d3d12
 
         std::unique_ptr<overlay_renderer> create_overlay_renderer() override;
 
+        void set_debug_name(buffer handle, const char* name) override;
+        void set_debug_name(texture handle, const char* name) override;
+        void set_debug_name(sampler handle, const char* name) override;
+        void set_debug_name(pipeline handle, const char* name) override;
+        void set_debug_name(render_target handle, const char* name) override;
+
+        texture placeholder_texture(texture_dimension dimension) const noexcept override;
+
+#if defined(ALPHAENGINE_TOOLS)
+        bool reload_shader_modules(const std::vector<shader_module_update>& updates) override;
+        bool shader_module_live(shader_module module) override;
+#endif
+
         // -- Backend-internal -------------------------------------------
 
         ID3D12Device* native() const noexcept
@@ -146,6 +171,106 @@ namespace rendering_engine::gpu::backend::d3d12
         }
 
         const d3d12_render_target* lookup_render_target(render_target handle) const;
+        d3d12_buffer* lookup_buffer(buffer handle);
+        d3d12_texture* lookup_texture(texture handle);
+        d3d12_pipeline* lookup_pipeline(pipeline handle);
+        d3d12_bind_group* lookup_bind_group(bind_group handle);
+
+        d3d12_gpu_descriptor_heap& view_heap() noexcept
+        {
+            return m_view_heap;
+        }
+
+        d3d12_gpu_descriptor_heap& sampler_heap() noexcept
+        {
+            return m_sampler_heap;
+        }
+
+        /** @brief Binds the shader-visible heaps on @p list; every list that binds a group calls it once. */
+        void bind_descriptor_heaps(ID3D12GraphicsCommandList* list);
+
+        /**
+         * @brief The render-target or depth-stencil view of @p tex at
+         *        @p mip, @p layer, created on first use.
+         */
+        D3D12_CPU_DESCRIPTOR_HANDLE attachment_view(d3d12_texture& tex, uint32_t mip, uint32_t layer);
+
+        /** @brief The pipeline state of @p record for @p formats, compiled on first use; null on failure. */
+        ID3D12PipelineState* graphics_state(d3d12_pipeline& record, const attachment_formats& formats);
+
+        /** @brief The attachment formats a pass over @p target renders into. */
+        attachment_formats formats_of(const d3d12_render_target& target, bool use_depth) const;
+
+        /**
+         * @brief Gets @p group ready to bind: the current slot's copies of
+         *        its multi-buffered buffers up to date. @return The table to
+         *        bind.
+         */
+        d3d12_descriptor_range prepare_bind_group(d3d12_bind_group& group);
+
+        /** @brief The address a dynamic uniform buffer of @p group at @p binding reads from, before its offset. */
+        D3D12_GPU_VIRTUAL_ADDRESS bind_group_buffer_address(const d3d12_bind_group& group, uint32_t binding);
+
+        /** @brief The address the storage buffer of @p group at @p binding is bound at, in the current slot. */
+        D3D12_GPU_VIRTUAL_ADDRESS bind_group_storage_address(const d3d12_bind_group& group, uint32_t binding);
+
+        /** @brief Translates what @p states recorded since its last take into barriers on @p list. */
+        void record_transitions(ID3D12GraphicsCommandList* list, resource_state_tracker& states);
+
+        /** @brief The tracker key of the swapchain's buffer @p index, and of its depth buffer. */
+        static uint64_t swapchain_buffer_key(uint32_t index) noexcept;
+        static uint64_t swapchain_depth_key() noexcept;
+
+        /** @brief Moves @p target's attachments into their states for a pass described by @p descriptor. */
+        void transition_render_pass_attachments(ID3D12GraphicsCommandList* list,
+                                                resource_state_tracker& states,
+                                                const d3d12_render_target& target,
+                                                const render_pass_descriptor& descriptor,
+                                                bool use_depth);
+
+        /** @brief The buffer the vertex stage's instance index is read from, bound beside every pipeline that needs it.
+         */
+        D3D12_VERTEX_BUFFER_VIEW instance_index_view() const noexcept
+        {
+            return m_instance_index_view;
+        }
+
+        /** @brief Executes the transfer list now, ahead of the next submission. */
+        void flush_transfers()
+        {
+            m_transfer.flush();
+        }
+
+        /** @brief Brings the current frame slot's copy of a multi-buffered @p record up to date before it is read. */
+        void ensure_buffer_current(d3d12_buffer& record)
+        {
+            ensure_host_region_current(record);
+        }
+
+        /** @brief Records a fill of @p size bytes of @p record at @p offset with @p value, on @p list. */
+        bool fill_buffer(ID3D12GraphicsCommandList* list,
+                         resource_state_tracker& states,
+                         uint64_t key,
+                         d3d12_buffer& record,
+                         size_t offset,
+                         size_t size,
+                         uint32_t value);
+
+        /** @brief The command signature of indexed draws whose arguments are @p stride bytes apart. */
+        ID3D12CommandSignature* draw_indexed_signature(uint32_t stride);
+
+        /**
+         * @brief Records in @p states the state every resource @p group names
+         *        enters for a dispatch of @p pipeline, which binds it at
+         *        @p group_index.
+         */
+        void use_compute_bindings(resource_state_tracker& states,
+                                  const d3d12_pipeline& pipeline,
+                                  bind_group group,
+                                  uint32_t group_index);
+
+        /** @brief The vertex-buffer slot the instance index is bound at. */
+        static constexpr uint32_t instance_index_slot = 15;
 
         /** @brief Whether the device was removed; nothing is submitted once it has been. */
         bool device_removed() const noexcept
@@ -168,6 +293,36 @@ namespace rendering_engine::gpu::backend::d3d12
 
     private:
         bool create_adapter(bool debug_layer);
+        bool create_allocator();
+        void create_default_textures();
+        void create_instance_index_buffer();
+        bool create_buffer_resource(d3d12_buffer& record, uint64_t bytes, const wchar_t* name);
+        void upload_buffer_range(uint64_t key, d3d12_buffer& record, size_t offset, const void* data, size_t size);
+        void sync_host_region(d3d12_buffer& record, uint32_t slot, size_t skip_begin, size_t skip_end);
+        void ensure_host_region_current(d3d12_buffer& record);
+        bool describe_texture(const texture_descriptor& descriptor, d3d12_texture& record, D3D12_RESOURCE_DESC& desc);
+        void upload_texture_region(uint64_t key,
+                                   d3d12_texture& record,
+                                   uint32_t mip,
+                                   uint32_t layer,
+                                   uint32_t x,
+                                   uint32_t y,
+                                   uint32_t z,
+                                   uint32_t width,
+                                   uint32_t height,
+                                   uint32_t depth,
+                                   const void* data,
+                                   size_t size);
+        D3D12_CPU_DESCRIPTOR_HANDLE cached_sampler(const sampler_descriptor& descriptor);
+        void write_group_tables(d3d12_bind_group& group, const d3d12_bind_group_layout& layout);
+        void release_bind_group_tables(d3d12_bind_group& group);
+        texture default_texture(texture_dimension dimension) const noexcept;
+        std::shared_ptr<d3d12_root_signature> create_root_signature(const std::vector<bind_group_layout>& layouts,
+                                                                    const std::vector<push_constant_range>& push,
+                                                                    std::span<const d3d12_shader_module* const> stages);
+        com_ptr<ID3D12PipelineState> compile_graphics_state(const d3d12_pipeline& record,
+                                                            const attachment_formats& formats);
+        void destroy_texture_record(d3d12_texture& record);
         bool create_device();
         void query_capabilities();
         void note_device_removed(const char* what);
@@ -204,6 +359,40 @@ namespace rendering_engine::gpu::backend::d3d12
         handle_pool<d3d12_query_set> m_query_sets;
         handle_pool<d3d12_memory_heap> m_memory_heaps;
         handle_pool<d3d12_render_target> m_render_targets;
+
+        D3D12MA::Allocator* m_allocator{nullptr};
+        // Host-visible memory the GPU may also write: write-combined
+        // system memory, and cached system memory for read-backs.
+        D3D12MA::Pool* m_host_pool{nullptr};
+        D3D12MA::Pool* m_readback_pool{nullptr};
+        d3d12_transfer m_transfer;
+        resource_state_tracker m_transfer_states{};
+        d3d12_gpu_descriptor_heap m_view_heap;
+        d3d12_gpu_descriptor_heap m_sampler_heap;
+        d3d12_cpu_descriptor_heap m_view_cpu_heap;
+        d3d12_cpu_descriptor_heap m_sampler_cpu_heap;
+        sampler_cache m_sampler_cache;
+        float m_texture_anisotropy{1.0f};
+        // Sampler tables shared by the bind groups that name the same
+        // samplers: the table and its number of users, by content.
+        struct shared_sampler_table
+        {
+            d3d12_descriptor_range range{};
+            uint32_t users{0};
+        };
+        std::unordered_map<uint64_t, shared_sampler_table> m_sampler_tables;
+        std::array<texture, 4> m_default_textures{};
+        D3D12_CPU_DESCRIPTOR_HANDLE m_null_cbv{0};
+        D3D12_CPU_DESCRIPTOR_HANDLE m_null_srv{0};
+        D3D12_CPU_DESCRIPTOR_HANDLE m_null_uav{0};
+        buffer m_instance_index_buffer{};
+        D3D12_VERTEX_BUFFER_VIEW m_instance_index_view{};
+        std::mutex m_host_region_mutex;
+        memory_usage m_memory{};
+        // The base level of each layer of a mipmapped texture, as uploaded,
+        // kept until generate_mipmaps builds the chain from it on the CPU.
+        std::unordered_map<uint64_t, std::vector<std::vector<std::byte>>> m_mip_sources;
+        std::unordered_map<uint32_t, com_ptr<ID3D12CommandSignature>> m_draw_signatures;
 
         std::mutex m_upload_mutex;
         upload_ring m_upload_ring;
