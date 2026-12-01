@@ -17,6 +17,8 @@
 #include <assets/cache_key.hpp>
 #include <assets/color.hpp>
 #include <assets/image.hpp>
+#include <assets/mesh_data.hpp>
+#include <assets/mesh_generators.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
@@ -298,6 +300,10 @@ namespace runtime
             {
                 return rebuilt;
             }
+        }
+        if (std::optional<assets::mesh_data> generated = assets::mesh_generators::generate_from_cache_key(reference))
+        {
+            return cache.get_or_create_mesh(reference, [&generated] { return std::move(*generated); });
         }
         LOG_WRN("scene assets: mesh '%s' is not in the asset cache and no resolver can rebuild it", reference.c_str());
         return nullptr;

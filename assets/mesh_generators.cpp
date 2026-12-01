@@ -6,7 +6,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <locale>
+#include <sstream>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include <assets/cache_key.hpp>
 #include <assets/tangent.hpp>
@@ -1154,5 +1158,126 @@ namespace assets::mesh_generators
         return "torus:" + cache_key_number(shape.radius) + ":" + cache_key_number(shape.tube) + ":" +
                cache_key_number(shape.radial_segments) + "x" + cache_key_number(shape.tubular_segments) + ":" +
                cache_key_number(shape.arc) + ":" + record_name();
+    }
+
+    namespace
+    {
+        // The numbers of a key's parameter text: every ':' or 'x' separates
+        // two of them (no number cache_key_number spells contains either).
+        // Read in the classic locale, like cache_key_number writes them.
+        std::optional<std::vector<double>> key_numbers(std::string_view text)
+        {
+            std::vector<double> numbers;
+            std::string token;
+            const auto flush = [&numbers, &token]() -> bool
+            {
+                std::istringstream stream{token};
+                stream.imbue(std::locale::classic());
+                double value = 0.0;
+                stream >> value;
+                if (token.empty() || stream.fail() || !stream.eof())
+                {
+                    return false;
+                }
+                numbers.push_back(value);
+                token.clear();
+                return true;
+            };
+            for (const char c : text)
+            {
+                if (c == ':' || c == 'x')
+                {
+                    if (!flush())
+                    {
+                        return std::nullopt;
+                    }
+                }
+                else
+                {
+                    token.push_back(c);
+                }
+            }
+            if (!flush())
+            {
+                return std::nullopt;
+            }
+            return numbers;
+        }
+
+        unsigned int count_of(double value)
+        {
+            return value < 0.0 ? 0U : static_cast<unsigned int>(value);
+        }
+
+        // @p shape's geometry when @p key is exactly the key it is cached
+        // under; nullopt otherwise.
+        template<typename Shape>
+        std::optional<mesh_data> rebuilt(const Shape& shape, std::string_view key)
+        {
+            if (cache_key(shape) != key)
+            {
+                return std::nullopt;
+            }
+            return generate(shape);
+        }
+    } // namespace
+
+    std::optional<mesh_data> generate_from_cache_key(std::string_view key)
+    {
+        const std::string suffix = ":" + record_name();
+        const std::size_t colon = key.find(':');
+        if (colon == std::string_view::npos || key.size() < suffix.size() || !key.ends_with(suffix) ||
+            colon + suffix.size() >= key.size())
+        {
+            return std::nullopt;
+        }
+        const std::string_view name = key.substr(0, colon);
+        const std::optional<std::vector<double>> parsed =
+            key_numbers(key.substr(colon + 1, key.size() - colon - 1 - suffix.size()));
+        if (!parsed.has_value())
+        {
+            return std::nullopt;
+        }
+        const std::vector<double>& n = *parsed;
+        const auto f = [&n](std::size_t i) { return static_cast<float>(n[i]); };
+        const auto u = [&n](std::size_t i) { return count_of(n[i]); };
+
+        if (name == "box" && n.size() == 6)
+        {
+            return rebuilt(box{f(0), f(1), f(2), u(3), u(4), u(5)}, key);
+        }
+        if (name == "capsule" && n.size() == 4)
+        {
+            return rebuilt(capsule{f(0), f(1), u(2), u(3)}, key);
+        }
+        if (name == "circle" && n.size() == 4)
+        {
+            return rebuilt(circle{f(0), u(1), f(2), f(3)}, key);
+        }
+        if (name == "cubed_sphere" && n.size() == 1)
+        {
+            return rebuilt(cubed_sphere{u(0)}, key);
+        }
+        if (name == "cylinder" && n.size() == 6)
+        {
+            return rebuilt(cylinder{f(0), f(1), f(2), u(3), u(4), n[5] != 0.0}, key);
+        }
+        if (name == "plane" && n.size() == 4)
+        {
+            return rebuilt(plane{f(0), f(1), u(2), u(3)}, key);
+        }
+        if (name == "ring" && n.size() == 6)
+        {
+            return rebuilt(ring{f(0), f(1), u(2), u(3), f(4), f(5)}, key);
+        }
+        if (name == "sphere" && n.size() == 2)
+        {
+            return rebuilt(sphere{u(0), u(1)}, key);
+        }
+        if (name == "torus" && n.size() == 5)
+        {
+            return rebuilt(torus{f(0), f(1), u(2), u(3), f(4)}, key);
+        }
+        return std::nullopt;
     }
 } // namespace assets::mesh_generators

@@ -54,9 +54,11 @@ namespace runtime
      * A mesh still alive in the asset cache is shared. Otherwise a
      * @c "gltf:" reference imports its file (held for the rest of the scene
      * load, see @c keep_alive_while_loading, so its other meshes resolve from
-     * the same import) and any other reference goes to the resolver
+     * the same import), any other reference goes to the resolver
      * registered for the longest matching prefix
-     * (@ref register_mesh_resolver). Looks in, and imports into, @p cache.
+     * (@ref register_mesh_resolver), and a procedural shape's key that no
+     * resolver rebuilt is generated again from the parameters it spells
+     * (@c assets::mesh_generators::generate_from_cache_key). Looks in, and imports into, @p cache.
      * Main-thread-only; needs the cache's device to be up.
      */
     std::shared_ptr<rendering_engine::mesh_asset> resolve_mesh_reference(rendering_engine::asset_cache& cache,

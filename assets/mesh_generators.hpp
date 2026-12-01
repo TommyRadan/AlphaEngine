@@ -11,7 +11,9 @@
 
 #include <concepts>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <assets/mesh_data.hpp>
@@ -291,6 +293,19 @@ namespace assets::mesh_generators
     std::string cache_key(const sphere& shape);
     /** @copydoc cache_key(const box&) */
     std::string cache_key(const torus& shape);
+
+    /**
+     * @brief The geometry the structural key @p key names, or
+     *        @c std::nullopt when @p key is not a key @ref cache_key spells.
+     *
+     * Reads the generator and the parameters back out of the key, builds
+     * that shape and accepts it only when its own @ref cache_key is @p key
+     * again, so the geometry is exactly what the key was made for. A
+     * @ref polyhedron's key only digests its base tables, so it is never
+     * rebuilt here. This is how a scene file that references a procedural
+     * mesh by its key gets the mesh back once no cache holds it.
+     */
+    std::optional<mesh_data> generate_from_cache_key(std::string_view key);
 } // namespace assets::mesh_generators
 
 namespace assets
