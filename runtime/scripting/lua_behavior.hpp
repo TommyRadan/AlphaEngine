@@ -170,7 +170,7 @@
  *   @c get(name) (a declared parameter as a @c vec4, or @c nil),
  *   @c set_texture(slot, texture) (a declared slot, or a standard
  *   material's @c albedo_map, @c normal_map, ... maps, given a texture
- *   asset or a path) and @c clear_texture(slot), @c set_keyword(name,
+ *   asset, a render texture or a path) and @c clear_texture(slot), @c set_keyword(name,
  *   enabled) and @c has_keyword(name); and the render state @c opacity,
  *   @c blending, @c transparent, @c double_sided, @c wireframe,
  *   @c depth_test, @c depth_write and @c fog, readable and assignable.
@@ -217,9 +217,11 @@
  *   (a directional light's @c range) are errors.
  * - typed component handles — a light: @c kind, @c color, @c intensity,
  *   @c cast_shadow, @c range, @c inner_angle, @c outer_angle (where the
- *   kind has them); a camera: @c priority, @c main, and for a perspective
- *   camera @c field_of_view (vertical, in radians), @c near_clip,
- *   @c far_clip; a rigidbody: @c mass, @c linear_velocity,
+ *   kind has them); a camera: @c priority, @c main, @c enabled,
+ *   @c viewport (a @c vec4: x, y, width and height as fractions of its
+ *   target), @c target (a render texture, or @c nil for the window), and
+ *   for a perspective camera @c field_of_view (vertical, in radians),
+ *   @c near_clip, @c far_clip; a rigidbody: @c mass, @c linear_velocity,
  *   @c angular_velocity, @c sleeping, @c add_force(f),
  *   @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
@@ -305,8 +307,11 @@
  *   @c glow_intensity and @c face_size, 256 texels by default) and returns
  *   it; @c set_environment(environment) makes it the scene's background and
  *   lit materials' ambient, and @c set_environment(nil) clears it. The
- *   host keeps the environment set alive, so a script need not. Both need a
- *   running renderer.
+ *   host keeps the environment set alive, so a script need not.
+ *   @c create_texture(width, height) makes a render texture (@c width,
+ *   @c height), which a camera's @c target renders into and
+ *   @c material:set_texture samples; each of them keeps it alive. All of
+ *   them need a running renderer.
  * - @c engine — @c quit() asks the engine to quit, as closing the window
  *   does: the frame loop ends after the frame (and @c "quit" reaches the
  *   listeners in the next input stage); @c environment(name) reads one of

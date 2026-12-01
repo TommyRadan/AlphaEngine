@@ -376,6 +376,9 @@ function component:valid() end
 ---@class camera
 ---@field priority integer
 ---@field main boolean
+---@field enabled boolean
+---@field viewport vec4 x, y, width and height, as fractions of the target
+---@field target render_texture? what it renders into; nil for the window
 ---@field field_of_view number perspective only
 ---@field near_clip number perspective only
 ---@field far_clip number perspective only
@@ -546,7 +549,7 @@ function material:set(name, value) end
 function material:get(name) end
 --- Binds a texture to a declared slot (or a standard material's albedo_map, normal_map, ...).
 ---@param slot string
----@param texture asset|string a texture asset or a texture file's path
+---@param texture asset|render_texture|string a texture asset, a render texture or a texture file's path
 function material:set_texture(slot, texture) end
 ---@param slot string
 ---@return boolean
@@ -730,7 +733,17 @@ time = {}
 --- An image-based-lighting environment and sky background.
 ---@class environment
 
+--- A texture a camera renders into and a material samples; each holder keeps it alive.
+---@class render_texture
+---@field width integer read only
+---@field height integer read only
+
 render = {}
+--- A render texture of width by height pixels, for a camera's target and a material's map.
+---@param width integer
+---@param height integer
+---@return render_texture
+function render.create_texture(width, height) end
 --- Sets the scene-wide distance fog; nil turns it off.
 ---@param settings fog_settings?
 function render.set_fog(settings) end

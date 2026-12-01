@@ -5,8 +5,8 @@
  * @file render_bindings.cpp
  * @brief The @c render table: the renderer's scene-wide settings a script
  *        sets — the distance fog and the image-based-lighting environment
- *        with its sky background (runtime/scripting/lua_behavior.hpp lists
- *        the API).
+ *        with its sky background — and the render textures cameras render
+ *        into (runtime/scripting/lua_behavior.hpp lists the API).
  *
  * The renderer holds the environment it draws with by pointer, so the host
  * keeps the one a script set alive until another replaces it, and clears it
@@ -29,6 +29,7 @@
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/procedural_sky.hpp>
+#include <rendering_engine/render_texture.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/engine_services.hpp>
 
@@ -36,6 +37,7 @@ namespace
 {
     namespace math = core::math;
     using runtime::scripting::raise;
+    using runtime::scripting::render_texture_handle;
 
     // The handle render.create_sky returns: shares ownership of the environment it built.
     struct environment_handle
@@ -136,7 +138,29 @@ void runtime::scripting::bind_render(script_host::state& host)
     sol::usertype<environment_handle> type = types.new_usertype<environment_handle>("environment", sol::no_constructor);
     type[sol::meta_function::to_string] = [](const environment_handle&) { return std::string{"environment"}; };
 
+    sol::usertype<render_texture_handle> texture_type =
+        types.new_usertype<render_texture_handle>("render_texture", sol::no_constructor);
+    texture_type["width"] =
+        sol::readonly_property([](const render_texture_handle& self) { return self.texture->width(); });
+    texture_type["height"] =
+        sol::readonly_property([](const render_texture_handle& self) { return self.texture->height(); });
+    texture_type[sol::meta_function::to_string] = [](const render_texture_handle& self) {
+        return "render texture " + std::to_string(self.texture->width()) + "x" + std::to_string(self.texture->height());
+    };
+
     sol::table render = lua.create_named_table("render");
+    // A texture a camera renders into (camera.target) and a material samples (material:set_texture); each holder
+    // keeps it alive.
+    render["create_texture"] = [owner](int width, int height)
+    {
+        if (width < 1 || height < 1 || width > 8192 || height > 8192)
+        {
+            raise("render.create_texture: a render texture is from 1 to 8192 pixels on each side");
+        }
+        renderer_of(owner->services, "render.create_texture");
+        return render_texture_handle{std::make_shared<rendering_engine::render_texture>(
+            *owner->services->gpu, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height))};
+    };
     render["set_fog"] = [owner](const sol::object& settings)
     {
         rendering_engine::fog_settings fog{};

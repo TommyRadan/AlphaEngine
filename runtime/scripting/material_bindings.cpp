@@ -42,6 +42,7 @@
 #include <rendering_engine/materials/phong_material.hpp>
 #include <rendering_engine/materials/point_cloud_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
+#include <rendering_engine/render_texture.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
@@ -283,12 +284,19 @@ namespace
         return nullptr;
     }
 
-    // The texture @p value names: a loaded texture asset handle's own texture, or the file a path or handle names,
-    // loaded in @p space.
+    // The texture @p value names: a render texture, a loaded texture asset handle's own texture, or the file a path
+    // or handle names, loaded in @p space.
     std::shared_ptr<rendering_engine::texture_asset>
     texture_of(const runtime::engine_services* services, const sol::object& value, assets::color_space space)
     {
         std::string path;
+        if (value.is<runtime::scripting::render_texture_handle>())
+        {
+            // Shares the render texture's ownership, so the material keeps the texture it samples alive.
+            const std::shared_ptr<rendering_engine::render_texture>& texture =
+                value.as<const runtime::scripting::render_texture_handle&>().texture;
+            return std::shared_ptr<rendering_engine::texture_asset>{texture, texture->asset().get()};
+        }
         if (value.is<asset_handle>())
         {
             const auto& handle = value.as<const asset_handle&>();
@@ -310,7 +318,7 @@ namespace
         }
         else
         {
-            raise("a texture slot takes a texture asset or a path, not a " + kind_of(value));
+            raise("a texture slot takes a texture asset, a render texture or a path, not a " + kind_of(value));
         }
         renderer_of(services);
         try
