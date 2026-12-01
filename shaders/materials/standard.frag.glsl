@@ -41,6 +41,9 @@
 #include "include/shadows.glsl"
 #include "include/fog.glsl"
 #include "include/brdf.glsl"
+#ifdef AE_MATERIAL_BY_INDEX
+#include "include/bindless.glsl"
+#endif
 
 #if defined(HAS_TANGENTS) && defined(USE_NORMAL_MAP)
 #define NORMAL_MAPPED
@@ -53,9 +56,61 @@ layout(location = 3) in vec3 cameraPosition;
 #ifdef HAS_TANGENTS
 layout(location = 4) in vec4 worldTangent;
 #endif
+#ifdef AE_MATERIAL_BY_INDEX
+// The draw's material slot, from the vertex stage (include/per_draw.glsl).
+layout(location = BINDING_MATERIAL_SLOT_LOCATION) flat in uint ae_material_slot;
+#endif
 
 layout(location = 0) out vec4 fragColor;
 
+#ifdef AE_MATERIAL_BY_INDEX
+// The template draws by index (materials/material_template.hpp): every
+// instance's params and the bindless slots of its maps sit in one table,
+// at the draw's material slot (standard_material.cpp, standard_record).
+// Draws of different instances can share one indirect call, so every index
+// read from the record is non-uniform.
+
+struct StandardRecord
+{
+    vec4 baseColor;
+    vec4 emissive;
+    vec4 params;
+    vec4 iblParams;
+    // A texture (even) and a sampler (odd) index per map, in the order
+    // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
+    // irradiance, prefiltered, BRDF table.
+    uvec4 maps[5];
+};
+
+layout(set = 2, binding = BINDING_MATERIAL_RECORDS, std430) readonly buffer StandardRecords
+{
+    StandardRecord records[];
+} u_records;
+
+#define u_material (u_records.records[ae_material_slot])
+
+uint map_index(uint component)
+{
+    return u_material.maps[component / 4u][component % 4u];
+}
+
+#define record_texture_2d(map) \
+    sampler2D(bindless_textures_2d[nonuniformEXT(map_index(2u * (map)))], \
+              bindless_samplers[nonuniformEXT(map_index(2u * (map) + 1u))])
+#define record_texture_cube(map) \
+    samplerCube(bindless_textures_cube[nonuniformEXT(map_index(2u * (map)))], \
+                bindless_samplers[nonuniformEXT(map_index(2u * (map) + 1u))])
+
+#define albedoMap record_texture_2d(0u)
+#define normalMap record_texture_2d(1u)
+#define metalnessMap record_texture_2d(2u)
+#define roughnessMap record_texture_2d(3u)
+#define emissiveMap record_texture_2d(4u)
+#define occlusionMap record_texture_2d(5u)
+#define irradianceMap record_texture_cube(6u)
+#define prefilteredMap record_texture_cube(7u)
+#define brdfLut record_texture_2d(8u)
+#else
 // std140, four vec4 rows, 64 bytes (standard_material::material_ubo_size).
 layout(set = 2, binding = BINDING_MATERIAL_PARAMS, std140) uniform Material
 {
@@ -100,6 +155,7 @@ layout(set = 2, binding = BINDING_MATERIAL_PREFILTERED_MAP + BINDING_SAMPLER_OFF
 layout(set = 2, binding = BINDING_MATERIAL_BRDF_LUT) uniform texture2D brdfLut_texture;
 layout(set = 2, binding = BINDING_MATERIAL_BRDF_LUT + BINDING_SAMPLER_OFFSET) uniform sampler brdfLut_sampler;
 #define brdfLut sampler2D(brdfLut_texture, brdfLut_sampler)
+#endif
 
 vec3 shading_normal()
 {
