@@ -3,6 +3,7 @@
 
 #include <rendering_engine/renderables/draw_data.hpp>
 
+#include <cassert>
 #include <cmath>
 
 #include <core/math/mat3.hpp>
@@ -87,6 +88,13 @@ namespace rendering_engine
             record.flags |= draw_data_flags::moved;
         }
         return record;
+    }
+
+    void set_draw_material_slot(gpu_draw_data& record, uint32_t slot)
+    {
+        assert(slot <= draw_data_flags::max_material_slot && "a material slot fits the record's flags");
+        const uint32_t low = (1u << draw_data_flags::material_shift) - 1;
+        record.flags = (record.flags & low) | (slot << draw_data_flags::material_shift);
     }
 
     gpu::push_constant_range per_draw_push_constant_range()

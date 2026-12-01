@@ -71,6 +71,10 @@ namespace rendering_engine
 
             const mesh_description& source = proxy.source;
             const bool skinned = source.mat != nullptr && source.mat->is_skinned();
+            // Where the material's record sits, for a template that draws by
+            // index; a material changes only with the description, which
+            // marks the proxy changed.
+            const uint32_t material_slot = source.mat != nullptr ? source.mat->record_slot() : 0u;
             const mesh_asset* geometry = source.mesh.get();
 
             mesh_draw& draw = (source.overlay ? m_overlay_draws : m_scene_draws).emplace_back();
@@ -89,7 +93,9 @@ namespace rendering_engine
             if (rebuild && !skinned)
             {
                 const core::math::mat4& previous_world = proxy.has_history ? proxy.previous_world : proxy.world;
-                m_records.write(slot, make_draw_data(proxy.world, proxy.normal, previous_world));
+                gpu_draw_data record = make_draw_data(proxy.world, proxy.normal, previous_world);
+                set_draw_material_slot(record, material_slot);
+                m_records.write(slot, record);
                 resources.record_built = true;
                 resources.record_stale = false;
             }
@@ -156,6 +162,7 @@ namespace rendering_engine
                     // frame's joint buffer.
                     const core::math::mat4& previous_world = proxy.has_history ? proxy.previous_world : proxy.world;
                     gpu_draw_data record = make_draw_data(proxy.world, proxy.normal, previous_world);
+                    set_draw_material_slot(record, material_slot);
                     drawable = append_joints(proxy, resources, record);
                     if (drawable)
                     {

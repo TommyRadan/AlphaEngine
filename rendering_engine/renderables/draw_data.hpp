@@ -54,6 +54,11 @@ namespace rendering_engine
         // The draw moved since the previous frame: its previous model
         // matrix or its previous palette differs from the current one.
         inline constexpr uint32_t moved = 1u << 1;
+        // The bits from here up hold the slot of the draw's material in its
+        // template's record table (material::record_slot), which a template
+        // drawing by index reads its instance's record at.
+        inline constexpr uint32_t material_shift = 8;
+        inline constexpr uint32_t max_material_slot = (1u << (32 - material_shift)) - 1;
     } // namespace draw_data_flags
 
     /**
@@ -65,7 +70,9 @@ namespace rendering_engine
      * @ref first_joint and @ref previous_first_joint index the joint buffer
      * (in matrices) where a skinned draw's current and previous palettes of
      * @ref joint_count matrices start; a draw without a previous palette
-     * repeats its current one. 208 bytes, a multiple of 16, so the array
+     * repeats its current one. @ref flags holds the @ref draw_data_flags
+     * bits below @c material_shift and the draw's material slot above
+     * (@ref draw_material_slot). 208 bytes, a multiple of 16, so the array
      * has no padding between records.
      */
     struct gpu_draw_data
@@ -131,10 +138,20 @@ namespace rendering_engine
     // 3x3 so the record never carries NaNs.
     core::math::mat4 normal_matrix(const core::math::mat4& model);
 
+    // The material slot @p record carries (see @ref draw_data_flags).
+    constexpr uint32_t draw_material_slot(const gpu_draw_data& record) noexcept
+    {
+        return record.flags >> draw_data_flags::material_shift;
+    }
+
+    // Sets the material slot @p record carries to @p slot, at most
+    // @ref draw_data_flags::max_material_slot.
+    void set_draw_material_slot(gpu_draw_data& record, uint32_t slot);
+
     // The record of a rigid draw placed at @p model this frame and at
     // @p previous_model the frame before, with @p normal the normal matrix
-    // of @p model (@ref normal_matrix); flagged @ref draw_data_flags::moved
-    // when the two placements differ.
+    // of @p model (@ref normal_matrix), with material slot 0; flagged
+    // @ref draw_data_flags::moved when the two placements differ.
     gpu_draw_data make_draw_data(const core::math::mat4& model,
                                  const core::math::mat4& normal,
                                  const core::math::mat4& previous_model);

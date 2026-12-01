@@ -23,7 +23,8 @@
 //   the velocity pass reprojects the vertex through.
 // - joints holds, for a skinned draw, where its current (x) and previous
 //   (y) palettes start in the joint buffer and how many matrices each has
-//   (z); w holds the flags (renderables/draw_data.hpp, draw_data_flags).
+//   (z); w holds the flags (renderables/draw_data.hpp, draw_data_flags) in
+//   its low bits and the draw's material slot above them.
 //
 // SKINNED declares skin_matrix(), which blends the four joints a vertex
 // names by its weights from the draw's current palette, and
@@ -65,6 +66,12 @@ layout(set = 1, binding = BINDING_DRAWS, std430) readonly buffer DrawRecords
 #else
 #define u_draw (u_draws.records[u_draw_index.index + uint(gl_InstanceIndex)])
 #endif
+
+// The slot of the draw's material in its template's record table: the bits
+// of the record's flags word (joints.w) from bit 8 up; its low bits are the
+// draw_data_flags. A material drawing by index reads its instance's record
+// there (include/per_material.glsl).
+#define u_draw_material_slot (u_draw.joints.w >> 8u)
 
 #ifdef SKINNED
 layout(set = 1, binding = BINDING_PER_DRAW_JOINTS, std430) readonly buffer JointMatrices
