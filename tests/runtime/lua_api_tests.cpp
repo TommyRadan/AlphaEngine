@@ -666,6 +666,56 @@ return quitter
     CHECK(quits == 1);
 }
 
+TEST_CASE("lua: engine.environment reads the engine's own variables and nothing else")
+{
+    const tests::scoped_environment_variable model{"ALPHAENGINE_TEST_MODEL", std::string{"models/x.glb"}};
+    const tests::scoped_environment_variable empty{"ALPHAENGINE_TEST_EMPTY", std::string{}};
+    engine_fixture fixture;
+    runtime::lua_behavior* reader = fixture.attach("reader", "reader.lua", R"(
+local reader = { properties = { model = "", empty = "", other = "" } }
+function reader:on_start()
+    self.model = engine.environment("ALPHAENGINE_TEST_MODEL") or "nil"
+    self.empty = engine.environment("ALPHAENGINE_TEST_EMPTY") or "nil"
+    local ok, problem = pcall(engine.environment, "HOME")
+    self.other = ok and "read" or tostring(problem)
+end
+return reader
+)");
+    REQUIRE(reader != nullptr);
+    fixture.frame();
+    CHECK_FALSE(reader->has_failed());
+    CHECK(text(*reader, "model") == "models/x.glb");
+    CHECK(text(*reader, "empty") == "nil");
+    CHECK(text(*reader, "other").find("start with ALPHAENGINE_") != std::string::npos);
+}
+
+TEST_CASE("lua: a model must exist, and spawns only from a hook of a running engine")
+{
+    engine_fixture fixture;
+    const std::string model = fixture.directory.write_file("box.gltf", "{}").string();
+    runtime::lua_behavior* spawner = fixture.attach("spawner", "spawner.lua", R"(
+local spawner = { properties = { model = "", missing = "", kind = "", spawn = "" } }
+local function problem(f, ...)
+    local ok, message = pcall(f, ...)
+    return ok and "" or tostring(message)
+end
+function spawner:on_start()
+    self.missing = problem(assets.model, "no/such/model.glb")
+    local handle = assets.model(self.model)
+    self.kind = handle.kind
+    self.spawn = problem(self.node.add_model, self.node, handle)
+end
+return spawner
+)");
+    REQUIRE(spawner != nullptr);
+    REQUIRE(spawner->set_property("model", runtime::field_value{model}));
+    fixture.frame();
+    CHECK_FALSE(spawner->has_failed());
+    CHECK(text(*spawner, "missing").find("there is no model file") != std::string::npos);
+    CHECK(text(*spawner, "kind") == "model");
+    CHECK(text(*spawner, "spawn").find("models need a running renderer") != std::string::npos);
+}
+
 TEST_CASE("lua: a subscription made outside a hook is an error")
 {
     engine_fixture fixture;

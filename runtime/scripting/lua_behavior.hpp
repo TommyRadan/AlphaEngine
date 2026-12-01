@@ -145,7 +145,16 @@
  *   database does not know the file) and @c loaded; it keeps its asset
  *   loaded while it lives (a mesh, texture or font loads only in an engine
  *   that renders), and a component field naming an asset of its kind, or a
- *   label's @c font, takes it in place of a path.
+ *   label's @c font, takes it in place of a path. @c model(path_or_guid)
+ *   starts loading a glTF model (a @c .gltf or @c .glb under the content
+ *   root, or a native path) in the background and returns its handle;
+ *   @c node:add_model(model[, on_spawned]), from a hook, spawns it under
+ *   the node once it has loaded (rotated from glTF's +Y up to the
+ *   engine's +Z up) and then calls @c on_spawned(min, max) with the box
+ *   around it as placed under a parent at the origin (no arguments for a
+ *   model with nothing to bound); the node keeps the model loaded for as
+ *   long as it lives, and the pending spawn and its callback belong to the
+ *   behaviour whose hook asked for them.
  * - @c materials — @c create(template) makes a new instance of the
  *   registered material template named @p template (the built-in
  *   @c "standard", @c "phong", @c "basic", ..., or one a game registered),
@@ -273,7 +282,10 @@
  *   hidden. @c node:ui() is the node's widget, or @c nil. A widget handle has
  *   @c kind (@c "panel" or @c "label"), @c color, @c position, @c anchor,
  *   @c pivot and @c rotation; a panel's @c size; a label's @c text,
- *   @c font_size and @c width (read only); @c node and @c valid(); and
+ *   @c font_size and @c width (read only); @c node and @c valid();
+ *   @c set_clip(rect) clips the widget to a rect of the drawable placed as
+ *   a top-level widget is (@c anchor, @c pivot, @c position and @c size),
+ *   the viewport of a scroll view, and @c set_clip(nil) unclips it; and
  *   @c on_click(function) and @c on_hover(function(over)) (@c nil clears
  *   it), set from a hook and belonging to that behaviour, as an event
  *   subscription does: called from the mouse events, in the frame's input
@@ -297,7 +309,10 @@
  *   running renderer.
  * - @c engine — @c quit() asks the engine to quit, as closing the window
  *   does: the frame loop ends after the frame (and @c "quit" reaches the
- *   listeners in the next input stage).
+ *   listeners in the next input stage); @c environment(name) reads one of
+ *   the engine's own environment variables, whose names start with
+ *   @c ALPHAENGINE_ (@c nil when it is unset or empty), and nothing else of
+ *   the process's environment.
  * - @c log — @c info, @c warn and @c error, each taking any values as
  *   @c print does, logged under the @c "script" category with the calling
  *   script's file and line; @c print is @c log.info.

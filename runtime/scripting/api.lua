@@ -321,6 +321,11 @@ function node:material() end
 ---@field colors? vec3[] one per position
 ---@field material material a "points" material
 
+--- From a hook: spawns the model under the node once it has loaded, then calls on_spawned with its bounds.
+---@param model asset a model (assets.model)
+---@param on_spawned? fun(min: vec3?, max: vec3?)
+function node:add_model(model, on_spawned) end
+
 --- Gives the node a line, drawn at its pose; it keeps the material alive.
 ---@param props lines_props
 function node:add_lines(props) end
@@ -449,6 +454,9 @@ function widget:valid() end
 function widget:on_click(callback) end
 ---@param callback fun(over: boolean)?
 function widget:on_hover(callback) end
+--- Clips the widget to a rect of the drawable placed as a top-level widget is; nil unclips it.
+---@param rect { anchor: ui_anchor?, pivot: ui_anchor?, position: vec2?, size: vec2? }?
+function widget:set_clip(rect) end
 
 -------------------------------------------------------------------------------
 -- Scenes, prefabs and assets.
@@ -482,7 +490,7 @@ prefab = {}
 function prefab.instantiate(path_or_guid, parent) end
 
 ---@class asset
----@field kind "mesh"|"texture"|"audio"|"font" read only
+---@field kind "mesh"|"texture"|"audio"|"font"|"model" read only
 ---@field path string read only: what an asset field takes
 ---@field guid string? read only
 ---@field loaded boolean read only
@@ -502,6 +510,10 @@ function assets.audio(path_or_guid) end
 ---@param reference string
 ---@return asset
 function assets.mesh(reference) end
+--- Starts loading a glTF model (.gltf / .glb) in the background; node:add_model spawns it.
+---@param path_or_guid string
+---@return asset
+function assets.model(path_or_guid) end
 ---@param path string
 ---@return string?
 function assets.guid_of(path) end
@@ -733,6 +745,10 @@ function render.set_environment(environment) end
 engine = {}
 --- Asks the engine to quit, as closing the window does; the frame loop ends after the frame.
 function engine.quit() end
+--- One of the engine's own environment variables (named ALPHAENGINE_...), or nil when it is unset or empty.
+---@param name string
+---@return string?
+function engine.environment(name) end
 
 log = {}
 ---@param ... any

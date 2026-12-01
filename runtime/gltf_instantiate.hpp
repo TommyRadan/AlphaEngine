@@ -10,8 +10,10 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
+#include <core/math/math.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
 #include <runtime/scheduler.hpp>
 
@@ -67,6 +69,16 @@ namespace runtime
      * components could not be attached); otherwise nothing is spawned.
      */
     std::vector<node*> instantiate_gltf(const rendering_engine::gltf_model& model, node& parent);
+
+    /**
+     * @brief The box around every primitive of @p model, as
+     *        @ref instantiate_gltf places it under a parent at the origin:
+     *        each primitive's bounds boxed through its node's file-space
+     *        matrix and the +Y-up to +Z-up rotation, corner by corner. For
+     *        framing a model; @c std::nullopt when it has no primitive with
+     *        bounds.
+     */
+    std::optional<core::math::aabb> gltf_model_bounds(const rendering_engine::gltf_model& model);
 
     /**
      * @brief Instantiates @p asset's model under @p parent through

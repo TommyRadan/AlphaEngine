@@ -27,6 +27,7 @@
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
+#include <core/os/os.hpp>
 
 namespace
 {
@@ -113,6 +114,21 @@ void runtime::scripting::bind_events(script_host::state& host)
 
     // engine.quit(): asks the engine to quit, as closing the window does; the frame loop ends once the frame is done.
     sol::table engine = lua.create_named_table("engine");
+    // engine.environment(name): an environment variable of the engine's own, named ALPHAENGINE_..., or nil; a
+    // script reaches nothing else of the process.
+    engine["environment"] = [](const std::string& name) -> sol::optional<std::string>
+    {
+        if (!name.starts_with("ALPHAENGINE_"))
+        {
+            raise("engine.environment reads only the engine's own variables, whose names start with ALPHAENGINE_");
+        }
+        std::optional<std::string> value = core::os::environment_variable(name.c_str());
+        if (!value.has_value() || value->empty())
+        {
+            return sol::nullopt;
+        }
+        return *value;
+    };
     engine["quit"] = [owner]
     {
         if (owner->events != nullptr)

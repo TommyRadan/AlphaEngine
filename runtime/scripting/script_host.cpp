@@ -854,6 +854,7 @@ void runtime::script_host::state::drop_listeners(const lua_behavior& owner)
     std::erase_if(widgets,
                   [](const widget_callbacks& entry)
                   { return entry.click_owner == nullptr && entry.hover_owner == nullptr; });
+    std::erase_if(model_spawns, [&owner](const std::unique_ptr<model_spawn>& entry) { return entry->owner == &owner; });
 }
 
 void runtime::script_host::state::emit(std::string_view name, const sol::object& payload)
@@ -1134,6 +1135,7 @@ void runtime::script_host::quit()
     }
     m_state->listeners.clear();
     m_state->widgets.clear();
+    m_state->model_spawns.clear();
     m_state->scene_loads.clear();
     m_state.reset();
 }
