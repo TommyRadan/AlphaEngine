@@ -12,6 +12,8 @@
 #include <core/math/aabb.hpp>
 #include <core/math/frustum.hpp>
 #include <core/math/mat4.hpp>
+#include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/scene_index.hpp>
 
 namespace
@@ -86,6 +88,14 @@ namespace
         const math::mat4 view = math::look_at(eye, target, math::vec3{0.0f, 0.0f, 1.0f});
         const math::mat4 projection = math::perspective(1.0f, 16.0f / 9.0f, 0.1f, 60.0f);
         return math::frustum::from_view_projection(projection * view);
+    }
+
+    rendering_engine::mesh_description bounded_mesh(const math::aabb& bounds)
+    {
+        rendering_engine::mesh_description description{};
+        description.bounds = bounds;
+        description.check_format = false;
+        return description;
     }
 } // namespace
 
@@ -223,4 +233,65 @@ TEST_CASE("scene index: a query split over the job pool marks what a walk on one
         CHECK(parallel == serial);
         CHECK(parallel == brute_force(items, meets_view, filter, index.id_capacity()));
     }
+}
+
+TEST_CASE("scene index: the render world indexes its scene proxies from the dirty list")
+{
+    rendering_engine::render_world world;
+    const math::aabb unit{math::vec3{-0.5f, -0.5f, -0.5f}, math::vec3{0.5f, 0.5f, 0.5f}};
+
+    const auto near_mesh = world.create_mesh(bounded_mesh(unit), math::translate(math::vec3{0.0f, 0.0f, 0.0f}));
+    const auto far_mesh = world.create_mesh(bounded_mesh(unit), math::translate(math::vec3{100.0f, 0.0f, 0.0f}));
+    rendering_engine::mesh_description unbounded = bounded_mesh(unit);
+    unbounded.bounds.reset();
+    const auto unbounded_mesh = world.create_mesh(unbounded, math::translate(math::vec3{0.0f, 0.0f, 0.0f}));
+    rendering_engine::mesh_description overlay = bounded_mesh(unit);
+    overlay.overlay = true;
+    const auto overlay_mesh = world.create_mesh(overlay, math::translate(math::vec3{0.0f, 0.0f, 0.0f}));
+
+    // Nothing reaches the index before the update.
+    CHECK(world.spatial_index().size() == 0);
+    world.update_spatial_index();
+    CHECK(world.spatial_index().size() == 2);
+    CHECK(world.mesh(near_mesh)->cull_bounded);
+    CHECK(world.mesh(far_mesh)->cull_bounds.min == math::vec3{99.5f, -0.5f, -0.5f});
+    CHECK_FALSE(world.mesh(unbounded_mesh)->cull_bounded);
+    // An overlay proxy has a culling box, but is never culled, so it stays
+    // out of the index.
+    CHECK(world.mesh(overlay_mesh)->cull_bounded);
+    CHECK_FALSE(world.spatial_index().contains(overlay_mesh.index));
+
+    const math::aabb around_origin{math::vec3{-2.0f, -2.0f, -2.0f}, math::vec3{2.0f, 2.0f, 2.0f}};
+    std::vector<rendering_engine::mesh_proxy_handle> found;
+    world.query_meshes(around_origin, found);
+    CHECK(found == std::vector<rendering_engine::mesh_proxy_handle>{near_mesh});
+
+    // A move is picked up by the next query.
+    world.set_mesh_world(far_mesh, math::translate(math::vec3{1.0f, 0.0f, 0.0f}));
+    world.query_meshes(around_origin, found);
+    CHECK(found == std::vector<rendering_engine::mesh_proxy_handle>{near_mesh, far_mesh});
+
+    // A layer filter leaves out proxies on other layers.
+    rendering_engine::mesh_description editor_only = bounded_mesh(unit);
+    editor_only.layer_mask = rendering_engine::layer_editor;
+    world.set_mesh_source(near_mesh, editor_only);
+    world.query_meshes(around_origin, found, scene_index_filter{rendering_engine::layer_default, false});
+    CHECK(found == std::vector<rendering_engine::mesh_proxy_handle>{far_mesh});
+
+    // A destroyed proxy leaves the index, and one created in its slot in
+    // the same update takes its place under the new handle.
+    world.destroy_mesh(far_mesh);
+    const auto reused = world.create_mesh(bounded_mesh(unit), math::translate(math::vec3{0.0f, 1.0f, 0.0f}));
+    CHECK(reused.index == far_mesh.index);
+    world.query_meshes(around_origin, found);
+    CHECK(found == std::vector<rendering_engine::mesh_proxy_handle>{near_mesh, reused});
+    CHECK(world.spatial_index().validate());
+
+    // A frustum query reports what a camera with that frustum keeps.
+    const math::frustum view = camera_frustum(math::vec3{-10.0f, 0.0f, 0.0f}, math::vec3{0.0f, 0.0f, 0.0f});
+    world.query_meshes(view, found);
+    CHECK(found == std::vector<rendering_engine::mesh_proxy_handle>{near_mesh, reused});
+    const math::frustum away = camera_frustum(math::vec3{-10.0f, 0.0f, 0.0f}, math::vec3{-20.0f, 0.0f, 0.0f});
+    world.query_meshes(away, found);
+    CHECK(found.empty());
 }

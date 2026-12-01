@@ -3,9 +3,6 @@
 
 #include <rendering_engine/mesh_draws.hpp>
 
-#include <optional>
-
-#include <assets/skin_bounds.hpp>
 #include <core/log.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -27,23 +24,6 @@ namespace
 
 namespace rendering_engine
 {
-    bool skinned_bounds(const mesh_proxy& proxy, core::math::aabb& bounds)
-    {
-        const mesh_asset* geometry = proxy.source.mesh.get();
-        if (geometry == nullptr)
-        {
-            return false;
-        }
-        const std::optional<core::math::aabb> local =
-            assets::compute_skinned_bounds(geometry->joint_bounds, proxy.joints);
-        if (!local.has_value())
-        {
-            return false;
-        }
-        bounds = proxy.source.placed ? core::math::transform(*local, proxy.world) : *local;
-        return true;
-    }
-
     void mesh_draw_builder::build(render_world& world, gpu::device& device)
     {
         const std::span<const mesh_proxy> proxies = world.meshes();
@@ -77,15 +57,10 @@ namespace rendering_engine
 
             mesh_draw& draw = (source.overlay ? m_overlay_draws : m_scene_draws).emplace_back();
             draw.layer_mask = source.layer_mask;
-            draw.bounds = proxy.world_bounds;
-            draw.bounded = source.bounds.has_value();
+            draw.bounds = proxy.cull_bounds;
+            draw.bounded = proxy.cull_bounded;
+            draw.proxy_index = handle.index;
             draw.casts_shadow = source.casts_shadow;
-            if (skinned)
-            {
-                // The bind-pose box does not hold a posed mesh: bound it by
-                // its per-joint boxes under the current palette instead.
-                draw.bounded = skinned_bounds(proxy, draw.bounds);
-            }
 
             bool drawable = proxy.visible && source.mat != nullptr && geometry != nullptr &&
                             geometry->vertex_buffer.valid() && proxy.format_ok;

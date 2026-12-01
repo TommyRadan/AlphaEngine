@@ -15,12 +15,15 @@
 #include <vector>
 
 #include <core/dense_pool.hpp>
+#include <core/math/aabb.hpp>
+#include <core/math/frustum.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/debug_draw/draw_list.hpp>
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_proxies.hpp>
+#include <rendering_engine/scene_index.hpp>
 #include <rendering_engine/ui_proxy.hpp>
 
 namespace rendering_engine
@@ -159,6 +162,50 @@ namespace rendering_engine
         {
             return m_meshes.handle_at(position);
         }
+
+        /**
+         * @brief Brings the spatial index up to date with every mesh proxy
+         *        created, destroyed, placed, given a new description or a
+         *        new joint palette since the last call.
+         *
+         * Those calls queue their proxy on the world's dirty list (once per
+         * proxy between updates); this drains it. For each, it derives the
+         * proxy's culling box (@ref mesh_proxy::cull_bounds) and indexes the
+         * proxy under its handle index when it is a scene proxy (not an
+         * overlay one) with a box, or takes it out of the index otherwise;
+         * a destroyed proxy leaves the index. The renderer calls it before
+         * it builds a frame's draws, and the queries below call it first.
+         */
+        void update_spatial_index();
+
+        /**
+         * @brief The spatial index over the scene mesh proxies' culling
+         *        boxes, as of the last @ref update_spatial_index: what the
+         *        passes cull by. Each item is a proxy's handle index.
+         */
+        const scene_index& spatial_index() const noexcept
+        {
+            return m_index;
+        }
+
+        /**
+         * @brief Replaces @p out with the scene mesh proxies that pass
+         *        @p filter and whose culling box overlaps @p box, ordered by
+         *        handle index. Proxies without a culling box are not
+         *        reported.
+         */
+        void
+        query_meshes(const core::math::aabb& box, std::vector<mesh_proxy_handle>& out, scene_index_filter filter = {});
+
+        /**
+         * @brief Replaces @p out with the scene mesh proxies that pass
+         *        @p filter and whose culling box meets @p view, ordered by
+         *        handle index: what a camera with that frustum would not
+         *        cull. Proxies without a culling box are not reported.
+         */
+        void query_meshes(const core::math::frustum& view,
+                          std::vector<mesh_proxy_handle>& out,
+                          scene_index_filter filter = {});
 
         /**
          * @brief Adds a UI proxy holding @p data and returns its handle. It
@@ -372,7 +419,28 @@ namespace rendering_engine
         }
 
     private:
+        // Queues @p mesh for the next update_spatial_index, unless it is
+        // queued already.
+        void mark_mesh_dirty(mesh_proxy_handle mesh);
+
+        // Replaces @p out with the handles of the indexed proxies that pass
+        // @p filter and the monotone test @p overlaps, ordered by index.
+        template<class Overlaps>
+        void collect_meshes(const Overlaps& overlaps, scene_index_filter filter, std::vector<mesh_proxy_handle>& out);
+
         core::dense_pool<mesh_proxy, mesh_proxy_tag> m_meshes;
+
+        // The spatial index over the scene proxies' culling boxes, keyed by
+        // handle index, and the generation of the proxy each slot indexes
+        // (0 for none), so a stale handle never removes a newer proxy.
+        scene_index m_index;
+        std::vector<uint32_t> m_indexed_generation;
+
+        // The proxies changed since the last update_spatial_index, and for
+        // each handle index the generation queued (0 for none), which keeps
+        // a proxy from being queued twice.
+        std::vector<mesh_proxy_handle> m_dirty_meshes;
+        std::vector<uint32_t> m_dirty_generation;
         core::dense_pool<ui_proxy, ui_proxy_tag> m_ui_elements;
 
         core::dense_pool<light_proxy, light_proxy_tag> m_lights;

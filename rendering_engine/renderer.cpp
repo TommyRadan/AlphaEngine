@@ -565,6 +565,10 @@ void rendering_engine::renderer::render()
     // order: the instance snapshots, joint palettes and UI quads the
     // extraction captured are uploaded here, with the frame open and
     // before any pass prepares.
+    // The spatial index first takes in every proxy the extraction (or
+    // the debug line batches) changed, deriving the culling boxes the
+    // draws carry and the passes cull by.
+    m_world.update_spatial_index();
     m_mesh_draws.build(m_world, gpu);
     m_ui_draws.build(m_world, gpu);
 
