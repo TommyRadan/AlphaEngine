@@ -35,6 +35,7 @@ target_sources(alpha_render PRIVATE
     ui_draws.cpp
     ui_draws.hpp
     ui_proxy.hpp
+    view.cpp
     view.hpp
     view_resources.cpp
     view_resources.hpp

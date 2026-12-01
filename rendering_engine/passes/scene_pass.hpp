@@ -295,7 +295,8 @@ namespace rendering_engine
         // off.
         std::array<uint32_t, scene_frame_block_count> m_overlay_frame_offsets{};
 
-        // Non-owning; filled each prepare() with this frame's draw stats.
+        // Non-owning; filled each prepare() of the primary view
+        // (frame_context::primary_view) with its draw stats.
         // Owned by the renderer, which outlives the pass. Null
         // disables collection.
         render_stats* m_stats{nullptr};

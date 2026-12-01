@@ -81,27 +81,20 @@ namespace rendering_engine
         vb_descriptor.initial_data = fullscreen_triangle_vertices.data();
         m_vertex_buffer = gpu.create_buffer(vb_descriptor);
 
-        // The Tonemap UBO holds the exposure scale, the operator selector
-        // and the grading blend, all live-tunable through
-        // frame_context::post, and whether the shader gamma-encodes,
-        // which follows the swapchain format; each change rewrites this
-        // buffer via write_buffer. std140 lays the four out contiguously
-        // in the 16-byte minimum.
-        m_encode_gamma = !gpu.swapchain_encodes_srgb();
-        const std::array<std::byte, tonemap_ubo_size> initial =
-            pack_uniforms(m_exposure, m_operator, m_grading_intensity, m_encode_gamma);
-        gpu::buffer_descriptor ubo_descriptor{};
-        ubo_descriptor.size = initial.size();
-        ubo_descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
-        ubo_descriptor.hint = gpu::buffer_usage_hint::static_data;
-        ubo_descriptor.initial_data = initial.data();
-        m_tonemap_ubo = gpu.create_buffer(ubo_descriptor);
+        // The Tonemap block holds the exposure scale, the operator
+        // selector and the grading blend, all live-tunable through
+        // frame_context::post, and whether the shader gamma-encodes, which
+        // follows the view's output; it is uploaded every frame, per view,
+        // and bound by offset. std140 lays the four out contiguously in the
+        // 16-byte minimum.
 
         // Every variant shares one layout; a variant that compiles a
         // sampler out simply never reads its slot.
         gpu::bind_group_layout_descriptor input_layout{};
         input_layout.entries.push_back({0, gpu::binding_kind::texture});
-        input_layout.entries.push_back({1, gpu::binding_kind::uniform_buffer});
+        gpu::bind_group_layout_entry tonemap_entry{1, gpu::binding_kind::uniform_buffer};
+        tonemap_entry.has_dynamic_offset = true;
+        input_layout.entries.push_back(tonemap_entry);
         input_layout.entries.push_back({2, gpu::binding_kind::texture});
         input_layout.entries.push_back({3, gpu::binding_kind::texture});
         m_input_layout = gpu.create_bind_group_layout(input_layout);
@@ -164,11 +157,6 @@ namespace rendering_engine
             gpu.destroy(m_input_layout);
             m_input_layout = {};
         }
-        if (m_tonemap_ubo.valid())
-        {
-            gpu.destroy(m_tonemap_ubo);
-            m_tonemap_ubo = {};
-        }
         if (m_vertex_buffer.valid())
         {
             gpu.destroy(m_vertex_buffer);
@@ -206,7 +194,8 @@ namespace rendering_engine
         gpu::binding_value tonemap_slot{};
         tonemap_slot.binding = 1;
         tonemap_slot.kind = gpu::binding_kind::uniform_buffer;
-        tonemap_slot.buffer_value = m_tonemap_ubo;
+        tonemap_slot.buffer_value = gpu.upload_buffer();
+        tonemap_slot.size = tonemap_ubo_size;
         input_bind_group_descriptor.entries.push_back(tonemap_slot);
 
         // Either may be invalid when the variant drawn compiles its
@@ -243,37 +232,16 @@ namespace rendering_engine
         const gpu::texture grading_lut = grading ? published_lut : gpu::texture{};
         const gpu::texture exposure = auto_exposure ? published_exposure : gpu::texture{};
 
-        // The manual exposure and the curve follow the post settings; the
-        // grading blend does while grading draws. One rewrite covers
-        // whichever changed.
-        bool changed = false;
-        if (ctx.post.exposure != m_exposure)
-        {
-            m_exposure = ctx.post.exposure;
-            changed = true;
-        }
-        if (ctx.post.tonemap_op != m_operator)
-        {
-            m_operator = ctx.post.tonemap_op;
-            changed = true;
-        }
-        if (grading && ctx.post.grading.intensity != m_grading_intensity)
-        {
-            m_grading_intensity = ctx.post.grading.intensity;
-            changed = true;
-        }
-        // An sRGB swapchain encodes on store, so the encode here would
-        // apply gamma twice; a rebuilt swapchain may change the format.
-        const bool encode_gamma = !m_device->swapchain_encodes_srgb();
-        if (encode_gamma != m_encode_gamma)
-        {
-            m_encode_gamma = encode_gamma;
-            changed = true;
-        }
-        if (changed)
-        {
-            upload_uniforms();
-        }
+        // The manual exposure and the curve follow the post settings, the
+        // grading blend does while grading draws, and the gamma encode the
+        // view's output: an output that encodes sRGB on store (an sRGB
+        // swapchain, a render texture) takes linear colour, since the
+        // encode here would apply gamma twice.
+        const view_output* output = resources.find(frame_resources::output);
+        const bool encode_gamma = output != nullptr ? !output->srgb : !m_device->swapchain_encodes_srgb();
+        const std::array<std::byte, tonemap_ubo_size> bytes = pack_uniforms(
+            ctx.post.exposure, ctx.post.tonemap_op, grading ? ctx.post.grading.intensity : 1.0f, encode_gamma);
+        m_tonemap_offset = gpu::upload(*m_device, bytes.data(), bytes.size()).dynamic_offset();
 
         // Bind this frame's HDR image and the optional inputs. The handles
         // only change when a target is recreated (a resize), motion blur
@@ -307,17 +275,10 @@ namespace rendering_engine
 
         auto pass_encoder = encoder.begin_render_pass(descriptor);
         pass_encoder->set_pipeline(m_pipelines[m_variant]);
-        pass_encoder->set_bind_group(0, m_input_bind_group);
+        pass_encoder->set_bind_group(0, m_input_bind_group, {&m_tonemap_offset, 1});
         pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
         pass_encoder->draw(3);
         pass_encoder->end();
     }
 
-    void tonemap_pass::upload_uniforms()
-    {
-        auto& gpu = *m_device;
-        const std::array<std::byte, tonemap_ubo_size> bytes =
-            pack_uniforms(m_exposure, m_operator, m_grading_intensity, m_encode_gamma);
-        gpu.write_buffer(m_tonemap_ubo, bytes.data(), bytes.size(), 0);
-    }
 } // namespace rendering_engine

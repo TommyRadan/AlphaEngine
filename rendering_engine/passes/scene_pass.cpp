@@ -499,7 +499,7 @@ namespace rendering_engine
         // Reset this frame's stats up front. The mesh proxy count is known
         // regardless of whether a camera is attached; the draw totals stay
         // zero on no-camera frames (nothing is collected below).
-        if (m_stats != nullptr)
+        if (m_stats != nullptr && ctx.primary_view)
         {
             *m_stats = render_stats{};
             m_stats->scene_renderables = static_cast<uint32_t>(ctx.scene_draws.size());
@@ -665,7 +665,7 @@ namespace rendering_engine
         // material's template assembles (triangles, line segments or
         // points). Indexed draws count index_count vertices (vertices
         // fetched), non-indexed count vertex_count.
-        if (m_stats != nullptr)
+        if (m_stats != nullptr && ctx.primary_view)
         {
             m_stats->submitted = submitted;
             m_stats->culled = culled;

@@ -14,6 +14,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/render_texture.hpp>
 
 namespace
 {
@@ -164,8 +165,10 @@ namespace rendering_engine
         pipeline_descriptor.rasterizer = rasterizer;
         pipeline_descriptor.bind_group_layouts.push_back(m_input_layout);
 
-        // It writes the backbuffer, without depth.
-        pipeline_descriptor.attachments = {gpu::attachment_formats::backbuffer(false)};
+        // It writes the view's output, without depth: the backbuffer or a
+        // render texture.
+        pipeline_descriptor.attachments = {gpu::attachment_formats::backbuffer(false),
+                                           gpu::attachment_formats::single_color(render_texture::format)};
         m_pipeline = gpu.create_pipeline(pipeline_descriptor);
     }
 

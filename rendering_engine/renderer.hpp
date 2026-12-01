@@ -113,9 +113,9 @@ namespace rendering_engine
         void quit();
 
         /**
-         * @brief Renders one frame: each of the frame's views (today the
-         *        main view on the swapchain) through the shadow, scene and
-         *        post stages, then the UI and overlay stages once.
+         * @brief Renders one frame: each of the frame's views (see
+         *        @ref collect_views) through the shadow, scene and post
+         *        stages, then the UI and overlay stages once.
          *
          * Validates the pass list first when a pass was added or removed since
          * the last frame. Then, for each view, walks the enabled passes of the
@@ -416,6 +416,14 @@ namespace rendering_engine
         uint32_t target_height() const;
 
         /**
+         * @brief Pixel width and height of @ref ldr_color_texture: the
+         *        primary view's output (the main view's is the drawable's,
+         *        @ref target_width); 0 before its first frame.
+         */
+        uint32_t ldr_color_width() const;
+        uint32_t ldr_color_height() const;
+
+        /**
          * @brief Pixel width and height the scene renders at (the HDR scene
          *        colour and its depth): the output size times
          *        @c graphics_settings::render_scale, at least a pixel; 0 before
@@ -434,7 +442,7 @@ namespace rendering_engine
          */
         const compiled_graph& frame_graph() const noexcept;
 
-        /// The main view's transient textures as allocated now, with where each lives.
+        /// The primary view's transient textures as allocated now, with where each lives.
         const transient_pool& transients() const noexcept;
 
         /**
@@ -446,33 +454,33 @@ namespace rendering_engine
         std::string frame_graph_dump() const;
 
         /**
-         * @brief The main view's off-screen HDR scene-colour texture the
+         * @brief The primary view's off-screen HDR scene-colour texture the
          *        scene pass renders into: post lighting, skybox, volumetric fog and bloom,
          *        pre-tonemap (while motion blur runs, bloom lands in the
          *        pass's blurred copy instead).
          *
          * Read-only accessor for tooling (the debug overlay's render-target
-         * viewer); invalid before the main view's first frame.
+         * viewer); invalid before the primary view's first frame.
          */
         gpu::texture scene_color_texture() const;
 
         /**
-         * @brief Depth attachment of the main view's HDR scene-colour
+         * @brief Depth attachment of the primary view's HDR scene-colour
          *        target; see @ref frame_resources::scene_depth for the
-         *        encoding. Invalid before the main view's first frame.
+         *        encoding. Invalid before the primary view's first frame.
          */
         gpu::texture scene_depth_texture() const;
 
         /**
-         * @brief The main view's tonemapped LDR colour texture the post
-         *        chain resolves into. Invalid before the main view's first
+         * @brief The primary view's tonemapped LDR colour texture the post
+         *        chain resolves into. Invalid before the primary view's first
          *        frame.
          */
         gpu::texture ldr_color_texture() const;
 
         /**
          * @brief Per-pixel motion vectors the velocity pass published for
-         *        the main view's last frame (@ref frame_resources::velocity), or an
+         *        the primary view's last frame (@ref frame_resources::velocity), or an
          *        invalid handle when it published none. Only rewritten
          *        while temporal AA or motion blur consumes it.
          */
@@ -480,7 +488,7 @@ namespace rendering_engine
 
         /**
          * @brief Directional-light cascaded shadow map the shadow pass
-         *        published for the main view's last frame: a depth 2D-array texture,
+         *        published for the primary view's last frame: a depth 2D-array texture,
          *        one layer per cascade, holding cleared, unused depth while
          *        no shadow-casting directional light is present (see
          *        @ref directional_shadow_data). Invalid before the first
@@ -578,7 +586,7 @@ namespace rendering_engine
         // for it. A set is made the first frame its view renders and
         // destroyed the first frame the view is missing from the list. The
         // stores are kept until the next frame, so the tooling accessors
-        // (@ref velocity_texture and the others) read the main view's last
+        // (@ref velocity_texture and the others) read the primary view's last
         // values. @ref quit releases them before the passes.
         std::vector<std::unique_ptr<view_resources>> m_views;
 
@@ -590,8 +598,15 @@ namespace rendering_engine
         // @ref collect_views).
         std::vector<view> m_frame_views;
 
-        // What @ref transients returns while there is no main view.
+        // What @ref transients returns while there is no primary view.
         transient_pool m_no_transients;
+
+        // The key of the last frame's primary view: the main view, or
+        // without one the first view on the swapchain. The tooling
+        // accessors (@ref scene_color_texture and the others) and the GPU
+        // profiler follow it, and the scene pass fills the draw statistics
+        // from it.
+        view_key m_primary_view{};
 
         // Set by @ref add_pass and @ref remove_pass; @ref render validates
         // the list and resizes the GPU profiler before the next frame.
@@ -654,7 +669,7 @@ namespace rendering_engine
         uint32_t m_target_width{0};
         uint32_t m_target_height{0};
 
-        // The render scale fixed at init and the main view's scene size it
+        // The render scale fixed at init and the primary view's scene size it
         // gives (@ref render_width).
         float m_render_scale{1.0f};
         uint32_t m_render_width{0};
@@ -691,9 +706,7 @@ namespace rendering_engine
         ui_draw_builder m_ui_draws;
 
         // Fills @ref m_frame_views with this frame's views, in render
-        // order: the main view, which renders the camera the world's
-        // arbitration picks (or no camera) to the whole swapchain at the
-        // renderer's render scale.
+        // order (see rendering_engine::collect_views).
         void collect_views();
 
         // Destroys the resource sets of the views missing from
@@ -705,8 +718,9 @@ namespace rendering_engine
         // The resource set kept under @p key, or null.
         view_resources* find_view(const view_key& key) const;
 
-        // The main view's resource set, or null before its first frame.
-        view_resources* main_view() const;
+        // The primary view's resource set (see @ref m_primary_view), or null
+        // before its first frame.
+        view_resources* primary_view() const;
 
         // Fills @p ctx for @p v, whose resource set is @p resources: its
         // camera, the lights it selects, its sizes, jitter and
