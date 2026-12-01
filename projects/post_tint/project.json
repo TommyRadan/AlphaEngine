@@ -3,5 +3,6 @@
     "version": 1,
     "name": "Post-process tint",
     "content_root": "../../content",
-    "modules": ["camera", "exit", "post_tint_demo"]
+    "startup_scene": "scenes/post_tint.scene.json",
+    "modules": ["post_tint_demo"]
 }

@@ -12,7 +12,14 @@
                 "rotation": [1.0, 0.0, 0.0, 0.0],
                 "scale": [1.0, 1.0, 1.0]
             },
-            "components": []
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/quit_on_escape.lua"
+                    }
+                }
+            ]
         },
         {
             "id": 2,

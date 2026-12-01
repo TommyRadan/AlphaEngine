@@ -1,0 +1,8 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Native sample",
+    "content_root": "../../content",
+    "startup_scene": "scenes/native_sample.scene.json",
+    "modules": ["native_sample"]
+}
