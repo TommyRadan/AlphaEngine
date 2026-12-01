@@ -1,0 +1,12 @@
+{
+    "format": "alphaengine.meta",
+    "version": 1,
+    "guid": "fc6605b0e8dc053d94e0fe7a3044b4a2",
+    "importer": "texture",
+    "settings": {
+        "color_space": "srgb",
+        "compression": "none",
+        "mipmaps": true
+    },
+    "source_hash": "4ed5565bd01477c2"
+}

@@ -302,6 +302,17 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         else
             record "cook crate (archive)" FAIL "see ${log_dir#"$repo_root"/}/cook-crate-archive.log"
         fi
+        # The streaming demo cooked, so its textures stream within the project's budget.
+        streaming_dir="$repo_root/$build_dir/cooked-streaming"
+        rm -rf "$streaming_dir"
+        if ./Binaries/alpha_cook --archive projects/streaming "$streaming_dir" > "$log_dir/cook-streaming.log" 2>&1; then
+            record "cook streaming" pass "content.apak"
+            smoke "smoke cooked streaming" "$log_dir/smoke-cooked-streaming.log" "$demo_frames" "$streaming_dir" --
+            smoke "smoke cooked streaming (sync)" "$log_dir/smoke-cooked-streaming-sync.log" "$demo_frames" \
+                "$streaming_dir" -- VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+        else
+            record "cook streaming" FAIL "see ${log_dir#"$repo_root"/}/cook-streaming.log"
+        fi
     fi
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"
