@@ -30,6 +30,12 @@ namespace core
         std::string describe() const override;
         bool exists(const std::string& relative) const override;
         bool read(const std::string& relative, std::vector<std::byte>& out, std::string& error) const override;
+        bool read_range(const std::string& relative,
+                        std::uint64_t offset,
+                        std::uint64_t size,
+                        std::vector<std::byte>& out,
+                        std::string& error) const override;
+        std::optional<std::uint64_t> file_size(const std::string& relative) const override;
         std::filesystem::path native_path(const std::string& relative) const override;
         std::optional<std::filesystem::file_time_type> last_write_time(const std::string& relative) const override;
 

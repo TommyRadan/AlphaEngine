@@ -94,6 +94,22 @@ namespace core::os
     bool read_file(const std::filesystem::path& path, std::vector<std::byte>& out, std::string* error = nullptr);
 
     /**
+     * @brief Reads @p size bytes of the file at @p path, starting @p offset
+     *        bytes in, into @p out.
+     * @param error When non-null, receives a one-line reason on failure.
+     * @return false when the file cannot be opened or holds fewer than
+     *         @p offset + @p size bytes; @p out is then left empty.
+     */
+    bool read_file_range(const std::filesystem::path& path,
+                         std::uint64_t offset,
+                         std::uint64_t size,
+                         std::vector<std::byte>& out,
+                         std::string* error = nullptr);
+
+    /** @brief The size in bytes of the regular file at @p path, or @c std::nullopt. Never throws. */
+    std::optional<std::uint64_t> file_size(const std::filesystem::path& path);
+
+    /**
      * @brief Opens @p path with @c std::fopen's @p mode, by its wide name on
      *        Windows so a non-ASCII path does not depend on the ANSI code
      *        page.
