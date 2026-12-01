@@ -12,6 +12,7 @@
 
 #include <editor/editor_layer.hpp>
 
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <utility>
@@ -20,8 +21,11 @@
 #include <ImGuizmo.h>
 
 #include <core/log.hpp>
+#include <editor/prefab_edits.hpp>
+#include <runtime/engine.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
 
 namespace editor
 {
@@ -152,6 +156,99 @@ namespace editor
         runtime::node& created = owner->create_node("Node", &parent);
         m_edits.history.record(make_create_command(created, *trash));
         m_selection = created.handle();
+    }
+
+    void editor_layer::request_make_prefab(runtime::node& node)
+    {
+        const std::string name = node.name().empty() ? std::string{"prefab"} : std::string{node.name().view()};
+        const std::string path = "prefabs/" + name + ".prefab.json";
+        std::snprintf(m_document.prefab_path.data(), m_document.prefab_path.size(), "%s", path.c_str());
+        m_document.prefab_node = node.handle();
+        m_document.show_make_prefab = true;
+    }
+
+    void editor_layer::apply_prefab_instance(runtime::node& root)
+    {
+        runtime::node* trash = m_edits.trash.get();
+        if (trash == nullptr)
+        {
+            return;
+        }
+        commit_edits(true);
+        std::string error;
+        if (std::unique_ptr<command> applied = apply_prefab(root, *trash, error); applied != nullptr)
+        {
+            LOG_INF("editor: %s", applied->label().c_str());
+            m_edits.history.record(std::move(applied));
+        }
+        else
+        {
+            LOG_WRN("editor: cannot apply to the prefab: %s", error.c_str());
+        }
+    }
+
+    void editor_layer::revert_prefab_instance(runtime::node& root)
+    {
+        runtime::node* trash = m_edits.trash.get();
+        if (trash == nullptr)
+        {
+            return;
+        }
+        commit_edits(true);
+        std::string error;
+        runtime::node* instance = nullptr;
+        if (std::unique_ptr<command> reverted = revert_prefab(root, *trash, instance, error); reverted != nullptr)
+        {
+            m_edits.history.record(std::move(reverted));
+            m_selection = instance->handle();
+        }
+        else
+        {
+            LOG_WRN("editor: cannot revert to the prefab: %s", error.c_str());
+        }
+    }
+
+    void editor_layer::place_prefab_instance(const std::string& reference)
+    {
+        runtime::node* trash = m_edits.trash.get();
+        if (trash == nullptr)
+        {
+            return;
+        }
+        commit_edits(true);
+        std::string error;
+        runtime::node* instance = nullptr;
+        runtime::node& parent = m_engine->scenes->active_scene().root;
+        if (std::unique_ptr<command> placed = place_prefab(reference, parent, *trash, instance, error);
+            placed != nullptr)
+        {
+            m_edits.history.record(std::move(placed));
+            m_selection = instance->handle();
+        }
+        else
+        {
+            LOG_WRN("editor: cannot place the prefab: %s", error.c_str());
+        }
+    }
+
+    void editor_layer::draw_prefab_menu_items(runtime::node& node)
+    {
+        if (ImGui::MenuItem("Make prefab..."))
+        {
+            request_make_prefab(node);
+        }
+        if (prefab_reference(node).empty())
+        {
+            return;
+        }
+        if (ImGui::MenuItem("Apply to prefab"))
+        {
+            apply_prefab_instance(node);
+        }
+        if (ImGui::MenuItem("Revert to prefab"))
+        {
+            revert_prefab_instance(node);
+        }
     }
 
     void editor_layer::draw_edit_menu_items()
