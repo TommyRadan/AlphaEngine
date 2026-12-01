@@ -141,6 +141,15 @@ namespace runtime
     bool save_scene(scene& scene, const std::filesystem::path& path);
 
     /**
+     * @brief Where saving @p scene writes when nothing else is named: the
+     *        file it was loaded from (@c scene::source_path), otherwise
+     *        @c "scenes/<name>.scene.json" under the content root, after the
+     *        name @p name the scene manager knows it by (@c "scene" when
+     *        that is empty).
+     */
+    std::filesystem::path default_scene_path(const scene& scene, std::string_view name);
+
+    /**
      * @brief Builds @p document's nodes and components under @p parent and
      *        returns the nodes created at the top level.
      *
@@ -163,7 +172,8 @@ namespace runtime
      * @c "levels/forest.scene.json" loads as @c "forest" — and loaded with
      * @c load_mode::additive when @p additive is set, @c load_mode::single
      * otherwise. A scene of that name that is already loaded is unloaded
-     * first, so loading a file again replaces it. Not callable while the
+     * first, so loading a file again replaces it. The scene remembers
+     * @p path as its @c scene::source_path. Not callable while the
      * scenes are updating.
      */
     scene* load_scene(scene_manager& scenes, const std::filesystem::path& path, bool additive = false);

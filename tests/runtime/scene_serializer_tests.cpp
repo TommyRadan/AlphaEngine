@@ -468,6 +468,8 @@ TEST_CASE("scene serializer: load_scene reads a file into a scene named after it
     CHECK(loaded->world() == &world);
     CHECK(loaded->node_count() == 3);
     CHECK(loaded->find(core::string_id{"bulb"}) != nullptr);
+    CHECK(loaded->source_path() == good);
+    CHECK(scenes.persistent_scene().source_path().empty());
 
     // Saved through the file API and loaded again, it replaces the scene of the same name.
     const std::filesystem::path resaved = directory.path() / "forest.json";
@@ -476,9 +478,20 @@ TEST_CASE("scene serializer: load_scene reads a file into a scene named after it
     REQUIRE(replaced != nullptr);
     CHECK(scenes.scene_count() == 2);
     CHECK(replaced->node_count() == 3);
+    CHECK(replaced->source_path() == resaved);
     CHECK(runtime::save_scene(*replaced).to_string() == tests::read_file(resaved));
 
     scenes.quit();
+}
+
+TEST_CASE("scene serializer: a scene saves by default to the file it came from, or to one named after it")
+{
+    scene_fixture built;
+    CHECK(runtime::default_scene_path(built.scene, "arena") == std::filesystem::path{"scenes"} / "arena.scene.json");
+    CHECK(runtime::default_scene_path(built.scene, "") == std::filesystem::path{"scenes"} / "scene.scene.json");
+
+    built.scene.set_source_path("levels/forest.scene.json");
+    CHECK(runtime::default_scene_path(built.scene, "arena") == std::filesystem::path{"levels/forest.scene.json"});
 }
 
 TEST_CASE("scene serializer: factories and setters that take services get those of the scene loaded into")

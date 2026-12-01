@@ -18,6 +18,7 @@
 #include <array>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include <imgui.h>
 #include <ImGuizmo.h>
@@ -35,6 +36,7 @@ namespace runtime
 {
     struct engine;
     struct node;
+    struct scene;
     struct scheduler;
 } // namespace runtime
 
@@ -193,6 +195,7 @@ namespace editor
 
         // hierarchy_panel.cpp
         void draw_node_row(runtime::node& node);
+        void draw_save_button(runtime::scene& scene, std::string_view name);
         void draw_hierarchy_window();
 
         // inspector_panel.cpp
