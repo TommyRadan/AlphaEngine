@@ -459,7 +459,7 @@ rendering_engine::camera_proxy_handle rendering_engine::render_world::active_cam
     camera_proxy_handle winner{};
     for (std::size_t i = 0; i < cameras.size(); ++i)
     {
-        if (cameras[i].enabled && outranks(cameras[i], best))
+        if (cameras[i].enabled && !cameras[i].own_view() && outranks(cameras[i], best))
         {
             best = &cameras[i];
             winner = m_cameras.handle_at(i);
