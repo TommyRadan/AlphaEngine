@@ -4,7 +4,7 @@
 /**
  * @file hierarchy_panel.cpp
  * @brief The Hierarchy panel: every loaded scene's node tree, with
- *        click-to-select for the Inspector.
+ *        click-to-select for the Inspector and a Save button per scene.
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -12,13 +12,19 @@
 #include <editor/editor_layer.hpp>
 
 #include <cstddef>
+#include <filesystem>
+#include <string>
+#include <string_view>
 
 #include <imgui.h>
 
+#include <core/log.hpp>
+#include <core/os/os.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/scene_serializer.hpp>
 
 namespace editor
 {
@@ -70,6 +76,27 @@ namespace editor
         ImGui::PopID();
     }
 
+    // A Save button on a scene's row: writes the scene to the file it was
+    // loaded from, or to scenes/<name>.scene.json under the content root,
+    // and logs the outcome (warnings for what saves as a placeholder).
+    void editor_layer::draw_save_button(runtime::scene& scene, std::string_view name)
+    {
+        const std::filesystem::path path = runtime::default_scene_path(scene, name);
+        const std::string label = core::os::path_to_utf8(path);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Save"))
+        {
+            if (runtime::save_scene(scene, path))
+            {
+                LOG_INF("editor: saved scene '%.*s' to %s", static_cast<int>(name.size()), name.data(), label.c_str());
+            }
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Save to %s", label.c_str());
+        }
+    }
+
     // Tree over each loaded scene's root (the persistent scene
     // included), with click-to-select feeding the Inspector panel.
     void editor_layer::draw_hierarchy_window()
@@ -90,7 +117,9 @@ namespace editor
                 const char* name = scenes.name_at(i).c_str();
                 ImGui::PushID(static_cast<int>(i));
                 const bool open = ImGui::TreeNodeEx(name[0] != '\0' ? name : "scene",
-                                                    ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth);
+                                                    ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth |
+                                                        ImGuiTreeNodeFlags_AllowOverlap);
+                draw_save_button(scene, scenes.name_at(i).view());
                 if (open)
                 {
                     for (runtime::node* child : scene.root.children())

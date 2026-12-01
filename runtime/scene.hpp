@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <iterator>
 #include <tuple>
@@ -426,6 +427,22 @@ namespace runtime
         }
 
         /**
+         * @brief The scene file this scene was loaded from (a VFS path, see
+         *        @c runtime::load_scene), or an empty path for a scene built
+         *        in code; where saving the scene writes it back by default.
+         */
+        const std::filesystem::path& source_path() const noexcept
+        {
+            return m_source_path;
+        }
+
+        /** @brief Sets @ref source_path; @c runtime::load_scene calls it as it loads a file. */
+        void set_source_path(std::filesystem::path path)
+        {
+            m_source_path = std::move(path);
+        }
+
+        /**
          * @brief Pools backing every node's components.
          *
          * One @ref core::pool per component type; nodes hold handles
@@ -506,6 +523,8 @@ namespace runtime
         rendering_engine::render_world* m_world{nullptr};
         // The services of the engine that created the scene (see services).
         const engine_services* m_services{nullptr};
+        // The scene file the scene was loaded from (see source_path).
+        std::filesystem::path m_source_path;
 
         // The latest walk: its stamp (0 before the first), the nodes it
         // reached in walk order, and the node::structure_version it was

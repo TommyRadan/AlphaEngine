@@ -1172,6 +1172,16 @@ namespace runtime
         return roots;
     }
 
+    std::filesystem::path default_scene_path(const runtime::scene& scene, std::string_view name)
+    {
+        if (!scene.source_path().empty())
+        {
+            return scene.source_path();
+        }
+        const std::string file = std::string{name.empty() ? std::string_view{"scene"} : name} + ".scene.json";
+        return std::filesystem::path{"scenes"} / core::os::utf8_path(file);
+    }
+
     runtime::scene* load_scene(scene_manager& scenes, const std::filesystem::path& path, bool additive)
     {
         const std::string label = core::os::path_to_utf8(path);
@@ -1203,6 +1213,7 @@ namespace runtime
         }
 
         runtime::scene& scene = scenes.load(name, additive ? load_mode::additive : load_mode::single);
+        scene.set_source_path(path);
         instantiate(*document, scene.root);
         LOG_INF("Loaded %zu nodes into scene '%s' from %s", document->node_count(), name.c_str(), label.c_str());
         return &scene;
