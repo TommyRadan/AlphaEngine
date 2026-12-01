@@ -32,12 +32,13 @@ namespace
     using runtime::scripting::raise;
 
     // The events the engine emits; a script listens to them but cannot emit them.
-    constexpr std::array<std::string_view, 5> k_engine_events = {
+    constexpr std::array<std::string_view, 6> k_engine_events = {
         "quit",
         "key_down",
         "key_up",
         "mouse_down",
         "mouse_up",
+        "scene_loaded",
     };
 
     bool is_engine_event(std::string_view name)

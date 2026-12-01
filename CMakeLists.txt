@@ -791,6 +791,7 @@ set(ALPHAENGINE_SCRIPTING_SOURCES
     ${CMAKE_SOURCE_DIR}/runtime/scripting/lua_behavior.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/physics_bindings.cpp
+    ${CMAKE_SOURCE_DIR}/runtime/scripting/scene_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/script_host.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/ui_bindings.cpp
     ${CMAKE_SOURCE_DIR}/runtime/scripting/world_bindings.cpp)

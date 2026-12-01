@@ -19,6 +19,7 @@
 #include <runtime/render_extraction.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/scene_serializer.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
 #include <runtime/scripting/script_host.hpp>
 #include <tests/support/test_support.hpp>
@@ -636,4 +637,97 @@ return builder
     CHECK(flag(*builder, "none"));
     // The engine was never brought up, so there is no renderer to draw a widget through.
     CHECK(text(*builder, "refused").find("cannot draw UI") != std::string::npos);
+}
+
+namespace
+{
+    // Runs one frame of the scheduler, which holds only the script host's systems: the scene loads scripts asked for.
+    void run_update_systems(engine_fixture& fixture)
+    {
+        fixture.engine.systems->run_frame();
+    }
+} // namespace
+
+TEST_CASE("lua: a scene load waits for the end of the update, then reports the scene it loaded")
+{
+    engine_fixture fixture;
+    const std::string level = fixture.directory
+                                  .write_file("level.scene.json", R"({
+    "format": "alphaengine.scene",
+    "version": 3,
+    "nodes": [{"id": 1, "name": "door", "parent": null, "components": []}]
+})")
+                                  .string();
+    runtime::lua_behavior* loader = fixture.attach("loader", "loader.lua", R"(
+local loader = { properties = { level = "", asked = false, loaded = "", door = false, scenes = 0, missing = "" } }
+function loader:on_start()
+    events.on("scene_loaded", function(event)
+        self.loaded = event.name
+        self.door = event.scene:find("door") ~= nil and event.additive and event.scene.source == self.level
+        self.scenes = #scenes.loaded()
+    end)
+end
+function loader:on_update(dt)
+    if not self.asked then
+        self.asked = true
+        scenes.load(self.level, { additive = true })
+        local ok, message = pcall(scenes.load, "no/such.scene.json")
+        self.missing = ok and "" or message
+    end
+end
+return loader
+)");
+    REQUIRE(loader != nullptr);
+    REQUIRE(loader->set_property("level", runtime::field_value{level}));
+
+    fixture.frame();
+    CHECK_FALSE(loader->has_failed());
+    CHECK(flag(*loader, "asked"));
+    CHECK(fixture.engine.scenes->find(core::string_id{"level"}) == nullptr);
+    CHECK(text(*loader, "missing").find("no scene file 'no/such.scene.json'") != std::string::npos);
+
+    run_update_systems(fixture);
+    runtime::scene* loaded = fixture.engine.scenes->find(core::string_id{"level"});
+    REQUIRE(loaded != nullptr);
+    CHECK(loaded->find(core::string_id{"door"}) != nullptr);
+    CHECK(text(*loader, "loaded") == "level");
+    CHECK(flag(*loader, "door"));
+    CHECK(number(*loader, "scenes") == doctest::Approx(2.0f));
+}
+
+TEST_CASE("lua: a prefab instantiated from a hook is returned at once and linked under its parent at the drain")
+{
+    engine_fixture fixture;
+    const std::string prefab = (fixture.directory.path() / "lamp.prefab.json").string();
+    {
+        runtime::node& root = fixture.scene().create_node(core::string_id{"lamp"});
+        fixture.scene().create_node(core::string_id{"bulb"}, &root);
+        REQUIRE(runtime::save_subtree(root).write(prefab));
+        fixture.scene().destroy_node(root);
+        fixture.engine.scenes->apply_deferred();
+    }
+    runtime::lua_behavior* spawner = fixture.attach("spawner", "spawner.lua", R"(
+local spawner = { properties = { prefab = "", name = "", bulb = false, refused = "" } }
+function spawner:on_update(dt)
+    if self.name == "" then
+        local lamp = prefab.instantiate(self.prefab, self.node)
+        self.name = lamp.name
+        self.lamp = lamp
+        local ok, message = pcall(prefab.instantiate, "missing.prefab.json")
+        self.refused = ok and "" or message
+    elseif not self.bulb then
+        self.bulb = self.lamp.parent == self.node and self.lamp:find("bulb") ~= nil
+    end
+end
+return spawner
+)");
+    REQUIRE(spawner != nullptr);
+    REQUIRE(spawner->set_property("prefab", runtime::field_value{prefab}));
+
+    fixture.frame();
+    fixture.frame();
+    CHECK_FALSE(spawner->has_failed());
+    CHECK(text(*spawner, "name") == "lamp");
+    CHECK(flag(*spawner, "bulb"));
+    CHECK(text(*spawner, "refused").find("no prefab file 'missing.prefab.json'") != std::string::npos);
 }

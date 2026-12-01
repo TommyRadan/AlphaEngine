@@ -111,7 +111,28 @@
  *   step, or after the update), as the native deferred commands are.
  * - a scene (@c node:scene()) — @c root, @c create_node([name[, parent]]),
  *   @c destroy_node(node) (deferred, like @c scene::destroy_node),
- *   @c find(name), @c valid().
+ *   @c find(name), @c valid(); @c name (the name the scene manager loaded
+ *   it under), @c source (the VFS path of the file it was loaded from, or
+ *   @c nil) and @c enabled (assignable: a disabled scene draws and updates
+ *   nothing, see @c scene_manager::set_enabled).
+ * - @c scenes — @c load(path_or_guid[, { additive = true }]) loads a scene
+ *   file, named by its VFS path or its GUID, once the frame's update is
+ *   done (a load replaces scenes, which may be mid-walk when it is asked
+ *   for): a single load (the default) unloads every scene but the
+ *   persistent one, an additive one keeps them; the file must exist when
+ *   it is asked for, and once loaded the engine emits @c "scene_loaded"
+ *   (@c name, @c reference, @c additive, @c scene). @c unload(scene_or_name)
+ *   (false when it is not loaded, or is the persistent scene; deferred from
+ *   a hook), @c active(), @c set_active(scene), @c persistent(),
+ *   @c find(name) (@c nil when none is loaded) and @c loaded() (every
+ *   loaded scene, the persistent one first).
+ * - @c prefab — @c instantiate(path_or_guid[, parent]) builds the prefab
+ *   file under @p parent (by default the root of the calling script's
+ *   scene, or of the active scene outside a hook) as a linked instance and
+ *   returns its root node at once; from a hook the new nodes join the
+ *   hierarchy, and a disabled one is disabled, at the scene's next drain,
+ *   and their scripts start on the next update. A missing file is an
+ *   error.
  * - components by type — @c node:add_component(type[, fields]) adds a
  *   component of the type registered under the name @p type (the name a
  *   scene file uses: @c "light", @c "camera", @c "mesh", @c "rigidbody",
@@ -182,8 +203,8 @@
  *   @c "quit" (no payload), @c "key_down" (@c key, @c layout_key — the
  *   key names input bindings use — and @c repeat), @c "key_up" (@c key,
  *   @c layout_key), @c "mouse_down" and @c "mouse_up" (@c button,
- *   @c x, @c y in window points), in the frame's input stage; a script
- *   cannot emit those.
+ *   @c x, @c y in window points), in the frame's input stage, and
+ *   @c "scene_loaded" (see @c scenes); a script cannot emit those.
  * - UI widgets — @c node:add_panel([props]) (a flat rectangle; @c size, a
  *   @c vec2 in pixels, 100 by 100 by default) and @c node:add_label(props)
  *   (text; @c font, the VFS path of a TrueType font, required, @c font_size

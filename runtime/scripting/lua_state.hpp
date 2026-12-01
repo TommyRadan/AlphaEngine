@@ -62,6 +62,7 @@ namespace runtime::physics
 
 namespace runtime
 {
+    struct engine_services;
     struct scene;
     struct node;
 
@@ -224,6 +225,13 @@ namespace runtime
          *        its callbacks over @p host. After @ref bind_world.
          */
         void bind_ui(script_host::state& host);
+
+        /**
+         * @brief Registers the @c scenes and @c prefab tables over @p host's
+         *        scene manager, and adds @c name and @c enabled to the scene
+         *        type. After @ref bind_world.
+         */
+        void bind_scenes(script_host::state& host);
 
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);
@@ -409,6 +417,29 @@ namespace runtime
         physics::world* physics{nullptr};
         /** @brief The window, for turning cursor positions into UI pixels; null for none. */
         platform::window* window{nullptr};
+        /**
+         * @brief The engine's services, for the scene, prefab and asset APIs;
+         *        null for none. Read on every use, since the engine names its
+         *        asset database only once it has scanned the content root.
+         */
+        const engine_services* services{nullptr};
+
+        /** @brief A scene load a script asked for (@c scenes.load), run once the frame's update is done. */
+        struct scene_load
+        {
+            std::string reference;
+            bool additive{false};
+        };
+        /** @brief The scene loads asked for since the last @ref apply_scene_loads, in the order they were asked. */
+        std::vector<scene_load> scene_loads;
+
+        /**
+         * @brief Runs the scene loads scripts asked for, in order, and emits
+         *        @c "scene_loaded" for each that loaded. Run by a system of
+         *        the scheduler's @c update stage, after the deferred
+         *        commands, when no scene is being walked.
+         */
+        void apply_scene_loads();
 
         /** @brief The click and hover callbacks a script set on the widget of one node. */
         struct widget_callbacks

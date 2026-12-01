@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file scene_bindings.cpp
+ * @brief The @c scenes and @c prefab tables: loading and unloading scene
+ *        files and instantiating prefabs from scripts
+ *        (runtime/scripting/lua_behavior.hpp lists the API).
+ *
+ * A scene load replaces or adds whole scenes, which may be in the middle of
+ * a walk when a hook asks for it, so it is queued and run by a system after
+ * the frame's update (@ref runtime::script_host::state::apply_scene_loads),
+ * which then emits @c "scene_loaded". A prefab instance is made at once:
+ * @c runtime::instantiate_prefab may run inside a walk, linking the new
+ * nodes at the scene's next drain.
+ */
+
+#define LOG_CATEGORY "script"
+
+#include <runtime/scripting/lua_state.hpp>
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include <assets/asset_database.hpp>
+#include <core/guid.hpp>
+#include <core/log.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
+#include <runtime/scene_serializer.hpp>
+
+namespace
+{
+    using runtime::scripting::make_node_ref;
+    using runtime::scripting::node_ref;
+    using runtime::scripting::raise;
+    using runtime::scripting::scene_ref;
+
+    // The engine's scene manager; an error when the host has none.
+    runtime::scene_manager& scenes_of(const runtime::script_host::state& host)
+    {
+        if (host.services == nullptr || host.services->scenes == nullptr)
+        {
+            raise("there is no scene manager to load scenes with");
+        }
+        return *host.services->scenes;
+    }
+
+    scene_ref ref_of(runtime::scene& scene)
+    {
+        return scene_ref{scene.root.handle()};
+    }
+
+    // Raises an error unless @p reference names a file a scene or prefab load can read: a GUID the asset database
+    // knows, or a path the VFS (or the database, for cooked content) has. @p what names the asset in the message.
+    void require_readable(const runtime::script_host::state& host, const std::string& reference, const char* what)
+    {
+        const assets::asset_database* database = host.services != nullptr ? host.services->asset_database : nullptr;
+        if (const std::optional<core::guid> id = core::guid::parse(reference))
+        {
+            if (database == nullptr || !database->path_of(*id).has_value())
+            {
+                raise(std::string{"there is no "} + what + " with the GUID " + reference);
+            }
+            return;
+        }
+        if (reference.empty())
+        {
+            raise(std::string{"a "} + what + " is named by its path or GUID, not an empty string");
+        }
+        if ((database == nullptr || database->find(reference) == nullptr) &&
+            !core::default_vfs().exists(core::os::utf8_path(reference)))
+        {
+            raise(std::string{"there is no "} + what + " file '" + reference + "'");
+        }
+    }
+
+    // The scene a script's call is about: @p which, a scene or the name of a loaded one.
+    runtime::scene* scene_named(runtime::scene_manager& scenes, const sol::object& which)
+    {
+        if (which.is<scene_ref>())
+        {
+            return &which.as<scene_ref>().resolve();
+        }
+        if (which.get_type() == sol::type::string)
+        {
+            return scenes.find(core::string_id{which.as<std::string>()});
+        }
+        raise("a scene is named by a scene or by the name it was loaded under");
+    }
+} // namespace
+
+void runtime::script_host::state::apply_scene_loads()
+{
+    if (scene_loads.empty() || services == nullptr || services->scenes == nullptr)
+    {
+        scene_loads.clear();
+        return;
+    }
+    // Swapped out first: a scene_loaded listener may ask for another load, which waits for the next frame.
+    std::vector<scene_load> pending;
+    pending.swap(scene_loads);
+    scene_manager& scenes = *services->scenes;
+    for (const scene_load& request : pending)
+    {
+        runtime::scene* loaded = load_scene_reference(scenes, request.reference, request.additive);
+        if (loaded == nullptr)
+        {
+            LOG_ERR("scenes.load('%s') failed; the error above has the reason", request.reference.c_str());
+            continue;
+        }
+        sol::table payload = lua.create_table();
+        payload["name"] = std::string{scenes.name_of(*loaded).view()};
+        payload["reference"] = request.reference;
+        payload["additive"] = request.additive;
+        payload["scene"] = ref_of(*loaded);
+        emit("scene_loaded", payload);
+    }
+}
+
+void runtime::scripting::bind_scenes(script_host::state& host)
+{
+    script_host::state* owner = &host;
+    sol::state& lua = host.lua;
+
+    sol::table types = lua.registry()["alphaengine.script_types"];
+    sol::usertype<scene_ref> scene_type = types["scene"];
+    scene_type["name"] = sol::readonly_property(
+        [owner](const scene_ref& self)
+        {
+            runtime::scene& scene = self.resolve();
+            return std::string{scenes_of(*owner).name_of(scene).view()};
+        });
+    // The file the scene was loaded from, as a VFS path, or nil for a scene built in code.
+    scene_type["source"] = sol::readonly_property(
+        [](const scene_ref& self) -> sol::optional<std::string>
+        {
+            const std::filesystem::path& path = self.resolve().source_path();
+            if (path.empty())
+            {
+                return sol::nullopt;
+            }
+            return core::os::path_to_utf8(path);
+        });
+    scene_type["enabled"] = sol::property(
+        [owner](const scene_ref& self) { return scenes_of(*owner).is_enabled(self.resolve()); },
+        [owner](const scene_ref& self, bool enabled) { scenes_of(*owner).set_enabled(self.resolve(), enabled); });
+
+    sol::table scenes = lua.create_named_table("scenes");
+    scenes["load"] = [owner](const std::string& reference, sol::optional<sol::table> options)
+    {
+        scenes_of(*owner);
+        require_readable(*owner, reference, "scene");
+        const bool additive = options ? options->get_or("additive", false) : false;
+        owner->scene_loads.push_back(script_host::state::scene_load{reference, additive});
+    };
+    scenes["unload"] = [owner](const sol::object& which)
+    {
+        runtime::scene_manager& manager = scenes_of(*owner);
+        runtime::scene* scene = scene_named(manager, which);
+        return scene != nullptr && manager.unload(*scene);
+    };
+    scenes["active"] = [owner] { return ref_of(scenes_of(*owner).active_scene()); };
+    scenes["set_active"] = [owner](const scene_ref& scene) { scenes_of(*owner).set_active_scene(scene.resolve()); };
+    scenes["persistent"] = [owner] { return ref_of(scenes_of(*owner).persistent_scene()); };
+    scenes["find"] = [owner](const std::string& name) -> sol::optional<scene_ref>
+    {
+        runtime::scene* scene = scenes_of(*owner).find(core::string_id{name});
+        if (scene == nullptr)
+        {
+            return sol::nullopt;
+        }
+        return ref_of(*scene);
+    };
+    scenes["loaded"] = [owner](sol::this_state state)
+    {
+        runtime::scene_manager& manager = scenes_of(*owner);
+        sol::table list = sol::state_view{state}.create_table();
+        for (std::size_t index = 0; index < manager.scene_count(); ++index)
+        {
+            list.add(ref_of(manager.scene_at(index)));
+        }
+        return list;
+    };
+
+    sol::table prefab = lua.create_named_table("prefab");
+    prefab["instantiate"] = [owner](const std::string& reference, sol::optional<node_ref> parent)
+    {
+        require_readable(*owner, reference, "prefab");
+        runtime::node* under = parent ? &parent->resolve() : nullptr;
+        if (under == nullptr && owner->running != nullptr)
+        {
+            // The calling script's scene, so a spawner in a level spawns into that level.
+            if (runtime::scene* own = owner->running->owner().scene())
+            {
+                under = &own->root;
+            }
+        }
+        if (under == nullptr)
+        {
+            under = &scenes_of(*owner).active_scene().root;
+        }
+        if (under->scene() == nullptr)
+        {
+            raise("a prefab is instantiated under a node of a scene");
+        }
+        runtime::node* instance = runtime::instantiate_prefab(reference, *under);
+        if (instance == nullptr)
+        {
+            raise("prefab '" + reference + "' could not be instantiated (the log has the reason)");
+        }
+        return make_node_ref(*instance);
+    };
+}
