@@ -4,10 +4,12 @@
 #include <rendering_engine/materials/material_template.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <utility>
 
 #include <core/log.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
@@ -50,9 +52,118 @@ namespace
 
 namespace rendering_engine
 {
+    std::optional<material_vertex_input> material_vertex_layout(assets::vertex_format format)
+    {
+        using assets::detail::vertex_channel;
+        if (format == assets::vertex_format::custom || format == assets::vertex_format::position_uv_normal_tangent_skin)
+        {
+            return std::nullopt;
+        }
+        material_vertex_input input{};
+        input.without_tangents = format;
+        uint32_t offset = 0;
+        uint32_t location = 0;
+        for (const vertex_channel channel : assets::detail::vertex_format_channels(format))
+        {
+            uint32_t components = 0;
+            switch (channel)
+            {
+            case vertex_channel::position:
+            case vertex_channel::color:
+            case vertex_channel::normal:
+                components = 3;
+                break;
+            case vertex_channel::uv:
+                components = 2;
+                break;
+            case vertex_channel::tangent:
+                components = 4;
+                input.tangent_location = location;
+                input.without_tangents = assets::vertex_format::position_uv_normal;
+                break;
+            case vertex_channel::none:
+            case vertex_channel::joints:
+            case vertex_channel::weights:
+                break;
+            }
+            if (components == 0)
+            {
+                break;
+            }
+            input.layout.attributes.push_back({location, components, gpu::scalar_type::float32, offset});
+            offset += components * static_cast<uint32_t>(sizeof(float));
+            ++location;
+        }
+        return input;
+    }
+
+    std::optional<std::string> validate_material_template(const material_template_descriptor& descriptor)
+    {
+        if (descriptor.name.empty())
+        {
+            return std::string{"it has no name"};
+        }
+        if (descriptor.vertex_shader.path.empty() || descriptor.fragment_shader.path.empty())
+        {
+            return std::string{"it names no vertex or no fragment shader"};
+        }
+        if (std::optional<std::string> error =
+                validate_material_declarations(descriptor.parameters, descriptor.textures, descriptor.keywords))
+        {
+            return error;
+        }
+        if ((!descriptor.parameters.empty() || !descriptor.textures.empty()) &&
+            !descriptor.material_layout.entries.empty())
+        {
+            return std::string{"it declares parameters or textures and a per-material layout of its own"};
+        }
+        for (const std::vector<std::string>& set : descriptor.prewarm)
+        {
+            for (const std::string& keyword : set)
+            {
+                const bool engine =
+                    std::any_of(all_material_keywords.begin(),
+                                all_material_keywords.end(),
+                                [&keyword](material_keyword k) { return keyword == keyword_define(k); });
+                const bool own = std::find(descriptor.keywords.begin(), descriptor.keywords.end(), keyword) !=
+                                 descriptor.keywords.end();
+                if (!engine && !own)
+                {
+                    return "its pre-warm list names the unknown keyword '" + keyword + "'";
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
     material_template::material_template(gpu::device& device, material_template_descriptor descriptor)
         : m_device(&device), m_descriptor(std::move(descriptor))
     {
+        assert(!validate_material_template(m_descriptor).has_value() && "material_template: invalid descriptor");
+        if (declares_resources())
+        {
+            // The declared resources make the per-material layout: the
+            // parameter block, then one texture per slot, at the bindings
+            // the generated GLSL declares.
+            m_parameter_layout = layout_material_parameters(m_descriptor.parameters);
+            if (!m_parameter_layout.members.empty())
+            {
+                m_descriptor.material_layout.entries.push_back(
+                    {gpu::shader_bindings::material_params, gpu::binding_kind::uniform_buffer});
+            }
+            for (std::size_t i = 0; i < m_descriptor.textures.size(); ++i)
+            {
+                gpu::bind_group_layout_entry entry{};
+                entry.binding = material_texture_binding(static_cast<uint32_t>(i));
+                entry.kind = gpu::binding_kind::texture;
+                entry.dimension = m_descriptor.textures[i].dimension;
+                m_descriptor.material_layout.entries.push_back(entry);
+                const std::string& keyword = m_descriptor.textures[i].keyword;
+                m_texture_keyword_masks.push_back(keyword.empty() ? 0u : keyword_mask(keyword).value_or(0u));
+            }
+            m_declaration_defines =
+                material_declaration_defines(m_parameter_layout, m_descriptor.textures, per_material_slot());
+        }
         // The per-draw layout is always created, even when empty, so the
         // slot numbering (frame, draw, material) is the same for every
         // template and the passes need no special cases.
@@ -232,6 +343,73 @@ namespace rendering_engine
         return layouts.empty() ? 0u : layout_extent(layouts.front());
     }
 
+    const material_parameter_layout& material_template::parameter_layout() const
+    {
+        return m_parameter_layout;
+    }
+
+    const std::vector<material_texture_slot>& material_template::texture_slots() const
+    {
+        return m_descriptor.textures;
+    }
+
+    bool material_template::declares_resources() const
+    {
+        return !m_descriptor.parameters.empty() || !m_descriptor.textures.empty();
+    }
+
+    std::optional<uint32_t> material_template::keyword_mask(std::string_view name) const
+    {
+        for (const material_keyword keyword : all_material_keywords)
+        {
+            if (name == keyword_define(keyword))
+            {
+                return keyword_bit(keyword);
+            }
+        }
+        for (std::size_t i = 0; i < m_descriptor.keywords.size(); ++i)
+        {
+            if (name == m_descriptor.keywords[i])
+            {
+                return template_keyword_bit(static_cast<uint32_t>(i));
+            }
+        }
+        return std::nullopt;
+    }
+
+    uint32_t material_template::texture_keyword_mask(std::size_t index) const
+    {
+        return index < m_texture_keyword_masks.size() ? m_texture_keyword_masks[index] : 0u;
+    }
+
+    void material_template::prewarm()
+    {
+        (void)pipeline(make_pipeline_variant_key(m_descriptor.default_params, 0));
+        for (const std::vector<std::string>& set : m_descriptor.prewarm)
+        {
+            uint32_t keywords = 0;
+            for (const std::string& name : set)
+            {
+                keywords |= keyword_mask(name).value_or(0u);
+            }
+            (void)pipeline(make_pipeline_variant_key(m_descriptor.default_params, keywords));
+        }
+    }
+
+    gpu::shader_defines material_template::variant_defines(uint32_t keywords, const gpu::shader_defines& base) const
+    {
+        gpu::shader_defines defines = keyword_defines(keywords, base);
+        defines.insert(defines.end(), m_declaration_defines.begin(), m_declaration_defines.end());
+        for (std::size_t i = 0; i < m_descriptor.keywords.size(); ++i)
+        {
+            if ((keywords & template_keyword_bit(static_cast<uint32_t>(i))) != 0)
+            {
+                defines.emplace_back(m_descriptor.keywords[i], "");
+            }
+        }
+        return defines;
+    }
+
     const std::vector<material*>& material_template::instances() const
     {
         return m_instances;
@@ -262,11 +440,11 @@ namespace rendering_engine
         // reload can swap an edited stage in behind these handles and
         // rebuild every variant built from them in place.
         gpu::shader_variant vertex = m_descriptor.vertex_shader;
-        vertex.defines = keyword_defines(keywords, m_descriptor.vertex_shader.defines);
+        vertex.defines = variant_defines(keywords, m_descriptor.vertex_shader.defines);
         shaders.vertex = gpu::create_library_shader_module(*m_device, vertex, gpu::shader_stage::vertex);
 
         gpu::shader_variant fragment = m_descriptor.fragment_shader;
-        fragment.defines = keyword_defines(keywords, m_descriptor.fragment_shader.defines);
+        fragment.defines = variant_defines(keywords, m_descriptor.fragment_shader.defines);
         shaders.fragment = gpu::create_library_shader_module(*m_device, fragment, gpu::shader_stage::fragment);
 
         return m_shaders.emplace(keywords, shaders).first->second;

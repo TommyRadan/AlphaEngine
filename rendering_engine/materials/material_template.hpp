@@ -6,13 +6,36 @@
  * @brief One material *type*: its shaders, vertex and bind-group layouts,
  *        and the cache of pipeline variants its instances draw with.
  *
- * A @ref material_template is built once per material type (the
- * renderer's material library makes one standard, one phong, ...
- * template in @c material_library::init) and shared by every
- * @ref material instance of that type. It owns no per-instance state:
- * an instance carries its own parameter block, textures and
- * per-material bind group and points at the template for everything
- * else.
+ * A @ref material_template is built once per material type and shared
+ * by every @ref material instance of that type: the renderer's material
+ * library builds one standard, one phong, ... template in
+ * @c material_library::init, and a game registers its own types there
+ * (@c material_library::register_template) from a descriptor naming its
+ * shaders, vertex format, named parameters, texture slots, keywords and
+ * default render state. It owns no per-instance state: an instance
+ * carries its own parameter block, textures and per-material bind group
+ * and points at the template for everything else.
+ *
+ * @section material_binding_model The binding model of a material shader
+ *
+ * A material pipeline of the scene passes reads, by group:
+ *   - group 0, the scene pass's per-frame group: the view
+ *     (@c include/per_frame.glsl, @c u_frame), the lights
+ *     (@c include/lights.glsl), the shadows (@c include/shadows.glsl)
+ *     and the light clusters (@c include/light_clusters.glsl);
+ *   - group 1, the draw-data group, and the push-constant draw index:
+ *     the draw's model, normal and previous model matrices and, for a
+ *     skinned draw, its joint palettes (@c include/per_draw.glsl,
+ *     @c u_draw);
+ *   - group 2, the instance's per-material group: for a template that
+ *     declares parameters and texture slots, the block and textures
+ *     @c include/per_material.glsl reads through @c material_param and
+ *     @c material_texture_2d / @c material_texture_cube (see
+ *     material_parameters.hpp, whose file comment says why a shader
+ *     names them only through those macros).
+ * A game-defined shader includes the headers of the parts it reads, the
+ * way the built-in ones do; its vertex inputs are the locations of
+ * @ref material_vertex_layout.
  *
  * Pipelines are built lazily, keyed by @ref pipeline_variant_key. The
  * first instance to need a given (keyword set, fixed-function state)
@@ -35,7 +58,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -45,6 +72,7 @@
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/materials/material_parameters.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
 
 namespace rendering_engine
@@ -55,6 +83,7 @@ namespace rendering_engine
     }
 
     struct material;
+    struct material_template;
 
     // Everything a material type declares up front. The template copies
     // it and derives the rest (layouts, strides) at construction.
@@ -112,9 +141,47 @@ namespace rendering_engine
         gpu::bind_group_layout frame_layout{};
 
         // Per-material (trailing) bind-group layout: the instance's
-        // parameter block and sampled maps. Leave empty for materials
+        // parameter block and sampled maps, for a template whose instance
+        // type builds that group itself (the built-in ones). Leave it
+        // empty for a template that declares @ref parameters or
+        // @ref textures, whose layout is derived from them, and for one
         // with no per-instance GPU resources.
         gpu::bind_group_layout_descriptor material_layout;
+
+        // The named parameters every instance carries, in the order of the
+        // block the shaders read through @c material_param (see
+        // material_parameters.hpp); each instance owns their values,
+        // starting at the defaults, and writes them by name.
+        std::vector<material_parameter> parameters;
+
+        // The textures every instance binds by name, read through
+        // @c material_texture_2d / @c material_texture_cube.
+        std::vector<material_texture_slot> textures;
+
+        // Keywords of the template's own, beside the engine's
+        // (@ref material_keyword): each becomes a @c #define, under its
+        // own name, in the variants of an instance that sets it
+        // (@ref material::set_keyword), so a game-defined template has a
+        // permutation space of its own.
+        std::vector<std::string> keywords;
+
+        // The fixed-function state a new instance of the template starts
+        // with (the plain @ref material constructor).
+        material_params default_params{};
+
+        // Keyword sets, by name, whose pipelines the template compiles as
+        // soon as it is registered with the material library, at the
+        // default params, instead of when a draw first needs them; the
+        // set with no keyword is always compiled. The pipelines compile on
+        // the device's job pool for every attachment set of its pre-warm
+        // list (@c gpu::device::prewarm_attachment_formats).
+        std::vector<std::vector<std::string>> prewarm;
+
+        // How the material library makes an instance of the template
+        // (@c material_library::create_material). Empty makes a plain
+        // @ref material, which manages the declared parameters and
+        // textures; a built-in template makes its own instance type.
+        std::function<std::unique_ptr<material>(std::shared_ptr<material_template>)> create_instance;
 
         gpu::primitive_topology topology{gpu::primitive_topology::triangles};
 
@@ -128,6 +195,38 @@ namespace rendering_engine
         // with their ordinary depth-tested, depth-writing variant.
         bool depth_prepass{true};
     };
+
+    /** @brief The vertex input a material reads from one named vertex format. */
+    struct material_vertex_input
+    {
+        // The slot-0 layout: every channel of the record, at location
+        // 0, 1, 2, ... in the record's channel order (so for the formats
+        // with a uv, the position at 0, the uv at 1, the normal at 2 and
+        // the tangent at 3, as the built-in materials read them), with a
+        // stride of 0 so each mesh binds it with its own.
+        gpu::vertex_buffer_layout layout;
+
+        // The tangent's location, or @c no_tangent_location for a record
+        // without one, and the format a variant without the
+        // @c HAS_TANGENTS keyword reads instead.
+        uint32_t tangent_location{material_template_descriptor::no_tangent_location};
+        assets::vertex_format without_tangents{assets::vertex_format::custom};
+    };
+
+    /**
+     * @brief The vertex input for @p format, or nothing for @c custom and the
+     *        skinned record (whose layout a template declares itself).
+     */
+    std::optional<material_vertex_input> material_vertex_layout(assets::vertex_format format);
+
+    /**
+     * @brief Why @p descriptor cannot make a template, or nothing when it
+     *        can: no name or shader, an invalid declaration
+     *        (@ref validate_material_declarations), a hand-written
+     *        per-material layout beside declared parameters or textures,
+     *        or a pre-warm set naming an unknown keyword.
+     */
+    std::optional<std::string> validate_material_template(const material_template_descriptor& descriptor);
 
     struct material_template
     {
@@ -180,6 +279,30 @@ namespace rendering_engine
         assets::vertex_format required_vertex_format(uint32_t keywords) const;
         uint32_t min_vertex_stride(uint32_t keywords) const;
 
+        // The declared parameters with their offsets (empty for a
+        // template that declares none), and the declared texture slots.
+        const material_parameter_layout& parameter_layout() const;
+        const std::vector<material_texture_slot>& texture_slots() const;
+
+        // Whether instances manage a declared parameter block or texture
+        // slots (@ref material_template_descriptor::parameters,
+        // @ref material_template_descriptor::textures).
+        bool declares_resources() const;
+
+        // The keyword bit @p name sets: an engine keyword by its define
+        // (@c "USE_ALBEDO_MAP"), or one of the template's own keywords.
+        std::optional<uint32_t> keyword_mask(std::string_view name) const;
+
+        // The keyword bits set while texture slot @p index has a texture
+        // (0 when its slot names no keyword).
+        uint32_t texture_keyword_mask(std::size_t index) const;
+
+        // Builds the pipeline of every key @ref material_template_descriptor::prewarm
+        // names, at the default params, plus the one with no keyword: the
+        // shader modules compile here and the pipelines on the device's
+        // job pool. The material library calls it at registration.
+        void prewarm();
+
         // Every live instance bound to this template, in creation order.
         // Instances register in the @ref material constructor and leave
         // in its destructor, so scene-wide state (the image-based-
@@ -208,8 +331,17 @@ namespace rendering_engine
 
         bool reads_tangents(uint32_t keywords) const;
 
+        // The defines a variant with @p keywords compiles @p base with: the
+        // engine keywords', the declared resources' and the template's own
+        // keywords'.
+        gpu::shader_defines variant_defines(uint32_t keywords, const gpu::shader_defines& base) const;
+
         gpu::device* m_device{nullptr};
         material_template_descriptor m_descriptor;
+
+        material_parameter_layout m_parameter_layout;
+        std::vector<uint32_t> m_texture_keyword_masks;
+        gpu::shader_defines m_declaration_defines;
 
         gpu::bind_group_layout m_per_draw_layout{};
         gpu::bind_group_layout m_per_material_layout{};

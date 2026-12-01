@@ -3,20 +3,27 @@
 
 /**
  * @file material_library.hpp
- * @brief The renderer's built-in materials and the standard template every
- *        extra PBR instance is made from.
+ * @brief The renderer's material templates — the built-in ones and those a
+ *        game registers — and the instances made from them.
  */
 
 #pragma once
 
+#include <functional>
+#include <map>
 #include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
 
+#include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/materials/material_template.hpp>
 
 namespace rendering_engine
 {
     struct environment_probe;
-    struct material_template;
+    struct material;
     struct basic_material;
     struct instanced_material;
     struct phong_material;
@@ -32,7 +39,19 @@ namespace rendering_engine
     }
 
     /**
-     * @brief Owns the built-in material templates and their instances.
+     * @brief Owns the material templates, the built-in ones and those a game
+     *        registers, and the built-in instances.
+     *
+     * Every template is registered here by name: the built-in ones in
+     * @ref init, a game's with @ref register_template, from a descriptor
+     * that names its shaders (library paths, so asset shaders under the
+     * content's @c shaders/ directory as well as the engine's), its vertex
+     * format, its parameters, texture slots and keywords, and its default
+     * render state; the library supplies the per-frame layout of the pass
+     * it draws in and the per-draw layout. @ref create_material then makes
+     * a new instance of any of them by name, with parameters of its own,
+     * so each object can own its material instead of changing a shared
+     * one. The by-name surface is what a scripting binding wraps.
      *
      * Owned by the @ref renderer, which brings it up in @ref init once the
      * passes exist (the templates are built against the per-frame layouts
@@ -70,6 +89,57 @@ namespace rendering_engine
          *        the device is torn down.
          */
         void quit();
+
+        /**
+         * @brief Registers a game-defined material template, drawn in the
+         *        scene passes, and returns it.
+         *
+         * The library fills in what belongs to the renderer when the
+         * descriptor leaves it unset: the scene pass's per-frame layout at
+         * slot 0 and the draw-data group at slot 1, and, for a descriptor
+         * that names a @c required_vertex_format but no vertex layout, the
+         * layout of that format (@ref material_vertex_layout). The
+         * template's pre-warm list is compiled at once
+         * (@ref material_template::prewarm).
+         *
+         * @return The template, or null — with the reason logged — when the
+         *         descriptor is invalid (@ref validate_material_template), a
+         *         template of that name is registered already, its shaders
+         *         do not compile, or the library is not initialised.
+         */
+        std::shared_ptr<material_template> register_template(material_template_descriptor descriptor);
+
+        /** @brief The registered template named @p name, or null. */
+        std::shared_ptr<material_template> find_template(std::string_view name) const;
+
+        /** @brief The names of every registered template, sorted. */
+        std::vector<std::string> template_names() const;
+
+        /**
+         * @brief A new instance of the template named @p template_name,
+         *        owned by the caller: the template's own instance type
+         *        (@c phong_material for @c "phong", ...), or a plain
+         *        @ref material for a game-defined template, at the
+         *        template's defaults. A standard instance picks up the
+         *        current environment. Null when no such template is
+         *        registered. The instance must not outlive the library.
+         */
+        std::unique_ptr<material> create_material(std::string_view template_name);
+
+        /**
+         * @brief @ref create_material as the instance type @p T, or null when
+         *        the template makes another type.
+         */
+        template<typename T>
+        std::unique_ptr<T> create_material_as(std::string_view template_name)
+        {
+            std::unique_ptr<material> instance = create_material(template_name);
+            if (dynamic_cast<T*>(instance.get()) == nullptr)
+            {
+                return nullptr;
+            }
+            return std::unique_ptr<T>{static_cast<T*>(instance.release())};
+        }
 
         /** @brief Built-in unlit 3D scene material. */
         basic_material& get_basic_material();
@@ -198,6 +268,29 @@ namespace rendering_engine
         ui_material& get_ui_text_material();
 
     private:
+        using instance_factory = std::function<std::unique_ptr<material>(std::shared_ptr<material_template>)>;
+
+        // One registered template and how its instances are made.
+        struct registered_template
+        {
+            std::shared_ptr<material_template> tmpl;
+            instance_factory create;
+        };
+
+        // Registers @p tmpl under its name; false when the name is taken.
+        bool add_template(std::shared_ptr<material_template> tmpl, instance_factory create);
+
+        gpu::device* m_device{nullptr};
+        gpu::bind_group_layout m_scene_frame_layout{};
+
+        // The environment set_environment last applied, which a standard
+        // instance made by create_material picks up.
+        const environment_probe* m_environment{nullptr};
+
+        // Every registered template, by name. Declared before the
+        // instances, so it outlives them; quit releases it last.
+        std::map<std::string, registered_template, std::less<>> m_templates;
+
         // The standard material's shared template: shaders, layouts and
         // the pipeline-variant cache every @ref standard_material
         // instance draws through. Declared first so it is released after

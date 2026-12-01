@@ -4,6 +4,8 @@
 #include <rendering_engine/material_library.hpp>
 
 #include <cassert>
+#include <exception>
+#include <utility>
 #include <vector>
 
 #include <core/log.hpp>
@@ -17,6 +19,17 @@
 #include <rendering_engine/materials/point_cloud_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/materials/ui_material.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
+
+namespace
+{
+    // The instance factory of a built-in template: its own instance type.
+    template<typename T>
+    std::unique_ptr<rendering_engine::material> make_instance(std::shared_ptr<rendering_engine::material_template> tmpl)
+    {
+        return std::make_unique<T>(std::move(tmpl));
+    }
+} // namespace
 
 rendering_engine::material_library::material_library() = default;
 rendering_engine::material_library::~material_library() = default;
@@ -53,6 +66,21 @@ void rendering_engine::material_library::init(gpu::device& device,
     m_ui_material = std::make_unique<ui_material>(ui_material::create_template(device, ui_frame_layout));
     m_ui_text_material = std::make_unique<ui_material>(
         ui_material::create_template(device, ui_frame_layout, ui_shading::distance_field));
+    m_device = &device;
+    m_scene_frame_layout = scene_frame_layout;
+
+    // Every built-in template is registered by name, as a game's are, so
+    // create_material makes an instance of any of them.
+    add_template(m_basic_material->get_template_handle(), make_instance<basic_material>);
+    add_template(m_instanced_material->get_template_handle(), make_instance<instanced_material>);
+    add_template(m_phong_material->get_template_handle(), make_instance<phong_material>);
+    add_template(m_standard_template, make_instance<standard_material>);
+    add_template(m_point_cloud_material->get_template_handle(), make_instance<point_cloud_material>);
+    add_template(m_line_template, make_instance<line_material>);
+    add_template(m_grid_material->get_template_handle(), make_instance<grid_material>);
+    add_template(m_ui_material->get_template_handle(), make_instance<ui_material>);
+    add_template(m_ui_text_material->get_template_handle(), make_instance<ui_material>);
+
     LOG_INF("Rendering Engine: basic_material, instanced_material, phong_material, standard_material, "
             "point_cloud_material, "
             "line_material and the ui materials constructed");
@@ -72,11 +100,127 @@ void rendering_engine::material_library::quit()
     m_phong_material.reset();
     m_instanced_material.reset();
     m_basic_material.reset();
-    // The other templates went with their last instance above; the
-    // standard and line ones are held here too and must go before the
-    // device.
+    // The other templates went with their last instance above, unless a
+    // registration holds them; the registry and the standard and line
+    // templates must go before the device.
+    m_templates.clear();
     m_line_template.reset();
     m_standard_template.reset();
+    m_environment = nullptr;
+    m_device = nullptr;
+}
+
+bool rendering_engine::material_library::add_template(std::shared_ptr<material_template> tmpl, instance_factory create)
+{
+    const std::string name = tmpl->name();
+    return m_templates.try_emplace(name, registered_template{std::move(tmpl), std::move(create)}).second;
+}
+
+std::shared_ptr<rendering_engine::material_template>
+rendering_engine::material_library::register_template(material_template_descriptor descriptor)
+{
+    if (m_device == nullptr)
+    {
+        LOG_ERR("material_library: cannot register the material template '%s' before the renderer is initialised",
+                descriptor.name.c_str());
+        return nullptr;
+    }
+    if (m_templates.find(descriptor.name) != m_templates.end())
+    {
+        LOG_ERR("material_library: a material template named '%s' is registered already", descriptor.name.c_str());
+        return nullptr;
+    }
+
+    // What the renderer owns: the scene pass's per-frame group, the
+    // draw-data group, and the vertex layout of a named format.
+    if (!descriptor.frame_layout.valid())
+    {
+        descriptor.frame_layout = m_scene_frame_layout;
+    }
+    if (descriptor.draw_layout.entries.empty())
+    {
+        descriptor.draw_layout = draw_data_layout_descriptor();
+    }
+    if (descriptor.vertex_layouts.empty())
+    {
+        if (const std::optional<material_vertex_input> input =
+                material_vertex_layout(descriptor.required_vertex_format))
+        {
+            descriptor.vertex_layouts.push_back(input->layout);
+            descriptor.tangent_location = input->tangent_location;
+            if (descriptor.vertex_format_without_tangents == assets::vertex_format::custom)
+            {
+                descriptor.vertex_format_without_tangents = input->without_tangents;
+            }
+        }
+    }
+    if (std::optional<std::string> error = validate_material_template(descriptor))
+    {
+        LOG_ERR("material_library: cannot register the material template '%s': %s",
+                descriptor.name.c_str(),
+                error->c_str());
+        return nullptr;
+    }
+    if (descriptor.vertex_layouts.empty())
+    {
+        LOG_ERR("material_library: cannot register the material template '%s': it names neither a vertex format "
+                "nor a vertex layout",
+                descriptor.name.c_str());
+        return nullptr;
+    }
+
+    instance_factory create = descriptor.create_instance;
+    if (!create)
+    {
+        create = make_instance<material>;
+    }
+    auto tmpl = std::make_shared<material_template>(*m_device, std::move(descriptor));
+    try
+    {
+        tmpl->prewarm();
+    }
+    catch (const std::exception& error)
+    {
+        LOG_ERR("material_library: cannot register the material template '%s': %s", tmpl->name().c_str(), error.what());
+        return nullptr;
+    }
+    add_template(tmpl, std::move(create));
+    LOG_INF("material_library: registered the material template '%s'", tmpl->name().c_str());
+    return tmpl;
+}
+
+std::shared_ptr<rendering_engine::material_template>
+rendering_engine::material_library::find_template(std::string_view name) const
+{
+    const auto found = m_templates.find(name);
+    return found != m_templates.end() ? found->second.tmpl : nullptr;
+}
+
+std::vector<std::string> rendering_engine::material_library::template_names() const
+{
+    std::vector<std::string> names;
+    names.reserve(m_templates.size());
+    for (const auto& [name, entry] : m_templates)
+    {
+        names.push_back(name);
+    }
+    return names;
+}
+
+std::unique_ptr<rendering_engine::material>
+rendering_engine::material_library::create_material(std::string_view template_name)
+{
+    const auto found = m_templates.find(template_name);
+    if (found == m_templates.end())
+    {
+        return nullptr;
+    }
+    std::unique_ptr<material> instance = found->second.create(found->second.tmpl);
+    if (found->second.tmpl == m_standard_template && m_environment != nullptr)
+    {
+        static_cast<standard_material*>(instance.get())->set_environment(*m_environment);
+    }
+    return instance;
 }
 
 rendering_engine::basic_material& rendering_engine::material_library::get_basic_material()
@@ -123,6 +267,7 @@ void rendering_engine::material_library::set_environment(const environment_probe
     // it was made — so all their surfaces pick up the matching image-based
     // ambient. Every instance of the standard template is a
     // standard_material: that is the only type constructed over it.
+    m_environment = environment;
     if (m_standard_template == nullptr)
     {
         return;
@@ -146,14 +291,14 @@ void rendering_engine::material_library::set_environment(const environment_probe
 
 void rendering_engine::material_library::refresh_texture_assets()
 {
-    // Every instance of the standard template is a standard_material.
-    if (m_standard_template == nullptr)
+    // Every registered template's instances: the standard ones and those
+    // of a game-defined template that bind texture assets.
+    for (const auto& [name, entry] : m_templates)
     {
-        return;
-    }
-    for (material* instance : m_standard_template->instances())
-    {
-        static_cast<standard_material*>(instance)->refresh_texture_assets();
+        for (material* instance : entry.tmpl->instances())
+        {
+            (void)instance->refresh_texture_assets();
+        }
     }
 }
 
