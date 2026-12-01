@@ -13,7 +13,6 @@
 #   custom_material_demo  a material type the module defines itself, with
 #                 shader assets from the content: spheres with rim light
 #                 and a scrolling pattern, each with an instance of its own
-#   instanced_demo  a lattice of cubes in one instanced draw call
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
 #                 module registers before tonemap, with bloom switched off
 #                 through the renderer's pass API
@@ -23,7 +22,6 @@ target_sources(alpha_game PRIVATE
     camera_module.cpp
     custom_material_demo_module.cpp
     exit_module.cpp
-    instanced_demo_module.cpp
     modules.cpp
     post_tint_demo_module.cpp
     stress_demo_module.cpp
