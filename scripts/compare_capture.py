@@ -14,14 +14,16 @@ image: two pixels differ when any channel differs by more than --tolerance
 --max-differing of the pixels differ (default 0.001, i.e. 0.1 %). --diff
 writes a PNG of the per-pixel difference, amplified.
 
-stats: every field of every frame except "timing", "pipelines" and
-"memory" must be equal; the timing is summarised side by side instead
+stats: every field of every frame except "timing", "pipelines",
+"memory" and "streaming" (which follows when the I/O thread's reads land)
+must be equal; the timing is summarised side by side instead
 (mean CPU render time, mean CPU time of the scheduler stages, mean GPU
 frame time), and so are the pipeline compiles (variants compiled ahead of
 the draw, those compiled while a frame recorded, and the last frame that
 compiled one) and the device memory of the last frame (render targets
 and the transient heaps they share, every other texture, mesh buffers and
-other buffers).
+other buffers), and the texture streamer's largest resident bytes against
+its budget.
 
 dir: compares every *.png and *.jsonl the two directories share.
 
@@ -130,7 +132,7 @@ def compare_images(a_path, b_path, tolerance, max_differing, diff_path=None):
 
 
 # Per-frame fields that are reported side by side rather than compared.
-UNCOMPARED = ("timing", "pipelines", "memory")
+UNCOMPARED = ("timing", "pipelines", "memory", "streaming")
 
 
 def load_stats(path):
@@ -219,6 +221,17 @@ def compare_stats(a_path, b_path):
                 f"{meshes:.2f} MiB meshes, {buffers:.2f} MiB buffers")
 
     print(f"       device memory      A {memory(a)}   B {memory(b)}")
+
+    def streaming(frames):
+        lines = [f.get("streaming") for f in frames if f.get("streaming")]
+        if not lines or not any(s.get("textures", 0) for s in lines):
+            return "no streamed textures"
+        mib = 1024.0 * 1024.0
+        peak = max(s.get("resident_bytes", 0) for s in lines) / mib
+        budget = lines[-1].get("budget_bytes", 0) / mib
+        return f"{lines[-1].get('textures', 0)} textures, at most {peak:.2f} of {budget:.0f} MiB resident"
+
+    print(f"       texture streaming  A {streaming(a)}   B {streaming(b)}")
     return ok
 
 

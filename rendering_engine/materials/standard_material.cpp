@@ -356,6 +356,24 @@ namespace rendering_engine
         rebuild_bind_group();
     }
 
+    void standard_material::collect_texture_assets(std::vector<const texture_asset*>& out) const
+    {
+        material::collect_texture_assets(out);
+        for (const map_slot* slot : {&m_albedo_map,
+                                     &m_normal_map,
+                                     &m_metalness_map,
+                                     &m_roughness_map,
+                                     &m_emissive_map,
+                                     &m_occlusion_map,
+                                     &m_orm_map})
+        {
+            if (slot->asset != nullptr)
+            {
+                out.push_back(slot->asset.get());
+            }
+        }
+    }
+
     bool standard_material::refresh_texture_assets()
     {
         const std::array<const map_slot*, 7> slots = {&m_albedo_map,

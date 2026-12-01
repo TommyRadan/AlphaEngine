@@ -20,6 +20,7 @@
 #include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/post_process_settings.hpp>
+#include <rendering_engine/resources/streaming_settings.hpp>
 
 namespace core
 {
@@ -190,6 +191,7 @@ namespace runtime
         rendering_engine::graphics_settings graphics;
         rendering_engine::camera_settings camera;
         rendering_engine::shadow_settings shadows;
+        rendering_engine::streaming_settings streaming;
         rendering_engine::post_process_settings post;
         core::input_settings input;
         content_settings content;
@@ -200,9 +202,9 @@ namespace runtime
 
     /**
      * @brief Registers every module's settings section against @p registry, in the order that fixes the
-     *        `--help` layout and the "resolved" log lines: window, graphics / camera / shadows, input,
-     *        content, diagnostics, time, scripting, and finally post-processing (registered last so its many options
-     * print as their own trailing `--help` block, matching the historical command-line layout).
+     *        `--help` layout and the "resolved" log lines: window, graphics / camera / shadows, streaming, input,
+     *        content, diagnostics, time, scripting, and finally post-processing (registered last so its many
+     *        options print as their own trailing `--help` block, matching the historical command-line layout).
      */
     void register_engine_settings(core::settings_registry& registry, engine_settings& out);
 

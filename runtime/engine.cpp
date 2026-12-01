@@ -202,6 +202,9 @@ namespace runtime
         // ...after reading their files on the I/O thread, which outlives the
         // cache too.
         assets->set_io(io.get());
+        // Cooked textures stream within the configured budget once the
+        // cache is initialised on the device.
+        assets->set_streaming(settings->streaming);
         // The built-in materials inside @c renderer are deferred
         // until init() because they build shader modules and pipelines
         // on the device, which needs the window to be live first.
@@ -606,6 +609,18 @@ namespace runtime
             order::render_proxies,
             always,
             [this](const frame_time&) { extract_render_proxies(*scenes); });
+        // Texture streaming reads the proxies just written: how large each
+        // mesh is drawn tells how fine the textures it samples must be.
+        add(stage::render_extract,
+            "texture_streaming",
+            order::texture_streaming,
+            always,
+            [this](const frame_time&)
+            {
+                const platform::window_extent drawable = window->pixel_size();
+                collect_texture_demand(renderer->world(), static_cast<float>(drawable.height), m_texture_demand);
+                assets->update_streaming(m_texture_demand);
+            });
         add(stage::render_extract,
             "overlay_finish",
             order::overlay_finish,
@@ -652,7 +667,7 @@ namespace runtime
             ++m_frames_rendered;
             if (m_capture)
             {
-                m_capture->after_frame(m_frames_rendered, *renderer, *systems, *time, render_ms);
+                m_capture->after_frame(m_frames_rendered, *renderer, assets->streaming(), *systems, *time, render_ms);
             }
             const unsigned int frame_limit = settings->diagnostics.frame_limit;
             if (frame_limit != 0 && m_frames_rendered >= frame_limit)

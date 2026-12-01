@@ -59,6 +59,7 @@ namespace assets
 }
 namespace rendering_engine
 {
+    struct texture_demand;
     namespace gpu
     {
         struct device;
@@ -213,6 +214,9 @@ namespace runtime
         // The services view of the subsystems above (see services); filled
         // in the constructor, before the scene manager that hands it out.
         engine_services m_services;
+
+        // The texture streamer's demand, reused frame to frame.
+        std::vector<rendering_engine::texture_demand> m_texture_demand;
 
         bool m_quit_requested{false};
         // Owns the bus listener that sets m_quit_requested; dropped before the

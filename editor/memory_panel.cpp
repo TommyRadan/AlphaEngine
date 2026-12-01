@@ -4,7 +4,8 @@
 /**
  * @file memory_panel.cpp
  * @brief The Memory panel: device memory by category against the heaps'
- *        budgets, and CPU memory by subsystem.
+ *        budgets, the texture streamer against its budget, and CPU memory
+ *        by subsystem.
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -19,6 +20,8 @@
 
 #include <core/memory_tracking.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/resources/asset_cache.hpp>
+#include <rendering_engine/resources/texture_streamer.hpp>
 #include <runtime/engine.hpp>
 
 namespace editor
@@ -86,6 +89,31 @@ namespace editor
             ImGui::Text("Total: %.2f MiB", to_mib(total));
         }
 
+        // The texture streamer: its resident levels against the budget, what
+        // the demand asks for, and this frame's reads and uploads.
+        void draw_streaming(const rendering_engine::streaming_stats& stats)
+        {
+            ImGui::SeparatorText("Texture streaming");
+            if (stats.textures == 0)
+            {
+                ImGui::TextDisabled("no streamed textures");
+                return;
+            }
+            char overlay[96];
+            std::snprintf(
+                overlay, sizeof(overlay), "%.2f / %.2f MiB", to_mib(stats.resident_bytes), to_mib(stats.budget_bytes));
+            ImGui::ProgressBar(stats.budget_bytes > 0 ? static_cast<float>(static_cast<double>(stats.resident_bytes) /
+                                                                           static_cast<double>(stats.budget_bytes))
+                                                      : 0.0f,
+                               ImVec2(-1.0f, 0.0f),
+                               overlay);
+            ImGui::Text("%zu textures, %.2f MiB wanted before the budget", stats.textures, to_mib(stats.wanted_bytes));
+            ImGui::Text("%zu reads in flight, %.2f MiB uploaded this frame, %.1f MiB read in all",
+                        stats.pending_reads,
+                        to_mib(stats.uploaded_bytes),
+                        to_mib(stats.read_bytes_total));
+        }
+
         // The CPU memory each subsystem reports through core::memory, with
         // its peak since start-up or the last reset.
         void draw_cpu_memory()
@@ -134,6 +162,7 @@ namespace editor
         if (ImGui::Begin("Memory", &m_show.memory))
         {
             draw_gpu_memory(m_engine->gpu->memory_stats());
+            draw_streaming(m_engine->assets->streaming());
             draw_cpu_memory();
         }
         ImGui::End();

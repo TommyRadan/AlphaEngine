@@ -156,6 +156,7 @@ namespace runtime
     {
         platform::register_settings(registry, out.window);
         rendering_engine::register_settings(registry, out.graphics, out.camera, out.shadows);
+        rendering_engine::register_streaming_settings(registry, out.streaming);
         core::register_settings(registry, out.input);
         register_content_and_diagnostics(registry, out.content, out.diagnostics);
         register_time(registry, out.time);
@@ -172,6 +173,7 @@ namespace runtime
         text += registry.help_lines_for("window");
         text += registry.help_lines_for("graphics");
         text += registry.help_lines_for("shadows");
+        text += registry.help_lines_for("streaming");
         text += registry.help_lines_for("input");
         text += registry.help_lines_for("content");
         text += registry.help_lines_for("diagnostics");

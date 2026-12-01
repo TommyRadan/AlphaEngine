@@ -121,6 +121,12 @@ namespace rendering_engine
         // The variant key the instance is currently bound to.
         const pipeline_variant_key& variant_key() const;
 
+        // Appends every shared cache texture (@ref texture_asset) the
+        // instance samples to @p out, for the texture streamer to tell how
+        // large it is drawn: the declared texture slots' assets, and a
+        // derived type's own.
+        virtual void collect_texture_assets(std::vector<const texture_asset*>& out) const;
+
         // The shared base parameters, and the keyword set the instance
         // itself contributes (its bound maps, the tangent flag). The
         // keywords the shaders were actually compiled with are

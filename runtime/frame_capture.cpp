@@ -13,6 +13,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/renderer.hpp>
+#include <rendering_engine/resources/texture_streamer.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/scheduler.hpp>
 
@@ -58,6 +59,7 @@ void runtime::frame_capture::init(const diagnostics_settings& settings)
 
 void runtime::frame_capture::after_frame(unsigned int frame_number,
                                          rendering_engine::renderer& renderer,
+                                         const rendering_engine::streaming_stats& streaming,
                                          const scheduler& systems,
                                          const core::time& clock,
                                          double render_ms)
@@ -128,6 +130,17 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                           {"buffer_bytes", memory.buffer_bytes},
                           {"device_local_usage_bytes", device_local_usage},
                           {"device_local_budget_bytes", device_local_budget}};
+
+        // The texture streamer: the textures streaming, the bytes their
+        // resident levels hold against the budget and what their demand
+        // asks for, the reads in flight and the bytes uploaded this frame.
+        line["streaming"] = {{"textures", streaming.textures},
+                             {"resident_bytes", streaming.resident_bytes},
+                             {"wanted_bytes", streaming.wanted_bytes},
+                             {"budget_bytes", streaming.budget_bytes},
+                             {"pending_reads", streaming.pending_reads},
+                             {"uploaded_bytes", streaming.uploaded_bytes},
+                             {"transitions", streaming.transitions}};
 
         nlohmann::json stages = nlohmann::json::object();
         const auto& stage_timings = systems.stage_timings();
