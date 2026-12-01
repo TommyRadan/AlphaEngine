@@ -3,31 +3,39 @@
 
 /**
  * @file renderable_bindings.cpp
- * @brief @c node:add_lines and @c node:add_points: a line strip or line
- *        segments, and a point cloud, built from vertex lists a script
- *        hands over (runtime/scripting/lua_behavior.hpp lists the API).
+ * @brief @c node:add_lines, @c node:add_points and @c node:add_instances:
+ *        a line strip or line segments and a point cloud, built from vertex
+ *        lists a script hands over, and many copies of one mesh in one
+ *        instanced draw (runtime/scripting/lua_behavior.hpp lists the API).
  *
- * Each becomes the node's @c renderable_component, drawn at the node's
- * pose with the material the script made (@c materials.create("line") or
- * @c ("points")), which the component keeps alive as long as it draws.
+ * Each becomes the node's @c renderable_component, drawn with the material
+ * the script made (@c materials.create("line"), @c ("points") or
+ * @c ("instanced")), which the component keeps alive as long as it draws.
  */
 
 #define LOG_CATEGORY "script"
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <assets/color.hpp>
 #include <core/math/math.hpp>
 #include <platform/window.hpp>
+#include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/line_material.hpp>
 #include <rendering_engine/materials/point_cloud_material.hpp>
+#include <rendering_engine/renderables/instanced_mesh.hpp>
 #include <rendering_engine/renderables/line_mesh.hpp>
 #include <rendering_engine/renderables/point_cloud.hpp>
+#include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -35,6 +43,7 @@
 namespace
 {
     namespace math = core::math;
+    using runtime::scripting::asset_handle;
     using runtime::scripting::material_handle;
     using runtime::scripting::node_ref;
     using runtime::scripting::raise;
@@ -98,6 +107,41 @@ namespace
         return material;
     }
 
+    // The instances a node draws (node:add_instances), as a script holds them: its node, checked on every use.
+    struct instances_ref
+    {
+        node_ref owner;
+
+        rendering_engine::instanced_mesh& resolve() const
+        {
+            runtime::node& target = owner.resolve();
+            const auto* drawn = target.get_component<runtime::renderable_component>();
+            rendering_engine::instanced_mesh* instances =
+                drawn != nullptr ? drawn->get_as<rendering_engine::instanced_mesh>() : nullptr;
+            if (instances == nullptr)
+            {
+                raise("node '" + std::string{target.name().c_str()} + "' draws no instances any more");
+            }
+            return *instances;
+        }
+
+        // The 0-based index of the 1-based instance @p index; an error outside [1, count].
+        std::uint32_t slot(std::int64_t index) const
+        {
+            const std::uint32_t count = resolve().instance_count();
+            if (index < 1 || index > static_cast<std::int64_t>(count))
+            {
+                raise("instance " + std::to_string(index) + " is outside 1 to " + std::to_string(count));
+            }
+            return static_cast<std::uint32_t>(index - 1);
+        }
+    };
+
+    std::uint8_t to_byte(float value)
+    {
+        return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+    }
+
     void require_no_renderable(const runtime::node& target, const std::string& what)
     {
         if (target.has_component<runtime::renderable_component>())
@@ -111,6 +155,61 @@ void runtime::scripting::bind_renderables(script_host::state& host)
 {
     sol::table types = host.lua.registry()["alphaengine.script_types"];
     sol::usertype<node_ref> node_type = types["node"];
+
+    sol::usertype<instances_ref> instances_type = types.new_usertype<instances_ref>("instances", sol::no_constructor);
+    instances_type["count"] =
+        sol::readonly_property([](const instances_ref& self) { return self.resolve().instance_count(); });
+    instances_type["set_transform"] = [](const instances_ref& self, std::int64_t index, const math::mat4& transform)
+    { self.resolve().set_instance_transform(self.slot(index), transform); };
+    instances_type["set_color"] = [](const instances_ref& self, std::int64_t index, const sol::object& color)
+    {
+        math::vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
+        if (color.is<math::vec4>())
+        {
+            rgba = color.as<math::vec4>();
+        }
+        else if (color.is<math::vec3>())
+        {
+            rgba = math::vec4{color.as<math::vec3>(), 1.0f};
+        }
+        else
+        {
+            raise("an instance's colour is a vec3 or a vec4");
+        }
+        self.resolve().set_instance_color(
+            self.slot(index), assets::color{to_byte(rgba.x), to_byte(rgba.y), to_byte(rgba.z), to_byte(rgba.w)});
+    };
+
+    // The instances carry world transforms, so the node's pose does not move them.
+    node_type["add_instances"] = [](const node_ref& self, const sol::table& props)
+    {
+        const std::string what = "node:add_instances";
+        runtime::node& target = self.resolve();
+        require_no_renderable(target, what);
+        const sol::object mesh = props["mesh"];
+        if (!mesh.is<asset_handle>() || mesh.as<const asset_handle&>().kind != "mesh")
+        {
+            raise(what + ": 'mesh' is a mesh asset (assets.mesh)");
+        }
+        const sol::optional<std::int64_t> count = props["count"];
+        if (!count || *count < 1 || *count > 1'000'000)
+        {
+            raise(what + ": 'count' is a number of instances from 1 to 1000000");
+        }
+        std::shared_ptr<rendering_engine::material> material =
+            material_of<rendering_engine::instanced_material>(props, what, "instanced");
+        std::shared_ptr<rendering_engine::mesh_asset> geometry = std::static_pointer_cast<rendering_engine::mesh_asset>(
+            std::const_pointer_cast<void>(mesh.as<const asset_handle&>().resource));
+        if (geometry == nullptr)
+        {
+            raise(what + ": mesh '" + mesh.as<const asset_handle&>().reference + "' is not loaded");
+        }
+        auto instances = std::make_unique<rendering_engine::instanced_mesh>(
+            device_of(target, what), material.get(), static_cast<std::uint32_t>(*count));
+        instances->set_geometry(std::move(geometry));
+        target.add_component(runtime::renderable_component{std::move(instances), std::move(material)});
+        return instances_ref{self};
+    };
 
     node_type["add_lines"] = [](const node_ref& self, const sol::table& props)
     {

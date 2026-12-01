@@ -179,7 +179,7 @@
  *   node's mesh draws with when the mesh shares its ownership (a material a
  *   script or a scene file gave it; one a scene file describes may be
  *   shared with the meshes built from the same description), or @c nil.
- *   A @c "line" material also takes @c color, and a @c "points" material
+ *   A @c "line" or @c "instanced" material also takes @c color, and a @c "points" material
  *   @c color, @c size (pixels) and @c size_attenuation (a boolean).
  *   Materials need a running engine (a renderer).
  * - lines and points — @c node:add_lines(props) gives the node a line,
@@ -187,9 +187,14 @@
  *   @c colors (a @c vec3 per position, optional), @c mode (@c "strip", the
  *   default, or @c "segments", a line per pair) and @c material (from
  *   @c materials.create("line")); @c node:add_points(props) a point cloud
- *   from @c positions, @c colors and a @c "points" @c material. The node
- *   keeps the material alive while it draws; one renderable per node, and
- *   both need a node of a running engine's scene.
+ *   from @c positions, @c colors and a @c "points" @c material; and
+ *   @c node:add_instances(props) draws @c count copies of @c mesh (a mesh
+ *   asset) in one instanced draw with an @c "instanced" @c material, and
+ *   returns an @c instances handle: @c count, @c set_transform(i, m) (a
+ *   @c mat4 in world space; the node's pose does not move the instances)
+ *   and @c set_color(i, c) (a @c vec3 or @c vec4), for @c i from 1 to
+ *   @c count. The node keeps the material alive while it draws; one
+ *   renderable per node, and each needs a node of a running engine's scene.
  * - components by type — @c node:add_component(type[, fields]) adds a
  *   component of the type registered under the name @p type (the name a
  *   scene file uses: @c "light", @c "camera", @c "mesh", @c "rigidbody",

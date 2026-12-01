@@ -1116,6 +1116,32 @@ return director
     CHECK(text(*director, "texture").find("needs a running renderer") != std::string::npos);
 }
 
+TEST_CASE("lua: instances check their mesh, count and material")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { mesh = "", count = "", material = "" } }
+local function problem(f, ...)
+    local ok, message = pcall(f, ...)
+    return ok and "" or tostring(message)
+end
+function probe:on_start()
+    local node = self.node
+    local cube = assets.mesh("box:1x1x1:1x1x1:position_uv_normal_tangent")
+    self.mesh = problem(node.add_instances, node, { count = 4 })
+    self.count = problem(node.add_instances, node, { mesh = cube, count = 0 })
+    self.material = problem(node.add_instances, node, { mesh = cube, count = 4 })
+end
+return probe
+)");
+    REQUIRE(probe != nullptr);
+    fixture.frame();
+    CHECK_FALSE(probe->has_failed());
+    CHECK(text(*probe, "mesh").find("'mesh' is a mesh asset") != std::string::npos);
+    CHECK(text(*probe, "count").find("'count' is a number of instances") != std::string::npos);
+    CHECK(text(*probe, "material").find("'material' is a material") != std::string::npos);
+}
+
 TEST_CASE("lua: a material needs a running renderer, and a node without a mesh has no material")
 {
     engine_fixture fixture;
