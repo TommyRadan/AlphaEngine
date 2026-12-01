@@ -23,6 +23,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/lights.glsl
     include/per_draw.glsl
     include/per_frame.glsl
+    include/reprojection.glsl
     include/shadows.glsl
     materials/basic.frag.glsl
     materials/basic.vert.glsl
@@ -55,6 +56,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/light_cluster_heatmap.frag.glsl
     passes/light_clusters.comp.glsl
     passes/motion_blur.frag.glsl
+    passes/object_velocity.frag.glsl
+    passes/object_velocity.vert.glsl
     passes/shadow.vert.glsl
     passes/shadow_alpha.frag.glsl
     passes/shadow_alpha.vert.glsl

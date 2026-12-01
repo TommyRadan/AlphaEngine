@@ -44,6 +44,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/graphics_settings_tests.cpp
     rendering_engine/light_cluster_tests.cpp
     rendering_engine/light_selection_tests.cpp
+    rendering_engine/motion_vectors_tests.cpp
     rendering_engine/pipeline_formats_tests.cpp
     rendering_engine/pipeline_variant_tests.cpp
     rendering_engine/resource_state_tests.cpp

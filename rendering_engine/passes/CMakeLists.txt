@@ -9,6 +9,8 @@ target_sources(alpha_render PRIVATE
     frame_resources.hpp
     light_cluster_pass.cpp
     light_cluster_pass.hpp
+    motion_vectors.cpp
+    motion_vectors.hpp
     pass.hpp
     pass_list.cpp
     pass_list.hpp
