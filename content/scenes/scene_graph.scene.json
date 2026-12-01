@@ -1,0 +1,532 @@
+{
+    "format": "alphaengine.scene",
+    "version": 3,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "solar_system",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "ambient",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 0.05
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/quit_on_escape.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "sun",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:18x36:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [1.0, 0.8627451, 0.4705882, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 1.0,
+                                "emissive": [1.0, 0.8235294, 0.4313725],
+                                "emissive_intensity": 3.0
+                            }
+                        }
+                    }
+                },
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "point",
+                        "color": [1.0, 0.96, 0.88],
+                        "intensity": 3.0,
+                        "cast_shadow": true,
+                        "range": 0.0,
+                        "constant_attenuation": 1.0,
+                        "linear_attenuation": 0.0,
+                        "quadratic_attenuation": 0.0
+                    }
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "name": "orbit0",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": 0.7
+                    }
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "name": "planet0",
+            "parent": 3,
+            "active": true,
+            "transform": {
+                "position": [1.7, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": []
+        },
+        {
+            "id": 5,
+            "name": "body",
+            "parent": 4,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.35, 0.35, 0.35]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:18x36:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.4705882, 0.6666667, 1.0, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.8
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "name": "orbit1",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": 0.5
+                    }
+                }
+            ]
+        },
+        {
+            "id": 7,
+            "name": "planet1",
+            "parent": 6,
+            "active": true,
+            "transform": {
+                "position": [2.7, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": []
+        },
+        {
+            "id": 8,
+            "name": "body",
+            "parent": 7,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.5, 0.5, 0.5]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:18x36:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8627451, 0.4313725, 0.3137255, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.8
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 9,
+            "name": "moon_orbit0",
+            "parent": 7,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": -1.7
+                    }
+                }
+            ]
+        },
+        {
+            "id": 10,
+            "name": "moon0",
+            "parent": 9,
+            "active": true,
+            "transform": {
+                "position": [0.95, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.15, 0.15, 0.15]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:18x36:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.6666667, 0.6666667, 0.7058824, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 11,
+            "name": "orbit2",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": 0.34
+                    }
+                }
+            ]
+        },
+        {
+            "id": 12,
+            "name": "planet2",
+            "parent": 11,
+            "active": true,
+            "transform": {
+                "position": [3.7, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": []
+        },
+        {
+            "id": 13,
+            "name": "body",
+            "parent": 12,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.7, 0.7, 0.7]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:18x36:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8235294, 0.7058824, 0.4705882, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.8
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 14,
+            "name": "moon_orbit0",
+            "parent": 12,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": -1.7
+                    }
+                }
+            ]
+        },
+        {
+            "id": 15,
+            "name": "moon0",
+            "parent": 14,
+            "active": true,
+            "transform": {
+                "position": [1.15, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.15, 0.15, 0.15]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:18x36:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.6666667, 0.6666667, 0.7058824, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 16,
+            "name": "moon_orbit1",
+            "parent": 12,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": -2.3
+                    }
+                }
+            ]
+        },
+        {
+            "id": 17,
+            "name": "moon1",
+            "parent": 16,
+            "active": true,
+            "transform": {
+                "position": [1.5, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.15, 0.15, 0.15]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:18x36:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.6666667, 0.6666667, 0.7058824, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 18,
+            "name": "orbit3",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": 0.24
+                    }
+                }
+            ]
+        },
+        {
+            "id": 19,
+            "name": "planet3",
+            "parent": 18,
+            "active": true,
+            "transform": {
+                "position": [4.6, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": []
+        },
+        {
+            "id": 20,
+            "name": "body",
+            "parent": 19,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.45, 0.45, 0.45]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:18x36:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.5882353, 0.8627451, 0.7843137, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.8
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 21,
+            "name": "moon_orbit0",
+            "parent": 19,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/turntable.lua",
+                        "rate": -1.7
+                    }
+                }
+            ]
+        },
+        {
+            "id": 22,
+            "name": "moon0",
+            "parent": 21,
+            "active": true,
+            "transform": {
+                "position": [0.9, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.15, 0.15, 0.15]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:18x36:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.6666667, 0.6666667, 0.7058824, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 23,
+            "name": "camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [-5.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.2217305,
+                        "near_clip": 0.1,
+                        "far_clip": 10000.0,
+                        "priority": 0,
+                        "main": false,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/fly_camera.lua"
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -18,6 +18,12 @@
                     "fields": {
                         "script": "scripts/lua_sample/game.lua"
                     }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/quit_on_escape.lua"
+                    }
                 }
             ]
         }
