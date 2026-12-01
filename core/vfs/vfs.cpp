@@ -112,6 +112,94 @@ namespace core
         return false;
     }
 
+    bool vfs_mount::read_range(const std::string& relative,
+                               std::uint64_t offset,
+                               std::uint64_t size,
+                               std::vector<std::byte>& out,
+                               std::string& error) const
+    {
+        std::vector<std::byte> whole;
+        out.clear();
+        if (!read(relative, whole, error))
+        {
+            return false;
+        }
+        if (offset > whole.size() || size > whole.size() - offset)
+        {
+            error = "range past the end of the file";
+            return false;
+        }
+        const auto first = whole.begin() + static_cast<std::ptrdiff_t>(offset);
+        out.assign(first, first + static_cast<std::ptrdiff_t>(size));
+        return true;
+    }
+
+    std::optional<std::uint64_t> vfs_mount::file_size(const std::string& relative) const
+    {
+        std::vector<std::byte> whole;
+        std::string error;
+        if (!read(relative, whole, error))
+        {
+            return std::nullopt;
+        }
+        return whole.size();
+    }
+
+    template<typename Mounted, typename Native>
+    auto
+    vfs::dispatch(const std::filesystem::path& path, Mounted&& mounted, Native&& native) const -> decltype(native(path))
+    {
+        if (is_native(path))
+        {
+            return native(path);
+        }
+        const std::optional<std::string> relative = mount_relative(path);
+        if (!relative.has_value())
+        {
+            return decltype(native(path)){};
+        }
+        {
+            std::shared_lock lock{m_mutex};
+            for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
+            {
+                if ((*it)->exists(*relative))
+                {
+                    return mounted(**it, *relative);
+                }
+            }
+        }
+        return native(path);
+    }
+
+    bool vfs::read_file_range(const std::filesystem::path& path,
+                              std::uint64_t offset,
+                              std::uint64_t size,
+                              std::vector<std::byte>& out,
+                              std::string* error) const
+    {
+        out.clear();
+        std::string reason = "path escapes the mount";
+        const bool ok = dispatch(
+            path,
+            [&](const vfs_mount& mount, const std::string& relative)
+            { return mount.read_range(relative, offset, size, out, reason); },
+            [&](const std::filesystem::path& native)
+            { return os::read_file_range(native, offset, size, out, &reason); });
+        if (!ok && error != nullptr)
+        {
+            *error = reason;
+        }
+        return ok;
+    }
+
+    std::optional<std::uint64_t> vfs::file_size(const std::filesystem::path& path) const
+    {
+        return dispatch(
+            path,
+            [](const vfs_mount& mount, const std::string& relative) { return mount.file_size(relative); },
+            [](const std::filesystem::path& native) { return os::file_size(native); });
+    }
+
     bool vfs::read_file(const std::filesystem::path& path, std::vector<std::byte>& out, std::string* error) const
     {
         std::string reason;

@@ -133,6 +133,56 @@ namespace core::os
         return true;
     }
 
+    bool read_file_range(const std::filesystem::path& path,
+                         std::uint64_t offset,
+                         std::uint64_t size,
+                         std::vector<std::byte>& out,
+                         std::string* error)
+    {
+        out.clear();
+        const auto fail = [error](const char* reason)
+        {
+            if (error != nullptr)
+            {
+                *error = reason;
+            }
+            return false;
+        };
+        std::ifstream file{path, std::ios::binary | std::ios::ate};
+        if (!file.is_open())
+        {
+            return fail("cannot open file");
+        }
+        const std::streamoff length = file.tellg();
+        if (length < 0)
+        {
+            return fail("cannot determine file size");
+        }
+        if (offset > static_cast<std::uint64_t>(length) || size > static_cast<std::uint64_t>(length) - offset)
+        {
+            return fail("range past the end of the file");
+        }
+        file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+        out.resize(static_cast<std::size_t>(size));
+        if (size > 0 && !file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(size)))
+        {
+            out.clear();
+            return fail("read failed");
+        }
+        return true;
+    }
+
+    std::optional<std::uint64_t> file_size(const std::filesystem::path& path)
+    {
+        std::error_code ec;
+        const std::uintmax_t size = std::filesystem::file_size(path, ec);
+        if (ec || !std::filesystem::is_regular_file(path, ec))
+        {
+            return std::nullopt;
+        }
+        return static_cast<std::uint64_t>(size);
+    }
+
     bool read_text_file(const std::filesystem::path& path, std::string& out, std::string* error)
     {
         std::vector<std::byte> bytes;

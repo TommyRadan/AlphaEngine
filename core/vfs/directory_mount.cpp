@@ -32,6 +32,20 @@ namespace core
         return os::read_file(native_path(relative), out, &error);
     }
 
+    bool directory_mount::read_range(const std::string& relative,
+                                     std::uint64_t offset,
+                                     std::uint64_t size,
+                                     std::vector<std::byte>& out,
+                                     std::string& error) const
+    {
+        return os::read_file_range(native_path(relative), offset, size, out, &error);
+    }
+
+    std::optional<std::uint64_t> directory_mount::file_size(const std::string& relative) const
+    {
+        return os::file_size(native_path(relative));
+    }
+
     std::filesystem::path directory_mount::native_path(const std::string& relative) const
     {
         return m_root / os::utf8_path(relative);

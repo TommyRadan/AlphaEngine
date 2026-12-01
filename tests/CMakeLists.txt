@@ -33,6 +33,7 @@ target_sources(alpha_tests PRIVATE
     core/settings_tests.cpp
     core/time_tests.cpp
     core/transform_tests.cpp
+    core/vfs_tests.cpp
     platform/crash_handler_tests.cpp
     platform/sdl_input_tests.cpp
     rendering_engine/asset_cache_guid_tests.cpp
