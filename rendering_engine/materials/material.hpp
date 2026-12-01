@@ -216,6 +216,14 @@ namespace rendering_engine
         // is valid.
         uint32_t per_material_slot() const;
 
+        // The instance's slot in its template's record table, which a draw
+        // record carries (draw_data.hpp) so a template that draws by index
+        // reads the instance's record there; 0 for a template that does not.
+        uint32_t record_slot() const noexcept
+        {
+            return m_record_slot;
+        }
+
         // Optional per-material bind group; invalid when the template
         // declares no per-material resources. The dispatch loop binds it
         // whenever the material changes between draws.
@@ -311,6 +319,7 @@ namespace rendering_engine
         std::vector<std::byte> m_parameter_values;
         gpu::buffer m_parameter_buffer{};
         std::vector<texture_binding> m_texture_bindings;
+        uint32_t m_record_slot{0};
 
         pipeline_variant_key m_key{};
         gpu::pipeline m_pipeline{};

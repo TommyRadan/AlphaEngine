@@ -112,3 +112,27 @@ TEST_CASE("draw records: the render world reports each proxy it took in as chang
     world.clear_changed_meshes();
     CHECK(world.changed_meshes().empty());
 }
+
+TEST_CASE("draw records: the material slot shares the flags word without touching the flags")
+{
+    rendering_engine::gpu_draw_data record = placed_at(1.0f);
+    record.flags |= rendering_engine::draw_data_flags::skinned;
+    const uint32_t flags = record.flags;
+    CHECK(rendering_engine::draw_material_slot(record) == 0);
+
+    rendering_engine::set_draw_material_slot(record, 12345);
+    CHECK(rendering_engine::draw_material_slot(record) == 12345);
+    CHECK((record.flags & 0xffu) == flags);
+
+    rendering_engine::set_draw_material_slot(record, rendering_engine::draw_data_flags::max_material_slot);
+    CHECK(rendering_engine::draw_material_slot(record) == rendering_engine::draw_data_flags::max_material_slot);
+    CHECK((record.flags & 0xffu) == flags);
+
+    // A record whose slot changed is a changed record.
+    draw_record_table table;
+    table.reserve_slots(1);
+    table.write(0, record);
+    CHECK_FALSE(take(table, 0).empty());
+    rendering_engine::set_draw_material_slot(record, 7);
+    CHECK(table.write(0, record));
+}
