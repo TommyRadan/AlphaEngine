@@ -11,6 +11,9 @@
 #include <nlohmann/json.hpp>
 
 #include <app/project.hpp>
+#include <assets/asset_database.hpp>
+#include <core/guid.hpp>
+#include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <runtime/scene_serializer.hpp>
 #include <tests/support/test_support.hpp>
@@ -215,11 +218,22 @@ TEST_CASE("project: every project under projects/ reads, names modules and a sta
         CHECK(std::filesystem::is_directory(project.content_root));
         if (!project.startup_scene.empty())
         {
+            // A startup scene named by GUID is looked up the way the engine does, in the content root's asset
+            // database; read-only, so the check writes no meta file into the source tree.
+            std::filesystem::path scene = core::os::utf8_path(project.startup_scene);
+            if (const std::optional<core::guid> id = core::guid::parse(project.startup_scene))
+            {
+                assets::asset_database database{project.content_root, false};
+                {
+                    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+                    database.scan();
+                }
+                const std::optional<std::string> path = database.path_of(*id);
+                REQUIRE_MESSAGE(path.has_value(), "no asset in the content root has the startup scene's GUID");
+                scene = core::os::utf8_path(*path);
+            }
             std::string error;
-            CHECK_MESSAGE(
-                runtime::scene_document::read(project.content_root / core::os::utf8_path(project.startup_scene), &error)
-                    .has_value(),
-                error);
+            CHECK_MESSAGE(runtime::scene_document::read(project.content_root / scene, &error).has_value(), error);
         }
         ++count;
     }

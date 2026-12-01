@@ -104,7 +104,7 @@ namespace app
         install_project(runtime::engine& engine, const project& value, const runtime::game_module_registry& modules)
         {
             if (!value.startup_scene.empty() &&
-                runtime::load_scene(*engine.scenes, core::os::utf8_path(value.startup_scene)) == nullptr)
+                runtime::load_scene_reference(*engine.scenes, value.startup_scene) == nullptr)
             {
                 throw std::runtime_error{"the startup scene " + value.startup_scene + " could not be loaded"};
             }
