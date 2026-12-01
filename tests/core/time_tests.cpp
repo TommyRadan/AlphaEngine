@@ -141,6 +141,37 @@ TEST_CASE("time: pausing stops the scaled delta and resuming restores the last p
     CHECK(clock.time_scale() == 0.5);
 }
 
+TEST_CASE("time: a step on a paused clock advances one tick by exactly one fixed step, then stays paused")
+{
+    core::time clock{0.25};
+    clock.perform_tick();
+    clock.set_paused(true);
+
+    // Stepping a running clock does nothing.
+    clock.set_paused(false);
+    clock.step();
+    clock.set_paused(true);
+    clock.perform_tick();
+    CHECK_FALSE(clock.is_stepping());
+    CHECK(clock.delta_time() == 0.0);
+
+    clock.step();
+    clock.step();
+    clock.perform_tick();
+    CHECK(clock.is_stepping());
+    CHECK(clock.is_paused());
+    CHECK(clock.time_scale() == 1.0);
+    CHECK(clock.delta_time() == 0.25);
+    clock.accumulate(clock.delta_time());
+    CHECK(clock.next_fixed_step());
+    CHECK_FALSE(clock.next_fixed_step());
+
+    clock.perform_tick();
+    CHECK_FALSE(clock.is_stepping());
+    CHECK(clock.time_scale() == 0.0);
+    CHECK(clock.delta_time() == 0.0);
+}
+
 TEST_CASE("time: the scaled delta is the real delta times the scale in effect at the tick")
 {
     core::time clock;
