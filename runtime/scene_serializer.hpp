@@ -235,8 +235,15 @@ namespace runtime
      * active flag, so a disabled node's components start hidden. Problems
      * are logged as warnings and never stop the rest of the document: an
      * entry that cannot be rebuilt is kept as a placeholder. Nothing is
-     * created, and an error is logged, when @p parent belongs to no scene or
-     * its scene is mid-update. Instantiating a prefab is this call.
+     * created, and an error is logged, when @p parent belongs to no scene.
+     * Instantiating a prefab is this call.
+     *
+     * Callable from inside a scene walk (a behaviour's hook): the nodes and
+     * their components are created at once, as @c scene::create_node and
+     * @c node::add_component allow there, while linking each node under
+     * its parent and clearing a disabled node's active flag wait for the
+     * scene's next drain. Until then the new nodes are outside the walk and
+     * their world matrices are their local poses.
      */
     std::vector<node*> instantiate(const scene_document& document, node& parent);
 
@@ -250,6 +257,7 @@ namespace runtime
      * The instance keeps the prefab's root name and pose; it is saved with
      * the scene as a prefab entry (see the file comment) with the
      * overrides its nodes have picked up by then.
+     * Callable from inside a scene walk, as @ref instantiate is.
      */
     node* instantiate_prefab(std::string_view reference, node& parent);
 

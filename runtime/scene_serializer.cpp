@@ -1395,11 +1395,20 @@ namespace runtime
                 }
 
                 // After the components, so a disabled node hides them through
-                // the usual on_active_changed (as scene::clone does it).
+                // the usual on_active_changed (as scene::clone does it). From
+                // inside a walk the flag waits for the scene's next drain, as
+                // the node's link under its parent does.
                 const auto active = entry.find("active");
                 if (active != entry.end() && active->is_boolean() && !active->get<bool>())
                 {
-                    created.set_active(false);
+                    if (scene.is_traversing())
+                    {
+                        scene.defer_set_active(created, false);
+                    }
+                    else
+                    {
+                        created.set_active(false);
+                    }
                 }
 
                 if (target_parent == &parent)
@@ -1727,12 +1736,6 @@ namespace runtime
             LOG_ERR("scene load: the parent node belongs to no scene; nothing instantiated");
             return roots;
         }
-        if (scene->is_traversing())
-        {
-            LOG_ERR("scene load: the parent's scene is mid-update; instantiate from outside its update");
-            return roots;
-        }
-
         load_session session;
         load_state state{.registry = default_type_registry(), .services = scene->services()};
         std::unordered_map<int64_t, node*> by_id;
