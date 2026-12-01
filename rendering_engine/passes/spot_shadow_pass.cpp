@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include <core/profiler.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -13,6 +14,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace
@@ -248,14 +250,24 @@ namespace rendering_engine
         // whose bounds lie outside the light's perspective frustum could
         // never rasterize into the map, so they are skipped; a draw
         // without bounds always casts.
+        // The frustum test runs on the world's spatial index, split over
+        // the job pool, which marks exactly the casters it passes.
         const math::frustum light_frustum = math::frustum::from_view_projection(m_light_view_projection);
+        {
+            PROFILE_SCOPE("spot shadow cull");
+            ctx.world->spatial_index().query([&light_frustum](const math::aabb& bounds)
+                                             { return light_frustum.intersects(bounds); },
+                                             scene_index_filter{m_caster_mask, true},
+                                             ctx.jobs,
+                                             m_marks);
+        }
         for (const mesh_draw& draw : ctx.scene_draws)
         {
             if (!draw.casts_shadow || (draw.layer_mask & m_caster_mask) == 0)
             {
                 continue;
             }
-            if (draw.bounded && !light_frustum.intersects(draw.bounds))
+            if (draw.bounded && !is_marked(m_marks, draw.proxy_index))
             {
                 ++m_culled;
                 continue;

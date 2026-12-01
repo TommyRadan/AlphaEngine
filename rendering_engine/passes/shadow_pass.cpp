@@ -8,6 +8,7 @@
 #include <cmath>
 #include <string>
 
+#include <core/profiler.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -17,6 +18,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace
@@ -526,7 +528,30 @@ namespace rendering_engine
             // enough to hold it, so a tall occluder outside the view
             // still casts into the near cascades. A caster without bounds
             // casts into every cascade.
+            // The world's spatial index first marks, split over the job
+            // pool, the casters that reach any cascade; an unmarked one is
+            // culled in every cascade without being boxed in light space.
             const uint32_t all_cascades = (1u << static_cast<uint32_t>(m_active_cascades)) - 1u;
+            {
+                PROFILE_SCOPE("directional shadow cull");
+                const int cascades = m_active_cascades;
+                ctx.world->spatial_index().query(
+                    [&boxes, &light_rotation, cascades](const math::aabb& bounds)
+                    {
+                        const math::aabb light_bounds = math::transform(bounds, light_rotation);
+                        for (int cascade = 0; cascade < cascades; ++cascade)
+                        {
+                            if (caster_reaches(boxes[cascade], light_bounds))
+                            {
+                                return true;
+                            }
+                        }
+                        return false;
+                    },
+                    scene_index_filter{m_caster_mask, true},
+                    ctx.jobs,
+                    m_marks);
+            }
             for (const mesh_draw& draw : ctx.scene_draws)
             {
                 if (!draw.casts_shadow || (draw.layer_mask & m_caster_mask) == 0)
@@ -536,6 +561,11 @@ namespace rendering_engine
                 uint32_t reached = all_cascades;
                 if (draw.bounded)
                 {
+                    if (!is_marked(m_marks, draw.proxy_index))
+                    {
+                        m_culled += static_cast<uint32_t>(m_active_cascades);
+                        continue;
+                    }
                     const math::aabb light_bounds = math::transform(draw.bounds, light_rotation);
                     reached = 0;
                     for (int cascade = 0; cascade < m_active_cascades; ++cascade)

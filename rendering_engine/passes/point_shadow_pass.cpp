@@ -4,8 +4,10 @@
 #include <rendering_engine/passes/point_shadow_pass.hpp>
 
 #include <algorithm>
+#include <array>
 #include <string>
 
+#include <core/profiler.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/coordinate_convention.hpp>
@@ -15,6 +17,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/per_draw_ubo.hpp>
 
 namespace
@@ -293,10 +296,47 @@ namespace rendering_engine
             publish(ctx);
             return;
         }
+
+        // Refresh each face's matrix and UBO, and its frustum.
+        std::array<math::frustum, point_shadow_face_count> face_frustums{};
+        for (int face = 0; face < point_shadow_face_count; ++face)
+        {
+            const math::vec3 eye = m_light_position;
+            const math::mat4 view = math::look_at(eye, eye + face_bases[face].dir, face_bases[face].up);
+            m_light_view_projections[face] = projection * view;
+            m_light_offsets[face] =
+                gpu::upload(gpu, m_light_view_projections[face].data(), sizeof(math::mat4)).dynamic_offset();
+            face_frustums[face] = math::frustum::from_view_projection(m_light_view_projections[face]);
+        }
+
+        // The world's spatial index marks, split over the job pool, the
+        // casters that meet any face's frustum; an unmarked one misses
+        // every face, so it is culled in each without being gathered.
+        {
+            PROFILE_SCOPE("point shadow cull");
+            ctx.world->spatial_index().query(
+                [&face_frustums](const math::aabb& bounds)
+                {
+                    return std::any_of(face_frustums.begin(),
+                                       face_frustums.end(),
+                                       [&bounds](const math::frustum& face) { return face.intersects(bounds); });
+                },
+                scene_index_filter{m_caster_mask, true},
+                ctx.jobs,
+                m_marks);
+        }
         for (const mesh_draw& draw : ctx.scene_draws)
         {
             if (!draw.casts_shadow || (draw.layer_mask & m_caster_mask) == 0)
             {
+                continue;
+            }
+            if (draw.bounded && !is_marked(m_marks, draw.proxy_index))
+            {
+                if (draw.drawable)
+                {
+                    m_culled += static_cast<uint32_t>(point_shadow_face_count);
+                }
                 continue;
             }
             caster_range range{};
@@ -315,24 +355,16 @@ namespace rendering_engine
             }
         }
 
-        // Refresh each face's matrix and UBO, then cull every caster
-        // against each face: only casters whose bounds touch a face's
-        // 90-degree frustum can rasterize into its map, so each caster
-        // records the faces it reaches and record() draws it into those
-        // alone.
+        // Cull every gathered caster against each face: only casters whose
+        // bounds touch a face's 90-degree frustum can rasterize into its
+        // map, so each caster records the faces it reaches and record()
+        // draws it into those alone.
         for (int face = 0; face < point_shadow_face_count; ++face)
         {
-            const math::vec3 eye = m_light_position;
-            const math::mat4 view = math::look_at(eye, eye + face_bases[face].dir, face_bases[face].up);
-            m_light_view_projections[face] = projection * view;
-            m_light_offsets[face] =
-                gpu::upload(gpu, m_light_view_projections[face].data(), sizeof(math::mat4)).dynamic_offset();
-
             const uint32_t bit = 1u << static_cast<uint32_t>(face);
-            const math::frustum face_frustum = math::frustum::from_view_projection(m_light_view_projections[face]);
             for (auto& caster : m_casters)
             {
-                if (caster.bounded && !face_frustum.intersects(caster.bounds))
+                if (caster.bounded && !face_frustums[face].intersects(caster.bounds))
                 {
                     ++m_culled;
                     continue;
