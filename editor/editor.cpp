@@ -65,6 +65,7 @@ namespace editor
             ImGui::DockBuilderDockWindow("Inspector", right_id);
             ImGui::DockBuilderDockWindow("Render Targets", right_bottom_id);
             ImGui::DockBuilderDockWindow("Console", bottom_id);
+            ImGui::DockBuilderDockWindow("Assets", bottom_id);
             ImGui::DockBuilderDockWindow("Profiler", main_id);
             ImGui::DockBuilderDockWindow("Scene", main_id);
             ImGui::DockBuilderDockWindow("Settings", main_id);
@@ -123,6 +124,9 @@ namespace editor
             // Edit mode: the scene is authored, not played, so the game's
             // clock stands still; the editor runs on real time.
             eng.time->set_paused(true);
+            // Unsaved changes hold a quit until the prompt is answered.
+            eng.set_quit_guard([this] { return allow_quit(); });
+            m_show.assets = true;
             LOG_INF("editor: standalone editor initialised, in edit mode");
             return;
         }
@@ -169,6 +173,7 @@ namespace editor
         // The window stops routing events here before the context they
         // feed goes.
         m_engine->window->set_event_filter(nullptr);
+        m_engine->set_quit_guard(nullptr);
 
         // The debug pass stops recording the overlay before its renderer
         // releases its GPU resources, which waits for every frame in
@@ -184,6 +189,8 @@ namespace editor
         // The history goes with the editor; a command holding a deleted
         // node destroys it as it goes.
         m_edits = edit_state{};
+        m_document = document_state{};
+        m_assets = asset_browser_state{};
         LOG_INF("editor: ImGui overlay shut down");
     }
 
@@ -294,7 +301,12 @@ namespace editor
         draw_settings_window();
         draw_post_window();
         draw_helpers_window();
+        draw_asset_browser_window();
         draw_gizmo(dockspace_id);
+        if (m_mode == editor_mode::standalone)
+        {
+            draw_document_popups();
+        }
         if (m_show.demo)
         {
             ImGui::ShowDemoWindow(&m_show.demo);

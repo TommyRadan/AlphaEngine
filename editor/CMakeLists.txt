@@ -9,12 +9,14 @@
 # files and the asset files) compiles in every configuration, and the unit
 # tests build on it.
 target_sources(alpha_editor PRIVATE
+    asset_browser_panel.cpp
     asset_files.cpp
     asset_files.hpp
     command_stack.cpp
     command_stack.hpp
     console_panel.cpp
     debug_visuals.cpp
+    document.cpp
     editor.cpp
     editor.hpp
     editor_camera.cpp

@@ -184,7 +184,11 @@ namespace editor
         {
             return;
         }
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z, false))
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
+        {
+            save_document();
+        }
+        else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z, false))
         {
             if (io.KeyShift)
             {

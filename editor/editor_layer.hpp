@@ -123,6 +123,48 @@ namespace editor
         runtime::node_handle trash;
     };
 
+    /**
+     * @brief The standalone editor's document: the scenes it saves, the
+     *        Save As field, and an action waiting on the "save changes?"
+     *        prompt.
+     */
+    struct document_state
+    {
+        // What waits for the unsaved-changes prompt to be answered.
+        enum class pending_action
+        {
+            none,
+            quit,
+            open_scene,
+            new_scene,
+        };
+
+        pending_action pending{pending_action::none};
+        // The scene file an open_scene action opens.
+        std::string pending_path;
+        // Set once the prompt let a quit through, so the guard does too.
+        bool quit_confirmed{false};
+        // Opens the prompt on the next frame.
+        bool show_prompt{false};
+        // Opens the Save As popup on the next frame.
+        bool show_save_as{false};
+        std::array<char, 512> save_as_path{};
+    };
+
+    /** @brief The Assets panel's folder, its field buffers and its last message. */
+    struct asset_browser_state
+    {
+        // The folder shown, relative to the content root ("" for the root).
+        std::string folder;
+        // The entry being renamed or moved, and the path typed for it.
+        std::string renaming;
+        std::array<char, 512> rename_path{};
+        std::array<char, 512> import_path{};
+        std::array<char, 256> new_folder{};
+        // What the last operation did, or why it failed.
+        std::string message;
+    };
+
     /** @brief Which of the optional panels are open; toggled from the FPS overlay's context menu. */
     struct panel_visibility
     {
@@ -138,6 +180,7 @@ namespace editor
         bool hierarchy{true};
         bool inspector{true};
         bool memory{true};
+        bool assets{false};
     };
 
     /**
@@ -282,6 +325,25 @@ namespace editor
         // True for a scene the editor owns rather than the project.
         bool is_editor_scene(const runtime::scene& scene) const noexcept;
 
+        // -- Document (document.cpp) ----------------------------------------
+
+        // The File menu's items: new, save, save as, quit.
+        void draw_file_menu_items();
+        // Saves every project scene and marks the history saved.
+        void save_document();
+        // Runs @p action now when nothing is unsaved, otherwise after the
+        // "save changes?" prompt; @p path is the scene an open names.
+        void request(document_state::pending_action action, std::string path = {});
+        // Carries out @p action, saved or not.
+        void perform(document_state::pending_action action, const std::string& path);
+        // The quit guard: lets a quit through when nothing is unsaved.
+        bool allow_quit();
+        // The unsaved-changes prompt and the Save As popup.
+        void draw_document_popups();
+
+        // asset_browser_panel.cpp
+        void draw_asset_browser_window();
+
         // -- Undo (edits.cpp) -----------------------------------------------
 
         // The Edit menu's items: undo and redo, with what they would do.
@@ -374,6 +436,8 @@ namespace editor
         editor_mode m_mode;
         scene_view_state m_scene_view;
         edit_state m_edits;
+        document_state m_document;
+        asset_browser_state m_assets;
 
         // Set once init succeeds, so every entry point early-outs when
         // ImGui is not live.

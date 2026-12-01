@@ -79,26 +79,7 @@ namespace editor
         }
         if (ImGui::BeginMenu("File"))
         {
-            runtime::scene_manager& scenes = *m_engine->scenes;
-            runtime::scene& active = scenes.active_scene();
-            const std::string name{scenes.name_of(active).view()};
-            const std::string path = core::os::path_to_utf8(runtime::default_scene_path(active, name));
-            if (ImGui::MenuItem("Save active scene"))
-            {
-                if (runtime::save_scene(active, runtime::default_scene_path(active, name)))
-                {
-                    LOG_INF("editor: saved scene '%s' to %s", name.c_str(), path.c_str());
-                }
-            }
-            if (ImGui::IsItemHovered())
-            {
-                ImGui::SetTooltip("Save to %s", path.c_str());
-            }
-            ImGui::Separator();
-            if (ImGui::MenuItem("Quit"))
-            {
-                m_engine->events->emit<core::quit_requested>();
-            }
+            draw_file_menu_items();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit"))
@@ -112,6 +93,11 @@ namespace editor
             ImGui::EndMenu();
         }
         ImGui::TextDisabled("|  Edit mode");
+        if (m_edits.history.is_dirty())
+        {
+            ImGui::SameLine();
+            ImGui::TextUnformatted("|  unsaved changes");
+        }
         ImGui::EndMainMenuBar();
     }
 
