@@ -13,6 +13,8 @@ namespace rendering_engine
             return "vulkan";
         case graphics_backend::d3d12:
             return "d3d12";
+        case graphics_backend::metal:
+            return "metal";
         }
         return "unknown";
     }

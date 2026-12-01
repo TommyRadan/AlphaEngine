@@ -62,13 +62,17 @@ namespace runtime
                 return rendering_engine::gpu::backend_type::vulkan;
             case rendering_engine::graphics_backend::d3d12:
                 return rendering_engine::gpu::backend_type::d3d12;
+            case rendering_engine::graphics_backend::metal:
+                return rendering_engine::gpu::backend_type::metal;
             }
             throw std::logic_error{"to_backend_type: unknown graphics_backend"};
         }
 
         // The backend the engine brings up for the configured one: a backend
-        // this build has no implementation of (Direct3D 12 off Windows)
-        // falls back to Vulkan, which every build has.
+        // this build has no implementation of (Direct3D 12 off Windows,
+        // Metal off Apple platforms) falls back to Vulkan, which every build
+        // has. The settings then name the backend that runs, so the window,
+        // the editor and the settings panel agree with the device.
         rendering_engine::gpu::backend_type resolve_backend(rendering_engine::graphics_settings& graphics)
         {
             const rendering_engine::gpu::backend_type wanted = to_backend_type(graphics.backend);
@@ -222,9 +226,11 @@ namespace runtime
         window = std::make_unique<platform::window>();
         const rendering_engine::gpu::backend_type backend = resolve_backend(settings->graphics);
         gpu = rendering_engine::gpu::create_device(backend, device_options_for(settings->graphics));
-        // Only the Vulkan backend presents through a Vulkan surface; any
-        // other presents to the window's native handle.
+        // Vulkan presents through a Vulkan surface and Metal through the
+        // CAMetalLayer of a Metal view; any other backend presents to the
+        // window's native handle.
         settings->window.vulkan_surface = backend == rendering_engine::gpu::backend_type::vulkan;
+        settings->window.metal_view = backend == rendering_engine::gpu::backend_type::metal;
         // The asset cache hands out GPU-resource-backed handles, so it is
         // constructed after the device; its loaders are only usable once the
         // device is brought up in init().

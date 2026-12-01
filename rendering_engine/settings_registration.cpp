@@ -56,7 +56,8 @@ namespace rendering_engine
         std::optional<graphics_backend> parse_graphics_backend(std::string_view text)
         {
             text = core::trim(text);
-            for (const graphics_backend backend : {graphics_backend::vulkan, graphics_backend::d3d12})
+            for (const graphics_backend backend :
+                 {graphics_backend::vulkan, graphics_backend::d3d12, graphics_backend::metal})
             {
                 if (core::equals_ignoring_case(text, graphics_backend_name(backend)))
                 {
@@ -169,10 +170,10 @@ namespace rendering_engine
                 [](std::string_view s) { return parse_graphics_backend(s).has_value(); },
                 [](graphics_settings& s, std::string_view text) { s.backend = *parse_graphics_backend(text); },
                 [](const graphics_settings& s) -> std::string { return graphics_backend_name(s.backend); },
-                "a supported graphics backend (vulkan, d3d12)")
+                "a supported graphics backend (vulkan, d3d12, metal)")
             .with_env("ALPHAENGINE_GRAPHICS_BACKEND")
             .with_cli("--backend")
-            .with_help("  --backend <name>         gpu backend: vulkan, or d3d12 on windows\n");
+            .with_help("  --backend <name>         gpu backend: vulkan, d3d12 on windows, or metal on macos\n");
         graphics_section
             .add_choice(
                 "d3d12_adapter",
