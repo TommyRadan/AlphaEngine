@@ -140,7 +140,12 @@ set_source_files_properties(${shader_files} PROPERTIES HEADER_FILE_ONLY ON)
 #    the variants variants.json lists, so the executable it ships needs no
 #    shader compiler; a tools configuration writes the empty table instead
 #    and compiles at run time, for hot reload. The table is generated per
-#    configuration, so a multi-config build keeps one of each.
+#    configuration, so a multi-config build keeps one of each, each under
+#    a name of its own: the Visual Studio generators name an object
+#    library's objects from the sources of every configuration together,
+#    but an executable's link line from those of its own configuration
+#    alone, so sources that shared a file name would compile to objects
+#    the link line does not name.
 #    scripts/record_shader_variants.py rewrites variants.json from the
 #    variants the projects ask for.
 #
@@ -154,7 +159,7 @@ set(ALPHAENGINE_CONTENT_SHADER_SOURCES
     ${CMAKE_SOURCE_DIR}/content/shaders/demo/rim_scroll.hlsl
 )
 set(ALPHAENGINE_SHADER_VARIANTS ${CMAKE_CURRENT_SOURCE_DIR}/variants.json)
-set(ALPHAENGINE_PRECOMPILED_SHADERS_SOURCE ${ALPHAENGINE_SHADER_GENERATED_DIR}/$<CONFIG>/precompiled_shaders.cpp)
+set(ALPHAENGINE_PRECOMPILED_SHADERS_SOURCE ${ALPHAENGINE_SHADER_GENERATED_DIR}/precompiled_shaders_$<CONFIG>.cpp)
 set(shaderc_content_arguments "")
 foreach(root IN LISTS ALPHAENGINE_SHADER_CONTENT_ROOTS)
     list(APPEND shaderc_content_arguments --content ${root})
