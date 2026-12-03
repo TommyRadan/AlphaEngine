@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# The engine headers the public API reaches: every first-party header that
+# the <alpha/...> headers (app/include/alpha/) include, directly or through
+# one another, by its path from the source root.
+#
+# This list is the API's include boundary. Game code compiles against
+# the API's include directory alone (alpha_api, see app/CMakeLists.txt),
+# which holds the <alpha/...> headers and, for each header listed here, a
+# forwarding header at the same path; any other engine header is not on a
+# game's include path. The build checks the list against the headers
+# themselves (cmake/check_api_headers.cmake, the alpha_api_header_check
+# target): an <alpha/...> header that reaches an engine header missing
+# from the list fails the build, and so does an entry that no API header
+# reaches any more. A change that makes the API include another engine
+# header adds it here, which makes the widening of the API visible in the
+# change.
+set(ALPHAENGINE_API_INTERNAL_HEADERS
+    app/application.hpp
+    app/project.hpp
+    assets/asset_database.hpp
+    assets/color.hpp
+    assets/gltf_importer.hpp
+    assets/glyph_cache.hpp
+    assets/image.hpp
+    assets/ktx2_layout.hpp
+    assets/mesh_data.hpp
+    assets/mesh_generators.hpp
+    assets/sdf_font.hpp
+    assets/tangent.hpp
+    assets/texture_decode.hpp
+    assets/vertex.hpp
+    core/audio/audio.hpp
+    core/audio/audio_backend.hpp
+    core/audio/audio_clip.hpp
+    core/audio/audio_types.hpp
+    core/audio/wav.hpp
+    core/dense_pool.hpp
+    core/event.hpp
+    core/event_engine.hpp
+    core/guid.hpp
+    core/hash.hpp
+    core/input.hpp
+    core/job_pool.hpp
+    core/log.hpp
+    core/math/aabb.hpp
+    core/math/constants.hpp
+    core/math/curve.hpp
+    core/math/detail/glm.hpp
+    core/math/easing.hpp
+    core/math/frustum.hpp
+    core/math/mat3.hpp
+    core/math/mat4.hpp
+    core/math/math.hpp
+    core/math/quat.hpp
+    core/math/ray.hpp
+    core/math/sphere.hpp
+    core/math/transform.hpp
+    core/math/trs.hpp
+    core/math/vec2.hpp
+    core/math/vec3.hpp
+    core/math/vec4.hpp
+    core/memory_tracking.hpp
+    core/os/directory_watcher.hpp
+    core/pool.hpp
+    core/spsc_queue.hpp
+    core/string_id.hpp
+    core/subscription.hpp
+    core/time.hpp
+    core/vfs/async_io.hpp
+    platform/window.hpp
+    platform/window_settings.hpp
+    rendering_engine/camera/camera.hpp
+    rendering_engine/camera/camera_settings.hpp
+    rendering_engine/camera/orthographic_camera.hpp
+    rendering_engine/camera/perspective_camera.hpp
+    rendering_engine/debug_draw/debug_draw.hpp
+    rendering_engine/debug_draw/draw_list.hpp
+    rendering_engine/draw_records.hpp
+    rendering_engine/fog.hpp
+    rendering_engine/gpu/bind_group.hpp
+    rendering_engine/gpu/bindless.hpp
+    rendering_engine/gpu/buffer.hpp
+    rendering_engine/gpu/command_encoder.hpp
+    rendering_engine/gpu/device.hpp
+    rendering_engine/gpu/handle.hpp
+    rendering_engine/gpu/overlay_renderer.hpp
+    rendering_engine/gpu/pipeline.hpp
+    rendering_engine/gpu/render_target.hpp
+    rendering_engine/gpu/resource_state.hpp
+    rendering_engine/gpu/shader.hpp
+    rendering_engine/gpu/shader_compiler.hpp
+    rendering_engine/gpu/shader_hot_reload.hpp
+    rendering_engine/gpu/shader_library.hpp
+    rendering_engine/gpu/surface.hpp
+    rendering_engine/gpu/texture.hpp
+    rendering_engine/gpu/types.hpp
+    rendering_engine/gpu_profiler.hpp
+    rendering_engine/graphics_settings.hpp
+    rendering_engine/lighting/ambient_light.hpp
+    rendering_engine/lighting/directional_light.hpp
+    rendering_engine/lighting/environment_probe.hpp
+    rendering_engine/lighting/light.hpp
+    rendering_engine/lighting/light_selection.hpp
+    rendering_engine/lighting/packed_lights.hpp
+    rendering_engine/lighting/point_light.hpp
+    rendering_engine/lighting/spot_light.hpp
+    rendering_engine/material_library.hpp
+    rendering_engine/materials/basic_material.hpp
+    rendering_engine/materials/instanced_material.hpp
+    rendering_engine/materials/line_material.hpp
+    rendering_engine/materials/material.hpp
+    rendering_engine/materials/material_parameters.hpp
+    rendering_engine/materials/material_records.hpp
+    rendering_engine/materials/material_template.hpp
+    rendering_engine/materials/phong_material.hpp
+    rendering_engine/materials/pipeline_variant.hpp
+    rendering_engine/materials/point_cloud_material.hpp
+    rendering_engine/materials/standard_material.hpp
+    rendering_engine/materials/ui_material.hpp
+    rendering_engine/mesh_draws.hpp
+    rendering_engine/mesh_lod.hpp
+    rendering_engine/mesh_proxy.hpp
+    rendering_engine/passes/frame_graph.hpp
+    rendering_engine/passes/frame_resources.hpp
+    rendering_engine/passes/pass.hpp
+    rendering_engine/passes/pass_list.hpp
+    rendering_engine/passes/pass_view_state.hpp
+    rendering_engine/passes/post/fullscreen_triangle.hpp
+    rendering_engine/passes/resource_store.hpp
+    rendering_engine/passes/shadow_settings.hpp
+    rendering_engine/passes/transient_pool.hpp
+    rendering_engine/passes/view_history.hpp
+    rendering_engine/post_process_settings.hpp
+    rendering_engine/post_settings.hpp
+    rendering_engine/render_proxies.hpp
+    rendering_engine/render_services.hpp
+    rendering_engine/render_stats.hpp
+    rendering_engine/render_texture.hpp
+    rendering_engine/render_world.hpp
+    rendering_engine/renderables/draw_data.hpp
+    rendering_engine/renderables/draw_item.hpp
+    rendering_engine/renderables/instanced_mesh.hpp
+    rendering_engine/renderables/line_mesh.hpp
+    rendering_engine/renderables/mesh_source.hpp
+    rendering_engine/renderables/point_cloud.hpp
+    rendering_engine/renderer.hpp
+    rendering_engine/resources/asset_cache.hpp
+    rendering_engine/resources/font_asset.hpp
+    rendering_engine/resources/gltf_model.hpp
+    rendering_engine/resources/mesh_arena.hpp
+    rendering_engine/resources/mesh_asset.hpp
+    rendering_engine/resources/range_allocator.hpp
+    rendering_engine/resources/streaming_settings.hpp
+    rendering_engine/resources/texture_asset.hpp
+    rendering_engine/resources/texture_streamer.hpp
+    rendering_engine/scene_index.hpp
+    rendering_engine/ui/element.hpp
+    rendering_engine/ui/label.hpp
+    rendering_engine/ui/layout_rect.hpp
+    rendering_engine/ui/panel.hpp
+    rendering_engine/ui/sprite_batch.hpp
+    rendering_engine/ui_clip.hpp
+    rendering_engine/ui_draws.hpp
+    rendering_engine/ui_proxy.hpp
+    rendering_engine/view.hpp
+    rendering_engine/view_resources.hpp
+    runtime/animation/animation_clip.hpp
+    runtime/animation/skeleton.hpp
+    runtime/behavior.hpp
+    runtime/component.hpp
+    runtime/components/animator_component.hpp
+    runtime/components/audio_listener_component.hpp
+    runtime/components/audio_source_component.hpp
+    runtime/components/behavior_component.hpp
+    runtime/components/camera_component.hpp
+    runtime/components/collider_component.hpp
+    runtime/components/light_component.hpp
+    runtime/components/mesh_component.hpp
+    runtime/components/renderable_component.hpp
+    runtime/components/rigidbody_component.hpp
+    runtime/components/ui_element_component.hpp
+    runtime/engine_services.hpp
+    runtime/engine_settings.hpp
+    runtime/game_module.hpp
+    runtime/gltf_instantiate.hpp
+    runtime/node.hpp
+    runtime/node_handle.hpp
+    runtime/physics/physics_body.hpp
+    runtime/physics/physics_events.hpp
+    runtime/physics/physics_world.hpp
+    runtime/reflection.hpp
+    runtime/scene.hpp
+    runtime/scene_assets.hpp
+    runtime/scene_manager.hpp
+    runtime/scene_serializer.hpp
+    runtime/scheduler.hpp
+    runtime/scripting/lua_behavior.hpp
+    runtime/scripting/script_host.hpp
+)
