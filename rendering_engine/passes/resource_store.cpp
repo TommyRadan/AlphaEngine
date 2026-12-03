@@ -36,10 +36,10 @@ namespace rendering_engine
         auto it = m_slots.find(name);
         if (it == m_slots.end())
         {
-            slot fresh{std::type_index{type}, size, std::make_unique<std::byte[]>(size), 0};
+            slot fresh{core::type_key_of(type), size, std::make_unique<std::byte[]>(size), 0};
             it = m_slots.emplace(std::string{name}, std::move(fresh)).first;
         }
-        else if (it->second.type != std::type_index{type})
+        else if (it->second.type != core::type_key_of(type))
         {
             assert(false && "resource_store: a resource is published as a different type than before");
             LOG_ERR("resource_store: '%.*s' is published as a different type than before; ignored",
@@ -61,7 +61,7 @@ namespace rendering_engine
         {
             return nullptr;
         }
-        if (it->second.type != std::type_index{type})
+        if (it->second.type != core::type_key_of(type))
         {
             assert(false && "resource_store: a resource is looked up as a different type than it was published as");
             LOG_ERR("resource_store: '%.*s' is looked up as a different type than it was published as",

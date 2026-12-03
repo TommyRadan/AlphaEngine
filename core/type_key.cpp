@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <core/type_key.hpp>
+
+#include <string_view>
+
+#include <core/hash.hpp>
+
+core::type_key core::type_key_of(std::type_index type) noexcept
+{
+#if defined(_MSC_VER)
+    // MSVC hashes the decorated name, which is the same in every binary
+    // and differs between anonymous namespaces.
+    return type_key{static_cast<std::uint64_t>(type.hash_code())};
+#else
+    const std::string_view name{type.name()};
+    fnv1a_64_hasher hasher;
+    hasher.mix(name);
+    // The Itanium ABI names every anonymous namespace _GLOBAL__N_1, so two
+    // translation units' types of one name would share it; their
+    // std::type_index hashes tell them apart (the address of their
+    // std::type_info), and neither leaves its binary.
+    if (name.find("_GLOBAL__N") != std::string_view::npos)
+    {
+        hasher.mix_value(type.hash_code());
+    }
+    return type_key{hasher.state == 0 ? 1 : hasher.state};
+#endif
+}

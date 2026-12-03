@@ -692,14 +692,17 @@ namespace runtime
 
         json save_components(save_state& state, node& owner)
         {
-            const std::type_index placeholder_type{typeid(placeholder_component)};
-            const std::type_index behavior_type{typeid(behavior_component)};
-            const std::type_index instance_type{typeid(prefab_instance_component)};
-            const std::type_index prefab_node_type{typeid(prefab_node_component)};
+            // Compared by key: a component type's std::type_index may come
+            // from another binary than this one's typeid.
+            const core::type_key placeholder_type = core::type_key_of<placeholder_component>();
+            const core::type_key behavior_type = core::type_key_of<behavior_component>();
+            const core::type_key instance_type = core::type_key_of<prefab_instance_component>();
+            const core::type_key prefab_node_type = core::type_key_of<prefab_node_component>();
 
             json entries = json::array();
-            for (const std::type_index type : owner.component_types())
+            for (const std::type_index type_index : owner.component_types())
             {
+                const core::type_key type = core::type_key_of(type_index);
                 if (type == placeholder_type || type == instance_type || type == prefab_node_type)
                 {
                     continue;
@@ -717,12 +720,12 @@ namespace runtime
                     }
                     continue;
                 }
-                const type_info* info = state.registry.find(type);
+                const type_info* info = state.registry.find(type_index);
                 if (info == nullptr || info->category != type_category::component)
                 {
                     note(state,
                          owner,
-                         std::string{"a component of type "} + type.name() +
+                         std::string{"a component of type "} + type_index.name() +
                              " has no registered name; saved as a placeholder");
                     entries.push_back(placeholder_entry({}, "a component of a type with no registered name"));
                     continue;

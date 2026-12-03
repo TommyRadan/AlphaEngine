@@ -6,8 +6,8 @@
  * @brief Registration by stable name of the component, behaviour and data
  *        types a scene is made of, with the fields that describe them.
  *
- * The component store keys its pools by @c std::type_index, which is not
- * stable across builds or compilers, so anything that has to name a type
+ * The component store keys its pools by @ref runtime::component_type_id,
+ * which is not stable across runs, builds or compilers, so anything that has to name a type
  * outside the running process — a scene file, a prefab, an inspector
  * panel — goes through this registry instead. Each registered type has a
  * stable name, a factory and an ordered list of fields; each field has a
@@ -77,6 +77,7 @@
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
 #include <core/string_id.hpp>
+#include <core/type_key.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -963,7 +964,11 @@ namespace runtime
         /** @brief The type registered as @p name, or @c nullptr. */
         const type_info* find(std::string_view name) const noexcept;
 
-        /** @brief The component or behaviour type registered for @p type, or @c nullptr. */
+        /**
+         * @brief The component or behaviour type registered for @p type, or
+         *        @c nullptr. Found by the type's @ref core::type_key, so a
+         *        type registered from one binary is found from another.
+         */
         const type_info* find(std::type_index type) const noexcept;
 
         /** @brief Every registered type, in registration order. */
@@ -999,7 +1004,7 @@ namespace runtime
 
         std::vector<std::unique_ptr<type_info>> m_types;
         std::map<std::string, type_info*, std::less<>> m_by_name;
-        std::unordered_map<std::type_index, type_info*> m_by_type;
+        std::unordered_map<core::type_key, type_info*> m_by_type;
         // Entries whose name was already taken: kept alive so their builder
         // has somewhere to write, but never found.
         std::vector<std::unique_ptr<type_info>> m_rejected;

@@ -6,9 +6,10 @@
  * @brief Built-in event value types broadcast through the event bus.
  *
  * Every event is an ordinary value type — there is no shared base class.
- * The @ref core::event_bus is keyed on @c std::type_index, so game
- * modules can define their own event structs and dispatch them through
- * the same bus without modifying this header.
+ * The @ref core::event_bus is keyed on each type's @ref core::type_key,
+ * so game modules can define their own event structs and dispatch them
+ * through the same bus without modifying this header, and an event type
+ * one binary emits reaches the listeners another subscribed.
  *
  * Events carry what happens — input, window changes, collisions, a quit
  * request — never the frame's ticking: what runs every frame or every fixed
