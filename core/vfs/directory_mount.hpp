@@ -19,10 +19,11 @@ namespace core
      *        resolves to `<root>/textures/wood.png`.
      * The root need not exist when mounted (it may be created later, or be
      * a missing optional overlay); until it does every lookup misses.
+     * It is writable unless made read-only.
      */
     struct directory_mount final : vfs_mount
     {
-        explicit directory_mount(std::filesystem::path root);
+        explicit directory_mount(std::filesystem::path root, bool writable = true);
 
         /** @brief The mounted directory. */
         const std::filesystem::path& root() const noexcept;
@@ -39,11 +40,12 @@ namespace core
         std::filesystem::path native_path(const std::string& relative) const override;
         std::optional<std::filesystem::file_time_type> last_write_time(const std::string& relative) const override;
 
-        /** @brief A directory is writable: files are written under the root, which is created on demand. */
+        /** @brief Whether files may be written under the root, which is created on demand. */
         bool writable() const override;
         bool write(const std::string& relative, const void* data, std::size_t size, std::string& error) override;
 
     private:
         std::filesystem::path m_root;
+        bool m_writable;
     };
 } // namespace core

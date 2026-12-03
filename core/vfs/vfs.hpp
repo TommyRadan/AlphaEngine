@@ -16,6 +16,7 @@
 #include <shared_mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace core
@@ -125,6 +126,16 @@ namespace core
      *   for.
      * - `..` components are normalised away; a relative path that would
      *   escape its mount is treated as not found.
+     * - A path that starts with a **mount prefix**, `<prefix>:/` (a name of
+     *   at least two lowercase letters, digits or underscores, so a Windows
+     *   drive letter is never one), is looked up only in the mounts made
+     *   under that prefix and in the unprefixed mounts, where it is the path
+     *   `<prefix>/<rest>`: `engine:/fonts/a.ttf` reads `fonts/a.ttf` from a
+     *   mount made under the prefix @c engine, unless a higher-priority
+     *   unprefixed mount holds `engine/fonts/a.ttf`, which then overrides
+     *   it. A path without a prefix never reaches a prefixed mount, and a
+     *   prefixed path no mount holds is not found (there is no
+     *   working-directory fallback for it).
      *
      * Reads are thread-safe (a shared lock over the mount list); mounting and
      * unmounting take the exclusive lock and belong to the main thread at
@@ -136,11 +147,20 @@ namespace core
         vfs(const vfs&) = delete;
         vfs& operator=(const vfs&) = delete;
 
-        /** @brief Adds @p mount as the highest-priority mount. */
-        void mount(std::unique_ptr<vfs_mount> mount);
+        /**
+         * @brief Adds @p mount as the highest-priority mount, under the mount
+         *        prefix @p prefix (see the path rules above; empty for none).
+         *        A prefix that is not a valid one is logged and the mount
+         *        refused.
+         */
+        void mount(std::unique_ptr<vfs_mount> mount, std::string_view prefix = {});
 
-        /** @brief Mounts the loose directory @p root (it need not exist yet; a missing root is logged). */
-        void mount_directory(const std::filesystem::path& root);
+        /**
+         * @brief Mounts the loose directory @p root (it need not exist yet; a
+         *        missing root is logged) under @p prefix, writable unless
+         *        @p writable is false.
+         */
+        void mount_directory(const std::filesystem::path& root, std::string_view prefix = {}, bool writable = true);
 
         /** @brief Removes every mount. */
         void unmount_all();
@@ -211,9 +231,10 @@ namespace core
 
         /**
          * @brief The mount-relative path that reaches the native file
-         *        @p native — the inverse of @ref resolve — or @c std::nullopt
-         *        when no mount with native files holds it, or a
-         *        higher-priority mount would shadow it under that path.
+         *        @p native — the inverse of @ref resolve, with the mount's
+         *        prefix (`engine:/fonts/a.ttf`) for a prefixed mount — or
+         *        @c std::nullopt when no mount with native files holds it, or
+         *        a higher-priority mount would shadow it under that path.
          *
          * Lets a caller holding a native path or a @ref canonical_key (an
          * asset-cache key, say) store it portably, as the path the VFS
@@ -243,18 +264,50 @@ namespace core
         /** @brief The last modification time of the file @p path names, or @c std::nullopt. */
         std::optional<std::filesystem::file_time_type> last_write_time(const std::filesystem::path& path) const;
 
+        /**
+         * @brief Whether @p prefix is a valid mount prefix: at least two
+         *        characters, each a lowercase ASCII letter, a digit or an
+         *        underscore.
+         */
+        static bool valid_prefix(std::string_view prefix);
+
     private:
+        // A relative path split into its mount prefix (empty for none) and
+        // the normalised rest.
+        struct virtual_location
+        {
+            std::string prefix;
+            std::string relative;
+        };
+
+        // One mount and the prefix it was made under.
+        struct mount_entry
+        {
+            std::unique_ptr<vfs_mount> mount;
+            std::string prefix;
+        };
+
         // Whether @p path names a native file directly rather than a mount entry.
         static bool is_native(const std::filesystem::path& path);
 
-        // The normalised mount-relative spelling of a relative @p path, or
-        // std::nullopt when it would escape the mount.
-        static std::optional<std::string> mount_relative(const std::filesystem::path& path);
+        // The prefix and normalised mount-relative spelling of a relative
+        // @p path, or std::nullopt when it would escape the mount.
+        static std::optional<virtual_location> mount_relative(const std::filesystem::path& path);
+
+        // The path under which @p entry would hold @p location, or
+        // std::nullopt when the entry cannot hold it (a prefixed mount and
+        // a path without its prefix).
+        static std::optional<std::string> path_in(const mount_entry& entry, const virtual_location& location);
+
+        // The highest-priority mount holding @p location and the path it
+        // holds it under; a null mount when none does. The caller holds the
+        // lock.
+        std::pair<vfs_mount*, std::string> find_locked(const virtual_location& location) const;
 
         // Calls @p mounted with the highest-priority mount holding the
         // relative @p path, or @p native with the path when it is absolute or
-        // no mount holds it; a value-initialised result when the path
-        // escapes its mount.
+        // no mount holds an unprefixed path; a value-initialised result when
+        // the path escapes its mount or no mount holds a prefixed one.
         template<typename Mounted, typename Native>
         auto
         dispatch(const std::filesystem::path& path, Mounted&& mounted, Native&& native) const -> decltype(native(path));
@@ -264,7 +317,7 @@ namespace core
         static std::string canonical_form(const std::filesystem::path& native);
 
         mutable std::shared_mutex m_mutex;
-        std::vector<std::unique_ptr<vfs_mount>> m_mounts; // lowest priority first
+        std::vector<mount_entry> m_mounts; // lowest priority first
     };
 
     /**
