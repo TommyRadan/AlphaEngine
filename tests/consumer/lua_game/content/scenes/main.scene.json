@@ -187,6 +187,38 @@
                     }
                 }
             ]
+        },
+        {
+            "id": 5,
+            "name": "hud",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                ]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/hud.lua"
+                    }
+                }
+            ]
         }
     ]
 }
