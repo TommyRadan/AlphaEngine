@@ -39,13 +39,13 @@
 # `cmake --build <build> --target package` (or `cpack` in the build
 # directory) zips the same folder as AlphaEngine-<version>-<system>.zip.
 
-set(ALPHAENGINE_INSTALL_PROJECT "${CMAKE_SOURCE_DIR}/projects/showcase/project.json" CACHE FILEPATH
+set(ALPHAENGINE_INSTALL_PROJECT "${PROJECT_SOURCE_DIR}/projects/showcase/project.json" CACHE FILEPATH
     "Project file the installed AlphaEngine runs when none is named; its content root is installed as content/")
 
 # A distributable folder, not a system-wide install: without a prefix given
 # on the command line it goes under the build directory.
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
-    set(CMAKE_INSTALL_PREFIX "${CMAKE_BINARY_DIR}/install" CACHE PATH "Install directory" FORCE)
+    set(CMAKE_INSTALL_PREFIX "${PROJECT_BINARY_DIR}/install" CACHE PATH "Install directory" FORCE)
 endif()
 
 # The default project, with its content root rewritten relative to the
@@ -60,7 +60,7 @@ endif()
 get_filename_component(alpha_install_project_dir "${ALPHAENGINE_INSTALL_PROJECT}" DIRECTORY)
 cmake_path(ABSOLUTE_PATH alpha_install_content_root BASE_DIRECTORY "${alpha_install_project_dir}" NORMALIZE)
 string(JSON alpha_install_project SET "${alpha_install_project}" content_root "\"content\"")
-set(alpha_install_project_file "${CMAKE_BINARY_DIR}/install-staging/project.json")
+set(alpha_install_project_file "${PROJECT_BINARY_DIR}/install-staging/project.json")
 file(GENERATE OUTPUT "${alpha_install_project_file}" CONTENT "${alpha_install_project}\n")
 
 # The executable finds nothing through its RPATH today (every dependency
@@ -129,7 +129,7 @@ endif()
 
 install(FILES "${alpha_install_project_file}" DESTINATION .)
 install(DIRECTORY "${alpha_install_content_root}/" DESTINATION content)
-install(DIRECTORY "${CMAKE_SOURCE_DIR}/projects/" DESTINATION projects)
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/projects/" DESTINATION projects)
 
 set(CPACK_PACKAGE_NAME "AlphaEngine")
 set(CPACK_PACKAGE_VENDOR "Tomislav Radanovic")
@@ -138,10 +138,10 @@ set(CPACK_PACKAGE_VERSION_MAJOR 0)
 set(CPACK_PACKAGE_VERSION_MINOR 0)
 set(CPACK_PACKAGE_VERSION_PATCH 1)
 set(CPACK_PACKAGE_VERSION "${CPACK_PACKAGE_VERSION_MAJOR}.${CPACK_PACKAGE_VERSION_MINOR}.${CPACK_PACKAGE_VERSION_PATCH}")
-set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
+set(CPACK_RESOURCE_FILE_LICENSE "${PROJECT_SOURCE_DIR}/LICENSE")
 set(CPACK_GENERATOR "ZIP")
 set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CMAKE_SYSTEM_NAME}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
-set(CPACK_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}/packages")
+set(CPACK_PACKAGE_DIRECTORY "${PROJECT_BINARY_DIR}/packages")
 set(CPACK_VERBATIM_VARIABLES ON)
 include(CPack)
