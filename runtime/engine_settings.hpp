@@ -40,6 +40,14 @@ namespace runtime
          *        @c --content-root.
          */
         std::string root;
+
+        /**
+         * @brief The engine's own content directory (assets/engine_content.hpp), which the engine mounts read-only
+         *        under the VFS prefix @c engine:/, below the content root. Empty means the @c engine_content
+         *        directory beside the executable, else the engine's source tree's. Set from @c content.engine_root in
+         *        settings.json, @c ALPHAENGINE_ENGINE_CONTENT_ROOT or @c --engine-content-root.
+         */
+        std::string engine_root;
     };
 
     /**
