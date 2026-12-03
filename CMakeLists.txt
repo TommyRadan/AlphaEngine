@@ -86,13 +86,12 @@ project(AlphaEngine VERSION 0.1.0 LANGUAGES C CXX)
 # cmake/AlphaEngineGame.cmake describes them all.
 #
 # ALPHAENGINE_BUILD_TESTS (the unit tests, alpha_tests) and
-# ALPHAENGINE_BUILD_SAMPLES (the stock executables AlphaEngine and
-# AlphaEditor with the native sample's game modules, external/, defined
-# with alpha_add_game(), and their install rules) are on by default only at
-# the top level.
+# ALPHAENGINE_BUILD_SAMPLES (the stock executable AlphaEngine with the
+# native sample's game modules, external/, defined with alpha_add_game(),
+# and its install rules) are on by default only at the top level.
 option(ALPHAENGINE_BUILD_TESTS "Build the unit tests (alpha_tests)" ${PROJECT_IS_TOP_LEVEL})
 option(ALPHAENGINE_BUILD_SAMPLES
-    "Build the stock executables (AlphaEngine, AlphaEditor) with the native sample's game modules"
+    "Build the stock executable (AlphaEngine) with the native sample's game modules"
     ${PROJECT_IS_TOP_LEVEL})
 # ALPHAENGINE_SHARED builds the engine as one shared library
 # (AlphaEngine.dll, libAlphaEngine.so, libAlphaEngine.dylib) that
@@ -100,39 +99,10 @@ option(ALPHAENGINE_BUILD_SAMPLES
 # static modules; see cmake/shared_engine.cmake.
 option(ALPHAENGINE_SHARED "Build the engine as one shared library that games link" OFF)
 
-# The editor (editor/) is a client of the engine, not a part of it: it
-# plugs into the engine's extension points for tools (runtime/tool.hpp)
-# and is built against the tools API (alpha_tools_api, app/CMakeLists.txt),
-# and nothing in the engine links it. ALPHAENGINE_BUILD_EDITOR builds it
-# and its runners (editor/runner/): the standalone editor's, which
-# alpha_add_game(... EDITOR) links, and the game's with the editor's debug
-# overlay, which alpha_add_game(... OVERLAY) links. It is on by default at
-# the top level when editor/ is present, and the engine builds and runs
-# without it.
-if(EXISTS ${PROJECT_SOURCE_DIR}/editor/CMakeLists.txt)
-    set(alpha_editor_present ON)
-else()
-    set(alpha_editor_present OFF)
-endif()
-if(PROJECT_IS_TOP_LEVEL AND alpha_editor_present)
-    set(alpha_editor_default ON)
-else()
-    set(alpha_editor_default OFF)
-endif()
-option(ALPHAENGINE_BUILD_EDITOR "Build the editor (editor/): AlphaEditor and the debug overlay" ${alpha_editor_default})
-if(ALPHAENGINE_BUILD_EDITOR AND NOT alpha_editor_present)
-    message(STATUS "There is no editor/ directory: building without the editor")
-    set(ALPHAENGINE_BUILD_EDITOR OFF)
-endif()
-
 # The optional features (physics, audio, scripting, each GPU backend, the
 # tools): ALPHAENGINE_WITH_<FEATURE>, every one on by default where the
 # platform has it (see cmake/features.cmake).
 include(${PROJECT_SOURCE_DIR}/cmake/features.cmake)
-if(ALPHAENGINE_BUILD_EDITOR AND NOT ALPHAENGINE_WITH_TOOLS)
-    message(STATUS "The tools are off (ALPHAENGINE_WITH_TOOLS): building without the editor")
-    set(ALPHAENGINE_BUILD_EDITOR OFF)
-endif()
 
 # ImGui's Metal backend, which the Metal backend's overlay draws through,
 # is Objective-C++; nothing of the engine's own is.
@@ -183,10 +153,11 @@ if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo,Development>:ProgramDatabase>")
 endif()
 
-# The tools: the editor overlay (Dear ImGui and ImGuizmo), the CPU
+# The tools: Dear ImGui and ImGuizmo, which a tool draws its panels with
+# (AlphaEngine::imgui), the overlay renderers of the GPU backends, the CPU
 # profiler's zones (by default; see ALPHAENGINE_PROFILER below), shader,
 # script and texture hot reload, the validation layer, the debug-draw pass
-# and the editor's ground grid. ALPHAENGINE_TOOLS_ENABLED is the one
+# and the ground grid. ALPHAENGINE_TOOLS_ENABLED is the one
 # condition every tools gate of the build uses, a generator expression so
 # a multi-config generator agrees with a single-config one: true in Debug
 # and Development, or false in every configuration when the tools are off
@@ -281,19 +252,15 @@ set(VENDOR_ROOT ${PROJECT_SOURCE_DIR}/vendor/)
 #   alpha_app       the application: the project it runs, the engine, the
 #                   frame loop and the start-up and shutdown around them
 #
-# and, built on them as a tool (ALPHAENGINE_BUILD_EDITOR):
-#
-#   alpha_editor    the ImGui panels and gizmos (tools builds; see below)
-#
-# The runners are object libraries holding the main() alpha_add_game()
-# links into a game's executable: the game's, alpha_runner (app/runner/),
-# and, with the editor, the game's with the editor's debug overlay,
-# alpha_overlay_runner, and the standalone editor's, alpha_editor_runner
-# (editor/runner/). AlphaEngine, the stock executable, and AlphaEditor, the
-# standalone editor, are games defined with alpha_add_game() in external/,
-# both with every game module of the native sample, so the editor opens
-# every project the game runs; AlphaEngine opts into the debug overlay.
-# The game's entry point (app::register_modules, external/modules.cpp)
+# The runner, alpha_runner (app/runner/), is an object library holding the
+# main() alpha_add_game() links into a game's executable. AlphaEngine, the
+# stock executable, is a game defined with alpha_add_game() in external/,
+# with every game module of the native sample. The engine has no editor:
+# a tool, such as the editor AlphaEditor
+# (github.com/TommyRadan/AlphaEditor), is a project of its own built on
+# the tools contract (AlphaEngine::tools; see cmake/AlphaEngineGame.cmake)
+# that plugs into the engine's extension points for tools
+# (runtime/tool.hpp). The game's entry point (app::register_modules, external/modules.cpp)
 # offers each module to the application by name, and the project it runs
 # names the modules to install.
 #
@@ -309,22 +276,13 @@ add_library(alpha_render STATIC)
 add_library(alpha_world STATIC)
 add_library(alpha_app STATIC)
 add_library(alpha_runner OBJECT)
-if(ALPHAENGINE_BUILD_EDITOR)
-    add_library(alpha_editor STATIC)
-    add_library(alpha_overlay_runner OBJECT)
-    add_library(alpha_editor_runner OBJECT)
-endif()
 if(ALPHAENGINE_SHARED)
     add_library(alpha_engine_shared SHARED)
 endif()
-# The runners by the names alpha_add_game() links them under, which an
-# installed package's imported targets carry as well (see
+# The runner by the name alpha_add_game() links it under, which an
+# installed package's imported target carries as well (see
 # cmake/install_package.cmake).
 add_library(AlphaEngine::runner ALIAS alpha_runner)
-if(ALPHAENGINE_BUILD_EDITOR)
-    add_library(AlphaEngine::overlay_runner ALIAS alpha_overlay_runner)
-    add_library(AlphaEngine::editor_runner ALIAS alpha_editor_runner)
-endif()
 if(ALPHAENGINE_BUILD_TESTS)
     add_executable(alpha_tests EXCLUDE_FROM_ALL)
 endif()
@@ -362,16 +320,9 @@ alpha_module_directories(alpha_world runtime)
 alpha_module_directories(alpha_app app)
 alpha_include_root(app/include)
 alpha_module_directories(alpha_runner app/runner)
-# The runners include the engine through its public API alone, as game code
-# does, and the editor's runners the editor's registration header besides.
+# The runner includes the engine through its public API alone, as game code
+# does.
 alpha_module_include_only(alpha_runner app/include/alpha)
-if(ALPHAENGINE_BUILD_EDITOR)
-    alpha_module_directories(alpha_editor editor)
-    alpha_module_directories(alpha_overlay_runner editor/runner)
-    alpha_module_directories(alpha_editor_runner editor/runner)
-    alpha_module_include_only(alpha_overlay_runner app/include/alpha editor)
-    alpha_module_include_only(alpha_editor_runner app/include/alpha editor)
-endif()
 if(ALPHAENGINE_BUILD_TESTS)
     alpha_module_directories(alpha_tests tests)
 endif()
@@ -382,31 +333,8 @@ target_link_libraries(alpha_render PUBLIC alpha_core alpha_rhi alpha_assets)
 target_link_libraries(alpha_world PUBLIC alpha_core alpha_platform alpha_assets alpha_render)
 target_link_libraries(alpha_app PUBLIC alpha_world)
 target_link_libraries(alpha_runner PUBLIC alpha_api)
-# The editor is a tool built on the application, against the tools API
-# (every engine header; see app/CMakeLists.txt), which reaches whatever
-# links the editor: its runners include its registration header.
-# With the shared engine (ALPHAENGINE_SHARED) the editor's code is part of
-# the library, which exports its registration functions, and the runners
-# link the library and see the editor's headers alone (alpha_editor_headers,
-# see cmake/shared_engine.cmake).
-if(ALPHAENGINE_BUILD_EDITOR)
-    target_link_libraries(alpha_editor PUBLIC alpha_tools_api)
-    if(ALPHAENGINE_SHARED)
-        set(alpha_editor_runner_link alpha_editor_headers)
-    else()
-        set(alpha_editor_runner_link alpha_editor)
-    endif()
-    target_link_libraries(alpha_overlay_runner PUBLIC alpha_api ${alpha_editor_runner_link})
-    target_link_libraries(alpha_editor_runner PUBLIC alpha_api ${alpha_editor_runner_link})
-endif()
 if(ALPHAENGINE_BUILD_TESTS)
     target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app)
-    if(ALPHAENGINE_BUILD_EDITOR)
-        # The tests reach the editor's device-free logic (the editor camera's
-        # controller, the history, ...), which compiles in every
-        # configuration.
-        target_link_libraries(alpha_tests PRIVATE alpha_editor)
-    endif()
 endif()
 target_link_libraries(alpha_cook PRIVATE alpha_assets)
 target_link_libraries(alpha_shaderc PRIVATE alpha_rhi)
@@ -497,13 +425,8 @@ if(ALPHAENGINE_SHARED)
     list(APPEND ALPHAENGINE_TARGETS alpha_engine_shared)
 endif()
 # The targets among them built on the public API alone, as game code is:
-# the runners, whose main() a game's executable links (the editor's with
-# the tools API besides, through the editor).
+# the runner, whose main() a game's executable links.
 set(ALPHAENGINE_GAME_TARGETS alpha_runner)
-if(ALPHAENGINE_BUILD_EDITOR)
-    list(APPEND ALPHAENGINE_TARGETS alpha_editor alpha_overlay_runner alpha_editor_runner)
-    list(APPEND ALPHAENGINE_GAME_TARGETS alpha_overlay_runner alpha_editor_runner)
-endif()
 if(ALPHAENGINE_BUILD_TESTS)
     list(APPEND ALPHAENGINE_TARGETS alpha_tests)
 endif()
@@ -517,8 +440,7 @@ endforeach()
 # one: game code, the games alpha_add_game() defines and the runners
 # whose main() they link, sees the public API's include directory alone
 # (see alpha_api in app/CMakeLists.txt). A tool sees the source root
-# through the tools API (alpha_tools_api), and so does whatever links one,
-# the editor's runners among them.
+# through the tools API (AlphaEngine::tools).
 foreach(target IN LISTS ALPHAENGINE_TARGETS)
     if(NOT target IN_LIST ALPHAENGINE_GAME_TARGETS)
         target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR})
@@ -581,9 +503,6 @@ add_subdirectory(assets)
 add_subdirectory(rendering_engine)
 add_subdirectory(runtime)
 add_subdirectory(app)
-if(ALPHAENGINE_BUILD_EDITOR)
-    add_subdirectory(editor)
-endif()
 if(ALPHAENGINE_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
@@ -862,16 +781,12 @@ endif()
 # defined, in the tools configurations only (Debug and Development,
 # ALPHAENGINE_TOOLS_ENABLED), so this also holds for multi-config
 # generators (Visual Studio) where CMAKE_BUILD_TYPE is empty at configure
-# time. Two modules use it: the
-# editor, which owns the ImGui context and its panels, and alpha_rhi,
-# whose Vulkan backend holds ImGui's Vulkan renderer (the GPU half of
-# the overlay, behind gpu::overlay_renderer, so the editor never names a
-# graphics API; every GPU backend carries its own ImGui renderer). That
-# link is the one exception to ImGui belonging to the editor alone, and
-# it is private to alpha_rhi. The macro is public on the editor for the
-# code that registers it. Release builds never link ImGui, and there the
-# editor module (editor/) compiles to its registration functions and the
-# device-free logic beneath its panels.
+# time. alpha_rhi links it privately: its Vulkan backend holds ImGui's
+# Vulkan renderer (the GPU half of a tool's overlay, behind
+# gpu::overlay_renderer, so a tool never names a graphics API; every GPU
+# backend carries its own ImGui renderer). A tool, which owns the ImGui
+# context and draws its panels, links it as AlphaEngine::imgui (above).
+# Release builds never link ImGui.
 # Without the tools (ALPHAENGINE_WITH_TOOLS) no configuration uses ImGui,
 # and neither is fetched.
 if(ALPHAENGINE_WITH_TOOLS)
@@ -889,8 +804,8 @@ if(ALPHAENGINE_WITH_TOOLS)
     # library below so it shares its tools-only fate: Release never compiles
     # or links it either. Only its ImGuizmo.{h,cpp} are used; the repository
     # also ships GraphEditor / ImCurveEdit / ImGradient / ImSequencer /
-    # ImVectorEditor, unrelated widget libraries this engine has no editor
-    # for, so SOURCE_SUBDIR points at the one directory with no CMakeLists.txt
+    # ImVectorEditor, unrelated widget libraries the engine does not use, so
+    # SOURCE_SUBDIR points at the one directory with no CMakeLists.txt
     # of its own — FetchContent_MakeAvailable then only populates the source
     # (like ImGui above) instead of add_subdirectory-ing ImGuizmo's own
     # ImGuizmo::imguizmo target (and its own copy of every one of those
@@ -943,10 +858,6 @@ if(ALPHAENGINE_WITH_TOOLS)
             PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_METAL_CPP)
         target_include_directories(imgui SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
         target_link_libraries(imgui PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation")
-    endif()
-    if(ALPHAENGINE_BUILD_EDITOR)
-        target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
-        target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
     endif()
     # $<TARGET_NAME:...> names the target so an exported link of it names
     # the package's (cmake/install_package.cmake).
@@ -1316,10 +1227,9 @@ if(ALPHAENGINE_LTO)
     endif()
 endif()
 
-# The stock executables, AlphaEngine and AlphaEditor, with the native
-# sample's game modules (see external/CMakeLists.txt): games defined with
-# alpha_add_game() once the engine is complete, as a game that adds the
-# engine defines its own.
+# The stock executable, AlphaEngine, with the native sample's game modules
+# (see external/CMakeLists.txt): a game defined with alpha_add_game() once
+# the engine is complete, as a game that adds the engine defines its own.
 if(ALPHAENGINE_BUILD_SAMPLES)
     add_subdirectory(external)
 endif()

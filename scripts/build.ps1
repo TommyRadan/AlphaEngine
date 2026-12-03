@@ -20,7 +20,7 @@
 .PARAMETER Configuration
     CMake build configuration. Debug, Development, Release, RelWithDebInfo,
     MinSizeRel. Defaults to Release. Development is optimised and keeps the
-    tools (the editor overlay, the profiler, hot reload) and asserts.
+    tools (the profiler, hot reload, the validation layer) and asserts.
 
 .PARAMETER Clean
     Delete the build directory before configuring.

@@ -18,8 +18,7 @@
 # expands to nothing (ALPHAENGINE_STATIC, public on alpha_core).
 #
 # The shared form (ALPHAENGINE_SHARED): alpha_engine_shared links every
-# module (the editor among them when the build has it) into one shared
-# library,
+# module into one shared library,
 # AlphaEngine.dll / libAlphaEngine.so / libAlphaEngine.dylib, with the
 # third-party libraries linked statically inside it. Game code, the stock
 # executables' among it, links that library through alpha_api, which
@@ -85,14 +84,10 @@ if(NOT ALPHAENGINE_SHARED)
     return()
 endif()
 
-# The engine's modules and, when the build has it, the editor: a tool
-# built on the engine's internals, which the library does not export, so
-# the shared form holds its code too and exports its registration
-# functions (editor/editor.hpp) to the runners that call them.
+# The engine's modules. A tool, built on the engine's internals, which the
+# library does not export, links the static modules (AlphaEngine::tools,
+# which the shared form leaves out).
 set(ALPHAENGINE_MODULES alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_app)
-if(TARGET alpha_editor)
-    list(APPEND ALPHAENGINE_MODULES alpha_editor)
-endif()
 
 # The engine's code, and the tests and tools built on its modules, export
 # what ALPHA_API marks; the game targets import it.
@@ -129,20 +124,6 @@ target_link_libraries(alpha_engine_shared PRIVATE ${ALPHAENGINE_MODULES})
 # what alpha_app passes on.
 alpha_include_interface(alpha_engine_shared alpha_app)
 
-# The editor's runners (editor/runner/) link the library and compile
-# against the editor's registration header: alpha_editor_headers carries
-# the editor's usage requirements without its archive.
-if(TARGET alpha_editor)
-    add_library(alpha_editor_headers INTERFACE)
-    target_link_libraries(alpha_editor_headers INTERFACE alpha_engine_shared)
-    target_include_directories(alpha_editor_headers INTERFACE
-        $<TARGET_PROPERTY:alpha_editor,INTERFACE_INCLUDE_DIRECTORIES>)
-    target_include_directories(alpha_editor_headers SYSTEM INTERFACE
-        $<TARGET_PROPERTY:alpha_editor,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
-    target_compile_definitions(alpha_editor_headers INTERFACE
-        $<TARGET_PROPERTY:alpha_editor,INTERFACE_COMPILE_DEFINITIONS>)
-    alpha_include_interface(alpha_editor_headers alpha_editor)
-endif()
 target_include_directories(alpha_engine_shared INTERFACE $<TARGET_PROPERTY:alpha_app,INTERFACE_INCLUDE_DIRECTORIES>)
 target_include_directories(alpha_engine_shared SYSTEM INTERFACE
     $<TARGET_PROPERTY:alpha_app,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
@@ -176,7 +157,7 @@ else()
     # (_ZTS), and a thunk (_ZTh, _ZTv); a version script on Linux, an
     # exported-symbols list (each name with Mach-O's leading underscore)
     # on macOS.
-    set(alpha_namespaces 3app 6assets 4core 6editor 8platform 16rendering_engine 7runtime)
+    set(alpha_namespaces 3app 6assets 4core 8platform 16rendering_engine 7runtime)
     set(alpha_export_patterns "")
     foreach(namespace IN LISTS alpha_namespaces)
         foreach(prefix IN ITEMS N NK NV NVK NR NO NKR NKO TVN TIN TSN Th*N Tv*N)

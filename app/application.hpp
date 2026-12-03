@@ -18,11 +18,11 @@
  * @endcode
  * A game that wants an executable of its own writes the same few lines,
  * defines @ref app::register_modules and links the engine libraries and its
- * game modules. An executable that also runs tools — the editor, its debug
- * overlay — registers each with @ref application::add_tool before
- * @ref application::run (the editor's own registration functions do,
- * editor/editor.hpp); the stock @c AlphaEngine executable adds the debug
- * overlay that way, and @c AlphaEditor the standalone editor.
+ * game modules. An executable that also runs tools — an editor such as
+ * AlphaEditor (github.com/TommyRadan/AlphaEditor), built on the engine's
+ * tools contract (cmake/AlphaEngineGame.cmake) — registers each with
+ * @ref application::add_tool before @ref application::run; the stock
+ * @c AlphaEngine executable registers none.
  */
 
 #pragma once

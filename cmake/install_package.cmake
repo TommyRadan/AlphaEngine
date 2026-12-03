@@ -5,7 +5,7 @@
 # find_package(AlphaEngine) instead of adding the engine's sources:
 #
 #   cmake -S <engine> -B build -DCMAKE_BUILD_TYPE=Release \
-#       -DALPHAENGINE_BUILD_SAMPLES=OFF -DALPHAENGINE_BUILD_TESTS=OFF -DALPHAENGINE_BUILD_EDITOR=OFF
+#       -DALPHAENGINE_BUILD_SAMPLES=OFF -DALPHAENGINE_BUILD_TESTS=OFF
 #   cmake --build build
 #   cmake --install build --component sdk --prefix <package>
 #
@@ -82,8 +82,9 @@
 # AlphaEngine: AlphaEngine::Engine, AlphaEngine::cook, AlphaEngine::shaderc
 # and AlphaEngine::runner by the contract's names, and the modules and
 # the third-party libraries they link under their own (AlphaEngine::alpha_core,
-# AlphaEngine::SDL3-static, ...). The editor is not part of the package:
-# alpha_add_game(... OVERLAY | EDITOR) needs a build from source that has it.
+# AlphaEngine::SDL3-static, ...). The tools contract (AlphaEngine::tools,
+# AlphaEngine::imgui) is not part of the package: a tool builds from the
+# engine's sources.
 #
 # Release libraries compiled for link-time optimisation (ALPHAENGINE_LTO)
 # hold the toolchain's intermediate code, which only the same compiler

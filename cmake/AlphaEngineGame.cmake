@@ -19,7 +19,7 @@
 #       [PROJECT <project.json> [CONTENT <directory>]]
 #       [VARIANTS <variants.json>]
 #       [SOURCES <source>...]
-#       [OVERLAY | EDITOR | NO_MAIN]
+#       [NO_MAIN]
 #       [FEATURES <feature>...]
 #       [MIN_VERSION <version>])
 #
@@ -32,24 +32,20 @@
 #   game's sources may include the public API's header of no other optional
 #   feature (<alpha/physics.hpp>, <alpha/audio.hpp>, <alpha/scripting.hpp>).
 #   FEATURES with no names is a game that uses none of them; without
-#   FEATURES the game may use whatever the engine has. OVERLAY and
-#   EDITOR need the tools. The engine's features themselves are chosen when
-#   it is configured (ALPHAENGINE_WITH_<FEATURE>, features.cmake), for every
-#   game of the build.
+#   FEATURES the game may use whatever the engine has. The engine's
+#   features themselves are chosen when it is configured
+#   (ALPHAENGINE_WITH_<FEATURE>, features.cmake), for every game of the
+#   build.
 # - MIN_VERSION, a version of one to three numbers (0.3 asks for 0.3.0 or
 #   newer), fails the configure when the engine is older
 #   (alpha_require_engine_version, engine_version.cmake).
 # - It links AlphaEngine::Engine and the runner, the engine's main()
 #   (app/runner/main.cpp), which constructs an app::application, calls
-#   the game's app::register_modules on it and runs it. OVERLAY gives it
-#   the runner that also draws the editor's debug overlay over the game in
-#   a tools build (editor/runner/overlay_main.cpp), EDITOR the standalone
-#   editor's runner (editor/runner/editor_main.cpp: the same project under
-#   the editor, in edit mode, in a tools build), both of which link the
-#   editor and need a build that has it (ALPHAENGINE_BUILD_EDITOR); and
-#   NO_MAIN none, for a game whose SOURCES define main() themselves
-#   against app::application (<alpha/application.hpp>). A game given
-#   neither OVERLAY nor EDITOR links no editor code.
+#   the game's app::register_modules on it and runs it. NO_MAIN leaves it
+#   out, for a game whose SOURCES define main() themselves against
+#   app::application (<alpha/application.hpp>), or a tool's executable,
+#   whose main() also registers the tool (see the contract for tools
+#   below).
 # - SOURCES are the game's native code: its game modules and its
 #   app::register_modules, which offers them to the application (see
 #   <alpha/module.hpp>). Without SOURCES the game is its content alone,
@@ -84,10 +80,9 @@
 #   variants of the game's content shaders, read from its content root,
 #   and of any built-in shader the engine's manifest lacks), which hands
 #   it to the engine as it starts. A tools build registers no table and
-#   compiles at run time, and so does a game with EDITOR, which runs in a
-#   tools build alone. scripts/
-#   record_shader_variants.py --game <the directory of project.json>
-#   writes the game's manifest from the variants its runs compiled.
+#   compiles at run time. scripts/record_shader_variants.py --game <the
+#   directory of project.json> writes the game's manifest from the
+#   variants its runs compiled.
 # - In a tools build (Debug, Development) the shader compiler's library is
 #   copied beside the executable, which compiles shaders at run time, and
 #   on Windows its validator (dxil.dll), which the Direct3D 12 backend
@@ -169,8 +164,7 @@ endif()
 # alpha_add_game() above): compiled by alpha_shaderc from the engine's
 # manifest and <game_variants> (none when empty), reading asset shaders
 # from <content_root>, in every configuration but the tools ones, which
-# write a source with no table; none for the standalone editor (<editor>
-# true), which runs in a tools build alone. The generated source hands its
+# write a source with no table. The generated source hands its
 # table to the engine as the executable starts
 # (rendering_engine/gpu/precompiled_shaders.hpp), so a game on the shared
 # engine serves its own table as one on the static modules does. One
@@ -181,10 +175,7 @@ endif()
 # sources that shared a file name would compile to objects the link line
 # does not name. The executable holds the objects itself, since an object
 # library's objects reach only a target that links it directly.
-function(_alpha_add_shader_table name game_variants content_root editor)
-    if(editor)
-        return()
-    endif()
+function(_alpha_add_shader_table name game_variants content_root)
     get_property(table_include GLOBAL PROPERTY ALPHAENGINE_SHADER_TABLE_INCLUDE_DIR)
     get_property(tools GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED)
     get_property(engine_variants GLOBAL PROPERTY ALPHAENGINE_SHADER_VARIANTS)
@@ -251,21 +242,12 @@ set(EXCLUDED \"${excluded}\")
 endfunction()
 
 function(alpha_add_game name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "OVERLAY;EDITOR;NO_MAIN" "PROJECT;CONTENT;VARIANTS;MIN_VERSION" "SOURCES;FEATURES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "NO_MAIN" "PROJECT;CONTENT;VARIANTS;MIN_VERSION" "SOURCES;FEATURES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
     if(arg_CONTENT AND NOT arg_PROJECT)
         message(FATAL_ERROR "alpha_add_game(${name}): CONTENT is the content root of a PROJECT, and none is given")
-    endif()
-    set(runner_options 0)
-    foreach(option IN ITEMS OVERLAY EDITOR NO_MAIN)
-        if(arg_${option})
-            math(EXPR runner_options "${runner_options} + 1")
-        endif()
-    endforeach()
-    if(runner_options GREATER 1)
-        message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY, EDITOR and NO_MAIN exclude each other")
     endif()
     # The features the game uses, which the engine must have; the public
     # API's header of every optional feature outside them is excluded from
@@ -288,10 +270,6 @@ function(alpha_add_game name)
                 "leaves out (ALPHAENGINE_WITH_${upper} is off)")
         endif()
     endforeach()
-    if((arg_OVERLAY OR arg_EDITOR) AND NOT "tools" IN_LIST game_features)
-        message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY and EDITOR need the tools, which the game's FEATURES "
-            "or the engine (ALPHAENGINE_WITH_TOOLS) leave out")
-    endif()
     get_property(feature_headers GLOBAL PROPERTY ALPHAENGINE_FEATURE_HEADERS)
     set(excluded_headers "")
     foreach(pair IN LISTS feature_headers)
@@ -301,10 +279,6 @@ function(alpha_add_game name)
         endif()
     endforeach()
 
-    if((arg_OVERLAY OR arg_EDITOR) AND NOT TARGET AlphaEngine::overlay_runner)
-        message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY and EDITOR need the editor, which this build of "
-            "the engine does not have (ALPHAENGINE_BUILD_EDITOR)")
-    endif()
     if("MIN_VERSION" IN_LIST arg_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "alpha_add_game(${name}): MIN_VERSION names no version")
     endif()
@@ -394,12 +368,8 @@ void app::register_modules(application& /*application*/) {}
 
     add_executable(${name} ${sources})
     target_link_libraries(${name} PRIVATE AlphaEngine::Engine)
-    _alpha_add_shader_table(${name} "${game_variants}" "${content_root}" ${arg_EDITOR})
-    if(arg_OVERLAY)
-        target_link_libraries(${name} PRIVATE AlphaEngine::overlay_runner)
-    elseif(arg_EDITOR)
-        target_link_libraries(${name} PRIVATE AlphaEngine::editor_runner)
-    elseif(NOT arg_NO_MAIN)
+    _alpha_add_shader_table(${name} "${game_variants}" "${content_root}")
+    if(NOT arg_NO_MAIN)
         target_link_libraries(${name} PRIVATE AlphaEngine::runner)
     endif()
     # A build of the game builds the tool that cooks its content (an

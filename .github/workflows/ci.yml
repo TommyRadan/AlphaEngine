@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SOURCE_DIRS: "runtime core platform assets rendering_engine editor app external tests"
+  SOURCE_DIRS: "runtime core platform assets rendering_engine app external tests"
   CLANG_VERSION: "18"
   # Dev packages every Linux job that configures the tree installs. SDL3 is
   # built from source via FetchContent and on Linux its CMake refuses to
@@ -86,7 +86,7 @@ jobs:
           # Every first-party source, shader, build file, script and workflow
           # must start with the SPDX identifier line (line 2 after a shebang).
           # Directory pathspecs recurse; vendor/ is deliberately not listed.
-          files=$(git ls-files -- core platform runtime assets rendering_engine editor app external tests shaders cmake scripts CMakeLists.txt .github/workflows \
+          files=$(git ls-files -- core platform runtime assets rendering_engine app external tests shaders cmake scripts CMakeLists.txt .github/workflows \
             | grep -E '(\.(cpp|hpp|h|c|hlsl|hlsli|cmake|ps1|yml)|CMakeLists\.txt)$')
           echo "Checking $(echo "${files}" | wc -l) files"
           failed=0
@@ -166,7 +166,7 @@ jobs:
           # repo's top-level modules and not vendored sources that happen
           # to live under a like-named subdirectory (e.g. SDL3's
           # build/_deps/sdl3-src/src/core/).
-          pattern="${GITHUB_WORKSPACE}/(runtime|core|platform|assets|rendering_engine|editor|app|external|tests)/"
+          pattern="${GITHUB_WORKSPACE}/(runtime|core|platform|assets|rendering_engine|app|external|tests)/"
           run-clang-tidy -p build -quiet "${pattern}"
 
   # ---------------------------------------------------------------------------
@@ -265,7 +265,7 @@ jobs:
             ${{ matrix.cmake_args }}
 
       - name: Build engine, demos and unit tests
-        run: cmake --build build --target AlphaEngine AlphaEditor alpha_demos alpha_tests
+        run: cmake --build build --target AlphaEngine alpha_demos alpha_tests
 
       - name: Unit tests
         run: ./Binaries/alpha_tests
@@ -293,8 +293,7 @@ jobs:
   # which catches a different class of hazard (a missing barrier) the
   # default checks miss. Every other project under projects/ then runs
   # the same two ways, for fewer frames: each installs game modules, and
-  # so render paths, the default project does not. The standalone editor,
-  # AlphaEditor, opens the default project the same two ways.
+  # so render paths, the default project does not.
   #
   # The unit tests (alpha_tests) run first, in the same Debug build, so the
   # sanitizer entry below runs them under the sanitizers too.
@@ -383,8 +382,8 @@ jobs:
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             ${{ matrix.cmake_args }}
 
-      - name: Build engine, editor and unit tests
-        run: cmake --build build --target AlphaEngine AlphaEditor alpha_tests
+      - name: Build engine and unit tests
+        run: cmake --build build --target AlphaEngine alpha_tests
 
       # The tests compile shaders of their own, which no project asks for.
       - name: Unit tests
@@ -427,56 +426,6 @@ jobs:
           xvfb-run -a ./Binaries/AlphaEngine \
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-async-compute.log
-
-      # The standalone editor opens the default project in edit mode, with
-      # its own camera, menu and panels, the same two ways.
-      - name: Smoke run (editor, validation)
-        timeout-minutes: 8
-        run: |
-          set -euo pipefail
-          xvfb-run -a ./Binaries/AlphaEditor \
-            --width 640 --height 360 --frames 300 --fail-on-error \
-            2>&1 | tee smoke-editor-validation.log
-
-      - name: Smoke run (editor, synchronization validation)
-        timeout-minutes: 8
-        env:
-          VK_LAYER_ENABLES: VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-        run: |
-          set -euo pipefail
-          xvfb-run -a ./Binaries/AlphaEditor \
-            --width 640 --height 360 --frames 120 --fail-on-error \
-            2>&1 | tee smoke-editor-sync-validation.log
-
-      # Play mode: the editor presses Play, Pause, Step, Resume and Stop on
-      # fixed frames, twice over, on the default project (played in place)
-      # and on crate (a scene file, played as a copy).
-      - name: Smoke run (editor, play mode)
-        timeout-minutes: 8
-        env:
-          ALPHAENGINE_EDITOR_PLAY_REHEARSAL: "1"
-        run: |
-          set -euo pipefail
-          xvfb-run -a ./Binaries/AlphaEditor \
-            --width 640 --height 360 --frames 120 --fail-on-error \
-            2>&1 | tee smoke-editor-play.log
-          xvfb-run -a ./Binaries/AlphaEditor --project projects/crate \
-            --width 640 --height 360 --frames 120 --fail-on-error \
-            2>&1 | tee smoke-editor-play-crate.log
-
-      # The Assets panel: the editor renders the models' thumbnails
-      # off-screen, shows the textures', places the crate model in the
-      # scene and undoes it, with synchronization validation.
-      - name: Smoke run (editor, assets)
-        timeout-minutes: 8
-        env:
-          ALPHAENGINE_EDITOR_ASSET_REHEARSAL: "1"
-          VK_LAYER_ENABLES: VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-        run: |
-          set -euo pipefail
-          xvfb-run -a ./Binaries/AlphaEditor \
-            --width 640 --height 360 --frames 120 --fail-on-error \
-            2>&1 | tee smoke-editor-assets.log
 
       - name: Smoke run (demo projects)
         timeout-minutes: 30
@@ -695,8 +644,7 @@ jobs:
   # and runs AlphaEngine headlessly on lavapipe with the Khronos
   # validation layer: the default project for 300 frames, then the native
   # sample, whose game modules live in the executable and reach the
-  # engine through the library's exports, and the editor's default
-  # project for 120. The build itself fails on a symbol the library
+  # engine through the library's exports, for 120. The build itself fails on a symbol the library
   # exports outside the engine's namespaces (cmake/check_exports.cmake).
   # ---------------------------------------------------------------------------
   smoke-shared:
@@ -749,8 +697,8 @@ jobs:
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             -DALPHAENGINE_SHARED=ON
 
-      - name: Build engine, editor and unit tests
-        run: cmake --build build --target AlphaEngine AlphaEditor alpha_tests
+      - name: Build engine and unit tests
+        run: cmake --build build --target AlphaEngine alpha_tests
 
       - name: Unit tests
         run: ./Binaries/alpha_tests
@@ -769,9 +717,6 @@ jobs:
           xvfb-run -a ./Binaries/AlphaEngine --project projects/native_sample \
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-shared-native_sample.log
-          xvfb-run -a ./Binaries/AlphaEditor \
-            --width 640 --height 360 --frames 120 --fail-on-error \
-            2>&1 | tee smoke-shared-editor.log
 
       - name: Upload smoke log
         if: failure()
@@ -1330,7 +1275,7 @@ jobs:
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
 
       - name: Build engine, demos and unit tests
-        run: cmake --build build --target AlphaEngine AlphaEditor alpha_demos alpha_tests
+        run: cmake --build build --target AlphaEngine alpha_demos alpha_tests
 
       - name: Unit tests
         run: ./Binaries/alpha_tests
@@ -1440,8 +1385,8 @@ jobs:
             -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
 
-      - name: Build engine and editor
-        run: cmake --build build --target AlphaEngine AlphaEditor
+      - name: Build engine
+        run: cmake --build build --target AlphaEngine
 
       - name: Metal device
         run: system_profiler SPDisplaysDataType || true
@@ -1458,14 +1403,6 @@ jobs:
             echo "The run did not bring the Metal device up" >&2
             exit 1
           fi
-
-      - name: Smoke run (Metal, editor)
-        timeout-minutes: 8
-        run: |
-          set -euo pipefail
-          ./Binaries/AlphaEditor --backend metal \
-            --width 640 --height 360 --frames 120 --fail-on-error \
-            2>&1 | tee smoke-metal-editor.log
 
       # Every other project, as the Linux smoke job runs them.
       - name: Smoke run (Metal, every project)
@@ -1508,8 +1445,8 @@ jobs:
           allowed+='|redundant setting of <AppleParavirt(Texture|Buffer): 0x[0-9a-f]+>'
           allowed+='|Set Vertex Buffer Offset Validation: unused binding in encoder at buffer index 0\.)$'
           messages=$(awk '
-            /Alpha(Engine|Editor)\[[0-9]+:[0-9]+\] / {
-              sub(/.*Alpha(Engine|Editor)\[[0-9]+:[0-9]+\] /, "")
+            /AlphaEngine\[[0-9]+:[0-9]+\] / {
+              sub(/.*AlphaEngine\[[0-9]+:[0-9]+\] /, "")
               sub(/[ \t\r]+$/, "")
               if ($0 ~ / Validation$/ && (getline detail) > 0) {
                 sub(/[ \t\r]+$/, "", detail)
@@ -1767,12 +1704,6 @@ jobs:
           key: fetchcontent-consumer-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: fetchcontent-consumer-${{ matrix.name }}-
 
-      # The engine builds and runs without the editor: one entry builds
-      # its games from a tree with no editor/ at all.
-      - name: Remove the editor (linux-gcc)
-        if: matrix.name == 'linux-gcc'
-        run: rm -rf editor
-
       # Without ALPHAENGINE_WARNINGS_AS_ERRORS: a subproject's Release
       # build compiles without link-time optimisation, and there GCC's
       # -O3 reports -Warray-bounds / -Wstringop-overflow false positives
@@ -1841,11 +1772,9 @@ jobs:
             --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee consumer-tool.log
           grep -q 'Consumer tool saw 60 frames in play mode' consumer-tool.log
 
-      # A game that asks for none of the editor's tools links no editor
-      # code: no symbol of the editor's namespace is in its executable (or
-      # in the shared engine it loads); nor anything of a feature its
-      # engine leaves out.
-      - name: Check the games link no editor code, nor a left-out feature (Linux)
+      # A game links nothing of a feature its engine leaves out: no such
+      # symbol is in its executable (or in the shared engine it loads).
+      - name: Check the games link no left-out feature (Linux)
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
@@ -1858,7 +1787,7 @@ jobs:
           fi
           for binary in "${binaries[@]}"; do
             symbols=$(nm -C "${binary}")
-            for pattern in " editor::" ${{ matrix.absent_symbols }}; do
+            for pattern in ${{ matrix.absent_symbols }}; do
               if grep -F -- "${pattern}" <<< "${symbols}" | head -5 | grep . ; then
                 echo "${binary} links '${pattern}'" >&2
                 exit 1
@@ -1971,8 +1900,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # package: the engine as an installed package (cmake/install_package.cmake)
   # and a game built against it with no engine sources present, per OS and
-  # configuration. It builds the engine alone (no stock executables, unit
-  # tests or editor) without link-time optimisation, so the package's
+  # configuration. It builds the engine alone (no stock executables or unit
+  # tests) without link-time optimisation, so the package's
   # libraries link with any build of the same compiler, installs the `sdk`
   # component and packs it into AlphaEngine-sdk-<os>-<configuration>.tar.gz,
   # which it uploads as a workflow artifact: the prebuilt engine a game can
@@ -2111,7 +2040,6 @@ jobs:
             -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} \
             -DALPHAENGINE_BUILD_SAMPLES=OFF \
             -DALPHAENGINE_BUILD_TESTS=OFF \
-            -DALPHAENGINE_BUILD_EDITOR=OFF \
             -DALPHAENGINE_LTO=OFF \
             ${{ matrix.cmake_args }} ${{ matrix.engine_args }}
 

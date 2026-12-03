@@ -101,9 +101,7 @@ foreach(target IN ITEMS AlphaEngine::Engine AlphaEngine::cook AlphaEngine::shade
         message(FATAL_ERROR "The engine defines no ${target}")
     endif()
 endforeach()
-# The editor among them: a game that asks for none of its tools builds
-# no editor code, so its executables link none.
-foreach(target IN ITEMS AlphaEngine AlphaEditor alpha_tests alpha_editor alpha_overlay_runner alpha_editor_runner)
+foreach(target IN ITEMS AlphaEngine alpha_tests)
     if(TARGET ${target})
         message(FATAL_ERROR "The engine defines ${target} as a subproject")
     endif()

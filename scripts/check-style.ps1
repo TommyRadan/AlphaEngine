@@ -58,7 +58,7 @@ if (-not $ClangFormat) {
 Write-Step "Using $ClangFormat"
 
 # --- Enumerate source files ---
-$sourceDirs = @('runtime', 'core', 'platform', 'assets', 'rendering_engine', 'editor', 'app', 'external', 'tests')
+$sourceDirs = @('runtime', 'core', 'platform', 'assets', 'rendering_engine', 'app', 'external', 'tests')
 $files = foreach ($d in $sourceDirs) {
     $path = Join-Path $repoRoot $d
     if (Test-Path $path) {
