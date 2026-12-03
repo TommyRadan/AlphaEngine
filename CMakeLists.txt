@@ -699,6 +699,9 @@ include(dxc)
 # tools from this global property, since it runs in the game's scope.
 set_property(GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED "${ALPHAENGINE_TOOLS_ENABLED}")
 include(AlphaEngineGame)
+# alpha_package_game(), the install rules and the zip package of a game
+# (see cmake/packaging.cmake).
+include(packaging)
 
 # Metal — the GPU backend at rendering_engine/gpu/backend/metal/, on Apple
 # platforms (see cmake/metal.cmake).
@@ -1199,8 +1202,14 @@ if(ALPHAENGINE_BUILD_SAMPLES)
 endif()
 
 # The install rules and the zip package of the stock executable (see
-# cmake/packaging.cmake), after every dependency's own CPack setup. A game
-# that adds the engine installs and packages itself.
+# cmake/packaging.cmake): AlphaEngine, cooking ALPHAENGINE_INSTALL_PROJECT,
+# with every project of the source tree beside it, each run with
+# `AlphaEngine --project projects/<name>`. A game that adds the engine
+# installs and packages itself.
 if(ALPHAENGINE_BUILD_SAMPLES AND PROJECT_IS_TOP_LEVEL)
-    include(packaging)
+    set(ALPHAENGINE_INSTALL_PROJECT "${PROJECT_SOURCE_DIR}/projects/showcase/project.json" CACHE FILEPATH
+        "Project file the installed AlphaEngine runs when none is named; its content is cooked into content/")
+    alpha_package_game(AlphaEngine
+        PROJECT "${ALPHAENGINE_INSTALL_PROJECT}"
+        PROJECTS "${PROJECT_SOURCE_DIR}/projects")
 endif()
