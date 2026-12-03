@@ -1,0 +1,40 @@
+{
+    "format": "alphaengine.ui",
+    "version": 1,
+    "styles": {
+        "button": {
+            "color": "#141418a0"
+        }
+    },
+    "widgets": [
+        {
+            "name": "quit_button",
+            "type": "panel",
+            "anchor": "bottom_right",
+            "pivot": "bottom_right",
+            "position": [
+                -12.0,
+                -12.0
+            ],
+            "size": [
+                56.0,
+                32.0
+            ],
+            "style": "button",
+            "children": [
+                {
+                    "name": "caption",
+                    "type": "label",
+                    "anchor": "center",
+                    "pivot": "center",
+                    "size": [
+                        56.0,
+                        32.0
+                    ],
+                    "text": "Esc",
+                    "font_size": 18.0
+                }
+            ]
+        }
+    ]
+}

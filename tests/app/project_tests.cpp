@@ -199,20 +199,28 @@ TEST_CASE("project: a missing file is refused, naming the file")
     CHECK(error.find(app::k_project_file_name) != std::string::npos);
 }
 
-TEST_CASE("project: every project under projects/ reads, and runs modules or a startup scene that reads")
+TEST_CASE("project: every project of the tree reads, and runs modules or a startup scene that reads")
 {
-    // ALPHAENGINE_SOURCE_DIR is the repository root, which the test target defines.
-    const std::filesystem::path projects = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "projects";
-    REQUIRE(std::filesystem::is_directory(projects));
-    int count = 0;
-    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator{projects})
+    // ALPHAENGINE_SOURCE_DIR is the repository root, which the test target defines. The engine's own projects are the
+    // smoke-run fixtures and the consumer games; the sample games are in the AlphaSamples repository.
+    const std::filesystem::path root{ALPHAENGINE_SOURCE_DIR};
+    std::vector<std::filesystem::path> projects;
+    for (const std::filesystem::path& directory : {root / "tests" / "fixtures", root / "tests" / "consumer"})
     {
-        if (!entry.is_directory())
+        REQUIRE(std::filesystem::is_directory(directory));
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator{directory})
         {
-            continue;
+            if (entry.is_directory() && std::filesystem::is_regular_file(entry.path() / app::k_project_file_name))
+            {
+                projects.push_back(entry.path());
+            }
         }
-        INFO(core::os::path_to_utf8(entry.path()));
-        const app::project project = read_valid(entry.path());
+    }
+    int count = 0;
+    for (const std::filesystem::path& path : projects)
+    {
+        INFO(core::os::path_to_utf8(path));
+        const app::project project = read_valid(path);
         CHECK_FALSE(project.name.empty());
         // A project with nothing to install is its startup scene and the scripts that scene runs.
         CHECK((!project.modules.empty() || !project.startup_scene.empty()));

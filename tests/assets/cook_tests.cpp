@@ -67,10 +67,12 @@ namespace
         return std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
     }
 
-    // Copies the crate model, its buffer and its texture, the content the crate project cooks, into @p root.
+    // Copies the crate model, its buffer, its texture and the scene that draws it (a copy of the sample games' crate
+    // project, tests/fixtures/sample_content/) into @p root.
     void copy_crate_content(const std::filesystem::path& root)
     {
-        const std::filesystem::path content = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "content";
+        const std::filesystem::path content =
+            std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures" / "sample_content";
         for (const char* file :
              {"models/crate.gltf", "models/crate.bin", "textures/crate.png", "scenes/crate.scene.json"})
         {
