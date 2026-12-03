@@ -51,6 +51,20 @@ namespace
     using runtime::scripting::node_ref;
     using runtime::scripting::raise;
 
+    /**
+     * @brief The value of @p key in @p table as a @p T, when it holds one.
+     *
+     * The key reaches sol2 as a pointer rather than as a string literal's
+     * array: sol2 instantiates its field lookup once per literal length,
+     * GCC's identical code folding merges those instantiations, and its -O3
+     * array-bounds check then reports a read past the shorter literal.
+     */
+    template<typename T>
+    sol::optional<T> optional_field(const sol::table& table, const char* key)
+    {
+        return table.get<sol::optional<T>>(key);
+    }
+
     std::string label_of(const runtime::node& target)
     {
         return target.name().empty() ? std::string{"<unnamed>"} : std::string{target.name().view()};
@@ -187,7 +201,7 @@ namespace
         {
             element.set_pivot(anchor_of(pivot, "pivot"));
         }
-        if (const sol::optional<math::vec2> position = props["position"])
+        if (const sol::optional<math::vec2> position = optional_field<math::vec2>(props, "position"))
         {
             element.set_position(*position);
         }
@@ -452,8 +466,8 @@ namespace
                 {
                     pivot = anchor_of(given, "pivot");
                 }
-                const sol::optional<math::vec2> position = props["position"];
-                const sol::optional<math::vec2> size = props["size"];
+                const sol::optional<math::vec2> position = optional_field<math::vec2>(props, "position");
+                const sol::optional<math::vec2> size = optional_field<math::vec2>(props, "size");
                 element.set_clip(ui::layout_rect::anchored(anchor,
                                                            pivot,
                                                            position.value_or(math::vec2{0.0f, 0.0f}),
@@ -575,7 +589,7 @@ void runtime::scripting::bind_ui(script_host::state& host)
             math::vec2 size{100.0f, 100.0f};
             if (props)
             {
-                if (const sol::optional<math::vec2> given = (*props)["size"])
+                if (const sol::optional<math::vec2> given = optional_field<math::vec2>(*props, "size"))
                 {
                     size = *given;
                 }
