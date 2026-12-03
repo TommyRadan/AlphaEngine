@@ -26,9 +26,13 @@
 #include <utility>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <assets/asset_database.hpp>
 #include <assets/color.hpp>
+
+#if ALPHA_WITH_AUDIO
 #include <core/audio/audio.hpp>
+#endif
 #include <core/guid.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
@@ -195,12 +199,17 @@ void runtime::scripting::bind_assets(script_host::state& host)
     };
     table["audio"] = [owner](const std::string& reference)
     {
+#if ALPHA_WITH_AUDIO
         asset_handle handle = resolve_file(owner->services, "audio", reference);
         core::audio* mixer = owner->services != nullptr ? owner->services->audio : nullptr;
         load_into(handle,
                   mixer,
                   [&] { return std::shared_ptr<const void>{mixer->load_clip(core::os::utf8_path(handle.reference))}; });
         return handle;
+#else
+        (void)owner;
+        raise("assets.audio('" + reference + "'): this build of the engine has no audio");
+#endif
     };
     // A mesh is named by its reference, as a scene file names it: a procedural shape's key, or
     // "gltf:<model file>#mesh<i>/prim<j>" for a mesh of a model, whose file must exist.

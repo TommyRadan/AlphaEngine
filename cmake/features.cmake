@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# The engine's optional features, chosen when the engine is configured.
+# Each is an option, on by default wherever the platform has it, so a
+# build that sets none of them builds every subsystem:
+#
+#   ALPHAENGINE_WITH_PHYSICS    rigid bodies and colliders on Jolt Physics
+#                               (runtime/physics, the rigidbody and collider
+#                               components, Lua's physics table)
+#   ALPHAENGINE_WITH_AUDIO      the mixer and its device (core/audio,
+#                               platform/audio_device, the audio source and
+#                               listener components; SDL is configured
+#                               without its audio subsystem, which leaves
+#                               out its platform audio drivers)
+#   ALPHAENGINE_WITH_SCRIPTING  Lua scripting on Lua 5.4 and sol2
+#                               (runtime/scripting, lua_behavior)
+#   ALPHAENGINE_WITH_VULKAN     the Vulkan backend (and VMA)
+#   ALPHAENGINE_WITH_D3D12      the Direct3D 12 backend (and D3D12MA);
+#                               Windows only
+#   ALPHAENGINE_WITH_METAL      the Metal backend (metal-cpp and
+#                               SPIRV-Cross); Apple platforms only
+#   ALPHAENGINE_WITH_TOOLS      the tools in the tools configurations
+#                               (Debug and Development: the editor, ImGui,
+#                               hot reload, the validation layer, ...); off,
+#                               every configuration builds as Release does,
+#                               on the precompiled shader variants
+#
+# A feature that is off leaves its sources, its third-party libraries and
+# the components and systems built on it out of the engine: a scene file's
+# component of a feature the build lacks loads as a placeholder, and a
+# script that calls into one raises a Lua error. In the shared form
+# (ALPHAENGINE_SHARED, shared_engine.cmake) the library holds, and
+# exports, only the code of the features the build has. At least one GPU
+# backend is on, and the editor needs the tools.
+#
+# A game chooses them before it adds the engine, as cache entries on the
+# command line or in a preset, or as variables of its own CMakeLists.txt:
+#
+#   set(ALPHAENGINE_WITH_PHYSICS OFF)
+#   set(ALPHAENGINE_WITH_AUDIO OFF)
+#   add_subdirectory(alpha)
+#   alpha_add_game(MyGame PROJECT project.json FEATURES scripting)
+#
+# and alpha_add_game(... FEATURES ...) names the ones the game uses
+# (AlphaEngineGame.cmake): the configure fails when the engine leaves one
+# of them out, and the game's sources may not include the public API's
+# header of an optional feature it does not name.
+#
+# The choices reach code through <alpha/config.hpp>, which this file
+# writes into an include directory of alpha_core's, so the engine's modules
+# and game code see the same values: ALPHA_WITH_<FEATURE> is 1 or 0 for
+# each, and alpha::config holds them as constants. ALPHAENGINE_FEATURES
+# lists the features this build has, by name (physics, audio, scripting,
+# vulkan, d3d12, metal, tools); CMakePresets.json names the common sets.
+
+set(ALPHAENGINE_FEATURE_NAMES physics audio scripting vulkan d3d12 metal tools)
+set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURE_NAMES "${ALPHAENGINE_FEATURE_NAMES}")
+
+option(ALPHAENGINE_WITH_PHYSICS "Build rigid-body physics (Jolt Physics)" ON)
+option(ALPHAENGINE_WITH_AUDIO "Build audio: the mixer, its device and the audio components" ON)
+option(ALPHAENGINE_WITH_SCRIPTING "Build Lua scripting (Lua 5.4 and sol2)" ON)
+option(ALPHAENGINE_WITH_VULKAN "Build the Vulkan backend" ON)
+if(WIN32)
+    set(alpha_feature_d3d12_default ON)
+else()
+    set(alpha_feature_d3d12_default OFF)
+endif()
+if(APPLE)
+    set(alpha_feature_metal_default ON)
+else()
+    set(alpha_feature_metal_default OFF)
+endif()
+option(ALPHAENGINE_WITH_D3D12 "Build the Direct3D 12 backend (Windows)" ${alpha_feature_d3d12_default})
+option(ALPHAENGINE_WITH_METAL "Build the Metal backend (Apple platforms)" ${alpha_feature_metal_default})
+option(ALPHAENGINE_WITH_TOOLS "Build the tools in the Debug and Development configurations" ON)
+
+if(ALPHAENGINE_WITH_D3D12 AND NOT WIN32)
+    message(FATAL_ERROR "ALPHAENGINE_WITH_D3D12: the Direct3D 12 backend builds on Windows only")
+endif()
+if(ALPHAENGINE_WITH_METAL AND NOT APPLE)
+    message(FATAL_ERROR "ALPHAENGINE_WITH_METAL: the Metal backend builds for Apple platforms only")
+endif()
+if(NOT ALPHAENGINE_WITH_VULKAN AND NOT ALPHAENGINE_WITH_D3D12 AND NOT ALPHAENGINE_WITH_METAL)
+    message(FATAL_ERROR "Every GPU backend is off: turn on one of ALPHAENGINE_WITH_VULKAN, ALPHAENGINE_WITH_D3D12 "
+        "(Windows) and ALPHAENGINE_WITH_METAL (Apple platforms)")
+endif()
+
+set(ALPHAENGINE_FEATURES "")
+foreach(feature IN LISTS ALPHAENGINE_FEATURE_NAMES)
+    string(TOUPPER "${feature}" upper)
+    if(ALPHAENGINE_WITH_${upper})
+        list(APPEND ALPHAENGINE_FEATURES ${feature})
+        set(ALPHA_WITH_${upper} 1)
+    else()
+        set(ALPHA_WITH_${upper} 0)
+    endif()
+endforeach()
+list(JOIN ALPHAENGINE_FEATURES ", " alpha_features_text)
+message(STATUS "AlphaEngine features: ${alpha_features_text}")
+# The project that adds the engine reads them as ALPHAENGINE_FEATURES, and
+# alpha_add_game() in the game's scope.
+set(ALPHAENGINE_FEATURES "${ALPHAENGINE_FEATURES}" CACHE INTERNAL "The engine features this build has")
+set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURES "${ALPHAENGINE_FEATURES}")
+
+# The public API's header of each optional feature, which a game that
+# leaves the feature out may not include (relative to the source root).
+set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURE_HEADERS
+    "physics=app/include/alpha/physics.hpp"
+    "audio=app/include/alpha/audio.hpp"
+    "scripting=app/include/alpha/scripting.hpp")
+
+# Writes <alpha/config.hpp> into `directory`.
+function(alpha_write_feature_config directory)
+    configure_file("${PROJECT_SOURCE_DIR}/cmake/config.hpp.in" "${directory}/alpha/config.hpp" @ONLY)
+endfunction()

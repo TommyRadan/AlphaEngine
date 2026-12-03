@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <alpha/config.hpp>
 #include <core/export.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
@@ -17,15 +18,21 @@ namespace rendering_engine
     enum class graphics_backend
     {
         vulkan, /**< Vulkan. */
-        d3d12,  /**< Direct3D 12, on Windows; elsewhere the engine brings up Vulkan instead, with a warning. */
-        metal,  /**< Metal, on Apple platforms; elsewhere the engine brings up Vulkan instead, with a warning. */
+        d3d12,  /**< Direct3D 12, on Windows. */
+        metal,  /**< Metal, on Apple platforms. */
     };
 
-    /** @brief The backend the engine brings up when nothing asks for another: Metal on Apple platforms, else Vulkan. */
-#if defined(__APPLE__)
+    /**
+     * @brief The backend the engine brings up when nothing asks for another, and in place of one the build lacks
+     *        (with a warning): Metal where the build has it (Apple platforms), else Vulkan where it has that, else
+     *        Direct3D 12 (cmake/features.cmake).
+     */
+#if ALPHA_WITH_METAL
     inline constexpr graphics_backend default_graphics_backend = graphics_backend::metal;
-#else
+#elif ALPHA_WITH_VULKAN
     inline constexpr graphics_backend default_graphics_backend = graphics_backend::vulkan;
+#else
+    inline constexpr graphics_backend default_graphics_backend = graphics_backend::d3d12;
 #endif
 
     /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`, `metal`). */

@@ -135,22 +135,32 @@ TEST_CASE("graphics settings: the backend names metal, by any case, the default 
     CHECK(s.graphics.backend == rendering_engine::graphics_backend::vulkan);
 }
 
-TEST_CASE("gpu devices: vulkan is available everywhere, d3d12 on windows alone and metal on apple platforms alone")
+TEST_CASE("gpu devices: a backend is available exactly when the build has it, and the default is one of them")
 {
     using rendering_engine::gpu::backend_available;
     using rendering_engine::gpu::backend_type;
 
-    CHECK(backend_available(backend_type::vulkan));
-#if defined(_WIN32)
-    CHECK(backend_available(backend_type::d3d12));
-#else
+    CHECK(backend_available(backend_type::vulkan) == alpha::config::vulkan);
+    CHECK(backend_available(backend_type::d3d12) == alpha::config::d3d12);
+    CHECK(backend_available(backend_type::metal) == alpha::config::metal);
+#if !defined(_WIN32)
     CHECK_FALSE(backend_available(backend_type::d3d12));
 #endif
-#if defined(__APPLE__)
-    CHECK(backend_available(backend_type::metal));
-#else
+#if !defined(__APPLE__)
     CHECK_FALSE(backend_available(backend_type::metal));
 #endif
+    switch (rendering_engine::default_graphics_backend)
+    {
+    case rendering_engine::graphics_backend::vulkan:
+        CHECK(backend_available(backend_type::vulkan));
+        break;
+    case rendering_engine::graphics_backend::d3d12:
+        CHECK(backend_available(backend_type::d3d12));
+        break;
+    case rendering_engine::graphics_backend::metal:
+        CHECK(backend_available(backend_type::metal));
+        break;
+    }
 }
 
 TEST_CASE("gpu textures: the anisotropy a sampler gets follows the device's feature and limit")

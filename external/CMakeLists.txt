@@ -21,9 +21,13 @@
 set(alpha_sample_sources
     custom_material_demo_module.cpp
     modules.cpp
-    native_sample_module.cpp
     post_tint_demo_module.cpp
 )
+# The native sample's gameplay is physics: it is built, and registered
+# (modules.cpp), when the engine has physics.
+if(ALPHAENGINE_WITH_PHYSICS)
+    list(APPEND alpha_sample_sources native_sample_module.cpp)
+endif()
 
 # The stock executables, games defined as any game built on the engine is
 # (see cmake/AlphaEngineGame.cmake): AlphaEngine, which opts into the
