@@ -1410,6 +1410,169 @@ jobs:
         run: ccache --show-stats --verbose
 
   # ---------------------------------------------------------------------------
+  # consumer: builds the engine as a subproject of a game. tests/consumer/
+  # is a minimal game that adds the engine with add_subdirectory() and
+  # links AlphaEngine::Engine; this job configures it (its CMakeLists.txt
+  # fails the configure if the engine changed the game's build type or
+  # configurations, or left out a target of the contract), builds it in
+  # Release, which compiles the precompiled shader variants through the
+  # engine's own alpha_shaderc, and runs it with --help. It also checks that
+  # the game's executable is in the game's own output directory and that
+  # nothing was written to the engine's Binaries/, which only the top-level
+  # build uses. Linux (GCC, Clang + libc++), Windows (MSVC with Ninja and
+  # with the Visual Studio generator) and macOS (Apple Clang).
+  # ---------------------------------------------------------------------------
+  consumer:
+    name: consumer (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-gcc
+            os: ubuntu-24.04
+            generator: Ninja
+            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+            executable: build-consumer/bin/alpha_consumer
+          - name: linux-clang
+            os: ubuntu-24.04
+            generator: Ninja
+            # The whole tree on libc++, as in build-linux: the fetched C++
+            # dependencies take CMAKE_CXX_FLAGS, the engine's targets and
+            # the game's executable add -stdlib=libc++ themselves.
+            cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
+            executable: build-consumer/bin/alpha_consumer
+          - name: windows-msvc-ninja
+            os: windows-latest
+            generator: Ninja
+            cmake_args: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+            executable: build-consumer/bin/alpha_consumer.exe
+          - name: windows-msvc-vs
+            os: windows-latest
+            # No -G: CMake's default generator on Windows is the newest
+            # installed Visual Studio's, whichever the runner image carries.
+            generator: ""
+            cmake_args: -A x64
+            executable: build-consumer/bin/Release/alpha_consumer.exe
+          - name: macos
+            os: macos-15
+            generator: Ninja
+            cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+            executable: build-consumer/bin/alpha_consumer
+    env:
+      VULKAN_SDK_VERSION: "1.3.296.0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and dev headers (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} g++ \
+            clang-${CLANG_VERSION} libc++-${CLANG_VERSION}-dev libc++abi-${CLANG_VERSION}-dev
+          sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-${CLANG_VERSION} 100
+          sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-${CLANG_VERSION} 100
+
+      - name: Install Ninja and the Vulkan SDK (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          brew install ninja
+          url="https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/mac/vulkansdk-macos-${VULKAN_SDK_VERSION}.zip"
+          curl --fail --location --retry 4 --retry-all-errors --retry-delay 2 --output "${RUNNER_TEMP}/vulkansdk.zip" "${url}"
+          unzip -q "${RUNNER_TEMP}/vulkansdk.zip" -d "${RUNNER_TEMP}/vulkansdk-installer"
+          app=$(find "${RUNNER_TEMP}/vulkansdk-installer" -maxdepth 1 -name 'InstallVulkan*.app' | head -1)
+          root="${HOME}/VulkanSDK/${VULKAN_SDK_VERSION}"
+          "${app}/Contents/MacOS/$(basename "${app}" .app)" \
+            --root "${root}" --accept-licenses --default-answer --confirm-command install copy_only=1
+          sdk="${root}/macOS"
+          test -f "${sdk}/include/vulkan/vulkan.h"
+          echo "VULKAN_SDK=${sdk}" >> "${GITHUB_ENV}"
+          echo "${sdk}/bin" >> "${GITHUB_PATH}"
+
+      - name: Install the Vulkan SDK (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "${env:VULKAN_SDK_VERSION}"
+          $url = "https://sdk.lunarg.com/sdk/download/$version/windows/VulkanSDK-$version-Installer.exe"
+          $maxAttempts = 4
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++)
+          {
+            try
+            {
+              Invoke-WebRequest -Uri $url -OutFile VulkanSDK.exe -UseBasicParsing
+              break
+            }
+            catch
+            {
+              if ($attempt -eq $maxAttempts) { throw }
+              Start-Sleep -Seconds ([math]::Pow(2, $attempt))
+            }
+          }
+          Start-Process -FilePath .\VulkanSDK.exe `
+            -ArgumentList "--accept-licenses","--default-answer","--confirm-command","install" `
+            -Wait -NoNewWindow
+          $sdk = "C:\VulkanSDK\$version"
+          if (-not (Test-Path $sdk)) { throw "Vulkan SDK install failed: $sdk missing" }
+          "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # cl.exe and link.exe on PATH, for the Ninja entry; the Visual Studio
+      # generator finds the compiler itself.
+      - name: Set up MSVC developer environment
+        if: matrix.name == 'windows-msvc-ninja'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-consumer/_deps/*-src
+            build-consumer/_deps/*-subbuild
+          # Per matrix entry: a *-subbuild directory records the generator
+          # it was configured with, and the Windows entries differ in that.
+          key: fetchcontent-consumer-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/*.cmake') }}
+          restore-keys: fetchcontent-consumer-${{ matrix.name }}-
+
+      # Without ALPHAENGINE_WARNINGS_AS_ERRORS: a subproject's Release
+      # build compiles without link-time optimisation, and there GCC's
+      # -O3 reports -Warray-bounds / -Wstringop-overflow false positives
+      # in code the top-level builds, which hold every first-party warning
+      # to an error, compile for LTO. This job checks the subproject build,
+      # not the warnings.
+      - name: Configure
+        shell: bash
+        run: |
+          generator_args=()
+          if [ -n "${{ matrix.generator }}" ]; then
+            generator_args=(-G "${{ matrix.generator }}")
+          fi
+          cmake -S tests/consumer -B build-consumer \
+            "${generator_args[@]}" \
+            -DCMAKE_BUILD_TYPE=Release \
+            ${{ matrix.cmake_args }}
+
+      - name: Build
+        shell: bash
+        run: cmake --build build-consumer --config Release --parallel 4
+
+      - name: Run
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${{ matrix.executable }}" --help > consumer-help.txt
+          grep -q -- "--project" consumer-help.txt
+          if [ -e Binaries ]; then
+            echo "The subproject build wrote to the engine's Binaries/" >&2
+            exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
   # comment-artifacts: on pull requests, post (or update) a sticky comment
   # linking to the workflow run summary where the uploaded Debug/Release
   # artifacts can be downloaded. Gated on successful build.
