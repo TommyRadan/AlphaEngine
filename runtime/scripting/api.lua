@@ -474,7 +474,7 @@ function audio_source:stop() end
 ---@field size? vec2 pixels, 100 by 100 by default
 
 ---@class label_props: widget_props
----@field font string|asset a TrueType font's VFS path or a font asset
+---@field font? string|asset a TrueType font's VFS path or a font asset; the engine's built-in font (engine:/fonts/DejaVuSans-ascii.ttf) by default
 ---@field font_size? number pixels, 16 by default
 ---@field text? string
 
