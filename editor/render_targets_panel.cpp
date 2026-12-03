@@ -139,21 +139,14 @@ namespace editor
         }
         m_render_target_selected = std::clamp(m_render_target_selected, 0, static_cast<int>(slots.size()) - 1);
 
-        // Resolved (and registered / pruned) every frame regardless of
-        // whether the window is open or collapsed, so the overlay
-        // renderer's registrations always track exactly the handles
-        // currently in play rather than whatever was last drawn.
-        std::vector<uint64_t> touched;
+        // Resolved every frame the panel is shown, whether the window is
+        // open or collapsed, so the overlay renderer keeps registered
+        // exactly the handles currently in play (show_texture).
         std::vector<rendering_engine::gpu::overlay_texture> resolved(slots.size());
         for (std::size_t i = 0; i < slots.size(); ++i)
         {
-            if (slots[i].texture.valid())
-            {
-                resolved[i] = m_overlay->texture(slots[i].texture);
-                touched.push_back(slots[i].texture.id);
-            }
+            resolved[i] = show_texture(slots[i].texture);
         }
-        m_overlay->retain_textures(touched);
 
         ImGui::SetNextWindowSize(ImVec2{420.0f, 380.0f}, ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Render Targets", &m_show.render_targets))

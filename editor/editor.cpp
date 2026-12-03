@@ -132,6 +132,10 @@ namespace editor
             {
                 m_rehearsal_frame = 0;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_ASSET_REHEARSAL").has_value())
+            {
+                m_asset_rehearsal_frame = 0;
+            }
             m_show.assets = true;
             LOG_INF("editor: standalone editor initialised, in edit mode");
             return;
@@ -207,6 +211,8 @@ namespace editor
         m_play = play_session{};
         m_edit_history = command_stack{};
         m_assets = asset_browser_state{};
+        release_thumbnails();
+        m_shown_textures.clear();
         LOG_INF("editor: ImGui overlay shut down");
     }
 
@@ -290,8 +296,10 @@ namespace editor
             // before the dockspace fills what is left.
             draw_main_menu();
             ensure_scene_view();
+            update_thumbnails();
             handle_edit_shortcuts();
             rehearse_play();
+            rehearse_assets();
         }
         // A selection in the trash was deleted.
         if (const runtime::node *selected = m_selection.get(), *trash = m_edits.trash.get();
@@ -322,6 +330,7 @@ namespace editor
         draw_gizmo(dockspace_id);
         if (m_mode == editor_mode::standalone)
         {
+            handle_viewport_drop(dockspace_id);
             draw_document_popups();
         }
         if (m_show.demo)
@@ -330,6 +339,10 @@ namespace editor
         }
         // An edit the panels finished this frame becomes a command.
         commit_edits(false);
+        // The overlay renderer keeps registered exactly the textures the
+        // panels draw this frame.
+        m_overlay->retain_textures(m_shown_textures);
+        m_shown_textures.clear();
     }
 
     std::unique_ptr<runtime::overlay> create_overlay()

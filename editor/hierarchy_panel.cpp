@@ -91,7 +91,8 @@ namespace editor
     } // namespace
 
     // A node's row as a drag source (its handle), and as a drop target
-    // that moves the dragged node under it, last, through the history.
+    // that moves the dragged node under it, last, through the history, or
+    // places an asset dragged from the Assets panel under it.
     void editor_layer::draw_node_drag_and_drop(runtime::node& node)
     {
         if (node.parent() != nullptr && ImGui::BeginDragDropSource())
@@ -100,6 +101,12 @@ namespace editor
             ImGui::SetDragDropPayload(k_node_payload, &handle, sizeof(handle));
             ImGui::TextUnformatted(node.name().empty() ? "(unnamed)" : node.name().c_str());
             ImGui::EndDragDropSource();
+        }
+        // An asset dragged from the Assets panel is placed under the node.
+        if (const auto dropped = accept_asset_drop(); dropped.has_value())
+        {
+            place_asset(dropped->first, node);
+            return;
         }
         if (!ImGui::BeginDragDropTarget())
         {
