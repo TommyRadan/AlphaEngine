@@ -40,6 +40,14 @@ function(alpha_module_include_only target)
     set_property(TARGET ${target} PROPERTY ALPHA_MODULE_INCLUDE_ONLY ${ARGN})
 endfunction()
 
+# Declares that a target that is not a module passes on to the code that
+# links it the headers of the given modules, which it links privately: the
+# shared engine (alpha_engine_shared), whose dependents see the modules'
+# headers as through alpha_app.
+function(alpha_include_interface target)
+    set_property(TARGET ${target} PROPERTY ALPHA_INCLUDE_INTERFACE ${ARGN})
+endfunction()
+
 # Adds the include check of every recorded module: a <module>_include_check
 # target that the module depends on, and that reruns whenever one of the
 # module's sources changes. Call once, after every module's sources and
@@ -61,6 +69,10 @@ function(alpha_add_module_include_checks)
                 # An interface library that is not a module, such as the
                 # public API (alpha_api), passes its links on.
                 list(APPEND followed ${dependency})
+                get_target_property(include_interface ${dependency} ALPHA_INCLUDE_INTERFACE)
+                if(include_interface)
+                    list(APPEND pending ${include_interface})
+                endif()
                 get_target_property(type ${dependency} TYPE)
                 get_target_property(aliased ${dependency} ALIASED_TARGET)
                 if(type STREQUAL "INTERFACE_LIBRARY" AND NOT aliased AND NOT dependency MATCHES "::")

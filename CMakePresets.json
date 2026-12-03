@@ -84,6 +84,18 @@
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++"
             }
+        },
+        {
+            "name": "shared",
+            "inherits": "linux",
+            "displayName": "Debug, GCC, the engine as one shared library (build-shared/)",
+            "binaryDir": "${sourceDir}/build-shared",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++",
+                "ALPHAENGINE_SHARED": "ON"
+            }
         }
     ],
     "buildPresets": [
@@ -110,6 +122,11 @@
         {
             "name": "release",
             "configurePreset": "release",
+            "targets": ["AlphaEngine"]
+        },
+        {
+            "name": "shared",
+            "configurePreset": "shared",
             "targets": ["AlphaEngine"]
         }
     ]
