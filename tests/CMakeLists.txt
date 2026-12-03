@@ -91,6 +91,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/texture_residency_tests.cpp
     rendering_engine/transient_aliasing_tests.cpp
     rendering_engine/ui_clip_tests.cpp
+    rendering_engine/ui_document_tests.cpp
     rendering_engine/ui_layout_tests.cpp
     rendering_engine/ui_paint_order_tests.cpp
     rendering_engine/upload_ring_tests.cpp
