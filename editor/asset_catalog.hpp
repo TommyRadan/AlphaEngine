@@ -39,6 +39,7 @@ namespace editor
         model,
         scene,
         prefab,
+        ui,
         script,
         audio,
         font,

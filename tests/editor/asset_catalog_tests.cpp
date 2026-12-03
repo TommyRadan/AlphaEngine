@@ -50,6 +50,7 @@ TEST_CASE("asset catalog: an entry's kind follows its importer, and a folder is 
     CHECK(editor::kind_of_importer("texture") == editor::asset_kind::texture);
     CHECK(editor::kind_of_importer("model") == editor::asset_kind::model);
     CHECK(editor::kind_of_importer("audio") == editor::asset_kind::audio);
+    CHECK(editor::kind_of_importer("ui") == editor::asset_kind::ui);
     CHECK(editor::kind_of_importer("") == editor::asset_kind::other);
     editor::folder_entry folder;
     folder.is_folder = true;
