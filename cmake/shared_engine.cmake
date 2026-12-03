@@ -43,7 +43,11 @@
 # game's executable there. On Linux and macOS the
 # build tree's executables find it through the RPATH CMake gives them,
 # and an install through $ORIGIN / @loader_path (cmake/packaging.cmake).
-
+#
+# After every link the exported symbols are checked
+# (cmake/check_exports.cmake): the build fails on a symbol outside the
+# engine's namespaces (a third-party library's or the standard library's)
+# and reports how many the library exports.
 
 include(GenerateExportHeader)
 
@@ -193,3 +197,25 @@ else()
     endif()
     set_property(TARGET alpha_engine_shared APPEND PROPERTY LINK_DEPENDS "${alpha_export_file}")
 endif()
+
+# The exported symbols, checked after every link (cmake/check_exports.cmake).
+if(MSVC)
+    get_filename_component(alpha_linker_directory "${CMAKE_LINKER}" DIRECTORY)
+    find_program(ALPHAENGINE_DUMPBIN dumpbin HINTS "${alpha_linker_directory}" REQUIRED)
+    set(alpha_exports_tool "${ALPHAENGINE_DUMPBIN}")
+    set(alpha_exports_format pe)
+elseif(APPLE)
+    set(alpha_exports_tool "${CMAKE_NM}")
+    set(alpha_exports_format macho)
+else()
+    set(alpha_exports_tool "${CMAKE_NM}")
+    set(alpha_exports_format elf)
+endif()
+add_custom_command(TARGET alpha_engine_shared POST_BUILD
+    COMMAND ${CMAKE_COMMAND}
+        "-DLIBRARY=$<TARGET_FILE:alpha_engine_shared>"
+        "-DTOOL=${alpha_exports_tool}"
+        -DFORMAT=${alpha_exports_format}
+        -P ${PROJECT_SOURCE_DIR}/cmake/check_exports.cmake
+    COMMENT "Checking the symbols the shared engine exports"
+    VERBATIM)
