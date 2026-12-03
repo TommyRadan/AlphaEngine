@@ -16,6 +16,8 @@
 #include <string>
 #include <string_view>
 
+#include <core/export.hpp>
+
 namespace core
 {
     /**
@@ -28,7 +30,7 @@ namespace core
      * (@ref to_string), which @ref parse reads back; that is how files store
      * it.
      */
-    struct guid
+    struct ALPHA_API guid
     {
         uint64_t high{0};
         uint64_t low{0};

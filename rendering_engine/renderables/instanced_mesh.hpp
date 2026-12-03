@@ -12,6 +12,7 @@
 
 #include <assets/color.hpp>
 #include <assets/vertex.hpp>
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
@@ -44,7 +45,7 @@ namespace rendering_engine
     // instances carry world transforms, so the proxy's own placement is
     // ignored. It must be fronted by an @ref instanced_material; pass that
     // material to the constructor.
-    struct instanced_mesh : public mesh_source
+    struct ALPHA_API instanced_mesh : public mesh_source
     {
         // @p mat is non-owning and is expected to be an
         // @ref instanced_material. @p instance_count is the initial

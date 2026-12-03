@@ -61,6 +61,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
 
@@ -108,7 +109,7 @@ namespace rendering_engine
     };
 
     /// What @ref compile_frame_graph decided, index for index with its input.
-    struct compiled_graph
+    struct ALPHA_API compiled_graph
     {
         /// The transients the passes that run create, in the order they are created.
         std::vector<graph_transient> transients;
@@ -132,7 +133,8 @@ namespace rendering_engine
      *        the resources valid at frame start that the frame outputs
      *        into. See the file comment for the rules.
      */
-    compiled_graph compile_frame_graph(std::span<const graph_pass> passes, std::span<const std::string> imported);
+    ALPHA_API compiled_graph compile_frame_graph(std::span<const graph_pass> passes,
+                                                 std::span<const std::string> imported);
 
     /// Where an allocated transient lives, for @ref format_frame_graph.
     struct transient_placement
@@ -152,7 +154,7 @@ namespace rendering_engine
      *        that end the frame, then every transient with its lifetime and,
      *        when @p placements names it, its extent and place in a heap.
      */
-    std::string format_frame_graph(const compiled_graph& graph,
-                                   std::span<const std::string> pass_names,
-                                   std::span<const transient_placement> placements = {});
+    ALPHA_API std::string format_frame_graph(const compiled_graph& graph,
+                                             std::span<const std::string> pass_names,
+                                             std::span<const transient_placement> placements = {});
 } // namespace rendering_engine

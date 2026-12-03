@@ -16,6 +16,7 @@
 #include <span>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/draw_records.hpp>
@@ -130,7 +131,7 @@ namespace rendering_engine
      * per frame, so no pass writes GPU memory while it builds its draws, and
      * are released once their proxy is gone.
      */
-    class mesh_draw_builder
+    class ALPHA_API mesh_draw_builder
     {
     public:
         mesh_draw_builder() = default;

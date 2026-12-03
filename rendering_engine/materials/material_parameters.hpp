@@ -49,6 +49,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -67,13 +68,13 @@ namespace rendering_engine
     };
 
     /** @brief The byte size of a @p type value. */
-    uint32_t material_parameter_size(material_parameter_type type);
+    ALPHA_API uint32_t material_parameter_size(material_parameter_type type);
 
     /** @brief The std140 (and std430) base alignment of a @p type member: a @c float3 aligns like a @c float4. */
-    uint32_t material_parameter_alignment(material_parameter_type type);
+    ALPHA_API uint32_t material_parameter_alignment(material_parameter_type type);
 
     /** @brief The HLSL spelling of @p type: @c "float4", @c "uint", ... */
-    const char* material_parameter_type_name(material_parameter_type type);
+    ALPHA_API const char* material_parameter_type_name(material_parameter_type type);
 
     /** @brief One parameter of a template, as the game declares it. */
     struct material_parameter
@@ -121,7 +122,7 @@ namespace rendering_engine
     };
 
     /** @brief The parameter block of a template: its members in declaration order and its size. */
-    struct material_parameter_layout
+    struct ALPHA_API material_parameter_layout
     {
         std::vector<material_parameter_member> members;
 
@@ -137,13 +138,13 @@ namespace rendering_engine
      *        (each member at the next multiple of its base alignment), which
      *        is what the block @ref material_declaration_defines declares.
      */
-    material_parameter_layout layout_material_parameters(const std::vector<material_parameter>& parameters);
+    ALPHA_API material_parameter_layout layout_material_parameters(const std::vector<material_parameter>& parameters);
 
     /**
      * @brief The block's default values: @ref material_parameter_layout::size
      *        bytes with every member's default at its offset.
      */
-    std::vector<std::byte> material_parameter_defaults(const material_parameter_layout& layout);
+    ALPHA_API std::vector<std::byte> material_parameter_defaults(const material_parameter_layout& layout);
 
     /** @brief The most texture slots a template may declare. */
     constexpr uint32_t max_material_texture_slots = 9;
@@ -163,10 +164,10 @@ namespace rendering_engine
      *        number never collides with another group's (its sampler sits
      *        at the binding plus @c gpu::shader_bindings::sampler_offset).
      */
-    uint32_t material_texture_binding(uint32_t index);
+    ALPHA_API uint32_t material_texture_binding(uint32_t index);
 
     /** @brief Whether @p name can name a parameter, slot or keyword: an identifier, not reserved. */
-    bool valid_material_identifier(std::string_view name);
+    ALPHA_API bool valid_material_identifier(std::string_view name);
 
     /**
      * @brief Why a template's declarations cannot be used, or nothing when
@@ -174,23 +175,24 @@ namespace rendering_engine
      *        keywords, a keyword that clashes with an engine one, or a
      *        slot's keyword that names no keyword.
      */
-    std::optional<std::string> validate_material_declarations(const std::vector<material_parameter>& parameters,
-                                                              const std::vector<material_texture_slot>& textures,
-                                                              const std::vector<std::string>& keywords);
+    ALPHA_API std::optional<std::string>
+    validate_material_declarations(const std::vector<material_parameter>& parameters,
+                                   const std::vector<material_texture_slot>& textures,
+                                   const std::vector<std::string>& keywords);
 
     /**
      * @brief The @c uint4 words of an instance record that hold the
      *        texture and sampler indices of @p texture_count slots, two per
      *        slot; at least one, so the record is a multiple of 16 bytes.
      */
-    uint32_t material_record_texture_words(std::size_t texture_count);
+    ALPHA_API uint32_t material_record_texture_words(std::size_t texture_count);
 
     /**
      * @brief The size of an instance's record for a template drawing by
      *        index: the parameter block (@ref material_parameter_layout::size),
      *        then @ref material_record_texture_words words of indices.
      */
-    uint32_t material_record_size(const material_parameter_layout& layout, std::size_t texture_count);
+    ALPHA_API uint32_t material_record_size(const material_parameter_layout& layout, std::size_t texture_count);
 
     /**
      * @brief The defines a template with these declarations compiles both
@@ -202,7 +204,7 @@ namespace rendering_engine
      *        by index, @c AE_MATERIAL_TEXTURE_WORDS and each slot's index as
      *        @c AE_MATERIAL_TEXTURE_<name>.
      */
-    gpu::shader_defines material_declaration_defines(const material_parameter_layout& layout,
-                                                     const std::vector<material_texture_slot>& textures,
-                                                     uint32_t material_set);
+    ALPHA_API gpu::shader_defines material_declaration_defines(const material_parameter_layout& layout,
+                                                               const std::vector<material_texture_slot>& textures,
+                                                               uint32_t material_set);
 } // namespace rendering_engine

@@ -12,6 +12,7 @@
 #include <memory>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/string_id.hpp>
 
 namespace rendering_engine
@@ -76,7 +77,7 @@ namespace runtime
      *
      * Main-thread-only.
      */
-    struct scene_manager
+    struct ALPHA_API scene_manager
     {
         /**
          * @brief Constructs the persistent scene, wired to feed @p world.

@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <optional>
 
+#include <core/export.hpp>
+
 namespace core
 {
     /** @brief The sample format and the data chunk of a WAV file. */
@@ -48,13 +50,13 @@ namespace core
      *        of its @c data chunk. A data chunk whose stated size runs past
      *        the file is taken as it is; the caller knows the file's size.
      */
-    std::optional<wav_layout> read_wav_layout(const std::byte* bytes, std::size_t size);
+    ALPHA_API std::optional<wav_layout> read_wav_layout(const std::byte* bytes, std::size_t size);
 
     /**
      * @brief Whether a stream can convert samples of @p layout: mono or
      *        stereo 16-bit integer or 32-bit float PCM.
      */
-    bool wav_streamable(const wav_layout& layout);
+    ALPHA_API bool wav_streamable(const wav_layout& layout);
 
     /**
      * @brief Converts @p frames frames of @p layout's samples at @p data to
@@ -62,5 +64,6 @@ namespace core
      *        mono sample on both channels. @p layout must be
      *        @ref wav_streamable.
      */
-    void convert_wav_frames(const std::byte* data, std::size_t frames, const wav_layout& layout, float* out) noexcept;
+    ALPHA_API void
+    convert_wav_frames(const std::byte* data, std::size_t frames, const wav_layout& layout, float* out) noexcept;
 } // namespace core

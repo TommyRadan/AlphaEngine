@@ -17,6 +17,7 @@
 
 #include <assets/color.hpp>
 #include <assets/image.hpp>
+#include <core/export.hpp>
 
 namespace assets
 {
@@ -73,7 +74,7 @@ namespace assets
      * A colour family counts only when both its unorm and its sRGB form
      * sample, so the loader never has to give up on the colour space.
      */
-    struct compressed_format_support
+    struct ALPHA_API compressed_format_support
     {
         bool bc1{false};
         bool bc3{false};
@@ -114,7 +115,7 @@ namespace assets
     };
 
     /** @brief Whether @p path names a KTX2 container, by its @c .ktx2 extension (in any case). */
-    bool is_ktx2_path(const std::filesystem::path& path);
+    ALPHA_API bool is_ktx2_path(const std::filesystem::path& path);
 
     /**
      * @brief Decodes the texture file @p path, read through the VFS.
@@ -125,8 +126,9 @@ namespace assets
      * @c std::runtime_error (after logging) when the file cannot be read or
      * decoded.
      */
-    decoded_texture
-    decode_texture_file(const std::filesystem::path& path, color_space space, const compressed_format_support& support);
+    ALPHA_API decoded_texture decode_texture_file(const std::filesystem::path& path,
+                                                  color_space space,
+                                                  const compressed_format_support& support);
 
     /**
      * @brief Decodes a texture file already read into memory: @p size bytes
@@ -137,11 +139,11 @@ namespace assets
      * has read the file. Throws @c std::runtime_error (after logging) when
      * the bytes cannot be decoded.
      */
-    decoded_texture decode_texture_bytes(const std::byte* bytes,
-                                         std::size_t size,
-                                         const std::filesystem::path& path,
-                                         color_space space,
-                                         const compressed_format_support& support);
+    ALPHA_API decoded_texture decode_texture_bytes(const std::byte* bytes,
+                                                   std::size_t size,
+                                                   const std::filesystem::path& path,
+                                                   color_space space,
+                                                   const compressed_format_support& support);
 
     /**
      * @brief Decodes the KTX2 container in @p bytes (@p size bytes, named
@@ -164,9 +166,9 @@ namespace assets
      * single-level compressed one stays single-level. Throws
      * @c std::runtime_error (after logging) on failure.
      */
-    decoded_texture decode_ktx2(const std::byte* bytes,
-                                std::size_t size,
-                                color_space space,
-                                const compressed_format_support& support,
-                                const std::string& label);
+    ALPHA_API decoded_texture decode_ktx2(const std::byte* bytes,
+                                          std::size_t size,
+                                          color_space space,
+                                          const compressed_format_support& support,
+                                          const std::string& label);
 } // namespace assets

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <assets/color.hpp>
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/ui_material.hpp>
@@ -60,7 +61,7 @@ namespace rendering_engine::ui
      * created earlier. The textures it draws are borrowed: each must stay
      * alive until the quads using it are cleared and captured again.
      */
-    struct sprite_batch : public element
+    struct ALPHA_API sprite_batch : public element
     {
         // @p mat is the ui material the quads draw with (not owned; the
         // renderer's lives until renderer::quit).

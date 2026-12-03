@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <assets/image.hpp>
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 
@@ -30,7 +31,7 @@ namespace rendering_engine
      *        face-local @p u, @p v in [0, 1]: the Vulkan cube-map convention
      *        @ref environment_probe samples with.
      */
-    core::math::vec3 cube_face_direction(int face, float u, float v);
+    ALPHA_API core::math::vec3 cube_face_direction(int face, float u, float v);
 
     // The pre-integrated image-based-lighting set derived from a single
     // cube-map background — the payload of the scene's environment
@@ -57,7 +58,7 @@ namespace rendering_engine
     // destructor, so an @ref environment_probe must outlive every pass and
     // material that binds its textures. Build it once (the convolutions are not cheap) and keep
     // it alive for the scene's lifetime.
-    struct environment_probe
+    struct ALPHA_API environment_probe
     {
         // Build from six HDR cube faces in @c gpu::cube_face order
         // (+X, -X, +Y, -Y, +Z, -Z). Each face is @p face_size *

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <assets/vertex.hpp>
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/renderables/mesh_source.hpp>
@@ -44,7 +45,7 @@ namespace rendering_engine
     // uploaded; a @c segments line draws its vertices directly, two per
     // segment. Every change uploads the geometry again, as a private
     // @ref mesh_asset the line alone draws.
-    struct line_mesh : public mesh_source
+    struct ALPHA_API line_mesh : public mesh_source
     {
         // The material is non-owning; it is typically a
         // @ref line_material (its pipeline must bake line topology)

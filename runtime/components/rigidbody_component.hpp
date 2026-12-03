@@ -10,6 +10,7 @@
 
 #include <memory>
 
+#include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/physics/physics_body.hpp>
 
@@ -43,7 +44,7 @@ namespace runtime
      * its pool). Disabling the node takes the body out of the simulation;
      * destroying the node or removing the component destroys it.
      */
-    struct rigidbody_component
+    struct ALPHA_API rigidbody_component
     {
         /** @brief A dynamic body of 1 kg with the default material. */
         rigidbody_component();

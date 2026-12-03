@@ -14,13 +14,14 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/ui_clip.hpp>
 
 namespace rendering_engine::ui
 {
     /** @brief An axis-aligned rect in UI pixels. */
-    struct rect
+    struct ALPHA_API rect
     {
         core::math::vec2 min{0.0f, 0.0f};
         core::math::vec2 max{0.0f, 0.0f};
@@ -66,7 +67,7 @@ namespace rendering_engine::ui
      * instead of baking pixels: a top-level element follows the drawable
      * through a resize without being rebuilt.
      */
-    struct layout_rect
+    struct ALPHA_API layout_rect
     {
         core::math::vec2 anchor_min{0.0f, 0.0f};
         core::math::vec2 anchor_max{0.0f, 0.0f};
@@ -128,8 +129,8 @@ namespace rendering_engine::ui
         bool contains(const rect& parent, const core::math::vec2& point) const;
     };
 
-    bool operator==(const layout_rect& a, const layout_rect& b);
-    bool operator!=(const layout_rect& a, const layout_rect& b);
+    ALPHA_API bool operator==(const layout_rect& a, const layout_rect& b);
+    ALPHA_API bool operator!=(const layout_rect& a, const layout_rect& b);
 
     /**
      * @brief Converts @p point from window coordinates (logical points,
@@ -138,13 +139,13 @@ namespace rendering_engine::ui
      *        @p pixel_size pixels large. A degenerate window maps nothing
      *        and returns @p point unchanged.
      */
-    core::math::vec2 window_to_pixels(const core::math::vec2& point,
-                                      const core::math::vec2& window_size,
-                                      const core::math::vec2& pixel_size);
+    ALPHA_API core::math::vec2 window_to_pixels(const core::math::vec2& point,
+                                                const core::math::vec2& window_size,
+                                                const core::math::vec2& pixel_size);
 
     /**
      * @brief A drawable @p pixel_size pixels large as a UI rect, (0, 0) to
      *        @p pixel_size: the parent of every top-level element.
      */
-    rect drawable_rect(const core::math::vec2& pixel_size);
+    ALPHA_API rect drawable_rect(const core::math::vec2& pixel_size);
 } // namespace rendering_engine::ui

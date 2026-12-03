@@ -27,6 +27,7 @@
 #include <optional>
 
 #include <app/project.hpp>
+#include <core/export.hpp>
 #include <runtime/game_module.hpp>
 
 namespace app
@@ -67,7 +68,7 @@ namespace app
      *
      * One application runs at a time, on the main thread.
      */
-    class application
+    class ALPHA_API application
     {
     public:
         /**

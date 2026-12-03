@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/curve.hpp>
 #include <core/math/math.hpp>
 #include <runtime/animation/skeleton.hpp>
@@ -43,7 +44,7 @@ namespace runtime::animation
      * clip's @ref duration is its latest key; sampling past it holds the
      * last keys, and looping is the player's business.
      */
-    struct animation_clip
+    struct ALPHA_API animation_clip
     {
         animation_clip() = default;
         animation_clip(std::string name, std::vector<joint_track> tracks);

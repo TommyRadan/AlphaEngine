@@ -7,6 +7,7 @@
 #include <memory>
 
 #include <assets/color.hpp>
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -63,7 +64,7 @@ namespace rendering_engine
     // colour, straight alpha, depth off. The per-draw bind group at slot
     // 1 carries the one sampled texture: an image or @ref white_texture
     // for a flat colour, or a glyph cache page for distance-field text.
-    struct ui_material : public material
+    struct ALPHA_API ui_material : public material
     {
         // Binding of the UiFrame block in the ui pass's per-frame group (set 0).
         static constexpr uint32_t frame_binding = 0;

@@ -28,6 +28,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_graph.hpp>
@@ -35,7 +36,7 @@
 namespace rendering_engine
 {
     /// The frame graph's transient textures on a device; see the file comment.
-    class transient_pool
+    class ALPHA_API transient_pool
     {
     public:
         /// One allocated transient: what the graph declared, and where it lives.
@@ -117,7 +118,7 @@ namespace rendering_engine
      *        creates the transient: rebuilt whenever the graph hands the
      *        pass a new texture (a resize, a change to the list).
      */
-    class transient_target
+    class ALPHA_API transient_target
     {
     public:
         /**

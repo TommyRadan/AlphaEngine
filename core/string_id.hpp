@@ -31,6 +31,7 @@
 #include <string>
 #include <string_view>
 
+#include <core/export.hpp>
 #include <core/hash.hpp>
 
 namespace core
@@ -43,7 +44,7 @@ namespace core
      * (@c node.find("sun")). A default-constructed id is the empty string and
      * interns nothing.
      */
-    struct string_id
+    struct ALPHA_API string_id
     {
         /** @brief The empty string. */
         constexpr string_id() noexcept = default;

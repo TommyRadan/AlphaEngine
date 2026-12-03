@@ -20,6 +20,7 @@
 #include <optional>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/ray.hpp>
 #include <core/math/vec3.hpp>
@@ -112,7 +113,7 @@ namespace runtime::physics
      * every frame while its Helpers panel's Physics toggle is on. The world
      * itself does not depend on the renderer.
      */
-    struct world
+    struct ALPHA_API world
     {
         world();
         ~world();

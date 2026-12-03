@@ -76,6 +76,8 @@
 #include <utility>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace rendering_engine::gpu
 {
     /**
@@ -241,7 +243,7 @@ namespace rendering_engine::gpu
      * image); a texture and a buffer never share a key. The tracker is
      * recorded on one thread. See the file comment for the rules.
      */
-    class resource_state_tracker
+    class ALPHA_API resource_state_tracker
     {
     public:
         explicit resource_state_tracker(queue_kind queue = queue_kind::graphics) noexcept;

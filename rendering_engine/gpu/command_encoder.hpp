@@ -19,6 +19,7 @@
 #include <memory>
 #include <span>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
@@ -34,7 +35,7 @@ namespace rendering_engine::gpu
         resource_state state{resource_state::shader_read};
     };
 
-    struct render_pass_encoder
+    struct ALPHA_API render_pass_encoder
     {
         // Out-of-line virtual destructor: pins the vtable and
         // typeinfo to @c command_encoder.cpp.
@@ -200,7 +201,7 @@ namespace rendering_engine::gpu
         virtual void end() = 0;
     };
 
-    struct compute_pass_encoder
+    struct ALPHA_API compute_pass_encoder
     {
         // Out-of-line virtual destructor: pins the vtable and
         // typeinfo to @c command_encoder.cpp.
@@ -230,7 +231,7 @@ namespace rendering_engine::gpu
         virtual void end() = 0;
     };
 
-    struct command_encoder
+    struct ALPHA_API command_encoder
     {
         // Out-of-line virtual destructor: pins the vtable and
         // typeinfo to @c command_encoder.cpp.

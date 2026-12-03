@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/string_id.hpp>
 #include <runtime/component.hpp>
 #include <runtime/node.hpp>
@@ -88,7 +89,7 @@ namespace runtime
      * spawn a node with its components and behaviour in one go (see
      * @ref create_node); what it adds first runs on the next walk.
      */
-    struct scene
+    struct ALPHA_API scene
     {
         /**
          * @brief RAII marker for a traversal in progress.
@@ -100,7 +101,7 @@ namespace runtime
          * true and the node's immediate structural APIs refuse (debug) or
          * defer (release). Nesting is fine; a null scene makes it a no-op.
          */
-        struct traversal_scope
+        struct ALPHA_API traversal_scope
         {
             explicit traversal_scope(scene* scene) noexcept;
             ~traversal_scope();

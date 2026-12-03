@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/sphere.hpp>
@@ -21,7 +22,7 @@ namespace core::math
      * The @c near_p / @c far_p suffixes avoid the @c near / @c far
      * macros that some Windows headers still define.
      */
-    struct frustum
+    struct ALPHA_API frustum
     {
         enum plane_index
         {
