@@ -161,7 +161,8 @@ namespace assets
 
     /**
      * @brief Writes @p records as an asset manifest (see the file comment)
-     *        to @p path; false, with an error logged, when it cannot.
+     *        to @p path, creating the directory it goes in; false, with an
+     *        error logged, when it cannot.
      */
     ALPHA_API bool write_asset_manifest(const std::filesystem::path& path, const std::vector<asset_record>& records);
 

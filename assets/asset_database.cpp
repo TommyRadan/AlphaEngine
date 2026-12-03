@@ -298,6 +298,10 @@ namespace assets
         document["version"] = k_manifest_version;
         document["assets"] = std::move(entries);
         const std::string text = document.dump(4) + "\n";
+        // The directory may not exist yet: a cook of content that holds no
+        // asset writes nothing else into it.
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
         std::string error;
         if (!core::os::write_file(path, text.data(), text.size(), &error))
         {
