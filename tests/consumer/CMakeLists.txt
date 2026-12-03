@@ -118,7 +118,8 @@ if(NOT IS_DIRECTORY "${consumer_engine_content}")
     message(FATAL_ERROR "AlphaEngine::Engine names no engine content directory (got '${consumer_engine_content}')")
 endif()
 
-foreach(command IN ITEMS alpha_add_game alpha_add_game_module alpha_package_game)
+foreach(command IN ITEMS alpha_add_game alpha_add_game_module alpha_package_game alpha_target_settings
+    alpha_windows_manifest)
     if(NOT COMMAND ${command})
         message(FATAL_ERROR "The engine defines no ${command}()")
     endif()

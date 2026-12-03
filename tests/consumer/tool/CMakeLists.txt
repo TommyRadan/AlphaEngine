@@ -37,7 +37,9 @@ add_executable(alpha_consumer_tool_tests src/tool_tests.cpp)
 target_link_libraries(alpha_consumer_tool_tests PRIVATE consumer_tool)
 alpha_windows_manifest(alpha_consumer_tool_tests)
 
-# The engine's warnings hold for the tool's code as for its own.
-foreach(target IN ITEMS consumer_tool alpha_consumer_tool alpha_consumer_tool_tests)
+# The engine's warnings hold for the tool's code as for its own: the
+# executable alpha_add_game() defines takes them, and the tool's other
+# targets take them here.
+foreach(target IN ITEMS consumer_tool alpha_consumer_tool_tests)
     alpha_target_settings(${target})
 endforeach()

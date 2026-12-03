@@ -343,58 +343,11 @@ if(ALPHAENGINE_WITH_D3D12)
     target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_DXIL)
 endif()
 
-# Compiler settings every first-party target shares: libc++ under Clang,
-# and the compiler warnings: -Wall -Wextra and a few more on GCC / Clang,
-# /W4 on MSVC. -Wformat=2 checks every LOG_* call site's conversions
-# against its arguments through the printf-format attribute
-# core::logging::message carries on GCC / Clang (ALPHAENGINE_PRINTF_FORMAT
-# in core/log.hpp); MSVC has no equivalent outside /analyze. The fetched
-# dependencies are not configured through alpha_target_settings and keep
-# their own flags. ALPHAENGINE_WARNINGS_AS_ERRORS turns every warning
-# into an error (-Werror, /WX); CI builds with it on, so a new warning
-# fails the job.
-option(ALPHAENGINE_WARNINGS_AS_ERRORS "Treat compiler warnings in first-party targets as errors" OFF)
-
-function(alpha_target_settings target)
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
-        target_compile_options(${target} PRIVATE -stdlib=libc++)
-        target_link_options(${target} PRIVATE -stdlib=libc++)
-    endif()
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-        # /external:W0 silences the system (/external:I) headers of the
-        # fetched libraries. C4244 / C4267 (narrowing conversions) and
-        # C4456-C4459 (a declaration hiding another) are off, as GCC and
-        # Clang leave -Wconversion and -Wshadow off here.
-        # _CRT_SECURE_NO_WARNINGS drops C4996 for the portable C library
-        # calls (std::getenv, std::fopen) the code uses on every platform.
-        target_compile_options(${target} PRIVATE /W4 /external:W0 /wd4244 /wd4267 /wd4456 /wd4457 /wd4458 /wd4459)
-        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
-        # The DLL C runtime, whichever directory defines the target (a
-        # game's, too); see CMAKE_MSVC_RUNTIME_LIBRARY at the top. The
-        # value is spelled out: a function sees its caller's variables, and
-        # a game's directory, the engine's parent, lacks the engine's.
-        set_target_properties(${target} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
-        if(ALPHAENGINE_WARNINGS_AS_ERRORS)
-            target_compile_options(${target} PRIVATE /WX)
-        endif()
-    else()
-        # -Wmissing-field-initializers (part of -Wextra) is off: it also
-        # fires on a C++20 designated initializer that leaves members out,
-        # which value-initializes them by design.
-        target_compile_options(${target} PRIVATE
-            -Wall -Wextra -Wno-missing-field-initializers -Wformat=2 -Wnon-virtual-dtor -Woverloaded-virtual)
-        if(ALPHAENGINE_WARNINGS_AS_ERRORS)
-            target_compile_options(${target} PRIVATE -Werror)
-        endif()
-    endif()
-    # An executable exports its symbols (-rdynamic) outside Windows, so the
-    # crash handler's backtrace_symbols names engine functions rather than
-    # bare offsets into the binary.
-    get_target_property(alpha_target_type ${target} TYPE)
-    if(NOT WIN32 AND alpha_target_type STREQUAL "EXECUTABLE")
-        set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
-    endif()
-endfunction()
+# alpha_add_game() and the engine's compiler settings for a first-party
+# target, alpha_target_settings(), with ALPHAENGINE_WARNINGS_AS_ERRORS
+# (see cmake/AlphaEngineGame.cmake); every game and tool built on the
+# engine uses them, and the engine's own targets below take the settings.
+include(AlphaEngineGame)
 
 # Writes to <out_var> the compile options that put each of the given
 # directories on the include path as a system directory (-isystem,
@@ -444,18 +397,8 @@ foreach(target IN LISTS ALPHAENGINE_TARGETS)
     endif()
 endforeach()
 
-# Embeds platform/windows/alpha_engine.manifest, which makes UTF-8 the
-# process's active code page, in an executable an MSVC build links (a
-# game's executable gets it from alpha_add_game(); a tool's other
-# executables, its unit tests say, call this): the linker merges a .manifest source into the manifest it generates. A path
-# the engine converts itself goes through core::os's UTF-8 helpers on every
-# toolchain; the manifest covers the narrow-string file access left to the
-# C runtime and the third-party libraries.
-function(alpha_windows_manifest target)
-    if(MSVC)
-        target_sources(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/platform/windows/alpha_engine.manifest)
-    endif()
-endfunction()
+# The manifest alpha_windows_manifest() and alpha_add_game() embed in an
+# MSVC executable (see cmake/AlphaEngineGame.cmake).
 set_property(GLOBAL PROPERTY ALPHAENGINE_WINDOWS_MANIFEST "${PROJECT_SOURCE_DIR}/platform/windows/alpha_engine.manifest")
 # The include directory a game's table of precompiled shader variants
 # (alpha_add_game()) finds the engine header it includes in,
@@ -715,12 +658,9 @@ endif()
 # pinned release (see cmake/dxc.cmake).
 include(dxc)
 
-# alpha_add_game(), which defines a game's executable (see
-# cmake/AlphaEngineGame.cmake); every game built on the engine uses it.
-# It reads the configurations with the tools from this global property,
-# since it runs in the game's scope.
+# alpha_add_game() (included above) reads the configurations with the
+# tools from this global property, since it runs in the game's scope.
 set_property(GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED "${ALPHAENGINE_TOOLS_ENABLED}")
-include(AlphaEngineGame)
 # alpha_package_game(), the install rules and the zip package of a game
 # (see cmake/packaging.cmake).
 include(packaging)

@@ -93,16 +93,35 @@
 #   link, since Windows loads a DLL from the executable's directory; on
 #   Linux and macOS the executable finds the libraries through the RPATH
 #   CMake gives it.
-# - Outside Windows the executable exports its symbols (ENABLE_EXPORTS), so
-#   the crash handler's backtrace names functions; on MSVC it embeds the
-#   engine's manifest, which makes UTF-8 the process's code page
-#   (platform/windows/alpha_engine.manifest), and links the DLL C runtime
-#   (/MD), as the engine does.
+# - The executable and its table of shader variants take the engine's
+#   compiler settings, alpha_target_settings() below: the engine's
+#   warnings, errors with ALPHAENGINE_WARNINGS_AS_ERRORS, the DLL C runtime
+#   (/MD) on MSVC and, outside Windows, the executable's exported symbols
+#   (ENABLE_EXPORTS), so the crash handler's backtrace names functions. On
+#   MSVC it embeds the engine's manifest, which makes UTF-8 the process's
+#   code page (alpha_windows_manifest() below).
 # - With ALPHAENGINE_LTO on and supported, it is linked with link-time
 #   optimisation in Release, as the engine's libraries are compiled for it.
 #
-# Everything else about the target (its output directory, compile options,
-# install rules) is the game's own to set on <name> after the call.
+# Everything else about the target (its output directory, further compile
+# options, install rules) is the game's own to set on <name> after the
+# call.
+#
+# Two functions apply the same settings to a target alpha_add_game() does
+# not define, a library of the game's or a tool's, or a test executable.
+# They are part of the contract, defined here so that a game built against
+# an installed package has them as one built from the engine's sources
+# does:
+#
+# - alpha_target_settings(<target>), the engine's compiler settings for a
+#   first-party target: its warnings (-Wall -Wextra and the rest, /W4 on
+#   MSVC, errors with ALPHAENGINE_WARNINGS_AS_ERRORS), libc++ under Clang,
+#   the DLL C runtime on MSVC and the exported symbols of an executable
+#   outside Windows. It holds the target's code to the engine's warnings;
+#   what the code needs to compile and link comes with the contract
+#   targets alone.
+# - alpha_windows_manifest(<target>), the engine's manifest (UTF-8 as the
+#   process's code page) on an MSVC executable.
 #
 # The contract for tools. A tool — an editor such as AlphaEditor
 # (github.com/TommyRadan/AlphaEditor) — builds on the engine as a game
@@ -133,34 +152,102 @@
 #     target_sources(my_tool PRIVATE $<${tools}:panels.cpp>)
 #   The engine's C++ code tests the ALPHAENGINE_TOOLS definition, which
 #   the tools API carries.
-# - alpha_target_settings(<target>), the engine's compiler settings for a
-#   first-party target: its warnings (-Wall -Wextra and the rest, /W4 on
-#   MSVC, errors with ALPHAENGINE_WARNINGS_AS_ERRORS), libc++ under Clang
-#   and the exported symbols of an executable outside Windows. A tool calls
-#   it to hold its code to the engine's warnings; what the code needs to
-#   compile and link comes with the contract targets alone.
-# - alpha_windows_manifest(<target>), the engine's manifest (UTF-8 as the
-#   process's code page) on an MSVC executable that alpha_add_game() does
-#   not define.
+# - alpha_target_settings() and alpha_windows_manifest() (above) on the
+#   tool's targets that alpha_add_game() does not define: its library and
+#   its unit tests.
 
 # The Vulkan SDK's Khronos validation layer on Windows, which a tools build
 # of a game carries beside its executable: the manifest and the library it
-# names, from the SDK's Bin directory. Elsewhere the layer installed on the
-# system is the one the loader finds.
-if(WIN32)
-    set(alpha_game_vulkan_sdk_bins "")
+# names, from the SDK's Bin directory, found when the first game is
+# defined, once the engine has found the Vulkan SDK. Elsewhere the layer
+# installed on the system is the one the loader finds.
+function(_alpha_find_validation_layer)
+    if(NOT WIN32)
+        return()
+    endif()
+    set(vulkan_sdk_bins "")
     if(DEFINED ENV{VULKAN_SDK})
-        list(APPEND alpha_game_vulkan_sdk_bins "$ENV{VULKAN_SDK}/Bin")
+        list(APPEND vulkan_sdk_bins "$ENV{VULKAN_SDK}/Bin")
     endif()
     if(Vulkan_INCLUDE_DIR)
-        list(APPEND alpha_game_vulkan_sdk_bins "${Vulkan_INCLUDE_DIR}/../Bin")
+        list(APPEND vulkan_sdk_bins "${Vulkan_INCLUDE_DIR}/../Bin")
     endif()
     find_file(ALPHAENGINE_VALIDATION_LAYER_MANIFEST VkLayer_khronos_validation.json
-        PATHS ${alpha_game_vulkan_sdk_bins} NO_DEFAULT_PATH)
+        PATHS ${vulkan_sdk_bins} NO_DEFAULT_PATH)
     find_file(ALPHAENGINE_VALIDATION_LAYER_LIBRARY VkLayer_khronos_validation.dll
-        PATHS ${alpha_game_vulkan_sdk_bins} NO_DEFAULT_PATH)
+        PATHS ${vulkan_sdk_bins} NO_DEFAULT_PATH)
     mark_as_advanced(ALPHAENGINE_VALIDATION_LAYER_MANIFEST ALPHAENGINE_VALIDATION_LAYER_LIBRARY)
-endif()
+endfunction()
+
+# The compiler settings of a first-party target (see the contract above):
+# libc++ under Clang, and the compiler warnings: -Wall -Wextra and a few
+# more on GCC / Clang, /W4 on MSVC. -Wformat=2 checks every LOG_* call
+# site's conversions against its arguments through the printf-format
+# attribute core::logging::message carries on GCC / Clang
+# (ALPHAENGINE_PRINTF_FORMAT in core/log.hpp); MSVC has no equivalent
+# outside /analyze. The fetched dependencies are not configured through
+# alpha_target_settings and keep their own flags.
+# ALPHAENGINE_WARNINGS_AS_ERRORS turns every warning into an error
+# (-Werror, /WX); CI builds with it on, so a new warning fails the job.
+option(ALPHAENGINE_WARNINGS_AS_ERRORS "Treat compiler warnings in first-party targets as errors" OFF)
+
+function(alpha_target_settings target)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+        target_compile_options(${target} PRIVATE -stdlib=libc++)
+        target_link_options(${target} PRIVATE -stdlib=libc++)
+    endif()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        # /external:W0 silences the system (/external:I) headers of the
+        # fetched libraries. C4244 / C4267 (narrowing conversions) and
+        # C4456-C4459 (a declaration hiding another) are off, as GCC and
+        # Clang leave -Wconversion and -Wshadow off here.
+        # _CRT_SECURE_NO_WARNINGS drops C4996 for the portable C library
+        # calls (std::getenv, std::fopen) the code uses on every platform.
+        target_compile_options(${target} PRIVATE /W4 /external:W0 /wd4244 /wd4267 /wd4456 /wd4457 /wd4458 /wd4459)
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        # The DLL C runtime, whichever directory defines the target (a
+        # game's, too); see CMAKE_MSVC_RUNTIME_LIBRARY at the top of the
+        # root CMakeLists.txt. The value is spelled out: a function sees
+        # its caller's variables, and a game's directory, the engine's
+        # parent, lacks the engine's.
+        set_target_properties(${target} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+        if(ALPHAENGINE_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
+    else()
+        # -Wmissing-field-initializers (part of -Wextra) is off: it also
+        # fires on a C++20 designated initializer that leaves members out,
+        # which value-initializes them by design.
+        target_compile_options(${target} PRIVATE
+            -Wall -Wextra -Wno-missing-field-initializers -Wformat=2 -Wnon-virtual-dtor -Woverloaded-virtual)
+        if(ALPHAENGINE_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
+    endif()
+    # An executable exports its symbols (-rdynamic) outside Windows, so the
+    # crash handler's backtrace_symbols names engine functions rather than
+    # bare offsets into the binary.
+    get_target_property(target_type ${target} TYPE)
+    if(NOT WIN32 AND target_type STREQUAL "EXECUTABLE")
+        set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
+    endif()
+endfunction()
+
+# Embeds the engine's manifest (platform/windows/alpha_engine.manifest,
+# named by the ALPHAENGINE_WINDOWS_MANIFEST global property), which makes
+# UTF-8 the process's active code page, in an executable an MSVC build
+# links: the linker merges a .manifest source into the manifest it
+# generates. alpha_add_game() embeds it in a game's executable; a tool's
+# other executables, its unit tests say, call this. A path the engine
+# converts itself goes through core::os's UTF-8 helpers on every
+# toolchain; the manifest covers the narrow-string file access left to the
+# C runtime and the third-party libraries.
+function(alpha_windows_manifest target)
+    if(MSVC)
+        get_property(manifest GLOBAL PROPERTY ALPHAENGINE_WINDOWS_MANIFEST)
+        target_sources(${target} PRIVATE "${manifest}")
+    endif()
+endfunction()
 
 # The table of precompiled shader variants <name> links (see
 # alpha_add_game() above): compiled by alpha_shaderc from the engine's
@@ -208,6 +295,7 @@ function(_alpha_add_shader_table name game_variants content_root)
     # shared engine.
     target_include_directories(${name}_shader_table PRIVATE "${table_include}")
     target_link_libraries(${name}_shader_table PRIVATE AlphaEngine::Engine)
+    alpha_target_settings(${name}_shader_table)
     target_sources(${name} PRIVATE $<TARGET_OBJECTS:${name}_shader_table>)
 endfunction()
 
@@ -420,15 +508,8 @@ void app::register_modules(application& /*application*/) {}
         add_dependencies(${name} alpha_cook)
     endif()
 
-    if(NOT WIN32)
-        set_target_properties(${name} PROPERTIES ENABLE_EXPORTS ON)
-    endif()
-    if(MSVC)
-        get_property(manifest GLOBAL PROPERTY ALPHAENGINE_WINDOWS_MANIFEST)
-        target_sources(${name} PRIVATE "${manifest}")
-        # The DLL C runtime, as the engine's (see the root CMakeLists.txt).
-        set_target_properties(${name} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
-    endif()
+    alpha_target_settings(${name})
+    alpha_windows_manifest(${name})
     get_property(lto GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED)
     if(lto)
         set_property(TARGET ${name} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
@@ -448,6 +529,7 @@ void app::register_modules(application& /*application*/) {}
 
     # The run-time files of a tools build, copied after every link; a
     # configuration without the tools copies nothing (cmake -E true).
+    _alpha_find_validation_layer()
     get_property(tools GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED)
     set(copy "$<IF:${tools},copy_if_different,true>")
     get_property(dxc_library GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_FILE)
@@ -503,9 +585,10 @@ endfunction()
 #   <alpha/...> headers, both as a game's (alpha_add_game() above).
 # - It is compiled with hidden visibility, so it exports its entry point
 #   and nothing else, with link-time optimisation in Release where the
-#   game's executable has it, and on MSVC links the DLL C runtime, as the
-#   engine does: memory crosses between the library and the engine freely
-#   (core/CLAUDE.md).
+#   game's executable has it, and with the engine's compiler settings
+#   (alpha_target_settings() above), its warnings and, on MSVC, the DLL C
+#   runtime the engine links: memory crosses between the library and the
+#   engine freely (core/CLAUDE.md).
 # - It is written to CMAKE_RUNTIME_OUTPUT_DIRECTORY when the calling
 #   directory sets one, beside the executables that load it, where the
 #   application looks for a library a project names by its name alone.
@@ -546,9 +629,7 @@ function(alpha_add_game_module name)
     if(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
         set_target_properties(${name} PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
     endif()
-    if(MSVC)
-        set_target_properties(${name} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
-    endif()
+    alpha_target_settings(${name})
     get_property(lto GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED)
     if(lto)
         set_property(TARGET ${name} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
