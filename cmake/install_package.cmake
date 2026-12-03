@@ -4,8 +4,7 @@
 # The engine as an installed package, which a game finds with
 # find_package(AlphaEngine) instead of adding the engine's sources:
 #
-#   cmake -S <engine> -B build -DCMAKE_BUILD_TYPE=Release \
-#       -DALPHAENGINE_BUILD_SAMPLES=OFF -DALPHAENGINE_BUILD_TESTS=OFF
+#   cmake -S <engine> -B build -DCMAKE_BUILD_TYPE=Release -DALPHAENGINE_BUILD_TESTS=OFF
 #   cmake --build build
 #   cmake --install build --component sdk --prefix <package>
 #
@@ -15,10 +14,11 @@
 #   alpha_add_game(MyGame PROJECT project.json CONTENT content SOURCES ...)
 #
 # The rules belong to the install component `sdk` and are left out of a
-# plain `cmake --install`, which installs the stock executable as before
-# (cmake/packaging.cmake). Installing the component again from a build of
-# another configuration into the same prefix adds that configuration, so
-# one package can hold Debug, Development and Release. The root
+# plain `cmake --install`, which installs the games a build packages
+# (cmake/packaging.cmake) and nothing of the engine's own. Installing the
+# component again from a build of another configuration into the same
+# prefix adds that configuration, so one package can hold Debug,
+# Development and Release. The root
 # CMakeLists.txt includes this file at the top level
 # (ALPHAENGINE_INSTALL_PACKAGE), once every target is defined.
 #

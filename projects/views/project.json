@@ -1,7 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "Views",
-    "content_root": "../../content",
-    "startup_scene": "scenes/views.scene.json"
-}

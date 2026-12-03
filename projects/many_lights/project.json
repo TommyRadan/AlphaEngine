@@ -1,7 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "Many lights",
-    "content_root": "../../content",
-    "startup_scene": "scenes/many_lights.scene.json"
-}

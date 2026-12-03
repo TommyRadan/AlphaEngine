@@ -1,7 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "Shadow atlas",
-    "content_root": "../../content",
-    "startup_scene": "scenes/shadow_atlas.scene.json"
-}
