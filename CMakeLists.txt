@@ -14,6 +14,23 @@ cmake_minimum_required(VERSION 3.25)
 # otherwise leave it unset for that dependency's targets.
 set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)
 
+# The C runtime on MSVC is the DLL one (/MD, /MDd in Debug) in every
+# binary: the engine, its fetched libraries, a game and a game module. A
+# block of memory one binary allocates and another frees (a component a
+# module adds to a scene the engine destroys, a string the engine returns
+# to a module) then goes back to the heap it came from, which a static
+# runtime (/MT) would give each binary of its own. CMP0091, carried into
+# every dependency as CMP0141 is, makes each one honour the setting; a
+# game that chose a static runtime fails here rather than at link time.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(ALPHAENGINE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+if(DEFINED CMAKE_MSVC_RUNTIME_LIBRARY AND NOT CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL$")
+    message(FATAL_ERROR
+        "AlphaEngine needs the DLL C runtime (/MD); CMAKE_MSVC_RUNTIME_LIBRARY is "
+        "'${CMAKE_MSVC_RUNTIME_LIBRARY}'")
+endif()
+set(CMAKE_MSVC_RUNTIME_LIBRARY "${ALPHAENGINE_MSVC_RUNTIME_LIBRARY}")
+
 # The oldest macOS the engine runs on: 13.3, the first whose C++ library
 # has the floating-point std::to_chars the engine uses, which also covers
 # the Metal backend (macOS 13).
@@ -402,6 +419,9 @@ function(alpha_target_settings target)
         # calls (std::getenv, std::fopen) the code uses on every platform.
         target_compile_options(${target} PRIVATE /W4 /external:W0 /wd4244 /wd4267 /wd4456 /wd4457 /wd4458 /wd4459)
         target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        # The DLL C runtime, whichever directory defines the target (a
+        # game's, too); see CMAKE_MSVC_RUNTIME_LIBRARY at the top.
+        set_target_properties(${target} PROPERTIES MSVC_RUNTIME_LIBRARY "${ALPHAENGINE_MSVC_RUNTIME_LIBRARY}")
         if(ALPHAENGINE_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
         endif()
