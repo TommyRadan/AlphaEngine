@@ -840,35 +840,33 @@ jobs:
           if (-not (Test-Path $exe)) { throw "Missing $exe" }
           Write-Host "Built $exe ($((Get-Item $exe).Length) bytes)"
 
-      # Stage the Khronos validation layer alongside the executable so
-      # the Debug artifact is debuggable on a machine that does not
-      # have the LunarG SDK installed. The engine points VK_LAYER_PATH
-      # at the executable directory when it spots the bundled manifest,
-      # before it creates the GPU device, so dropping these files next
-      # to AlphaEngine.exe is enough to enable validation at runtime.
-      # Release builds do not ship the layer — validation is a tool, for
-      # Debug and Development.
-      - name: Stage validation layer
+      # A Debug or Development build carries the Khronos validation layer
+      # and the shader compiler beside the executable: alpha_add_game()
+      # copies them there from the Vulkan SDK, so the Debug artifact is
+      # debuggable on a machine without the SDK (the engine points
+      # VK_LAYER_PATH at the executable's directory when it finds the
+      # manifest there, before it creates the GPU device). Release builds
+      # carry neither: validation and run-time shader compilation are
+      # tools, for Debug and Development.
+      - name: Check the run-time files beside the executable
         if: matrix.configuration != 'Release'
         shell: pwsh
         run: |
-          $sdkBin = "$env:VULKAN_SDK\Bin"
-          $outDir = "Binaries"
           $files = @(
-            "VkLayer_khronos_validation.dll",
-            "VkLayer_khronos_validation.json"
+            "Binaries\VkLayer_khronos_validation.dll",
+            "Binaries\VkLayer_khronos_validation.json",
+            "Binaries\dxcompiler.dll",
+            "Binaries\dxil.dll"
           )
           foreach ($f in $files) {
-            $src = Join-Path $sdkBin $f
-            if (-not (Test-Path $src)) { throw "Missing $src" }
-            Copy-Item $src $outDir -Force
-            Write-Host "Staged $f"
+            if (-not (Test-Path $f)) { throw "Missing $f" }
+            Write-Host "Found $f"
           }
 
       # The install folder and the zip package (cmake/packaging.cmake): the
       # executable, its project and content, the MSVC runtime outside
-      # Debug, and the validation layer staged above and the shader
-      # compiler outside Release.
+      # Debug, and the validation layer and the shader compiler outside
+      # Release.
       - name: Install and package
         shell: pwsh
         run: |

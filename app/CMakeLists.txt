@@ -25,18 +25,17 @@ target_sources(alpha_app PRIVATE
 )
 
 # The public API game code includes, as <alpha/...> (see
-# include/alpha/alpha.hpp); the stock executable's game modules may include
-# nothing else of the engine (see the root CMakeLists.txt).
+# include/alpha/alpha.hpp); a game's sources may include nothing else of the
+# engine (see alpha_add_game in cmake/AlphaEngineGame.cmake).
 target_include_directories(alpha_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# The entry points: the game's (AlphaEngine) and the standalone editor's
-# (AlphaEditor), each linked with the game modules (alpha_game, see
-# external/). Each includes <alpha/application.hpp> alone.
-if(ALPHAENGINE_BUILD_SAMPLES)
-    target_sources(AlphaEngine PRIVATE
-        main.cpp
-    )
-    target_sources(AlphaEditor PRIVATE
-        editor_main.cpp
-    )
-endif()
+# The runners: the entry points alpha_add_game() gives a game's executable
+# (see cmake/AlphaEngineGame.cmake), the game's (alpha_runner) and the
+# standalone editor's (alpha_editor_runner). Each includes
+# <alpha/application.hpp> alone and calls the game's app::register_modules.
+target_sources(alpha_runner PRIVATE
+    runner/main.cpp
+)
+target_sources(alpha_editor_runner PRIVATE
+    runner/editor_main.cpp
+)

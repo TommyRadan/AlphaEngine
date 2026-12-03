@@ -18,12 +18,33 @@
 #   post_tint_demo  a lit sphere seen through a colour-tint post pass the
 #                 module registers before tonemap, with bloom switched off
 #                 through the renderer's pass API
-target_sources(alpha_game PRIVATE
+set(alpha_sample_sources
     custom_material_demo_module.cpp
     modules.cpp
     native_sample_module.cpp
     post_tint_demo_module.cpp
 )
+
+# The stock executables, games defined as any game built on the engine is
+# (see cmake/AlphaEngineGame.cmake): AlphaEngine, and AlphaEditor, the
+# standalone editor, which opens the same projects with the same modules.
+# Both run the showcase when no project is named: the project.json
+# AlphaEngine has written beside it, which AlphaEditor, built into the same
+# directory, shares, is the showcase's, with its content root spelled out
+# as the source tree's content/, so a freshly built binary runs it straight
+# from the build output; the other projects under projects/ run with
+# --project projects/<name>.
+alpha_add_game(AlphaEngine
+    PROJECT ${PROJECT_SOURCE_DIR}/projects/showcase/project.json
+    CONTENT ${PROJECT_SOURCE_DIR}/content
+    SOURCES ${alpha_sample_sources})
+alpha_add_game(AlphaEditor
+    SOURCES ${alpha_sample_sources}
+    EDITOR)
+# The engine's own warnings, which the sample is held to like the engine's
+# code.
+alpha_target_settings(AlphaEngine)
+alpha_target_settings(AlphaEditor)
 
 # What the demo projects run on: AlphaEngine, which links every game module.
 add_custom_target(alpha_demos)

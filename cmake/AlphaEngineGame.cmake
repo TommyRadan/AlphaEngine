@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# alpha_add_game(), the executable of a game built on the engine. The root
+# CMakeLists.txt includes this file, so a game that adds the engine with
+# add_subdirectory() calls it from its own CMakeLists.txt:
+#
+#   add_subdirectory(alpha)
+#   alpha_add_game(MyGame
+#       PROJECT project.json
+#       CONTENT content
+#       SOURCES src/modules.cpp src/player.cpp)   # omit for a Lua-only game
+#
+#   alpha_add_game(<name>
+#       [PROJECT <project.json> [CONTENT <directory>]]
+#       [SOURCES <source>...]
+#       [EDITOR | NO_MAIN])
+#
+# creates the executable <name> of a game, which runs the project PROJECT
+# names:
+#
+# - It links AlphaEngine::Engine and the runner, the engine's main()
+#   (app/runner/main.cpp), which constructs an app::application, calls
+#   the game's app::register_modules on it and runs it. EDITOR gives it
+#   the standalone editor's runner instead (app/runner/editor_main.cpp:
+#   the same, in the editor's edit mode, in a tools build), and NO_MAIN
+#   none, for a game whose SOURCES define main() themselves against
+#   app::application (<alpha/application.hpp>).
+# - SOURCES are the game's native code: its game modules and its
+#   app::register_modules, which offers them to the application (see
+#   <alpha/module.hpp>). Without SOURCES the game is its content alone,
+#   scene files and Lua scripts, and alpha_add_game() writes an
+#   app::register_modules that registers nothing.
+# - The game's sources include the engine through its public API alone,
+#   the <alpha/...> headers: before they compile, the include check
+#   (module_includes.cmake) fails the build on any other header of the
+#   engine's source tree they include.
+# - project.json is written beside the executable: a copy of PROJECT with
+#   its content root spelled out as the absolute path of CONTENT (a
+#   directory relative to the calling CMakeLists.txt; the content root
+#   PROJECT itself names, relative to the project file, by default), so
+#   the built executable runs the game with no arguments (see
+#   app/application.hpp for how a project is found). Two executables built
+#   into one directory share the one project.json there: give PROJECT to
+#   one of them.
+# - In a tools build (Debug, Development) the shader compiler's library is
+#   copied beside the executable, which compiles shaders at run time, and
+#   on Windows its validator (dxil.dll), which the Direct3D 12 backend
+#   needs, and the Vulkan SDK's Khronos validation layer, which the engine
+#   finds beside the executable (see runtime::engine::init).
+# - Outside Windows the executable exports its symbols (ENABLE_EXPORTS), so
+#   the crash handler's backtrace names functions; on MSVC it embeds the
+#   engine's manifest, which makes UTF-8 the process's code page
+#   (platform/windows/alpha_engine.manifest).
+# - With ALPHAENGINE_LTO on and supported, it is linked with link-time
+#   optimisation in Release, as the engine's libraries are compiled for it.
+#
+# Everything else about the target (its output directory, compile options,
+# install rules) is the game's own to set on <name> after the call.
+
+# The Vulkan SDK's Khronos validation layer on Windows, which a tools build
+# of a game carries beside its executable: the manifest and the library it
+# names, from the SDK's Bin directory. Elsewhere the layer installed on the
+# system is the one the loader finds.
+if(WIN32)
+    set(alpha_game_vulkan_sdk_bins "")
+    if(DEFINED ENV{VULKAN_SDK})
+        list(APPEND alpha_game_vulkan_sdk_bins "$ENV{VULKAN_SDK}/Bin")
+    endif()
+    if(Vulkan_INCLUDE_DIR)
+        list(APPEND alpha_game_vulkan_sdk_bins "${Vulkan_INCLUDE_DIR}/../Bin")
+    endif()
+    find_file(ALPHAENGINE_VALIDATION_LAYER_MANIFEST VkLayer_khronos_validation.json
+        PATHS ${alpha_game_vulkan_sdk_bins} NO_DEFAULT_PATH)
+    find_file(ALPHAENGINE_VALIDATION_LAYER_LIBRARY VkLayer_khronos_validation.dll
+        PATHS ${alpha_game_vulkan_sdk_bins} NO_DEFAULT_PATH)
+    mark_as_advanced(ALPHAENGINE_VALIDATION_LAYER_MANIFEST ALPHAENGINE_VALIDATION_LAYER_LIBRARY)
+endif()
+
+function(alpha_add_game name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "EDITOR;NO_MAIN" "PROJECT;CONTENT" "SOURCES")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    if(arg_CONTENT AND NOT arg_PROJECT)
+        message(FATAL_ERROR "alpha_add_game(${name}): CONTENT is the content root of a PROJECT, and none is given")
+    endif()
+    if(arg_EDITOR AND arg_NO_MAIN)
+        message(FATAL_ERROR "alpha_add_game(${name}): EDITOR and NO_MAIN exclude each other")
+    endif()
+
+    # The engine's source tree, the directory above this file's.
+    get_filename_component(engine_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" DIRECTORY)
+
+    # The project file, with its content root made absolute.
+    if(arg_PROJECT)
+        cmake_path(ABSOLUTE_PATH arg_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE
+            OUTPUT_VARIABLE project_file)
+        if(NOT EXISTS "${project_file}")
+            message(FATAL_ERROR "alpha_add_game(${name}): no project file ${project_file}")
+        endif()
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${project_file}")
+        file(READ "${project_file}" project)
+        if(arg_CONTENT)
+            cmake_path(ABSOLUTE_PATH arg_CONTENT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE
+                OUTPUT_VARIABLE content_root)
+        else()
+            string(JSON content_root ERROR_VARIABLE json_error GET "${project}" content_root)
+            if(json_error)
+                set(content_root "content")
+            endif()
+            get_filename_component(project_directory "${project_file}" DIRECTORY)
+            cmake_path(ABSOLUTE_PATH content_root BASE_DIRECTORY "${project_directory}" NORMALIZE)
+        endif()
+        string(JSON project SET "${project}" content_root "\"${content_root}\"")
+    endif()
+
+    # The game's sources, absolute; a game with none gets an empty
+    # app::register_modules.
+    set(sources "")
+    foreach(source IN LISTS arg_SOURCES)
+        cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
+        list(APPEND sources "${source}")
+    endforeach()
+    if(NOT sources)
+        set(register_modules "${CMAKE_CURRENT_BINARY_DIR}/${name}_register_modules.cpp")
+        file(CONFIGURE OUTPUT "${register_modules}" CONTENT
+"// The entry point of a game with no native code, which alpha_add_game()
+// (cmake/AlphaEngineGame.cmake) writes for a game given no SOURCES: it
+// offers the application no game module.
+
+#include <alpha/application.hpp>
+
+void app::register_modules(application& /*application*/) {}
+")
+        list(APPEND sources "${register_modules}")
+    endif()
+
+    add_executable(${name} ${sources})
+    target_link_libraries(${name} PRIVATE AlphaEngine::Engine)
+    if(arg_EDITOR)
+        target_link_libraries(${name} PRIVATE alpha_editor_runner)
+    elseif(NOT arg_NO_MAIN)
+        target_link_libraries(${name} PRIVATE alpha_runner)
+    endif()
+    # A build of the game builds the tool that cooks its content.
+    add_dependencies(${name} alpha_cook)
+
+    if(NOT WIN32)
+        set_target_properties(${name} PROPERTIES ENABLE_EXPORTS ON)
+    endif()
+    if(MSVC)
+        target_sources(${name} PRIVATE "${engine_root}/platform/windows/alpha_engine.manifest")
+    endif()
+    get_property(lto GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED)
+    if(lto)
+        set_property(TARGET ${name} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    endif()
+
+    # The include check: the public API, and of the engine's source tree
+    # the game's own directories, should the game live inside it.
+    set(include_only app/include/alpha)
+    foreach(source IN LISTS sources)
+        cmake_path(IS_PREFIX engine_root "${source}" NORMALIZE inside)
+        if(inside)
+            get_filename_component(directory "${source}" DIRECTORY)
+            file(RELATIVE_PATH directory "${engine_root}" "${directory}")
+            list(APPEND include_only "${directory}")
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES include_only)
+    alpha_add_include_check(${name} VISIBLE ${name} alpha_app INCLUDE_ONLY ${include_only})
+
+    if(arg_PROJECT)
+        file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${name}>/project.json" CONTENT "${project}\n")
+    endif()
+
+    # The run-time files of a tools build, copied after every link; a
+    # configuration without the tools copies nothing (cmake -E true).
+    get_property(tools GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED)
+    set(copy "$<IF:${tools},copy_if_different,true>")
+    get_property(dxc_library GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_FILE)
+    get_property(dxc_library_name GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_NAME)
+    get_property(dxc_validator GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE)
+    set(commands "")
+    if(dxc_library)
+        list(APPEND commands
+            COMMAND ${CMAKE_COMMAND} -E ${copy} "${dxc_library}" "$<TARGET_FILE_DIR:${name}>/${dxc_library_name}")
+    endif()
+    if(dxc_validator)
+        list(APPEND commands
+            COMMAND ${CMAKE_COMMAND} -E ${copy} "${dxc_validator}" "$<TARGET_FILE_DIR:${name}>/dxil.dll")
+    endif()
+    if(ALPHAENGINE_VALIDATION_LAYER_MANIFEST AND ALPHAENGINE_VALIDATION_LAYER_LIBRARY)
+        list(APPEND commands
+            COMMAND ${CMAKE_COMMAND} -E ${copy}
+                "${ALPHAENGINE_VALIDATION_LAYER_MANIFEST}" "${ALPHAENGINE_VALIDATION_LAYER_LIBRARY}"
+                "$<TARGET_FILE_DIR:${name}>")
+    endif()
+    if(commands)
+        add_custom_command(TARGET ${name} POST_BUILD ${commands} VERBATIM)
+    endif()
+endfunction()

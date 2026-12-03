@@ -29,8 +29,8 @@
 # libvulkan.so.1) is the system's and never shipped. The Khronos
 # validation layer (VkLayer_khronos_validation.{dll,json}) is copied only by
 # a Debug or Development install (the configurations with the tools), and
-# only when it was staged beside the built executable (the Windows CI job
-# does so): the engine points VK_LAYER_PATH at the executable's directory
+# only when it is beside the built executable (alpha_add_game() copies it
+# there from the Vulkan SDK on Windows): the engine points VK_LAYER_PATH at the executable's directory
 # when it finds the manifest there, so such a folder stays debuggable on a
 # machine without the Vulkan SDK, while a
 # Release folder, which is what gets distributed, never carries a
