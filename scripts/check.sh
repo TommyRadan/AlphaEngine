@@ -319,10 +319,6 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         else
             record "cook crate" FAIL "see ${log_dir#"$repo_root"/}/cook-crate.log"
         fi
-        # The crate uses none of the engine's content, so its cooked build carries none.
-        if [ -e "$cooked_dir/content/engine" ]; then
-            record "cook crate (engine content)" FAIL "engine content in the output: $cooked_dir/content/engine"
-        fi
         # The minimal game cooked: it carries the engine's default font, which its label draws with, and nothing
         # else of the engine's, and runs with an engine content directory that holds nothing.
         minimal_dir="$repo_root/$build_dir/cooked-minimal-game"

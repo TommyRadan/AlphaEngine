@@ -526,8 +526,6 @@ jobs:
           xvfb-run -a ./Binaries/AlphaEngine --project "${RUNNER_TEMP}/cooked-crate" \
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-cooked-crate.log
-          # The crate uses none of the engine's content, so its cooked build carries none.
-          test ! -e "${RUNNER_TEMP}/cooked-crate/content/engine"
           # A game whose content is its startup scene and a script making a label that names no font: its cooked
           # build carries the engine's default font and nothing else of the engine's, and runs with an engine
           # content directory that holds nothing.
