@@ -1,0 +1,133 @@
+{
+    "format": "alphaengine.scene",
+    "version": 3,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "crate_demo",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/quit_on_escape.lua"
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "crate",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [0.9238795, 0.0, 0.0, 0.38268343],
+                "scale": [1.5, 1.5, 1.5]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "guid": "6ca1602902a7322edb2b85be293ae6a1",
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "roughness": 0.8,
+                                "albedo_map": {
+                                    "guid": "0637fc425fbfd4e1135cb6f10b17bdc8",
+                                    "path": "textures/crate.png"
+                                }
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "name": "ambient",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "ambient",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 0.25
+                    }
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "name": "sun",
+            "parent": 1,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [0.9504174, 0.04754295, 0.2468707, -0.18303366],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "directional",
+                        "color": [1.0, 0.97, 0.9],
+                        "intensity": 1.0,
+                        "cast_shadow": true
+                    }
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "name": "camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [-5.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.2217305,
+                        "near_clip": 0.1,
+                        "far_clip": 10000.0,
+                        "priority": 0,
+                        "main": false,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                },
+                {
+                    "type": "lua_behavior",
+                    "fields": {
+                        "script": "scripts/demo/fly_camera.lua"
+                    }
+                }
+            ]
+        }
+    ]
+}

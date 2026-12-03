@@ -569,15 +569,16 @@ TEST_CASE("scene serializer: a scene no engine made hands its factories and sett
     CHECK(component->set_with == nullptr);
 }
 
-TEST_CASE("scene serializer: every scene file under content/ reads and saves again byte for byte")
+TEST_CASE("scene serializer: every scene file of the test fixtures reads and saves again byte for byte")
 {
-    // ALPHAENGINE_SOURCE_DIR is the repository root, which the test target defines. With no engine behind the
-    // test, an entry the load cannot rebuild (a game module's behaviour, a mesh with no asset cache) is kept as it
-    // was written, so what this checks is that each file is exactly what a save writes.
-    const std::filesystem::path scenes = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "content" / "scenes";
-    REQUIRE(std::filesystem::is_directory(scenes));
+    // ALPHAENGINE_SOURCE_DIR is the repository root, which the test target defines; the engine's own scene files, as a
+    // save writes them, are the test fixtures' (tests/fixtures/). With no engine behind the test, an entry the load
+    // cannot rebuild (a game module's behaviour, a mesh with no asset cache) is kept as it was written, so what this
+    // checks is that each file is exactly what a save writes.
+    const std::filesystem::path tests_root = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures";
+    REQUIRE(std::filesystem::is_directory(tests_root));
     int count = 0;
-    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator{scenes})
+    for (const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator{tests_root})
     {
         if (!entry.is_regular_file() || !core::os::path_to_utf8(entry.path().filename()).ends_with(".scene.json"))
         {

@@ -134,7 +134,7 @@ if(ALPHAENGINE_WITH_METAL)
     target_sources(alpha_tests PRIVATE rendering_engine/metal_shader_translate_tests.cpp)
 endif()
 
-# The repository root, where a test finds the project files under projects/.
+# The repository root, where a test finds the projects and test data under tests/.
 target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # The test module (tests/module/): a shared library that a test loads
