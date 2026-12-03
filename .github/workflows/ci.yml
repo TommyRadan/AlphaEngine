@@ -1570,6 +1570,11 @@ jobs:
   # Visual Studio generator) and macOS (Apple Clang); on each OS one entry
   # builds the games against the shared engine (ALPHAENGINE_SHARED) and
   # checks that their executables load it.
+  # One more Linux entry finds the engine with find_package(AlphaEngine)
+  # from the source tree ALPHAENGINE_BASE names, the checkout
+  # (CONSUMER_FIND_PACKAGE; the source tree's cmake/AlphaEngineConfig.cmake
+  # adds it); the package job builds the same games against an installed
+  # package.
   # ---------------------------------------------------------------------------
   consumer:
     name: consumer (${{ matrix.name }})
@@ -1602,6 +1607,13 @@ jobs:
             games: native
             # Jolt's namespace, the mixer and its SDL device, Lua and sol2.
             absent_symbols: "JPH:: core::audio platform::sdl_audio lua_newstate sol::"
+          - name: linux-gcc-find-package
+            os: ubuntu-24.04
+            generator: Ninja
+            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+            launcher: xvfb-run -a
+            games: lua native
+            find_package: true
           - name: windows-msvc-ninja
             os: windows-latest
             generator: Ninja
@@ -1759,9 +1771,15 @@ jobs:
           if [ -n "${{ matrix.generator }}" ]; then
             generator_args=(-G "${{ matrix.generator }}")
           fi
+          engine_args=()
+          if [ "${{ matrix.find_package }}" = true ]; then
+            export ALPHAENGINE_BASE="${GITHUB_WORKSPACE}"
+            engine_args=(-DCONSUMER_FIND_PACKAGE=ON)
+          fi
           cmake -S tests/consumer -B build-consumer \
             "${generator_args[@]}" \
             -DCMAKE_BUILD_TYPE=Release \
+            "${engine_args[@]}" \
             ${{ matrix.cmake_args }}
 
       - name: Build
@@ -1915,6 +1933,297 @@ jobs:
             test -f "$(ls -d "${RUNNER_TEMP}"/package-lua/alpha_consumer-*)/content.apak"
           fi
           test -d "$(ls -d "${RUNNER_TEMP}"/package-native/alpha_consumer-*)/content/shaders/consumer"
+
+  # ---------------------------------------------------------------------------
+  # package: the engine as an installed package (cmake/install_package.cmake)
+  # and a game built against it with no engine sources present, per OS and
+  # configuration. It builds the engine alone (no stock executables, unit
+  # tests or editor) without link-time optimisation, so the package's
+  # libraries link with any build of the same compiler, installs the `sdk`
+  # component and packs it into AlphaEngine-sdk-<os>-<configuration>.tar.gz,
+  # which it uploads as a workflow artifact: the prebuilt engine a game can
+  # build against. It then unpacks the archive elsewhere, moves the engine's
+  # checkout and build directory out of reach, configures tests/consumer
+  # against the unpacked package with find_package(AlphaEngine)
+  # (CONSUMER_FIND_PACKAGE), builds its two games in the same configuration
+  # and runs each for 60 frames with --fail-on-error, as the consumer job
+  # does; a tools build (Debug, Development) must also find the shader
+  # compiler's library beside each game, which alpha_add_game() copies from
+  # the package. One more Linux Release entry packages the shared engine
+  # (ALPHAENGINE_SHARED) and checks that the games load it from the package.
+  # ---------------------------------------------------------------------------
+  package:
+    name: package (${{ matrix.platform }} ${{ matrix.configuration }}${{ matrix.form == 'shared' && ' shared' || '' }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, windows, macos]
+        configuration: [Debug, Development, Release]
+        form: [static]
+        include:
+          - platform: linux
+            os: ubuntu-24.04
+            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+            launcher: xvfb-run -a
+            dxc_library: libdxcompiler.so
+          - platform: windows
+            os: windows-latest
+            # Debug information embedded in the libraries' objects (/Z7), so
+            # the package carries it with no program database beside them.
+            cmake_args: >-
+              -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+              -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+            run_args: --backend d3d12 --d3d12-adapter warp --d3d12-debug-layer off
+            suffix: .exe
+            dxc_library: dxcompiler.dll
+          - platform: macos
+            os: macos-15
+            cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+            run_args: --backend metal
+            dxc_library: libdxcompiler.dylib
+          - platform: linux
+            configuration: Release
+            form: shared
+            os: ubuntu-24.04
+            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+            engine_args: -DALPHAENGINE_SHARED=ON
+            launcher: xvfb-run -a
+            dxc_library: libdxcompiler.so
+    env:
+      VULKAN_SDK_VERSION: "1.3.296.0"
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      SDL_AUDIO_DRIVER: dummy
+      PACKAGE_NAME: AlphaEngine-sdk-${{ matrix.platform }}-${{ matrix.configuration }}${{ matrix.form == 'shared' && '-shared' || '' }}
+    steps:
+      # The engine in a directory of its own, which the job moves away
+      # before it builds the games.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          path: engine
+
+      - name: Install toolchain and dev headers (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} g++ mesa-vulkan-drivers xvfb
+
+      - name: Install Ninja and the Vulkan SDK (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          brew install ninja
+          url="https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/mac/vulkansdk-macos-${VULKAN_SDK_VERSION}.zip"
+          curl --fail --location --retry 4 --retry-all-errors --retry-delay 2 --output "${RUNNER_TEMP}/vulkansdk.zip" "${url}"
+          unzip -q "${RUNNER_TEMP}/vulkansdk.zip" -d "${RUNNER_TEMP}/vulkansdk-installer"
+          app=$(find "${RUNNER_TEMP}/vulkansdk-installer" -maxdepth 1 -name 'InstallVulkan*.app' | head -1)
+          root="${HOME}/VulkanSDK/${VULKAN_SDK_VERSION}"
+          "${app}/Contents/MacOS/$(basename "${app}" .app)" \
+            --root "${root}" --accept-licenses --default-answer --confirm-command install copy_only=1
+          sdk="${root}/macOS"
+          test -f "${sdk}/include/vulkan/vulkan.h"
+          echo "VULKAN_SDK=${sdk}" >> "${GITHUB_ENV}"
+          echo "${sdk}/bin" >> "${GITHUB_PATH}"
+
+      - name: Install the Vulkan SDK (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "${env:VULKAN_SDK_VERSION}"
+          $url = "https://sdk.lunarg.com/sdk/download/$version/windows/VulkanSDK-$version-Installer.exe"
+          $maxAttempts = 4
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++)
+          {
+            try
+            {
+              Invoke-WebRequest -Uri $url -OutFile VulkanSDK.exe -UseBasicParsing
+              break
+            }
+            catch
+            {
+              if ($attempt -eq $maxAttempts) { throw }
+              Start-Sleep -Seconds ([math]::Pow(2, $attempt))
+            }
+          }
+          Start-Process -FilePath .\VulkanSDK.exe `
+            -ArgumentList "--accept-licenses","--default-answer","--confirm-command","install" `
+            -Wait -NoNewWindow
+          $sdk = "C:\VulkanSDK\$version"
+          if (-not (Test-Path $sdk)) { throw "Vulkan SDK install failed: $sdk missing" }
+          "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Set up MSVC developer environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-package/_deps/*-src
+            build-package/_deps/*-subbuild
+          key: fetchcontent-package-${{ matrix.platform }}-${{ matrix.form }}-${{ hashFiles('engine/CMakeLists.txt', 'engine/cmake/*.cmake') }}
+          restore-keys: fetchcontent-package-${{ matrix.platform }}-${{ matrix.form }}-
+
+      - name: Configure the engine
+        shell: bash
+        run: |
+          cmake -S engine -B build-package -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} \
+            -DALPHAENGINE_BUILD_SAMPLES=OFF \
+            -DALPHAENGINE_BUILD_TESTS=OFF \
+            -DALPHAENGINE_BUILD_EDITOR=OFF \
+            -DALPHAENGINE_LTO=OFF \
+            ${{ matrix.cmake_args }} ${{ matrix.engine_args }}
+
+      - name: Build the engine
+        shell: bash
+        run: cmake --build build-package --parallel 4
+
+      # The package, installed and packed as the artifact, then unpacked
+      # elsewhere: the games build against the unpacked copy.
+      - name: Install and pack the package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --install build-package --component sdk --prefix "${RUNNER_TEMP}/install/${PACKAGE_NAME}"
+          (cd "${RUNNER_TEMP}/install" && cmake -E tar czf "${GITHUB_WORKSPACE}/${PACKAGE_NAME}.tar.gz" "${PACKAGE_NAME}")
+          mkdir -p "${RUNNER_TEMP}/unpacked"
+          (cd "${RUNNER_TEMP}/unpacked" && cmake -E tar xzf "${GITHUB_WORKSPACE}/${PACKAGE_NAME}.tar.gz")
+          package="${RUNNER_TEMP}/unpacked/${PACKAGE_NAME}"
+          test -f "${package}/lib/cmake/AlphaEngine/AlphaEngineConfig.cmake"
+          test -f "${package}/include/AlphaEngine/alpha/application.hpp"
+          test -f "${package}/bin/alpha_cook${{ matrix.suffix }}"
+          test -f "${package}/bin/alpha_shaderc${{ matrix.suffix }}"
+          test -f "${package}/bin/${{ matrix.dxc_library }}"
+          test -f "${package}/bin/engine_content/fonts/DejaVuSans-ascii.ttf"
+          if [ "${{ matrix.form }}" = shared ]; then
+            ls "${package}/lib/AlphaEngine/${{ matrix.configuration }}/"*AlphaEngine*
+          fi
+          # The API's headers alone: no engine source file, and no header the
+          # API does not reach.
+          if find "${package}" -name '*.cpp' | grep . ; then
+            echo "The package holds engine sources" >&2
+            exit 1
+          fi
+          if [ -e "${package}/include/AlphaEngine/runtime/tool.hpp" ]; then
+            echo "The package holds the tools API" >&2
+            exit 1
+          fi
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE_NAME }}
+          path: ${{ env.PACKAGE_NAME }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+      # Nothing of the engine's sources or build is where the package was
+      # built from: the games see the package alone. The consumer is copied
+      # out first; the last step puts the rest back for the cache.
+      - name: Move the engine's sources away
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -R engine/tests/consumer "${RUNNER_TEMP}/consumer"
+          mv engine "${RUNNER_TEMP}/hidden-engine"
+          mv build-package "${RUNNER_TEMP}/hidden-build-package"
+
+      - name: Configure the games
+        shell: bash
+        run: |
+          cmake -S "${RUNNER_TEMP}/consumer" -B "${RUNNER_TEMP}/build-consumer" -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} \
+            -DCONSUMER_FIND_PACKAGE=ON \
+            "-DCMAKE_PREFIX_PATH=${RUNNER_TEMP}/unpacked/${PACKAGE_NAME}" \
+            ${{ matrix.cmake_args }}
+
+      - name: Build the games
+        shell: bash
+        run: cmake --build "${RUNNER_TEMP}/build-consumer" --parallel 4
+
+      - name: Run the games
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          for game in lua native; do
+            directory="${RUNNER_TEMP}/build-consumer/bin/${game}_game"
+            test -f "${directory}/project.json"
+            if [ "${{ matrix.configuration }}" != Release ]; then
+              test -f "${directory}/${{ matrix.dxc_library }}"
+            fi
+            ${{ matrix.launcher }} "${directory}/alpha_consumer_${game}${{ matrix.suffix }}" ${{ matrix.run_args }} \
+              --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee "${RUNNER_TEMP}/package-${game}.log"
+            # The Lua game's label draws with the engine's built-in font,
+            # read from the package's engine content.
+            if [ "${game}" = lua ]; then
+              grep -q 'Loaded font "engine:/fonts/DejaVuSans-ascii.ttf"' "${RUNNER_TEMP}/package-${game}.log"
+            fi
+          done
+          # The shared package's games load the engine library from it.
+          if [ "${{ matrix.form }}" = shared ]; then
+            for game in lua native; do
+              ldd "${RUNNER_TEMP}/build-consumer/bin/${game}_game/alpha_consumer_${game}" \
+                | grep "${RUNNER_TEMP}/unpacked/${PACKAGE_NAME}/lib/AlphaEngine/Release/libAlphaEngine.so"
+            done
+          fi
+
+      # The games packaged by alpha_package_game() from the installed
+      # engine: the install cooks each game's content with the package's
+      # alpha_cook, and each zip, unpacked, runs with an empty engine
+      # content directory (the cook put the engine content the game uses
+      # into its own) and, outside Windows, without the shader compiler.
+      - name: Package and run the games
+        if: matrix.configuration == 'Release'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build "${RUNNER_TEMP}/build-consumer" --target package
+          empty_engine_content="${RUNNER_TEMP}/empty-engine-content"
+          mkdir -p "${empty_engine_content}"
+          for game in lua native; do
+            name="alpha_consumer_${game}"
+            archive=$(ls "${RUNNER_TEMP}/build-consumer/packages/"alpha_consumer-*-${name}.zip)
+            unpacked="${RUNNER_TEMP}/game-package-${game}"
+            mkdir -p "${unpacked}"
+            (cd "${unpacked}" && cmake -E tar xf "${archive}")
+            directory=$(ls -d "${unpacked}"/alpha_consumer-*)
+            test -f "${directory}/${name}${{ matrix.suffix }}"
+            if [ "${{ matrix.form }}" = shared ]; then
+              test -f "${directory}/libAlphaEngine.so"
+            fi
+            (cd "${directory}" && ALPHAENGINE_ENGINE_CONTENT_ROOT="${empty_engine_content}" \
+              ${{ matrix.launcher }} "./${name}${{ matrix.suffix }}" ${{ matrix.run_args }} \
+              --width 640 --height 360 --frames 60 --fail-on-error) 2>&1 | tee "${RUNNER_TEMP}/package-zip-${game}.log"
+            if [ "${RUNNER_OS}" != "Windows" ] && grep -q 'Shader compiler: DXC from' "${RUNNER_TEMP}/package-zip-${game}.log"; then
+              echo "The ${name} package loaded the shader compiler" >&2
+              exit 1
+            fi
+          done
+
+      - name: Put the engine's sources back
+        if: always()
+        shell: bash
+        run: |
+          if [ -d "${RUNNER_TEMP}/hidden-engine" ]; then mv "${RUNNER_TEMP}/hidden-engine" engine; fi
+          if [ -d "${RUNNER_TEMP}/hidden-build-package" ]; then mv "${RUNNER_TEMP}/hidden-build-package" build-package; fi
+
+      - name: Upload the game logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-logs-${{ matrix.platform }}-${{ matrix.configuration }}
+          path: ${{ runner.temp }}/package-*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
   # ---------------------------------------------------------------------------
   # comment-artifacts: on pull requests, post (or update) a sticky comment
