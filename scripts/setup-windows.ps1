@@ -17,7 +17,8 @@
             -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
         cmake --build build --config Release
 
-    The resulting binary is written to Binaries\Release\AlphaEngine.exe.
+    The engine's libraries and tools (alpha_cook.exe, alpha_shaderc.exe) are
+    written to Binaries\Release\.
 
 .PARAMETER VcpkgRoot
     Location where vcpkg is (or will be) installed. Defaults to C:\vcpkg.
@@ -108,6 +109,6 @@ To build AlphaEngine from the repository root, run:
     cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE={0}/scripts/buildsystems/vcpkg.cmake
     cmake --build build --config Release
 
-The binary will be produced at Binaries\Release\AlphaEngine.exe.
+The libraries and tools (alpha_cook.exe, alpha_shaderc.exe) will be produced in Binaries\Release\.
 '@
 Write-Host ($template -f $vcpkgFwd) -ForegroundColor Green

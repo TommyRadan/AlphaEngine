@@ -114,7 +114,7 @@ if ($Toolchain -eq 'msvc') {
         "-DCMAKE_TOOLCHAIN_FILE=$vcpkgFwd/scripts/buildsystems/vcpkg.cmake"
     )
     $buildArgs += @('--config', $Configuration)
-    $expectedExe = Join-Path $repoRoot "Binaries\$Configuration\AlphaEngine.exe"
+    $expectedExe = Join-Path $repoRoot "Binaries\$Configuration\alpha_cook.exe"
 } else {
     $gppFwd = ($msys2Gpp -replace '\\','/')
     $env:Path = (Join-Path $Msys2Root 'ucrt64\bin') + ';' + $env:Path
@@ -123,7 +123,7 @@ if ($Toolchain -eq 'msvc') {
         "-DCMAKE_BUILD_TYPE=$Configuration",
         "-DCMAKE_CXX_COMPILER=$gppFwd"
     )
-    $expectedExe = Join-Path $repoRoot "Binaries\AlphaEngine.exe"
+    $expectedExe = Join-Path $repoRoot "Binaries\alpha_cook.exe"
 }
 
 Write-Step "Configuring"

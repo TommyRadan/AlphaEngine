@@ -1,7 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "Fog",
-    "content_root": "../../content",
-    "startup_scene": "scenes/fog.scene.json"
-}

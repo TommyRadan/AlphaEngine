@@ -6,7 +6,7 @@
  * @brief The game modules an executable offers, by name, and the hook that
  *        installs one.
  *
- * A game module (a translation unit under @c external/) is a bootstrap: it
+ * A game module (a translation unit of the game's) is a bootstrap: it
  * spawns nodes and attaches their components and behaviours, and from then
  * on the game runs as those objects' hooks, owned and torn down by the
  * scenes. Nothing registers itself: the executable's game names each module

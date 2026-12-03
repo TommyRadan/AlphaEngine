@@ -7,7 +7,7 @@
  *
  * Game code — a game module, a game's own entry point — includes these
  * headers, under @c alpha/, and no other engine header; the build holds the
- * stock executable's modules (external/) to that. Each header gathers the
+ * sources of every game alpha_add_game() defines to that. Each header gathers the
  * engine headers of one area:
  *
  * - alpha/application.hpp — the application, projects and @c app::register_modules

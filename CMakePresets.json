@@ -175,47 +175,47 @@
         {
             "name": "debug",
             "configurePreset": "debug",
-            "targets": ["AlphaEngine"]
+            "targets": ["all", "alpha_tests"]
         },
         {
             "name": "debug-clang",
             "configurePreset": "debug-clang",
-            "targets": ["AlphaEngine"]
+            "targets": ["all", "alpha_tests"]
         },
         {
             "name": "asan",
             "configurePreset": "asan",
-            "targets": ["AlphaEngine"]
+            "targets": ["all", "alpha_tests"]
         },
         {
             "name": "development",
             "configurePreset": "development",
-            "targets": ["AlphaEngine"]
+            "targets": ["all", "alpha_tests"]
         },
         {
             "name": "release",
             "configurePreset": "release",
-            "targets": ["AlphaEngine"]
+            "targets": ["all", "alpha_tests"]
         },
         {
             "name": "shared",
             "configurePreset": "shared",
-            "targets": ["AlphaEngine"]
+            "targets": ["all", "alpha_tests"]
         },
         {
             "name": "no-physics",
             "configurePreset": "no-physics",
-            "targets": ["AlphaEngine"]
+            "targets": ["all", "alpha_tests"]
         },
         {
             "name": "no-scripting",
             "configurePreset": "no-scripting",
-            "targets": ["AlphaEngine"]
+            "targets": ["all", "alpha_tests"]
         },
         {
             "name": "release-minimal",
             "configurePreset": "release-minimal",
-            "targets": ["AlphaEngine"]
+            "targets": ["all", "alpha_tests"]
         }
     ]
 }

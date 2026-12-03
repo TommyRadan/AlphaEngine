@@ -21,8 +21,8 @@
  * game modules. An executable that also runs tools — an editor such as
  * AlphaEditor (github.com/TommyRadan/AlphaEditor), built on the engine's
  * tools contract (cmake/AlphaEngineGame.cmake) — registers each with
- * @ref application::add_tool before @ref application::run; the stock
- * @c AlphaEngine executable registers none.
+ * @ref application::add_tool before @ref application::run; a game's own
+ * executable registers none.
  */
 
 #pragma once
@@ -141,9 +141,9 @@ namespace app
      *        @c GAME_MODULE(name)'s registration function does for one
      *        module).
      *
-     * Declared by the engine, defined by the game: the stock executable's is
-     * external/modules.cpp. An executable's @c main calls it before
-     * @ref application::run. A game built as a shared library would export
+     * Declared by the engine, defined by the game (alpha_add_game() writes an
+     * empty one for a game with no native code). An executable's @c main
+     * calls it before @ref application::run. A game built as a shared library would export
      * the same entry point for the application to call once it has loaded
      * the library.
      */

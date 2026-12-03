@@ -1,7 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "Points",
-    "content_root": "../../content",
-    "startup_scene": "scenes/points.scene.json"
-}
