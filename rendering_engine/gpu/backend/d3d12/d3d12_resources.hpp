@@ -31,6 +31,7 @@
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/gpu/shader.hpp>
+#include <rendering_engine/gpu/shader_dxil_reflection.hpp>
 #include <rendering_engine/gpu/shader_dxil_rewrite.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -134,31 +135,11 @@ namespace rendering_engine::gpu::backend::d3d12
         D3D12_CPU_DESCRIPTOR_HANDLE native{0};
     };
 
-    /** @brief What a shader declares at one register, from the DXIL reflection. */
-    enum class d3d12_register_class : uint8_t
-    {
-        cbv,
-        srv,
-        uav,
-        sampler,
-    };
-
-    struct d3d12_shader_binding
-    {
-        uint32_t space{0};
-        uint32_t reg{0};
-        d3d12_register_class kind{d3d12_register_class::srv};
-        // The element size of a structured buffer, 0 for anything else.
-        uint32_t structure_stride{0};
-        // A byte-address buffer, viewed raw.
-        bool raw{false};
-    };
-
     struct d3d12_shader_module
     {
         shader_stage stage{shader_stage::vertex};
         std::vector<uint8_t> dxil;
-        std::vector<d3d12_shader_binding> bindings;
+        std::vector<dxil_binding> bindings;
         // The stage reads the instance index (SV_InstanceID, which the
         // compile turns into an instance-rate attribute).
         bool instance_index{false};

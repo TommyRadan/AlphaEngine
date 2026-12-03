@@ -179,12 +179,12 @@ namespace rendering_engine::gpu::backend::d3d12
                         {
                             continue;
                         }
-                        for (const d3d12_shader_binding& declared : stage->bindings)
+                        for (const dxil_binding& declared : stage->bindings)
                         {
                             if (declared.space == group && declared.reg == binding)
                             {
-                                read = read || declared.kind == d3d12_register_class::srv;
-                                written = written || declared.kind == d3d12_register_class::uav;
+                                read = read || declared.kind == dxil_register_class::srv;
+                                written = written || declared.kind == dxil_register_class::uav;
                             }
                         }
                     }
@@ -294,13 +294,13 @@ namespace rendering_engine::gpu::backend::d3d12
             {
                 continue;
             }
-            for (const d3d12_shader_binding& binding : stage->bindings)
+            for (const dxil_binding& binding : stage->bindings)
             {
                 if (binding.space < max_bind_groups &&
-                    (binding.kind == d3d12_register_class::srv || binding.kind == d3d12_register_class::uav) &&
+                    (binding.kind == dxil_register_class::srv || binding.kind == dxil_register_class::uav) &&
                     (binding.structure_stride != 0 || binding.raw))
                 {
-                    record.buffer_written[binding.space][binding.reg] |= binding.kind == d3d12_register_class::uav;
+                    record.buffer_written[binding.space][binding.reg] |= binding.kind == dxil_register_class::uav;
                 }
             }
         }
@@ -343,13 +343,13 @@ namespace rendering_engine::gpu::backend::d3d12
         d3d12_pipeline record{};
         record.compute = true;
         record.compute_descriptor = descriptor;
-        for (const d3d12_shader_binding& binding : module->bindings)
+        for (const dxil_binding& binding : module->bindings)
         {
             if (binding.space < max_bind_groups &&
-                (binding.kind == d3d12_register_class::srv || binding.kind == d3d12_register_class::uav) &&
+                (binding.kind == dxil_register_class::srv || binding.kind == dxil_register_class::uav) &&
                 (binding.structure_stride != 0 || binding.raw))
             {
-                record.buffer_written[binding.space][binding.reg] |= binding.kind == d3d12_register_class::uav;
+                record.buffer_written[binding.space][binding.reg] |= binding.kind == dxil_register_class::uav;
             }
         }
         const d3d12_shader_module* stages[] = {module};
