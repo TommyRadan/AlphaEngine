@@ -25,7 +25,10 @@
  * it does in the engine: an asset shader under a mounted content root's
  * @c shaders/ first (@c --content, which may repeat), then the copy
  * embedded at build time; and each is keyed by
- * @ref precompiled_shader_key, the key the engine looks it up by. The
+ * @ref precompiled_shader_key, the key the engine looks it up by; a DXIL
+ * variant's code is its container followed by DXC's reflection of it
+ * (@c shader_dxil_reflection.hpp), which the Direct3D 12 backend reads so
+ * that a build without runtime shader compilation never loads DXC. The
  * output is a C++ source holding the table, sorted by key, which hands it
  * to the engine through @ref detail::set_precompiled_shaders as the
  * executable starts, rewritten only when its text changes. @c --empty
@@ -54,6 +57,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -64,6 +68,10 @@
 #include <core/log.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#if defined(ALPHAENGINE_SHADERC_DXIL)
+#include <rendering_engine/gpu/shader_compiler_dxc.hpp>
+#include <rendering_engine/gpu/shader_dxil_reflection.hpp>
+#endif
 
 namespace
 {
@@ -208,6 +216,21 @@ namespace
         }
         return text + "\n";
     }
+
+#if defined(ALPHAENGINE_SHADERC_DXIL)
+    // Appends DXC's reflection of a DXIL variant to its code, the record
+    // the Direct3D 12 backend reads in place of reflecting it at run time
+    // (shader_dxil_reflection.hpp).
+    void append_reflection(std::vector<uint32_t>& code)
+    {
+        gpu::dxil_reflection reflection;
+        if (!gpu::detail::reflect_dxil(code, reflection))
+        {
+            throw std::runtime_error{"DXC cannot reflect the DXIL it compiled"};
+        }
+        gpu::append_dxil_reflection(code, reflection);
+    }
+#endif
 
     std::string table_source(const std::vector<compiled_variant>& variants)
     {
@@ -375,6 +398,12 @@ int main(int argc, char** argv)
             {
                 variant.key = gpu::precompiled_shader_key(path, stage, defines, target);
                 variant.words = gpu::compile_library_shader(path, stage, defines, target);
+#if defined(ALPHAENGINE_SHADERC_DXIL)
+                if (target == gpu::shader_target::dxil)
+                {
+                    append_reflection(variant.words);
+                }
+#endif
             }
             catch (const std::exception& e)
             {

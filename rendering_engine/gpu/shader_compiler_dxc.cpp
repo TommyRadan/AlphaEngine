@@ -7,8 +7,10 @@
 #include <cstring>
 #include <filesystem>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -50,6 +52,7 @@ extern "C" int _NSGetExecutablePath(char* buffer, uint32_t* size);
 #endif
 
 #include <core/log.hpp>
+#include <rendering_engine/gpu/shader_dxil_reflection.hpp>
 #include <rendering_engine/gpu/shader_dxil_rewrite.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
 
@@ -723,14 +726,81 @@ namespace rendering_engine::gpu::detail
     }
 
 #if defined(_WIN32)
-    bool create_dxil_reflection(const void* data, size_t size, void** out)
+    bool reflect_dxil(std::span<const uint32_t> container, dxil_reflection& out)
     {
         thread_compiler& dxc = compiler_for_this_thread();
         DxcBuffer buffer{};
-        buffer.Ptr = data;
-        buffer.Size = size;
+        buffer.Ptr = container.data();
+        buffer.Size = container.size_bytes();
         buffer.Encoding = 0;
-        return SUCCEEDED(dxc.utils->CreateReflection(&buffer, __uuidof(ID3D12ShaderReflection), out));
+        com_ptr<ID3D12ShaderReflection> reflection;
+        if (FAILED(dxc.utils->CreateReflection(&buffer, __uuidof(ID3D12ShaderReflection), reflection.put())) ||
+            !reflection)
+        {
+            return false;
+        }
+        D3D12_SHADER_DESC desc{};
+        if (FAILED(reflection->GetDesc(&desc)))
+        {
+            return false;
+        }
+        out = {};
+        for (UINT i = 0; i < desc.BoundResources; ++i)
+        {
+            D3D12_SHADER_INPUT_BIND_DESC bind{};
+            if (FAILED(reflection->GetResourceBindingDesc(i, &bind)))
+            {
+                continue;
+            }
+            dxil_binding binding{};
+            binding.space = bind.Space;
+            binding.reg = bind.BindPoint;
+            switch (bind.Type)
+            {
+            case D3D_SIT_CBUFFER:
+                binding.kind = dxil_register_class::cbv;
+                break;
+            case D3D_SIT_SAMPLER:
+                binding.kind = dxil_register_class::sampler;
+                break;
+            case D3D_SIT_STRUCTURED:
+                binding.kind = dxil_register_class::srv;
+                binding.structure_stride = bind.NumSamples;
+                break;
+            case D3D_SIT_BYTEADDRESS:
+                binding.kind = dxil_register_class::srv;
+                binding.raw = true;
+                break;
+            case D3D_SIT_UAV_RWSTRUCTURED:
+            case D3D_SIT_UAV_APPEND_STRUCTURED:
+            case D3D_SIT_UAV_CONSUME_STRUCTURED:
+            case D3D_SIT_UAV_RWSTRUCTURED_WITH_COUNTER:
+                binding.kind = dxil_register_class::uav;
+                binding.structure_stride = bind.NumSamples;
+                break;
+            case D3D_SIT_UAV_RWBYTEADDRESS:
+                binding.kind = dxil_register_class::uav;
+                binding.raw = true;
+                break;
+            case D3D_SIT_UAV_RWTYPED:
+                binding.kind = dxil_register_class::uav;
+                break;
+            default:
+                binding.kind = dxil_register_class::srv;
+                break;
+            }
+            out.bindings.push_back(binding);
+        }
+        for (UINT i = 0; i < desc.InputParameters; ++i)
+        {
+            D3D12_SIGNATURE_PARAMETER_DESC parameter{};
+            if (SUCCEEDED(reflection->GetInputParameterDesc(i, &parameter)) && parameter.SemanticName != nullptr &&
+                dxil_instance_index_semantic == std::string_view{parameter.SemanticName})
+            {
+                out.instance_index = true;
+            }
+        }
+        return true;
     }
 #endif
 

@@ -18,11 +18,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/gpu/shader_dxil_reflection.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
 namespace rendering_engine::gpu::detail
@@ -56,13 +58,15 @@ namespace rendering_engine::gpu::detail
 
 #if defined(_WIN32)
     /**
-     * @brief Creates DXC's reflection of the DXIL container at @p data, an
-     *        @c ID3D12ShaderReflection the caller releases, into @p out:
-     *        what the Direct3D 12 backend reads a module's resources and
-     *        inputs from.
+     * @brief DXC's reflection of the DXIL container @p container into
+     *        @p out: what the Direct3D 12 backend reads a module's resources
+     *        and inputs from (@c shader_dxil_reflection.hpp). A tools build
+     *        reflects a module compiled at run time with it, and
+     *        @c alpha_shaderc each precompiled one.
      * @return false when DXC cannot reflect it.
+     * @throws std::runtime_error when the DXC library cannot be loaded.
      */
-    bool create_dxil_reflection(const void* data, size_t size, void** out);
+    bool reflect_dxil(std::span<const uint32_t> container, dxil_reflection& out);
 #endif
 
     /**
