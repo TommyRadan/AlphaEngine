@@ -126,7 +126,8 @@ namespace rendering_engine::gpu
      * With @c ALPHAENGINE_SHADER_VARIANTS_OUT naming a file, every variant
      * asked for is appended to it as a line of JSON (@c path, @c stage,
      * @c defines), the record @c scripts/record_shader_variants.py turns
-     * into @c shaders/variants.json.
+     * into the shader variant manifests (the engine's
+     * @c shaders/variants.json and a game's @c variants.json).
      * @throws std::runtime_error if the path is unknown or not an @c .hlsl
      *         file, the compile fails, or,
      *         without runtime compilation, the build did not compile the

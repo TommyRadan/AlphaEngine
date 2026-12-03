@@ -24,6 +24,29 @@
 
 namespace rendering_engine::gpu
 {
+    namespace detail
+    {
+        namespace
+        {
+            // Constant-initialised, so a table registered while another
+            // translation unit's statics are initialised is never reset.
+            constinit const precompiled_shader* registered_table = nullptr;
+            constinit std::size_t registered_count = 0;
+        } // namespace
+
+        void set_precompiled_shaders(const precompiled_shader* table, std::size_t count) noexcept
+        {
+            registered_table = table;
+            registered_count = table != nullptr ? count : 0;
+        }
+
+        const precompiled_shader* precompiled_shaders(std::size_t& count) noexcept
+        {
+            count = registered_count;
+            return registered_table;
+        }
+    } // namespace detail
+
     namespace
     {
         const char* stage_name(shader_stage stage)
@@ -435,8 +458,8 @@ namespace rendering_engine::gpu
                     "shader variant " + describe_variant(path, stage, defines) + " (" +
                     std::string{shader_target_name(target)} + ")" +
                     " was not compiled into this build, which compiles no shader at run time; list it in "
-                    "shaders/variants.json (scripts/record_shader_variants.py records them), or match its source "
-                    "to the one the build compiled";
+                    "the game's variants.json (scripts/record_shader_variants.py --game records them), or match its "
+                    "source to the one the build compiled";
                 LOG_FTL("%s", message.c_str());
                 throw std::runtime_error{message};
             }
