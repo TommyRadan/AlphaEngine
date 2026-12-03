@@ -206,6 +206,32 @@ TEST_CASE("scene guid references: renaming or moving a texture, a mesh or a pref
     CHECK(fields["mesh"]["path"] == "gltf:models/rubber_duck.glb#mesh0/prim0");
 }
 
+TEST_CASE("scene guid references: a live reference made before a rename saves with the GUID and loads at the new path")
+{
+    content_fixture content;
+    runtime::scene& live = content.scenes.load("level", runtime::load_mode::additive);
+    add_user(live);
+
+    // The editor moves the files with their metas while the scene is loaded; its components still hold the old
+    // paths.
+    content.move_without_meta("textures/brick.png", "materials/brick.png");
+    content.move_without_meta("textures/brick.png.meta", "materials/brick.png.meta");
+    content.move_without_meta("models/duck.glb", "models/rubber_duck.glb");
+    content.move_without_meta("models/duck.glb.meta", "models/rubber_duck.glb.meta");
+    content.rescan();
+
+    const runtime::scene_document saved = runtime::save_scene(live);
+    const nlohmann::json fields = user_fields(saved);
+    CHECK(fields["texture"]["guid"] == content.guid_of("materials/brick.png").to_string());
+    CHECK(fields["mesh"]["guid"] == content.guid_of("models/rubber_duck.glb").to_string());
+
+    runtime::scene& loaded = content.scenes.load("reloaded", runtime::load_mode::additive);
+    runtime::instantiate(saved, loaded.root);
+    const asset_user_component& user = loaded_user(loaded);
+    CHECK(user.texture == "materials/brick.png");
+    CHECK(user.mesh == "gltf:models/rubber_duck.glb#mesh0/prim0");
+}
+
 TEST_CASE("scene guid references: without the GUID in a database the saved path is used")
 {
     content_fixture content;
