@@ -6,8 +6,9 @@
 # Development; see the root CMakeLists.txt, which links ImGui and ImGuizmo
 # for those only); the device-free logic beneath the panels (the editor
 # camera's controller, the undo history, the scene commands, the scene
-# files, the asset files, the play session and the prefab edits) compiles
-# in every configuration, and the unit tests build on it.
+# files, the asset files, the play session, the prefab edits and the UI
+# designer's document) compiles in every configuration, and the unit tests
+# build on it.
 target_sources(alpha_editor PRIVATE
     asset_browser_panel.cpp
     asset_files.cpp
@@ -45,4 +46,7 @@ target_sources(alpha_editor PRIVATE
     settings_panel.cpp
     standalone.cpp
     timeline_panel.cpp
+    ui_designer.cpp
+    ui_designer.hpp
+    ui_designer_panel.cpp
 )

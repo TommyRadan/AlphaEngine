@@ -4,8 +4,9 @@
 /**
  * @file asset_browser_panel.cpp
  * @brief The Assets panel: the content root's folders and files as the
- *        asset database knows them, with opening a scene, renaming and
- *        moving an asset (its GUID kept), new folders and importing files.
+ *        asset database knows them, with opening a scene or a UI
+ *        document, renaming and moving an asset (its GUID kept), new
+ *        folders and importing files.
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -131,6 +132,10 @@ namespace editor
                         request(document_state::pending_action::open_scene,
                                 core::os::path_to_utf8(database->root() / core::os::utf8_path(entry.path)));
                     }
+                    else if (ends_with(entry.name, ".ui.json"))
+                    {
+                        open_ui_document(entry.path);
+                    }
                 }
                 if (ImGui::BeginPopupContextItem("asset_menu"))
                 {
@@ -144,6 +149,11 @@ namespace editor
                         ImGui::MenuItem("Place in the active scene"))
                     {
                         place_prefab_instance(entry.path);
+                    }
+                    if (!entry.is_folder && ends_with(entry.name, ".ui.json") &&
+                        ImGui::MenuItem("Open in the UI Designer"))
+                    {
+                        open_ui_document(entry.path);
                     }
                     if (!entry.is_folder && ends_with(entry.name, ".scene.json") && ImGui::MenuItem("Open"))
                     {

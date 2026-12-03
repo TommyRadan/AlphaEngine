@@ -47,6 +47,7 @@ target_sources(alpha_tests PRIVATE
     editor/prefab_edits_tests.cpp
     editor/scene_commands_tests.cpp
     editor/scene_files_tests.cpp
+    editor/ui_designer_tests.cpp
     platform/crash_handler_tests.cpp
     platform/sdl_input_tests.cpp
     rendering_engine/asset_cache_guid_tests.cpp

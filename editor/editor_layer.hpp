@@ -31,6 +31,7 @@
 #include <editor/editor_camera.hpp>
 #include <editor/play_session.hpp>
 #include <editor/scene_commands.hpp>
+#include <editor/ui_designer.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/overlay.hpp>
 #include <runtime/reflection.hpp>
@@ -170,6 +171,34 @@ namespace editor
         std::string message;
     };
 
+    /** @brief The UI Designer panel: the document it edits, its field buffers and the canvas's state. */
+    struct ui_designer_state
+    {
+        ui_designer design;
+        // The file Open and Save As use, as typed.
+        std::array<char, 512> path{};
+        // The selected widget's text fields, as typed, and the widget they were filled from.
+        std::array<char, 128> name{};
+        std::array<char, 512> text{};
+        std::array<char, 512> font{};
+        widget_path fields_for;
+        bool fields_valid{false};
+        // The preview resolution, an index into the panel's list of them.
+        int resolution{0};
+        // Whether the canvas outlines groups and labels' boxes.
+        bool show_boxes{true};
+        // A drag of the selected widget on the canvas: where it started, in screen points, and the widget's position
+        // then.
+        bool dragging{false};
+        float drag_start_x{0.0f};
+        float drag_start_y{0.0f};
+        core::math::vec2 drag_position{0.0f, 0.0f};
+        // The name typed for a new style.
+        std::array<char, 64> new_style{};
+        // What the last file operation did, or why it failed.
+        std::string message;
+    };
+
     /** @brief Which of the optional panels are open; toggled from the FPS overlay's context menu. */
     struct panel_visibility
     {
@@ -186,6 +215,7 @@ namespace editor
         bool inspector{true};
         bool memory{true};
         bool assets{false};
+        bool ui_designer{false};
     };
 
     /**
@@ -349,6 +379,17 @@ namespace editor
         // asset_browser_panel.cpp
         void draw_asset_browser_window();
 
+        // ui_designer_panel.cpp
+        void draw_ui_designer_window();
+        // Opens the UI document @p path (a VFS path) in the UI Designer and shows it.
+        void open_ui_document(const std::string& path);
+        // The designer's parts: its hierarchy (false once an edit changed the tree it walks), canvas, inspector and
+        // styles.
+        bool draw_ui_designer_hierarchy(const std::vector<rendering_engine::ui::widget>& widgets, widget_path& path);
+        void draw_ui_designer_canvas();
+        void draw_ui_designer_inspector();
+        void draw_ui_designer_styles();
+
         // -- Play mode (play.cpp) -------------------------------------------
 
         // Play / Stop, Pause / Resume and Step, in the main menu bar.
@@ -482,6 +523,7 @@ namespace editor
         // Frames the play rehearsal has counted; -1 when it is off.
         int m_rehearsal_frame{-1};
         asset_browser_state m_assets;
+        ui_designer_state m_ui_designer;
 
         // Set once init succeeds, so every entry point early-outs when
         // ImGui is not live.
