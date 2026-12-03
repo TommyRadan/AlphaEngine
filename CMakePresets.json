@@ -17,8 +17,48 @@
             }
         },
         {
+            "name": "features-full",
+            "hidden": true,
+            "displayName": "Every engine feature (the default)",
+            "cacheVariables": {
+                "ALPHAENGINE_WITH_PHYSICS": "ON",
+                "ALPHAENGINE_WITH_AUDIO": "ON",
+                "ALPHAENGINE_WITH_SCRIPTING": "ON"
+            }
+        },
+        {
+            "name": "features-no-physics",
+            "hidden": true,
+            "displayName": "Every engine feature but physics",
+            "cacheVariables": {
+                "ALPHAENGINE_WITH_PHYSICS": "OFF",
+                "ALPHAENGINE_WITH_AUDIO": "ON",
+                "ALPHAENGINE_WITH_SCRIPTING": "ON"
+            }
+        },
+        {
+            "name": "features-no-scripting",
+            "hidden": true,
+            "displayName": "Every engine feature but Lua scripting",
+            "cacheVariables": {
+                "ALPHAENGINE_WITH_PHYSICS": "ON",
+                "ALPHAENGINE_WITH_AUDIO": "ON",
+                "ALPHAENGINE_WITH_SCRIPTING": "OFF"
+            }
+        },
+        {
+            "name": "features-minimal",
+            "hidden": true,
+            "displayName": "No physics, audio or scripting",
+            "cacheVariables": {
+                "ALPHAENGINE_WITH_PHYSICS": "OFF",
+                "ALPHAENGINE_WITH_AUDIO": "OFF",
+                "ALPHAENGINE_WITH_SCRIPTING": "OFF"
+            }
+        },
+        {
             "name": "debug",
-            "inherits": "linux",
+            "inherits": ["linux", "features-full"],
             "displayName": "Debug, GCC (build/)",
             "binaryDir": "${sourceDir}/build",
             "cacheVariables": {
@@ -29,7 +69,7 @@
         },
         {
             "name": "debug-clang",
-            "inherits": "linux",
+            "inherits": ["linux", "features-full"],
             "displayName": "Debug, Clang + libc++ (build-debug-clang/)",
             "binaryDir": "${sourceDir}/build-debug-clang",
             "cacheVariables": {
@@ -41,7 +81,7 @@
         },
         {
             "name": "tidy",
-            "inherits": "linux",
+            "inherits": ["linux", "features-full"],
             "displayName": "clang-tidy compilation database, as CI configures it (build-tidy/)",
             "binaryDir": "${sourceDir}/build-tidy",
             "cacheVariables": {
@@ -53,7 +93,7 @@
         },
         {
             "name": "asan",
-            "inherits": "linux",
+            "inherits": ["linux", "features-full"],
             "displayName": "Debug, GCC, AddressSanitizer + UBSan (build-asan/)",
             "binaryDir": "${sourceDir}/build-asan",
             "cacheVariables": {
@@ -65,7 +105,7 @@
         },
         {
             "name": "development",
-            "inherits": "linux",
+            "inherits": ["linux", "features-full"],
             "displayName": "Development (optimised, with the tools), GCC (build-development/)",
             "binaryDir": "${sourceDir}/build-development",
             "cacheVariables": {
@@ -76,7 +116,7 @@
         },
         {
             "name": "release",
-            "inherits": "linux",
+            "inherits": ["linux", "features-full"],
             "displayName": "Release, GCC (build-release/)",
             "binaryDir": "${sourceDir}/build-release",
             "cacheVariables": {
@@ -87,7 +127,7 @@
         },
         {
             "name": "shared",
-            "inherits": "linux",
+            "inherits": ["linux", "features-full"],
             "displayName": "Debug, GCC, the engine as one shared library (build-shared/)",
             "binaryDir": "${sourceDir}/build-shared",
             "cacheVariables": {
@@ -95,6 +135,39 @@
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++",
                 "ALPHAENGINE_SHARED": "ON"
+            }
+        },
+        {
+            "name": "no-physics",
+            "inherits": ["linux", "features-no-physics"],
+            "displayName": "Debug, GCC, without physics (build-no-physics/)",
+            "binaryDir": "${sourceDir}/build-no-physics",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
+            }
+        },
+        {
+            "name": "no-scripting",
+            "inherits": ["linux", "features-no-scripting"],
+            "displayName": "Debug, GCC, without Lua scripting (build-no-scripting/)",
+            "binaryDir": "${sourceDir}/build-no-scripting",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
+            }
+        },
+        {
+            "name": "release-minimal",
+            "inherits": ["linux", "features-minimal"],
+            "displayName": "Release, GCC, without physics, audio or scripting (build-release-minimal/)",
+            "binaryDir": "${sourceDir}/build-release-minimal",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
             }
         }
     ],
@@ -127,6 +200,21 @@
         {
             "name": "shared",
             "configurePreset": "shared",
+            "targets": ["AlphaEngine"]
+        },
+        {
+            "name": "no-physics",
+            "configurePreset": "no-physics",
+            "targets": ["AlphaEngine"]
+        },
+        {
+            "name": "no-scripting",
+            "configurePreset": "no-scripting",
+            "targets": ["AlphaEngine"]
+        },
+        {
+            "name": "release-minimal",
+            "configurePreset": "release-minimal",
             "targets": ["AlphaEngine"]
         }
     ]
