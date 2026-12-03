@@ -8,16 +8,23 @@
  *        library shader from.
  *
  * The build tool @c alpha_shaderc (@c shaderc_main.cpp) compiles every
- * variant @c shaders/variants.json lists and writes them, each under its
- * @ref precompiled_shader_key, as the table a Release executable links;
- * a tools build, a test or the tool itself links an empty table and
- * compiles at run time (@ref set_runtime_shader_compilation).
+ * variant the engine's @c shaders/variants.json and the game's
+ * @c variants.json list into a C++ source holding them, each under its
+ * @ref precompiled_shader_key, which @c alpha_add_game() compiles into the
+ * game's executable: as the executable starts, before @c main, the
+ * source hands its table to the engine through
+ * @ref set_precompiled_shaders, so the engine serves it whether it is
+ * linked statically or as a shared library. A tools build, a test or the
+ * tool itself registers none and compiles at run time
+ * (@ref set_runtime_shader_compilation).
  */
 
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+
+#include <core/export.hpp>
 
 namespace rendering_engine::gpu::detail
 {
@@ -30,9 +37,13 @@ namespace rendering_engine::gpu::detail
     };
 
     /**
-     * @brief The table linked into the executable, sorted by key, and its
-     *        length through @p count. Defined by the generated table or by
-     *        the empty one.
+     * @brief Hands the engine the game's table, sorted by key, of @p count
+     *        variants, which must outlive every lookup (the generated
+     *        table is static data); the generated source calls it as the
+     *        executable starts. A later call replaces the table.
      */
-    const precompiled_shader* precompiled_shaders(std::size_t& count);
+    ALPHA_API void set_precompiled_shaders(const precompiled_shader* table, std::size_t count) noexcept;
+
+    /** @brief The registered table and its length through @p count; none (nullptr, 0) by default. */
+    const precompiled_shader* precompiled_shaders(std::size_t& count) noexcept;
 } // namespace rendering_engine::gpu::detail

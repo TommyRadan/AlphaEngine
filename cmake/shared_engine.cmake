@@ -18,8 +18,8 @@
 # expands to nothing (ALPHAENGINE_STATIC, public on alpha_core).
 #
 # The shared form (ALPHAENGINE_SHARED): alpha_engine_shared links every
-# module (the editor among them when the build has it), and the
-# precompiled shader variants, into one shared library,
+# module (the editor among them when the build has it) into one shared
+# library,
 # AlphaEngine.dll / libAlphaEngine.so / libAlphaEngine.dylib, with the
 # third-party libraries linked statically inside it. Game code, the stock
 # executables' among it, links that library through alpha_api, which
@@ -69,9 +69,10 @@ generate_export_header(${alpha_export_target}
     EXPORT_FILE_NAME "${ALPHAENGINE_EXPORT_HEADER_DIR}/core/export.hpp"
     STATIC_DEFINE ALPHAENGINE_STATIC)
 target_include_directories(alpha_core PUBLIC $<BUILD_INTERFACE:${ALPHAENGINE_EXPORT_HEADER_DIR}>)
-# The embedded shaders and the precompiled shader tables compile engine
-# headers without linking alpha_core.
-set(alpha_shader_targets shader_registry alpha_shader_table alpha_shader_table_none)
+# The embedded shaders compile engine headers without linking alpha_core;
+# a game's precompiled shader table (alpha_add_game()) reaches the export
+# header through AlphaEngine::Engine.
+set(alpha_shader_targets shader_registry)
 foreach(target IN LISTS alpha_shader_targets)
     target_include_directories(${target} PRIVATE ${ALPHAENGINE_EXPORT_HEADER_DIR})
 endforeach()
@@ -100,7 +101,7 @@ foreach(target IN LISTS ALPHAENGINE_TARGETS alpha_shader_targets)
         target_compile_definitions(${target} PRIVATE ALPHAENGINE_EXPORTS)
     endif()
 endforeach()
-foreach(target IN LISTS ALPHAENGINE_MODULES ITEMS shader_registry alpha_shader_table)
+foreach(target IN LISTS ALPHAENGINE_MODULES ITEMS shader_registry)
     set_target_properties(${target} PROPERTIES
         C_VISIBILITY_PRESET hidden
         CXX_VISIBILITY_PRESET hidden
@@ -114,7 +115,6 @@ endforeach()
 # follow on the link line for their links alone, and add no object of
 # their own, since the objects already define everything they hold.
 set_target_properties(alpha_engine_shared PROPERTIES OUTPUT_NAME AlphaEngine)
-target_sources(alpha_engine_shared PRIVATE $<TARGET_OBJECTS:alpha_shader_table>)
 foreach(module IN LISTS ALPHAENGINE_MODULES)
     target_sources(alpha_engine_shared PRIVATE $<TARGET_OBJECTS:${module}>)
 endforeach()

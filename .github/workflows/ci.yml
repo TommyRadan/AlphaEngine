@@ -580,11 +580,12 @@ jobs:
             2>&1 | tee "${GITHUB_WORKSPACE}/smoke-install-fog.log"
 
       # Every run above recorded the shader variants it compiled
-      # (ALPHAENGINE_SHADER_VARIANTS_OUT); one that shaders/variants.json
-      # does not list is one a Release build, which compiles none at run
-      # time, would fail on.
+      # (ALPHAENGINE_SHADER_VARIANTS_OUT); one that neither the engine's
+      # manifest (shaders/variants.json) nor the stock game's
+      # (projects/showcase/variants.json) lists is one a Release build,
+      # which compiles none at run time, would fail on.
       - name: Shader variants
-        run: python3 scripts/record_shader_variants.py --check shader-variants.jsonl
+        run: python3 scripts/record_shader_variants.py --check --game projects/showcase shader-variants.jsonl
 
       - name: Upload smoke logs
         if: failure()
@@ -604,7 +605,8 @@ jobs:
   # a shipped build; a non-zero exit or any [ERR] / [FTL] line
   # (--fail-on-error) fails the step, as does a run that loads the shader
   # compiler: a Release build runs on the shader variants it compiled
-  # (shaders/variants.json), and one it lacks fails the run.
+  # (shaders/variants.json and projects/showcase/variants.json), and one
+  # it lacks fails the run.
   # ---------------------------------------------------------------------------
   smoke-release:
     name: smoke (linux vulkan release)
