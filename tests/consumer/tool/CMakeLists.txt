@@ -7,8 +7,10 @@
 #
 #   consumer_tool              the tool, a runtime::tool that counts the
 #                              frames it sees and leaves the game in play,
-#                              against AlphaEngine::tools, drawing nothing
-#                              but naming ImGui through AlphaEngine::imgui
+#                              against AlphaEngine::tools, and draws an
+#                              ImGui window over every frame through
+#                              AlphaEngine::imgui's SDL3 platform backend
+#                              and the GPU device's overlay renderer
 #   alpha_consumer_tool        a game defined with alpha_add_game(...
 #                              NO_MAIN) whose main() registers the tool,
 #                              running the Lua game's project
