@@ -92,6 +92,7 @@ target_sources(alpha_tests PRIVATE
     runtime/camera_cut_tests.cpp
     runtime/game_module_tests.cpp
     runtime/lua_api_tests.cpp
+    runtime/module_state_tests.cpp
     runtime/node_handle_tests.cpp
     runtime/physics_world_tests.cpp
     runtime/prefab_tests.cpp
@@ -131,3 +132,40 @@ endif()
 
 # The repository root, where a test finds the project files under projects/.
 target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+# The test module (tests/module/): a shared library that a test loads
+# through platform::dynamic_library (runtime/module_state_tests.cpp) to
+# check that a module library and the engine share one instance of the
+# engine's state. It is compiled as game code is, against the engine's
+# headers with the engine's usage requirements, and links no engine
+# library: its references to the engine resolve, as it loads, to the
+# engine in alpha_tests, which exports its symbols (ENABLE_EXPORTS; in the
+# shared form, what ALPHA_API marks, since the engine's code is compiled
+# with hidden visibility there). Built outside Windows, where an
+# executable lends its symbols to a library it loads; the module DLLs a
+# game loads link the shared engine instead.
+if(NOT WIN32)
+    add_library(alpha_test_module MODULE)
+    target_sources(alpha_test_module PRIVATE
+        module/test_module.cpp
+        module/test_module.hpp
+    )
+    target_compile_features(alpha_test_module PRIVATE cxx_std_20)
+    target_include_directories(alpha_test_module PRIVATE
+        "${PROJECT_SOURCE_DIR}"
+        $<TARGET_PROPERTY:alpha_app,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_include_directories(alpha_test_module SYSTEM PRIVATE
+        $<TARGET_PROPERTY:alpha_app,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(alpha_test_module PRIVATE
+        $<TARGET_PROPERTY:alpha_app,INTERFACE_COMPILE_DEFINITIONS>)
+    target_compile_options(alpha_test_module PRIVATE
+        $<TARGET_PROPERTY:alpha_app,INTERFACE_COMPILE_OPTIONS>)
+    alpha_target_settings(alpha_test_module)
+    if(APPLE)
+        target_link_options(alpha_test_module PRIVATE -undefined dynamic_lookup)
+    endif()
+    # Built with alpha_tests, which finds it by its path in the build tree.
+    set_target_properties(alpha_test_module PROPERTIES EXCLUDE_FROM_ALL ON)
+    add_dependencies(alpha_tests alpha_test_module)
+    target_compile_definitions(alpha_tests PRIVATE ALPHA_TEST_MODULE_PATH="$<TARGET_FILE:alpha_test_module>")
+endif()
