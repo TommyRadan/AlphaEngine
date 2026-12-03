@@ -18,6 +18,7 @@
 #include <assets/color.hpp>
 #include <assets/cook.hpp>
 #include <assets/cooked_model.hpp>
+#include <assets/engine_content.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
@@ -411,4 +412,176 @@ TEST_CASE("cook: an asset that does not cook is reported, and the rest still coo
     assets::cook_report missing;
     const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
     CHECK_FALSE(assets::cook_project(source.path() / "no_project.json", output.path(), &missing));
+}
+
+namespace
+{
+    // An engine content root with metas: a font, a script the font-less game uses by GUID, a script that script
+    // names by path, and an asset no game uses.
+    void write_engine_content(const tests::temporary_directory& engine)
+    {
+        engine.write_file("fonts/DejaVuSans-ascii.ttf", "default face");
+        engine.write_file("scripts/helper.lua", "return require_path('engine:/scripts/inner.lua')");
+        engine.write_file("scripts/inner.lua", "return {}");
+        engine.write_file("scripts/unused.lua", "return {}");
+        assets::asset_database writer{engine.path()};
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        writer.scan();
+    }
+
+    std::vector<std::string> manifest_paths(const std::filesystem::path& content)
+    {
+        assets::asset_database cooked{content};
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        cooked.scan();
+        std::vector<std::string> paths;
+        for (const assets::asset_record& record : cooked.records())
+        {
+            paths.push_back(record.path);
+        }
+        return paths;
+    }
+} // namespace
+
+TEST_CASE("cook: a game's cooked content carries the engine assets it uses and none of the others")
+{
+    tests::temporary_directory engine;
+    write_engine_content(engine);
+    assets::asset_database engine_database{engine.path(), false};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        engine_database.scan();
+    }
+    const core::guid helper = engine_database.guid_of("scripts/helper.lua").value();
+
+    tests::temporary_directory game;
+    game.write_file("scenes/main.scene.json", R"({"script": {"guid": ")" + helper.to_string() + R"("}})");
+
+    assets::cook_options options;
+    options.engine_root = engine.path();
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(game.path(), output.path(), options);
+    }
+    CHECK(report.ok());
+    // The helper by its GUID, and the script it names by path; no font, since nothing makes a label.
+    CHECK(report.engine_assets == std::vector<std::string>{"engine:/scripts/helper.lua", "engine:/scripts/inner.lua"});
+    CHECK(std::filesystem::exists(output.path() / "engine/scripts/helper.lua"));
+    CHECK(std::filesystem::exists(output.path() / "engine/scripts/inner.lua"));
+    CHECK_FALSE(std::filesystem::exists(output.path() / "engine/scripts/unused.lua"));
+    CHECK_FALSE(std::filesystem::exists(output.path() / "engine/fonts"));
+    CHECK(manifest_paths(output.path()) == std::vector<std::string>{"engine:/scripts/helper.lua",
+                                                                    "engine:/scripts/inner.lua",
+                                                                    "scenes/main.scene.json"});
+    // The engine's root is read through engine:/ from the cooked content alone, and keeps its GUIDs.
+    core::vfs files;
+    files.mount_directory(output.path());
+    CHECK(files.exists("engine:/scripts/inner.lua"));
+    assets::asset_database cooked{output.path()};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        cooked.scan();
+    }
+    CHECK(cooked.guid_of("engine:/scripts/helper.lua") == helper);
+}
+
+TEST_CASE("cook: a UI document that names an engine font keeps it")
+{
+    tests::temporary_directory engine;
+    write_engine_content(engine);
+    tests::temporary_directory game;
+    game.write_file("ui/hud.ui.json",
+                    R"({"format": "alphaengine.ui", "version": 1, "widgets": [{"name": "score", "type": "label",
+                        "font": "engine:/fonts/DejaVuSans-ascii.ttf"}]})");
+
+    assets::cook_options options;
+    options.engine_root = engine.path();
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(game.path(), output.path(), options);
+    }
+    CHECK(report.ok());
+    CHECK(report.engine_assets == std::vector<std::string>{"engine:/fonts/DejaVuSans-ascii.ttf"});
+    CHECK(std::filesystem::exists(output.path() / "engine/fonts/DejaVuSans-ascii.ttf"));
+}
+
+TEST_CASE("cook: a script that makes a label keeps the default font, and a named engine asset is kept")
+{
+    tests::temporary_directory engine;
+    write_engine_content(engine);
+    tests::temporary_directory game;
+    game.write_file("scripts/hud.lua", "self.node:add_label({ text = 'score' })");
+
+    assets::cook_options options;
+    options.engine_root = engine.path();
+    options.engine_assets = {"engine:/scripts/unused.lua"};
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(game.path(), output.path(), options);
+    }
+    CHECK(report.ok());
+    CHECK(report.engine_assets ==
+          std::vector<std::string>{"engine:/fonts/DejaVuSans-ascii.ttf", "engine:/scripts/unused.lua"});
+    CHECK(std::filesystem::exists(output.path() / "engine/fonts/DejaVuSans-ascii.ttf"));
+
+    // An engine asset the engine's content does not hold fails the cook.
+    options.engine_assets = {"engine:/scripts/missing.lua"};
+    tests::temporary_directory failed_output;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        report = assets::cook_content(game.path(), failed_output.path(), options);
+    }
+    CHECK(report.failed == std::vector<std::string>{"engine:/scripts/missing.lua"});
+}
+
+TEST_CASE("cook: a game's own engine/<path> overrides the engine asset in the cooked content")
+{
+    tests::temporary_directory engine;
+    write_engine_content(engine);
+    tests::temporary_directory game;
+    game.write_file("scripts/hud.lua", "self.node:add_label({ text = 'score' })");
+    game.write_file("engine/fonts/DejaVuSans-ascii.ttf", "the game's face");
+
+    assets::cook_options options;
+    options.engine_root = engine.path();
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(game.path(), output.path(), options);
+    }
+    CHECK(report.ok());
+    CHECK(tests::read_file(output.path() / "engine/fonts/DejaVuSans-ascii.ttf") == "the game's face");
+    core::vfs files;
+    files.mount_directory(output.path());
+    std::string text;
+    CHECK(files.read_text_file("engine:/fonts/DejaVuSans-ascii.ttf", text));
+    CHECK(text == "the game's face");
+}
+
+TEST_CASE("cook: a project cooked with the engine's own content carries the default font for its labels")
+{
+    tests::temporary_directory source;
+    source.write_file("content/scenes/main.scene.json", "{}");
+    source.write_file("content/scripts/hud.lua", "self.node:add_label({ text = 'hello' })");
+    source.write_file("project.json",
+                      R"({"format": "alphaengine.project", "version": 1, "name": "Hello",
+                          "startup_scene": "scenes/main.scene.json"})");
+    assets::cook_options options;
+    options.engine_root = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "engine_content";
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), output.path(), &report, options));
+    }
+    CHECK(report.engine_assets == std::vector<std::string>{std::string{assets::default_font_path}});
+    CHECK(std::filesystem::exists(output.path() / "content/engine/fonts/DejaVuSans-ascii.ttf"));
+    CHECK_FALSE(std::filesystem::exists(output.path() / "content/engine/fonts/LICENSE.txt"));
 }
