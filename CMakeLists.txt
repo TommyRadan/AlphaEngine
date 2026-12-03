@@ -375,8 +375,10 @@ function(alpha_target_settings target)
         target_compile_options(${target} PRIVATE /W4 /external:W0 /wd4244 /wd4267 /wd4456 /wd4457 /wd4458 /wd4459)
         target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
         # The DLL C runtime, whichever directory defines the target (a
-        # game's, too); see CMAKE_MSVC_RUNTIME_LIBRARY at the top.
-        set_target_properties(${target} PROPERTIES MSVC_RUNTIME_LIBRARY "${ALPHAENGINE_MSVC_RUNTIME_LIBRARY}")
+        # game's, too); see CMAKE_MSVC_RUNTIME_LIBRARY at the top. The
+        # value is spelled out: a function sees its caller's variables, and
+        # a game's directory, the engine's parent, lacks the engine's.
+        set_target_properties(${target} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
         if(ALPHAENGINE_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
         endif()
