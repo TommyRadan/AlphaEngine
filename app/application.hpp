@@ -16,33 +16,39 @@
  *     return application.run();
  * }
  * @endcode
- * The stock @c AlphaEngine executable is exactly that, and a game that
- * wants an executable of its own writes the same few lines, defines
- * @ref app::register_modules and links the engine libraries and its game
- * modules.
+ * A game that wants an executable of its own writes the same few lines,
+ * defines @ref app::register_modules and links the engine libraries and its
+ * game modules. An executable that also runs tools — the editor, its debug
+ * overlay — registers each with @ref application::add_tool before
+ * @ref application::run (the editor's own registration functions do,
+ * editor/editor.hpp); the stock @c AlphaEngine executable adds the debug
+ * overlay that way, and @c AlphaEditor the standalone editor.
  */
 
 #pragma once
 
+#include <functional>
+#include <memory>
 #include <optional>
+#include <vector>
 
 #include <app/project.hpp>
 #include <runtime/game_module.hpp>
 
+namespace runtime
+{
+    struct tool;
+}
+
 namespace app
 {
-    /** @brief What an application runs its project as. */
-    enum class launch_mode
-    {
-        /** The game: the project plays, with the debug overlay over it in tools builds. */
-        game,
-        /**
-         * The standalone editor (@c AlphaEditor): the project opens in edit
-         * mode under the editor. Tools builds only; elsewhere @ref application::run
-         * fails at once.
-         */
-        editor,
-    };
+    /**
+     * @brief Makes a tool for the engine an application runs (see
+     *        runtime/tool.hpp). Null makes none; a factory that cannot make
+     *        its tool in this build throws, with the reason, and the
+     *        application does not start.
+     */
+    using tool_factory = std::function<std::unique_ptr<runtime::tool>()>;
 
     /**
      * @brief Runs a project from start-up to shutdown.
@@ -57,13 +63,14 @@ namespace app
      * It then resolves the settings — the compiled defaults, the project's
      * content root and default settings, the user's @c settings.json, the
      * environment and the command line, each overriding the one before (see
-     * @c core::load_settings) — and answers @c --help. It constructs the
-     * engine, with the debug editor drawn over it in tools builds, brings it
-     * up, loads the project's startup scene and installs its game modules in
-     * the project's order into the persistent scene, then runs the frame loop
-     * until a quit is requested and takes everything down again. A failure at
-     * any point is logged, shown in a message box once the window exists, and
-     * turned into a failing exit code after an orderly shutdown.
+     * @c core::load_settings) — and answers @c --help. It makes the tools
+     * registered with @ref add_tool, constructs the engine with them in that
+     * order, brings it up, loads the project's startup scene and installs its
+     * game modules in the project's order into the persistent scene, then
+     * runs the frame loop until a quit is requested and takes everything
+     * down again. A failure at any point is logged, shown in a message box
+     * once the window exists, and turned into a failing exit code after an
+     * orderly shutdown.
      *
      * One application runs at a time, on the main thread.
      */
@@ -84,11 +91,11 @@ namespace app
         application& operator=(application&&) = delete;
         ~application() = default;
 
-        /** @brief Runs the project as the game (the default) or under the standalone editor. */
-        void set_launch_mode(launch_mode mode) noexcept
-        {
-            m_mode = mode;
-        }
+        /**
+         * @brief Has @ref run make a tool with @p factory and add it to the
+         *        engine, after the tools registered before it.
+         */
+        void add_tool(tool_factory factory);
 
         /** @brief The project @ref run falls back to when nothing names one (see the class notes). */
         void set_default_project(project value);
@@ -122,7 +129,7 @@ namespace app
     private:
         int m_argc;
         char** m_argv;
-        launch_mode m_mode{launch_mode::game};
+        std::vector<tool_factory> m_tools;
         std::optional<project> m_default_project;
         runtime::game_module_registry m_modules;
     };

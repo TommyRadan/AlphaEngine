@@ -1563,6 +1563,12 @@ jobs:
           key: fetchcontent-consumer-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: fetchcontent-consumer-${{ matrix.name }}-
 
+      # The engine builds and runs without the editor: one entry builds
+      # its games from a tree with no editor/ at all.
+      - name: Remove the editor (linux-gcc)
+        if: matrix.name == 'linux-gcc'
+        run: rm -rf editor
+
       # Without ALPHAENGINE_WARNINGS_AS_ERRORS: a subproject's Release
       # build compiles without link-time optimisation, and there GCC's
       # -O3 reports -Warray-bounds / -Wstringop-overflow false positives
@@ -1606,6 +1612,20 @@ jobs:
             echo "The subproject build wrote to the engine's Binaries/" >&2
             exit 1
           fi
+
+      # A game that asks for none of the editor's tools links no editor
+      # code: no symbol of the editor's namespace is in its executable.
+      - name: Check the games link no editor code (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          for game in lua native; do
+            executable="build-consumer/bin/${game}_game/alpha_consumer_${game}"
+            if nm -C "${executable}" | grep -E ' editor::' ; then
+              echo "${executable} links editor code" >&2
+              exit 1
+            fi
+          done
 
   # ---------------------------------------------------------------------------
   # comment-artifacts: on pull requests, post (or update) a sticky comment

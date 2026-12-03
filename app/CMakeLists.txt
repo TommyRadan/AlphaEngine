@@ -91,13 +91,21 @@ add_library(alpha_api INTERFACE)
 target_include_directories(alpha_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include ${alpha_api_forwarding_root})
 target_link_libraries(alpha_api INTERFACE alpha_app)
 
-# The runners: the entry points alpha_add_game() gives a game's executable
-# (see cmake/AlphaEngineGame.cmake), the game's (alpha_runner) and the
-# standalone editor's (alpha_editor_runner). Each includes
-# <alpha/application.hpp> alone and calls the game's app::register_modules.
+# alpha_tools_api, the engine as a tool compiles against it: the public
+# API and every engine header, by its path from the source root. A tool —
+# the editor — plugs into the engine's extension points for tools
+# (runtime/tool.hpp) and reads and edits the engine's internals (the
+# renderer and its views, the type registry, the serializer, the GPU
+# device), which the public API keeps from game code; so the tools API is
+# a set of its own, and game code, which links alpha_api, never sees it.
+add_library(alpha_tools_api INTERFACE)
+target_include_directories(alpha_tools_api INTERFACE ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(alpha_tools_api INTERFACE alpha_app)
+
+# The game's runner: the entry point alpha_add_game() gives a game's
+# executable (see cmake/AlphaEngineGame.cmake). It includes
+# <alpha/application.hpp> alone and calls the game's app::register_modules;
+# the runners that add the editor's tools are the editor's (editor/runner/).
 target_sources(alpha_runner PRIVATE
     runner/main.cpp
-)
-target_sources(alpha_editor_runner PRIVATE
-    runner/editor_main.cpp
 )

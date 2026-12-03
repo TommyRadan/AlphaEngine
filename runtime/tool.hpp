@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file tool.hpp
+ * @brief The engine's extension points for tools: @ref runtime::tool, a
+ *        layer an executable installs on the engine (the editor, its debug
+ *        overlay, or any other tool), and @ref runtime::tool_context, what
+ *        the engine offers it.
+ *
+ * The engine knows no tool. An executable creates its tools and hands them
+ * to the engine before @ref engine::init (@ref engine::add_tool; the
+ * application does this for the tools registered with it,
+ * @c app::application::add_tool); the engine then drives each one through
+ * this interface:
+ *
+ * - **Lifetime.** @ref tool::init once the window, the GPU device and the
+ *   renderer are up, in the order the tools were added; @ref tool::shutdown
+ *   while they are still up, in the reverse order.
+ * - **Input capture.** Every OS event reaches the tools, in order, through
+ *   @ref tool::handle_event before the engine translates it; an input class
+ *   any tool is capturing is withheld from the game for that event.
+ * - **Per-frame hooks.** @ref tool::begin_frame before the render
+ *   extraction (after the frame's schedule has updated the scenes), so what
+ *   a tool changes reaches this frame; @ref tool::end_frame right after it,
+ *   once the render proxies are written, before the renderer records. A
+ *   tool that needs to run elsewhere in the frame adds a system of its own
+ *   to any stage of the schedule (@c engine::systems, runtime/scheduler.hpp).
+ * - **Overlay.** A tool draws over the frame through the GPU device's
+ *   @c gpu::overlay_renderer, which @ref tool_context::create_overlay_renderer
+ *   makes and @ref tool_context::attach_overlay hands to the renderer's debug
+ *   pass to record.
+ * - **Play, pause and edit mode.** @ref tool_context::set_play_mode.
+ * - **The engine.** @ref tool_context::scenes, @ref tool_context::asset_database
+ *   and @ref tool_context::renderer (whose world holds the views and their
+ *   proxies), and @ref tool_context::engine for every other subsystem.
+ *
+ * Every call is on the main thread.
+ */
+
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include <platform/window.hpp>
+
+namespace core
+{
+    struct time;
+}
+namespace assets
+{
+    struct asset_database;
+}
+namespace rendering_engine
+{
+    struct renderer;
+    namespace gpu
+    {
+        struct overlay_renderer;
+    }
+} // namespace rendering_engine
+
+namespace runtime
+{
+    struct engine;
+    struct scene_manager;
+    class tool_context;
+
+    /**
+     * @brief Whether the game runs: playing, paused, or held for editing.
+     *
+     * The game's clock (@c engine::time) is what the mode drives: it runs
+     * while playing and stands still while paused or editing, and while it
+     * stands still the fixed steps, the scenes' updates and the animation do
+     * not run (see @c engine::tick). Paused and edit differ in what they
+     * mean to a tool: a paused game is one that plays, stopped for a moment
+     * (a tool may step it, @c core::time::step), and a game in edit mode is
+     * not playing at all, its scenes being authored.
+     */
+    enum class play_mode
+    {
+        play,  ///< The game runs.
+        pause, ///< The game is playing but stands still.
+        edit,  ///< The game is not playing: its scenes are being edited.
+    };
+
+    /** @brief @p mode's name: "play", "pause" or "edit". */
+    const char* play_mode_name(play_mode mode) noexcept;
+
+    /**
+     * @brief The play mode of a game's clock (see @ref play_mode).
+     *
+     * The clock itself keeps whether it is paused, which the game or a tool
+     * may also change through it; @ref mode reads edit while edit mode is
+     * set, and otherwise play or pause by the clock.
+     */
+    class play_state
+    {
+    public:
+        /** @brief Drives @p clock, which must outlive this object; starts as the clock stands. */
+        explicit play_state(core::time& clock) noexcept;
+
+        /** @brief The current mode. */
+        play_mode mode() const noexcept;
+
+        /** @brief Runs (@c play) or stops (@c pause, @c edit) the clock and remembers edit mode. */
+        void set_mode(play_mode mode);
+
+    private:
+        core::time* m_clock;
+        bool m_editing{false};
+    };
+
+    /**
+     * @brief A layer of tooling the engine drives: the editor, its debug
+     *        overlay over the game, or any other tool (see the file notes).
+     *
+     * Only @ref init and @ref shutdown must be written; every other hook
+     * does nothing by default.
+     */
+    struct tool
+    {
+        virtual ~tool() = default;
+
+        /**
+         * @brief Brings the tool up against @p context, whose window, GPU
+         *        device and renderer are live; @p context outlives the tool's
+         *        @ref shutdown. A failure is logged and leaves the tool inert;
+         *        it does not stop the engine.
+         */
+        virtual void init(tool_context& context) = 0;
+
+        /**
+         * @brief Sees one OS event before the engine translates it, and
+         *        returns the input classes the tool is capturing: those the
+         *        game does not see for this event.
+         *
+         * @p native_event points at the platform's own event record (an
+         * @c SDL_Event), valid for the call only. Every tool sees every
+         * event, whatever the tools before it capture. Window, gamepad and
+         * quit events always reach the game (see @c platform::event_filter).
+         */
+        virtual platform::input_capture handle_event(const void* native_event)
+        {
+            static_cast<void>(native_event);
+            return {};
+        }
+
+        /**
+         * @brief Starts this frame's work, before the render extraction, so
+         *        what the tool changes in the scenes reaches this frame.
+         */
+        virtual void begin_frame() {}
+
+        /**
+         * @brief Finishes this frame's work once the render extraction has
+         *        written this frame's proxies, which the tool may read (to
+         *        draw gizmos through the debug-draw functions, say); the
+         *        renderer records the result with the frame.
+         */
+        virtual void end_frame() {}
+
+        /**
+         * @brief Takes the tool down while the window, the GPU device and
+         *        the renderer are still up. Safe to call when @ref init never
+         *        ran or failed.
+         */
+        virtual void shutdown() = 0;
+    };
+
+    /**
+     * @brief The tools an engine drives, in the order they were added (see
+     *        the file notes).
+     *
+     * Device-free: it holds the tools and dispatches to them, and the
+     * engine wires it to the window, the schedule and its own lifetime.
+     */
+    class tool_host
+    {
+    public:
+        tool_host() = default;
+        tool_host(const tool_host&) = delete;
+        tool_host& operator=(const tool_host&) = delete;
+        tool_host(tool_host&&) = delete;
+        tool_host& operator=(tool_host&&) = delete;
+
+        /** @brief Destroys every tool, the last added first (see @ref clear). */
+        ~tool_host()
+        {
+            clear();
+        }
+
+        /** @brief Appends @p value to the tools; null adds none. */
+        void add(std::unique_ptr<tool> value);
+
+        /** @brief True when no tool was added. */
+        bool empty() const noexcept
+        {
+            return m_tools.empty();
+        }
+
+        /** @brief Brings every tool up against @p context, in order. */
+        void init(tool_context& context);
+
+        /**
+         * @brief Hands @p native_event to every tool, in order, and returns
+         *        the input classes any of them is capturing.
+         */
+        platform::input_capture handle_event(const void* native_event);
+
+        /** @brief Every tool's @ref tool::begin_frame, in order. */
+        void begin_frame();
+
+        /** @brief Every tool's @ref tool::end_frame, in order. */
+        void end_frame();
+
+        /** @brief Every tool's @ref tool::shutdown, in reverse order. */
+        void shutdown();
+
+        /** @brief Destroys every tool, the last added first. */
+        void clear() noexcept;
+
+    private:
+        std::vector<std::unique_ptr<tool>> m_tools;
+    };
+
+    /**
+     * @brief What the engine offers a tool: its subsystems, the overlay the
+     *        renderer records, the play mode and the quit guard.
+     *
+     * Made by the engine, which it outlives no longer than the tools it
+     * drives; handed to every @ref tool::init.
+     */
+    class tool_context
+    {
+    public:
+        /** @brief The context of @p owner, whose clock @ref set_play_mode drives. */
+        explicit tool_context(runtime::engine& owner);
+
+        tool_context(const tool_context&) = delete;
+        tool_context& operator=(const tool_context&) = delete;
+        tool_context(tool_context&&) = delete;
+        tool_context& operator=(tool_context&&) = delete;
+        ~tool_context() = default;
+
+        /** @brief The engine, for every subsystem the accessors below do not name. */
+        runtime::engine& engine() const noexcept
+        {
+            return *m_engine;
+        }
+
+        /** @brief Every loaded scene, the persistent one among them. */
+        scene_manager& scenes() const noexcept;
+
+        /** @brief The GUID and import settings of every asset under the content root. */
+        assets::asset_database& asset_database() const noexcept;
+
+        /** @brief The renderer, whose world holds the views and every proxy the extraction wrote. */
+        rendering_engine::renderer& renderer() const noexcept;
+
+        /**
+         * @brief A new overlay renderer for a Dear ImGui context, made by the
+         *        GPU device and not yet brought up; null when the device's
+         *        backend has none (or in a build without the tools).
+         */
+        std::unique_ptr<rendering_engine::gpu::overlay_renderer> create_overlay_renderer() const;
+
+        /**
+         * @brief Has the renderer's debug pass record @p overlay over every
+         *        frame from now on, in place of any other; null records
+         *        none. The renderer holds no ownership: the tool detaches
+         *        its overlay before shutting it down.
+         */
+        void attach_overlay(rendering_engine::gpu::overlay_renderer* overlay) const;
+
+        /** @brief Whether the game plays, is paused or is held for editing. */
+        play_mode get_play_mode() const noexcept
+        {
+            return m_play.mode();
+        }
+
+        /** @brief Plays, pauses or holds the game for editing (see @ref play_mode). */
+        void set_play_mode(play_mode mode)
+        {
+            m_play.set_mode(mode);
+        }
+
+        /**
+         * @brief Lets @p guard hold a quit request (see
+         *        @c engine::set_quit_guard); an empty guard lets every
+         *        request through.
+         */
+        void set_quit_guard(std::function<bool()> guard) const;
+
+    private:
+        runtime::engine* m_engine;
+        play_state m_play;
+    };
+} // namespace runtime

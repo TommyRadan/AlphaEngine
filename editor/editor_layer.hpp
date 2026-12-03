@@ -41,8 +41,8 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <runtime/node_handle.hpp>
-#include <runtime/overlay.hpp>
 #include <runtime/reflection.hpp>
+#include <runtime/tool.hpp>
 
 namespace rendering_engine
 {
@@ -359,19 +359,21 @@ namespace editor
     };
 
     /**
-     * @brief The debug editor, as the overlay the engine drives.
+     * @brief The debug editor, as a tool the engine drives
+     *        (runtime/tool.hpp).
      *
      * @ref init creates the ImGui context, brings up the SDL3 platform
-     * backend and the GPU device's overlay renderer (which the renderer's
-     * debug pass then records every frame), and installs the window's
-     * event filter; @ref begin_frame starts the ImGui frame and builds
+     * backend and the GPU device's overlay renderer, which it attaches to
+     * the renderer's debug pass to record every frame; @ref handle_event
+     * feeds every OS event to ImGui and captures the input classes a
+     * focused panel wants; @ref begin_frame starts the ImGui frame and builds
      * every panel; @ref end_frame, once the render extraction has written
      * the frame's proxies, draws the debug visualisations and the
      * debug-draw text labels and ends in @c ImGui::Render; @ref shutdown
      * undoes @ref init in reverse. Every piece of panel state lives in this
      * object.
      */
-    struct editor_layer final : runtime::overlay
+    struct editor_layer final : runtime::tool
     {
         explicit editor_layer(editor_mode mode = editor_mode::overlay);
         ~editor_layer() override;
@@ -379,7 +381,8 @@ namespace editor
         editor_layer(const editor_layer&) = delete;
         editor_layer& operator=(const editor_layer&) = delete;
 
-        void init(runtime::engine& eng) override;
+        void init(runtime::tool_context& context) override;
+        platform::input_capture handle_event(const void* native_event) override;
         void begin_frame() override;
         void end_frame() override;
         void shutdown() override;
@@ -390,8 +393,6 @@ namespace editor
         // Brings the SDL3 platform backend and the device's overlay
         // renderer up; false, with the reason logged, when either failed.
         bool init_backends();
-        // Forwards one SDL_Event to the SDL3 platform backend.
-        void process_event(const void* native_event);
         // True while a focused panel captures the keyboard / mouse.
         bool wants_keyboard() const;
         bool wants_mouse() const;
@@ -596,6 +597,9 @@ namespace editor
 
         // The engine init was handed; null before init.
         runtime::engine* m_engine{nullptr};
+        // What the engine offers its tools: the overlay, the play mode and
+        // the quit guard (runtime/tool.hpp).
+        runtime::tool_context* m_context{nullptr};
 
         editor_mode m_mode;
         scene_view_state m_scene_view;
