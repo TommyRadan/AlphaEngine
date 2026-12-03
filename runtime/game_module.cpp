@@ -3,6 +3,7 @@
 
 #include <runtime/game_module.hpp>
 
+#include <algorithm>
 #include <utility>
 
 #include <core/log.hpp>
@@ -20,6 +21,18 @@ bool runtime::game_module_registry::add(std::string name, game_module_bootstrap 
         return false;
     }
     m_modules.push_back(entry{std::move(name), bootstrap});
+    return true;
+}
+
+bool runtime::game_module_registry::remove(std::string_view name)
+{
+    const auto found =
+        std::find_if(m_modules.begin(), m_modules.end(), [name](const entry& module) { return module.name == name; });
+    if (found == m_modules.end())
+    {
+        return false;
+    }
+    m_modules.erase(found);
     return true;
 }
 
