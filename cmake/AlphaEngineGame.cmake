@@ -243,17 +243,12 @@ set(EXCLUDED \"${excluded}\")
     add_dependencies(${name} ${name}_include_check)
 endfunction()
 
-function(alpha_add_game name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "NO_MAIN" "PROJECT;CONTENT;VARIANTS;MIN_VERSION" "SOURCES;FEATURES")
-    if(arg_UNPARSED_ARGUMENTS)
-        message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
-    endif()
-    if(arg_CONTENT AND NOT arg_PROJECT)
-        message(FATAL_ERROR "alpha_add_game(${name}): CONTENT is the content root of a PROJECT, and none is given")
-    endif()
-    # The features the game uses, which the engine must have; the public
-    # API's header of every optional feature outside them is excluded from
-    # the game's includes.
+# The public API headers of the optional features a game leaves out, as
+# feature=header pairs, in <out>: <function>(<name>)'s FEATURES, or every
+# feature the engine has when FEATURES is not given. Fails the configure on
+# a feature the engine does not know or was built without.
+function(_alpha_game_excluded_headers function name out)
+    cmake_parse_arguments(PARSE_ARGV 3 arg "" "" "FEATURES")
     get_property(engine_features GLOBAL PROPERTY ALPHAENGINE_FEATURES)
     get_property(feature_names GLOBAL PROPERTY ALPHAENGINE_FEATURE_NAMES)
     if(DEFINED arg_FEATURES OR "FEATURES" IN_LIST arg_KEYWORDS_MISSING_VALUES)
@@ -264,11 +259,11 @@ function(alpha_add_game name)
     foreach(feature IN LISTS arg_FEATURES)
         if(NOT feature IN_LIST feature_names)
             list(JOIN feature_names ", " names)
-            message(FATAL_ERROR "alpha_add_game(${name}): '${feature}' is not an engine feature (${names})")
+            message(FATAL_ERROR "${function}(${name}): '${feature}' is not an engine feature (${names})")
         endif()
         if(NOT feature IN_LIST engine_features)
             string(TOUPPER "${feature}" upper)
-            message(FATAL_ERROR "alpha_add_game(${name}): the game uses ${feature}, which this build of the engine "
+            message(FATAL_ERROR "${function}(${name}): the game uses ${feature}, which this build of the engine "
                 "leaves out (ALPHAENGINE_WITH_${upper} is off)")
         endif()
     endforeach()
@@ -280,6 +275,51 @@ function(alpha_add_game name)
             list(APPEND excluded_headers "${pair}")
         endif()
     endforeach()
+    set(${out} "${excluded_headers}" PARENT_SCOPE)
+endfunction()
+
+# The include check of the game target <name> built from <sources> (absolute
+# paths), in a build from the engine's sources: the public API, and of the
+# engine's source tree the game's own directories, should the game live
+# inside it. Against an installed package, the feature headers the game
+# leaves out (<excluded>, from _alpha_game_excluded_headers).
+function(_alpha_add_game_include_check name sources excluded)
+    if(COMMAND alpha_add_include_check)
+        # The engine's source tree, the directory above this file's.
+        get_filename_component(engine_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" DIRECTORY)
+        set(include_only app/include/alpha)
+        foreach(source IN LISTS sources)
+            cmake_path(IS_PREFIX engine_root "${source}" NORMALIZE inside)
+            if(inside)
+                get_filename_component(directory "${source}" DIRECTORY)
+                file(RELATIVE_PATH directory "${engine_root}" "${directory}")
+                list(APPEND include_only "${directory}")
+            endif()
+        endforeach()
+        list(REMOVE_DUPLICATES include_only)
+        alpha_add_include_check(${name} VISIBLE ${name} alpha_app INCLUDE_ONLY ${include_only}
+            EXCLUDED ${excluded})
+    elseif(excluded)
+        _alpha_add_package_feature_check(${name} "${sources}" "${excluded}")
+    endif()
+endfunction()
+
+function(alpha_add_game name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "NO_MAIN" "PROJECT;CONTENT;VARIANTS;MIN_VERSION" "SOURCES;FEATURES")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    if(arg_CONTENT AND NOT arg_PROJECT)
+        message(FATAL_ERROR "alpha_add_game(${name}): CONTENT is the content root of a PROJECT, and none is given")
+    endif()
+    # The features the game uses, which the engine must have; the public
+    # API's header of every optional feature outside them is excluded from
+    # the game's includes.
+    if(DEFINED arg_FEATURES OR "FEATURES" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        _alpha_game_excluded_headers(alpha_add_game ${name} excluded_headers FEATURES ${arg_FEATURES})
+    else()
+        _alpha_game_excluded_headers(alpha_add_game ${name} excluded_headers)
+    endif()
 
     if("MIN_VERSION" IN_LIST arg_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "alpha_add_game(${name}): MIN_VERSION names no version")
@@ -394,28 +434,7 @@ void app::register_modules(application& /*application*/) {}
         set_property(TARGET ${name} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
     endif()
 
-    # The include check, in a build from the engine's sources: the public
-    # API, and of the engine's source tree the game's own directories,
-    # should the game live inside it. Against an installed package, the
-    # feature headers the game leaves out.
-    if(COMMAND alpha_add_include_check)
-        # The engine's source tree, the directory above this file's.
-        get_filename_component(engine_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" DIRECTORY)
-        set(include_only app/include/alpha)
-        foreach(source IN LISTS sources)
-            cmake_path(IS_PREFIX engine_root "${source}" NORMALIZE inside)
-            if(inside)
-                get_filename_component(directory "${source}" DIRECTORY)
-                file(RELATIVE_PATH directory "${engine_root}" "${directory}")
-                list(APPEND include_only "${directory}")
-            endif()
-        endforeach()
-        list(REMOVE_DUPLICATES include_only)
-        alpha_add_include_check(${name} VISIBLE ${name} alpha_app INCLUDE_ONLY ${include_only}
-            EXCLUDED ${excluded_headers})
-    elseif(excluded_headers)
-        _alpha_add_package_feature_check(${name} "${sources}" "${excluded_headers}")
-    endif()
+    _alpha_add_game_include_check(${name} "${sources}" "${excluded_headers}")
 
     # The project file beside the executable, and a copy of it the
     # packaging (alpha_package_game(), cmake/packaging.cmake) cooks from,
@@ -458,4 +477,81 @@ void app::register_modules(application& /*application*/) {}
     if(commands)
         add_custom_command(TARGET ${name} POST_BUILD ${commands} VERBATIM)
     endif()
+endfunction()
+
+# alpha_add_game_module(), a game module library: a shared library of game
+# modules that the application loads when the project it runs names it,
+# in place of modules compiled into the game's executable, so a runner
+# with no game code of its own, or the standalone editor, runs them:
+#
+#   alpha_add_game_module(<name> SOURCES <source>...
+#       [FEATURES <feature>...])
+#
+# creates the library <name>, built from SOURCES — the game's modules
+# (GAME_MODULE(name), <alpha/module.hpp>) and one
+# ALPHA_GAME_MODULE_LIBRARY(name) block, the library's entry point, which
+# calls the registration function of each module it offers — and named
+# <name>.dll, <name>.so or <name>.dylib, the file a project's
+# "module_libraries": ["<name>"] entry names (app/project.hpp):
+#
+# - It needs the shared engine (ALPHAENGINE_SHARED), which it links through
+#   AlphaEngine::Engine, as the executable that loads it does, so both
+#   reach the one engine in AlphaEngine.dll / libAlphaEngine.so /
+#   libAlphaEngine.dylib; with the static engine the configure fails.
+# - FEATURES names the optional engine features its modules use, and its
+#   sources include the engine through its public API alone, the
+#   <alpha/...> headers, both as a game's (alpha_add_game() above).
+# - It is compiled with hidden visibility, so it exports its entry point
+#   and nothing else, with link-time optimisation in Release where the
+#   game's executable has it, and on MSVC links the DLL C runtime, as the
+#   engine does: memory crosses between the library and the engine freely
+#   (core/CLAUDE.md).
+# - It is written to CMAKE_RUNTIME_OUTPUT_DIRECTORY when the calling
+#   directory sets one, beside the executables that load it, where the
+#   application looks for a library a project names by its name alone.
+#
+# The engine refuses a library built against another engine version or
+# with another toolset or configuration (runtime/game_module_library.hpp).
+function(alpha_add_game_module name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;FEATURES")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "alpha_add_game_module(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    if(NOT arg_SOURCES)
+        message(FATAL_ERROR "alpha_add_game_module(${name}): a module library needs SOURCES")
+    endif()
+    if(NOT TARGET AlphaEngine::engine_shared)
+        message(FATAL_ERROR "alpha_add_game_module(${name}): a game module library needs the shared engine "
+            "(ALPHAENGINE_SHARED), which it and the executable that loads it link")
+    endif()
+    if(DEFINED arg_FEATURES OR "FEATURES" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        _alpha_game_excluded_headers(alpha_add_game_module ${name} excluded_headers FEATURES ${arg_FEATURES})
+    else()
+        _alpha_game_excluded_headers(alpha_add_game_module ${name} excluded_headers)
+    endif()
+
+    set(sources "")
+    foreach(source IN LISTS arg_SOURCES)
+        cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
+        list(APPEND sources "${source}")
+    endforeach()
+
+    add_library(${name} MODULE ${sources})
+    target_link_libraries(${name} PRIVATE AlphaEngine::Engine)
+    set_target_properties(${name} PROPERTIES
+        PREFIX ""
+        SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}"
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON)
+    if(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+        set_target_properties(${name} PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+    endif()
+    if(MSVC)
+        set_target_properties(${name} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+    endif()
+    get_property(lto GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED)
+    if(lto)
+        set_property(TARGET ${name} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    endif()
+    _alpha_add_game_include_check(${name} "${sources}" "${excluded_headers}")
 endfunction()

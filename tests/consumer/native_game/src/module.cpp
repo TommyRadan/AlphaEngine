@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file module.cpp
+ * @brief The native consumer game's game module (see ../CMakeLists.txt), @c consumer_native, which builds a lit,
+ *        turning sphere in front of the startup scene's camera and, beside it, a cube drawn with a material type of
+ *        the game's own whose shader is in the game's content (content/shaders/consumer/glow.hlsl). The game's
+ *        executable offers it from game.cpp; with the shared engine the module is also built into the game module
+ *        library ConsumerGameplay, which offers it from library.cpp (../../module_game/). It includes the whole
+ *        public API, which compiles against the API's include directory alone.
+ */
+
+#include <alpha/alpha.hpp>
+
+#include <memory>
+#include <utility>
+
+namespace
+{
+    /** @brief Turns its node about the world up axis at one radian a second. */
+    struct turn final : runtime::behavior
+    {
+        void on_update(double delta_time) override
+        {
+            m_angle += static_cast<float>(delta_time);
+            owner().transform.set_rotation(core::math::vec3{0.0f, 0.0f, m_angle});
+        }
+
+    private:
+        float m_angle{0.0f};
+    };
+
+    /** @brief The "consumer_glow" material type: one colour parameter, its shader in the game's content. */
+    rendering_engine::material_template_descriptor glow_descriptor()
+    {
+        rendering_engine::material_template_descriptor descriptor{};
+        descriptor.name = "consumer_glow";
+        descriptor.vertex_shader.path = "consumer/glow.hlsl";
+        descriptor.fragment_shader.path = descriptor.vertex_shader.path;
+        descriptor.required_vertex_format = assets::vertex_format::position_uv_normal;
+        descriptor.parameters = {
+            {"color", rendering_engine::material_parameter_type::float4, {0.2f, 0.6f, 1.0f, 1.0f}},
+        };
+        return descriptor;
+    }
+} // namespace
+
+GAME_MODULE(consumer_native)
+{
+    std::shared_ptr<rendering_engine::phong_material> material =
+        services.renderer->materials().create_material_as<rendering_engine::phong_material>("phong");
+    material->set_diffuse(assets::color{230, 126, 34, 255});
+    material->set_specular(assets::color{255, 255, 255, 255});
+    material->set_shininess(48.0f);
+
+    runtime::node& sphere = scene.create_node("sphere");
+    sphere.add_component(
+        runtime::mesh_component{material, services.assets->get_or_create_mesh(assets::mesh_generators::sphere{})});
+    runtime::add_behavior<turn>(sphere);
+
+    rendering_engine::material_library& materials = services.renderer->materials();
+    if (materials.register_template(glow_descriptor()) != nullptr)
+    {
+        std::shared_ptr<rendering_engine::material> glow = materials.create_material("consumer_glow");
+        (void)glow->set_color("color", assets::color{60, 170, 255, 255});
+        runtime::node& cube = scene.create_node("glow_cube");
+        cube.transform.set_position(core::math::vec3{0.0f, 2.5f, 0.0f});
+        cube.add_component(
+            runtime::mesh_component{glow, services.assets->get_or_create_mesh(assets::mesh_generators::box{})});
+        runtime::add_behavior<turn>(cube);
+    }
+
+    auto ambient = std::make_unique<rendering_engine::ambient_light>();
+    ambient->intensity = 0.2f;
+    scene.create_node("ambient").add_component(runtime::light_component{std::move(ambient)});
+
+    auto sun_light = std::make_unique<rendering_engine::directional_light>();
+    runtime::node& sun = scene.create_node("sun");
+    sun.look_at(sun.world_position() + core::math::vec3{1.0f, -0.4f, -0.6f});
+    sun.add_component(runtime::light_component{std::move(sun_light)});
+}

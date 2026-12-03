@@ -10,6 +10,10 @@
 #
 #   lua_game/     scene files and Lua scripts alone, no native code
 #   native_game/  a game module in C++ against the public API (src/)
+#   module_game/  with the shared engine (ALPHAENGINE_SHARED) alone, the
+#                 native game's module built as a game module library
+#                 (alpha_add_game_module()), run by a runner with no game
+#                 code of its own whose project names the library
 #
 # and a tool built through the engine's tools contract, as an editor is,
 # in the tools configurations (Debug, Development) of the static or the
@@ -37,6 +41,7 @@
 #   cmake --build build-consumer
 #   build-consumer/bin/lua_game/alpha_consumer_lua --frames 60
 #   build-consumer/bin/native_game/alpha_consumer_native --frames 60
+#   build-consumer/bin/module_game/alpha_consumer_runner --frames 60   (shared engine)
 #   cmake --build build-consumer --target package
 #   (build-consumer/packages/alpha_consumer-0.0.1-<system>-alpha_consumer_{lua,native}.zip)
 #
@@ -113,7 +118,7 @@ if(NOT IS_DIRECTORY "${consumer_engine_content}")
     message(FATAL_ERROR "AlphaEngine::Engine names no engine content directory (got '${consumer_engine_content}')")
 endif()
 
-foreach(command IN ITEMS alpha_add_game alpha_package_game)
+foreach(command IN ITEMS alpha_add_game alpha_add_game_module alpha_package_game)
     if(NOT COMMAND ${command})
         message(FATAL_ERROR "The engine defines no ${command}()")
     endif()
@@ -149,4 +154,9 @@ if(consumer_build_type MATCHES "^(Debug|Development)$"
         message(FATAL_ERROR "AlphaEngine::tools names no tools gate (got '${consumer_tools_enabled}')")
     endif()
     add_subdirectory(tool)
+endif()
+# With the shared engine, the native game's module from a game module
+# library, through a runner with no game code of its own.
+if(TARGET AlphaEngine::engine_shared)
+    add_subdirectory(module_game)
 endif()
