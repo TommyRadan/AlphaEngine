@@ -53,6 +53,10 @@
 # ALPHAENGINE_ROOT names the engine's source tree, the repository root
 # this directory is in by default.
 #
+# Before its project() call it includes the engine's
+# AlphaEnginePreProject.cmake, as a top-level game does, which lists
+# Development among a multi-config generator's configurations.
+#
 # With CONSUMER_FIND_PACKAGE on, the games find the engine with
 # find_package(AlphaEngine) instead, as a game built against a prebuilt
 # engine does: an installed package (cmake/install_package.cmake) on
@@ -66,15 +70,27 @@
 #       -DCONSUMER_FIND_PACKAGE=ON -DCMAKE_PREFIX_PATH=<package>
 
 cmake_minimum_required(VERSION 3.25)
-project(alpha_consumer CXX)
 
 option(CONSUMER_FIND_PACKAGE "Find the engine with find_package(AlphaEngine) instead of adding its sources" OFF)
-if(NOT CONSUMER_FIND_PACKAGE)
+# The engine's settings that take effect only before project(), from the
+# source tree the games add, or from the source tree or the package
+# find_package() finds.
+if(CONSUMER_FIND_PACKAGE)
+    find_file(CONSUMER_ENGINE_PRE_PROJECT AlphaEnginePreProject.cmake
+        HINTS $ENV{ALPHAENGINE_BASE} ${ALPHAENGINE_BASE} ${CMAKE_PREFIX_PATH}
+        PATH_SUFFIXES cmake lib/cmake/AlphaEngine
+        NO_DEFAULT_PATH REQUIRED)
+    include("${CONSUMER_ENGINE_PRE_PROJECT}")
+else()
     set(ALPHAENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." CACHE PATH "The engine's source tree")
+    include("${ALPHAENGINE_ROOT}/cmake/AlphaEnginePreProject.cmake")
 endif()
 
-# The game's own configurations, which the engine must leave as they are,
-# and output directory, under which each game's executable goes in a
+project(alpha_consumer CXX)
+
+# The game's own configurations, which the engine must leave as they are
+# (with Development among a multi-config generator's, from
+# AlphaEnginePreProject.cmake), and output directory, under which each game's executable goes in a
 # directory of its own beside its project.json.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(consumer_build_type "${CMAKE_BUILD_TYPE}")
@@ -95,6 +111,11 @@ endif()
 if(NOT "${CMAKE_BUILD_TYPE}" STREQUAL "${consumer_build_type}")
     message(FATAL_ERROR "The engine changed the game's build type from '${consumer_build_type}' "
         "to '${CMAKE_BUILD_TYPE}'")
+endif()
+get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(consumer_multi_config AND NOT "Development" IN_LIST CMAKE_CONFIGURATION_TYPES)
+    message(FATAL_ERROR "AlphaEnginePreProject.cmake left Development out of the configurations "
+        "('${CMAKE_CONFIGURATION_TYPES}')")
 endif()
 if(NOT "${CMAKE_CONFIGURATION_TYPES}" STREQUAL "${consumer_configuration_types}")
     message(FATAL_ERROR "The engine changed the game's configurations from '${consumer_configuration_types}' "
