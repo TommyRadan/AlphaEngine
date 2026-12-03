@@ -4,7 +4,8 @@ AlphaEngine is a C++20 3D game engine with a Vulkan renderer, with DirectX 12
 and Metal backends planned. It includes a scene graph with components, Jolt
 physics, Lua scripting and an audio subsystem; its editor is
 [AlphaEditor](https://github.com/TommyRadan/AlphaEditor), a project of
-its own built on the engine. It targets Windows and Linux and builds with CMake.
+its own built on the engine. It targets Windows and Linux and builds with
+CMake, as a framework that games build against.
 
 ## Requirements
 
@@ -66,21 +67,34 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ```
 
-The binary is written to `Binaries/` (`Binaries/<Configuration>/` with the
-Visual Studio generator). Run it from the repository root:
+The build writes the engine's libraries and its tools, `alpha_cook` (the
+cook step) and `alpha_shaderc` (the build's shader compiler), to
+`Binaries/` (`Binaries/<Configuration>/` with the Visual Studio generator).
+The engine holds no game: a game is a repository of its own that adds the
+engine as a git submodule and builds against it:
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(MyGame CXX)
+add_subdirectory(alpha)
+alpha_add_game(MyGame PROJECT project.json CONTENT content SOURCES src/game.cpp)
+alpha_package_game(MyGame)
+```
+
+`tests/consumer/` holds two minimal games built this way. The showcases,
+the native C++ sample and their content are games of the
+[AlphaSamples](https://github.com/TommyRadan/AlphaSamples) repository:
 
 ```
-./Binaries/AlphaEngine --help
+git clone --recurse-submodules https://github.com/TommyRadan/AlphaSamples
+cd AlphaSamples
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --target AlphaSamples
+./Binaries/AlphaSamples --project projects/skybox
 ```
 
-`--help` lists every setting.
-
-With no arguments it runs the default showcase. Each other showcase is a
-project under `projects/`, run by naming it:
-
-```
-./Binaries/AlphaEngine --project projects/skybox
-```
+A game's executable takes the engine's settings on its command line;
+`--help` lists every one.
 
 Unit tests (no window or GPU needed):
 
@@ -97,16 +111,17 @@ Formatting and naming checks:
 ```
 
 On Linux, `scripts/check.sh` runs the checks CI runs on a pull request:
-SPDX lines, clang-format and clang-tidy on the changed files, the build,
-the unit tests, and a headless smoke run on Mesa's software Vulkan driver
-with the validation layer. Besides the packages above it needs
+SPDX lines, clang-format and clang-tidy on the changed files, the build and
+the unit tests; `scripts/check.sh --samples <AlphaSamples checkout>` also
+builds the sample games against this tree and smoke-runs them headlessly on
+Mesa's software Vulkan driver with the validation layer. Besides the packages above it needs
 `clang-format-18`, `clang-tidy-18`, `libc++-18-dev`, `libc++abi-18-dev`,
 `xvfb`, `mesa-vulkan-drivers` and `vulkan-validationlayers`. `scripts/check.sh
 --help` lists its options, and `CMakePresets.json` names the Linux build
 configurations (`cmake --preset debug`).
 
-`scripts/check.sh --capture <dir>` also writes a reproducible screenshot and
-per-frame statistics of each executable it runs, and
+`scripts/check.sh --samples <dir> --capture <dir>` also writes a reproducible
+screenshot and per-frame statistics of each sample project it runs, and
 `scripts/compare_capture.py dir <a> <b>` compares two such captures.
 
 ## License
