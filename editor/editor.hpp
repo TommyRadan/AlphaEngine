@@ -30,6 +30,7 @@
 
 #include <memory>
 
+#include <core/export.hpp>
 #include <runtime/tool.hpp>
 
 namespace app
@@ -45,7 +46,7 @@ namespace editor
      *        game's own cameras. Does nothing in a build without the tools,
      *        which runs the game alone.
      */
-    void add_overlay(app::application& application);
+    ALPHA_API void add_overlay(app::application& application);
 
     /**
      * @brief Has @p application open its project under the standalone
@@ -53,7 +54,7 @@ namespace editor
      *        without the tools the application then fails to start, saying
      *        so.
      */
-    void add_editor(app::application& application);
+    ALPHA_API void add_editor(app::application& application);
 
 #ifdef ALPHAENGINE_HAS_IMGUI
     /**
@@ -61,7 +62,7 @@ namespace editor
      *        drives (@c runtime::engine::add_tool). The engine owns it from
      *        then on; all panel state lives in it.
      */
-    std::unique_ptr<runtime::tool> create_overlay();
+    ALPHA_API std::unique_ptr<runtime::tool> create_overlay();
 
     /**
      * @brief A new standalone editor, not yet brought up, as a tool the
@@ -74,6 +75,6 @@ namespace editor
      * the viewport's fly controls move (hold the right mouse button: the
      * mouse looks, W/A/S/D move, Q/E go down / up, Shift goes faster).
      */
-    std::unique_ptr<runtime::tool> create_editor();
+    ALPHA_API std::unique_ptr<runtime::tool> create_editor();
 #endif
 } // namespace editor
