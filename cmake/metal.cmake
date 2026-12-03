@@ -27,6 +27,7 @@ FetchContent_Declare(
     URL ${ALPHAENGINE_METAL_CPP_URL}
     URL_HASH SHA256=${ALPHAENGINE_METAL_CPP_SHA256}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SYSTEM
 )
 FetchContent_MakeAvailable(metal_cpp)
 
@@ -79,6 +80,7 @@ else()
         GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Cross.git
         GIT_TAG ${ALPHAENGINE_SPIRV_CROSS_TAG}
         GIT_SHALLOW TRUE
+        SYSTEM
     )
     FetchContent_MakeAvailable(spirv_cross)
     set_property(DIRECTORY ${spirv_cross_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)

@@ -1,20 +1,18 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
-cmake_minimum_required(VERSION 3.22)
+# CMake 3.25 is the oldest the engine builds with: it has
+# PROJECT_IS_TOP_LEVEL, FetchContent's SYSTEM and FIND_PACKAGE_ARGS, and
+# policy CMP0141, which lets the MSVC debug-information format be chosen
+# through CMAKE_MSVC_DEBUG_INFORMATION_FORMAT (CI sets it to Embedded /
+# /Z7, since a compiler cache cannot key /Zi's shared PDB per object
+# file).
+cmake_minimum_required(VERSION 3.25)
 
-# Lets the MSVC debug-information format be chosen through
-# CMAKE_MSVC_DEBUG_INFORMATION_FORMAT (CI sets it to Embedded / /Z7,
-# since a compiler cache cannot key /Zi's shared PDB per object file).
-# CMAKE_POLICY_DEFAULT_CMP0141 carries the same policy into every
-# FetchContent'd dependency's own project() call, whose
-# cmake_minimum_required() would otherwise leave it unset for that
-# dependency's targets. Guarded for a CMake below 3.25, which does not
-# know this policy.
-if(POLICY CMP0141)
-    cmake_policy(SET CMP0141 NEW)
-    set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)
-endif()
+# CMAKE_POLICY_DEFAULT_CMP0141 carries CMP0141 into every FetchContent'd
+# dependency's own project() call, whose cmake_minimum_required() would
+# otherwise leave it unset for that dependency's targets.
+set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)
 
 # The oldest macOS the engine runs on: 13.3, the first whose C++ library
 # has the floating-point std::to_chars the engine uses, which also covers
@@ -24,6 +22,42 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT
 endif()
 
 project(AlphaEngine C CXX)
+
+# The engine builds as the top-level project or as a subproject of a game,
+# which adds it with add_subdirectory() (a git submodule, say) and links
+# AlphaEngine::Engine:
+#
+#   cmake_minimum_required(VERSION 3.25)
+#   project(MyGame CXX)
+#   add_subdirectory(alpha)
+#   add_executable(MyGame main.cpp)   # defines app::register_modules
+#   target_link_libraries(MyGame PRIVATE AlphaEngine::Engine)
+#
+# The settings that belong to whichever project is on top - the default
+# build type, the configurations of a multi-config generator, the output
+# directory Binaries/, link-time optimisation of the engine's libraries,
+# the install rules and the package - apply only when the engine is the
+# top-level project (PROJECT_IS_TOP_LEVEL); everything else the engine
+# sets is scoped to its own directories and targets. tests/consumer/ is a
+# minimal game built this way.
+#
+# The targets a game uses are namespaced, and those names are the
+# contract; the module libraries behind them (alpha_core, ...) are not:
+#
+#   AlphaEngine::Engine   the public API (<alpha/...>) and everything it
+#                         needs to link, the precompiled shader variants
+#                         among it
+#   AlphaEngine::cook     alpha_cook, the cook step's tool
+#   AlphaEngine::shaderc  alpha_shaderc, the build's shader compiler
+#
+# ALPHAENGINE_BUILD_TESTS (the unit tests, alpha_tests) and
+# ALPHAENGINE_BUILD_SAMPLES (the stock executables AlphaEngine and
+# AlphaEditor with the native sample's game modules, external/, and their
+# install rules) are on by default only at the top level.
+option(ALPHAENGINE_BUILD_TESTS "Build the unit tests (alpha_tests)" ${PROJECT_IS_TOP_LEVEL})
+option(ALPHAENGINE_BUILD_SAMPLES
+    "Build the stock executables (AlphaEngine, AlphaEditor) with the native sample's game modules"
+    ${PROJECT_IS_TOP_LEVEL})
 
 # ImGui's Metal backend, which the Metal backend's overlay draws through,
 # is Objective-C++; nothing of the engine's own is.
@@ -47,14 +81,23 @@ endif()
 # variant resolves to its RelWithDebInfo, then its Release one. project()
 # leaves an empty cache entry for the flags of a configuration CMake does
 # not know, so an empty entry is filled here; one given a value is kept.
+#
+# The configurations and the default build type (Debug) are the top-level
+# project's to choose. A game that adds the engine keeps its own: it
+# builds Development with CMAKE_BUILD_TYPE=Development on a single-config
+# generator, and on a multi-config one by listing Development in its
+# CMAKE_CONFIGURATION_TYPES or by turning ALPHAENGINE_DEVELOPMENT_CONFIGURATION
+# on, which adds it to the list as the top-level build does.
+option(ALPHAENGINE_DEVELOPMENT_CONFIGURATION
+    "Add the Development configuration to a multi-config generator's configurations" ${PROJECT_IS_TOP_LEVEL})
 get_property(ALPHAENGINE_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(ALPHAENGINE_MULTI_CONFIG)
-    if(NOT "Development" IN_LIST CMAKE_CONFIGURATION_TYPES)
+    if(ALPHAENGINE_DEVELOPMENT_CONFIGURATION AND NOT "Development" IN_LIST CMAKE_CONFIGURATION_TYPES)
         list(APPEND CMAKE_CONFIGURATION_TYPES Development)
         set(CMAKE_CONFIGURATION_TYPES "${CMAKE_CONFIGURATION_TYPES}" CACHE STRING
             "The configurations a multi-config generator builds" FORCE)
     endif()
-elseif(NOT CMAKE_BUILD_TYPE)
+elseif(NOT CMAKE_BUILD_TYPE AND PROJECT_IS_TOP_LEVEL)
     set(CMAKE_BUILD_TYPE Debug)
 endif()
 foreach(lang IN ITEMS C CXX)
@@ -139,16 +182,20 @@ if(APPLE)
     set(CMAKE_OSX_SYSROOT ${MACOS_SDK_PATH})
 endif(APPLE)
 
-set(LIBRARY_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/Binaries/)
-set(EXECUTABLE_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/Binaries/)
+# The top-level build writes its executables and libraries to the source
+# tree's Binaries/; as a subproject the engine leaves them in its build
+# directory, and the game's own targets go where the game puts them.
+if(PROJECT_IS_TOP_LEVEL)
+    set(LIBRARY_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/Binaries/)
+    set(EXECUTABLE_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/Binaries/)
+    add_custom_target(build-time-make-directory ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory Binaries)
+endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_VERBOSE_MAKEFILE false)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(VENDOR_ROOT ${PROJECT_SOURCE_DIR}/vendor/)
-
-add_custom_target(build-time-make-directory ALL
-    COMMAND ${CMAKE_COMMAND} -E make_directory Binaries)
 
 include_directories(${PROJECT_SOURCE_DIR})
 
@@ -195,10 +242,14 @@ add_library(alpha_render STATIC)
 add_library(alpha_world STATIC)
 add_library(alpha_editor STATIC)
 add_library(alpha_app STATIC)
-add_library(alpha_game OBJECT)
-add_executable(AlphaEngine)
-add_executable(AlphaEditor)
-add_executable(alpha_tests EXCLUDE_FROM_ALL)
+if(ALPHAENGINE_BUILD_SAMPLES)
+    add_library(alpha_game OBJECT)
+    add_executable(AlphaEngine)
+    add_executable(AlphaEditor)
+endif()
+if(ALPHAENGINE_BUILD_TESTS)
+    add_executable(alpha_tests EXCLUDE_FROM_ALL)
+endif()
 # alpha_cook is the cook step's tool (assets/cook_main.cpp): it turns a
 # project's source content into the cooked content a shipped build loads,
 # on the CPU asset module alone, so it starts no window or GPU device.
@@ -231,11 +282,15 @@ alpha_module_directories(alpha_render rendering_engine)
 alpha_module_directories(alpha_world runtime)
 alpha_module_directories(alpha_editor editor)
 alpha_module_directories(alpha_app app)
-alpha_module_directories(alpha_game external)
-# Game code includes the engine through its public API alone.
 alpha_include_root(app/include)
-alpha_module_include_only(alpha_game app/include/alpha external)
-alpha_module_directories(alpha_tests tests)
+if(ALPHAENGINE_BUILD_SAMPLES)
+    alpha_module_directories(alpha_game external)
+    # Game code includes the engine through its public API alone.
+    alpha_module_include_only(alpha_game app/include/alpha external)
+endif()
+if(ALPHAENGINE_BUILD_TESTS)
+    alpha_module_directories(alpha_tests tests)
+endif()
 target_link_libraries(alpha_platform PUBLIC alpha_core)
 target_link_libraries(alpha_rhi PUBLIC alpha_core)
 target_link_libraries(alpha_assets PUBLIC alpha_core)
@@ -245,12 +300,18 @@ target_link_libraries(alpha_editor PUBLIC alpha_world)
 # The application draws the editor over the engine in tools builds; nothing
 # that builds on the application sees the editor's headers.
 target_link_libraries(alpha_app PUBLIC alpha_world PRIVATE alpha_editor)
-target_link_libraries(alpha_game PUBLIC alpha_app)
-target_link_libraries(AlphaEngine PRIVATE alpha_game)
-target_link_libraries(AlphaEditor PRIVATE alpha_game)
-# The tests reach the editor's device-free logic (the editor camera's
-# controller), which compiles in every configuration.
-target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app alpha_editor)
+if(ALPHAENGINE_BUILD_SAMPLES)
+    target_link_libraries(alpha_game PUBLIC alpha_app)
+    target_link_libraries(AlphaEngine PRIVATE alpha_game)
+    target_link_libraries(AlphaEditor PRIVATE alpha_game)
+    add_dependencies(AlphaEngine alpha_cook)
+    add_dependencies(AlphaEditor alpha_cook)
+endif()
+if(ALPHAENGINE_BUILD_TESTS)
+    # The tests reach the editor's device-free logic (the editor camera's
+    # controller), which compiles in every configuration.
+    target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app alpha_editor)
+endif()
 target_link_libraries(alpha_cook PRIVATE alpha_assets)
 target_link_libraries(alpha_shaderc PRIVATE alpha_rhi)
 # On Windows the table holds each variant as DXIL too, for the Direct3D 12
@@ -258,8 +319,6 @@ target_link_libraries(alpha_shaderc PRIVATE alpha_rhi)
 if(WIN32)
     target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_DXIL)
 endif()
-add_dependencies(AlphaEngine alpha_cook)
-add_dependencies(AlphaEditor alpha_cook)
 
 # Compiler settings every first-party target shares: libc++ under Clang,
 # and the compiler warnings: -Wall -Wextra and a few more on GCC / Clang,
@@ -326,9 +385,17 @@ function(alpha_system_include_options out_var)
     set(${out_var} "${options}" PARENT_SCOPE)
 endfunction()
 
-foreach(target IN ITEMS
-        alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
-        AlphaEngine AlphaEditor alpha_tests alpha_cook alpha_shaderc)
+# The first-party targets this build defines, besides shader_registry.
+set(ALPHAENGINE_TARGETS
+    alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app
+    alpha_cook alpha_shaderc)
+if(ALPHAENGINE_BUILD_SAMPLES)
+    list(APPEND ALPHAENGINE_TARGETS alpha_game AlphaEngine AlphaEditor)
+endif()
+if(ALPHAENGINE_BUILD_TESTS)
+    list(APPEND ALPHAENGINE_TARGETS alpha_tests)
+endif()
+foreach(target IN LISTS ALPHAENGINE_TARGETS)
     alpha_target_settings(${target})
 endforeach()
 
@@ -344,9 +411,13 @@ function(alpha_windows_manifest target)
     endif()
 endfunction()
 
-alpha_windows_manifest(AlphaEngine)
-alpha_windows_manifest(AlphaEditor)
-alpha_windows_manifest(alpha_tests)
+if(ALPHAENGINE_BUILD_SAMPLES)
+    alpha_windows_manifest(AlphaEngine)
+    alpha_windows_manifest(AlphaEditor)
+endif()
+if(ALPHAENGINE_BUILD_TESTS)
+    alpha_windows_manifest(alpha_tests)
+endif()
 
 target_compile_definitions(alpha_core PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_TOOLS>)
 
@@ -376,8 +447,12 @@ add_subdirectory(rendering_engine)
 add_subdirectory(runtime)
 add_subdirectory(editor)
 add_subdirectory(app)
-add_subdirectory(external)
-add_subdirectory(tests)
+if(ALPHAENGINE_BUILD_SAMPLES)
+    add_subdirectory(external)
+endif()
+if(ALPHAENGINE_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()
 
 # The project AlphaEngine runs when none is named: project.json beside the
 # executable (see app/application.hpp). The build tree gets a copy of the
@@ -385,12 +460,14 @@ add_subdirectory(tests)
 # source tree's content/ directory, so a freshly built binary runs the
 # showcase straight from the build output with no arguments. The demo
 # projects under projects/ run with --project projects/<name>.
-set(ALPHAENGINE_DEFAULT_PROJECT_FILE "${PROJECT_SOURCE_DIR}/projects/showcase/project.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ALPHAENGINE_DEFAULT_PROJECT_FILE}")
-file(READ "${ALPHAENGINE_DEFAULT_PROJECT_FILE}" ALPHAENGINE_DEFAULT_PROJECT)
-string(JSON ALPHAENGINE_DEFAULT_PROJECT SET "${ALPHAENGINE_DEFAULT_PROJECT}"
-    content_root "\"${PROJECT_SOURCE_DIR}/content\"")
-file(GENERATE OUTPUT "$<TARGET_FILE_DIR:AlphaEngine>/project.json" CONTENT "${ALPHAENGINE_DEFAULT_PROJECT}\n")
+if(ALPHAENGINE_BUILD_SAMPLES)
+    set(ALPHAENGINE_DEFAULT_PROJECT_FILE "${PROJECT_SOURCE_DIR}/projects/showcase/project.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ALPHAENGINE_DEFAULT_PROJECT_FILE}")
+    file(READ "${ALPHAENGINE_DEFAULT_PROJECT_FILE}" ALPHAENGINE_DEFAULT_PROJECT)
+    string(JSON ALPHAENGINE_DEFAULT_PROJECT SET "${ALPHAENGINE_DEFAULT_PROJECT}"
+        content_root "\"${PROJECT_SOURCE_DIR}/content\"")
+    file(GENERATE OUTPUT "$<TARGET_FILE_DIR:AlphaEngine>/project.json" CONTENT "${ALPHAENGINE_DEFAULT_PROJECT}\n")
+endif()
 
 # Shaders — the HLSL sources under shaders/ are embedded into the
 # shader_registry library at build time (see shaders/CMakeLists.txt) and
@@ -404,12 +481,37 @@ target_link_libraries(alpha_rhi PRIVATE shader_registry)
 # the table the build compiles (empty in the tools configurations), and
 # the targets that always compile at run time, the unit tests and the
 # shader compiler itself, the empty one.
-target_link_libraries(AlphaEngine PRIVATE alpha_shader_table)
-target_link_libraries(AlphaEditor PRIVATE alpha_shader_table)
-target_link_libraries(alpha_tests PRIVATE alpha_shader_table_none)
+if(ALPHAENGINE_BUILD_SAMPLES)
+    target_link_libraries(AlphaEngine PRIVATE alpha_shader_table)
+    target_link_libraries(AlphaEditor PRIVATE alpha_shader_table)
+endif()
+if(ALPHAENGINE_BUILD_TESTS)
+    target_link_libraries(alpha_tests PRIVATE alpha_shader_table_none)
+endif()
 target_link_libraries(alpha_shaderc PRIVATE alpha_shader_table_none)
 target_compile_definitions(alpha_rhi PRIVATE
     $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_SHADER_SOURCE_DIR="${PROJECT_SOURCE_DIR}/shaders">)
+
+# AlphaEngine::Engine, the target a game links: the application and the
+# public API (<alpha/...>, whose headers include the engine's by their
+# path from the source root), the precompiled shader variants (whose
+# objects the executable must hold itself, as the stock executables link
+# alpha_shader_table), C++20, and the build settings the engine's
+# libraries need their executable to link with: libc++ under Clang (see
+# alpha_target_settings) and the sanitizers of ALPHAENGINE_SANITIZE.
+add_library(alpha_engine INTERFACE)
+add_library(AlphaEngine::Engine ALIAS alpha_engine)
+target_link_libraries(alpha_engine INTERFACE alpha_app)
+target_sources(alpha_engine INTERFACE $<TARGET_OBJECTS:alpha_shader_table>)
+target_include_directories(alpha_engine INTERFACE ${PROJECT_SOURCE_DIR})
+target_compile_features(alpha_engine INTERFACE cxx_std_20)
+target_compile_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
+target_link_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
+if(ALPHAENGINE_SANITIZE)
+    target_link_options(alpha_engine INTERFACE -fsanitize=${ALPHAENGINE_SANITIZE})
+endif()
+add_executable(AlphaEngine::cook ALIAS alpha_cook)
+add_executable(AlphaEngine::shaderc ALIAS alpha_shaderc)
 
 # Threads — the core worker pool (core/job_pool) uses std::thread. MSVC links its
 # threading support implicitly; on Linux this pulls in pthread.
@@ -417,8 +519,28 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 target_link_libraries(alpha_core PUBLIC Threads::Threads)
 
-# SDL3 — fetched and built statically from source
+# The third-party libraries. Each is fetched from source with
+# FetchContent and pinned, under the FetchContent name its declaration
+# below gives (SDL3, glm, json, vma, d3d12ma, imgui, imguizmo,
+# JoltPhysics, ktx, meshoptimizer, lua, sol2, doctest; dxc in
+# cmake/dxc.cmake, metal_cpp and spirv_cross in cmake/metal.cmake), and
+# declared SYSTEM, so its headers are system headers to the engine and to
+# a game. A game that adds the engine supplies its own copy of one through
+# FetchContent itself, which keeps the first declaration of a name:
+#
+#   - declaring the same name before add_subdirectory() of the engine
+#     makes the game's declaration the one used: another version, a fork
+#     or a local SOURCE_DIR, or FIND_PACKAGE_ARGS to take an installed
+#     package, which must then provide the targets the engine links
+#     (SDL3::SDL3-static, glm::glm-header-only,
+#     nlohmann_json::nlohmann_json, GPUOpen::VulkanMemoryAllocator,
+#     doctest::doctest; Jolt, ktx_read and meshoptimizer as the
+#     libraries' own builds name them);
+#   - FETCHCONTENT_SOURCE_DIR_<NAME> (the name upper-cased) points the
+#     engine's own declaration at a local checkout, for an offline build.
 include(FetchContent)
+
+# SDL3 — fetched and built statically from source
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
@@ -431,6 +553,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
     GIT_TAG release-3.2.0
     GIT_SHALLOW TRUE
+    SYSTEM
 )
 FetchContent_MakeAvailable(SDL3)
 target_link_libraries(alpha_platform PRIVATE SDL3::SDL3-static)
@@ -444,7 +567,9 @@ if(WIN32)
     target_link_libraries(alpha_core PRIVATE ws2_32)
 endif()
 # The unit tests call platform's pure SDL translations, whose headers name SDL types.
-target_link_libraries(alpha_tests PRIVATE SDL3::SDL3-static)
+if(ALPHAENGINE_BUILD_TESTS)
+    target_link_libraries(alpha_tests PRIVATE SDL3::SDL3-static)
+endif()
 
 # GLM — header-only, fetched from upstream and pinned to 1.0.1. Only
 # core/math includes it, through core/math/detail/glm.hpp, which the math
@@ -457,6 +582,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/g-truc/glm.git
     GIT_TAG 1.0.1
     GIT_SHALLOW TRUE
+    SYSTEM
 )
 FetchContent_MakeAvailable(glm)
 target_link_libraries(alpha_core PUBLIC glm::glm-header-only)
@@ -472,6 +598,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/nlohmann/json.git
     GIT_TAG v3.11.3
     GIT_SHALLOW TRUE
+    SYSTEM
 )
 FetchContent_MakeAvailable(json)
 target_link_libraries(alpha_core PUBLIC nlohmann_json::nlohmann_json)
@@ -507,6 +634,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
     GIT_TAG v3.4.0
     GIT_SHALLOW TRUE
+    SYSTEM
 )
 FetchContent_MakeAvailable(vma)
 target_link_libraries(alpha_rhi PRIVATE GPUOpen::VulkanMemoryAllocator)
@@ -534,6 +662,7 @@ if(WIN32)
         GIT_TAG v3.0.1
         GIT_SHALLOW TRUE
         SOURCE_SUBDIR no-cmake
+        SYSTEM
     )
     FetchContent_MakeAvailable(d3d12ma)
     add_library(d3d12ma STATIC ${d3d12ma_SOURCE_DIR}/src/D3D12MemAlloc.cpp)
@@ -567,6 +696,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
     GIT_TAG v1.92.8-docking
     GIT_SHALLOW TRUE
+    SYSTEM
 )
 FetchContent_MakeAvailable(imgui)
 
@@ -589,6 +719,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
     GIT_TAG 18cef5e031d8c6973d80284c67f60549fafd78c1
     SOURCE_SUBDIR src
+    SYSTEM
 )
 FetchContent_MakeAvailable(imguizmo)
 
@@ -692,6 +823,7 @@ FetchContent_Declare(
     GIT_TAG v5.6.0
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR Build
+    SYSTEM
 )
 FetchContent_MakeAvailable(JoltPhysics)
 # Jolt publishes its configuration as usage requirements: JPH_* defines
@@ -751,6 +883,7 @@ FetchContent_Declare(
     GIT_TAG v4.4.2
     GIT_SHALLOW TRUE
     GIT_SUBMODULES ""
+    SYSTEM
 )
 FetchContent_MakeAvailable(ktx)
 set(BUILD_SHARED_LIBS ${ALPHAENGINE_BUILD_SHARED_LIBS_SAVED})
@@ -765,6 +898,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/zeux/meshoptimizer.git
     GIT_TAG v0.24
     GIT_SHALLOW TRUE
+    SYSTEM
 )
 FetchContent_MakeAvailable(meshoptimizer)
 set_property(DIRECTORY ${meshoptimizer_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
@@ -807,6 +941,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/lua/lua.git
     GIT_TAG v5.4.8
     GIT_SHALLOW TRUE
+    SYSTEM
 )
 FetchContent_MakeAvailable(lua)
 add_library(lua STATIC
@@ -853,6 +988,7 @@ FetchContent_Declare(
     GIT_TAG v3.5.0
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR include
+    SYSTEM
 )
 FetchContent_MakeAvailable(sol2)
 
@@ -887,20 +1023,23 @@ set_source_files_properties(
 # runner's entry point) and the install rules are switched off. The
 # FetchContent name is `doctest`, so an offline build points
 # FETCHCONTENT_SOURCE_DIR_DOCTEST at a checkout.
-set(DOCTEST_WITH_TESTS OFF CACHE BOOL "" FORCE)
-set(DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF CACHE BOOL "" FORCE)
-set(DOCTEST_NO_INSTALL ON CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    doctest
-    GIT_REPOSITORY https://github.com/doctest/doctest.git
-    GIT_TAG v2.4.12
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(doctest)
-target_link_libraries(alpha_tests PRIVATE doctest::doctest)
-# The Vulkan headers alone (no loader): the tests of the backend's
-# device-free decisions (vk_negotiate) name Vulkan's types and constants.
-target_link_libraries(alpha_tests PRIVATE Vulkan::Headers)
+if(ALPHAENGINE_BUILD_TESTS)
+    set(DOCTEST_WITH_TESTS OFF CACHE BOOL "" FORCE)
+    set(DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF CACHE BOOL "" FORCE)
+    set(DOCTEST_NO_INSTALL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        doctest
+        GIT_REPOSITORY https://github.com/doctest/doctest.git
+        GIT_TAG v2.4.12
+        GIT_SHALLOW TRUE
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(doctest)
+    target_link_libraries(alpha_tests PRIVATE doctest::doctest)
+    # The Vulkan headers alone (no loader): the tests of the backend's
+    # device-free decisions (vk_negotiate) name Vulkan's types and constants.
+    target_link_libraries(alpha_tests PRIVATE Vulkan::Headers)
+endif()
 
 if(APPLE)
     target_link_libraries(alpha_platform PRIVATE "-framework CoreFoundation -framework IOKit -framework CoreVideo")
@@ -924,7 +1063,10 @@ function(alpha_system_includes)
     endforeach()
 endfunction()
 alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nlohmann_json
-    GPUOpen::VulkanMemoryAllocator imgui ktx_read meshoptimizer doctest::doctest)
+    GPUOpen::VulkanMemoryAllocator imgui ktx_read meshoptimizer)
+if(ALPHAENGINE_BUILD_TESTS)
+    alpha_system_includes(doctest::doctest)
+endif()
 
 # Every module's sources and links are in place: add the include checks.
 alpha_add_module_include_checks()
@@ -937,15 +1079,16 @@ alpha_add_module_include_checks()
 # (SDL3, Jolt, KTX, Lua, ImGui) stay ordinary objects, which an
 # LTO link takes as they are, so their own flags and options never meet
 # the engine's. A toolchain without support is reported and the build goes
-# on without LTO; ALPHAENGINE_LTO=OFF turns it off.
-option(ALPHAENGINE_LTO "Link-time optimisation of the first-party targets in Release" ON)
+# on without LTO; ALPHAENGINE_LTO=OFF turns it off. It is on by default
+# only at the top level: the libraries' LTO objects need an LTO link, so a
+# game that turns it on builds its own executable with
+# INTERPROCEDURAL_OPTIMIZATION as well.
+option(ALPHAENGINE_LTO "Link-time optimisation of the first-party targets in Release" ${PROJECT_IS_TOP_LEVEL})
 if(ALPHAENGINE_LTO)
     include(CheckIPOSupported)
     check_ipo_supported(RESULT ALPHAENGINE_LTO_SUPPORTED OUTPUT ALPHAENGINE_LTO_OUTPUT LANGUAGES C CXX)
     if(ALPHAENGINE_LTO_SUPPORTED)
-        foreach(target IN ITEMS
-                alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app alpha_game
-                shader_registry AlphaEngine AlphaEditor alpha_tests alpha_cook alpha_shaderc)
+        foreach(target IN LISTS ALPHAENGINE_TARGETS ITEMS shader_registry)
             set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
         endforeach()
     else()
@@ -955,5 +1098,8 @@ if(ALPHAENGINE_LTO)
 endif()
 
 # The install rules and the zip package of the stock executable (see
-# cmake/packaging.cmake), after every dependency's own CPack setup.
-include(packaging)
+# cmake/packaging.cmake), after every dependency's own CPack setup. A game
+# that adds the engine installs and packages itself.
+if(ALPHAENGINE_BUILD_SAMPLES AND PROJECT_IS_TOP_LEVEL)
+    include(packaging)
+endif()
