@@ -60,10 +60,7 @@
 # executable's directory when it finds the manifest there, so such a
 # folder stays debuggable on a machine without the Vulkan SDK, while a
 # Release folder, which is what gets distributed, never carries a
-# development tool. The one exception is DXC's library on Windows, which
-# the Direct3D 12 backend needs to read the bindings of its precompiled
-# shaders; nothing is compiled with it there outside the tools
-# configurations.
+# development tool.
 #
 # Each game's files are installed under a component of its name, so a
 # build with several games stages one with `cmake --install <build>
@@ -214,33 +211,26 @@ function(alpha_package_game game)
 
     # The shader compiler's library, which a tools build (Debug,
     # Development) loads from its own directory to compile shaders at run
-    # time (see cmake/dxc.cmake), and on Windows its validator. On Windows
-    # every configuration carries both, from the files the build found
-    # rather than beside the executable, where only a tools build copies
-    # them: the Direct3D 12 backend reads the bindings of every DXIL
-    # module, precompiled ones included, through DXC's reflection, and
-    # compiles nothing with it outside the tools configurations. Without
-    # the Direct3D 12 backend only a tools build carries it, and without
-    # the tools (ALPHAENGINE_WITH_TOOLS, features.cmake) none does.
-    get_property(dxc_library GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_FILE)
+    # time (see cmake/dxc.cmake), and on Windows its validator, which
+    # alpha_add_game() copies beside the executable in such a build. Every
+    # other configuration runs on the variants alpha_shaderc precompiled,
+    # each DXIL one carrying the reflection the Direct3D 12 backend reads,
+    # so it carries neither; without the tools (ALPHAENGINE_WITH_TOOLS,
+    # features.cmake) no configuration does.
     get_property(dxc_library_name GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_NAME)
     get_property(dxc_validator GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE)
     get_property(engine_features GLOBAL PROPERTY ALPHAENGINE_FEATURES)
-    if(NOT "tools" IN_LIST engine_features AND NOT "d3d12" IN_LIST engine_features)
-        set(dxc_library_name "")
-    endif()
-    if(WIN32 AND "d3d12" IN_LIST engine_features)
-        if(dxc_library)
-            install(FILES "${dxc_library}" DESTINATION . RENAME "${dxc_library_name}" COMPONENT ${game})
-        endif()
-        if(dxc_validator)
-            install(FILES "${dxc_validator}" DESTINATION . RENAME "dxil.dll" COMPONENT ${game})
-        endif()
-    elseif(dxc_library_name AND "tools" IN_LIST engine_features)
+    if(dxc_library_name AND "tools" IN_LIST engine_features)
         install(FILES "$<TARGET_FILE_DIR:${game}>/${dxc_library_name}"
             DESTINATION .
             CONFIGURATIONS Debug Development
             COMPONENT ${game})
+        if(dxc_validator)
+            install(FILES "$<TARGET_FILE_DIR:${game}>/dxil.dll"
+                DESTINATION .
+                CONFIGURATIONS Debug Development
+                COMPONENT ${game})
+        endif()
     endif()
 
     # The cooked content and the project.json that names it, which
