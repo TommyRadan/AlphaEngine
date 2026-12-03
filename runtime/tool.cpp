@@ -121,9 +121,15 @@ namespace runtime
         return *m_engine->renderer;
     }
 
-    std::unique_ptr<rendering_engine::gpu::overlay_renderer> tool_context::create_overlay_renderer() const
+    std::unique_ptr<rendering_engine::gpu::overlay_renderer>
+    tool_context::create_overlay_renderer(const rendering_engine::gpu::overlay_context& context) const
     {
-        return m_engine->gpu->create_overlay_renderer();
+        std::unique_ptr<rendering_engine::gpu::overlay_renderer> overlay = m_engine->gpu->create_overlay_renderer();
+        if (overlay != nullptr)
+        {
+            overlay->set_context(context);
+        }
+        return overlay;
     }
 
     void tool_context::attach_overlay(rendering_engine::gpu::overlay_renderer* overlay) const

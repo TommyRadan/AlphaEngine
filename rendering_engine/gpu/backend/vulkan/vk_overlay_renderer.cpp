@@ -49,12 +49,12 @@ namespace rendering_engine::gpu::backend::vulkan
             vk_overlay_renderer(const vk_overlay_renderer&) = delete;
             vk_overlay_renderer& operator=(const vk_overlay_renderer&) = delete;
 
-            bool init() override;
-            void shutdown() override;
-            void new_frame() override;
-            void render(render_pass_encoder& encoder) override;
-            overlay_texture texture(gpu::texture handle) override;
-            void retain_textures(std::span<const uint64_t> ids) override;
+            bool do_init() override;
+            void do_shutdown() override;
+            void do_new_frame() override;
+            void do_render(render_pass_encoder& encoder) override;
+            overlay_texture do_texture(gpu::texture handle) override;
+            void do_retain_textures(std::span<const uint64_t> ids) override;
 
         private:
             // A texture registered with ImGui_ImplVulkan_AddTexture: the
@@ -147,7 +147,7 @@ namespace rendering_engine::gpu::backend::vulkan
             info.PipelineRenderingCreateInfo.stencilAttachmentFormat = m_formats.stencil;
         }
 
-        bool vk_overlay_renderer::init()
+        bool vk_overlay_renderer::do_init()
         {
             if (m_live)
             {
@@ -203,7 +203,7 @@ namespace rendering_engine::gpu::backend::vulkan
             return true;
         }
 
-        void vk_overlay_renderer::shutdown()
+        void vk_overlay_renderer::do_shutdown()
         {
             if (!m_live)
             {
@@ -226,7 +226,7 @@ namespace rendering_engine::gpu::backend::vulkan
             m_have_formats = false;
         }
 
-        void vk_overlay_renderer::new_frame()
+        void vk_overlay_renderer::do_new_frame()
         {
             if (!m_live)
             {
@@ -266,7 +266,7 @@ namespace rendering_engine::gpu::backend::vulkan
             return true;
         }
 
-        void vk_overlay_renderer::render(render_pass_encoder& encoder)
+        void vk_overlay_renderer::do_render(render_pass_encoder& encoder)
         {
             if (!m_live || !m_frame_open)
             {
@@ -291,7 +291,7 @@ namespace rendering_engine::gpu::backend::vulkan
             m_frame_open = false;
         }
 
-        overlay_texture vk_overlay_renderer::texture(gpu::texture handle)
+        overlay_texture vk_overlay_renderer::do_texture(gpu::texture handle)
         {
             overlay_texture result{};
             if (!m_live || !handle.valid())
@@ -325,7 +325,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // Runs every frame the overlay registers textures, so a dropped
         // binding may still be drawn by a frame or two in flight; the
         // release defers.
-        void vk_overlay_renderer::retain_textures(std::span<const uint64_t> ids)
+        void vk_overlay_renderer::do_retain_textures(std::span<const uint64_t> ids)
         {
             for (auto it = m_texture_bindings.begin(); it != m_texture_bindings.end();)
             {
@@ -362,13 +362,20 @@ namespace rendering_engine::gpu::backend::vulkan
         // in flight (VUID-vkFreeDescriptorSets-pDescriptorSets-00309).
         // ImGui_ImplVulkan_RemoveTexture runs instead through the
         // device's own deferred-destroy queue, gated on the same
-        // submission serial every other Vulkan resource is.
+        // submission serial every other Vulkan resource is. It runs
+        // outside the renderer's calls, so it makes the renderer's ImGui
+        // context current itself.
         void vk_overlay_renderer::defer_release_binding(texture_binding& binding)
         {
             if (binding.descriptor_set != VK_NULL_HANDLE)
             {
                 const VkDescriptorSet descriptor_set = binding.descriptor_set;
-                m_device.enqueue_destroy([descriptor_set] { ImGui_ImplVulkan_RemoveTexture(descriptor_set); });
+                m_device.enqueue_destroy(
+                    [descriptor_set, imgui = context()]
+                    {
+                        bind_context(imgui);
+                        ImGui_ImplVulkan_RemoveTexture(descriptor_set);
+                    });
             }
             binding = texture_binding{};
         }
