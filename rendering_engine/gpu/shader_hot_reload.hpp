@@ -37,6 +37,7 @@
 
 #include <string_view>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -69,10 +70,12 @@ namespace rendering_engine::gpu
      * @throws std::runtime_error when the compile fails (see
      *         @ref compile_library_shader).
      */
-    shader_module create_library_shader_module(device& device, const shader_variant& variant, shader_stage stage);
+    ALPHA_API shader_module create_library_shader_module(device& device,
+                                                         const shader_variant& variant,
+                                                         shader_stage stage);
 
     /** @brief @ref create_library_shader_module for @p path with no defines. */
-    shader_module create_library_shader_module(device& device, std::string_view path, shader_stage stage);
+    ALPHA_API shader_module create_library_shader_module(device& device, std::string_view path, shader_stage stage);
 
 #if defined(ALPHAENGINE_TOOLS)
     /**
@@ -86,7 +89,7 @@ namespace rendering_engine::gpu
      * @c renderer::quit and calls @ref poll once per frame, before the
      * frame opens. Main-thread only.
      */
-    struct shader_hot_reload
+    struct ALPHA_API shader_hot_reload
     {
         /** @brief Rescans happen at most this often. */
         static constexpr std::chrono::milliseconds poll_interval{1000};

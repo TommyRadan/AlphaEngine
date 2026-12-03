@@ -14,6 +14,7 @@
 #include <span>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/frustum.hpp>
 #include <core/math/sphere.hpp>
 #include <core/math/vec3.hpp>
@@ -63,7 +64,7 @@ namespace rendering_engine
      * out of view. Over budget the least relevant are dropped
      * (@ref light_relevance), and the ones kept stay in enable order.
      */
-    struct view_lights
+    struct ALPHA_API view_lights
     {
         // The summed colour times intensity of every ambient light.
         core::math::vec3 ambient{0.0f, 0.0f, 0.0f};
@@ -126,10 +127,10 @@ namespace rendering_engine
      *
      * @return Whether the light is bounded.
      */
-    bool local_light_bounds(const light_proxy& light, core::math::sphere& out) noexcept;
+    ALPHA_API bool local_light_bounds(const light_proxy& light, core::math::sphere& out) noexcept;
 
     /** @brief Whether anything @p light reaches can lie inside @p view: an unbounded light always can. */
-    bool local_light_in_view(const light_proxy& light, const core::math::frustum& view) noexcept;
+    ALPHA_API bool local_light_in_view(const light_proxy& light, const core::math::frustum& view) noexcept;
 
     /**
      * @brief How much @p light matters to a view whose eye is at @p eye:
@@ -142,7 +143,7 @@ namespace rendering_engine
      * beyond it, so a bright, wide light far away can outrank a dim one
      * close by. An unbounded light (no range) scores its full power.
      */
-    float light_relevance(const light_proxy& light, const core::math::vec3& eye) noexcept;
+    ALPHA_API float light_relevance(const light_proxy& light, const core::math::vec3& eye) noexcept;
 
     /**
      * @brief Selects the lights a view shades with (see @ref view_lights).
@@ -156,10 +157,10 @@ namespace rendering_engine
      *        light's index in @p lights; empty to key each light by that
      *        index, one-based.
      */
-    void select_view_lights(std::span<const light_proxy* const> lights,
-                            const core::math::frustum* frustum,
-                            const core::math::vec3& eye,
-                            uint32_t local_light_budget,
-                            view_lights& out,
-                            std::span<const uint64_t> keys = {});
+    ALPHA_API void select_view_lights(std::span<const light_proxy* const> lights,
+                                      const core::math::frustum* frustum,
+                                      const core::math::vec3& eye,
+                                      uint32_t local_light_budget,
+                                      view_lights& out,
+                                      std::span<const uint64_t> keys = {});
 } // namespace rendering_engine

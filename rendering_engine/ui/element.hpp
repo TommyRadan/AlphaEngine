@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui_proxy.hpp>
@@ -32,7 +33,7 @@ namespace rendering_engine::ui
      * of the drawable, as the UI pass's scissor: the viewport of a scroll
      * view, whose content elements all share its clip and move under it.
      */
-    struct element
+    struct ALPHA_API element
     {
         virtual ~element() = default;
 

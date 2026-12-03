@@ -27,6 +27,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/pass_list.hpp>
 
@@ -46,7 +47,7 @@ namespace rendering_engine
         float gpu_ms{0.0f};
     };
 
-    class gpu_profiler final : public pass_hooks
+    class ALPHA_API gpu_profiler final : public pass_hooks
     {
     public:
         // Create the query sets for @p pass_names passes. No-op, leaving

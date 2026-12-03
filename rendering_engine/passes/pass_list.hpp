@@ -30,6 +30,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/passes/frame_graph.hpp>
 #include <rendering_engine/passes/pass.hpp>
 
@@ -112,7 +113,7 @@ namespace rendering_engine
      * a disabled pass too, with nothing recorded between them, so a hook's
      * per-index state stays aligned with @ref pass_list::pass_names.
      */
-    class pass_hooks
+    class ALPHA_API pass_hooks
     {
     public:
         virtual ~pass_hooks() = default;
@@ -125,7 +126,7 @@ namespace rendering_engine
      *        validated on every change, prepared and recorded in order
      *        each frame.
      */
-    class pass_list
+    class ALPHA_API pass_list
     {
     public:
         pass_list() = default;

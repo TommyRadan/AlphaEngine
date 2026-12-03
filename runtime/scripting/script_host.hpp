@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <memory>
 
+#include <core/export.hpp>
 #include <runtime/scheduler.hpp>
 
 namespace runtime
@@ -48,7 +49,7 @@ namespace runtime
      * A behaviour an error had stopped runs again. A script that fails to
      * load leaves the previous version running. Each reload is logged.
      */
-    struct script_host
+    struct ALPHA_API script_host
     {
         /** @brief The Lua side, defined by the scripting implementation (runtime/scripting/lua_state.hpp). */
         struct state;

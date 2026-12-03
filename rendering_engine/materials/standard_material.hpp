@@ -9,6 +9,7 @@
 
 #include <assets/color.hpp>
 #include <assets/image.hpp>
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 #include <rendering_engine/materials/material.hpp>
@@ -50,7 +51,7 @@ namespace rendering_engine
     // attached (diffuse irradiance + prefiltered specular weighted by the
     // split-sum BRDF LUT); otherwise it falls back to the flat
     // @c ambient * albedo term driven by the per-frame ambient light.
-    struct standard_material : public material
+    struct ALPHA_API standard_material : public material
     {
         // @p tmpl is the shared standard template (see @ref create_template).
         explicit standard_material(std::shared_ptr<material_template> tmpl);
@@ -275,7 +276,7 @@ namespace rendering_engine
 
         // One bound map: a private upload the instance owns, or a shared
         // cache texture it samples through the asset's current handle.
-        struct map_slot
+        struct ALPHA_API map_slot
         {
             gpu::texture owned{};
             std::shared_ptr<texture_asset> asset;

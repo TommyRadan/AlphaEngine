@@ -11,6 +11,7 @@
 #include <memory>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/physics/physics_body.hpp>
 
@@ -39,7 +40,7 @@ namespace runtime
      * body goes when the node has neither component left, and leaves the
      * simulation while the node is disabled.
      */
-    struct collider_component
+    struct ALPHA_API collider_component
     {
         /** @brief A box fitted to what the node draws (a unit box when it draws nothing). */
         collider_component();

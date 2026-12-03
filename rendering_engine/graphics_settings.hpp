@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
 namespace rendering_engine
@@ -28,7 +29,7 @@ namespace rendering_engine
 #endif
 
     /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`, `metal`). */
-    const char* graphics_backend_name(graphics_backend backend) noexcept;
+    ALPHA_API const char* graphics_backend_name(graphics_backend backend) noexcept;
 
     /** @brief The adapter the Direct3D 12 backend renders on (@ref graphics_settings::d3d12_adapter). */
     enum class d3d12_adapter
@@ -38,10 +39,10 @@ namespace rendering_engine
     };
 
     /** @brief The lowercase name of @p adapter (`hardware`, `warp`). */
-    const char* d3d12_adapter_name(d3d12_adapter adapter) noexcept;
+    ALPHA_API const char* d3d12_adapter_name(d3d12_adapter adapter) noexcept;
 
     /** @brief The lowercase name of @p mode (`auto`, `off`, `on`, `gpu`). */
-    const char* debug_layer_mode_name(gpu::debug_layer_mode mode) noexcept;
+    ALPHA_API const char* debug_layer_mode_name(gpu::debug_layer_mode mode) noexcept;
 
     /** @brief Where the passes that can run on the async compute queue run (@ref graphics_settings). */
     enum class async_compute_mode
@@ -52,7 +53,7 @@ namespace rendering_engine
     };
 
     /** @brief The lowercase name of @p mode (`auto`, `on`, `off`). */
-    const char* async_compute_mode_name(async_compute_mode mode) noexcept;
+    ALPHA_API const char* async_compute_mode_name(async_compute_mode mode) noexcept;
 
     /** @brief GPU backend configuration. */
     struct graphics_settings

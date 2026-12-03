@@ -10,6 +10,8 @@
 
 #include <string>
 
+#include <core/export.hpp>
+
 namespace core
 {
     class settings_registry;
@@ -26,10 +28,10 @@ namespace platform
     };
 
     /** @brief The lowercase name of @p mode (`windowed`, `fullscreen`, `borderless`). */
-    const char* window_mode_name(window_mode mode) noexcept;
+    ALPHA_API const char* window_mode_name(window_mode mode) noexcept;
 
     /** @brief Window / presentation configuration. */
-    struct window_settings
+    struct ALPHA_API window_settings
     {
         window_settings();
 
@@ -80,5 +82,5 @@ namespace platform
      * @brief Registers @ref window_settings's fields (`window.width`, `.height`, `.mode`, `.vsync`, `.title`)
      *        against @p out. Called once, before @c core::load_settings resolves the registry.
      */
-    void register_settings(core::settings_registry& registry, window_settings& out);
+    ALPHA_API void register_settings(core::settings_registry& registry, window_settings& out);
 } // namespace platform

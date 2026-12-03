@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <assets/vertex.hpp>
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 
 namespace assets
@@ -32,7 +33,7 @@ namespace assets
      * @p byte_count holds no complete record or @p vertex_stride is too
      * short to carry a @c vec3, so a caller never boxes garbage.
      */
-    std::optional<core::math::aabb>
+    ALPHA_API std::optional<core::math::aabb>
     compute_position_bounds(const void* vertices, std::size_t byte_count, uint32_t vertex_stride);
 
     /**
@@ -64,7 +65,7 @@ namespace assets
      * @ref compute_bounds derives, is the CPU-side extent world systems such
      * as physics size themselves to.
      */
-    struct mesh_data
+    struct ALPHA_API mesh_data
     {
         // Raw interleaved vertex data. Fill via @ref from_vertices from a typed
         // vertex container, or write directly from a mesh importer that already

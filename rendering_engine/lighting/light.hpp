@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
@@ -16,7 +17,7 @@ namespace rendering_engine
     // copies these settings into it (@ref copy_light_settings) before each
     // frame. Lights start enabled. Main-thread-only, like the rest of the
     // engine — no synchronization.
-    struct light
+    struct ALPHA_API light
     {
         explicit light(light_type type);
         virtual ~light() = default;
@@ -49,7 +50,7 @@ namespace rendering_engine
 
     // Copies @p settings' kind, emission, falloff, cone angles and shadow flag
     // into @p out, leaving its position and direction untouched.
-    void copy_light_settings(const light& settings, light_proxy& out);
+    ALPHA_API void copy_light_settings(const light& settings, light_proxy& out);
 
     // Places @p out by @p world, a light's world matrix: a point or spot
     // light at its translation, a directional or spot light travelling
@@ -57,5 +58,5 @@ namespace rendering_engine
     // An axis the matrix's scale collapses to zero carries no direction, so
     // @p out keeps the direction it already has rather than taking a NaN. An
     // ambient light has no spatial term and is left untouched.
-    void place_light(const core::math::mat4& world, light_proxy& out);
+    ALPHA_API void place_light(const core::math::mat4& world, light_proxy& out);
 } // namespace rendering_engine

@@ -14,6 +14,7 @@
 #include <optional>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec4.hpp>
@@ -210,5 +211,5 @@ namespace rendering_engine
      * mesh. False, leaving @p bounds alone, when the proxy has no geometry,
      * no palette, or geometry without per-joint boxes.
      */
-    bool skinned_bounds(const mesh_proxy& proxy, core::math::aabb& bounds);
+    ALPHA_API bool skinned_bounds(const mesh_proxy& proxy, core::math::aabb& bounds);
 } // namespace rendering_engine

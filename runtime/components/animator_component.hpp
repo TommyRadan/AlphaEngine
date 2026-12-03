@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/skeleton.hpp>
@@ -83,7 +84,7 @@ namespace runtime
      * playback state lives on the heap behind a stable address, so the
      * component may be relocated within its pool. Main-thread only.
      */
-    struct animator_component
+    struct ALPHA_API animator_component
     {
         /** @brief Empty component — no skeleton, animates nothing. */
         animator_component();

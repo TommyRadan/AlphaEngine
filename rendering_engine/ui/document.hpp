@@ -72,6 +72,7 @@
 #include <vector>
 
 #include <assets/color.hpp>
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 
@@ -158,13 +159,13 @@ namespace rendering_engine::ui
      *         (an unknown key, a malformed value, a style that is not
      *         defined, a duplicated name).
      */
-    std::optional<document> parse_document(std::string_view text, std::string& error);
+    ALPHA_API std::optional<document> parse_document(std::string_view text, std::string& error);
 
     /**
      * @brief Writes @p doc as JSON text @ref parse_document reads back to an
      *        equal document; a value at its default is left out.
      */
-    std::string serialize_document(const document& doc);
+    ALPHA_API std::string serialize_document(const document& doc);
 
     /**
      * @brief The rect of @p child, placed inside @p parent (both relative to
@@ -173,7 +174,7 @@ namespace rendering_engine::ui
      *        @p child against @p parent resolved there gives. The result
      *        keeps @p child's rotation; @p parent's is ignored.
      */
-    layout_rect compose(const layout_rect& parent, const layout_rect& child);
+    ALPHA_API layout_rect compose(const layout_rect& parent, const layout_rect& child);
 
     /** @brief A widget of a document as it is drawn, from @ref place_document. */
     struct placed_widget
@@ -204,23 +205,23 @@ namespace rendering_engine::ui
      *        its layout and clip applied and its style resolved. The
      *        entries point into @p doc, which must outlive them unchanged.
      */
-    std::vector<placed_widget> place_document(const document& doc);
+    ALPHA_API std::vector<placed_widget> place_document(const document& doc);
 
     /** @brief The widget of @p doc named @p name, or @c nullptr. */
-    const widget* find_widget(const document& doc, std::string_view name);
+    ALPHA_API const widget* find_widget(const document& doc, std::string_view name);
 
     /** @brief The widget at @p path (indices from the top-level list down), or @c nullptr. */
-    widget* widget_at(document& doc, const std::vector<std::size_t>& path);
+    ALPHA_API widget* widget_at(document& doc, const std::vector<std::size_t>& path);
 
     /** @copydoc widget_at */
-    const widget* widget_at(const document& doc, const std::vector<std::size_t>& path);
+    ALPHA_API const widget* widget_at(const document& doc, const std::vector<std::size_t>& path);
 
     /** @brief The document's name for @p kind: @c "group", @c "panel" or @c "label". */
-    std::string_view kind_name(widget_kind kind);
+    ALPHA_API std::string_view kind_name(widget_kind kind);
 
     /** @brief Formats @p value as @c "#rrggbbaa". */
-    std::string color_to_hex(const assets::color& value);
+    ALPHA_API std::string color_to_hex(const assets::color& value);
 
     /** @brief Reads @c "#rrggbb" (opaque) or @c "#rrggbbaa"; nothing for anything else. */
-    std::optional<assets::color> color_from_hex(std::string_view text);
+    ALPHA_API std::optional<assets::color> color_from_hex(std::string_view text);
 } // namespace rendering_engine::ui

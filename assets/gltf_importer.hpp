@@ -20,6 +20,7 @@
 #include <assets/color.hpp>
 #include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
+#include <core/export.hpp>
 #include <core/math/curve.hpp>
 #include <core/math/math.hpp>
 
@@ -287,5 +288,5 @@ namespace assets
      * @c std::runtime_error (after logging) when the file cannot be parsed,
      * its buffers cannot be loaded, or it fails validation.
      */
-    gltf_document import_gltf(const std::filesystem::path& path, const gltf_import_options& options = {});
+    ALPHA_API gltf_document import_gltf(const std::filesystem::path& path, const gltf_import_options& options = {});
 } // namespace assets

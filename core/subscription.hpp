@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <memory>
 
+#include <core/export.hpp>
+
 namespace core
 {
     struct event_bus;
@@ -38,7 +40,7 @@ namespace core
      * Kept apart from event_engine.hpp so a header can hold a token as a
      * member without pulling the bus in.
      */
-    struct [[nodiscard]] subscription
+    struct [[nodiscard]] ALPHA_API subscription
     {
         subscription() noexcept = default;
         ~subscription();

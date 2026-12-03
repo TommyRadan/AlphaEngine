@@ -15,6 +15,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include <core/export.hpp>
+
 struct SDL_Window;
 struct SDL_Gamepad;
 
@@ -28,13 +30,13 @@ namespace platform
     struct window_settings;
 
     /** @brief Custom deleter that destroys an @c SDL_Window via @c SDL_DestroyWindow. */
-    struct sdl_window_deleter
+    struct ALPHA_API sdl_window_deleter
     {
         void operator()(SDL_Window* w) const noexcept;
     };
 
     /** @brief Custom deleter that closes an @c SDL_Gamepad via @c SDL_CloseGamepad. */
-    struct sdl_gamepad_deleter
+    struct ALPHA_API sdl_gamepad_deleter
     {
         void operator()(SDL_Gamepad* gamepad) const noexcept;
     };
@@ -95,7 +97,7 @@ namespace platform
      * opened as they connect and closed as they disconnect (or at
      * @ref quit). All methods must be invoked from the main thread.
      */
-    struct window
+    struct ALPHA_API window
     {
         window();
 

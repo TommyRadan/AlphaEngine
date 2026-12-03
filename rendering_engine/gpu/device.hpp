@@ -18,6 +18,7 @@
 #include <memory>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/bindless.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
@@ -281,7 +282,7 @@ namespace rendering_engine::gpu
     /// @brief Bytes in the per-frame upload buffer, shared by every frame in flight.
     constexpr size_t upload_buffer_size = size_t{1} << 20;
 
-    struct device
+    struct ALPHA_API device
     {
         // Out-of-line virtual destructor: pins this class's vtable
         // and typeinfo to @c device.cpp instead of emitting them in
@@ -750,17 +751,17 @@ namespace rendering_engine::gpu
     // Construct a concrete device for the requested backend. The
     // returned device is in a not-yet-initialised state — the caller
     // must invoke @c init() with the live window's surface.
-    std::unique_ptr<device> create_device(backend_type type, const device_options& options = {});
+    ALPHA_API std::unique_ptr<device> create_device(backend_type type, const device_options& options = {});
 
     // Whether @ref create_device can build a device of @p type in this
     // build: Vulkan always, Direct3D 12 on Windows, Metal on Apple
     // platforms.
-    bool backend_available(backend_type type) noexcept;
+    ALPHA_API bool backend_available(backend_type type) noexcept;
 
     /**
      * @brief Allocates a per-frame upload slice of @p size bytes on
      *        @p gpu and copies @p data into it.
      * @return The slice, or an invalid allocation when the ring is full.
      */
-    upload_allocation upload(device& gpu, const void* data, size_t size);
+    ALPHA_API upload_allocation upload(device& gpu, const void* data, size_t size);
 } // namespace rendering_engine::gpu

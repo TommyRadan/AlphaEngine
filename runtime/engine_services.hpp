@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <core/export.hpp>
+
 namespace assets
 {
     struct asset_database;
@@ -114,5 +116,5 @@ namespace runtime
      * What an engine component reaches its subsystems through from its
      * hooks (@c on_attach, @c on_destroy, ...), which are handed the node.
      */
-    const engine_services* services_of(const node& target) noexcept;
+    ALPHA_API const engine_services* services_of(const node& target) noexcept;
 } // namespace runtime

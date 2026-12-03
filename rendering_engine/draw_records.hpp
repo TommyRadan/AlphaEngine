@@ -15,6 +15,7 @@
 #include <span>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
 namespace rendering_engine
@@ -33,7 +34,7 @@ namespace rendering_engine
      * writes, and a buffer the renderer reallocates is refilled by marking
      * every slot (@ref mark_all).
      */
-    class draw_record_table
+    class ALPHA_API draw_record_table
     {
     public:
         /** @brief One run of dirty slots: [@ref begin, @ref end). */

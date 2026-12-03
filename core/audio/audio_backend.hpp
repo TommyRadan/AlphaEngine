@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace core
 {
     /**
@@ -30,7 +32,7 @@ namespace core
      * function it was opened with, on a thread of its own, one call at a
      * time.
      */
-    struct audio_output
+    struct ALPHA_API audio_output
     {
         /**
          * @brief Fills @p samples with the next @p frame_count frames
@@ -65,7 +67,7 @@ namespace core
     };
 
     /** @brief Decodes whole sound files, already read into memory, into mixer-format samples. */
-    struct audio_decoder
+    struct ALPHA_API audio_decoder
     {
         virtual ~audio_decoder() = default;
 

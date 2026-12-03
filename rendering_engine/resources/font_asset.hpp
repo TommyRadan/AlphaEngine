@@ -17,6 +17,7 @@
 
 #include <assets/glyph_cache.hpp>
 #include <assets/sdf_font.hpp>
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 
@@ -70,7 +71,7 @@ namespace rendering_engine
      * file cannot be loaded. Non-copyable and non-movable: the GPU handles
      * have a single owner and are freed exactly once.
      */
-    struct font_asset
+    struct ALPHA_API font_asset
     {
         font_asset(gpu::device& device, const std::string& filename);
         ~font_asset();

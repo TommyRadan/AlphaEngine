@@ -50,6 +50,8 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
+
 /**
  * @brief Marks a variadic function as taking a printf-style format string so GCC / Clang validate the conversions
  * at every call site (-Wformat). @p format_index is the 1-based position of the format parameter and
@@ -137,7 +139,7 @@ namespace core
          * Calls are serialised under the logger's sink lock, so a sink needs no locking of its own; it must not log.
          * The logger hands it batches of lines and calls @ref flush after each batch.
          */
-        struct sink
+        struct ALPHA_API sink
         {
             virtual ~sink() = default;
 
@@ -155,24 +157,24 @@ namespace core
          * @param argc The number of arguments
          * @param argv The arguments
          */
-        void init(int argc, char* argv[]);
+        ALPHA_API void init(int argc, char* argv[]);
 
         /**
          * @brief Writes out the buffered lines, then flushes and destroys every sink @ref add_sink added, and turns
          * buffering off. Registered with @c atexit by @ref init; safe to call earlier and more than once. Messages
          * logged afterwards still reach stderr and the ring.
          */
-        void shutdown();
+        ALPHA_API void shutdown();
 
         /** @brief Adds @p destination to the sinks every later message is written to. Thread-safe. */
-        void add_sink(std::unique_ptr<sink> destination);
+        ALPHA_API void add_sink(std::unique_ptr<sink> destination);
 
         /**
          * @brief Logs @p text that a library emitted on its own, under @p category, with no engine call site.
          * Subject to the same level filter as every other message; as a library's diagnostic rather than the
          * engine's, it is not counted by @ref error_count or @ref fatal_count. Thread-safe.
          */
-        void forward(verbosity level, const char* category, const char* text);
+        ALPHA_API void forward(verbosity level, const char* category, const char* text);
 
         /** @brief Called after every change to the global or a per-category level (see @ref set_level_observer). */
         using level_observer = void (*)();
@@ -181,23 +183,23 @@ namespace core
          * @brief Installs @p observer, replacing any earlier one; null removes it. A library that filters its own
          * diagnostics installs one to follow @ref level_for its category.
          */
-        void set_level_observer(level_observer observer);
+        ALPHA_API void set_level_observer(level_observer observer);
 
         /** @brief Hands the buffered lines to the sinks and flushes them. Thread-safe. */
-        void flush();
+        ALPHA_API void flush();
 
         /**
          * @brief Turns buffering (see the file notes) on or off. Turning it off writes out and flushes whatever is
          * buffered. Off until turned on. Thread-safe.
          */
-        void set_buffered(bool buffered);
+        ALPHA_API void set_buffered(bool buffered);
 
         /**
          * @brief The crash path's @ref flush: writes out the buffered lines and flushes the sinks, best effort. It
          * only tries the sink lock (a crashing thread may hold it) and gives up if the lock stays taken. Called by
          * the platform's crash handler (@c platform::install_crash_handler) before it writes its report.
          */
-        void flush_after_crash() noexcept;
+        ALPHA_API void flush_after_crash() noexcept;
 
         /**
          * @brief Logs a message
@@ -208,26 +210,27 @@ namespace core
          * @param format The printf-style format of the message
          * @param ... The arguments
          */
-        void message(verbosity level, const char* category, const char* file, unsigned line, const char* format, ...)
+        ALPHA_API void
+        message(verbosity level, const char* category, const char* file, unsigned line, const char* format, ...)
             ALPHAENGINE_PRINTF_FORMAT(5, 6);
 
         /** @brief Sets the global level; messages below it are dropped unless their category overrides it. */
-        void set_level(verbosity level);
+        ALPHA_API void set_level(verbosity level);
 
         /** @brief The global level. */
-        verbosity level();
+        ALPHA_API verbosity level();
 
         /** @brief Sets a per-category level that takes precedence over the global one for that category. */
-        void set_category_level(const char* category, verbosity level);
+        ALPHA_API void set_category_level(const char* category, verbosity level);
 
         /** @brief Removes every per-category override. */
-        void clear_category_levels();
+        ALPHA_API void clear_category_levels();
 
         /** @brief The level in effect for @p category: its override if one is set, else the global level. */
-        verbosity level_for(const char* category);
+        ALPHA_API verbosity level_for(const char* category);
 
         /** @brief Whether a message at @p level under @p category would currently be emitted. */
-        bool is_enabled(verbosity level, const char* category);
+        ALPHA_API bool is_enabled(verbosity level, const char* category);
 
         /**
          * @brief Applies a level specification of the form accepted by @c ALPHAENGINE_LOG_LEVEL:
@@ -235,22 +238,22 @@ namespace core
          * global level may be omitted. Nothing changes if any entry fails to parse.
          * @return true if the whole specification was valid and applied
          */
-        bool configure_levels(std::string_view spec);
+        ALPHA_API bool configure_levels(std::string_view spec);
 
         /** @brief Parses a level name (@c trace, @c debug, @c info, @c warn, @c error, @c fatal), ignoring case. */
-        std::optional<verbosity> parse_verbosity(std::string_view name);
+        ALPHA_API std::optional<verbosity> parse_verbosity(std::string_view name);
 
         /** @brief The lowercase name of @p level, the inverse of @ref parse_verbosity. */
-        const char* verbosity_name(verbosity level);
+        ALPHA_API const char* verbosity_name(verbosity level);
 
         /** @brief A snapshot of the last @ref k_recent_capacity messages, oldest first. Thread-safe. */
-        std::vector<record> recent_messages();
+        ALPHA_API std::vector<record> recent_messages();
 
         /** @brief Empties the ring returned by @ref recent_messages. */
-        void clear_recent_messages();
+        ALPHA_API void clear_recent_messages();
 
         /** @brief The command line handed to @ref init (argv[0] included), for a later command-line parser. */
-        const std::vector<std::string>& arguments();
+        ALPHA_API const std::vector<std::string>& arguments();
 
         /**
          * @brief Number of messages logged at @ref verbosity::error since the process started, so a headless run
@@ -258,12 +261,12 @@ namespace core
          * without a second log sink. Counts only messages that actually reached the sinks — one a category
          * override filtered out was never "logged". Thread-safe.
          */
-        std::size_t error_count();
+        ALPHA_API std::size_t error_count();
 
         /**
          * @brief Number of messages logged at @ref verbosity::fatal since the process started, for the same
          * headless-run use as @ref error_count. Thread-safe.
          */
-        std::size_t fatal_count();
+        ALPHA_API std::size_t fatal_count();
     } // namespace logging
 } // namespace core

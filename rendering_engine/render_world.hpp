@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <core/dense_pool.hpp>
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/frustum.hpp>
 #include <core/math/mat4.hpp>
@@ -67,7 +68,7 @@ namespace rendering_engine
      * render-to-texture scene) without them interfering. Main-thread only,
      * like the renderer.
      */
-    struct render_world
+    struct ALPHA_API render_world
     {
         /**
          * @brief Withdraws the drawable aspect reported to cameras and

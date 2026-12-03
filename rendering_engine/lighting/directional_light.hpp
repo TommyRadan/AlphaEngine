@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/lighting/light.hpp>
 
@@ -11,7 +12,7 @@ namespace rendering_engine
     // Light arriving as parallel rays from a constant direction,
     // independent of surface position — a distant sun. The rays travel
     // along its owner's world forward (+X) axis (see @ref place_light).
-    struct directional_light : light
+    struct ALPHA_API directional_light : light
     {
         directional_light();
 

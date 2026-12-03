@@ -30,6 +30,7 @@
 #include <thread>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/memory_tracking.hpp>
 
 namespace core
@@ -89,7 +90,7 @@ namespace core
      * @brief A request handed to @ref async_io, shared between its owner and
      *        the I/O thread. Cheap to copy; every copy names the same read.
      */
-    class io_ticket
+    class ALPHA_API io_ticket
     {
     public:
         io_ticket() = default;
@@ -141,7 +142,7 @@ namespace core
      * The destructor cancels every request not yet started and joins the
      * thread after the one being read finishes.
      */
-    class async_io
+    class ALPHA_API async_io
     {
     public:
         /** @brief Runs on the I/O thread when a request finishes (done or failed), with its ticket. */

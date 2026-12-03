@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/vec3.hpp>
 
 namespace rendering_engine::debug_draw
@@ -54,7 +55,7 @@ namespace rendering_engine::debug_draw
      * and the editor draws the labels; nothing reads the list while a frame
      * is recorded. Main-thread only.
      */
-    struct draw_list
+    struct ALPHA_API draw_list
     {
         /**
          * @brief Records the segment @p from – @p to in @p color for

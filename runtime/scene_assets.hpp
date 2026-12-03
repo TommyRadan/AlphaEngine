@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 
+#include <core/export.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
 
@@ -46,14 +47,14 @@ namespace runtime
      *        file does not depend on where the content root sits on the
      *        machine that saved it, or the key itself when no mount holds it.
      */
-    std::string file_reference(const std::string& canonical_key);
+    ALPHA_API std::string file_reference(const std::string& canonical_key);
 
     /**
      * @brief The file inside the asset reference @p reference: the path
      *        between @c "gltf:" and the last @c '#' of a model's mesh
      *        reference, otherwise the whole reference.
      */
-    std::string_view referenced_file(std::string_view reference);
+    ALPHA_API std::string_view referenced_file(std::string_view reference);
 
     /**
      * @brief The GUID of the file @p reference names (see
@@ -61,7 +62,8 @@ namespace runtime
      *        the database has no asset at that path (a procedural mesh's
      *        key, a file outside the content root).
      */
-    std::optional<core::guid> referenced_guid(const assets::asset_database& database, std::string_view reference);
+    ALPHA_API std::optional<core::guid> referenced_guid(const assets::asset_database& database,
+                                                        std::string_view reference);
 
     /**
      * @brief @p reference with its file replaced by the path the asset
@@ -69,7 +71,7 @@ namespace runtime
      *        file was renamed or moved names it again; @p reference itself
      *        when the database does not know @p id.
      */
-    std::string
+    ALPHA_API std::string
     retarget_reference(const assets::asset_database& database, std::string_view reference, const core::guid& id);
 
     /**
@@ -81,7 +83,7 @@ namespace runtime
      * @c "gltf:<canonical path>#mesh<i>/prim<j>" — is re-spelled through
      * @ref file_reference (@c "gltf:models/duck.glb#mesh0/prim0").
      */
-    std::string mesh_reference(const rendering_engine::mesh_asset& mesh);
+    ALPHA_API std::string mesh_reference(const rendering_engine::mesh_asset& mesh);
 
     /**
      * @brief The mesh @p reference names, or @c nullptr (with a warning)
@@ -97,8 +99,8 @@ namespace runtime
      * (@c assets::mesh_generators::generate_from_cache_key). Looks in, and imports into, @p cache.
      * Main-thread-only; needs the cache's device to be up.
      */
-    std::shared_ptr<rendering_engine::mesh_asset> resolve_mesh_reference(rendering_engine::asset_cache& cache,
-                                                                         const std::string& reference);
+    ALPHA_API std::shared_ptr<rendering_engine::mesh_asset> resolve_mesh_reference(rendering_engine::asset_cache& cache,
+                                                                                   const std::string& reference);
 
     /** @brief Rebuilds the mesh a reference names; returns @c nullptr when it cannot. */
     using mesh_resolver = std::function<std::shared_ptr<rendering_engine::mesh_asset>(const std::string& reference)>;
@@ -109,7 +111,7 @@ namespace runtime
      *        under a structural key, typically — when the cache no longer
      *        holds them. Replaces a resolver registered for the same prefix.
      */
-    void register_mesh_resolver(std::string prefix, mesh_resolver resolver);
+    ALPHA_API void register_mesh_resolver(std::string prefix, mesh_resolver resolver);
 
     /**
      * @brief Everything that makes one @ref rendering_engine::standard_material,
@@ -120,7 +122,7 @@ namespace runtime
      * 8-bit channels. Maps are decoded in the colour space their slot
      * implies (albedo and emissive sRGB, the others linear).
      */
-    struct standard_material_description
+    struct ALPHA_API standard_material_description
     {
         rendering_engine::material_params params{};
         core::math::vec4 base_color{1.0f, 1.0f, 1.0f, 1.0f};
@@ -154,7 +156,7 @@ namespace runtime
      * is one object: changing it at runtime changes it for every holder, as
      * with any shared asset.
      */
-    std::shared_ptr<rendering_engine::material>
+    ALPHA_API std::shared_ptr<rendering_engine::material>
     acquire_standard_material(rendering_engine::renderer& renderer,
                               const standard_material_description& description,
                               rendering_engine::asset_cache* cache = nullptr);
@@ -165,5 +167,6 @@ namespace runtime
      *        made any other way (whose colours, scalars and maps cannot be
      *        read back).
      */
-    const standard_material_description* find_material_description(const rendering_engine::material& material);
+    ALPHA_API const standard_material_description*
+    find_material_description(const rendering_engine::material& material);
 } // namespace runtime

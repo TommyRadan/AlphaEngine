@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 
 namespace rendering_engine
@@ -25,7 +26,7 @@ namespace rendering_engine
      * a clip anchored to a corner or stretched with the drawable follows a
      * resize without the element being captured again.
      */
-    struct ui_clip
+    struct ALPHA_API ui_clip
     {
         core::math::vec2 anchor_min{0.0f, 0.0f};
         core::math::vec2 anchor_max{0.0f, 0.0f};
@@ -39,8 +40,8 @@ namespace rendering_engine
         core::math::vec2 resolved_max(const core::math::vec2& size) const;
     };
 
-    bool operator==(const ui_clip& a, const ui_clip& b);
-    bool operator!=(const ui_clip& a, const ui_clip& b);
+    ALPHA_API bool operator==(const ui_clip& a, const ui_clip& b);
+    ALPHA_API bool operator!=(const ui_clip& a, const ui_clip& b);
 
     /**
      * @brief A scissor rectangle in whole pixels, in the terms
@@ -62,8 +63,8 @@ namespace rendering_engine
         }
     };
 
-    bool operator==(const ui_scissor& a, const ui_scissor& b);
-    bool operator!=(const ui_scissor& a, const ui_scissor& b);
+    ALPHA_API bool operator==(const ui_scissor& a, const ui_scissor& b);
+    ALPHA_API bool operator!=(const ui_scissor& a, const ui_scissor& b);
 
     /**
      * @brief The scissor that keeps exactly the pixels whose centres lie in
@@ -75,8 +76,8 @@ namespace rendering_engine
      * the target. A clip that misses the target, or is inverted, has an
      * empty scissor.
      */
-    ui_scissor resolve_scissor(const ui_clip& clip, uint32_t width, uint32_t height);
+    ALPHA_API ui_scissor resolve_scissor(const ui_clip& clip, uint32_t width, uint32_t height);
 
     /** @brief The scissor covering the whole of a @p width x @p height target. */
-    ui_scissor full_scissor(uint32_t width, uint32_t height);
+    ALPHA_API ui_scissor full_scissor(uint32_t width, uint32_t height);
 } // namespace rendering_engine

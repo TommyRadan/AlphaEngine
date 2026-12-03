@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_proxies.hpp>
@@ -39,7 +40,7 @@ namespace rendering_engine
      * Geometry is uploaded when it is set, so a source is ready to draw once
      * built.
      */
-    struct mesh_source
+    struct ALPHA_API mesh_source
     {
         virtual ~mesh_source() = default;
 

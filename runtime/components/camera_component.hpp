@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <core/math/transform.hpp>
 #include <rendering_engine/camera/camera.hpp>
@@ -54,7 +55,7 @@ namespace runtime
      * the node (or removing the component) promotes the runner-up
      * automatically.
      */
-    struct camera_component
+    struct ALPHA_API camera_component
     {
         /** @brief Empty component — owns no camera. */
         camera_component() = default;

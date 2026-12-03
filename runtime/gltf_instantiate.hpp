@@ -13,6 +13,7 @@
 #include <optional>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
 #include <runtime/scheduler.hpp>
@@ -68,7 +69,7 @@ namespace runtime
      * belong to a scene, and that scene must not be mid-traversal (the
      * components could not be attached); otherwise nothing is spawned.
      */
-    std::vector<node*> instantiate_gltf(const rendering_engine::gltf_model& model, node& parent);
+    ALPHA_API std::vector<node*> instantiate_gltf(const rendering_engine::gltf_model& model, node& parent);
 
     /**
      * @brief The box around every primitive of @p model, as
@@ -78,7 +79,7 @@ namespace runtime
      *        framing a model; @c std::nullopt when it has no primitive with
      *        bounds.
      */
-    std::optional<core::math::aabb> gltf_model_bounds(const rendering_engine::gltf_model& model);
+    ALPHA_API std::optional<core::math::aabb> gltf_model_bounds(const rendering_engine::gltf_model& model);
 
     /**
      * @brief Instantiates @p asset's model under @p parent through
@@ -104,7 +105,7 @@ namespace runtime
      * as with @ref instantiate_gltf, the model must outlive the nodes
      * spawned from it.
      */
-    system_registration
+    ALPHA_API system_registration
     instantiate_gltf_when_ready(std::shared_ptr<const rendering_engine::gltf_asset> asset,
                                 node& parent,
                                 std::function<void(const std::vector<node*>& roots)> on_spawned = {});
@@ -113,7 +114,7 @@ namespace runtime
      * @brief @ref instantiate_gltf_when_ready on @p systems rather than the
      *        scheduler of @p parent's engine.
      */
-    system_registration
+    ALPHA_API system_registration
     instantiate_gltf_when_ready(scheduler& systems,
                                 std::shared_ptr<const rendering_engine::gltf_asset> asset,
                                 node& parent,

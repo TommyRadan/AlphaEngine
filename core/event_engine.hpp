@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <core/event.hpp>
+#include <core/export.hpp>
 #include <core/subscription.hpp>
 
 namespace core
@@ -23,7 +24,7 @@ namespace core
     namespace detail
     {
         /** @brief Hands out the next event-type index; see @ref event_type_index. Thread-safe. */
-        std::uint32_t next_event_type_index() noexcept;
+        ALPHA_API std::uint32_t next_event_type_index() noexcept;
 
         /**
          * @brief A dense, process-wide index for event type @p E, assigned
@@ -91,7 +92,7 @@ namespace core
      * modules can introduce their own event structs without touching
      * engine headers.
      */
-    struct event_bus
+    struct ALPHA_API event_bus
     {
         event_bus();
         ~event_bus();
@@ -187,7 +188,7 @@ namespace core
 
         // The listeners of one event type, behind a type-erased interface
         // for what the bus does without knowing the type.
-        struct channel_base
+        struct ALPHA_API channel_base
         {
             channel_base() = default;
             virtual ~channel_base() = default;

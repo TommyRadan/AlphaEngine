@@ -15,6 +15,7 @@
 #include <typeindex>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/math/transform.hpp>
@@ -81,7 +82,7 @@ namespace runtime
      * component to an existing node. A component added during a walk first
      * runs its @c on_fixed_update / @c on_update on the next walk.
      */
-    struct node
+    struct ALPHA_API node
     {
         node();
         ~node();

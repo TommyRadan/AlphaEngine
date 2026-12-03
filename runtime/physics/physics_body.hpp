@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/physics/physics_events.hpp>
 
@@ -72,7 +73,7 @@ namespace runtime::physics
      * the event; see @ref physics_events.hpp for what they may do. They are
      * per instance: cloning a component does not copy them.
      */
-    struct contact_listeners
+    struct ALPHA_API contact_listeners
     {
         /** @brief Registers @p listener for collision events; returns its id (0 for a null listener). */
         listener_id add_collision(collision_listener listener);
@@ -170,7 +171,7 @@ namespace runtime::physics
      * the world reads them before each step and writes the simulated
      * velocities and sleep state back after it. Main-thread only.
      */
-    struct rigidbody_state
+    struct ALPHA_API rigidbody_state
     {
         rigidbody_settings settings;
 

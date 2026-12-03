@@ -7,6 +7,7 @@
 
 #include <assets/color.hpp>
 #include <assets/image.hpp>
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -37,7 +38,7 @@ namespace rendering_engine::ui
      * top-left corner, pivot top-left, @p size pixels large, drawing
      * opaque white. A @c runtime::ui_element_component draws it.
      */
-    struct panel : public element
+    struct ALPHA_API panel : public element
     {
         // @p mat is the ui material (not owned); a texture @ref set_image
         // uploads lives on @p device.

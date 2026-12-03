@@ -19,6 +19,7 @@
 #include <array>
 #include <cstdint>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -212,13 +213,13 @@ namespace rendering_engine
     // The defines for every keyword set in @p mask, in bit order,
     // appended to @p base (a template's fixed defines). Each is a flag
     // (empty value), so a shader tests it with @c #ifdef.
-    gpu::shader_defines keyword_defines(uint32_t mask, const gpu::shader_defines& base = {});
+    ALPHA_API gpu::shader_defines keyword_defines(uint32_t mask, const gpu::shader_defines& base = {});
 
     // Names one pipeline of a @ref material_template: the keyword set
     // the shaders were compiled with plus every piece of fixed-function
     // state the pipeline bakes. Two instances whose params and keywords
     // produce the same key share one pipeline object.
-    struct pipeline_variant_key
+    struct ALPHA_API pipeline_variant_key
     {
         uint32_t keywords{0};
         blend_mode blending{blend_mode::none};
@@ -258,9 +259,8 @@ namespace rendering_engine
     // does not take part: it lives in the parameter block, not the
     // pipeline. The key compares depth with @c less and has a fragment
     // stage.
-    pipeline_variant_key make_pipeline_variant_key(const material_params& params,
-                                                   uint32_t keywords,
-                                                   gpu::front_face front = gpu::front_face::counter_clockwise);
+    ALPHA_API pipeline_variant_key make_pipeline_variant_key(
+        const material_params& params, uint32_t keywords, gpu::front_face front = gpu::front_face::counter_clockwise);
 
     // The depth comparison the scene pass draws depth pre-passed geometry
     // with. @c less_equal rather than @c equal: the pre-pass and the scene
@@ -275,14 +275,14 @@ namespace rendering_engine
     // vertex module and vertex layout), cull mode, front face and polygon
     // mode, but @c depth_only, depth-tested with @c less and written, and
     // with no blending (there is no colour attachment to blend into).
-    pipeline_variant_key depth_prepass_variant(const pipeline_variant_key& key);
+    ALPHA_API pipeline_variant_key depth_prepass_variant(const pipeline_variant_key& key);
 
     // The scene-pass twin of @p key for geometry the depth pre-pass has
     // already laid down: the same state with depth writes off and the
     // comparison relaxed to @ref depth_prepassed_compare, so each fragment
     // passes only where its surface is the nearest one the pre-pass
     // stored, and shades exactly once.
-    pipeline_variant_key depth_prepassed_variant(const pipeline_variant_key& key);
+    ALPHA_API pipeline_variant_key depth_prepassed_variant(const pipeline_variant_key& key);
 
     // Fixed-function state for a key. Depth is encoded once: the test is
     // enabled or not, and the comparison is the key's @c depth_compare
@@ -293,7 +293,7 @@ namespace rendering_engine
     // alpha-weighted source, the mirror of additive), @c multiply zero /
     // src_color. The rasterizer takes the key's cull, front face and
     // polygon mode verbatim.
-    gpu::depth_state to_depth_state(const pipeline_variant_key& key);
-    gpu::blend_state to_blend_state(blend_mode mode);
-    gpu::rasterizer_state to_rasterizer_state(const pipeline_variant_key& key);
+    ALPHA_API gpu::depth_state to_depth_state(const pipeline_variant_key& key);
+    ALPHA_API gpu::blend_state to_blend_state(blend_mode mode);
+    ALPHA_API gpu::rasterizer_state to_rasterizer_state(const pipeline_variant_key& key);
 } // namespace rendering_engine
