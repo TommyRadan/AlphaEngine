@@ -9,8 +9,8 @@
 #   TOOL     what lists its exports: nm for elf and macho, dumpbin for pe
 #
 # The library exports what ALPHA_API marks and nothing else, and all of
-# that lies in the engine's namespaces (app, assets, core, editor,
-# platform, rendering_engine, runtime): a symbol outside them is a third-party
+# that lies in the engine's namespaces (app, assets, core, platform,
+# rendering_engine, runtime): a symbol outside them is a third-party
 # library's or the standard library's, which the library must not export,
 # and fails the check with the list of them. The check reports how many
 # symbols the library exports, so a change that widens the export table
@@ -38,8 +38,8 @@ endif()
 # name spells the outermost scope (@<name>@@, or right after an
 # operator's code, ??8 for operator== say, when the operator is a
 # namespace's own).
-set(itanium_namespaces "(3app|6assets|4core|6editor|8platform|16rendering_engine|7runtime)")
-set(msvc_namespaces "(@|^\\?\\?_?[0-9A-Z])(app|assets|core|editor|platform|rendering_engine|runtime)@@")
+set(itanium_namespaces "(3app|6assets|4core|8platform|16rendering_engine|7runtime)")
+set(msvc_namespaces "(@|^\\?\\?_?[0-9A-Z])(app|assets|core|platform|rendering_engine|runtime)@@")
 # A function, variable, vtable (TV), typeinfo (TI) or its name (TS), guard
 # variable (GV), local static (Z) or thunk (Th, Tv) in a nested name
 # (N, with cv- and ref-qualifiers) of one of those namespaces.

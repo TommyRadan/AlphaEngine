@@ -130,8 +130,9 @@ target_link_libraries(alpha_tools_api INTERFACE alpha_app alpha_build_settings)
 
 # The game's runner: the entry point alpha_add_game() gives a game's
 # executable (see cmake/AlphaEngineGame.cmake). It includes
-# <alpha/application.hpp> alone and calls the game's app::register_modules;
-# the runners that add the editor's tools are the editor's (editor/runner/).
+# <alpha/application.hpp> alone and calls the game's app::register_modules,
+# and registers no tool: a tool's executable has a main() of its own that
+# does (alpha_add_game(... NO_MAIN)).
 target_sources(alpha_runner PRIVATE
     runner/main.cpp
 )
