@@ -1,0 +1,100 @@
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/log.cpp:375 | AlphaEngine v0.1.0 starting ...
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/log.cpp:378 | Log level: info
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/platform/crash_handler.cpp:820 | crash handler: installed, reports to '/root/.local/share/AlphaEngine/AlphaEngine/crashes/'
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/app/application.cpp:200 | Project: 'Consumer Lua game' from /tmp/rt2/package-lua/alpha_consumer-0.0.1-Linux/project.json
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/settings.cpp:41 | Settings: no settings file at /root/.local/share/AlphaEngine/AlphaEngine/settings.json; continuing with the defaults
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/platform/window_settings.cpp:123 | Window settings resolved: size=640x360 mode=fullscreen vsync=off title='AlphaEngine v0.1.0'
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/settings_registration.cpp:264 | Graphics settings resolved: backend=vulkan d3d12_adapter=hardware d3d12_debug_layer=auto temporal_aa=on render_scale=1.000 depth_prepass=off gpu_culling=on anisotropy=8 frames_in_flight=2 parallel_draw_threshold=512 local_light_budget=1024 lod_error_pixels=1.00 split_submit=off async_compute=auto
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/settings_registration.cpp:289 | Camera settings resolved: fov=70.0
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/settings_registration.cpp:362 | Shadow settings: resolution=2048 distance=25.0 cascades=4 bias=0.00150 slope_bias=1.50 pcf_kernel=4 atlas=4096 spot_tile=2048 point_tile=1024 min_tile=128 spots=4 points=4
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/settings_registration.cpp:409 | Streaming settings resolved: enabled=on texture_budget_mb=512 floor_size=64 upload_kb_per_frame=8192 max_pending_reads=8
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/input.cpp:1949 | Input settings resolved: mouse_sensitivity=0.0050 mouse_reversed=off max_players=4
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/engine_settings.cpp:34 | Content settings resolved: content_root='/tmp/rt2/package-lua/alpha_consumer-0.0.1-Linux/content.apak' engine_root='/tmp/rt2/empty-engine-content'
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/engine_settings.cpp:75 | Diagnostics settings: frames=60 fail_on_error=on screenshot='' (frame 0) stats_out='' trace_out=''
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/engine_settings.cpp:107 | Time settings resolved: scale=1.000 frame_time=0.000000 (real time) max_delta=0.250 s
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/engine_settings.cpp:145 | Scripting settings resolved: instruction_budget=10000000 memory_limit=256 MiB debugger_port=0 (off)
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/settings_registration.cpp:552 | Post settings: exposure=1.00 tonemap=aces bloom=on (threshold=1.00 knee=0.50 strength=0.60) taa_feedback=0.90 fxaa=on volumetric_fog=off (density_scale=1.00 anisotropy=0.20 max_distance=64.0 steps=32 intensity=1.00)
+2026-12-03 08:37:23.664 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/settings_registration.cpp:569 | Post settings: grading_lut='(off)' grading_intensity=1.00 motion_blur=off (intensity=0.50 samples=8 max_radius=32.0) auto_exposure=off (ev=[-4.0, 16.0] speed_up=3.00 speed_down=1.00 compensation=0.00)
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/app/application.cpp:253 | Engine starting: initializing subsystems
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/job_pool.cpp:62 | job_pool: worker pool started with 3 worker thread(s)
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/event_engine.cpp:31 | Init Event Engine
+2026-12-03 08:37:23.665 [INF] [audio] [tid=139710593227776] /home/user/alphaengine/core/audio/audio.cpp:67 | Init core::audio
+2026-12-03 08:37:23.665 [INF] [sdl] [tid=139710593227776] ?:0 | App name: SDL Application
+2026-12-03 08:37:23.665 [INF] [sdl] [tid=139710593227776] ?:0 | App version: <unspecified>
+2026-12-03 08:37:23.665 [INF] [sdl] [tid=139710593227776] ?:0 | App ID: <unspecified>
+2026-12-03 08:37:23.665 [INF] [sdl] [tid=139710593227776] ?:0 | SDL revision: SDL3-3.2.0-HEAD-HASH-NOTFOUND
+2026-12-03 08:37:23.665 [INF] [audio] [tid=139710593227776] /home/user/alphaengine/core/audio/audio.cpp:87 | core::audio: opened 'System audio playback device' (48000 Hz, 2 ch), mixing on the device's thread
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/input.cpp:606 | Init core::input (4 player(s), 0 binding override(s) from settings)
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/input.cpp:1447 | input: no user bindings file at /root/.local/share/AlphaEngine/AlphaEngine/input_bindings.json; using the compiled and settings defaults
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/engine.cpp:349 | Engine content: /tmp/rt2/empty-engine-content
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/vfs/vfs.cpp:97 | VFS: mounted directory /tmp/rt2/empty-engine-content under engine:/
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/engine.cpp:360 | Content root: /tmp/rt2/package-lua/alpha_consumer-0.0.1-Linux/content.apak
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/vfs/vfs.cpp:93 | VFS: mounted archive /tmp/rt2/package-lua/alpha_consumer-0.0.1-Linux/content.apak (5 files)
+2026-12-03 08:37:23.665 [INF] [assets] [tid=139710593227776] /home/user/alphaengine/assets/asset_database.cpp:370 | asset database: 4 cooked assets from /tmp/rt2/package-lua/alpha_consumer-0.0.1-Linux/content.apak:asset_manifest.json
+2026-12-03 08:37:23.665 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/platform/window.cpp:74 | Init platform::window
+2026-12-03 08:37:23.673 [WRN] [sdl] [tid=139710593227776] ?:0 | Unable to add inotify watch, falling back to polling: No such file or directory
+2026-12-03 08:37:23.673 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/platform/window.cpp:160 | Creating window: title='AlphaEngine v0.1.0' size=640x360 mode=fullscreen
+2026-12-03 08:37:23.687 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/platform/window.cpp:176 | Window drawable: 640x360 pixels
+2026-12-03 08:37:23.689 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/platform/window.cpp:184 | SDL window created (Vulkan presentation)
+2026-12-03 08:37:23.689 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_device.cpp:44 | Init gpu::backend::vulkan::vk_device
+2026-12-03 08:37:23.689 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_instance.cpp:227 | Vulkan instance: loader 1.3.275, requested api 1.3, portability enumeration on, validation off, debug utils on
+2026-12-03 08:37:23.690 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_physical_device.cpp:213 | Vulkan: no queue for async compute; it shares the graphics queue
+2026-12-03 08:37:23.690 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_physical_device.cpp:219 | Vulkan GPU: llvmpipe (LLVM 20.1.2, 256 bits) (api 1.4.318)
+2026-12-03 08:37:23.690 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_physical_device.cpp:268 | Vulkan depth format depth24: X8_D24_UNORM_PACK32
+2026-12-03 08:37:23.690 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_physical_device.cpp:268 | Vulkan depth format depth32_float: D32_SFLOAT
+2026-12-03 08:37:23.690 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_physical_device.cpp:268 | Vulkan depth format depth24_stencil8: D24_UNORM_S8_UINT
+2026-12-03 08:37:23.690 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_logical_device.cpp:174 | Vulkan drawIndirectCount left off on this driver (it carries a draw count over into later indirect draws); culled indirect draws are issued as zero-instance records
+2026-12-03 08:37:23.699 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_logical_device.cpp:247 | Vulkan logical device created (memory_budget: on, device_fault: off, portability_subset: off; features: fillModeNonSolid on, geometryShader on, tessellationShader on, multiDrawIndirect on, drawIndirectCount off, samplerAnisotropy on, depthBiasClamp on, independentBlend on, descriptor indexing on)
+2026-12-03 08:37:23.699 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_device.cpp:293 | Vulkan limits: texture 16384 / 3d 4096 / cube 32768, 2048 array layers, 8 colour attachments, anisotropy 16, msaa colour 0x5 depth 0x5, timestamps on (1.00 ns/tick), debug labels on, push constants 256 bytes
+2026-12-03 08:37:23.699 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/shader_compiler.cpp:263 | Shader cache: /root/.local/share/AlphaEngine/AlphaEngine/shader_cache
+2026-12-03 08:37:23.699 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_pipeline_cache.cpp:203 | Vulkan pipeline cache: read 32 bytes from /root/.local/share/AlphaEngine/AlphaEngine/shader_cache/vk_pipeline_cache_10005_0000.bin
+2026-12-03 08:37:23.700 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_logical_device.cpp:300 | Vulkan memory allocator: VMA 3.4.0 against api 1.3, 1 memory heaps, 1 memory types
+2026-12-03 08:37:23.700 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_transfer.cpp:91 | Vulkan staging ring: 32 MiB, 128-byte copy alignment
+2026-12-03 08:37:23.700 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_descriptor_allocator.cpp:55 | Vulkan descriptor pool 0: 256 sets (512 uniform buffers, 64 dynamic uniform buffers, 2048 sampled images, 2048 samplers, 64 storage buffers, 64 storage images)
+2026-12-03 08:37:23.700 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_device_bindless.cpp:151 | Vulkan bindless tier: 16384 texture slots, 1024 sampler slots
+2026-12-03 08:37:23.701 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_swapchain.cpp:292 | Vulkan swapchain: 640x360 images=4 generation=1
+2026-12-03 08:37:23.701 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_device.cpp:113 | Vulkan frames in flight: 2
+2026-12-03 08:37:23.701 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_device_texture.cpp:969 | Vulkan texture anisotropy: 8x requested, 8x applied
+2026-12-03 08:37:23.701 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/renderer.cpp:144 | Init Rendering Engine
+2026-12-03 08:37:23.701 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/passes/scene_pass.cpp:171 | scene_pass: draws record in parallel above 512 draws (and per chunk)
+2026-12-03 08:37:23.701 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/renderer.cpp:255 | Rendering Engine: async compute off (auto, no async compute queue)
+2026-12-03 08:37:23.703 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/material_library.cpp:84 | Rendering Engine: basic_material, instanced_material, phong_material, standard_material, point_cloud_material, line_material and the ui materials constructed
+2026-12-03 08:37:23.706 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/renderer.cpp:1049 | Rendering Engine: pass 'light_cluster_heatmap' disabled
+2026-12-03 08:37:23.706 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/passes/pass_list.cpp:321 | pass_list: validated 16 passes (no hazards): shadow, local_shadow, light_clusters, depth_prepass, scene, skybox, velocity, volumetric_fog, taa, motion_blur, bloom, auto_exposure, tonemap, light_cluster_heatmap (disabled), fxaa, ui
+2026-12-03 08:37:23.706 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/passes/pass_list.cpp:213 | pass_list: can run on the async compute queue: light_clusters (joined by scene)
+2026-12-03 08:37:23.706 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/resources/asset_cache.cpp:216 | Init Asset Cache
+2026-12-03 08:37:23.706 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/resources/texture_streamer.cpp:171 | texture streaming: on, budget 512 MiB, floor 64 texels, 8192 KiB uploaded per frame at most
+2026-12-03 08:37:23.707 [INF] [physics] [tid=139710593227776] /home/user/alphaengine/runtime/physics/physics_world.cpp:1931 | Physics: Jolt 5.6.0 up, running its jobs on the engine's worker pool (4-way)
+2026-12-03 08:37:23.707 [INF] [script] [tid=139710593227776] /home/user/alphaengine/runtime/scripting/script_host.cpp:983 | Init Script Host (Lua 5.4.8)
+2026-12-03 08:37:23.709 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/scene.cpp:235 | Init Scene Graph
+2026-12-03 08:37:23.709 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/engine.cpp:175 | Type registry: 10 components, 1 behaviours, 3 objects
+2026-12-03 08:37:23.709 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/scene.cpp:235 | Init Scene Graph
+2026-12-03 08:37:23.709 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/scene_manager.cpp:149 | Loaded scene 'main'
+2026-12-03 08:37:23.710 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/scene_serializer.cpp:1812 | Loaded 5 nodes into scene 'main' from scenes/main.scene.json
+2026-12-03 08:37:23.710 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/app/application.cpp:282 | Engine initialized: entering main loop
+2026-12-03 08:37:23.710 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/assets/sdf_font.cpp:80 | Loaded font "engine:/fonts/DejaVuSans-ascii.ttf": distance fields at 32 px, spread 4 px
+2026-12-03 08:37:23.714 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/passes/transient_pool.cpp:122 | transient_pool: 15 transients at 640x360 (output 640x360) in 1 heaps, 3.38 MiB (6.45 MiB without aliasing)
+2026-12-03 08:37:23.939 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_frame.cpp:237 | Vulkan frame 0: passes(off=22, swap=2) draws(non_indexed=20, indexed=1) verts=60 idxs=90
+2026-12-03 08:37:24.000 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_frame.cpp:237 | Vulkan frame 1: passes(off=22, swap=2) draws(non_indexed=20, indexed=2) verts=60 idxs=126
+2026-12-03 08:37:24.047 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_frame.cpp:237 | Vulkan frame 2: passes(off=22, swap=2) draws(non_indexed=20, indexed=2) verts=60 idxs=126
+2026-12-03 08:37:26.721 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/engine.cpp:746 | Frame limit of 60 reached; requesting quit
+2026-12-03 08:37:26.721 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/app/application.cpp:293 | Quit requested: broadcasting engine_stop
+2026-12-03 08:37:26.721 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/app/application.cpp:310 | Engine shutting down: tearing down subsystems
+2026-12-03 08:37:26.721 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/scene.cpp:243 | Quit Scene Graph
+2026-12-03 08:37:26.721 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/scene_manager.cpp:344 | Unloaded scene 'main'
+2026-12-03 08:37:26.721 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/scene.cpp:243 | Quit Scene Graph
+2026-12-03 08:37:26.721 [INF] [script] [tid=139710593227776] /home/user/alphaengine/runtime/scripting/script_host.cpp:1106 | Quit Script Host
+2026-12-03 08:37:26.722 [INF] [physics] [tid=139710593227776] /home/user/alphaengine/runtime/physics/physics_world.cpp:1944 | Physics: shut down
+2026-12-03 08:37:26.722 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/runtime/engine.cpp:507 | Asset cache: swept 2 expired entries at scene teardown
+2026-12-03 08:37:26.722 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/resources/asset_cache.cpp:240 | Quit Asset Cache
+2026-12-03 08:37:26.722 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/renderer.cpp:470 | Quit Rendering Engine
+2026-12-03 08:37:26.722 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_device.cpp:148 | vk_device: 53 graphics pipeline variant(s) compiled ahead of the draw, 1 while recording
+2026-12-03 08:37:26.722 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_pipeline_cache.cpp:273 | Vulkan pipeline cache: unchanged (32 bytes); /root/.local/share/AlphaEngine/AlphaEngine/shader_cache/vk_pipeline_cache_10005_0000.bin left as it is
+2026-12-03 08:37:26.732 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_device_bindless.cpp:160 | Vulkan bindless tier: at most 31 textures and 5 samplers were in the tables at once
+2026-12-03 08:37:26.732 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_device_texture.cpp:1000 | Vulkan sampler cache: 5 samplers served 33 sampler requests
+2026-12-03 08:37:26.747 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/rendering_engine/gpu/backend/vulkan/vk_device.cpp:218 | Quit gpu::backend::vulkan::vk_device
+2026-12-03 08:37:26.863 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/platform/window.cpp:201 | Quit platform::window
+2026-12-03 08:37:26.863 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/input.cpp:648 | Quit core::input
+2026-12-03 08:37:26.863 [INF] [audio] [tid=139710593227776] /home/user/alphaengine/core/audio/audio.cpp:101 | Quit core::audio
+2026-12-03 08:37:26.921 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/core/event_engine.cpp:44 | Quit Event Engine: 0 event types had listeners registered
+2026-12-03 08:37:26.921 [INF] [engine] [tid=139710593227776] /home/user/alphaengine/app/application.cpp:312 | Engine stopped cleanly

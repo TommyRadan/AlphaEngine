@@ -1,0 +1,8 @@
+{
+  "variants": [
+    {"path": "consumer/glow.hlsl", "stage": "fragment", "defines": [["AE_MATERIAL_SET", "2"], ["AE_MATERIAL_PARAMS", "float4 color;"], ["AE_MATERIAL_TEXTURE_WORDS", "1"]]},
+    {"path": "consumer/glow.hlsl", "stage": "fragment", "defines": [["AE_MATERIAL_SET", "2"], ["AE_MATERIAL_PARAMS", "float4 color;"], ["AE_MATERIAL_TEXTURE_WORDS", "1"], ["AE_MATERIAL_BY_INDEX", ""]]},
+    {"path": "consumer/glow.hlsl", "stage": "vertex", "defines": [["AE_MATERIAL_SET", "2"], ["AE_MATERIAL_PARAMS", "float4 color;"], ["AE_MATERIAL_TEXTURE_WORDS", "1"]]},
+    {"path": "consumer/glow.hlsl", "stage": "vertex", "defines": [["AE_MATERIAL_SET", "2"], ["AE_MATERIAL_PARAMS", "float4 color;"], ["AE_MATERIAL_TEXTURE_WORDS", "1"], ["AE_MATERIAL_BY_INDEX", ""]]}
+  ]
+}

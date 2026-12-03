@@ -9,3 +9,5 @@
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/lua_game")
 alpha_add_game(alpha_consumer_lua
     PROJECT project.json)
+# Packaged with its cooked content packed into one archive, content.apak.
+alpha_package_game(alpha_consumer_lua ARCHIVE)

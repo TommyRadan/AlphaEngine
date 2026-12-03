@@ -11,15 +11,19 @@
 #   lua_game/     scene files and Lua scripts alone, no native code
 #   native_game/  a game module in C++ against the public API (src/)
 #
-# CI configures, builds and runs them on every platform (the consumer job
-# in .github/workflows/ci.yml), which shows that the engine builds inside
-# another project, leaves the game's own build settings alone, and that
-# each game runs its startup scene:
+# Each is packaged with alpha_package_game() (cmake/packaging.cmake). CI
+# configures, builds, runs and packages them on every platform (the
+# consumer job in .github/workflows/ci.yml), which shows that the engine
+# builds inside another project, leaves the game's own build settings
+# alone, that each game runs its startup scene, and that its package runs
+# wherever it is unpacked, with no shader compiler:
 #
 #   cmake -S tests/consumer -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-consumer
 #   build-consumer/bin/lua_game/alpha_consumer_lua --frames 60
 #   build-consumer/bin/native_game/alpha_consumer_native --frames 60
+#   cmake --build build-consumer --target package
+#   (build-consumer/packages/alpha_consumer-0.0.1-<system>-alpha_consumer_{lua,native}.zip)
 #
 # ALPHAENGINE_ROOT names the engine's source tree, the repository root
 # this directory is in by default.
@@ -65,15 +69,17 @@ foreach(target IN ITEMS AlphaEngine AlphaEditor alpha_tests alpha_editor alpha_o
         message(FATAL_ERROR "The engine defines ${target} as a subproject")
     endif()
 endforeach()
-# The engine's built-in content, which a game installs beside its executable.
+# The engine's built-in content, which a game's package cooks what it uses of.
 get_target_property(consumer_engine_content AlphaEngine::Engine ALPHAENGINE_ENGINE_CONTENT_DIR)
 if(NOT IS_DIRECTORY "${consumer_engine_content}")
     message(FATAL_ERROR "AlphaEngine::Engine names no engine content directory (got '${consumer_engine_content}')")
 endif()
 
-if(NOT COMMAND alpha_add_game)
-    message(FATAL_ERROR "The engine defines no alpha_add_game()")
-endif()
+foreach(command IN ITEMS alpha_add_game alpha_package_game)
+    if(NOT COMMAND ${command})
+        message(FATAL_ERROR "The engine defines no ${command}()")
+    endif()
+endforeach()
 
 add_subdirectory(lua_game)
 add_subdirectory(native_game)
