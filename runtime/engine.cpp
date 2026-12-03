@@ -787,7 +787,8 @@ namespace runtime
             ++m_frames_rendered;
             if (m_capture)
             {
-                m_capture->after_frame(m_frames_rendered, *renderer, assets->streaming(), *systems, *time, render_ms);
+                m_capture->after_frame(
+                    m_frames_rendered, *renderer, assets->streaming(), *systems, *time, render_ms, m_services.scripts);
             }
             const unsigned int frame_limit = settings->diagnostics.frame_limit;
             if (frame_limit != 0 && m_frames_rendered >= frame_limit)
