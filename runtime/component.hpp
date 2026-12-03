@@ -91,6 +91,13 @@ namespace runtime
     /**
      * @brief The type a @ref component_type_id stands for, or @c typeid(void)
      *        for an id no type has been given.
+     *
+     * The @c std::type_index is the one of the binary that named the type
+     * first, so it is valid while that binary is loaded: the engine names
+     * its own component types as it registers them
+     * (@ref runtime::default_type_registry), and a type a module library
+     * defines is valid only until the library unloads, when no node holds
+     * the type any more.
      */
     ALPHA_API std::type_index component_type_info(uint32_t id);
 

@@ -16,6 +16,7 @@
  *     "content_root": "../../content",
  *     "startup_scene": "scenes/native_sample.scene.json",
  *     "modules": ["native_sample"],
+ *     "module_libraries": ["Gameplay"],
  *     "settings": { "window": { "title": "Native sample" } }
  * }
  * @endcode
@@ -32,6 +33,13 @@
  *   path under the content root; none when left out or empty.
  * - @c modules names the native game modules to install, in the order their
  *   bootstraps run (see runtime/game_module.hpp); none when left out.
+ * - @c module_libraries names the shared libraries of game modules to load
+ *   before the modules are installed (runtime/game_module_library.hpp,
+ *   app/module_libraries.hpp), in order; none when left out. A bare name,
+ *   @c "Gameplay", is the library @c Gameplay.dll, @c Gameplay.so or
+ *   @c Gameplay.dylib, looked for beside the executable, then in the
+ *   project file's directory; a name with a directory or an extension is a
+ *   path, relative to the project file's directory.
  * - @c settings holds default settings in the shape of @c settings.json.
  *   They sit between the compiled defaults and the user's settings file, so
  *   the settings file, the environment and the command line still override
@@ -71,6 +79,9 @@ namespace app
 
         /** @brief The native game modules to install, by name, in the order their bootstraps run. */
         std::vector<std::string> modules;
+
+        /** @brief The game module libraries to load, as the file names them, in order. */
+        std::vector<std::string> module_libraries;
 
         /** @brief The project's default settings as a @c settings.json document; empty for none. */
         std::string settings;

@@ -81,6 +81,7 @@ TEST_CASE("project: a full project file reads every field, with paths resolved a
         "content_root": "assets",
         "startup_scene": "scenes/start.scene.json",
         "modules": ["camera", "exit", "fog_demo"],
+        "module_libraries": ["Gameplay", "plugins/Extra.so"],
         "settings": {"window": {"title": "Fog"}}
     })");
 
@@ -90,6 +91,7 @@ TEST_CASE("project: a full project file reads every field, with paths resolved a
     CHECK(project.content_root == (directory.path() / "game" / "assets").lexically_normal());
     CHECK(project.startup_scene == "scenes/start.scene.json");
     CHECK(project.modules == std::vector<std::string>{"camera", "exit", "fog_demo"});
+    CHECK(project.module_libraries == std::vector<std::string>{"Gameplay", "plugins/Extra.so"});
     REQUIRE_FALSE(project.settings.empty());
     CHECK(nlohmann::json::parse(project.settings) == nlohmann::json::parse(R"({"window": {"title": "Fog"}})"));
 }
@@ -114,6 +116,7 @@ TEST_CASE("project: the optional fields default to content beside the file, no s
     CHECK(project.content_root == (directory.path() / "content").lexically_normal());
     CHECK(project.startup_scene.empty());
     CHECK(project.modules.empty());
+    CHECK(project.module_libraries.empty());
     CHECK(project.settings.empty());
 }
 
@@ -136,6 +139,15 @@ TEST_CASE("project: a module listed twice is installed once, in the place of its
     directory.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Twice",
         "modules": ["exit", "camera", "exit"]})");
     CHECK(read_valid(directory.path()).modules == std::vector<std::string>{"exit", "camera"});
+}
+
+TEST_CASE("project: a module library listed twice is loaded once, in the place of its first mention")
+{
+    tests::temporary_directory directory;
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    directory.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Twice",
+        "module_libraries": ["Gameplay", "Tools", "Gameplay"]})");
+    CHECK(read_valid(directory.path()).module_libraries == std::vector<std::string>{"Gameplay", "Tools"});
 }
 
 TEST_CASE("project: unknown keys and a missing content root are warned about, not refused")
@@ -182,6 +194,12 @@ TEST_CASE("project: a file that is not a version 1 project is refused with the r
               .find("\"modules\"") != std::string::npos);
     CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": "x", "modules": [1]})")
               .find("\"modules\"") != std::string::npos);
+    CHECK(rejection(directory,
+                    R"({"format": "alphaengine.project", "version": 1, "name": "x", "module_libraries": "Gameplay"})")
+              .find("\"module_libraries\"") != std::string::npos);
+    CHECK(rejection(directory,
+                    R"({"format": "alphaengine.project", "version": 1, "name": "x", "module_libraries": [""]})")
+              .find("\"module_libraries\"") != std::string::npos);
     CHECK(rejection(directory, R"({"format": "alphaengine.project", "version": 1, "name": "x", "settings": []})")
               .find("\"settings\"") != std::string::npos);
 }

@@ -64,7 +64,10 @@ namespace app
      * It then resolves the settings — the compiled defaults, the project's
      * content root and default settings, the user's @c settings.json, the
      * environment and the command line, each overriding the one before (see
-     * @c core::load_settings) — and answers @c --help. It makes the tools
+     * @c core::load_settings) — and answers @c --help. It loads the project's
+     * game module libraries, whose modules join the ones the executable
+     * offers (app/module_libraries.hpp), and unloads them once the engine is
+     * gone. It makes the tools
      * registered with @ref add_tool, constructs the engine with them in that
      * order, brings it up, loads the project's startup scene and installs its
      * game modules in the project's order into the persistent scene, then
@@ -143,9 +146,10 @@ namespace app
      *
      * Declared by the engine, defined by the game (alpha_add_game() writes an
      * empty one for a game with no native code). An executable's @c main
-     * calls it before @ref application::run. A game built as a shared library would export
-     * the same entry point for the application to call once it has loaded
-     * the library.
+     * calls it before @ref application::run. A game built as a module library
+     * exports an entry point of its own instead, @c ALPHA_GAME_MODULE_LIBRARY
+     * (alpha/module.hpp), which the application calls once it has loaded the
+     * library a project names.
      */
     void register_modules(application& application);
 } // namespace app

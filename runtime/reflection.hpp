@@ -902,6 +902,10 @@ namespace runtime
         template<typename C, typename Factory>
         type_builder<C> register_component(std::string name, Factory factory)
         {
+            // Names the type's component id from the binary that registers
+            // it, so the id's std::type_index outlives any module library
+            // that uses the type later (runtime::component_type_info).
+            component_type_id<C>();
             type_info& info = add(std::move(name), type_category::component, std::type_index{typeid(C)});
             info.find = [](node& owner) -> void* { return owner.get_component<C>(); };
             info.attach = [factory](node& owner, const std::function<bool(void*)>& configure)

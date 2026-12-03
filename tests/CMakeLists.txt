@@ -9,6 +9,7 @@ target_sources(alpha_tests PRIVATE
     main.cpp
     support/test_support.cpp
     support/test_support.hpp
+    app/module_libraries_tests.cpp
     app/project_tests.cpp
     app/public_api_tests.cpp
     assets/gltf_importer_tests.cpp
@@ -138,44 +139,63 @@ endif()
 # The repository root, where a test finds the projects and test data under tests/.
 target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
-# The test module (tests/module/): a shared library that a test loads
-# through platform::dynamic_library (runtime/module_state_tests.cpp) to
-# check that a module library and the engine share one instance of the
-# engine's state. It is compiled as game code is, against the engine's
-# headers with the engine's usage requirements, and links no engine
-# library: its references to the engine resolve, as it loads, to the
-# engine in alpha_tests, which exports its symbols (ENABLE_EXPORTS; in the
-# shared form, what ALPHA_API marks, since the engine's code is compiled
-# with hidden visibility there). Built outside Windows, where an
-# executable lends its symbols to a library it loads; the module DLLs a
-# game loads link the shared engine instead.
+# The test modules (tests/module/): shared libraries that tests load
+# through platform::dynamic_library. alpha_test_module checks that a module
+# library and the engine share one instance of the engine's state
+# (runtime/module_state_tests.cpp); alpha_test_module_library, a game
+# module library with its entry point, alpha_test_module_mismatched, one
+# built against another engine version, and alpha_test_module_no_entry, a
+# shared library without the entry point, are what the module library
+# loader is tested on (app/module_libraries_tests.cpp). Each test loads a
+# library no other test loads: a library a test closes may stay mapped
+# (GNU unique symbols keep it), so its static initialisers would not run
+# again for the next test that opens it. Each is compiled as
+# game code is, against the engine's headers with the engine's usage
+# requirements, and links no engine library: its references to the engine
+# resolve, as it loads, to the engine in alpha_tests, which exports its
+# symbols (ENABLE_EXPORTS; in the shared form, what ALPHA_API marks, since
+# the engine's code is compiled with hidden visibility there). Built
+# outside Windows, where an executable lends its symbols to a library it
+# loads; the module libraries a game loads link the shared engine instead.
 if(NOT WIN32)
-    add_library(alpha_test_module MODULE)
-    target_sources(alpha_test_module PRIVATE
-        module/test_module.cpp
-        module/test_module.hpp
-    )
-    target_compile_features(alpha_test_module PRIVATE cxx_std_20)
-    target_include_directories(alpha_test_module PRIVATE
-        "${PROJECT_SOURCE_DIR}"
-        $<TARGET_PROPERTY:alpha_app,INTERFACE_INCLUDE_DIRECTORIES>)
-    target_include_directories(alpha_test_module SYSTEM PRIVATE
-        $<TARGET_PROPERTY:alpha_app,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
-    target_compile_definitions(alpha_test_module PRIVATE
-        $<TARGET_PROPERTY:alpha_app,INTERFACE_COMPILE_DEFINITIONS>)
-    target_compile_options(alpha_test_module PRIVATE
-        $<TARGET_PROPERTY:alpha_app,INTERFACE_COMPILE_OPTIONS>)
-    alpha_target_settings(alpha_test_module)
-    # On macOS the module's references resolve at load time, and ld64's
+    # On macOS a module's references resolve at load time, and ld64's
     # link-time optimisation drops a global of alpha_tests that alpha_tests
     # does not use itself unless told the executable exports its symbols
     # (ELF linkers keep them for -rdynamic).
     if(APPLE)
-        target_link_options(alpha_test_module PRIVATE -undefined dynamic_lookup)
         target_link_options(alpha_tests PRIVATE -Wl,-export_dynamic)
     endif()
-    # Built with alpha_tests, which finds it by its path in the build tree.
-    set_target_properties(alpha_test_module PROPERTIES EXCLUDE_FROM_ALL ON)
-    add_dependencies(alpha_tests alpha_test_module)
-    target_compile_definitions(alpha_tests PRIVATE ALPHA_TEST_MODULE_PATH="$<TARGET_FILE:alpha_test_module>")
+    # Adds the test module <target> from the given sources, built with
+    # alpha_tests, which finds it by its path in the build tree, named by
+    # the compile definition <definition>.
+    function(alpha_add_test_module target definition)
+        add_library(${target} MODULE)
+        target_sources(${target} PRIVATE ${ARGN})
+        target_compile_features(${target} PRIVATE cxx_std_20)
+        target_include_directories(${target} PRIVATE
+            "${PROJECT_SOURCE_DIR}"
+            $<TARGET_PROPERTY:alpha_app,INTERFACE_INCLUDE_DIRECTORIES>)
+        target_include_directories(${target} SYSTEM PRIVATE
+            $<TARGET_PROPERTY:alpha_app,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
+        target_compile_definitions(${target} PRIVATE
+            $<TARGET_PROPERTY:alpha_app,INTERFACE_COMPILE_DEFINITIONS>)
+        target_compile_options(${target} PRIVATE
+            $<TARGET_PROPERTY:alpha_app,INTERFACE_COMPILE_OPTIONS>)
+        alpha_target_settings(${target})
+        if(APPLE)
+            target_link_options(${target} PRIVATE -undefined dynamic_lookup)
+        endif()
+        set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL ON)
+        add_dependencies(alpha_tests ${target})
+        target_compile_definitions(alpha_tests PRIVATE ${definition}="$<TARGET_FILE:${target}>")
+    endfunction()
+    alpha_add_test_module(alpha_test_module ALPHA_TEST_MODULE_PATH
+        module/test_module.cpp
+        module/test_module.hpp)
+    alpha_add_test_module(alpha_test_module_library ALPHA_TEST_MODULE_LIBRARY_PATH
+        module/module_library.cpp)
+    alpha_add_test_module(alpha_test_module_mismatched ALPHA_TEST_MODULE_MISMATCHED_PATH
+        module/mismatched_library.cpp)
+    alpha_add_test_module(alpha_test_module_no_entry ALPHA_TEST_MODULE_NO_ENTRY_PATH
+        module/no_entry_library.cpp)
 endif()
