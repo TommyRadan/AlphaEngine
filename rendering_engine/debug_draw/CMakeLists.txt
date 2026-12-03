@@ -8,6 +8,8 @@ target_sources(alpha_render PRIVATE
     debug_pass.hpp
     draw_list.cpp
     draw_list.hpp
+    grid_pass.cpp
+    grid_pass.hpp
     infinite_grid.cpp
     infinite_grid.hpp
     line_batches.cpp

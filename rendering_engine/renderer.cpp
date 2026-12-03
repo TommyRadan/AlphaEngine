@@ -14,6 +14,7 @@
 #include <core/time.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/debug_draw/debug_pass.hpp>
+#include <rendering_engine/debug_draw/grid_pass.hpp>
 #include <rendering_engine/debug_draw/infinite_grid.hpp>
 #include <rendering_engine/debug_draw/line_batches.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
@@ -385,8 +386,16 @@ void rendering_engine::renderer::init(const render_services& services)
     // The editor's ground grid, a mesh proxy the scene pass draws
     // (depth-tested), and the batches the world's debug-draw list is drawn
     // through (see render). Tools-only, like the debug pass the on-top
-    // lines need.
+    // lines need. While temporal AA runs the grid pass draws the grid
+    // instead, after the resolve and unjittered (see grid_pass.hpp): it
+    // sits right before motion blur, so after the temporal upscaler, the
+    // built-in one or one set_temporal_upscaler installs later, and the
+    // grid switches between the two as temporal AA does
+    // (set_post_settings).
     m_editor_grid = std::make_unique<debug_draw::infinite_grid>(*this);
+    add_pass(std::make_unique<debug_draw::grid_pass>(device, scene_frame_layout, m_editor_grid->fade_distance()),
+             pass_placement::before(builtin_passes::motion_blur));
+    m_editor_grid->set_after_resolve(temporal_aa_active());
     m_debug_lines = std::make_unique<debug_draw::line_batches>(m_world, device, m_materials);
 #endif
 }
@@ -1012,6 +1021,12 @@ bool rendering_engine::renderer::set_temporal_upscaler(std::unique_ptr<temporal_
     }
     set_pass_enabled(builtin_passes::taa, enabled);
     m_post_settings.taa.enabled = temporal_aa_active();
+#if defined(ALPHAENGINE_TOOLS)
+    if (m_editor_grid != nullptr)
+    {
+        m_editor_grid->set_after_resolve(m_post_settings.taa.enabled);
+    }
+#endif
     return true;
 }
 
@@ -1163,6 +1178,14 @@ void rendering_engine::renderer::set_post_settings(const post_settings& settings
     // TAA pass, so the stored value reports what really runs.
     set_pass_enabled(builtin_passes::taa, settings.taa.enabled);
     m_post_settings.taa.enabled = temporal_aa_active();
+#if defined(ALPHAENGINE_TOOLS)
+    // The grid draws after the resolve while temporal AA runs, through the
+    // scene pass otherwise (see infinite_grid::set_after_resolve).
+    if (m_editor_grid != nullptr)
+    {
+        m_editor_grid->set_after_resolve(m_post_settings.taa.enabled);
+    }
+#endif
 }
 
 const rendering_engine::post_settings& rendering_engine::renderer::get_post_settings() const

@@ -44,6 +44,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/bloom_threshold.hlsl
     passes/depth_pyramid_copy.hlsl
     passes/depth_pyramid_reduce.hlsl
+    passes/editor_grid.hlsl
     passes/exposure_adapt.hlsl
     passes/exposure_downsample.hlsl
     passes/exposure_luminance.hlsl
