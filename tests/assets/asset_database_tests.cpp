@@ -130,7 +130,72 @@ TEST_CASE("asset database: an asset renamed or moved together with its meta keep
     CHECK(report.created.empty());
     CHECK(report.moved.empty());
     CHECK(database.path_of(brick) == "walls/old_brick.png");
-    CHECK_FALSE(database.guid_of("textures/brick.png").has_value());
+    CHECK(database.find("textures/brick.png") == nullptr);
+    // The old path still names the asset for a reference made before the move.
+    CHECK(database.guid_of("textures/brick.png") == brick);
+}
+
+TEST_CASE("asset database: a former path names its asset until another asset stands there or it is gone")
+{
+    tests::temporary_directory directory;
+    directory.write_file("a.png", "first");
+    assets::asset_database database{directory.path()};
+    quiet_scan(database);
+    const core::guid first = database.guid_of("a.png").value();
+
+    move_file(directory, "a.png", "b.png");
+    move_file(directory, "a.png.meta", "b.png.meta");
+    quiet_scan(database);
+    move_file(directory, "b.png", "c.png");
+    move_file(directory, "b.png.meta", "c.png.meta");
+    quiet_scan(database);
+    CHECK(database.guid_of("a.png") == first);
+    CHECK(database.guid_of("b.png") == first);
+    CHECK(database.guid_of("c.png") == first);
+
+    // A new asset at a former path is that path's asset.
+    directory.write_file("a.png", "second");
+    quiet_scan(database);
+    const std::optional<core::guid> second = database.guid_of("a.png");
+    REQUIRE(second.has_value());
+    CHECK(*second != first);
+
+    // A former path of an asset that is gone names nothing.
+    std::filesystem::remove(directory.path() / "c.png");
+    std::filesystem::remove(directory.path() / "c.png.meta");
+    quiet_scan(database);
+    CHECK_FALSE(database.guid_of("b.png").has_value());
+}
+
+TEST_CASE("asset database: import settings are written to the meta, keeping its other keys")
+{
+    tests::temporary_directory directory;
+    directory.write_file("brick.png", "brick pixels");
+    assets::asset_database database{directory.path()};
+    quiet_scan(database);
+    nlohmann::json meta = meta_of(directory, "brick.png");
+    meta["note"] = "kept";
+    directory.write_file("brick.png.meta", meta.dump());
+    quiet_scan(database);
+
+    nlohmann::json settings = database.find("brick.png")->settings;
+    settings["color_space"] = "linear";
+    std::string error;
+    REQUIRE(database.set_import_settings("brick.png", settings, error));
+    CHECK(database.find("brick.png")->settings["color_space"] == "linear");
+    const nlohmann::json written = meta_of(directory, "brick.png");
+    CHECK(written["settings"]["color_space"] == "linear");
+    CHECK(written["note"] == "kept");
+    CHECK(written["guid"] == meta["guid"]);
+    quiet_scan(database);
+    CHECK(database.find("brick.png")->settings["color_space"] == "linear");
+
+    CHECK_FALSE(database.set_import_settings("missing.png", settings, error));
+    CHECK_FALSE(database.set_import_settings("brick.png", nlohmann::json::array(), error));
+    assets::asset_database read_only{directory.path(), false};
+    quiet_scan(read_only);
+    CHECK_FALSE(read_only.set_import_settings("brick.png", settings, error));
+    CHECK_FALSE(error.empty());
 }
 
 TEST_CASE("asset database: an asset renamed or moved without its meta is found by its content and keeps its GUID")

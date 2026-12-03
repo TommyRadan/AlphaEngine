@@ -73,6 +73,14 @@
  * }
  * @endcode
  *
+ * **Former paths.** A database remembers, for the rest of its life, the
+ * paths its assets had at earlier scans: when an asset turns up at a new
+ * path with the GUID it had elsewhere, @ref asset_database::guid_of still
+ * answers that GUID for the old path, unless an asset now stands there.
+ * So a reference made before the rename (a live component holding the old
+ * path, say) is saved with the asset's GUID, and a load finds the asset
+ * where it is now.
+ *
  * Paths are relative to the content root, with @c / separators — the paths
  * the VFS reads through the content-root mount — and compared exactly.
  * Main-thread-only.
@@ -191,8 +199,23 @@ namespace assets
         /** @brief The path of the asset @p id names, or @c std::nullopt. */
         std::optional<std::string> path_of(const core::guid& id) const;
 
-        /** @brief The GUID of the asset at @p path, or @c std::nullopt. */
+        /**
+         * @brief The GUID of the asset at @p path, or, when no asset is
+         *        there, of the asset that stood there at an earlier scan and
+         *        has moved since (see the file comment); @c std::nullopt
+         *        when neither.
+         */
         std::optional<core::guid> guid_of(std::string_view path) const;
+
+        /**
+         * @brief Replaces the import settings of the asset at @p path with
+         *        @p settings, in its meta file and its record, keeping every
+         *        other key of the meta. False, with the reason in @p error,
+         *        when the database is read-only or cooked, does not know
+         *        @p path, @p settings is not an object or the meta cannot be
+         *        read or written.
+         */
+        bool set_import_settings(std::string_view path, const nlohmann::json& settings, std::string& error);
 
         /**
          * @brief The cooked file that stands in for the asset at @p path
@@ -243,6 +266,8 @@ namespace assets
         std::vector<asset_record> m_records;
         std::unordered_map<core::guid, std::size_t> m_by_guid;
         std::unordered_map<std::string, std::size_t> m_by_path;
+        // The paths assets had at earlier scans, with the GUID each held there.
+        std::unordered_map<std::string, core::guid> m_former_paths;
     };
 
     /** @brief The file name of @p asset_path's meta: the path with @c ".meta" appended. */

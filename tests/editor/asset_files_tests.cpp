@@ -75,7 +75,7 @@ TEST_CASE("asset files: a renamed or moved asset keeps its GUID")
 
     REQUIRE(editor::move_asset(fixture.database, "scripts/spin.lua", "scripts/rotate.lua", error));
     CHECK(fixture.database.guid_of("scripts/rotate.lua") == spin);
-    CHECK_FALSE(fixture.database.guid_of("scripts/spin.lua").has_value());
+    CHECK(fixture.database.find("scripts/spin.lua") == nullptr);
 
     REQUIRE(editor::move_asset(fixture.database, "scripts/rotate.lua", "logic/rotate.lua", error));
     CHECK(fixture.database.path_of(spin) == std::optional<std::string>{"logic/rotate.lua"});

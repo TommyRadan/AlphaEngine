@@ -370,6 +370,11 @@ namespace assets
     scan_report asset_database::scan()
     {
         scan_report report;
+        std::unordered_map<core::guid, std::string> previous_paths;
+        for (const asset_record& record : m_records)
+        {
+            previous_paths[record.guid] = record.path;
+        }
         m_records.clear();
         m_by_guid.clear();
         m_by_path.clear();
@@ -646,6 +651,11 @@ namespace assets
         {
             m_by_guid[m_records[i].guid] = i;
             m_by_path[m_records[i].path] = i;
+            const auto previous = previous_paths.find(m_records[i].guid);
+            if (previous != previous_paths.end() && previous->second != m_records[i].path)
+            {
+                m_former_paths[previous->second] = m_records[i].guid;
+            }
         }
 
         LOG_INF("asset database: %zu assets under %s (%zu new, %zu moved, %zu reassigned, %zu orphaned metas)",
@@ -684,7 +694,56 @@ namespace assets
 
     std::optional<core::guid> asset_database::guid_of(std::string_view path) const
     {
-        const asset_record* record = find(path);
-        return record != nullptr ? std::optional<core::guid>{record->guid} : std::nullopt;
+        if (const asset_record* record = find(path); record != nullptr)
+        {
+            return record->guid;
+        }
+        const auto former = m_former_paths.find(std::string{path});
+        if (former != m_former_paths.end() && find(former->second) != nullptr)
+        {
+            return former->second;
+        }
+        return std::nullopt;
+    }
+
+    bool asset_database::set_import_settings(std::string_view path, const nlohmann::json& settings, std::string& error)
+    {
+        const auto found = m_by_path.find(std::string{path});
+        if (!m_writable || m_cooked)
+        {
+            error = "the asset database is read-only";
+            return false;
+        }
+        if (found == m_by_path.end())
+        {
+            error = "'" + std::string{path} + "' is not an asset";
+            return false;
+        }
+        if (!settings.is_object())
+        {
+            error = "import settings must be an object";
+            return false;
+        }
+        const std::filesystem::path meta_path = meta_path_for(m_root / core::os::utf8_path(std::string{path}));
+        std::string text;
+        if (!core::os::read_text_file(meta_path, text))
+        {
+            error = "cannot read the meta of '" + std::string{path} + "'";
+            return false;
+        }
+        nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
+        if (!document.is_object())
+        {
+            error = "the meta of '" + std::string{path} + "' is not a JSON object";
+            return false;
+        }
+        document["settings"] = settings;
+        if (!write_meta(meta_path, document))
+        {
+            error = "cannot write the meta of '" + std::string{path} + "'";
+            return false;
+        }
+        m_records[found->second].settings = settings;
+        return true;
     }
 } // namespace assets
