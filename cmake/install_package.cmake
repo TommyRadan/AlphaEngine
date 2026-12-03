@@ -71,6 +71,12 @@
 #                             include check (check_module_includes.cmake),
 #                             which holds a game to the features its
 #                             FEATURES names
+#   lib/cmake/AlphaEngine/scripts/
+#                             the scripts a game's checks run
+#                             (record_shader_variants.py, which reads the
+#                             package's variants.json, and
+#                             compare_capture.py), named by
+#                             ALPHAENGINE_SCRIPTS_DIR
 #
 # The configuration file sets ALPHAENGINE_FEATURES to the features the
 # package's engine was built with, so alpha_add_game(... FEATURES ...)
@@ -282,6 +288,14 @@ install(FILES
         "${PROJECT_SOURCE_DIR}/cmake/development_configuration.cmake"
         "${PROJECT_SOURCE_DIR}/platform/windows/alpha_engine.manifest"
     DESTINATION "${alpha_package_cmake_dir}"
+    COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
+
+# The scripts a game's checks run (ALPHAENGINE_SCRIPTS_DIR), beside the
+# engine's manifest of shader variants record_shader_variants.py reads.
+install(PROGRAMS
+        "${PROJECT_SOURCE_DIR}/scripts/record_shader_variants.py"
+        "${PROJECT_SOURCE_DIR}/scripts/compare_capture.py"
+    DESTINATION "${alpha_package_cmake_dir}/scripts"
     COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
 
 # The configuration file and its version file. The package is compatible

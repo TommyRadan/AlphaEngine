@@ -348,6 +348,14 @@ endif()
 # (see cmake/AlphaEngineGame.cmake); every game and tool built on the
 # engine uses them, and the engine's own targets below take the settings.
 include(AlphaEngineGame)
+# The scripts a game's checks run, part of the contract as alpha_add_game()
+# is: record_shader_variants.py, which keeps a game's manifest of shader
+# variants in step with its runs, and compare_capture.py, which compares
+# two captures of a game. An installed package carries them too
+# (cmake/install_package.cmake), and a game's build finds them in this
+# directory either way.
+set(ALPHAENGINE_SCRIPTS_DIR "${PROJECT_SOURCE_DIR}/scripts" CACHE INTERNAL
+    "The engine's scripts a game runs (record_shader_variants.py, compare_capture.py)")
 
 # Writes to <out_var> the compile options that put each of the given
 # directories on the include path as a system directory (-isystem,

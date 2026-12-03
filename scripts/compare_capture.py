@@ -30,6 +30,14 @@ dir: compares every *.png and *.jsonl the two directories share.
 
 Exit status: 0 when everything matches, 1 when something differs, 2 on a
 usage or file error. Uses the Python standard library only.
+
+The engine's source tree has it in scripts/, and an installed package in
+lib/cmake/AlphaEngine/scripts/; a game's build names the directory in
+ALPHAENGINE_SCRIPTS_DIR.
+
+Stability: unstable. The command line and the fields it compares may
+change in a minor release of the engine, as the statistics a run writes
+(--stats-out) do.
 """
 
 import argparse
