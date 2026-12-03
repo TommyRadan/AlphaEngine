@@ -38,11 +38,12 @@ get_property(alpha_package_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFI
 if(NOT alpha_package_multi_config)
     string(TOUPPER "${CMAKE_BUILD_TYPE}" alpha_package_build_type)
     if(NOT alpha_package_build_type IN_LIST alpha_package_configurations)
+        list(JOIN alpha_package_configurations ", " alpha_package_configuration_names)
         set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)
-        set(${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE
+        string(CONCAT ${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE
             "The AlphaEngine package at ${PACKAGE_PREFIX_DIR} holds the configurations "
-            "${alpha_package_configurations}, and this build is '${CMAKE_BUILD_TYPE}': build one the package "
-            "holds, or install the engine's package of this configuration into it")
+            "${alpha_package_configuration_names}, and this build is '${CMAKE_BUILD_TYPE}': build one the "
+            "package holds, or install the engine's package of this configuration into it")
         return()
     endif()
 endif()
