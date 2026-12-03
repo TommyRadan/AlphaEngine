@@ -62,6 +62,11 @@ namespace rendering_engine::gpu
      * @brief Compile the library shader @p variant for @p stage and create
      *        its module on @p device.
      *
+     * The path resolves as @ref shader_library says: a shader of the
+     * game's content (@c shaders/<path> under its content root) before a
+     * built-in one, so a game's render pass loads its own shaders through
+     * this call as a material template does.
+     *
      * In a tools build, a module created while a @ref shader_hot_reload
      * is installed for @p device is registered with it, so an edit of its
      * source (or of anything it includes) reaches the module and every

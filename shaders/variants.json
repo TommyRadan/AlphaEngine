@@ -64,7 +64,6 @@
     {"path": "passes/skybox.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/skybox.hlsl", "stage": "vertex", "defines": []},
     {"path": "passes/taa_resolve.hlsl", "stage": "fragment", "defines": []},
-    {"path": "passes/tint.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/tonemap.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/tonemap.hlsl", "stage": "fragment", "defines": [["USE_AUTO_EXPOSURE", "1"]]},
     {"path": "passes/tonemap.hlsl", "stage": "fragment", "defines": [["USE_COLOR_GRADING", "1"]]},
