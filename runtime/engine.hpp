@@ -18,6 +18,7 @@
 #include <memory>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <core/subscription.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/scheduler.hpp>
@@ -201,8 +202,13 @@ namespace runtime
         std::unique_ptr<core::event_bus> events;
         // No rendering dependency (the platform's playback device, opened
         // independently of the window), so it lives here as a
-        // core-level subsystem rather than under rendering_engine.
+        // core-level subsystem rather than under rendering_engine. A build
+        // without audio has none (ALPHA_WITH_AUDIO), and neither has it
+        // the physics world or the script host below without their
+        // features: engine_services' pointers to them are null.
+#if ALPHA_WITH_AUDIO
         std::unique_ptr<core::audio> audio;
+#endif
         std::unique_ptr<core::input> input;
         std::unique_ptr<platform::window> window;
         std::unique_ptr<rendering_engine::gpu::device> gpu;
@@ -214,10 +220,14 @@ namespace runtime
         std::unique_ptr<rendering_engine::renderer> renderer;
         // Rigid-body simulation, stepped once per fixed update. Outlives the
         // scenes so their physics components unregister against it.
+#if ALPHA_WITH_PHYSICS
         std::unique_ptr<runtime::physics::world> physics;
+#endif
         // The Lua state scripted behaviours run in. Outlives the scenes, so
         // every scripted behaviour is gone before the state closes.
+#if ALPHA_WITH_SCRIPTING
         std::unique_ptr<runtime::script_host> scripts;
+#endif
         // Every scene: the persistent one plus whatever is loaded. New
         // content goes to scenes->active_scene().
         std::unique_ptr<runtime::scene_manager> scenes;

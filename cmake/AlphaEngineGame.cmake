@@ -10,17 +10,29 @@
 #       PROJECT project.json
 #       CONTENT content
 #       SOURCES src/modules.cpp src/player.cpp    # omit for a Lua-only game
+#       FEATURES scripting audio
 #       MIN_VERSION 0.1)
 #
 #   alpha_add_game(<name>
 #       [PROJECT <project.json> [CONTENT <directory>]]
 #       [SOURCES <source>...]
 #       [OVERLAY | EDITOR | NO_MAIN]
+#       [FEATURES <feature>...]
 #       [MIN_VERSION <version>])
 #
 # creates the executable <name> of a game, which runs the project PROJECT
 # names:
 #
+# - FEATURES names the optional engine features the game uses (physics,
+#   audio, scripting, vulkan, d3d12, metal, tools; features.cmake): the
+#   configure fails when the engine is built without one of them, and the
+#   game's sources may include the public API's header of no other optional
+#   feature (<alpha/physics.hpp>, <alpha/audio.hpp>, <alpha/scripting.hpp>).
+#   FEATURES with no names is a game that uses none of them; without
+#   FEATURES the game may use whatever the engine has. OVERLAY and
+#   EDITOR need the tools. The engine's features themselves are chosen when
+#   it is configured (ALPHAENGINE_WITH_<FEATURE>, features.cmake), for every
+#   game of the build.
 # - MIN_VERSION, a version of one to three numbers (0.3 asks for 0.3.0 or
 #   newer), fails the configure when the engine is older
 #   (alpha_require_engine_version, engine_version.cmake).
@@ -43,7 +55,8 @@
 # - The game's sources include the engine through its public API alone,
 #   the <alpha/...> headers: before they compile, the include check
 #   (module_includes.cmake) fails the build on any other header of the
-#   engine's source tree they include.
+#   engine's source tree they include, and on the header of an optional
+#   feature outside the game's FEATURES.
 # - project.json is written beside the executable: a copy of PROJECT with
 #   its content root spelled out as the absolute path of CONTENT (a
 #   directory relative to the calling CMakeLists.txt; the content root
@@ -96,7 +109,7 @@ if(WIN32)
 endif()
 
 function(alpha_add_game name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "OVERLAY;EDITOR;NO_MAIN" "PROJECT;CONTENT;MIN_VERSION" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "OVERLAY;EDITOR;NO_MAIN" "PROJECT;CONTENT;MIN_VERSION" "SOURCES;FEATURES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -112,6 +125,40 @@ function(alpha_add_game name)
     if(runner_options GREATER 1)
         message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY, EDITOR and NO_MAIN exclude each other")
     endif()
+    # The features the game uses, which the engine must have; the public
+    # API's header of every optional feature outside them is excluded from
+    # the game's includes.
+    get_property(engine_features GLOBAL PROPERTY ALPHAENGINE_FEATURES)
+    get_property(feature_names GLOBAL PROPERTY ALPHAENGINE_FEATURE_NAMES)
+    if(DEFINED arg_FEATURES OR "FEATURES" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        set(game_features ${arg_FEATURES})
+    else()
+        set(game_features ${engine_features})
+    endif()
+    foreach(feature IN LISTS arg_FEATURES)
+        if(NOT feature IN_LIST feature_names)
+            list(JOIN feature_names ", " names)
+            message(FATAL_ERROR "alpha_add_game(${name}): '${feature}' is not an engine feature (${names})")
+        endif()
+        if(NOT feature IN_LIST engine_features)
+            string(TOUPPER "${feature}" upper)
+            message(FATAL_ERROR "alpha_add_game(${name}): the game uses ${feature}, which this build of the engine "
+                "leaves out (ALPHAENGINE_WITH_${upper} is off)")
+        endif()
+    endforeach()
+    if((arg_OVERLAY OR arg_EDITOR) AND NOT "tools" IN_LIST game_features)
+        message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY and EDITOR need the tools, which the game's FEATURES "
+            "or the engine (ALPHAENGINE_WITH_TOOLS) leave out")
+    endif()
+    get_property(feature_headers GLOBAL PROPERTY ALPHAENGINE_FEATURE_HEADERS)
+    set(excluded_headers "")
+    foreach(pair IN LISTS feature_headers)
+        string(REGEX REPLACE "=.*$" "" feature "${pair}")
+        if(NOT feature IN_LIST game_features)
+            list(APPEND excluded_headers "${pair}")
+        endif()
+    endforeach()
+
     if((arg_OVERLAY OR arg_EDITOR) AND NOT TARGET alpha_editor)
         message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY and EDITOR need the editor, which this build of "
             "the engine does not have (ALPHAENGINE_BUILD_EDITOR)")
@@ -221,7 +268,8 @@ void app::register_modules(application& /*application*/) {}
         endif()
     endforeach()
     list(REMOVE_DUPLICATES include_only)
-    alpha_add_include_check(${name} VISIBLE ${name} alpha_app INCLUDE_ONLY ${include_only})
+    alpha_add_include_check(${name} VISIBLE ${name} alpha_app INCLUDE_ONLY ${include_only}
+        EXCLUDED ${excluded_headers})
 
     if(arg_PROJECT)
         file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${name}>/project.json" CONTENT "${project}\n")

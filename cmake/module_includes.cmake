@@ -104,9 +104,13 @@ endfunction()
 # whenever one of its sources changes. VISIBLE names the modules whose
 # headers it may include, and INCLUDE_ONLY, when given, the only
 # directories of the engine's source tree it may include headers from.
-# The check covers the sources the target has when this is called.
+# EXCLUDED, when given, names headers of the source tree it may not
+# include whatever else allows them, each as <feature>=<path> (relative to
+# the source root): the public API's header of an engine feature the build
+# or the game leaves out. The check covers the sources the target has when
+# this is called.
 function(alpha_add_include_check target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "VISIBLE;INCLUDE_ONLY")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "VISIBLE;INCLUDE_ONLY;EXCLUDED")
     get_property(modules GLOBAL PROPERTY ALPHA_MODULES)
 
     set(owners "")
@@ -148,6 +152,7 @@ set(OWNERS \"${owners}\")
 set(SOURCES \"${sources}\")
 set(INCLUDE_ROOTS \"${include_roots}\")
 set(INCLUDE_ONLY \"${arg_INCLUDE_ONLY}\")
+set(EXCLUDED \"${arg_EXCLUDED}\")
 ")
     add_custom_command(
         OUTPUT "${stamp}"

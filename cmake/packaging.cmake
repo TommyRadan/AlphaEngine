@@ -130,14 +130,17 @@ install(FILES
 # The shader compiler's library, which a tools build (Debug, Development)
 # loads from its own directory to compile shaders at run time (see
 # cmake/dxc.cmake). Every other configuration runs on the shader variants
-# the build compiled (shaders/CMakeLists.txt) and ships without it.
-install(FILES "$<TARGET_FILE_DIR:AlphaEngine>/${alpha_dxc_library_name}"
-    DESTINATION .
-    CONFIGURATIONS Debug Development)
-if(alpha_dxc_validator_file)
-    install(FILES "$<TARGET_FILE_DIR:AlphaEngine>/dxil.dll"
+# the build compiled (shaders/CMakeLists.txt) and ships without it, as
+# every configuration does without the tools (ALPHAENGINE_WITH_TOOLS).
+if(ALPHAENGINE_WITH_TOOLS)
+    install(FILES "$<TARGET_FILE_DIR:AlphaEngine>/${alpha_dxc_library_name}"
         DESTINATION .
         CONFIGURATIONS Debug Development)
+    if(alpha_dxc_validator_file)
+        install(FILES "$<TARGET_FILE_DIR:AlphaEngine>/dxil.dll"
+            DESTINATION .
+            CONFIGURATIONS Debug Development)
+    endif()
 endif()
 
 install(FILES "${alpha_install_project_file}" DESTINATION .)

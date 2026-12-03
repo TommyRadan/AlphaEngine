@@ -5,9 +5,13 @@
 
 #include <algorithm>
 
+#include <alpha/config.hpp>
 #include <core/log.hpp>
 #include <runtime/components/component_types.hpp>
+
+#if ALPHA_WITH_SCRIPTING
 #include <runtime/scripting/lua_behavior.hpp>
+#endif
 
 const char* runtime::field_kind_name(field_kind kind) noexcept
 {
@@ -258,7 +262,9 @@ namespace
         default_registry()
         {
             runtime::register_component_types(registry);
+#if ALPHA_WITH_SCRIPTING
             runtime::register_lua_behavior(registry);
+#endif
         }
     };
 } // namespace

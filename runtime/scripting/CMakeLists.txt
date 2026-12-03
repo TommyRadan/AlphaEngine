@@ -12,7 +12,6 @@ target_sources(alpha_world PRIVATE
     lua_state.hpp
     material_bindings.cpp
     math_bindings.cpp
-    physics_bindings.cpp
     render_bindings.cpp
     renderable_bindings.cpp
     scene_bindings.cpp
@@ -23,3 +22,7 @@ target_sources(alpha_world PRIVATE
     ui_bindings.cpp
     world_bindings.cpp
 )
+# Lua's physics table, with the engine's physics.
+if(ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_world PRIVATE physics_bindings.cpp)
+endif()

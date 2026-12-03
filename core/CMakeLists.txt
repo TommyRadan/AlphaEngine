@@ -41,7 +41,10 @@ target_sources(alpha_core PRIVATE
     version.hpp
 )
 
-add_subdirectory(audio)
+# The mixer, with the engine's audio (cmake/features.cmake).
+if(ALPHAENGINE_WITH_AUDIO)
+    add_subdirectory(audio)
+endif()
 add_subdirectory(math)
 add_subdirectory(os)
 add_subdirectory(vfs)
