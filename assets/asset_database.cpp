@@ -371,6 +371,140 @@ namespace assets
         return true;
     }
 
+    void asset_database::add_root(std::string prefix, std::filesystem::path root, bool writable)
+    {
+        m_extra_roots.push_back(content_root{std::move(prefix), std::move(root), writable});
+    }
+
+    std::optional<std::filesystem::path> asset_database::source_path(std::string_view path) const
+    {
+        for (const content_root& root : m_extra_roots)
+        {
+            const std::string lead = root.prefix + ":/";
+            if (path.starts_with(lead))
+            {
+                return root.root / core::os::utf8_path(std::string{path.substr(lead.size())});
+            }
+        }
+        if (path.find(":/") != std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+        return m_root / core::os::utf8_path(std::string{path});
+    }
+
+    namespace
+    {
+        // One root a scan walks, and what it found there.
+        struct scanned_root
+        {
+            std::filesystem::path root;
+            std::string prefix;
+            bool writable{false};
+            std::vector<found_asset> assets;
+            std::vector<found_orphan> orphans;
+
+            std::filesystem::path native(const std::string& relative) const
+            {
+                return root / core::os::utf8_path(relative);
+            }
+
+            // The path the database lists @p relative under: with the
+            // root's prefix (engine:/fonts/a.ttf), or as it is.
+            std::string listed(const std::string& relative) const
+            {
+                return prefix.empty() ? relative : prefix + ":/" + relative;
+            }
+        };
+
+        // Every asset and meta file under @p scan.root, by relative path; a
+        // std::map keeps them in path order, so what the scan decides (which
+        // of two copies keeps a GUID) does not depend on the order the
+        // directory lists its entries in.
+        void gather(scanned_root& scan, scan_report& report)
+        {
+            std::map<std::string, std::string> asset_importers;
+            std::map<std::string, bool> metas;
+            std::error_code ec;
+            if (std::filesystem::is_directory(scan.root, ec))
+            {
+                for (auto it =
+                         std::filesystem::recursive_directory_iterator{
+                             scan.root, std::filesystem::directory_options::skip_permission_denied, ec};
+                     !ec && it != std::filesystem::recursive_directory_iterator{};
+                     it.increment(ec))
+                {
+                    const std::filesystem::path relative = it->path().lexically_relative(scan.root);
+                    if (is_hidden(relative))
+                    {
+                        if (it->is_directory(ec))
+                        {
+                            it.disable_recursion_pending();
+                        }
+                        continue;
+                    }
+                    if (!it->is_regular_file(ec))
+                    {
+                        continue;
+                    }
+                    const std::string path = core::os::generic_path_to_utf8(relative);
+                    const std::string file_name = core::os::path_to_utf8(relative.filename());
+                    if (lowercase(file_name).ends_with(k_meta_extension))
+                    {
+                        metas[path] = true;
+                    }
+                    else if (std::string importer = importer_for(file_name); !importer.empty())
+                    {
+                        asset_importers[path] = std::move(importer);
+                    }
+                }
+                if (ec)
+                {
+                    LOG_WRN("asset database: scanning %s stopped early: %s",
+                            core::os::path_to_utf8(scan.root).c_str(),
+                            ec.message().c_str());
+                }
+            }
+
+            for (const auto& [path, importer] : asset_importers)
+            {
+                found_asset asset{path, importer, std::nullopt};
+                const std::string meta_path = path + std::string{k_meta_extension};
+                if (const auto meta = metas.find(meta_path); meta != metas.end())
+                {
+                    meta->second = false;
+                    asset.meta = read_meta(scan.native(meta_path));
+                    if (!asset.meta.has_value())
+                    {
+                        LOG_WRN("asset database: %s is not a valid meta file; %s stays out of the database until it "
+                                "is fixed or removed",
+                                scan.listed(meta_path).c_str(),
+                                scan.listed(path).c_str());
+                        asset.invalid_meta = true;
+                        report.invalid.push_back(scan.listed(meta_path));
+                    }
+                }
+                scan.assets.push_back(std::move(asset));
+            }
+
+            for (const auto& [meta_path, unclaimed] : metas)
+            {
+                if (!unclaimed)
+                {
+                    continue;
+                }
+                if (std::optional<meta_file> meta = read_meta(scan.native(meta_path)))
+                {
+                    scan.orphans.push_back(found_orphan{meta_path, std::move(*meta)});
+                }
+                else
+                {
+                    report.invalid.push_back(scan.listed(meta_path));
+                }
+            }
+        }
+    } // namespace
+
     scan_report asset_database::scan()
     {
         scan_report report;
@@ -400,92 +534,19 @@ namespace assets
             return report;
         }
 
-        // Gather every asset and every meta file under the root, by relative
-        // path; a std::map keeps them in path order, so what the scan decides
-        // (which of two copies keeps a GUID) does not depend on the order the
-        // directory lists its entries in.
-        std::map<std::string, std::string> asset_importers;
-        std::map<std::string, bool> metas;
-        std::error_code ec;
-        if (std::filesystem::is_directory(m_root, ec))
+        // The added roots first, the content root last, so the GUIDs the
+        // added roots' metas hold win over a copy of one under the content
+        // root.
+        std::vector<scanned_root> roots;
+        roots.reserve(m_extra_roots.size() + 1);
+        for (const content_root& root : m_extra_roots)
         {
-            for (auto it =
-                     std::filesystem::recursive_directory_iterator{
-                         m_root, std::filesystem::directory_options::skip_permission_denied, ec};
-                 !ec && it != std::filesystem::recursive_directory_iterator{};
-                 it.increment(ec))
-            {
-                const std::filesystem::path relative = it->path().lexically_relative(m_root);
-                if (is_hidden(relative))
-                {
-                    if (it->is_directory(ec))
-                    {
-                        it.disable_recursion_pending();
-                    }
-                    continue;
-                }
-                if (!it->is_regular_file(ec))
-                {
-                    continue;
-                }
-                const std::string path = core::os::generic_path_to_utf8(relative);
-                const std::string file_name = core::os::path_to_utf8(relative.filename());
-                if (lowercase(file_name).ends_with(k_meta_extension))
-                {
-                    metas[path] = true;
-                }
-                else if (std::string importer = importer_for(file_name); !importer.empty())
-                {
-                    asset_importers[path] = std::move(importer);
-                }
-            }
-            if (ec)
-            {
-                LOG_WRN("asset database: scanning %s stopped early: %s",
-                        core::os::path_to_utf8(m_root).c_str(),
-                        ec.message().c_str());
-            }
+            roots.push_back(scanned_root{root.root, root.prefix, root.writable, {}, {}});
         }
-
-        const auto native = [this](const std::string& relative) { return m_root / core::os::utf8_path(relative); };
-
-        std::vector<found_asset> assets_found;
-        for (const auto& [path, importer] : asset_importers)
+        roots.push_back(scanned_root{m_root, std::string{}, m_writable, {}, {}});
+        for (scanned_root& root : roots)
         {
-            found_asset asset{path, importer, std::nullopt};
-            const std::string meta_path = path + std::string{k_meta_extension};
-            if (const auto meta = metas.find(meta_path); meta != metas.end())
-            {
-                meta->second = false;
-                asset.meta = read_meta(native(meta_path));
-                if (!asset.meta.has_value())
-                {
-                    LOG_WRN("asset database: %s is not a valid meta file; %s stays out of the database until it is "
-                            "fixed or removed",
-                            meta_path.c_str(),
-                            path.c_str());
-                    asset.invalid_meta = true;
-                    report.invalid.push_back(meta_path);
-                }
-            }
-            assets_found.push_back(std::move(asset));
-        }
-
-        std::vector<found_orphan> orphans;
-        for (const auto& [meta_path, unclaimed] : metas)
-        {
-            if (!unclaimed)
-            {
-                continue;
-            }
-            if (std::optional<meta_file> meta = read_meta(native(meta_path)))
-            {
-                orphans.push_back(found_orphan{meta_path, std::move(*meta)});
-            }
-            else
-            {
-                report.invalid.push_back(meta_path);
-            }
+            gather(root, report);
         }
 
         const auto add_record = [this](const core::guid& id, const std::string& path, const meta_file& meta)
@@ -498,19 +559,23 @@ namespace assets
             m_records.push_back(std::move(record));
         };
 
-        // The GUIDs every meta claims, the orphans' included, so a new GUID
-        // or a reassigned copy never takes one an orphan still holds.
+        // The GUIDs every meta of every root claims, the orphans' included,
+        // so a new GUID or a reassigned copy never takes one an orphan still
+        // holds.
         std::unordered_map<core::guid, bool> taken;
-        for (const found_asset& asset : assets_found)
+        for (const scanned_root& root : roots)
         {
-            if (asset.meta.has_value())
+            for (const found_asset& asset : root.assets)
             {
-                taken[asset.meta->guid] = false;
+                if (asset.meta.has_value())
+                {
+                    taken[asset.meta->guid] = false;
+                }
             }
-        }
-        for (const found_orphan& orphan : orphans)
-        {
-            taken[orphan.meta.guid] = false;
+            for (const found_orphan& orphan : root.orphans)
+            {
+                taken[orphan.meta.guid] = false;
+            }
         }
         const auto fresh_guid = [&taken]
         {
@@ -524,66 +589,70 @@ namespace assets
         };
 
         // Pass 1: the assets whose meta sits beside them.
-        std::vector<found_asset*> without_meta;
-        for (found_asset& asset : assets_found)
+        std::vector<std::pair<scanned_root*, found_asset*>> without_meta;
+        for (scanned_root& root : roots)
         {
-            if (asset.invalid_meta)
+            for (found_asset& asset : root.assets)
             {
-                continue;
-            }
-            if (!asset.meta.has_value())
-            {
-                without_meta.push_back(&asset);
-                continue;
-            }
-            meta_file& meta = *asset.meta;
-            bool rewrite = false;
-            if (bool& used = taken[meta.guid]; used)
-            {
-                // A copy of an asset that came with its meta: the first in
-                // path order keeps the GUID, this one gets a new one.
-                meta.guid = fresh_guid();
-                meta.document["guid"] = meta.guid.to_string();
-                rewrite = true;
-                report.reassigned.push_back(asset.path);
-            }
-            else
-            {
-                used = true;
-            }
-            if (meta.importer.empty())
-            {
-                meta.importer = asset.importer;
-                meta.document["importer"] = meta.importer;
-                rewrite = true;
-            }
-            if (m_writable)
-            {
-                if (const std::optional<std::string> hash = hash_file(native(asset.path));
-                    hash.has_value() && *hash != meta.source_hash)
-                {
-                    meta.source_hash = *hash;
-                    meta.document["source_hash"] = *hash;
-                    rewrite = true;
-                }
-                if (rewrite && !write_meta(native(asset.path + std::string{k_meta_extension}), meta.document))
+                if (asset.invalid_meta)
                 {
                     continue;
                 }
+                if (!asset.meta.has_value())
+                {
+                    without_meta.emplace_back(&root, &asset);
+                    continue;
+                }
+                meta_file& meta = *asset.meta;
+                bool rewrite = false;
+                if (bool& used = taken[meta.guid]; used)
+                {
+                    // A copy of an asset that came with its meta: the first
+                    // (the added roots before the content root, then path
+                    // order) keeps the GUID, this one gets a new one.
+                    meta.guid = fresh_guid();
+                    meta.document["guid"] = meta.guid.to_string();
+                    rewrite = true;
+                    report.reassigned.push_back(root.listed(asset.path));
+                }
+                else
+                {
+                    used = true;
+                }
+                if (meta.importer.empty())
+                {
+                    meta.importer = asset.importer;
+                    meta.document["importer"] = meta.importer;
+                    rewrite = true;
+                }
+                if (root.writable)
+                {
+                    if (const std::optional<std::string> hash = hash_file(root.native(asset.path));
+                        hash.has_value() && *hash != meta.source_hash)
+                    {
+                        meta.source_hash = *hash;
+                        meta.document["source_hash"] = *hash;
+                        rewrite = true;
+                    }
+                    if (rewrite && !write_meta(root.native(asset.path + std::string{k_meta_extension}), meta.document))
+                    {
+                        continue;
+                    }
+                }
+                add_record(meta.guid, root.listed(asset.path), meta);
             }
-            add_record(meta.guid, asset.path, meta);
         }
 
         // Pass 2: the assets without a meta, matched by content against the
-        // orphaned metas, or given a new one.
-        for (found_asset* asset : without_meta)
+        // orphaned metas of their own root, or given a new one.
+        for (auto [root, asset] : without_meta)
         {
-            const std::optional<std::string> hash = hash_file(native(asset->path));
+            const std::optional<std::string> hash = hash_file(root->native(asset->path));
             found_orphan* match = nullptr;
             int matches = 0;
             if (hash.has_value())
             {
-                for (found_orphan& orphan : orphans)
+                for (found_orphan& orphan : root->orphans)
                 {
                     // An orphan whose GUID an asset already holds (its copy,
                     // left behind) cannot give that GUID to a second asset.
@@ -595,31 +664,32 @@ namespace assets
                     }
                 }
             }
-            const std::filesystem::path meta_path = native(asset->path + std::string{k_meta_extension});
+            const std::filesystem::path meta_path = root->native(asset->path + std::string{k_meta_extension});
             if (matches == 1)
             {
                 match->claimed = true;
-                if (m_writable)
+                if (root->writable)
                 {
                     if (!write_meta(meta_path, match->meta.document))
                     {
                         continue;
                     }
                     std::error_code removed;
-                    std::filesystem::remove(native(match->meta_path), removed);
+                    std::filesystem::remove(root->native(match->meta_path), removed);
                 }
-                LOG_INF("asset database: %s moved to %s; it keeps GUID %s",
-                        match->meta_path.substr(0, match->meta_path.size() - k_meta_extension.size()).c_str(),
-                        asset->path.c_str(),
-                        match->meta.guid.to_string().c_str());
-                report.moved.push_back(asset->path);
+                LOG_INF(
+                    "asset database: %s moved to %s; it keeps GUID %s",
+                    root->listed(match->meta_path.substr(0, match->meta_path.size() - k_meta_extension.size())).c_str(),
+                    root->listed(asset->path).c_str(),
+                    match->meta.guid.to_string().c_str());
+                report.moved.push_back(root->listed(asset->path));
                 taken[match->meta.guid] = true;
-                add_record(match->meta.guid, asset->path, match->meta);
+                add_record(match->meta.guid, root->listed(asset->path), match->meta);
                 continue;
             }
-            if (!m_writable || !hash.has_value())
+            if (!root->writable || !hash.has_value())
             {
-                LOG_DBG("asset database: %s has no meta file, so no GUID", asset->path.c_str());
+                LOG_DBG("asset database: %s has no meta file, so no GUID", root->listed(asset->path).c_str());
                 continue;
             }
             const core::guid id = fresh_guid();
@@ -632,16 +702,20 @@ namespace assets
             {
                 continue;
             }
-            report.created.push_back(asset->path);
-            add_record(id, asset->path, meta);
+            report.created.push_back(root->listed(asset->path));
+            add_record(id, root->listed(asset->path), meta);
         }
 
-        for (const found_orphan& orphan : orphans)
+        for (const scanned_root& root : roots)
         {
-            if (!orphan.claimed)
+            for (const found_orphan& orphan : root.orphans)
             {
-                LOG_WRN("asset database: %s has no asset beside it; left in place", orphan.meta_path.c_str());
-                report.orphaned.push_back(orphan.meta_path);
+                if (!orphan.claimed)
+                {
+                    LOG_WRN("asset database: %s has no asset beside it; left in place",
+                            root.listed(orphan.meta_path).c_str());
+                    report.orphaned.push_back(root.listed(orphan.meta_path));
+                }
             }
         }
 
@@ -662,9 +736,10 @@ namespace assets
             }
         }
 
-        LOG_INF("asset database: %zu assets under %s (%zu new, %zu moved, %zu reassigned, %zu orphaned metas)",
+        LOG_INF("asset database: %zu assets under %s%s (%zu new, %zu moved, %zu reassigned, %zu orphaned metas)",
                 m_records.size(),
                 core::os::path_to_utf8(m_root).c_str(),
+                m_extra_roots.empty() ? "" : " and the roots added to it",
                 report.created.size(),
                 report.moved.size(),
                 report.reassigned.size(),
@@ -728,7 +803,22 @@ namespace assets
             error = "import settings must be an object";
             return false;
         }
-        const std::filesystem::path meta_path = meta_path_for(m_root / core::os::utf8_path(std::string{path}));
+        // An added root's asset is written only when that root is writable.
+        for (const content_root& root : m_extra_roots)
+        {
+            if (!root.writable && path.starts_with(root.prefix + ":/"))
+            {
+                error = "'" + std::string{path} + "' is in a read-only root";
+                return false;
+            }
+        }
+        const std::optional<std::filesystem::path> source = source_path(path);
+        if (!source.has_value())
+        {
+            error = "'" + std::string{path} + "' is in no root of the database";
+            return false;
+        }
+        const std::filesystem::path meta_path = meta_path_for(*source);
         std::string text;
         if (!core::os::read_text_file(meta_path, text))
         {
