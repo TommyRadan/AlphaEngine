@@ -9,16 +9,21 @@
 #   alpha_add_game(MyGame
 #       PROJECT project.json
 #       CONTENT content
-#       SOURCES src/modules.cpp src/player.cpp)   # omit for a Lua-only game
+#       SOURCES src/modules.cpp src/player.cpp    # omit for a Lua-only game
+#       MIN_VERSION 0.1)
 #
 #   alpha_add_game(<name>
 #       [PROJECT <project.json> [CONTENT <directory>]]
 #       [SOURCES <source>...]
-#       [EDITOR | NO_MAIN])
+#       [EDITOR | NO_MAIN]
+#       [MIN_VERSION <version>])
 #
 # creates the executable <name> of a game, which runs the project PROJECT
 # names:
 #
+# - MIN_VERSION, a version of one to three numbers (0.3 asks for 0.3.0 or
+#   newer), fails the configure when the engine is older
+#   (alpha_require_engine_version, engine_version.cmake).
 # - It links AlphaEngine::Engine and the runner, the engine's main()
 #   (app/runner/main.cpp), which constructs an app::application, calls
 #   the game's app::register_modules on it and runs it. EDITOR gives it
@@ -78,7 +83,7 @@ if(WIN32)
 endif()
 
 function(alpha_add_game name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "EDITOR;NO_MAIN" "PROJECT;CONTENT" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "EDITOR;NO_MAIN" "PROJECT;CONTENT;MIN_VERSION" "SOURCES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -87,6 +92,12 @@ function(alpha_add_game name)
     endif()
     if(arg_EDITOR AND arg_NO_MAIN)
         message(FATAL_ERROR "alpha_add_game(${name}): EDITOR and NO_MAIN exclude each other")
+    endif()
+    if("MIN_VERSION" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "alpha_add_game(${name}): MIN_VERSION names no version")
+    endif()
+    if(DEFINED arg_MIN_VERSION)
+        alpha_require_engine_version(${arg_MIN_VERSION})
     endif()
 
     # The engine's source tree, the directory above this file's.
