@@ -26,6 +26,30 @@
  * - alpha/math.hpp, alpha/log.hpp — math and the log
  * - alpha/version.hpp — the engine's version
  * - alpha/deprecated.hpp — @c ALPHA_DEPRECATED
+ *
+ * @par The alpha namespace
+ * The API's names are in namespace @c alpha: each header declares the
+ * types, functions and namespaces of its area there, as aliases of the
+ * engine's own (@c alpha::node is @c runtime::node, @c alpha::math is
+ * @c core::math), so an object made through either name is the same
+ * object, and the Lua bindings and the engine's code see what game code
+ * made. The engine namespaces the headers make visible as well
+ * (@c runtime::, @c rendering_engine::, @c core::, @c assets::,
+ * @c platform::, @c app::) are the engine's: a member of the API's types
+ * is part of the API, but a name that has no @c alpha:: alias is not, and
+ * may change in any release. The macros (@c GAME_MODULE,
+ * @c REFLECT_TYPES, @c LOG_*, @c ALPHA_*) have no namespace.
+ *
+ * @par Stability
+ * Each header states its tier in a Stability paragraph, which covers
+ * the names it declares in @c alpha and their members:
+ * - stable: changes only through deprecation, within a major version;
+ * - unstable: may change in a minor release;
+ * - experimental: may change or go away in any release, without
+ *   deprecation.
+ *
+ * app/CLAUDE.md has the policy, with how a part is deprecated
+ * (@c ALPHA_DEPRECATED) and removed.
  */
 
 #pragma once
