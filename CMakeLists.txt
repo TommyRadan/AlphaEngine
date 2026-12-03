@@ -549,8 +549,10 @@ target_link_libraries(alpha_engine INTERFACE alpha_api alpha_build_settings)
 # below and the ALPHAENGINE_HAS_IMGUI definition, and nothing in the
 # others, which never compile or link ImGui. The tool links its own copy:
 # with the shared engine (ALPHAENGINE_SHARED) the library holds another,
-# behind the GPU backends' overlay renderers, which therefore draw only
-# with the static engine (runtime::tool_context::create_overlay_renderer).
+# behind the GPU backends' overlay renderers, which the tool hands its
+# context and allocator (runtime::tool_context::create_overlay_renderer,
+# gpu::overlay_context); ImGui's SDL3 platform backend and the engine
+# share the one shared SDL.
 add_library(alpha_imgui INTERFACE)
 add_library(AlphaEngine::imgui ALIAS alpha_imgui)
 target_link_libraries(alpha_imgui INTERFACE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
