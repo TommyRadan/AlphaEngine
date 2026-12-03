@@ -31,11 +31,12 @@ if(DEFINED CMAKE_MSVC_RUNTIME_LIBRARY AND NOT CMAKE_MSVC_RUNTIME_LIBRARY MATCHES
 endif()
 set(CMAKE_MSVC_RUNTIME_LIBRARY "${ALPHAENGINE_MSVC_RUNTIME_LIBRARY}")
 
-# The oldest macOS the engine runs on: 13.3, the first whose C++ library
-# has the floating-point std::to_chars the engine uses, which also covers
-# the Metal backend (macOS 13).
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "The oldest macOS the build runs on")
+# The settings that take effect only before the top-level project() call
+# (the Development configuration of a multi-config generator, the oldest
+# macOS the build runs on), which a game includes the same file for before
+# its own project() (see cmake/AlphaEnginePreProject.cmake).
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/AlphaEnginePreProject.cmake)
 endif()
 
 # The engine's version, major.minor.patch: the version of the public API
@@ -126,9 +127,11 @@ endif()
 # The configurations and the default build type (Debug) are the top-level
 # project's to choose. A game that adds the engine keeps its own: it
 # builds Development with CMAKE_BUILD_TYPE=Development on a single-config
-# generator, and on a multi-config one by listing Development in its
-# CMAKE_CONFIGURATION_TYPES or by turning ALPHAENGINE_DEVELOPMENT_CONFIGURATION
-# on, which adds it to the list as the top-level build does.
+# generator, and on a multi-config one by including
+# cmake/AlphaEnginePreProject.cmake before its project(), as the
+# top-level build does, by listing Development in its
+# CMAKE_CONFIGURATION_TYPES, or by turning
+# ALPHAENGINE_DEVELOPMENT_CONFIGURATION on, which adds it to the list.
 option(ALPHAENGINE_DEVELOPMENT_CONFIGURATION
     "Add the Development configuration to a multi-config generator's configurations" ${PROJECT_IS_TOP_LEVEL})
 get_property(ALPHAENGINE_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

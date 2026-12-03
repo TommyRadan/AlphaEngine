@@ -62,7 +62,9 @@
 #                             alpha_add_game() writes into a game's
 #                             project.json
 #   lib/cmake/AlphaEngine/    AlphaEngineConfig.cmake and its version file,
-#                             the exported targets, alpha_add_game()
+#                             AlphaEnginePreProject.cmake, which a game
+#                             includes before its project() call, the
+#                             exported targets, alpha_add_game()
 #                             (AlphaEngineGame.cmake), alpha_package_game()
 #                             (packaging.cmake) and the files they read:
 #                             the engine's manifest of shader variants
@@ -286,6 +288,7 @@ install(FILES
         "${PROJECT_SOURCE_DIR}/cmake/check_module_includes.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/engine_version.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/development_configuration.cmake"
+        "${PROJECT_SOURCE_DIR}/cmake/AlphaEnginePreProject.cmake"
         "${PROJECT_SOURCE_DIR}/platform/windows/alpha_engine.manifest"
     DESTINATION "${alpha_package_cmake_dir}"
     COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
