@@ -33,11 +33,26 @@
 #
 # ALPHAENGINE_ROOT names the engine's source tree, the repository root
 # this directory is in by default.
+#
+# With CONSUMER_FIND_PACKAGE on, the games find the engine with
+# find_package(AlphaEngine) instead, as a game built against a prebuilt
+# engine does: an installed package (cmake/install_package.cmake) on
+# CMAKE_PREFIX_PATH, or the source tree ALPHAENGINE_BASE (environment or
+# cache) names, which the source tree's cmake/AlphaEngineConfig.cmake adds
+# to the build. CI builds them against a package installed from the engine
+# with its sources removed (the package job in .github/workflows/ci.yml):
+#
+#   cmake --install <engine build> --component sdk --prefix <package>
+#   cmake -S tests/consumer -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release \
+#       -DCONSUMER_FIND_PACKAGE=ON -DCMAKE_PREFIX_PATH=<package>
 
 cmake_minimum_required(VERSION 3.25)
 project(alpha_consumer CXX)
 
-set(ALPHAENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." CACHE PATH "The engine's source tree")
+option(CONSUMER_FIND_PACKAGE "Find the engine with find_package(AlphaEngine) instead of adding its sources" OFF)
+if(NOT CONSUMER_FIND_PACKAGE)
+    set(ALPHAENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." CACHE PATH "The engine's source tree")
+endif()
 
 # The game's own configurations, which the engine must leave as they are,
 # and output directory, under which each game's executable goes in a
@@ -46,7 +61,12 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(consumer_build_type "${CMAKE_BUILD_TYPE}")
 set(consumer_configuration_types "${CMAKE_CONFIGURATION_TYPES}")
 
-add_subdirectory("${ALPHAENGINE_ROOT}" alpha)
+if(CONSUMER_FIND_PACKAGE)
+    find_package(AlphaEngine 0.1 REQUIRED HINTS $ENV{ALPHAENGINE_BASE} ${ALPHAENGINE_BASE})
+    message(STATUS "AlphaEngine ${AlphaEngine_VERSION}: ${AlphaEngine_DIR}")
+else()
+    add_subdirectory("${ALPHAENGINE_ROOT}" alpha)
+endif()
 # The engine is new enough for the game, and says which version it is.
 alpha_require_engine_version(0.1)
 if(NOT ALPHAENGINE_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
