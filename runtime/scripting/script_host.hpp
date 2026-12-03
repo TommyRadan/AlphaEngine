@@ -120,6 +120,21 @@ namespace runtime
         /** @brief The Lua side, or @c nullptr outside @ref init / @ref quit. */
         state* get_state() noexcept;
 
+        /** @brief What the Lua state holds and has allocated (@ref memory). */
+        struct memory_stats
+        {
+            /** @brief Bytes the state holds now, garbage not yet collected included. */
+            std::size_t bytes{0};
+            /** @brief Blocks the state has allocated since @ref init; a block resized in place is not counted. */
+            std::uint64_t allocations{0};
+        };
+
+        /** @brief The Lua state's memory; zero outside @ref init / @ref quit. */
+        memory_stats memory() const noexcept;
+
+        /** @brief Runs a full garbage collection of the Lua state; nothing outside @ref init / @ref quit. */
+        void collect_garbage();
+
         /** @brief The port the script debugger listens on; 0 when there is none. */
         std::uint16_t debugger_port() const noexcept;
 
