@@ -83,7 +83,8 @@
 # - Outside Windows the executable exports its symbols (ENABLE_EXPORTS), so
 #   the crash handler's backtrace names functions; on MSVC it embeds the
 #   engine's manifest, which makes UTF-8 the process's code page
-#   (platform/windows/alpha_engine.manifest).
+#   (platform/windows/alpha_engine.manifest), and links the DLL C runtime
+#   (/MD), as the engine does.
 # - With ALPHAENGINE_LTO on and supported, it is linked with link-time
 #   optimisation in Release, as the engine's libraries are compiled for it.
 #
@@ -291,6 +292,8 @@ void app::register_modules(application& /*application*/) {}
     endif()
     if(MSVC)
         target_sources(${name} PRIVATE "${engine_root}/platform/windows/alpha_engine.manifest")
+        # The DLL C runtime, as the engine's (see the root CMakeLists.txt).
+        set_target_properties(${name} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
     endif()
     get_property(lto GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED)
     if(lto)
