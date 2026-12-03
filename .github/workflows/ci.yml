@@ -1028,6 +1028,17 @@ jobs:
             echo "The subproject build wrote to the engine's Binaries/" >&2
             exit 1
           fi
+          # A Release build runs on the variants its build precompiled and
+          # loads no shader compiler, on Direct3D 12 as on Vulkan and Metal:
+          # a precompiled DXIL variant carries its own reflection.
+          if [ "${{ matrix.configuration || 'Release' }}" = Release ]; then
+            for game in ${{ matrix.games }}; do
+              if grep -q 'Shader compiler: DXC from' "consumer-${game}.log"; then
+                echo "The ${game} game loaded the shader compiler in Release" >&2
+                exit 1
+              fi
+            done
+          fi
 
       # The tool's unit tests, linked through the tools API alone, and the
       # tool's executable on the Lua game, whose tool draws an ImGui window
@@ -1155,11 +1166,9 @@ jobs:
       # Lua game's packed into content.apak) and, the native game, on the
       # variants of its content shader the build precompiled. A Release
       # build compiles no shader at run time: a variant its table lacks
-      # fails the run. On Linux and macOS neither the package nor the run
-      # may carry or load the shader compiler; on Windows the package
-      # carries DXC's library, which the Direct3D 12 backend reflects its
-      # precompiled shaders with, and the run must load it from the
-      # package. The runs use an empty engine content directory: a package
+      # fails the run. Neither the package nor the run may carry or load
+      # the shader compiler (on Windows DXC's library or its validator).
+      # The runs use an empty engine content directory: a package
       # carries the engine content its game uses (the Lua game's HUD font),
       # cooked into its own content. A shared entry's package carries the
       # shared engine beside the executable. The tools entry, a Development
@@ -1192,12 +1201,9 @@ jobs:
             ls -R "${directory}" | head -40
             test -f "${directory}/${name}${suffix}"
             test -f "${directory}/project.json"
-            if [ "${RUNNER_OS}" != "Windows" ] && find "${directory}" -iname '*dxcompiler*' | grep -q .; then
+            if find "${directory}" -iname '*dxcompiler*' -o -iname 'dxil.dll' | grep -q .; then
               echo "The ${name} package carries the shader compiler" >&2
               exit 1
-            fi
-            if [ "${RUNNER_OS}" = "Windows" ]; then
-              test -f "${directory}/dxcompiler.dll"
             fi
             if [ "${{ matrix.shared }}" = "true" ]; then
               case "${RUNNER_OS}" in
@@ -1215,13 +1221,8 @@ jobs:
               echo "The ${name} package lacks a shader variant it uses" >&2
               exit 1
             fi
-            if [ "${RUNNER_OS}" != "Windows" ]; then
-              if grep -q 'Shader compiler: DXC from' "consumer-package-${game}.log"; then
-                echo "The ${name} package loaded the shader compiler" >&2
-                exit 1
-              fi
-            elif ! grep 'Shader compiler: DXC from' "consumer-package-${game}.log" | grep -qi 'package-'; then
-              echo "The ${name} package loaded DXC from outside the package" >&2
+            if grep -q 'Shader compiler: DXC from' "consumer-package-${game}.log"; then
+              echo "The ${name} package loaded the shader compiler" >&2
               exit 1
             fi
           done
@@ -1476,7 +1477,7 @@ jobs:
       # engine: the install cooks each game's content with the package's
       # alpha_cook, and each zip, unpacked, runs with an empty engine
       # content directory (the cook put the engine content the game uses
-      # into its own) and, outside Windows, without the shader compiler.
+      # into its own) and without the shader compiler.
       - name: Package and run the games
         if: matrix.configuration == 'Release'
         timeout-minutes: 10
@@ -1500,7 +1501,7 @@ jobs:
             (cd "${directory}" && ALPHAENGINE_ENGINE_CONTENT_ROOT="${empty_engine_content}" \
               ${{ matrix.launcher }} "./${name}${{ matrix.suffix }}" ${{ matrix.run_args }} \
               --width 640 --height 360 --frames 60 --fail-on-error) 2>&1 | tee "${RUNNER_TEMP}/package-zip-${game}.log"
-            if [ "${RUNNER_OS}" != "Windows" ] && grep -q 'Shader compiler: DXC from' "${RUNNER_TEMP}/package-zip-${game}.log"; then
+            if grep -q 'Shader compiler: DXC from' "${RUNNER_TEMP}/package-zip-${game}.log"; then
               echo "The ${name} package loaded the shader compiler" >&2
               exit 1
             fi
