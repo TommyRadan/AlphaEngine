@@ -291,6 +291,10 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1
     smoke_binary=AlphaEditor smoke "smoke editor play crate" "$log_dir/smoke-editor-play-crate.log" "$demo_frames" \
         crate -- ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1
+    # The Assets panel: the editor renders the models' thumbnails off-screen, shows the textures', places the crate
+    # model in the scene and undoes it, with synchronization validation.
+    smoke_binary=AlphaEditor smoke "smoke editor assets" "$log_dir/smoke-editor-assets.log" "$demo_frames" -- \
+        VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT ALPHAENGINE_EDITOR_ASSET_REHEARSAL=1
     for project in "${demo_projects[@]}"; do
         smoke "smoke $project" "$log_dir/smoke-$project.log" "$demo_frames" "$project" --
         smoke "smoke $project (sync)" "$log_dir/smoke-$project-sync.log" "$demo_frames" "$project" -- \
