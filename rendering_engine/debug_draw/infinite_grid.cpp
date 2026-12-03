@@ -9,6 +9,7 @@
 #include <core/math/math.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
@@ -16,7 +17,8 @@
 namespace rendering_engine::debug_draw
 {
     infinite_grid::infinite_grid(renderer& owner, float fade_distance)
-        : m_material(owner.create_grid_material(fade_distance)), m_world(&owner.world())
+        : m_material(owner.create_grid_material(fade_distance)), m_owner(&owner), m_world(&owner.world()),
+          m_fade_distance(fade_distance)
     {
         // A single fullscreen triangle in clip space; the grid material's
         // vertex shader unprojects these corners to reconstruct the view
@@ -51,6 +53,20 @@ namespace rendering_engine::debug_draw
     void infinite_grid::set_visible(bool visible)
     {
         m_visible = visible;
-        m_world->set_mesh_visible(m_proxy, visible);
+        apply_visibility();
+    }
+
+    void infinite_grid::set_after_resolve(bool after_resolve)
+    {
+        m_after_resolve = after_resolve;
+        apply_visibility();
+    }
+
+    void infinite_grid::apply_visibility()
+    {
+        // The proxy draws the grid in the scene pass, the grid pass after
+        // the resolve: one of them, or neither while the grid is hidden.
+        m_world->set_mesh_visible(m_proxy, m_visible && !m_after_resolve);
+        m_owner->set_pass_enabled(builtin_passes::editor_grid, m_visible && m_after_resolve);
     }
 } // namespace rendering_engine::debug_draw

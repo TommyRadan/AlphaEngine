@@ -64,6 +64,8 @@ namespace rendering_engine
         inline constexpr const char* tonemap = "tonemap";
         inline constexpr const char* light_cluster_heatmap = "light_cluster_heatmap";
         inline constexpr const char* taa = "taa";
+        // The editor's ground grid after the temporal-AA resolve (tools builds).
+        inline constexpr const char* editor_grid = "editor_grid";
         inline constexpr const char* fxaa = "fxaa";
         inline constexpr const char* ui = "ui";
         inline constexpr const char* debug = "debug";
