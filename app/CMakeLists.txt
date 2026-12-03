@@ -10,6 +10,7 @@ target_sources(alpha_app PRIVATE
     include/alpha/audio.hpp
     include/alpha/components.hpp
     include/alpha/debug_draw.hpp
+    include/alpha/deprecated.hpp
     include/alpha/input.hpp
     include/alpha/log.hpp
     include/alpha/math.hpp
