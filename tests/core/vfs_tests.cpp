@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -125,4 +126,64 @@ TEST_CASE("vfs: a file that is not an archive, or a truncated one, mounts as emp
     const core::archive_mount cut{archive};
     CHECK_FALSE(cut.valid());
     CHECK_FALSE(cut.exists("file.txt"));
+}
+
+TEST_CASE("vfs: a prefixed mount serves only its prefix, and an unprefixed mount overrides it by path")
+{
+    const tests::temporary_directory engine;
+    engine.write_file("fonts/face.ttf", "engine face");
+    engine.write_file("fonts/other.ttf", "engine other");
+    const tests::temporary_directory game;
+    game.write_file("fonts/face.ttf", "game face");
+    game.write_file("engine/fonts/other.ttf", "game override");
+    core::vfs files;
+    files.mount_directory(engine.path(), "engine", false);
+    files.mount_directory(game.path());
+
+    std::string text;
+    CHECK(files.read_text_file("engine:/fonts/face.ttf", text));
+    CHECK(text == "engine face");
+    CHECK(files.read_text_file("fonts/face.ttf", text));
+    CHECK(text == "game face");
+    // The game's engine/<path> stands in for the engine's <path>.
+    CHECK(files.read_text_file("engine:/fonts/other.ttf", text));
+    CHECK(text == "game override");
+    // A path without the prefix never reaches the prefixed mount.
+    CHECK_FALSE(files.mounted("fonts/other.ttf"));
+    CHECK(files.mounted("engine:/fonts/../fonts/face.ttf"));
+    CHECK_FALSE(files.exists("engine:/fonts/missing.ttf"));
+    CHECK_FALSE(files.exists("engine:/../escape.ttf"));
+    CHECK(files.resolve("engine:/fonts/face.ttf") == engine.path() / "fonts/face.ttf");
+    CHECK(files.virtual_path(engine.path() / "fonts/face.ttf") == std::optional<std::string>{"engine:/fonts/face.ttf"});
+    // Shadowed by the game's override.
+    CHECK_FALSE(files.virtual_path(engine.path() / "fonts/other.ttf").has_value());
+    CHECK(files.file_size("engine:/fonts/face.ttf") == 11);
+}
+
+TEST_CASE("vfs: a write under a prefix goes to a writable mount, never into a read-only prefixed one")
+{
+    const tests::temporary_directory engine;
+    engine.write_file("fonts/face.ttf", "engine face");
+    const tests::temporary_directory game;
+    core::vfs files;
+    files.mount_directory(engine.path(), "engine", false);
+    CHECK_FALSE(files.write_text_file("engine:/fonts/face.ttf", "changed"));
+    files.mount_directory(game.path());
+    CHECK(files.write_text_file("engine:/fonts/face.ttf", "changed"));
+    CHECK(core::os::file_exists(game.path() / "engine/fonts/face.ttf"));
+    std::string text;
+    REQUIRE(core::os::read_text_file(engine.path() / "fonts/face.ttf", text));
+    CHECK(text == "engine face");
+    CHECK(files.read_text_file("engine:/fonts/face.ttf", text));
+    CHECK(text == "changed");
+}
+
+TEST_CASE("vfs: a mount prefix is two or more lowercase letters, digits or underscores")
+{
+    CHECK(core::vfs::valid_prefix("engine"));
+    CHECK(core::vfs::valid_prefix("my_game2"));
+    CHECK_FALSE(core::vfs::valid_prefix("c"));
+    CHECK_FALSE(core::vfs::valid_prefix("Engine"));
+    CHECK_FALSE(core::vfs::valid_prefix("en-gine"));
+    CHECK_FALSE(core::vfs::valid_prefix(""));
 }
