@@ -15,6 +15,7 @@ target_sources(alpha_editor PRIVATE
     asset_catalog.hpp
     asset_files.cpp
     asset_files.hpp
+    asset_placement.cpp
     command_stack.cpp
     command_stack.hpp
     console_panel.cpp
@@ -49,5 +50,6 @@ target_sources(alpha_editor PRIVATE
     scene_panel.cpp
     settings_panel.cpp
     standalone.cpp
+    thumbnails.cpp
     timeline_panel.cpp
 )

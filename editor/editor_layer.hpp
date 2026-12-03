@@ -16,29 +16,47 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include <imgui.h>
 #include <ImGuizmo.h>
 
 #include <core/log.hpp>
 #include <core/math/trs.hpp>
+#include <editor/asset_catalog.hpp>
 #include <editor/command_stack.hpp>
 #include <editor/editor_camera.hpp>
 #include <editor/play_session.hpp>
 #include <editor/scene_commands.hpp>
+#include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/overlay.hpp>
 #include <runtime/reflection.hpp>
 
-namespace rendering_engine::gpu
+namespace rendering_engine
 {
-    struct overlay_renderer;
-}
+    class render_texture;
+    struct gltf_asset;
+    struct gltf_model;
+    struct texture_asset;
+} // namespace rendering_engine
+
+namespace assets
+{
+    struct asset_database;
+    struct asset_record;
+} // namespace assets
 
 namespace runtime
 {
@@ -87,6 +105,13 @@ namespace editor
     };
 
     camera_rig find_active_camera(runtime::engine& engine);
+
+    /**
+     * @brief Accepts an asset dragged from the Assets panel onto the ImGui
+     *        item just drawn: the dropped asset's path and importer, or
+     *        @c std::nullopt (asset_placement.cpp).
+     */
+    std::optional<std::pair<std::string, std::string>> accept_asset_drop();
 
     /**
      * @brief The undo history and the edits still in progress.
@@ -156,11 +181,22 @@ namespace editor
         std::array<char, 512> prefab_path{};
     };
 
-    /** @brief The Assets panel's folder, its field buffers and its last message. */
+    /** @brief The Assets panel's folder, filters, selection, field buffers and last message. */
     struct asset_browser_state
     {
         // The folder shown, relative to the content root ("" for the root).
         std::string folder;
+        // The search field and the kinds the type filter lets through.
+        std::array<char, 128> search{};
+        uint32_t kinds{~0u};
+        // The side of a tile's thumbnail, in pixels; 0 lists the entries as rows.
+        float tile_size{72.0f};
+        // The entry selected, whose import settings the panel edits.
+        std::string selected;
+        // The import settings being edited for `settings_path`, as they
+        // will be written by Apply.
+        std::string settings_path;
+        nlohmann::json settings = nlohmann::json::object();
         // The entry being renamed or moved, and the path typed for it.
         std::string renaming;
         std::array<char, 512> rename_path{};
@@ -168,6 +204,52 @@ namespace editor
         std::array<char, 256> new_folder{};
         // What the last operation did, or why it failed.
         std::string message;
+    };
+
+    /**
+     * @brief One asset's thumbnail: a texture's own image, or a model
+     *        rendered off-screen, for the key it was made for.
+     */
+    struct thumbnail_entry
+    {
+        // The asset's thumbnail_key when the thumbnail was asked for.
+        std::string key;
+        // A texture's image, loaded through the asset cache.
+        std::shared_ptr<rendering_engine::texture_asset> texture;
+        // A model's picture, rendered by the thumbnail stage's camera.
+        std::shared_ptr<rendering_engine::render_texture> target;
+        bool ready{false};
+        bool failed{false};
+    };
+
+    /**
+     * @brief The model thumbnail being rendered: a stage far below the
+     *        scene, in the editor's scene, holding the model, a camera
+     *        rendering into the thumbnail's texture and a light
+     *        (thumbnails.cpp).
+     */
+    struct thumbnail_job
+    {
+        std::string path;
+        std::string key;
+        std::shared_ptr<rendering_engine::gltf_asset> model;
+        std::shared_ptr<rendering_engine::render_texture> target;
+        runtime::node_handle stage;
+        // Frames since the job started, and since the model was placed (-1 before).
+        int frames{0};
+        int frames_placed{-1};
+    };
+
+    /** @brief Every thumbnail the Assets panel asked for, by asset path, and the queue of models to render. */
+    struct thumbnail_cache
+    {
+        std::unordered_map<std::string, thumbnail_entry> entries;
+        std::deque<std::string> queue;
+        std::optional<thumbnail_job> job;
+        // The models of finished jobs, with the frames left until they go:
+        // a stage's nodes draw with its model's materials until their
+        // destroy has run.
+        std::vector<std::pair<int, std::shared_ptr<rendering_engine::gltf_asset>>> retiring;
     };
 
     /** @brief Which of the optional panels are open; toggled from the FPS overlay's context menu. */
@@ -348,6 +430,50 @@ namespace editor
 
         // asset_browser_panel.cpp
         void draw_asset_browser_window();
+        // The folder tree, the entries of the shown folder or search as
+        // tiles or rows, and the selected asset's import settings.
+        void draw_asset_folder_tree(assets::asset_database& database);
+        void draw_asset_entries(assets::asset_database& database);
+        void draw_asset_entry(assets::asset_database& database, const folder_entry& entry);
+        void draw_asset_entry_menu(assets::asset_database& database, const folder_entry& entry);
+        void draw_import_settings(assets::asset_database& database);
+        // Reimports the asset at @p path and drops its thumbnail.
+        void reimport(assets::asset_database& database, const std::string& path);
+        // Moves the asset or folder @p from to @p to, keeping every GUID.
+        void move_asset_to(assets::asset_database& database, const std::string& from, const std::string& to);
+        // With ALPHAENGINE_EDITOR_ASSET_REHEARSAL set, shows the models'
+        // and the textures' thumbnails, places the crate model in the
+        // active scene and undoes it on fixed frames, so a headless smoke
+        // run renders thumbnails and places a model.
+        void rehearse_assets();
+
+        // -- Thumbnails (thumbnails.cpp) ------------------------------------
+
+        // The thumbnail of @p record, asking for one when it has none or
+        // its file or settings changed; null while there is none to show.
+        const thumbnail_entry* request_thumbnail(const assets::asset_database& database,
+                                                 const assets::asset_record& record);
+        // Starts, advances and finishes the model thumbnail being rendered.
+        void update_thumbnails();
+        // Ends the job in progress, its stage destroyed.
+        void end_thumbnail_job();
+        // Drops every thumbnail and the job in progress.
+        void release_thumbnails();
+        // @p handle as ImGui's image widgets draw it, kept registered for
+        // this frame (see m_shown_textures).
+        rendering_engine::gpu::overlay_texture show_texture(rendering_engine::gpu::texture handle);
+
+        // -- Asset placement and drops (asset_placement.cpp) ----------------
+
+        // Places the asset at @p path under @p parent through the history:
+        // a model as its node tree, at its import scale; a prefab as an
+        // instance. @p position, when set, is where the new node stands in
+        // @p parent's space. False, with a warning, for an asset that is
+        // not placed so.
+        bool place_asset(const std::string& path, runtime::node& parent, const core::math::vec3* position = nullptr);
+        // Takes an asset dropped on the viewport: placed in the active
+        // scene in front of the editor camera, or, for a scene, opened.
+        void handle_viewport_drop(ImGuiID dockspace_id);
 
         // -- Play mode (play.cpp) -------------------------------------------
 
@@ -481,7 +607,16 @@ namespace editor
         command_stack m_edit_history;
         // Frames the play rehearsal has counted; -1 when it is off.
         int m_rehearsal_frame{-1};
+        // Frames the asset rehearsal has counted; -1 when it is off.
+        int m_asset_rehearsal_frame{-1};
         asset_browser_state m_assets;
+        thumbnail_cache m_thumbnails;
+        // The models placed in a scene, kept as long as the nodes spawned
+        // from them may live.
+        std::vector<std::shared_ptr<rendering_engine::gltf_model>> m_placed_models;
+        // The textures the panels draw this frame, which the overlay
+        // renderer keeps registered (and drops the rest) once they are built.
+        std::vector<uint64_t> m_shown_textures;
 
         // Set once init succeeds, so every entry point early-outs when
         // ImGui is not live.

@@ -20,6 +20,7 @@
 #include <string>
 #include <typeindex>
 #include <typeinfo>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -227,10 +228,29 @@ namespace editor
                 break;
             case field_kind::string:
             case field_kind::string_id:
+                if (std::string* text = std::get_if<std::string>(&value))
+                {
+                    changed = edit_text(label, *text);
+                }
+                break;
             case field_kind::asset_ref:
                 if (std::string* text = std::get_if<std::string>(&value))
                 {
                     changed = edit_text(label, *text);
+                    // An asset dragged from the Assets panel, when the field takes its kind.
+                    if (const auto dropped = accept_asset_drop(); dropped.has_value())
+                    {
+                        if (std::optional<std::string> reference =
+                                field_reference(field.asset_type, dropped->first, dropped->second))
+                        {
+                            *text = std::move(*reference);
+                            changed = true;
+                        }
+                    }
+                    if (ImGui::IsItemHovered() && !field.asset_type.empty())
+                    {
+                        ImGui::SetTooltip("a %s: drop one from the Assets panel", field.asset_type.c_str());
+                    }
                 }
                 break;
             case field_kind::enumeration:

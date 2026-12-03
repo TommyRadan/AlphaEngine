@@ -42,6 +42,7 @@ target_sources(alpha_tests PRIVATE
     core/vfs_tests.cpp
     editor/asset_catalog_tests.cpp
     editor/asset_files_tests.cpp
+    editor/asset_workflow_tests.cpp
     editor/command_stack_tests.cpp
     editor/editor_camera_tests.cpp
     editor/import_settings_tests.cpp
