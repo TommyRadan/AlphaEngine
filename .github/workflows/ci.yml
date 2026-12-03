@@ -738,7 +738,10 @@ jobs:
   # Linux (GCC, Clang + libc++), Windows (MSVC with Ninja and with the
   # Visual Studio generator) and macOS (Apple Clang); on each OS one entry
   # builds the games against the shared engine (ALPHAENGINE_SHARED) and
-  # checks that their executables load it.
+  # checks that their executables load it, and runs module_game/: the
+  # native game's module built as a game module library
+  # (alpha_add_game_module()), loaded by a runner with no game code of its
+  # own, which nm (dumpbin on Windows) shows holds none of the module.
   # One more Linux entry finds the engine with find_package(AlphaEngine)
   # from the source tree ALPHAENGINE_BASE names, the checkout
   # (CONSUMER_FIND_PACKAGE; the source tree's cmake/AlphaEngineConfig.cmake
@@ -1062,6 +1065,48 @@ jobs:
               Windows) test -f "${directory}/AlphaEngine.dll" ;;
             esac
           done
+
+      # The shared entries' module game (tests/consumer/module_game/):
+      # alpha_consumer_runner, a runner with no game code of its own, loads
+      # the game module library ConsumerGameplay its project names and runs
+      # the native game's module from it. The runner holds none of the
+      # module's code and no entry point of a module library; the library
+      # exports its entry point.
+      - name: Run the game module library
+        if: matrix.shared
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          directory="build-consumer/bin/module_game/${{ matrix.configuration_dir }}"
+          case "${RUNNER_OS}" in
+            Linux) runner="${directory}/alpha_consumer_runner"; library="${directory}/ConsumerGameplay.so" ;;
+            macOS) runner="${directory}/alpha_consumer_runner"; library="${directory}/ConsumerGameplay.dylib" ;;
+            Windows) runner="${directory}/alpha_consumer_runner.exe"; library="${directory}/ConsumerGameplay.dll" ;;
+          esac
+          test -f "${library}"
+          ${{ matrix.launcher }} "${runner}" ${{ matrix.run_args }} \
+            --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee consumer-module.log
+          grep -q "Module library 'ConsumerGameplay' loaded" consumer-module.log
+          grep -q 'Installing game module: consumer_native' consumer-module.log
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            dumpbin -nologo -exports "${library}" | grep -w alpha_module_entry
+            if dumpbin -nologo -exports "${runner}" | grep -w alpha_module_entry; then
+              echo "${runner} exports a module library's entry point" >&2
+              exit 1
+            fi
+            # The module's name is a string of its registration function.
+            if grep -a -q consumer_native "${runner}"; then
+              echo "${runner} holds the consumer_native module" >&2
+              exit 1
+            fi
+          else
+            nm "${library}" | grep -E -w '_?alpha_module_entry'
+            if nm -C "${runner}" | grep -E 'register_consumer_native_module|alpha_module_entry'; then
+              echo "${runner} holds the consumer_native module" >&2
+              exit 1
+            fi
+          fi
 
       # Each game's package (alpha_package_game(), cmake/packaging.cmake):
       # the zip is unpacked outside the checkout and the build, and the
