@@ -27,10 +27,7 @@
 #include <runtime/game_module.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
-
-#ifdef ALPHAENGINE_HAS_IMGUI
-#include <editor/editor.hpp>
-#endif
+#include <runtime/tool.hpp>
 
 namespace app
 {
@@ -183,6 +180,11 @@ namespace app
             platform::crash_report_options{platform::pref_path("AlphaEngine", "AlphaEngine") / "crashes"});
     }
 
+    void application::add_tool(tool_factory factory)
+    {
+        m_tools.push_back(std::move(factory));
+    }
+
     void application::set_default_project(project value)
     {
         m_default_project = std::move(value);
@@ -232,13 +234,21 @@ namespace app
         {
             return EXIT_FAILURE;
         }
-#ifndef ALPHAENGINE_HAS_IMGUI
-        if (m_mode == launch_mode::editor)
+        // The tools are made before the engine, so one this build cannot
+        // make stops the start-up before any window opens.
+        std::vector<std::unique_ptr<runtime::tool>> tools;
+        try
         {
-            LOG_ERR("Cannot start: the editor is part of the tools builds (Debug and Development) only");
+            for (const tool_factory& factory : m_tools)
+            {
+                tools.push_back(factory ? factory() : nullptr);
+            }
+        }
+        catch (const std::exception& e)
+        {
+            LOG_ERR("Cannot start: %s", e.what());
             return EXIT_FAILURE;
         }
-#endif
 
         LOG_INF("Engine starting: initializing subsystems");
 
@@ -246,11 +256,10 @@ namespace app
         // settings; it lives for this scope, and the game reaches it only
         // through the services it is handed (install_project).
         runtime::engine engine{std::move(engine_settings)};
-#ifdef ALPHAENGINE_HAS_IMGUI
-        // Tools builds draw the editor over every frame: the lightweight
-        // overlay over the game, or the standalone editor.
-        engine.set_overlay(m_mode == launch_mode::editor ? editor::create_editor() : editor::create_overlay());
-#endif
+        for (std::unique_ptr<runtime::tool>& tool : tools)
+        {
+            engine.add_tool(std::move(tool));
+        }
 
         try
         {

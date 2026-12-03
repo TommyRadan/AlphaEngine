@@ -56,3 +56,15 @@ target_sources(alpha_editor PRIVATE
     ui_designer.hpp
     ui_designer_panel.cpp
 )
+
+# The editor's runners: the entry points alpha_add_game() gives a game's
+# executable (see cmake/AlphaEngineGame.cmake) that adds one of the
+# editor's tools, the debug overlay (OVERLAY) or the standalone editor
+# (EDITOR). Each includes <alpha/application.hpp> and the editor's
+# registration header, editor/editor.hpp, alone.
+target_sources(alpha_overlay_runner PRIVATE
+    runner/overlay_main.cpp
+)
+target_sources(alpha_editor_runner PRIVATE
+    runner/editor_main.cpp
+)
