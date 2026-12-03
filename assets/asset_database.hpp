@@ -81,9 +81,20 @@
  * path, say) is saved with the asset's GUID, and a load finds the asset
  * where it is now.
  *
- * Paths are relative to the content root, with @c / separators — the paths
- * the VFS reads through the content-root mount — and compared exactly.
- * Main-thread-only.
+ * **Several roots.** Besides the content root, a database scans the
+ * directories @ref asset_database::add_root adds, each under a mount
+ * prefix: the engine's built-in content, whose assets are listed as
+ * @c engine:/<path>, the path the VFS reads them by (core/vfs/vfs.hpp).
+ * GUIDs are unique across the roots: the added roots are scanned first,
+ * so a meta under the content root that repeats an added root's GUID is
+ * the copy that gets a new one. An orphaned meta only ever moves within
+ * its own root. A cooked content root's manifest lists the added roots'
+ * assets the cook kept (see assets/cook.hpp), so a database over cooked
+ * content does not scan the added roots.
+ *
+ * Paths are relative to their root, with @c / separators — the paths the
+ * VFS reads through the content-root mount, behind the root's prefix for an
+ * added root — and compared exactly. Main-thread-only.
  */
 
 #pragma once
@@ -127,7 +138,11 @@ namespace assets
     struct asset_record
     {
         core::guid guid;
-        /** @brief Relative to the content root, with @c / separators. */
+        /**
+         * @brief Relative to the content root, with @c / separators; an
+         *        added root's asset with its root's prefix in front
+         *        (@c engine:/fonts/a.ttf).
+         */
         std::string path;
         std::string importer;
         nlohmann::json settings = nlohmann::json::object();
@@ -182,7 +197,23 @@ namespace assets
         explicit asset_database(std::filesystem::path root, bool writable = true);
 
         /**
-         * @brief Rebuilds the map from the files under the root, creating,
+         * @brief Adds the directory @p root, whose assets the next
+         *        @ref scan lists under the mount prefix @p prefix
+         *        (@c "engine": @c engine:/fonts/a.ttf), before the content
+         *        root's. A scan writes meta files there only when
+         *        @p writable.
+         */
+        void add_root(std::string prefix, std::filesystem::path root, bool writable = false);
+
+        /**
+         * @brief The native file of the asset path @p path: under the added
+         *        root its prefix names, or the content root for a path
+         *        without one; @c std::nullopt for a prefix no added root has.
+         */
+        std::optional<std::filesystem::path> source_path(std::string_view path) const;
+
+        /**
+         * @brief Rebuilds the map from the files under the roots, creating,
          *        moving and refreshing meta files as the file comment
          *        describes (when writable), and returns what it did. A root
          *        that does not exist scans as empty. Problems writing a meta
@@ -211,7 +242,8 @@ namespace assets
          * @brief Replaces the import settings of the asset at @p path with
          *        @p settings, in its meta file and its record, keeping every
          *        other key of the meta. False, with the reason in @p error,
-         *        when the database is read-only or cooked, does not know
+         *        when the database is read-only or cooked, the asset is in
+         *        an added root that is read-only, the database does not know
          *        @p path, @p settings is not an object or the meta cannot be
          *        read or written.
          */
@@ -260,8 +292,17 @@ namespace assets
         // Fills the map from the manifest @p text, named @p label in the log.
         bool parse_manifest(const std::string& text, const std::string& label);
 
+        // A root add_root added.
+        struct content_root
+        {
+            std::string prefix;
+            std::filesystem::path root;
+            bool writable{false};
+        };
+
         std::filesystem::path m_root;
         bool m_writable;
+        std::vector<content_root> m_extra_roots;
         bool m_cooked{false};
         std::vector<asset_record> m_records;
         std::unordered_map<core::guid, std::size_t> m_by_guid;

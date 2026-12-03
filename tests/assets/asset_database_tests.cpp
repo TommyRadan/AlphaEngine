@@ -346,3 +346,47 @@ TEST_CASE("asset database: invalid meta files are ignored, unknown keys are kept
     CHECK(quiet_scan(missing).created.empty());
     CHECK(missing.records().empty());
 }
+
+TEST_CASE("asset database: an added root lists its assets under its prefix, with GUIDs unique across the roots")
+{
+    tests::temporary_directory engine;
+    engine.write_file("fonts/face.ttf", "engine face");
+    engine.write_file("scripts/no_meta.lua", "return {}");
+    tests::temporary_directory game;
+    game.write_file("scripts/main.lua", "return {}");
+    {
+        // The engine's metas ship with it: give the font one.
+        assets::asset_database writer{engine.path()};
+        quiet_scan(writer);
+        std::filesystem::remove(engine.path() / "scripts/no_meta.lua.meta");
+    }
+    const core::guid font = guid_in_meta(engine, "fonts/face.ttf");
+    // A copy of the engine's font, made together with its meta, under the game's root.
+    game.write_file("fonts/face_copy.ttf", "engine face");
+    std::filesystem::copy_file(engine.path() / "fonts/face.ttf.meta", game.path() / "fonts/face_copy.ttf.meta");
+
+    assets::asset_database database{game.path()};
+    database.add_root("engine", engine.path());
+    const assets::scan_report report = quiet_scan(database);
+
+    CHECK(database.guid_of("engine:/fonts/face.ttf") == font);
+    CHECK(database.path_of(font) == std::optional<std::string>{"engine:/fonts/face.ttf"});
+    // The copy under the game's root is the one that gets a new GUID.
+    CHECK(report.reassigned == std::vector<std::string>{"fonts/face_copy.ttf"});
+    REQUIRE(database.guid_of("fonts/face_copy.ttf").has_value());
+    CHECK(*database.guid_of("fonts/face_copy.ttf") != font);
+    CHECK(guid_in_meta(game, "fonts/face_copy.ttf") != font);
+    // The added root is read-only: its file without a meta stays out, and no meta is written there.
+    CHECK_FALSE(database.guid_of("engine:/scripts/no_meta.lua").has_value());
+    CHECK_FALSE(std::filesystem::exists(engine.path() / "scripts/no_meta.lua.meta"));
+    CHECK(database.guid_of("scripts/main.lua").has_value());
+    CHECK_FALSE(database.guid_of("fonts/face.ttf").has_value());
+
+    std::string error;
+    CHECK_FALSE(database.set_import_settings("engine:/fonts/face.ttf", nlohmann::json::object(), error));
+    CHECK_FALSE(error.empty());
+
+    CHECK(database.source_path("engine:/fonts/face.ttf") == engine.path() / "fonts/face.ttf");
+    CHECK(database.source_path("scripts/main.lua") == game.path() / "scripts/main.lua");
+    CHECK_FALSE(database.source_path("other:/x.lua").has_value());
+}
