@@ -48,6 +48,7 @@
 
 #include <core/export.hpp>
 #include <platform/window.hpp>
+#include <rendering_engine/gpu/overlay_renderer.hpp>
 
 namespace core
 {
@@ -60,11 +61,7 @@ namespace assets
 namespace rendering_engine
 {
     struct renderer;
-    namespace gpu
-    {
-        struct overlay_renderer;
-    }
-} // namespace rendering_engine
+}
 
 namespace runtime
 {
@@ -265,17 +262,28 @@ namespace runtime
         rendering_engine::renderer& renderer() const noexcept;
 
         /**
-         * @brief A new overlay renderer for a Dear ImGui context, made by the
-         *        GPU device and not yet brought up; null when the device's
-         *        backend has none (or in a build without the tools).
+         * @brief A new overlay renderer for the Dear ImGui context
+         *        @p context names, made by the GPU device and not yet
+         *        brought up; null when the device's backend has none (or in
+         *        a build without the tools).
          *
-         * The renderer draws the current ImGui context of the ImGui the
-         * engine links. With the shared engine that is the library's own
-         * copy, apart from the one a tool links through
-         * @c AlphaEngine::imgui, so the overlay draws only with the static
+         * A tool hands it its own context and allocator, as the ImGui it
+         * links (@c AlphaEngine::imgui) reports them:
+         * @code
+         * rendering_engine::gpu::overlay_context imgui{};
+         * imgui.imgui_context = ImGui::GetCurrentContext();
+         * ImGui::GetAllocatorFunctions(&imgui.alloc_func, &imgui.free_func, &imgui.allocator_user_data);
+         * auto overlay = context.create_overlay_renderer(imgui);
+         * @endcode
+         * With the shared engine the engine's library holds a copy of
+         * ImGui of its own, and the renderer makes that context current in
+         * it for each of its calls (see @c gpu::overlay_context). Without
+         * a context the renderer draws whatever context the engine's
+         * ImGui has current, which is the tool's only with the static
          * engine.
          */
-        std::unique_ptr<rendering_engine::gpu::overlay_renderer> create_overlay_renderer() const;
+        std::unique_ptr<rendering_engine::gpu::overlay_renderer>
+        create_overlay_renderer(const rendering_engine::gpu::overlay_context& context = {}) const;
 
         /**
          * @brief Has the renderer's debug pass record @p overlay over every

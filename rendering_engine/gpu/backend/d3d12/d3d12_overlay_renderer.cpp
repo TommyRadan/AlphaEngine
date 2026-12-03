@@ -50,12 +50,12 @@ namespace rendering_engine::gpu::backend::d3d12
             d3d12_overlay_renderer(const d3d12_overlay_renderer&) = delete;
             d3d12_overlay_renderer& operator=(const d3d12_overlay_renderer&) = delete;
 
-            bool init() override;
-            void shutdown() override;
-            void new_frame() override;
-            void render(render_pass_encoder& encoder) override;
-            overlay_texture texture(gpu::texture handle) override;
-            void retain_textures(std::span<const uint64_t> ids) override;
+            bool do_init() override;
+            void do_shutdown() override;
+            void do_new_frame() override;
+            void do_render(render_pass_encoder& encoder) override;
+            overlay_texture do_texture(gpu::texture handle) override;
+            void do_retain_textures(std::span<const uint64_t> ids) override;
 
         private:
             // An engine texture ImGui draws: the CPU view it was copied
@@ -122,7 +122,7 @@ namespace rendering_engine::gpu::backend::d3d12
             }
         }
 
-        bool d3d12_overlay_renderer::init()
+        bool d3d12_overlay_renderer::do_init()
         {
             if (m_live)
             {
@@ -147,7 +147,7 @@ namespace rendering_engine::gpu::backend::d3d12
             return true;
         }
 
-        void d3d12_overlay_renderer::shutdown()
+        void d3d12_overlay_renderer::do_shutdown()
         {
             if (!m_live)
             {
@@ -167,7 +167,7 @@ namespace rendering_engine::gpu::backend::d3d12
             m_frame_open = false;
         }
 
-        void d3d12_overlay_renderer::new_frame()
+        void d3d12_overlay_renderer::do_new_frame()
         {
             if (!m_live)
             {
@@ -177,7 +177,7 @@ namespace rendering_engine::gpu::backend::d3d12
             m_frame_open = true;
         }
 
-        void d3d12_overlay_renderer::render(render_pass_encoder& encoder)
+        void d3d12_overlay_renderer::do_render(render_pass_encoder& encoder)
         {
             if (!m_live || !m_frame_open)
             {
@@ -213,7 +213,7 @@ namespace rendering_engine::gpu::backend::d3d12
             pass.forget_bound_state();
         }
 
-        overlay_texture d3d12_overlay_renderer::texture(gpu::texture handle)
+        overlay_texture d3d12_overlay_renderer::do_texture(gpu::texture handle)
         {
             overlay_texture result{};
             if (!m_live || !handle.valid())
@@ -253,7 +253,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
         // A binding dropped mid-run may still be drawn by a frame in
         // flight; its descriptor returns once the fence passes it.
-        void d3d12_overlay_renderer::retain_textures(std::span<const uint64_t> ids)
+        void d3d12_overlay_renderer::do_retain_textures(std::span<const uint64_t> ids)
         {
             for (auto it = m_texture_bindings.begin(); it != m_texture_bindings.end();)
             {
