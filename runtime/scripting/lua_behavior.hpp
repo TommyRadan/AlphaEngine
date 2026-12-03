@@ -306,7 +306,15 @@
  *   it), set from a hook and belonging to that behaviour, as an event
  *   subscription does: called from the mouse events, in the frame's input
  *   stage, so they keep working while the game is paused. Widgets need a
- *   running engine (a window and a renderer).
+ *   running engine (a window and a renderer). @c node:load_ui(path [, options])
+ *   builds a UI document (a @c .ui.json file the editor's UI designer
+ *   writes; @c rendering_engine/ui/document.hpp) as nodes under the node,
+ *   one per widget, named as the widgets are (@c runtime::instantiate_ui;
+ *   @c options.font is the font of a label the document gives none, and
+ *   without one such a label has no text), and returns a @c ui_document:
+ *   @c widget(name), the widget of a panel or label, @c node(name), the
+ *   widget's node, both @c nil for an unknown name, and @c names(), every
+ *   name in paint order, so a script binds its callbacks by name.
  * - @c render — the renderer's scene-wide settings: @c set_fog(settings)
  *   sets the distance fog from a table (@c mode, @c "linear" by default,
  *   @c "exponential" or @c "none"; @c color, a linear @c vec3; @c near and
