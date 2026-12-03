@@ -5,9 +5,12 @@
 # SOURCES gives it the runner's main() and an app::register_modules that
 # registers nothing. The project's content root, content/ beside
 # project.json, is the default CONTENT. Its HUD draws with the engine's
-# built-in font, which alpha_add_game() points the project at.
+# built-in font, which alpha_add_game() points the project at. Its scripts
+# need the engine's Lua scripting, and nothing else of the optional
+# features.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/lua_game")
 alpha_add_game(alpha_consumer_lua
-    PROJECT project.json)
+    PROJECT project.json
+    FEATURES scripting)
 # Packaged with its cooked content packed into one archive, content.apak.
 alpha_package_game(alpha_consumer_lua ARCHIVE)
