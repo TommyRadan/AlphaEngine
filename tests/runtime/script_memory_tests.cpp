@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -24,7 +25,7 @@
 namespace
 {
     // An engine constructed but not initialised, with its script host and scenes up: enough to run scripted
-    // behaviours' hooks, one scene update a frame, followed by the script host's own systems.
+    // behaviours' hooks, one scene update a frame, followed by the script host's own systems (the collector's step).
     struct engine_fixture
     {
         engine_fixture()
@@ -83,6 +84,15 @@ namespace
     // A few blocks a run of frames allocates whatever its scripts do: each collection shrinks the state's call
     // frames, which the next call grows again.
     constexpr std::uint64_t k_bookkeeping = 50;
+
+    // The bytes the Lua state holds once every collectable object is gone: two full collections, since a value
+    // with a finalizer is freed only by the collection after the one that runs it.
+    std::size_t collected_bytes(runtime::script_host& host)
+    {
+        host.collect_garbage();
+        host.collect_garbage();
+        return host.memory().bytes;
+    }
 } // namespace
 
 TEST_CASE("scripting: looking up a function of a usertype, on the type or on a value, allocates nothing")
@@ -181,4 +191,86 @@ return s
     REQUIRE(std::holds_alternative<float>(*length));
     CHECK_FALSE(std::get<bool>(*assigned));
     CHECK(std::get<float>(*length) == doctest::Approx(2.0f));
+}
+
+TEST_CASE("scripting: a script that makes garbage every frame leaks nothing, and the state stays small between "
+          "collections")
+{
+    engine_fixture fixture;
+    // A camera-like script: a vector or two read and made every frame, all of it dropped by the frame's end.
+    const runtime::lua_behavior& behavior = fixture.attach(R"(
+local up = vec3(0, 0, 1)
+local s = {}
+function s:on_update(dt)
+    local node = self.node
+    local forward = node.forward
+    local right = vec3.normalize(vec3.cross(forward, up))
+    node.position = node.position + right * dt
+end
+return s
+)");
+    runtime::script_host& host = fixture.host();
+    for (int i = 0; i < 100; ++i)
+    {
+        fixture.frame();
+    }
+    const std::size_t floor = collected_bytes(host);
+    std::size_t peak = 0;
+    for (int i = 0; i < 5000; ++i)
+    {
+        fixture.frame();
+        peak = std::max(peak, host.memory().bytes);
+    }
+    REQUIRE_FALSE(behavior.has_failed());
+    // The collector keeps up with the frames' garbage: the state never holds much more than what is live.
+    CHECK(peak < floor + 512 * 1024);
+    // And none of it stays: what is live after the run is what was live before it.
+    CHECK(collected_bytes(host) <= floor + 4 * 1024);
+}
+
+TEST_CASE("scripting: a large state that gains a little every frame stays close to what it holds")
+{
+    engine_fixture fixture;
+    // Like the stress demo: a burst at start that keeps a few MiB, then a few vectors a frame. Paced by the
+    // allocations alone, the collector would take minutes of frames to finish a cycle over a state this large.
+    const runtime::lua_behavior& builder = fixture.attach(R"(
+local s = {}
+function s:on_start()
+    self.kept = {}
+    for i = 1, 16384 do
+        local made = mat4.translate(vec3(i, i, i)) * mat4.scale(vec3(1, 1, 1))
+        self.kept[i] = { a = vec3(i, 0, 0), b = vec3(0, i, 0), name = "cell" .. i }
+    end
+end
+return s
+)");
+    const runtime::lua_behavior& camera = fixture.attach(R"(
+local up = vec3(0, 0, 1)
+local s = {}
+function s:on_update(dt)
+    local node = self.node
+    local right = vec3.cross(node.forward, up)
+    node.position = node.position + right * dt
+end
+return s
+)");
+    runtime::script_host& host = fixture.host();
+    constexpr int k_settle = 10000;
+    constexpr int k_frames = 10000;
+    for (int i = 0; i < k_settle; ++i)
+    {
+        fixture.frame();
+    }
+    std::size_t peak = 0;
+    for (int i = 0; i < k_frames; ++i)
+    {
+        fixture.frame();
+        peak = std::max(peak, host.memory().bytes);
+    }
+    REQUIRE_FALSE(builder.has_failed());
+    REQUIRE_FALSE(camera.has_failed());
+    const std::size_t floor = collected_bytes(host);
+    // The start's garbage long gone, and the frames' kept to a cycle's worth: about a quarter of what the
+    // scripts hold here (8 MiB on 6), where a collector paced by the allocations alone stands at 17 MiB.
+    CHECK(peak < floor + floor / 2);
 }
