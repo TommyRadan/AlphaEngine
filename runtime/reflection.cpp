@@ -196,7 +196,7 @@ const runtime::type_info* runtime::type_registry::find(std::string_view name) co
 
 const runtime::type_info* runtime::type_registry::find(std::type_index type) const noexcept
 {
-    auto it = m_by_type.find(type);
+    auto it = m_by_type.find(core::type_key_of(type));
     return it != m_by_type.end() ? it->second : nullptr;
 }
 
@@ -223,7 +223,7 @@ runtime::type_info& runtime::type_registry::add(std::string name, type_category 
     // Objects may share a C++ type (two material templates over one data
     // struct); components and behaviours are also found by type, so one of
     // those C++ types carries exactly one name.
-    const bool type_taken = category != type_category::object && m_by_type.contains(type);
+    const bool type_taken = category != type_category::object && m_by_type.contains(core::type_key_of(type));
     if (name_empty || name_taken || type_taken)
     {
         const char* reason = name_empty   ? "the name is empty"
@@ -238,7 +238,7 @@ runtime::type_info& runtime::type_registry::add(std::string name, type_category 
     m_by_name.emplace(added.name, &added);
     if (category != type_category::object)
     {
-        m_by_type.emplace(type, &added);
+        m_by_type.emplace(core::type_key_of(type), &added);
     }
     m_types.push_back(std::move(created));
     return added;
