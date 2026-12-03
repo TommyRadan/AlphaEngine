@@ -1622,6 +1622,9 @@ jobs:
             ${{ matrix.launcher }} "${directory}/alpha_consumer_${game}${suffix}" ${{ matrix.run_args }} \
               --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee "consumer-${game}.log"
           done
+          # The Lua game's label names no font, so it draws with the engine's
+          # built-in one, which the game's content does not hold.
+          grep -q 'Loaded font "engine:/fonts/DejaVuSans-ascii.ttf"' consumer-lua.log
           if [ -e Binaries ]; then
             echo "The subproject build wrote to the engine's Binaries/" >&2
             exit 1

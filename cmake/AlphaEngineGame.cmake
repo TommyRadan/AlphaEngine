@@ -40,7 +40,12 @@
 #   directory relative to the calling CMakeLists.txt; the content root
 #   PROJECT itself names, relative to the project file, by default), so
 #   the built executable runs the game with no arguments (see
-#   app/application.hpp for how a project is found). Two executables built
+#   app/application.hpp for how a project is found), and with the engine's
+#   built-in content directory, AlphaEngine::Engine's
+#   ALPHAENGINE_ENGINE_CONTENT_DIR, as the default of its
+#   settings.content.engine_root, unless PROJECT names one, so the game
+#   reads the engine:/ files it uses from the engine's tree (see
+#   assets/engine_content.hpp). Two executables built
 #   into one directory share the one project.json there: give PROJECT to
 #   one of them.
 # - In a tools build (Debug, Development) the shader compiler's library is
@@ -113,6 +118,22 @@ function(alpha_add_game name)
             cmake_path(ABSOLUTE_PATH content_root BASE_DIRECTORY "${project_directory}" NORMALIZE)
         endif()
         string(JSON project SET "${project}" content_root "\"${content_root}\"")
+        # The engine's built-in content (assets/engine_content.hpp), as a
+        # default of the project's settings, unless the project names
+        # another: the game reads its engine:/ files from the engine's tree.
+        get_target_property(engine_content AlphaEngine::Engine ALPHAENGINE_ENGINE_CONTENT_DIR)
+        string(JSON settings ERROR_VARIABLE json_error GET "${project}" settings)
+        if(json_error)
+            string(JSON project SET "${project}" settings "{}")
+        endif()
+        string(JSON content_settings ERROR_VARIABLE json_error GET "${project}" settings content)
+        if(json_error)
+            string(JSON project SET "${project}" settings content "{}")
+        endif()
+        string(JSON engine_root_setting ERROR_VARIABLE json_error GET "${project}" settings content engine_root)
+        if(json_error)
+            string(JSON project SET "${project}" settings content engine_root "\"${engine_content}\"")
+        endif()
     endif()
 
     # The game's sources, absolute; a game with none gets an empty
