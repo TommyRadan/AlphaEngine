@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Consumer native game",
+    "startup_scene": "scenes/main.scene.json",
+    "modules": ["consumer_native"]
+}

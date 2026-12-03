@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# A game of scene files and Lua scripts alone: alpha_add_game() with no
+# SOURCES gives it the runner's main() and an app::register_modules that
+# registers nothing. The project's content root, content/ beside
+# project.json, is the default CONTENT.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/lua_game")
+alpha_add_game(alpha_consumer_lua
+    PROJECT project.json)

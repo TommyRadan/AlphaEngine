@@ -1423,16 +1423,20 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # consumer: builds the engine as a subproject of a game. tests/consumer/
-  # is a minimal game that adds the engine with add_subdirectory() and
-  # links AlphaEngine::Engine; this job configures it (its CMakeLists.txt
-  # fails the configure if the engine changed the game's build type or
-  # configurations, or left out a target of the contract), builds it in
-  # Release, which compiles the precompiled shader variants through the
-  # engine's own alpha_shaderc, and runs it with --help. It also checks that
-  # the game's executable is in the game's own output directory and that
-  # nothing was written to the engine's Binaries/, which only the top-level
-  # build uses. Linux (GCC, Clang + libc++), Windows (MSVC with Ninja and
-  # with the Visual Studio generator) and macOS (Apple Clang).
+  # adds the engine with add_subdirectory() and defines two games with
+  # alpha_add_game(), one of a scene and Lua alone (lua_game/) and one with
+  # a native game module (native_game/); this job configures it (its
+  # CMakeLists.txt fails the configure if the engine changed the game's
+  # build type or configurations, or left out a target of the contract),
+  # builds it in Release, which compiles the precompiled shader variants
+  # through the engine's own alpha_shaderc, and runs each game's startup
+  # scene for 60 frames from the project.json alpha_add_game() wrote beside
+  # it: on lavapipe under xvfb-run on Linux, on Direct3D 12 on WARP on
+  # Windows and on Metal on macOS. It also checks that the games'
+  # executables are in the game's own output directory and that nothing was
+  # written to the engine's Binaries/, which only the top-level build uses.
+  # Linux (GCC, Clang + libc++), Windows (MSVC with Ninja and with the
+  # Visual Studio generator) and macOS (Apple Clang).
   # ---------------------------------------------------------------------------
   consumer:
     name: consumer (${{ matrix.name }})
@@ -1445,7 +1449,7 @@ jobs:
             os: ubuntu-24.04
             generator: Ninja
             cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-            executable: build-consumer/bin/alpha_consumer
+            launcher: xvfb-run -a
           - name: linux-clang
             os: ubuntu-24.04
             generator: Ninja
@@ -1453,26 +1457,33 @@ jobs:
             # dependencies take CMAKE_CXX_FLAGS, the engine's targets and
             # the game's executable add -stdlib=libc++ themselves.
             cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-            executable: build-consumer/bin/alpha_consumer
+            launcher: xvfb-run -a
           - name: windows-msvc-ninja
             os: windows-latest
             generator: Ninja
             cmake_args: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
-            executable: build-consumer/bin/alpha_consumer.exe
+            run_args: --backend d3d12 --d3d12-adapter warp
           - name: windows-msvc-vs
             os: windows-latest
             # No -G: CMake's default generator on Windows is the newest
             # installed Visual Studio's, whichever the runner image carries.
             generator: ""
             cmake_args: -A x64
-            executable: build-consumer/bin/Release/alpha_consumer.exe
+            # The Visual Studio generator puts each configuration's
+            # executables in a directory of its own.
+            configuration_dir: Release/
+            run_args: --backend d3d12 --d3d12-adapter warp
           - name: macos
             os: macos-15
             generator: Ninja
             cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-            executable: build-consumer/bin/alpha_consumer
+            run_args: --backend metal
     env:
       VULKAN_SDK_VERSION: "1.3.296.0"
+      # Linux runs on Mesa's lavapipe, the runner having no GPU; Vulkan is
+      # the backend there by default.
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      SDL_AUDIO_DRIVER: dummy
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -1483,7 +1494,8 @@ jobs:
           set -euxo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} g++ \
-            clang-${CLANG_VERSION} libc++-${CLANG_VERSION}-dev libc++abi-${CLANG_VERSION}-dev
+            clang-${CLANG_VERSION} libc++-${CLANG_VERSION}-dev libc++abi-${CLANG_VERSION}-dev \
+            mesa-vulkan-drivers xvfb
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-${CLANG_VERSION} 100
           sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-${CLANG_VERSION} 100
 
@@ -1573,12 +1585,23 @@ jobs:
         shell: bash
         run: cmake --build build-consumer --config Release --parallel 4
 
+      # Each game runs with no arguments: the project.json beside its
+      # executable names the project and its content root.
       - name: Run
+        timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
-          "${{ matrix.executable }}" --help > consumer-help.txt
-          grep -q -- "--project" consumer-help.txt
+          suffix=""
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            suffix=".exe"
+          fi
+          for game in lua native; do
+            directory="build-consumer/bin/${game}_game/${{ matrix.configuration_dir }}"
+            test -f "${directory}/project.json"
+            ${{ matrix.launcher }} "${directory}/alpha_consumer_${game}${suffix}" ${{ matrix.run_args }} \
+              --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee "consumer-${game}.log"
+          done
           if [ -e Binaries ]; then
             echo "The subproject build wrote to the engine's Binaries/" >&2
             exit 1
