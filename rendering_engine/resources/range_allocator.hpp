@@ -14,6 +14,8 @@
 #include <map>
 #include <optional>
 
+#include <core/export.hpp>
+
 namespace rendering_engine
 {
     /**
@@ -29,7 +31,7 @@ namespace rendering_engine
      * multiple of the alignment asked for, which need not be a power of
      * two (a vertex stride of 12 bytes is one).
      */
-    class range_allocator
+    class ALPHA_API range_allocator
     {
     public:
         /** @brief One allocated range: @ref size bytes from @ref offset. */

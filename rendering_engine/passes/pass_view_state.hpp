@@ -25,6 +25,8 @@
 #include <utility>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace rendering_engine
 {
     /**
@@ -34,7 +36,7 @@ namespace rendering_engine
      * resources included (through the device the derived type keeps), so a
      * view's history never outlives the view.
      */
-    struct pass_view_state
+    struct ALPHA_API pass_view_state
     {
         pass_view_state() = default;
         virtual ~pass_view_state() = default;
@@ -52,7 +54,7 @@ namespace rendering_engine
      * implementation) keeps one state of each type. A handful of entries
      * per view, so the lookup walks them. Main thread only.
      */
-    class pass_view_states
+    class ALPHA_API pass_view_states
     {
     public:
         pass_view_states() = default;

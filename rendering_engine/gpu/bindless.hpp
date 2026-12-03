@@ -72,6 +72,8 @@
 #include <cstdint>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace rendering_engine::gpu
 {
     /// @brief A slot in one of the bindless tables.
@@ -98,7 +100,7 @@ namespace rendering_engine::gpu
      * deferred-destroy queue), which keeps the bookkeeping here free of
      * any notion of frames.
      */
-    class bindless_slot_allocator
+    class ALPHA_API bindless_slot_allocator
     {
     public:
         bindless_slot_allocator() = default;

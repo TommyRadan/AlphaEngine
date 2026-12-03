@@ -15,6 +15,7 @@
 #include <span>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/render_proxies.hpp>
@@ -59,7 +60,7 @@ namespace runtime
      * skinning material draws with (@ref set_joint_matrices) only when a new
      * one was set. What the component draws is fixed at construction.
      */
-    struct mesh_component
+    struct ALPHA_API mesh_component
     {
         /** @brief Empty component — draws nothing. */
         mesh_component() = default;

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
@@ -111,7 +112,7 @@ namespace rendering_engine
      *        @p width x @p height: the fractions scaled and rounded to the
      *        nearest pixel, clamped to the target and at least a pixel.
      */
-    view_rect viewport_pixels(const camera_viewport& viewport, uint32_t width, uint32_t height);
+    ALPHA_API view_rect viewport_pixels(const camera_viewport& viewport, uint32_t width, uint32_t height);
 
     /**
      * @brief Fills @p out with the views @p world's enabled cameras render
@@ -131,9 +132,9 @@ namespace rendering_engine
      * a view renders at its camera's render scale, or @p render_scale when
      * the camera leaves it at 0. Device-free.
      */
-    void collect_views(const render_world& world,
-                       uint32_t drawable_width,
-                       uint32_t drawable_height,
-                       float render_scale,
-                       std::vector<view>& out);
+    ALPHA_API void collect_views(const render_world& world,
+                                 uint32_t drawable_width,
+                                 uint32_t drawable_height,
+                                 float render_scale,
+                                 std::vector<view>& out);
 } // namespace rendering_engine

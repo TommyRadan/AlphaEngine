@@ -11,6 +11,8 @@
 #include <chrono>
 #include <cstdint>
 
+#include <core/export.hpp>
+
 namespace core
 {
     /**
@@ -54,7 +56,7 @@ namespace core
      *
      * Not thread-safe.
      */
-    struct time
+    struct ALPHA_API time
     {
         /** @brief Largest time scale @ref set_time_scale accepts. */
         static constexpr double max_time_scale = 100.0;

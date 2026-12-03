@@ -377,6 +377,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scripting/script_host.hpp>
@@ -390,7 +391,7 @@ namespace runtime
      * @c engine_services::scripts), which must be up whenever it is given a
      * script. Main-thread-only, like every behaviour.
      */
-    struct lua_behavior final : behavior
+    struct ALPHA_API lua_behavior final : behavior
     {
         /** @brief The per-behaviour Lua side, defined by the scripting implementation. */
         struct instance;
@@ -497,5 +498,5 @@ namespace runtime
      *
      * Called once, by @ref default_type_registry when it is first used.
      */
-    void register_lua_behavior(type_registry& registry);
+    ALPHA_API void register_lua_behavior(type_registry& registry);
 } // namespace runtime

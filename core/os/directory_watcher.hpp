@@ -15,6 +15,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace core::os
 {
     /** @brief One change @ref directory_watcher::poll observed. */
@@ -52,7 +54,7 @@ namespace core::os
      *
      * Not thread-safe: poll from one thread.
      */
-    struct directory_watcher
+    struct ALPHA_API directory_watcher
     {
         /**
          * @param root      Directory to watch.

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
@@ -36,8 +37,8 @@ namespace core::math
      *        @ref slerp along the shortest arc. @p t = 0 gives @p a, 1 gives
      *        @p b.
      */
-    trs lerp(const trs& a, const trs& b, float t) noexcept;
+    ALPHA_API trs lerp(const trs& a, const trs& b, float t) noexcept;
 
     /** @brief The matrix @c T * R * S the pose stands for. */
-    mat4 to_mat4(const trs& pose) noexcept;
+    ALPHA_API mat4 to_mat4(const trs& pose) noexcept;
 } // namespace core::math

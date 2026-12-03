@@ -21,6 +21,7 @@
 
 #include <cstdint>
 
+#include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/render_proxies.hpp>
@@ -45,7 +46,7 @@ namespace rendering_engine
     };
 
     /// One view's frame-to-frame state; see the file comment.
-    class view_history
+    class ALPHA_API view_history
     {
     public:
         /**

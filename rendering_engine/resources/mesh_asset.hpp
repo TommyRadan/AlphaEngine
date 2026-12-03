@@ -17,6 +17,7 @@
 
 #include <assets/mesh_data.hpp>
 #include <assets/vertex.hpp>
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/resources/mesh_arena.hpp>
@@ -49,7 +50,7 @@ namespace rendering_engine
      * Non-copyable and non-movable: each GPU buffer has a single owner and is
      * freed exactly once in the destructor.
      */
-    struct mesh_asset
+    struct ALPHA_API mesh_asset
     {
         /** @brief An empty asset whose buffers, once set, belong to @p device. */
         explicit mesh_asset(gpu::device& device);
@@ -136,9 +137,9 @@ namespace rendering_engine
      * Returns null, uploading nothing, when @p data holds no whole vertex
      * record.
      */
-    std::shared_ptr<mesh_asset> upload_mesh(gpu::device& device,
-                                            const assets::mesh_data& data,
-                                            assets::vertex_format format,
-                                            std::string key = {},
-                                            const std::shared_ptr<mesh_arena>& arena = nullptr);
+    ALPHA_API std::shared_ptr<mesh_asset> upload_mesh(gpu::device& device,
+                                                      const assets::mesh_data& data,
+                                                      assets::vertex_format format,
+                                                      std::string key = {},
+                                                      const std::shared_ptr<mesh_arena>& arena = nullptr);
 } // namespace rendering_engine

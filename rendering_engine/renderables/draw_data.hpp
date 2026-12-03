@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <limits>
 
+#include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -112,31 +113,32 @@ namespace rendering_engine
     // pipelines a pass switches between keep the same layout for the
     // per-frame group it binds once; the shadow and velocity pipelines
     // declare it too.
-    gpu::push_constant_range per_draw_push_constant_range();
+    ALPHA_API gpu::push_constant_range per_draw_push_constant_range();
 
     // Push @p item's draw index (@ref draw_item::draw_index), if it has
     // one, for the draw recorded next.
-    void push_draw_index(gpu::render_pass_encoder& encoder, const draw_item& item);
+    ALPHA_API void push_draw_index(gpu::render_pass_encoder& encoder, const draw_item& item);
 
     // Record @p item's per-draw state ahead of its draw: push its draw index
     // (@ref push_draw_index), then bind its per-draw group at @p slot unless
     // it is @p bound, the group the walk last bound there, which it updates.
     // A walk starts with @p bound invalid; every pass that dispatches
     // material draw items calls this before each draw.
-    void bind_per_draw(gpu::render_pass_encoder& encoder, const draw_item& item, uint32_t slot, gpu::bind_group& bound);
+    ALPHA_API void
+    bind_per_draw(gpu::render_pass_encoder& encoder, const draw_item& item, uint32_t slot, gpu::bind_group& bound);
 
     // Determinant of @p model's upper-left 3x3: negative when the
     // transform mirrors (an odd number of negative scale axes).
-    float model_determinant(const core::math::mat4& model);
+    ALPHA_API float model_determinant(const core::math::mat4& model);
 
     // Whether @p model flips handedness and so reverses triangle winding.
-    bool is_mirrored(const core::math::mat4& model);
+    ALPHA_API bool is_mirrored(const core::math::mat4& model);
 
     // The normal matrix of @p model, widened to a mat4 (see
     // @ref gpu_draw_data::normal): the inverse-transpose of the upper-left
     // 3x3; a singular 3x3 (a zero scale axis) falls back to the model's own
     // 3x3 so the record never carries NaNs.
-    core::math::mat4 normal_matrix(const core::math::mat4& model);
+    ALPHA_API core::math::mat4 normal_matrix(const core::math::mat4& model);
 
     // The material slot @p record carries (see @ref draw_data_flags).
     constexpr uint32_t draw_material_slot(const gpu_draw_data& record) noexcept
@@ -146,15 +148,15 @@ namespace rendering_engine
 
     // Sets the material slot @p record carries to @p slot, at most
     // @ref draw_data_flags::max_material_slot.
-    void set_draw_material_slot(gpu_draw_data& record, uint32_t slot);
+    ALPHA_API void set_draw_material_slot(gpu_draw_data& record, uint32_t slot);
 
     // The record of a rigid draw placed at @p model this frame and at
     // @p previous_model the frame before, with @p normal the normal matrix
     // of @p model (@ref normal_matrix), with material slot 0; flagged
     // @ref draw_data_flags::moved when the two placements differ.
-    gpu_draw_data make_draw_data(const core::math::mat4& model,
-                                 const core::math::mat4& normal,
-                                 const core::math::mat4& previous_model);
+    ALPHA_API gpu_draw_data make_draw_data(const core::math::mat4& model,
+                                           const core::math::mat4& normal,
+                                           const core::math::mat4& previous_model);
 
     // The layout of the draw-data group: the draw records at
     // @c shader_bindings::draws and the joint palettes at
@@ -163,5 +165,5 @@ namespace rendering_engine
     // pass's object pipelines build their slot-1 layout from it, so the one
     // group the renderer builds over the frame's buffers binds to all of
     // them.
-    gpu::bind_group_layout_descriptor draw_data_layout_descriptor();
+    ALPHA_API gpu::bind_group_layout_descriptor draw_data_layout_descriptor();
 } // namespace rendering_engine

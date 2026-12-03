@@ -53,6 +53,8 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace rendering_engine::gpu::shader_library
 {
     /** @brief The VFS directory asset shaders live in, with its trailing slash. */
@@ -78,29 +80,29 @@ namespace rendering_engine::gpu::shader_library
      * @throws std::runtime_error when no asset, override or embedded
      *         shader has that path.
      */
-    std::string_view source(std::string_view path);
+    ALPHA_API std::string_view source(std::string_view path);
 
     /** @brief Whether @ref source would succeed for @p path. */
-    bool contains(std::string_view path);
+    ALPHA_API bool contains(std::string_view path);
 
     /** @brief Where @ref source would find @p path, by the order in the file comment. */
-    shader_origin origin(std::string_view path);
+    ALPHA_API shader_origin origin(std::string_view path);
 
     /** @brief Every embedded path, sorted; assets and the override root add none. */
-    std::vector<std::string_view> embedded_paths();
+    ALPHA_API std::vector<std::string_view> embedded_paths();
 
     /**
      * @brief Set (or, with an empty path, clear) the on-disk override
      *        root for this process, and forget every file read so far.
      *        Tools builds only; a no-op in release builds.
      */
-    void set_override_root(const std::filesystem::path& root);
+    ALPHA_API void set_override_root(const std::filesystem::path& root);
 
     /**
      * @brief The on-disk override root in effect, empty when overrides
      *        are off (always empty in release builds).
      */
-    const std::filesystem::path& override_root();
+    ALPHA_API const std::filesystem::path& override_root();
 
     /**
      * @brief Forget the text read for @p path from the VFS or the
@@ -109,7 +111,7 @@ namespace rendering_engine::gpu::shader_library
      *        no-op for a path whose text was never read. Views returned
      *        earlier stay valid: the old text is retired, not freed.
      */
-    void refresh(std::string_view path);
+    ALPHA_API void refresh(std::string_view path);
 
     /**
      * @brief The paths looked up so far whose asset shader changed since
@@ -121,7 +123,7 @@ namespace rendering_engine::gpu::shader_library
      * Polls the VFS for every path the library has been asked about, so
      * call it at a modest rate (the hot reload does, about once a second).
      */
-    std::vector<std::string> changed_asset_paths();
+    ALPHA_API std::vector<std::string> changed_asset_paths();
 
     namespace detail
     {

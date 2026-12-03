@@ -11,6 +11,8 @@
 
 #include <cstdint>
 
+#include <core/export.hpp>
+
 namespace core::math
 {
     /**
@@ -53,5 +55,5 @@ namespace core::math
      * elapsed / duration ratio. The result is the eased progress: in [0, 1]
      * for every family except @c back, which overshoots by design.
      */
-    float ease(easing kind, float t) noexcept;
+    ALPHA_API float ease(easing kind, float t) noexcept;
 } // namespace core::math

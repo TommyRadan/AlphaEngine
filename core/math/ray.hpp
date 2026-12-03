@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/vec3.hpp>
 
 namespace core::math
@@ -16,7 +17,7 @@ namespace core::math
      * normalised. Queries that report a hit distance (the physics raycast)
      * normalise it themselves.
      */
-    struct ray
+    struct ALPHA_API ray
     {
         vec3 origin{0.0f, 0.0f, 0.0f};
         vec3 direction{1.0f, 0.0f, 0.0f};

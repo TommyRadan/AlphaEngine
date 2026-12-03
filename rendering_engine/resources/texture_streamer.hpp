@@ -37,6 +37,7 @@
 
 #include <assets/color.hpp>
 #include <assets/ktx2_layout.hpp>
+#include <core/export.hpp>
 #include <core/vfs/async_io.hpp>
 #include <rendering_engine/resources/streaming_settings.hpp>
 
@@ -86,10 +87,11 @@ namespace rendering_engine
      *        several draws share one). Clears @p out first; leaves it empty
      *        without an active camera.
      */
-    void collect_texture_demand(const render_world& world, float viewport_height, std::vector<texture_demand>& out);
+    ALPHA_API void
+    collect_texture_demand(const render_world& world, float viewport_height, std::vector<texture_demand>& out);
 
     /** @brief See the file comment. */
-    class texture_streamer
+    class ALPHA_API texture_streamer
     {
     public:
         texture_streamer() = default;

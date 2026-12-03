@@ -16,6 +16,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -63,7 +64,7 @@ namespace rendering_engine
      * @ref set_environment reaches every live standard instance through the
      * template's instance registry. Main-thread only, like the renderer.
      */
-    struct material_library
+    struct ALPHA_API material_library
     {
         material_library();
         // Out-of-line so the std::unique_ptr members' destructors are only

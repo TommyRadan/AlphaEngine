@@ -11,6 +11,7 @@
 
 #include <string_view>
 
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
@@ -46,38 +47,39 @@ namespace rendering_engine::debug_draw
 
     namespace detail
     {
-        void add_box(draw_list& list,
-                     const core::math::aabb& bounds,
-                     const core::math::mat4& transform,
-                     const core::math::vec3& color,
-                     float duration,
-                     bool depth_test);
-        void add_sphere(draw_list& list,
-                        const core::math::vec3& center,
-                        float radius,
-                        const core::math::vec3& color,
-                        float duration,
-                        bool depth_test);
-        void add_axes(draw_list& list, const core::math::mat4& transform, float size, float duration, bool depth_test);
-        void add_grid(draw_list& list,
-                      const core::math::mat4& transform,
-                      float size,
-                      int divisions,
-                      const core::math::vec3& color,
-                      const core::math::vec3& center_color,
-                      float duration,
-                      bool depth_test);
-        void add_frustum(draw_list& list,
-                         const core::math::mat4& view_projection,
-                         const core::math::vec3& color,
-                         float duration,
-                         bool depth_test);
-        void add_arrow(draw_list& list,
-                       const core::math::vec3& from,
-                       const core::math::vec3& to,
-                       const core::math::vec3& color,
-                       float duration,
-                       bool depth_test);
+        ALPHA_API void add_box(draw_list& list,
+                               const core::math::aabb& bounds,
+                               const core::math::mat4& transform,
+                               const core::math::vec3& color,
+                               float duration,
+                               bool depth_test);
+        ALPHA_API void add_sphere(draw_list& list,
+                                  const core::math::vec3& center,
+                                  float radius,
+                                  const core::math::vec3& color,
+                                  float duration,
+                                  bool depth_test);
+        ALPHA_API void
+        add_axes(draw_list& list, const core::math::mat4& transform, float size, float duration, bool depth_test);
+        ALPHA_API void add_grid(draw_list& list,
+                                const core::math::mat4& transform,
+                                float size,
+                                int divisions,
+                                const core::math::vec3& color,
+                                const core::math::vec3& center_color,
+                                float duration,
+                                bool depth_test);
+        ALPHA_API void add_frustum(draw_list& list,
+                                   const core::math::mat4& view_projection,
+                                   const core::math::vec3& color,
+                                   float duration,
+                                   bool depth_test);
+        ALPHA_API void add_arrow(draw_list& list,
+                                 const core::math::vec3& from,
+                                 const core::math::vec3& to,
+                                 const core::math::vec3& color,
+                                 float duration,
+                                 bool depth_test);
     } // namespace detail
 
     /** @brief The segment from @p from to @p to. */

@@ -14,6 +14,8 @@
 #include <optional>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace assets
 {
     /** @brief One mip level's bytes in a KTX2 file. */
@@ -51,14 +53,14 @@ namespace assets
      *        @p bytes, or @c std::nullopt when they are not a KTX2 header.
      *        A count of 0 in the file (the device builds the chain) reads as 1.
      */
-    std::optional<std::uint32_t> ktx2_level_count(const std::byte* bytes, std::size_t size);
+    ALPHA_API std::optional<std::uint32_t> ktx2_level_count(const std::byte* bytes, std::size_t size);
 
     /**
      * @brief The layout of the KTX2 file whose first @p size bytes are
      *        @p bytes (at least @ref ktx2_index_size of its level count), or
      *        @c std::nullopt when they are not a whole KTX2 header and index.
      */
-    std::optional<ktx2_layout> read_ktx2_layout(const std::byte* bytes, std::size_t size);
+    ALPHA_API std::optional<ktx2_layout> read_ktx2_layout(const std::byte* bytes, std::size_t size);
 
     /**
      * @brief Whether a texture of @p layout can stream level by level: a
@@ -68,7 +70,7 @@ namespace assets
      *        extent gives, so any run of the smallest levels is one range of
      *        the file.
      */
-    bool ktx2_streamable(const ktx2_layout& layout);
+    ALPHA_API bool ktx2_streamable(const ktx2_layout& layout);
 
     /** @brief The bytes RGBA8 level @p level of a @p width by @p height texture holds. */
     constexpr std::uint64_t rgba8_level_bytes(std::uint32_t width, std::uint32_t height, std::uint32_t level) noexcept

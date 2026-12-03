@@ -13,6 +13,7 @@
 #include <memory>
 #include <utility>
 
+#include <core/export.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/ui/element.hpp>
 
@@ -46,7 +47,7 @@ namespace runtime
      * generically): a clone of the node leaves a populated one off, with a
      * warning (its registered @c uncopyable_reason).
      */
-    struct ui_element_component
+    struct ALPHA_API ui_element_component
     {
         /** @brief Empty component — owns and draws nothing. */
         ui_element_component() = default;

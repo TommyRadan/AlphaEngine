@@ -11,6 +11,7 @@
 #include <memory>
 
 #include <core/audio/audio_types.hpp>
+#include <core/export.hpp>
 #include <core/math/vec3.hpp>
 
 namespace core
@@ -41,7 +42,7 @@ namespace runtime
      * @c camera_component / @c mesh_component this component owns no
      * @c unique_ptr.
      */
-    struct audio_source_component
+    struct ALPHA_API audio_source_component
     {
         /** @brief How a source plays; see the field comments. */
         struct config

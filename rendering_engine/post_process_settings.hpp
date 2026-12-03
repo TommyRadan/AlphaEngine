@@ -11,6 +11,8 @@
 
 #include <string>
 
+#include <core/export.hpp>
+
 namespace rendering_engine
 {
     /** @brief Tonemap curve selected by @ref post_process_settings::tonemap. */
@@ -22,7 +24,7 @@ namespace rendering_engine
     };
 
     /** @brief The lowercase name of @p curve (`none`, `reinhard`, `aces`). */
-    const char* tonemap_curve_name(tonemap_curve curve) noexcept;
+    ALPHA_API const char* tonemap_curve_name(tonemap_curve curve) noexcept;
 
     /**
      * @brief Startup values of the post-processing chain, read once during rendering-engine init.

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <assets/vertex.hpp>
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/renderables/mesh_source.hpp>
@@ -27,7 +28,7 @@ namespace rendering_engine
     // sprite live on the material, the geometry here, and the placement on
     // the proxy of whoever owns the cloud. Every change uploads the points
     // again, as a private @ref mesh_asset the cloud alone draws.
-    struct point_cloud : public mesh_source
+    struct ALPHA_API point_cloud : public mesh_source
     {
         // The material is non-owning; it is typically a
         // @ref point_cloud_material (its pipeline must bake point topology)

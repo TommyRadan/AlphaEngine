@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <span>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 
 namespace rendering_engine::gpu
@@ -47,7 +48,7 @@ namespace rendering_engine::gpu
      * against that pass (the Vulkan pipeline) when the pass it is handed
      * changes, as it does when the swapchain is rebuilt. Main-thread only.
      */
-    struct overlay_renderer
+    struct ALPHA_API overlay_renderer
     {
         // Out-of-line virtual destructor: pins the vtable and typeinfo
         // to @c overlay_renderer.cpp.

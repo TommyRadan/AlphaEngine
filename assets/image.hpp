@@ -4,6 +4,7 @@
 #pragma once
 
 #include <assets/color.hpp>
+#include <core/export.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -23,7 +24,7 @@ namespace assets
      * image over a smaller one, assigning over an empty image, and
      * self-assignment are all safe.
      */
-    struct image
+    struct ALPHA_API image
     {
         image() = default;
 

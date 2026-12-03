@@ -13,6 +13,7 @@
 #include <optional>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/resources/range_allocator.hpp>
 
@@ -55,7 +56,7 @@ namespace rendering_engine
      * which must outlive the arena. Main-thread only, like the device's
      * uploads.
      */
-    class mesh_arena
+    class ALPHA_API mesh_arena
     {
     public:
         /** @brief Vertex bytes of an ordinary page. */

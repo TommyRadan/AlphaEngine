@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -46,7 +47,7 @@ namespace rendering_engine
     constexpr int point_shadow_face_count = 6;
 
     /// A colour render target and its colour attachment, sampleable once drawn.
-    struct color_target
+    struct ALPHA_API color_target
     {
         gpu::render_target target{};
         gpu::texture texture{};
@@ -69,7 +70,7 @@ namespace rendering_engine
      * depth of exactly the items, per-draw blocks and order the scene pass
      * shades (see @ref scene_view_data::depth_prepass).
      */
-    struct depth_prepass_source
+    struct ALPHA_API depth_prepass_source
     {
         /**
          * @brief Begins @p descriptor's pass on @p encoder, draws the
@@ -90,7 +91,7 @@ namespace rendering_engine
     /// @brief The uniform blocks of the scene's per-frame group, each a dynamic slot.
     constexpr size_t scene_frame_block_count = 3;
 
-    struct scene_view_data
+    struct ALPHA_API scene_view_data
     {
         // The per-frame layout the lit materials reserve slot 0 for.
         gpu::bind_group_layout frame_layout{};
@@ -122,7 +123,7 @@ namespace rendering_engine
      * @brief This frame's directional shadow: the cascade depth array and
      *        the fit the lit shaders sample it with.
      */
-    struct directional_shadow_data
+    struct ALPHA_API directional_shadow_data
     {
         // The depth 2D array, one layer per cascade, and the comparison
         // sampler the lit shaders read it through (sampler2DArrayShadow);
@@ -174,7 +175,7 @@ namespace rendering_engine
      *        the view's shadowed point and spot lights were rendered into,
      *        and which packed local light each tile set belongs to.
      */
-    struct local_shadow_data
+    struct ALPHA_API local_shadow_data
     {
         // The depth atlas the tiles are rendered into; stable for the
         // producing pass's lifetime.
@@ -209,7 +210,7 @@ namespace rendering_engine
      *        the buffers the scene pass binds in its per-frame group for
      *        the lit materials.
      */
-    struct light_cluster_data
+    struct ALPHA_API light_cluster_data
     {
         // The grid's parameters (the LightClusterParams uniform block).
         gpu::buffer params{};
@@ -241,7 +242,7 @@ namespace rendering_engine
      * clears it (@ref clear) and the others load what the earlier ones
      * drew.
      */
-    struct view_output
+    struct ALPHA_API view_output
     {
         // The swapchain's target, or the render target the view renders to.
         gpu::render_target target{};

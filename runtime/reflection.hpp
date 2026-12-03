@@ -71,6 +71,7 @@
 #include <variant>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
@@ -103,7 +104,7 @@ namespace runtime
     };
 
     /** @brief The lower-case name of @p kind, for logs and tools. */
-    const char* field_kind_name(field_kind kind) noexcept;
+    ALPHA_API const char* field_kind_name(field_kind kind) noexcept;
 
     struct field_entry;
 
@@ -155,7 +156,7 @@ namespace runtime
     };
 
     /** @brief The value of the field named @p name in @p object, or @c nullptr. */
-    const field_value* find_field(const object_value& object, std::string_view name) noexcept;
+    ALPHA_API const field_value* find_field(const object_value& object, std::string_view name) noexcept;
 
     /** @brief One named value of an enumeration field. */
     struct enum_entry
@@ -174,7 +175,7 @@ namespace runtime
      * @ref applies_to. A @ref field_kind::handle field has no @ref get or
      * @ref set, only @ref copy.
      */
-    struct field_info
+    struct ALPHA_API field_info
     {
         std::string name;
         field_kind kind{field_kind::number};
@@ -267,7 +268,7 @@ namespace runtime
     };
 
     /** @brief Everything the registry knows about one type. */
-    struct type_info
+    struct ALPHA_API type_info
     {
         /** @brief The stable name files and tools refer to the type by. */
         std::string name;
@@ -879,7 +880,7 @@ namespace runtime
      * registration under a name already taken is rejected with an error and
      * leaves the first in place.
      */
-    struct type_registry
+    struct ALPHA_API type_registry
     {
         type_registry() = default;
         type_registry(const type_registry&) = delete;
@@ -1005,13 +1006,13 @@ namespace runtime
     };
 
     /** @brief The process-wide registry that scene files and tools read. */
-    type_registry& default_type_registry();
+    ALPHA_API type_registry& default_type_registry();
 
     /** @brief A registration function, as @ref REFLECT_TYPES declares one. */
     using type_registration = void (*)(type_registry& registry);
 
     /** @brief Runs @p registration against @ref default_type_registry; returns true (for a static initialiser). */
-    bool add_type_registration(type_registration registration);
+    ALPHA_API bool add_type_registration(type_registration registration);
 } // namespace runtime
 
 /**

@@ -46,6 +46,7 @@
 #include <utility>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
 namespace rendering_engine::gpu
@@ -54,13 +55,13 @@ namespace rendering_engine::gpu
     using shader_defines = std::vector<std::pair<std::string, std::string>>;
 
     /** @brief The lowercase name of @p target (`spirv`, `dxil`). */
-    std::string_view shader_target_name(shader_target target);
+    ALPHA_API std::string_view shader_target_name(shader_target target);
 
     /**
      * @brief The entry point an HLSL shader's @p stage starts at: @c vs_main,
      *        @c ps_main, @c gs_main, @c hs_main, @c ds_main or @c cs_main.
      */
-    std::string_view default_entry_point(shader_stage stage);
+    ALPHA_API std::string_view default_entry_point(shader_stage stage);
 
     /** @brief Options for @ref compile_hlsl_to_spirv. */
     struct shader_compile_options
@@ -106,14 +107,14 @@ namespace rendering_engine::gpu
      *         stage and DXC's diagnostics; the failure is also logged via
      *         @c LOG_ERR.
      */
-    std::vector<uint32_t>
+    ALPHA_API std::vector<uint32_t>
     compile_hlsl_to_spirv(std::string_view source, shader_stage stage, const shader_compile_options& options);
 
     /** @brief @ref compile_hlsl_to_spirv for @p target: SPIR-V, or a DXIL container in whole words. */
-    std::vector<uint32_t> compile_hlsl(std::string_view source,
-                                       shader_stage stage,
-                                       const shader_compile_options& options,
-                                       shader_target target);
+    ALPHA_API std::vector<uint32_t> compile_hlsl(std::string_view source,
+                                                 shader_stage stage,
+                                                 const shader_compile_options& options,
+                                                 shader_target target);
 
     /**
      * @brief Compile the HLSL library shader at @p path, which doubles as
@@ -131,15 +132,15 @@ namespace rendering_engine::gpu
      *         without runtime compilation, the build did not compile the
      *         variant.
      */
-    std::vector<uint32_t> compile_library_shader(std::string_view path,
-                                                 shader_stage stage,
-                                                 const shader_defines& defines = {},
-                                                 shader_target target = shader_target::spirv);
+    ALPHA_API std::vector<uint32_t> compile_library_shader(std::string_view path,
+                                                           shader_stage stage,
+                                                           const shader_defines& defines = {},
+                                                           shader_target target = shader_target::spirv);
 
     /** @brief @ref compile_library_shader for a @ref shader_variant. */
-    std::vector<uint32_t> compile_library_shader(const shader_variant& variant,
-                                                 shader_stage stage,
-                                                 shader_target target = shader_target::spirv);
+    ALPHA_API std::vector<uint32_t> compile_library_shader(const shader_variant& variant,
+                                                           shader_stage stage,
+                                                           shader_target target = shader_target::spirv);
 
     /**
      * @brief Whether a library shader compiles at run time; otherwise it
@@ -152,16 +153,16 @@ namespace rendering_engine::gpu
      * executable never loads the shader compiler. The unit tests and the
      * build-time compiler turn it on.
      */
-    void set_runtime_shader_compilation(bool enabled);
+    ALPHA_API void set_runtime_shader_compilation(bool enabled);
 
     /** @brief See @ref set_runtime_shader_compilation. */
-    bool runtime_shader_compilation();
+    ALPHA_API bool runtime_shader_compilation();
 
     /** @brief The name a variant record gives @p stage: "vertex", "fragment", "compute", ... */
-    std::string_view shader_stage_name(shader_stage stage);
+    ALPHA_API std::string_view shader_stage_name(shader_stage stage);
 
     /** @brief The stage @ref shader_stage_name gives @p name, or nothing when it names none. */
-    std::optional<shader_stage> shader_stage_from_name(std::string_view name);
+    ALPHA_API std::optional<shader_stage> shader_stage_from_name(std::string_view name);
 
     /**
      * @brief The key a variant of the library shader @p path is precompiled
@@ -170,10 +171,10 @@ namespace rendering_engine::gpu
      *        includes, so an edited shader or header never matches a stale
      *        build; and, for DXIL, the target.
      */
-    uint64_t precompiled_shader_key(std::string_view path,
-                                    shader_stage stage,
-                                    const shader_defines& defines,
-                                    shader_target target = shader_target::spirv);
+    ALPHA_API uint64_t precompiled_shader_key(std::string_view path,
+                                              shader_stage stage,
+                                              const shader_defines& defines,
+                                              shader_target target = shader_target::spirv);
 
     /**
      * @brief The library files a compile of @p path reads: @p path itself,
@@ -184,7 +185,7 @@ namespace rendering_engine::gpu
      * would pull in: a conservative answer to "does an edit of this file
      * affect that shader", which is what the debug hot reload asks.
      */
-    std::vector<std::string> shader_dependencies(std::string_view path);
+    ALPHA_API std::vector<std::string> shader_dependencies(std::string_view path);
 
     /**
      * @brief The directory the SPIR-V cache uses when
@@ -193,20 +194,20 @@ namespace rendering_engine::gpu
      *        first use, so call this before the first compile and before
      *        @ref shader_cache_directory.
      */
-    void set_default_shader_cache_directory(const std::filesystem::path& directory);
+    ALPHA_API void set_default_shader_cache_directory(const std::filesystem::path& directory);
 
     /**
      * @brief Point the SPIR-V cache at @p directory (created on demand),
      *        or disable it with an empty path. Takes precedence over the
      *        environment variable and the default location.
      */
-    void set_shader_cache_directory(const std::filesystem::path& directory);
+    ALPHA_API void set_shader_cache_directory(const std::filesystem::path& directory);
 
     /**
      * @brief The SPIR-V cache directory in effect, resolved on first use;
      *        empty when the cache is disabled.
      */
-    const std::filesystem::path& shader_cache_directory();
+    ALPHA_API const std::filesystem::path& shader_cache_directory();
 
     /** @brief Cache traffic since process start. */
     struct shader_cache_stats
@@ -217,5 +218,5 @@ namespace rendering_engine::gpu
         uint32_t misses{0};
     };
 
-    shader_cache_stats shader_cache_statistics();
+    ALPHA_API shader_cache_stats shader_cache_statistics();
 } // namespace rendering_engine::gpu
