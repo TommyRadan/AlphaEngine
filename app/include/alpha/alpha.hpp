@@ -25,6 +25,7 @@
  * - alpha/scripting.hpp — Lua behaviours
  * - alpha/math.hpp, alpha/log.hpp — math and the log
  * - alpha/version.hpp — the engine's version
+ * - alpha/deprecated.hpp — @c ALPHA_DEPRECATED
  */
 
 #pragma once
@@ -34,6 +35,7 @@
 #include <alpha/audio.hpp>
 #include <alpha/components.hpp>
 #include <alpha/debug_draw.hpp>
+#include <alpha/deprecated.hpp>
 #include <alpha/input.hpp>
 #include <alpha/log.hpp>
 #include <alpha/math.hpp>
