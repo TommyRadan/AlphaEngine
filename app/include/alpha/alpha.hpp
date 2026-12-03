@@ -24,6 +24,7 @@
  * - alpha/debug_draw.hpp — immediate-mode debug geometry
  * - alpha/scripting.hpp — Lua behaviours
  * - alpha/math.hpp, alpha/log.hpp — math and the log
+ * - alpha/version.hpp — the engine's version
  */
 
 #pragma once
@@ -43,3 +44,4 @@
 #include <alpha/scene.hpp>
 #include <alpha/scripting.hpp>
 #include <alpha/ui.hpp>
+#include <alpha/version.hpp>

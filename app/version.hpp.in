@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file version.hpp
+ * @brief The engine's version, written by the build from the version of the root @c project() (app/version.hpp.in).
+ *
+ * @par Stability
+ * Stable: changes only through deprecation (@c ALPHA_DEPRECATED), within a major version (app/CLAUDE.md).
+ *
+ * Part of the public API game code includes (alpha/alpha.hpp lists it all).
+ * The version is major.minor.patch. Within one major version a minor
+ * release keeps the stable part of the API source-compatible, and a patch
+ * release changes no API at all; app/CLAUDE.md has the policy.
+ *
+ * A game that needs at least some version says so in its build, with
+ * @c alpha_require_engine_version(<minimum>) after it adds the engine
+ * (cmake/engine_version.cmake), and its code can test for one as well:
+ * @code
+ * static_assert(ALPHA_VERSION_AT_LEAST(0, 1, 0), "this game needs AlphaEngine 0.1 or newer");
+ * @endcode
+ */
+
+#pragma once
+
+#include <compare>
+#include <cstdint>
+#include <string_view>
+
+/** @brief The engine's major version. */
+#define ALPHA_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+/** @brief The engine's minor version. */
+#define ALPHA_VERSION_MINOR @PROJECT_VERSION_MINOR@
+/** @brief The engine's patch version. */
+#define ALPHA_VERSION_PATCH @PROJECT_VERSION_PATCH@
+/** @brief The engine's version as text, @c "major.minor.patch". */
+#define ALPHA_VERSION_STRING "@PROJECT_VERSION_MAJOR@.@PROJECT_VERSION_MINOR@.@PROJECT_VERSION_PATCH@"
+
+/** @brief A version as one number that orders as the version does: major * 1000000 + minor * 1000 + patch. */
+#define ALPHA_MAKE_VERSION(x, y, z) (((x) * 1000000) + ((y) * 1000) + (z))
+/** @brief The engine's version as one number (@c ALPHA_MAKE_VERSION). */
+#define ALPHA_VERSION ALPHA_MAKE_VERSION(ALPHA_VERSION_MAJOR, ALPHA_VERSION_MINOR, ALPHA_VERSION_PATCH)
+/** @brief Whether the engine's version is @p x.@p y.@p z or newer; usable in @c #if and @c static_assert. */
+#define ALPHA_VERSION_AT_LEAST(x, y, z) (ALPHA_VERSION >= ALPHA_MAKE_VERSION(x, y, z))
+
+namespace alpha
+{
+    /** @brief A major.minor.patch version, ordered as versions are. */
+    struct version_number
+    {
+        std::uint32_t major_version{0};
+        std::uint32_t minor_version{0};
+        std::uint32_t patch_version{0};
+
+        friend constexpr auto operator<=>(const version_number&, const version_number&) = default;
+    };
+
+    /** @brief The version of the engine the game compiles against. */
+    inline constexpr version_number engine_version{ALPHA_VERSION_MAJOR, ALPHA_VERSION_MINOR, ALPHA_VERSION_PATCH};
+
+    /** @brief The version of the engine the game compiles against, as text. */
+    inline constexpr std::string_view engine_version_string{ALPHA_VERSION_STRING};
+} // namespace alpha
