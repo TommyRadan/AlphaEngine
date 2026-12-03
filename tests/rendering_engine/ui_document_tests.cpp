@@ -24,6 +24,12 @@ namespace
         return std::abs(a.x - b.x) < 1e-3f && std::abs(a.y - b.y) < 1e-3f;
     }
 
+    // A UI document of the sample games' content, copied into the test fixtures (tests/fixtures/sample_content/ui/).
+    std::filesystem::path sample_ui_path(const char* name)
+    {
+        return std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures" / "sample_content" / "ui" / name;
+    }
+
     ui::document parse(const std::string& text)
     {
         std::string error;
@@ -208,13 +214,13 @@ TEST_CASE("ui document: colours read and write as hex")
     CHECK_FALSE(ui::color_from_hex("#gg0000").has_value());
 }
 
-TEST_CASE("ui document: the content's UI documents read, and write back to the same text")
+TEST_CASE("ui document: the sample content's UI documents read, and write back to the same text")
 {
     for (const char* name : {"quit_button.ui.json", "scroll_view.ui.json"})
     {
         INFO(name);
         // A save writes LF line endings; git may check the file out with CRLF.
-        std::string text = tests::read_file(std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "content" / "ui" / name);
+        std::string text = tests::read_file(sample_ui_path(name));
         std::erase(text, '\r');
         const ui::document doc = parse(text);
         CHECK(ui::serialize_document(doc) == text);
@@ -247,7 +253,7 @@ namespace
 
     ui::document content_document(const char* name)
     {
-        return parse(tests::read_file(std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "content" / "ui" / name));
+        return parse(tests::read_file(sample_ui_path(name)));
     }
 } // namespace
 
