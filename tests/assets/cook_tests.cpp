@@ -394,6 +394,40 @@ TEST_CASE("cook: a project cooked into an archive holds the cooked content, whic
     CHECK(mount.exists(*texture));
 }
 
+TEST_CASE("cook: a project whose content holds no asset cooks into a manifest of none, loose or in an archive")
+{
+    for (const bool archive : {false, true})
+    {
+        CAPTURE(archive);
+        tests::temporary_directory source;
+        std::filesystem::create_directories(source.path() / "content");
+        source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Empty"})");
+
+        tests::temporary_directory output;
+        assets::cook_report report;
+        {
+            const tests::scoped_log_level quiet{core::logging::verbosity::error};
+            REQUIRE(
+                assets::cook_project(source.path(), output.path(), &report, assets::cook_options{.archive = archive}));
+        }
+        CHECK(report.ok());
+        CHECK(report.textures == 0);
+        CHECK(report.models == 0);
+        CHECK(report.copied == 0);
+
+        const std::filesystem::path content = output.path() / (archive ? "content.apak" : "content");
+        const nlohmann::json project = nlohmann::json::parse(tests::read_file(output.path() / "project.json"));
+        CHECK(project["content_root"] == core::os::path_to_utf8(content.filename()));
+        assets::asset_database cooked{content, false};
+        {
+            const tests::scoped_log_level quiet{core::logging::verbosity::error};
+            cooked.scan();
+        }
+        CHECK(cooked.cooked());
+        CHECK(cooked.records().empty());
+    }
+}
+
 TEST_CASE("cook: an asset that does not cook is reported, and the rest still cook")
 {
     tests::temporary_directory source;
