@@ -35,14 +35,14 @@ namespace
 
     // The shader-library path of the shader asset with @p guid_text: its
     // content path without the leading "shaders/", or @p fallback.
-    std::string shader_path(const runtime::engine_services& services, const char* guid_text, const char* fallback)
+    std::string shader_path(const alpha::engine_services& services, const char* guid_text, const char* fallback)
     {
-        const std::optional<core::guid> id = core::guid::parse(guid_text);
+        const std::optional<alpha::guid> id = alpha::guid::parse(guid_text);
         if (services.asset_database != nullptr && id.has_value())
         {
             if (const std::optional<std::string> path = services.asset_database->path_of(*id))
             {
-                const std::string_view prefix = rendering_engine::gpu::shader_library::asset_directory;
+                const std::string_view prefix = alpha::gpu::shader_library::asset_directory;
                 if (path->compare(0, prefix.size(), prefix) == 0)
                 {
                     return path->substr(prefix.size());
@@ -52,14 +52,14 @@ namespace
         return fallback;
     }
 
-    rendering_engine::material_template_descriptor rim_scroll_descriptor(const runtime::engine_services& services)
+    alpha::material_template_descriptor rim_scroll_descriptor(const alpha::engine_services& services)
     {
-        using rendering_engine::material_parameter_type;
-        rendering_engine::material_template_descriptor descriptor{};
+        using alpha::material_parameter_type;
+        alpha::material_template_descriptor descriptor{};
         descriptor.name = "rim_scroll";
         descriptor.vertex_shader.path = shader_path(services, shader_guid, shader_fallback_path);
         descriptor.fragment_shader.path = descriptor.vertex_shader.path;
-        descriptor.required_vertex_format = assets::vertex_format::position_uv_normal;
+        descriptor.required_vertex_format = alpha::vertex_format::position_uv_normal;
         descriptor.parameters = {
             {"base_color", material_parameter_type::float4, {0.8f, 0.8f, 0.8f, 1.0f}},
             {"rim_color", material_parameter_type::float4, {0.3f, 0.6f, 1.0f, 1.0f}},
@@ -67,7 +67,7 @@ namespace
             {"scroll_speed", material_parameter_type::float2, {0.25f, 0.0f, 0.0f, 0.0f}},
         };
         descriptor.keywords = {"USE_PATTERN", "SCROLL"};
-        descriptor.textures = {{"pattern", rendering_engine::gpu::texture_dimension::d2, "USE_PATTERN"}};
+        descriptor.textures = {{"pattern", alpha::gpu::texture_dimension::d2, "USE_PATTERN"}};
         // The variants the objects below use, compiled as the template
         // registers rather than on their first draw.
         descriptor.prewarm = {{"USE_PATTERN"}, {"USE_PATTERN", "SCROLL"}};
@@ -76,15 +76,15 @@ namespace
 
     // Keeps the objects' materials alive as long as the demo, and pulses
     // the rim colour of one of them by writing its parameter every frame.
-    struct rim_scroll_owner final : runtime::behavior
+    struct rim_scroll_owner final : alpha::behavior
     {
-        rendering_engine::material* add(std::unique_ptr<rendering_engine::material> material)
+        alpha::material* add(std::unique_ptr<alpha::material> material)
         {
             m_materials.push_back(std::move(material));
             return m_materials.back().get();
         }
 
-        void pulse(rendering_engine::material* material)
+        void pulse(alpha::material* material)
         {
             m_pulsing = material;
         }
@@ -95,41 +95,41 @@ namespace
             if (m_pulsing != nullptr)
             {
                 const float wave = 0.5f + 0.5f * std::sin(m_time * 2.0f);
-                (void)m_pulsing->set_vector("rim_color", core::math::vec4{1.0f, 0.3f + 0.5f * wave, 0.1f, 1.0f});
+                (void)m_pulsing->set_vector("rim_color", alpha::math::vec4{1.0f, 0.3f + 0.5f * wave, 0.1f, 1.0f});
             }
         }
 
     private:
-        std::vector<std::unique_ptr<rendering_engine::material>> m_materials;
-        rendering_engine::material* m_pulsing{nullptr};
+        std::vector<std::unique_ptr<alpha::material>> m_materials;
+        alpha::material* m_pulsing{nullptr};
         float m_time{0.0f};
     };
 } // namespace
 
 GAME_MODULE(custom_material_demo)
 {
-    rendering_engine::material_library& materials = services.renderer->materials();
+    alpha::material_library& materials = services.renderer->materials();
     if (materials.register_template(rim_scroll_descriptor(services)) == nullptr)
     {
         // Logged by the library, with the reason.
         return;
     }
 
-    runtime::node& demo = scene.create_node("custom_material_demo");
-    auto* owner = runtime::add_behavior<rim_scroll_owner>(demo);
+    alpha::node& demo = scene.create_node("custom_material_demo");
+    auto* owner = alpha::add_behavior<rim_scroll_owner>(demo);
     if (owner == nullptr)
     {
         return;
     }
-    std::shared_ptr<rendering_engine::texture_asset> pattern = services.assets->load_texture("textures/crate.png");
+    std::shared_ptr<alpha::texture_asset> pattern = services.assets->load_texture("textures/crate.png");
 
     // One object per instance: position, base colour, rim colour and power,
     // and whether it shows the pattern and scrolls it.
     struct object
     {
-        core::math::vec3 position;
-        assets::color base;
-        assets::color rim;
+        alpha::math::vec3 position;
+        alpha::color base;
+        alpha::color rim;
         float rim_power;
         bool pattern;
         bool scroll;
@@ -141,11 +141,11 @@ GAME_MODULE(custom_material_demo)
         {{6.0f, 2.25f, 0.0f}, {120, 220, 140, 255}, {40, 255, 120, 255}, 3.0f, false, false},
         {{6.0f, 4.5f, 0.0f}, {90, 90, 110, 255}, {255, 200, 60, 255}, 2.5f, true, true},
     };
-    auto sphere = services.assets->get_or_create_mesh(assets::mesh_generators::sphere{});
-    rendering_engine::material* pulsing = nullptr;
+    auto sphere = services.assets->get_or_create_mesh(alpha::mesh_generators::sphere{});
+    alpha::material* pulsing = nullptr;
     for (const object& spec : objects)
     {
-        rendering_engine::material* material = owner->add(materials.create_material("rim_scroll"));
+        alpha::material* material = owner->add(materials.create_material("rim_scroll"));
         (void)material->set_color("base_color", spec.base);
         (void)material->set_color("rim_color", spec.rim);
         (void)material->set_float("rim_power", spec.rim_power);
@@ -154,9 +154,9 @@ GAME_MODULE(custom_material_demo)
             (void)material->set_texture("pattern", pattern);
         }
         (void)material->set_keyword("SCROLL", spec.scroll);
-        runtime::node& ball = scene.create_node({}, &demo);
+        alpha::node& ball = scene.create_node({}, &demo);
         ball.transform.set_position(spec.position);
-        ball.add_component(runtime::mesh_component{material, sphere});
+        ball.add_component(alpha::mesh_component{material, sphere});
         pulsing = material;
     }
     owner->pulse(pulsing);
