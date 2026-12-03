@@ -38,3 +38,6 @@ imgui.ini
 # Claude Code: per-user settings and agent worktrees (the shared .claude/ files are committed)
 .claude/settings.local.json
 .claude/worktrees/
+
+# Logs the CI consumer job writes at the checkout root, also when its steps run locally
+/consumer-*.log
