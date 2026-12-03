@@ -18,24 +18,32 @@
 #include <core/event.hpp>
 #include <core/export.hpp>
 #include <core/subscription.hpp>
+#include <core/type_key.hpp>
 
 namespace core
 {
     namespace detail
     {
-        /** @brief Hands out the next event-type index; see @ref event_type_index. Thread-safe. */
-        ALPHA_API std::uint32_t next_event_type_index() noexcept;
+        /**
+         * @brief The event-type index of the type @p key names, handed out
+         *        the first time any binary asks for it. Thread-safe.
+         */
+        ALPHA_API std::uint32_t event_type_index(type_key key);
 
         /**
          * @brief A dense, process-wide index for event type @p E, assigned
          *        the first time the type is used. The bus keeps its
          *        per-type listener storage in a vector indexed by it, so
          *        finding the listeners of an event is one array access.
+         *
+         * The engine hands the index out by the type's @ref type_key, so
+         * the engine library and the game code built on it agree on it;
+         * the static here caches it per binary.
          */
         template<typename E>
         std::uint32_t event_type_index() noexcept
         {
-            static const std::uint32_t index = next_event_type_index();
+            static const std::uint32_t index = event_type_index(type_key_of<E>());
             return index;
         }
     } // namespace detail

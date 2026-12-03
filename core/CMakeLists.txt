@@ -36,6 +36,8 @@ target_sources(alpha_core PRIVATE
     time.hpp
     timer.cpp
     timer.hpp
+    type_key.cpp
+    type_key.hpp
     tween.hpp
     version.cpp
     version.hpp

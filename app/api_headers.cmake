@@ -69,6 +69,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/string_id.hpp
     core/subscription.hpp
     core/time.hpp
+    core/type_key.hpp
     core/vfs/async_io.hpp
     platform/window.hpp
     platform/window_settings.hpp

@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include <atomic>
 #include <cstddef>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
 
-std::uint32_t core::detail::next_event_type_index() noexcept
+std::uint32_t core::detail::event_type_index(type_key key)
 {
-    static std::atomic<std::uint32_t> next{0};
-    return next.fetch_add(1, std::memory_order_relaxed);
+    // The one table of event-type indices in the process: the engine's.
+    static std::mutex mutex;
+    static std::unordered_map<type_key, std::uint32_t> indices;
+    const std::lock_guard<std::mutex> lock{mutex};
+    return indices.try_emplace(key, static_cast<std::uint32_t>(indices.size())).first->second;
 }
 
 core::event_bus::event_bus() : m_self{std::make_shared<event_bus*>(this)} {}

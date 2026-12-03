@@ -33,6 +33,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/type_key.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -434,11 +435,13 @@ namespace rendering_engine
         }
 
     private:
-        // One name's value: its type (fixed by the first publish), its
-        // storage, and the clear generation it was last published in.
+        // One name's value: its type (fixed by the first publish; by key,
+        // since an engine pass and a game module's pass name the same type
+        // from different binaries), its storage, and the clear generation it
+        // was last published in.
         struct slot
         {
-            std::type_index type;
+            core::type_key type;
             std::size_t size{0};
             std::unique_ptr<std::byte[]> storage;
             uint64_t generation{0};

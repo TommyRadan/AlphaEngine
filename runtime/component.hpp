@@ -49,6 +49,7 @@
 #include <core/export.hpp>
 #include <core/log.hpp>
 #include <core/pool.hpp>
+#include <core/type_key.hpp>
 
 namespace runtime
 {
@@ -60,7 +61,9 @@ namespace runtime
 
     namespace detail
     {
-        // Hands @p type the next free component type id; see component_type_id.
+        // The component type id of @p type: the one handed out when any
+        // binary first named the type (by its core::type_key), else the
+        // next free one; see component_type_id.
         ALPHA_API uint32_t register_component_type(std::type_index type);
     } // namespace detail
 
@@ -73,6 +76,10 @@ namespace runtime
      * array lookup rather than a search. Thread-safe; stable for the life of
      * the process, but not across runs (it follows the order types are first
      * used), so it is never saved.
+     *
+     * The engine hands the id out by the type's @ref core::type_key, so the
+     * engine library and the game code built on it agree on it; the static
+     * here caches it per binary.
      */
     template<typename C>
     uint32_t component_type_id() noexcept
@@ -86,6 +93,14 @@ namespace runtime
      *        for an id no type has been given.
      */
     ALPHA_API std::type_index component_type_info(uint32_t id);
+
+    /**
+     * @brief The @ref core::type_key of the type a @ref component_type_id
+     *        stands for, or a zero key for an id no type has been given.
+     *        What to compare a component type by: a @c std::type_index
+     *        from another binary may compare unequal for the same type.
+     */
+    ALPHA_API core::type_key component_type_key(uint32_t id);
 
     /**
      * @brief The update orders of the engine's component types with update
