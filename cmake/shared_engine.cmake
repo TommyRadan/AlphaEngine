@@ -115,6 +115,9 @@ endforeach()
 # follow on the link line for their links alone, and add no object of
 # their own, since the objects already define everything they hold.
 set_target_properties(alpha_engine_shared PROPERTIES OUTPUT_NAME AlphaEngine)
+# The name alpha_add_game() copies the DLL by, which an installed package's
+# imported target carries as well (cmake/install_package.cmake).
+add_library(AlphaEngine::engine_shared ALIAS alpha_engine_shared)
 foreach(module IN LISTS ALPHAENGINE_MODULES)
     target_sources(alpha_engine_shared PRIVATE $<TARGET_OBJECTS:${module}>)
 endforeach()
