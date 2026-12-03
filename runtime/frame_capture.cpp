@@ -5,6 +5,7 @@
 
 #include <runtime/frame_capture.hpp>
 
+#include <alpha/config.hpp>
 #include <assets/png_encode.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -16,6 +17,10 @@
 #include <rendering_engine/resources/texture_streamer.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/scheduler.hpp>
+
+#if ALPHA_WITH_SCRIPTING
+#include <runtime/scripting/script_host.hpp>
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -62,7 +67,8 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                                          const rendering_engine::streaming_stats& streaming,
                                          const scheduler& systems,
                                          const core::time& clock,
-                                         double render_ms)
+                                         double render_ms,
+                                         [[maybe_unused]] const script_host* scripts)
 {
     if (m_stats.is_open())
     {
@@ -144,6 +150,17 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                              {"pending_reads", streaming.pending_reads},
                              {"uploaded_bytes", streaming.uploaded_bytes},
                              {"transitions", streaming.transitions}};
+
+        // The Lua state's memory: the bytes it holds (garbage not yet
+        // collected included) and the blocks it has allocated since it came
+        // up, whose growth from one line to the next is the frame's count.
+#if ALPHA_WITH_SCRIPTING
+        if (scripts != nullptr)
+        {
+            const script_host::memory_stats script_memory = scripts->memory();
+            line["scripting"] = {{"bytes", script_memory.bytes}, {"allocations", script_memory.allocations}};
+        }
+#endif
 
         nlohmann::json stages = nlohmann::json::object();
         const auto& stage_timings = systems.stage_timings();
