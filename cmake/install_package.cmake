@@ -155,8 +155,15 @@ install(TARGETS alpha_runner
 # The shared engine and SDL's shared library, their import libraries
 # (Windows) and DLLs beside them: a game carries the libraries beside its
 # executable (alpha_add_game() copies the DLLs; elsewhere the executable's
-# RPATH names this directory).
+# RPATH names this directory). The shared engine's own RPATH is its
+# directory, where it finds SDL: an executable's RUNPATH covers only the
+# libraries it links itself, not theirs.
 if(ALPHAENGINE_SHARED)
+    if(APPLE)
+        set_target_properties(alpha_engine_shared PROPERTIES INSTALL_RPATH "@loader_path")
+    elseif(UNIX)
+        set_target_properties(alpha_engine_shared PROPERTIES INSTALL_RPATH "$ORIGIN")
+    endif()
     install(TARGETS alpha_engine_shared SDL3-shared
         EXPORT AlphaEngineTargets
         ARCHIVE DESTINATION "${alpha_package_library_dir}" COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL
