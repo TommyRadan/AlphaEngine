@@ -28,6 +28,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 namespace core::os
 {
     // -- Time ----------------------------------------------------------------
@@ -38,7 +39,7 @@ namespace core::os
      * (@c localtime_s on Windows, @c localtime_r elsewhere).
      * @return false, leaving @p out untouched, when the conversion fails.
      */
-    bool local_time(std::time_t when, std::tm& out);
+    ALPHA_API bool local_time(std::time_t when, std::tm& out);
 
     // -- Paths ---------------------------------------------------------------
 
@@ -51,17 +52,17 @@ namespace core::os
      * meaning on Windows, where a narrow @c std::filesystem::path would be
      * read in the ANSI code page.
      */
-    std::filesystem::path utf8_path(std::string_view utf8);
+    ALPHA_API std::filesystem::path utf8_path(std::string_view utf8);
 
     /** @brief The UTF-8 spelling of @p path, the inverse of @ref utf8_path. */
-    std::string path_to_utf8(const std::filesystem::path& path);
+    ALPHA_API std::string path_to_utf8(const std::filesystem::path& path);
 
     /**
      * @brief The UTF-8 spelling of @p path with generic ('/') separators:
      *        what @c generic_string() gives, without its trip through the
      *        ANSI code page on Windows.
      */
-    std::string generic_path_to_utf8(const std::filesystem::path& path);
+    ALPHA_API std::string generic_path_to_utf8(const std::filesystem::path& path);
 
     /**
      * @brief Whether the platform's filesystems compare paths without regard
@@ -81,7 +82,7 @@ namespace core::os
     // -- Environment ---------------------------------------------------------
 
     /** @brief The value of the environment variable @p name, or @c std::nullopt when it is unset. */
-    std::optional<std::string> environment_variable(const char* name);
+    ALPHA_API std::optional<std::string> environment_variable(const char* name);
 
     // -- Files ---------------------------------------------------------------
 

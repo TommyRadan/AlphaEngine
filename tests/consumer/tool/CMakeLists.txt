@@ -17,7 +17,7 @@
 #                              AlphaEngine::Engine
 #
 # The parent adds this directory in the tools configurations (Debug,
-# Development) of the static engine only.
+# Development), against the static or the shared engine.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/tool")
 
 add_library(consumer_tool STATIC src/consumer_tool.cpp src/consumer_tool.hpp)

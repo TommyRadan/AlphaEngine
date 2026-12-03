@@ -1512,11 +1512,12 @@ jobs:
   # (CONSUMER_FIND_PACKAGE; the source tree's cmake/AlphaEngineConfig.cmake
   # adds it); the package job builds the same games against an installed
   # package.
-  # One more Linux entry builds in Development, a tools configuration,
+  # Two more Linux entries build in Development, a tools configuration,
   # where tests/consumer/ also builds a tool through the engine's tools
-  # contract (AlphaEngine::tools, AlphaEngine::imgui), and runs its unit
+  # contract (AlphaEngine::tools, AlphaEngine::imgui), and run its unit
   # tests, which link the tools API without AlphaEngine::Engine, and its
-  # executable on the Lua game.
+  # executable on the Lua game, once against the static engine and once
+  # against the shared one.
   # ---------------------------------------------------------------------------
   consumer:
     name: consumer (${{ matrix.name }})
@@ -1591,6 +1592,18 @@ jobs:
             launcher: xvfb-run -a
             configuration: Development
             tool: true
+            games: lua native
+          # The same against the shared engine: the tool links and runs on
+          # what the library exports, which fails the link on a function a
+          # tool calls that the library does not export.
+          - name: linux-gcc-tools-shared
+            os: ubuntu-24.04
+            generator: Ninja
+            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DALPHAENGINE_SHARED=ON
+            launcher: xvfb-run -a
+            configuration: Development
+            tool: true
+            shared: true
             games: lua native
           # The same games against the shared engine (ALPHAENGINE_SHARED):
           # each executable loads AlphaEngine.dll / libAlphaEngine.so /
@@ -1767,6 +1780,11 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
+          if [ "${{ matrix.shared }}" = "true" ]; then
+            for executable in alpha_consumer_tool alpha_consumer_tool_tests; do
+              ldd "build-consumer/bin/tool/${executable}" | grep 'libAlphaEngine\.so => '
+            done
+          fi
           build-consumer/bin/tool/alpha_consumer_tool_tests
           ${{ matrix.launcher }} build-consumer/bin/tool/alpha_consumer_tool \
             --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee consumer-tool.log

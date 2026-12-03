@@ -12,7 +12,8 @@
 #   native_game/  a game module in C++ against the public API (src/)
 #
 # and a tool built through the engine's tools contract, as an editor is,
-# in the tools configurations (Debug, Development) of the static engine:
+# in the tools configurations (Debug, Development) of the static or the
+# shared engine:
 #
 #   tool/         a runtime::tool against AlphaEngine::tools, its
 #                 executable (alpha_add_game(... NO_MAIN)) running the Lua
@@ -131,12 +132,11 @@ if("scripting" IN_LIST ALPHAENGINE_FEATURES)
     add_subdirectory(lua_game)
 endif()
 add_subdirectory(native_game)
-# The tool, in a single-config build of a tools configuration against the
-# static engine, the one form a tool builds against (AlphaEngine::tools),
-# with the tools and, for the Lua game's project it runs, scripting; and
-# only from the engine's sources, since an installed package
-# (CONSUMER_FIND_PACKAGE) carries no tools contract.
-if(consumer_build_type MATCHES "^(Debug|Development)$" AND NOT ALPHAENGINE_SHARED
+# The tool, in a single-config build of a tools configuration, against
+# the static or the shared engine, with the tools and, for the Lua game's
+# project it runs, scripting; and only from the engine's sources, since an
+# installed package (CONSUMER_FIND_PACKAGE) carries no tools contract.
+if(consumer_build_type MATCHES "^(Debug|Development)$"
    AND "tools" IN_LIST ALPHAENGINE_FEATURES AND "scripting" IN_LIST ALPHAENGINE_FEATURES
    AND (NOT CONSUMER_FIND_PACKAGE OR TARGET alpha_tools_api))
     foreach(target IN ITEMS AlphaEngine::tools AlphaEngine::imgui)

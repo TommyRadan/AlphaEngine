@@ -5,6 +5,7 @@
 
 #include <memory>
 
+#include <core/export.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
 namespace rendering_engine
@@ -32,7 +33,7 @@ namespace rendering_engine::debug_draw
      * The renderer creates one in tools builds; the editor's Helpers panel
      * shows and hides it.
      */
-    struct infinite_grid
+    struct ALPHA_API infinite_grid
     {
         /**
          * @brief A grid drawn through @p owner.

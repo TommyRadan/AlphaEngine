@@ -46,6 +46,7 @@
 #include <memory>
 #include <vector>
 
+#include <core/export.hpp>
 #include <platform/window.hpp>
 
 namespace core
@@ -90,7 +91,7 @@ namespace runtime
     };
 
     /** @brief @p mode's name: "play", "pause" or "edit". */
-    const char* play_mode_name(play_mode mode) noexcept;
+    ALPHA_API const char* play_mode_name(play_mode mode) noexcept;
 
     /**
      * @brief The play mode of a game's clock (see @ref play_mode).
@@ -99,7 +100,7 @@ namespace runtime
      * may also change through it; @ref mode reads edit while edit mode is
      * set, and otherwise play or pause by the clock.
      */
-    class play_state
+    class ALPHA_API play_state
     {
     public:
         /** @brief Drives @p clock, which must outlive this object; starts as the clock stands. */
@@ -236,7 +237,7 @@ namespace runtime
      * Made by the engine, which it outlives no longer than the tools it
      * drives; handed to every @ref tool::init.
      */
-    class tool_context
+    class ALPHA_API tool_context
     {
     public:
         /** @brief The context of @p owner, whose clock @ref set_play_mode drives. */
@@ -267,6 +268,12 @@ namespace runtime
          * @brief A new overlay renderer for a Dear ImGui context, made by the
          *        GPU device and not yet brought up; null when the device's
          *        backend has none (or in a build without the tools).
+         *
+         * The renderer draws the current ImGui context of the ImGui the
+         * engine links. With the shared engine that is the library's own
+         * copy, apart from the one a tool links through
+         * @c AlphaEngine::imgui, so the overlay draws only with the static
+         * engine.
          */
         std::unique_ptr<rendering_engine::gpu::overlay_renderer> create_overlay_renderer() const;
 
