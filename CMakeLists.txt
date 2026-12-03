@@ -52,7 +52,8 @@ project(AlphaEngine C CXX)
 #
 #   AlphaEngine::Engine   the public API (<alpha/...>) and everything it
 #                         needs to link, the precompiled shader variants
-#                         among it
+#                         among it: the engine's static libraries, or with
+#                         ALPHAENGINE_SHARED the one shared library
 #   AlphaEngine::cook     alpha_cook, the cook step's tool
 #   AlphaEngine::shaderc  alpha_shaderc, the build's shader compiler
 #
@@ -65,6 +66,11 @@ option(ALPHAENGINE_BUILD_TESTS "Build the unit tests (alpha_tests)" ${PROJECT_IS
 option(ALPHAENGINE_BUILD_SAMPLES
     "Build the stock executables (AlphaEngine, AlphaEditor) with the native sample's game modules"
     ${PROJECT_IS_TOP_LEVEL})
+# ALPHAENGINE_SHARED builds the engine as one shared library
+# (AlphaEngine.dll, libAlphaEngine.so, libAlphaEngine.dylib) that
+# AlphaEngine::Engine and the stock executables link, in place of the
+# static modules; see cmake/shared_engine.cmake.
+option(ALPHAENGINE_SHARED "Build the engine as one shared library that games link" OFF)
 
 # ImGui's Metal backend, which the Metal backend's overlay draws through,
 # is Objective-C++; nothing of the engine's own is.
@@ -250,6 +256,9 @@ add_library(alpha_editor STATIC)
 add_library(alpha_app STATIC)
 add_library(alpha_runner OBJECT)
 add_library(alpha_editor_runner OBJECT)
+if(ALPHAENGINE_SHARED)
+    add_library(alpha_engine_shared SHARED)
+endif()
 if(ALPHAENGINE_BUILD_TESTS)
     add_executable(alpha_tests EXCLUDE_FROM_ALL)
 endif()
@@ -389,6 +398,9 @@ endfunction()
 set(ALPHAENGINE_TARGETS
     alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app
     alpha_runner alpha_editor_runner alpha_cook alpha_shaderc)
+if(ALPHAENGINE_SHARED)
+    list(APPEND ALPHAENGINE_TARGETS alpha_engine_shared)
+endif()
 # The targets among them built on the public API alone, as game code is:
 # the runners, whose main() a game's executable links.
 set(ALPHAENGINE_GAME_TARGETS alpha_runner alpha_editor_runner)
@@ -470,8 +482,9 @@ add_subdirectory(shaders)
 target_link_libraries(alpha_rhi PRIVATE shader_registry)
 # The precompiled shader variants: the executables a project runs in link
 # the table the build compiles (empty in the tools configurations) through
-# AlphaEngine::Engine, below, and the targets that always compile at run
-# time, the unit tests and the shader compiler itself, the empty one.
+# AlphaEngine::Engine, below, or the shared engine holds it, and the
+# targets that always compile at run time, the unit tests and the shader
+# compiler itself, the empty one.
 if(ALPHAENGINE_BUILD_TESTS)
     target_link_libraries(alpha_tests PRIVATE alpha_shader_table_none)
 endif()
@@ -481,16 +494,19 @@ target_compile_definitions(alpha_rhi PRIVATE
 
 # AlphaEngine::Engine, the target a game links: the application and the
 # public API (alpha_api: the <alpha/...> headers and the engine headers
-# they reach, and nothing else of the engine), the precompiled shader
-# variants (whose objects the executable must hold itself: an object
-# library's objects reach only a target that links it directly), C++20,
-# and the build settings the engine's libraries need their executable to
-# link with: libc++ under Clang (see alpha_target_settings) and the
-# sanitizers of ALPHAENGINE_SANITIZE.
+# they reach, and nothing else of the engine; the static modules, or the
+# shared engine with ALPHAENGINE_SHARED), the precompiled shader variants
+# (whose objects the executable must hold itself: an object library's
+# objects reach only a target that links it directly; the shared engine
+# holds them itself), C++20, and the build settings the engine's
+# libraries need their executable to link with: libc++ under Clang (see
+# alpha_target_settings) and the sanitizers of ALPHAENGINE_SANITIZE.
 add_library(alpha_engine INTERFACE)
 add_library(AlphaEngine::Engine ALIAS alpha_engine)
 target_link_libraries(alpha_engine INTERFACE alpha_api)
-target_sources(alpha_engine INTERFACE $<TARGET_OBJECTS:alpha_shader_table>)
+if(NOT ALPHAENGINE_SHARED)
+    target_sources(alpha_engine INTERFACE $<TARGET_OBJECTS:alpha_shader_table>)
+endif()
 target_compile_features(alpha_engine INTERFACE cxx_std_20)
 target_compile_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
 target_link_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
@@ -525,6 +541,17 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 #     libraries' own builds name them);
 #   - FETCHCONTENT_SOURCE_DIR_<NAME> (the name upper-cased) points the
 #     engine's own declaration at a local checkout, for an offline build.
+#
+# The shared engine (ALPHAENGINE_SHARED) compiles them with hidden
+# visibility, so it exports none of their symbols; CMP0063 applies the
+# preset to their static libraries whatever CMake version they declare.
+if(ALPHAENGINE_SHARED)
+    set(CMAKE_POLICY_DEFAULT_CMP0063 NEW)
+    set(CMAKE_C_VISIBILITY_PRESET hidden)
+    set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+    set(CMAKE_OBJCXX_VISIBILITY_PRESET hidden)
+    set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+endif()
 include(FetchContent)
 
 # SDL3 — fetched and built statically from source
@@ -1062,7 +1089,7 @@ if(ALPHAENGINE_BUILD_TESTS)
     alpha_system_includes(doctest::doctest)
 endif()
 
-# The export macro (see cmake/shared_engine.cmake).
+# The export macro, and the shared engine (see cmake/shared_engine.cmake).
 include(shared_engine)
 
 # Every module's sources and links are in place: add the include checks.

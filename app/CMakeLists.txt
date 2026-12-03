@@ -72,7 +72,9 @@ add_dependencies(alpha_app alpha_api_header_check)
 # are written at configure time, each only when its content changes, and
 # one whose header left the list is removed. alpha_api links alpha_app,
 # whose usage requirements (the third-party headers the engine's public
-# headers include, ALPHAENGINE_TOOLS) game code needs as well.
+# headers include, ALPHAENGINE_TOOLS) game code needs as well, or with
+# ALPHAENGINE_SHARED the shared engine, which carries the same usage
+# requirements (see cmake/shared_engine.cmake).
 set(alpha_api_forwarding_root ${CMAKE_CURRENT_BINARY_DIR}/api_include)
 foreach(header IN LISTS ALPHAENGINE_API_INTERNAL_HEADERS)
     set(alpha_api_forwarded ${PROJECT_SOURCE_DIR}/${header})
@@ -89,7 +91,11 @@ foreach(header IN LISTS alpha_api_forwarding_headers)
 endforeach()
 add_library(alpha_api INTERFACE)
 target_include_directories(alpha_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include ${alpha_api_forwarding_root})
-target_link_libraries(alpha_api INTERFACE alpha_app)
+if(ALPHAENGINE_SHARED)
+    target_link_libraries(alpha_api INTERFACE alpha_engine_shared)
+else()
+    target_link_libraries(alpha_api INTERFACE alpha_app)
+endif()
 
 # The runners: the entry points alpha_add_game() gives a game's executable
 # (see cmake/AlphaEngineGame.cmake), the game's (alpha_runner) and the
