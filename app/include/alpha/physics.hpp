@@ -5,6 +5,9 @@
  * @file physics.hpp
  * @brief Rigid bodies: the rigid-body and collider components and the physics world's queries.
  *
+ * @par Stability
+ * Unstable: may change in a minor release (app/CLAUDE.md).
+ *
  * Part of the public API game code includes (alpha/alpha.hpp lists it all).
  */
 
@@ -14,3 +17,11 @@
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/physics/physics_events.hpp>
 #include <runtime/physics/physics_world.hpp>
+
+namespace alpha
+{
+    using runtime::collider_component;
+    using runtime::rigidbody_component;
+    /// The physics world, its queries and events, and the body and collider settings.
+    namespace physics = runtime::physics;
+} // namespace alpha

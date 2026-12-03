@@ -5,9 +5,17 @@
  * @file scripting.hpp
  * @brief Lua: the scripted behaviour, @c runtime::lua_behavior.
  *
+ * @par Stability
+ * Unstable: may change in a minor release (app/CLAUDE.md).
+ *
  * Part of the public API game code includes (alpha/alpha.hpp lists it all).
  */
 
 #pragma once
 
 #include <runtime/scripting/lua_behavior.hpp>
+
+namespace alpha
+{
+    using runtime::lua_behavior;
+} // namespace alpha
