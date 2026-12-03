@@ -29,7 +29,20 @@
  *   place of meta files, so a reference by path or by GUID reaches the
  *   cooked file.
  * Only files an importer claims are content; anything else under the
- * source root (a glTF's .bin buffers, notes) is left out. Nothing is
+ * source root (a glTF's .bin buffers, notes) is left out.
+ *
+ * **The engine's content** (assets/engine_content.hpp) is cooked with the
+ * game's, but only what the game uses: an engine asset is kept when a
+ * scene, prefab, script, shader or model of the game names it, by its
+ * @c engine:/<path> or by its GUID; when a game script makes a UI label,
+ * which may draw with the default font (@ref default_font_path); when the
+ * cook is asked for it by name (@ref cook_options::engine_assets, for what
+ * a native game module loads); or when an engine asset kept already names
+ * it. A kept texture or model is cooked as the game's are; any other kept
+ * asset is copied to @c engine/<path> under the output, where the VFS reads
+ * @c engine:/<path> from the game's content root, so a cooked build needs
+ * no engine content directory of its own. The manifest lists the kept
+ * engine assets under their @c engine:/ paths and GUIDs. Nothing is
  * deleted from the output, so cook into a fresh directory to drop what an
  * earlier cook wrote.
  *
@@ -59,6 +72,8 @@ namespace assets
         std::size_t textures{0};
         std::size_t models{0};
         std::size_t copied{0};
+        /** @brief The engine's assets the cook kept (counted in the three above too), in path order. */
+        std::vector<std::string> engine_assets;
         /** @brief Source paths that could not be cooked, each with its reason logged. */
         std::vector<std::string> failed;
 
@@ -69,18 +84,7 @@ namespace assets
         }
     };
 
-    /**
-     * @brief Cooks the content under @p source_root into @p output_root (see
-     *        the file comment), creating it as needed.
-     *
-     * An asset that fails (an image that does not decode, a glTF that does
-     * not import) is logged and listed in @ref cook_report::failed; the rest
-     * still cook, and the manifest lists the failed asset with no cooked
-     * file. Reads files directly from disk, not through the VFS mounts.
-     */
-    cook_report cook_content(const std::filesystem::path& source_root, const std::filesystem::path& output_root);
-
-    /** @brief How @ref cook_project writes its output. */
+    /** @brief How @ref cook_content and @ref cook_project cook. */
     struct cook_options
     {
         /**
@@ -88,9 +92,40 @@ namespace assets
          *        archive the engine mounts (core/vfs/archive.hpp), instead of
          *        leaving it as the directory @c <output>/content; the
          *        project file's @c content_root then names the archive.
+         *        @ref cook_project only.
          */
         bool archive{false};
+
+        /**
+         * @brief The engine's content directory (assets/engine_content.hpp),
+         *        whose assets the game uses are cooked with it; none when
+         *        empty. Its missing meta files are written, as the content
+         *        root's are.
+         */
+        std::filesystem::path engine_root;
+
+        /**
+         * @brief Engine assets to keep though the game's content does not
+         *        name them, by @c engine:/<path>: what a native game module
+         *        loads. One the engine's content does not hold fails the
+         *        cook.
+         */
+        std::vector<std::string> engine_assets;
     };
+
+    /**
+     * @brief Cooks the content under @p source_root, with the engine assets
+     *        it uses from @ref cook_options::engine_root, into
+     *        @p output_root (see the file comment), creating it as needed.
+     *
+     * An asset that fails (an image that does not decode, a glTF that does
+     * not import) is logged and listed in @ref cook_report::failed; the rest
+     * still cook, and the manifest lists the failed asset with no cooked
+     * file. Reads files directly from disk, not through the VFS mounts.
+     */
+    cook_report cook_content(const std::filesystem::path& source_root,
+                             const std::filesystem::path& output_root,
+                             const cook_options& options = {});
 
     /**
      * @brief Cooks the project whose file is @p project (a @c project.json,

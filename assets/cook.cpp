@@ -8,8 +8,10 @@
 #include <cstddef>
 #include <exception>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -17,6 +19,7 @@
 #include <assets/asset_database.hpp>
 #include <assets/color.hpp>
 #include <assets/cooked_model.hpp>
+#include <assets/engine_content.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
@@ -90,9 +93,12 @@ namespace assets
                 pixels, space == "linear" ? color_space::linear : color_space::srgb, settings.value("mipmaps", true));
         }
 
-        // The model at @p source cooked to a cooked model; throws on failure.
+        // The model at @p source cooked to a cooked model, its image files
+        // named relative to @p source_root behind @p path_prefix; throws on
+        // failure.
         std::vector<std::byte> cook_model(const std::filesystem::path& source,
                                           const std::filesystem::path& source_root,
+                                          std::string_view path_prefix,
                                           const std::string& label,
                                           const nlohmann::json& settings)
         {
@@ -118,18 +124,135 @@ namespace assets
                     generate_lods(primitive.geometry);
                 }
             }
-            return write_cooked_model(document, source_root);
+            return write_cooked_model(document, source_root, path_prefix);
+        }
+
+        // Whether assets of @p importer can name other assets in their bytes.
+        bool can_reference(const std::string& importer)
+        {
+            return importer == "scene" || importer == "prefab" || importer == "script" || importer == "shader" ||
+                   importer == "model";
+        }
+
+        // Engine assets the engine loads on a game asset's behalf when its
+        // bytes hold the marker, though they do not name the asset.
+        struct implied_reference
+        {
+            std::string_view marker;
+            std::string_view asset;
+        };
+        constexpr implied_reference k_implied_references[] = {
+            // A script that makes a UI label draws with the default font
+            // when the label names none.
+            {"add_label", default_font_path},
+        };
+
+        // The engine assets (paths that start with @p lead) the game's
+        // assets in @p records use: named by path or by GUID in a game asset
+        // that can name others, implied by one (k_implied_references), asked
+        // for in @p requested, or used in turn by one of those. Unknown
+        // requests are added to @p unknown.
+        std::set<std::string> used_engine_assets(const asset_database& database,
+                                                 const std::string& lead,
+                                                 const std::vector<std::string>& requested,
+                                                 std::vector<std::string>& unknown)
+        {
+            std::vector<const asset_record*> engine_records;
+            for (const asset_record& record : database.records())
+            {
+                if (record.path.starts_with(lead))
+                {
+                    engine_records.push_back(&record);
+                }
+            }
+            std::set<std::string> used;
+            std::vector<const asset_record*> pending;
+            const auto use = [&](const asset_record& record)
+            {
+                if (used.insert(record.path).second)
+                {
+                    pending.push_back(&record);
+                }
+            };
+            const auto scan = [&](const asset_record& record)
+            {
+                if (!can_reference(record.importer))
+                {
+                    return;
+                }
+                const std::optional<std::filesystem::path> file = database.source_path(record.path);
+                std::string text;
+                if (!file.has_value() || !core::os::read_text_file(*file, text))
+                {
+                    return;
+                }
+                for (const asset_record* engine : engine_records)
+                {
+                    if (text.find(engine->path) != std::string::npos ||
+                        text.find(engine->guid.to_string()) != std::string::npos)
+                    {
+                        use(*engine);
+                    }
+                }
+                for (const implied_reference& implied : k_implied_references)
+                {
+                    if (text.find(implied.marker) != std::string::npos)
+                    {
+                        if (const asset_record* engine = database.find(implied.asset))
+                        {
+                            use(*engine);
+                        }
+                    }
+                }
+            };
+            for (const std::string& path : requested)
+            {
+                if (const asset_record* engine = path.starts_with(lead) ? database.find(path) : nullptr)
+                {
+                    use(*engine);
+                }
+                else
+                {
+                    LOG_ERR("cook: %s is not an asset of the engine's content", path.c_str());
+                    unknown.push_back(path);
+                }
+            }
+            for (const asset_record& record : database.records())
+            {
+                if (!record.path.starts_with(lead))
+                {
+                    scan(record);
+                }
+            }
+            while (!pending.empty())
+            {
+                const asset_record* record = pending.back();
+                pending.pop_back();
+                scan(*record);
+            }
+            return used;
         }
     } // namespace
 
-    cook_report cook_content(const std::filesystem::path& source, const std::filesystem::path& output_root)
+    cook_report cook_content(const std::filesystem::path& source,
+                             const std::filesystem::path& output_root,
+                             const cook_options& options)
     {
         cook_report report;
         // Absolute, so a model's image files, which import as paths beside
         // the model, are written relative to it.
         std::error_code absolute_ec;
         const std::filesystem::path source_root = std::filesystem::absolute(source, absolute_ec).lexically_normal();
+        std::filesystem::path engine_root;
+        if (!options.engine_root.empty())
+        {
+            engine_root = std::filesystem::absolute(options.engine_root, absolute_ec).lexically_normal();
+        }
         asset_database database{source_root};
+        if (!engine_root.empty())
+        {
+            database.add_root(std::string{engine_content_prefix}, engine_root, true);
+        }
         database.scan();
         if (database.cooked())
         {
@@ -137,19 +260,73 @@ namespace assets
                     core::os::path_to_utf8(source_root).c_str());
         }
 
-        std::vector<asset_record> records = database.records();
-        for (asset_record& record : records)
+        const std::string lead = std::string{engine_content_prefix} + ":/";
+        std::set<std::string> engine_used;
+        if (!database.cooked())
         {
-            const std::filesystem::path file = source_root / core::os::utf8_path(record.path);
+            engine_used = used_engine_assets(database, lead, options.engine_assets, report.failed);
+        }
+        else if (!options.engine_assets.empty())
+        {
+            LOG_WRN("cook: engine assets asked for by name are not added to content that is cooked already");
+        }
+
+        std::vector<asset_record> records;
+        for (const asset_record& record : database.records())
+        {
+            const bool engine = !database.cooked() && record.path.starts_with(lead);
+            if (engine && !engine_used.contains(record.path))
+            {
+                continue;
+            }
+            records.push_back(record);
+        }
+        // An engine asset the game overrides with its own engine/<path> is
+        // not cooked: the manifest gives it the override's cooked file, and
+        // the VFS reads the override's source by its engine:/<path>.
+        const auto override_of = [&](const asset_record& record) -> std::string
+        {
+            if (database.cooked() || !record.path.starts_with(lead))
+            {
+                return {};
+            }
+            std::string path = std::string{engine_content_prefix} + "/" + record.path.substr(lead.size());
+            return database.find(path) != nullptr ? path : std::string{};
+        };
+        // An engine asset the game overrides, by its index in records and
+        // the path of the game's override.
+        struct overridden_asset
+        {
+            std::size_t index;
+            std::string game_path;
+        };
+        std::vector<overridden_asset> overridden;
+        for (std::size_t index = 0; index < records.size(); ++index)
+        {
+            asset_record& record = records[index];
+            const bool engine = !database.cooked() && record.path.starts_with(lead);
+            if (std::string game_path = override_of(record); !game_path.empty())
+            {
+                LOG_INF("cook: %s is overridden by the game's %s", record.path.c_str(), game_path.c_str());
+                overridden.push_back(overridden_asset{index, std::move(game_path)});
+                report.engine_assets.push_back(record.path);
+                continue;
+            }
+            const std::optional<std::filesystem::path> source_file = database.source_path(record.path);
+            const std::filesystem::path file = source_file.value_or(source_root / core::os::utf8_path(record.path));
             const std::string& label = record.path;
             try
             {
                 if (record.importer == "texture" || record.importer == "model")
                 {
                     const bool texture = record.importer == "texture";
-                    const std::vector<std::byte> bytes = texture
-                                                             ? cook_texture(file, label, record.settings)
-                                                             : cook_model(file, source_root, label, record.settings);
+                    const std::vector<std::byte> bytes =
+                        texture ? cook_texture(file, label, record.settings)
+                                : cook_model(file,
+                                             engine ? engine_root : source_root,
+                                             engine ? engine_content_prefix : std::string_view{},
+                                             label,
+                                             record.settings);
                     if (bytes.empty())
                     {
                         report.failed.push_back(record.path);
@@ -167,12 +344,21 @@ namespace assets
                 }
                 else
                 {
-                    if (!copy_asset(file, output_root / core::os::utf8_path(record.path)))
+                    // An engine asset is copied to engine/<path>, where the
+                    // VFS reads engine:/<path> from the game's content root.
+                    const std::string copied =
+                        engine ? std::string{engine_content_prefix} + "/" + record.path.substr(lead.size())
+                               : record.path;
+                    if (!copy_asset(file, output_root / core::os::utf8_path(copied)))
                     {
                         report.failed.push_back(record.path);
                         continue;
                     }
                     ++report.copied;
+                }
+                if (engine)
+                {
+                    report.engine_assets.push_back(record.path);
                 }
             }
             catch (const std::exception& error)
@@ -182,14 +368,28 @@ namespace assets
             }
         }
 
+        std::unordered_map<std::string, std::string> cooked_by_path;
+        for (const asset_record& record : records)
+        {
+            cooked_by_path.emplace(record.path, record.cooked);
+        }
+        for (const overridden_asset& entry : overridden)
+        {
+            if (const auto game = cooked_by_path.find(entry.game_path); game != cooked_by_path.end())
+            {
+                records[entry.index].cooked = game->second;
+            }
+        }
+
         if (!write_asset_manifest(output_root / std::filesystem::path{asset_manifest_name}, records))
         {
             report.failed.emplace_back(asset_manifest_name);
         }
-        LOG_INF("cook: %zu textures, %zu models and %zu other assets from %s into %s%s",
+        LOG_INF("cook: %zu textures, %zu models and %zu other assets (%zu of them the engine's) from %s into %s%s",
                 report.textures,
                 report.models,
                 report.copied,
+                report.engine_assets.size(),
                 core::os::path_to_utf8(source_root).c_str(),
                 core::os::path_to_utf8(output_root).c_str(),
                 report.ok() ? "" : " (some failed)");
@@ -229,7 +429,7 @@ namespace assets
         }
         const std::filesystem::path source_root = file.parent_path() / core::os::utf8_path(content);
 
-        const cook_report cooked = cook_content(source_root, output_directory / "content");
+        const cook_report cooked = cook_content(source_root, output_directory / "content", options);
         if (report != nullptr)
         {
             *report = cooked;
