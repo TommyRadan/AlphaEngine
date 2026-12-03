@@ -2,13 +2,13 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 # The binding model's argument layout runs without a device and is built,
-# and unit-tested, on every platform; the backend itself on Apple platforms.
+# and unit-tested, on every platform; the backend itself with ALPHAENGINE_WITH_METAL (Apple platforms).
 target_sources(alpha_rhi PRIVATE
     mtl_argument_layout.cpp
     mtl_argument_layout.hpp
 )
 
-if(APPLE)
+if(ALPHAENGINE_WITH_METAL)
     target_sources(alpha_rhi PRIVATE
         mtl_command_encoder.cpp
         mtl_command_encoder.hpp

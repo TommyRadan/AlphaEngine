@@ -348,9 +348,13 @@ int main(int argc, char** argv)
     std::vector<compiled_variant> compiled;
     compiled.reserve(variants.size() * 2);
     bool failed = false;
-    // The code every variant is compiled to: SPIR-V, and on Windows DXIL as
-    // well, each under its own key.
-    std::vector<gpu::shader_target> targets{gpu::shader_target::spirv};
+    // The code every variant is compiled to, each under its own key: SPIR-V
+    // for the Vulkan and Metal backends, DXIL for the Direct3D 12 one, as
+    // the build has them.
+    std::vector<gpu::shader_target> targets;
+#if defined(ALPHAENGINE_SHADERC_SPIRV)
+    targets.push_back(gpu::shader_target::spirv);
+#endif
 #if defined(ALPHAENGINE_SHADERC_DXIL)
     targets.push_back(gpu::shader_target::dxil);
 #endif

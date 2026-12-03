@@ -47,6 +47,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/log.hpp>
@@ -904,6 +905,7 @@ namespace
                 { return c.has_private_mesh() ? "its mesh is a private upload, which cannot be shared" : ""; });
     }
 
+#if ALPHA_WITH_PHYSICS
     using runtime::collider_component;
     using runtime::rigidbody_component;
     namespace physics = runtime::physics;
@@ -1000,6 +1002,9 @@ namespace
         add_collider_field(collider, "layer", &collider_settings::layer);
     }
 
+#endif
+
+#if ALPHA_WITH_AUDIO
     using runtime::audio_source_component;
     using source_config = audio_source_component::config;
 
@@ -1101,6 +1106,8 @@ namespace
 
         registry.register_component<runtime::audio_listener_component>("audio_listener");
     }
+#endif
+
     using runtime::animator_component;
 
     // What an animator plays: the skeleton and clips of an imported model.
@@ -1136,9 +1143,15 @@ void runtime::register_component_types(type_registry& registry)
     register_camera(registry);
     register_light(registry);
     register_mesh(registry);
+    // The components of the optional features the build has; a scene
+    // file's component of one it lacks loads as a placeholder.
+#if ALPHA_WITH_PHYSICS
     register_rigidbody(registry);
     register_collider(registry);
+#endif
+#if ALPHA_WITH_AUDIO
     register_audio(registry);
+#endif
 
     registry.register_component<runtime::renderable_component>("renderable")
         .placeholder_reason([](const runtime::renderable_component& c) -> std::string

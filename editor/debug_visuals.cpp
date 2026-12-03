@@ -25,8 +25,11 @@
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/engine.hpp>
+
+#if ALPHA_WITH_PHYSICS
 #include <runtime/physics/physics_debug_draw.hpp>
 #include <runtime/physics/physics_world.hpp>
+#endif
 
 namespace editor
 {
@@ -153,10 +156,12 @@ namespace editor
         {
             debug_draw::axes(world, math::mat4{});
         }
+#if ALPHA_WITH_PHYSICS
         if (m_visuals.physics)
         {
             runtime::physics::draw_debug(*m_engine->physics, world);
         }
+#endif
         if (m_visuals.lights)
         {
             for (const rendering_engine::light_proxy_handle handle : world.enabled_lights())

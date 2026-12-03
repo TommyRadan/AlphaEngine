@@ -13,6 +13,12 @@
 
 #pragma once
 
+#include <alpha/config.hpp>
+
+#if !ALPHA_WITH_SCRIPTING
+#error "<alpha/scripting.hpp>: this build of the engine has no scripting (ALPHAENGINE_WITH_SCRIPTING is off)"
+#endif
+
 #include <runtime/scripting/lua_behavior.hpp>
 
 namespace alpha
