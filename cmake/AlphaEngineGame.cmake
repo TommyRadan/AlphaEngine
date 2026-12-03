@@ -107,6 +107,44 @@
 #
 # Everything else about the target (its output directory, compile options,
 # install rules) is the game's own to set on <name> after the call.
+#
+# The contract for tools. A tool — an editor such as AlphaEditor
+# (github.com/TommyRadan/AlphaEditor) — builds on the engine as a game
+# does, from add_subdirectory(), and plugs into its extension points for
+# tools (runtime/tool.hpp: runtime::tool, runtime::tool_context, installed
+# with app::application::add_tool before run()). It uses these names, and
+# nothing else of the engine's build:
+#
+# - AlphaEngine::tools, the tools API: the public API and every engine
+#   header by its path from the source root (<runtime/scene.hpp>), the
+#   engine's static modules and the build settings AlphaEngine::Engine
+#   carries (C++20, libc++ under Clang, the sanitizers of
+#   ALPHAENGINE_SANITIZE), so a target that links it alone, the tool's
+#   unit tests say, compiles and links as the engine does (registering no
+#   table of precompiled shader variants: it compiles at run time). It
+#   exists in the static form only: the shared engine (ALPHAENGINE_SHARED)
+#   exports the public API alone. The tool's library links it, and its
+#   executable is a game defined with alpha_add_game(... NO_MAIN) whose
+#   main() registers the tool.
+# - AlphaEngine::imgui, Dear ImGui and ImGuizmo with the
+#   ALPHAENGINE_HAS_IMGUI definition, in the tools configurations; nothing
+#   in the others.
+# - The tools gate: the ALPHAENGINE_TOOLS_ENABLED property of
+#   AlphaEngine::Engine and AlphaEngine::tools, a generator expression true
+#   in the configurations with the tools (Debug and Development), as in
+#     get_target_property(tools AlphaEngine::tools ALPHAENGINE_TOOLS_ENABLED)
+#     target_sources(my_tool PRIVATE $<${tools}:panels.cpp>)
+#   The engine's C++ code tests the ALPHAENGINE_TOOLS definition, which
+#   the tools API carries.
+# - alpha_target_settings(<target>), the engine's compiler settings for a
+#   first-party target: its warnings (-Wall -Wextra and the rest, /W4 on
+#   MSVC, errors with ALPHAENGINE_WARNINGS_AS_ERRORS), libc++ under Clang
+#   and the exported symbols of an executable outside Windows. A tool calls
+#   it to hold its code to the engine's warnings; what the code needs to
+#   compile and link comes with the contract targets alone.
+# - alpha_windows_manifest(<target>), the engine's manifest (UTF-8 as the
+#   process's code page) on an MSVC executable that alpha_add_game() does
+#   not define.
 
 # The Vulkan SDK's Khronos validation layer on Windows, which a tools build
 # of a game carries beside its executable: the manifest and the library it

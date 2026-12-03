@@ -75,6 +75,15 @@ project(AlphaEngine VERSION 0.1.0 LANGUAGES C CXX)
 #                         ALPHAENGINE_SHARED the one shared library
 #   AlphaEngine::cook     alpha_cook, the cook step's tool
 #   AlphaEngine::shaderc  alpha_shaderc, the build's shader compiler
+#   AlphaEngine::tools    the tools API, which a tool (an editor) builds
+#                         against: every engine header and the static
+#                         modules (static engine only)
+#   AlphaEngine::imgui    Dear ImGui and ImGuizmo, in the tools
+#                         configurations only
+#
+# with alpha_add_game(), alpha_require_engine_version(),
+# alpha_target_settings() and alpha_windows_manifest() as the functions;
+# cmake/AlphaEngineGame.cmake describes them all.
 #
 # ALPHAENGINE_BUILD_TESTS (the unit tests, alpha_tests) and
 # ALPHAENGINE_BUILD_SAMPLES (the stock executables AlphaEngine and
@@ -518,14 +527,14 @@ endforeach()
 
 # Embeds platform/windows/alpha_engine.manifest, which makes UTF-8 the
 # process's active code page, in an executable an MSVC build links (a
-# game's executable gets it from alpha_add_game()): the
-# linker merges a .manifest source into the manifest it generates. A path
+# game's executable gets it from alpha_add_game(); a tool's other
+# executables, its unit tests say, call this): the linker merges a .manifest source into the manifest it generates. A path
 # the engine converts itself goes through core::os's UTF-8 helpers on every
 # toolchain; the manifest covers the narrow-string file access left to the
 # C runtime and the third-party libraries.
 function(alpha_windows_manifest target)
     if(MSVC)
-        target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/platform/windows/alpha_engine.manifest)
+        target_sources(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/platform/windows/alpha_engine.manifest)
     endif()
 endfunction()
 set_property(GLOBAL PROPERTY ALPHAENGINE_WINDOWS_MANIFEST "${PROJECT_SOURCE_DIR}/platform/windows/alpha_engine.manifest")
@@ -595,22 +604,53 @@ target_link_libraries(alpha_rhi PRIVATE shader_registry)
 target_compile_definitions(alpha_rhi PRIVATE
     $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_SHADER_SOURCE_DIR="${PROJECT_SOURCE_DIR}/shaders">)
 
+# What code built on the engine compiles and links with, as the engine's
+# own targets do: C++20, libc++ under Clang (see alpha_target_settings)
+# and the sanitizers of ALPHAENGINE_SANITIZE, which the engine applies to
+# its own directory alone, so code built outside it (a game's, a tool's)
+# is instrumented with the same runtime. AlphaEngine::Engine and the tools
+# API carry it.
+add_library(alpha_build_settings INTERFACE)
+target_compile_features(alpha_build_settings INTERFACE cxx_std_20)
+target_compile_options(alpha_build_settings INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
+target_link_options(alpha_build_settings INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
+if(ALPHAENGINE_SANITIZE)
+    target_compile_options(alpha_build_settings INTERFACE
+        -fsanitize=${ALPHAENGINE_SANITIZE} -fno-omit-frame-pointer)
+    target_link_options(alpha_build_settings INTERFACE -fsanitize=${ALPHAENGINE_SANITIZE})
+endif()
+
 # AlphaEngine::Engine, the target a game links: the application and the
 # public API (alpha_api: the <alpha/...> headers and the engine headers
 # they reach, and nothing else of the engine; the static modules, or the
-# shared engine with ALPHAENGINE_SHARED), C++20, and the build settings
-# the engine's libraries need their executable to link with: libc++
-# under Clang (see alpha_target_settings) and the sanitizers of
-# ALPHAENGINE_SANITIZE.
+# shared engine with ALPHAENGINE_SHARED) and the build settings above.
 add_library(alpha_engine INTERFACE)
 add_library(AlphaEngine::Engine ALIAS alpha_engine)
-target_link_libraries(alpha_engine INTERFACE alpha_api)
-target_compile_features(alpha_engine INTERFACE cxx_std_20)
-target_compile_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
-target_link_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
-if(ALPHAENGINE_SANITIZE)
-    target_link_options(alpha_engine INTERFACE -fsanitize=${ALPHAENGINE_SANITIZE})
+target_link_libraries(alpha_engine INTERFACE alpha_api alpha_build_settings)
+
+# AlphaEngine::imgui, Dear ImGui and ImGuizmo as a tool draws with them:
+# in the tools configurations (Debug and Development) the imgui library
+# below and the ALPHAENGINE_HAS_IMGUI definition, and nothing in the
+# others, which never compile or link ImGui.
+add_library(alpha_imgui INTERFACE)
+add_library(AlphaEngine::imgui ALIAS alpha_imgui)
+target_link_libraries(alpha_imgui INTERFACE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
+target_compile_definitions(alpha_imgui INTERFACE $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
+
+# AlphaEngine::tools, the tools API (alpha_tools_api, app/CMakeLists.txt)
+# under its contract name. A tool reaches the engine's internals, which the
+# shared engine does not export, so it links the static modules, and the
+# contract target exists only in the static form (ALPHAENGINE_SHARED off).
+if(NOT ALPHAENGINE_SHARED)
+    add_library(AlphaEngine::tools ALIAS alpha_tools_api)
 endif()
+
+# The tools gate, which a game or a tool reads from either contract target
+# (get_target_property(<var> AlphaEngine::Engine ALPHAENGINE_TOOLS_ENABLED)):
+# a generator expression, true in the configurations with the tools (Debug
+# and Development).
+set_target_properties(alpha_engine alpha_tools_api PROPERTIES
+    ALPHAENGINE_TOOLS_ENABLED "${ALPHAENGINE_TOOLS_ENABLED}")
 # The engine's built-in content (assets/engine_content.hpp): a game reads
 # the directory from this property to install it beside its executable as
 # engine_content/, and passes it to alpha_cook's --engine-content.
