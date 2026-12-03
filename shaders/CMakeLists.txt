@@ -68,7 +68,6 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/shadow_skinned.hlsl
     passes/skybox.hlsl
     passes/taa_resolve.hlsl
-    passes/tint.hlsl
     passes/tonemap.hlsl
     passes/velocity.hlsl
     passes/volumetric_fog.hlsl
