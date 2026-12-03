@@ -249,6 +249,9 @@ TEST_CASE("physics: a world steps on the job pool it is given and starts no thre
     core::job_pool jobs;
     runtime::scene scene;
     scene.init();
+    // A thread an earlier test started may still be ending, so the count
+    // can fall while the world steps; a world that started a thread of its
+    // own would make it rise above the count taken here.
     const std::size_t before = thread_count();
 
     {
@@ -266,12 +269,12 @@ TEST_CASE("physics: a world steps on the job pool it is given and starts no thre
         for (int step = 0; step < 30; ++step)
         {
             world.step(k_step_seconds);
-            CHECK(thread_count() == before);
+            CHECK(thread_count() <= before);
         }
         world.quit();
     }
 
-    CHECK(thread_count() == before);
+    CHECK(thread_count() <= before);
     scene.quit();
 }
 #endif
