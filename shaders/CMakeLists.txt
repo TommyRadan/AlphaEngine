@@ -74,8 +74,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/volumetric_fog_upsample.hlsl
 )
 
-set(ALPHAENGINE_SHADER_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated/shaders)
-set(ALPHAENGINE_SHADER_BINDINGS_HEADER ${CMAKE_SOURCE_DIR}/rendering_engine/gpu/shader_bindings.hpp)
+set(ALPHAENGINE_SHADER_GENERATED_DIR ${PROJECT_BINARY_DIR}/generated/shaders)
+set(ALPHAENGINE_SHADER_BINDINGS_HEADER ${PROJECT_SOURCE_DIR}/rendering_engine/gpu/shader_bindings.hpp)
 set(ALPHAENGINE_SHADER_BINDINGS_HLSL ${ALPHAENGINE_SHADER_GENERATED_DIR}/include/bindings.hlsli)
 set(ALPHAENGINE_SHADER_REGISTRY_SOURCE ${ALPHAENGINE_SHADER_GENERATED_DIR}/shader_registry.cpp)
 
@@ -86,10 +86,10 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND}
         -DINPUT=${ALPHAENGINE_SHADER_BINDINGS_HEADER}
         -DOUTPUT=${ALPHAENGINE_SHADER_BINDINGS_HLSL}
-        -P ${CMAKE_SOURCE_DIR}/cmake/generate_shader_bindings.cmake
+        -P ${PROJECT_SOURCE_DIR}/cmake/generate_shader_bindings.cmake
     DEPENDS
         ${ALPHAENGINE_SHADER_BINDINGS_HEADER}
-        ${CMAKE_SOURCE_DIR}/cmake/generate_shader_bindings.cmake
+        ${PROJECT_SOURCE_DIR}/cmake/generate_shader_bindings.cmake
     COMMENT "Generating shaders/include/bindings.hlsli from shader_bindings.hpp"
     VERBATIM
 )
@@ -109,10 +109,10 @@ add_custom_command(
         "-DSHADER_KEYS=${shader_keys}"
         "-DSHADER_FILES=${shader_files}"
         -DOUTPUT=${ALPHAENGINE_SHADER_REGISTRY_SOURCE}
-        -P ${CMAKE_SOURCE_DIR}/cmake/embed_shaders.cmake
+        -P ${PROJECT_SOURCE_DIR}/cmake/embed_shaders.cmake
     DEPENDS
         ${shader_files}
-        ${CMAKE_SOURCE_DIR}/cmake/embed_shaders.cmake
+        ${PROJECT_SOURCE_DIR}/cmake/embed_shaders.cmake
     COMMENT "Embedding shaders/ into shader_registry.cpp"
     VERBATIM
 )
@@ -123,7 +123,7 @@ add_custom_command(
 # embedded_shaders(), so it carries no standard-library types across
 # the link.
 add_library(shader_registry STATIC ${ALPHAENGINE_SHADER_REGISTRY_SOURCE})
-target_include_directories(shader_registry PRIVATE ${CMAKE_SOURCE_DIR})
+target_include_directories(shader_registry PRIVATE ${PROJECT_SOURCE_DIR})
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     target_compile_options(shader_registry PRIVATE -stdlib=libc++)
 endif()
@@ -153,10 +153,10 @@ set_source_files_properties(${shader_files} PROPERTIES HEADER_FILE_ONLY ON)
 #    ALPHAENGINE_SHADER_CONTENT_ROOTS names, as the engine reads them from
 #    a project's, and the content shaders below are the files that rerun
 #    the step when they change.
-set(ALPHAENGINE_SHADER_CONTENT_ROOTS "${CMAKE_SOURCE_DIR}/content" CACHE STRING
+set(ALPHAENGINE_SHADER_CONTENT_ROOTS "${PROJECT_SOURCE_DIR}/content" CACHE STRING
     "The content roots whose shaders/ the precompiled shader variants read asset shaders from")
 set(ALPHAENGINE_CONTENT_SHADER_SOURCES
-    ${CMAKE_SOURCE_DIR}/content/shaders/demo/rim_scroll.hlsl
+    ${PROJECT_SOURCE_DIR}/content/shaders/demo/rim_scroll.hlsl
 )
 set(ALPHAENGINE_SHADER_VARIANTS ${CMAKE_CURRENT_SOURCE_DIR}/variants.json)
 set(ALPHAENGINE_PRECOMPILED_SHADERS_SOURCE ${ALPHAENGINE_SHADER_GENERATED_DIR}/precompiled_shaders_$<CONFIG>.cpp)
@@ -182,9 +182,9 @@ add_custom_command(
 # Object libraries, so the executable that links one holds the table's
 # definition ahead of alpha_rhi, which refers to it.
 add_library(alpha_shader_table OBJECT ${ALPHAENGINE_PRECOMPILED_SHADERS_SOURCE})
-target_include_directories(alpha_shader_table PRIVATE ${CMAKE_SOURCE_DIR})
-add_library(alpha_shader_table_none OBJECT ${CMAKE_SOURCE_DIR}/rendering_engine/gpu/precompiled_shaders_none.cpp)
-target_include_directories(alpha_shader_table_none PRIVATE ${CMAKE_SOURCE_DIR})
+target_include_directories(alpha_shader_table PRIVATE ${PROJECT_SOURCE_DIR})
+add_library(alpha_shader_table_none OBJECT ${PROJECT_SOURCE_DIR}/rendering_engine/gpu/precompiled_shaders_none.cpp)
+target_include_directories(alpha_shader_table_none PRIVATE ${PROJECT_SOURCE_DIR})
 foreach(target IN ITEMS alpha_shader_table alpha_shader_table_none)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
         target_compile_options(${target} PRIVATE -stdlib=libc++)

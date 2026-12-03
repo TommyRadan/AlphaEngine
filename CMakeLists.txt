@@ -126,7 +126,7 @@ if(ALPHAENGINE_SANITIZE)
     add_link_options(-fsanitize=${ALPHAENGINE_SANITIZE})
 endif()
 
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
 add_definitions(-DVERSION_MAJOR=0)
 add_definitions(-DVERSION_MINOR=0)
@@ -139,18 +139,18 @@ if(APPLE)
     set(CMAKE_OSX_SYSROOT ${MACOS_SDK_PATH})
 endif(APPLE)
 
-set(LIBRARY_OUTPUT_PATH ${CMAKE_SOURCE_DIR}/Binaries/)
-set(EXECUTABLE_OUTPUT_PATH ${CMAKE_SOURCE_DIR}/Binaries/)
+set(LIBRARY_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/Binaries/)
+set(EXECUTABLE_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/Binaries/)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_VERBOSE_MAKEFILE false)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-set(VENDOR_ROOT ${CMAKE_SOURCE_DIR}/vendor/)
+set(VENDOR_ROOT ${PROJECT_SOURCE_DIR}/vendor/)
 
 add_custom_target(build-time-make-directory ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory Binaries)
 
-include_directories(${CMAKE_SOURCE_DIR})
+include_directories(${PROJECT_SOURCE_DIR})
 
 # The engine modules, lowest layer first. Each is a static library whose
 # sources the per-directory CMakeLists.txt files contribute through
@@ -340,7 +340,7 @@ endforeach()
 # C runtime and the third-party libraries.
 function(alpha_windows_manifest target)
     if(MSVC)
-        target_sources(${target} PRIVATE ${CMAKE_SOURCE_DIR}/platform/windows/alpha_engine.manifest)
+        target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/platform/windows/alpha_engine.manifest)
     endif()
 endfunction()
 
@@ -385,11 +385,11 @@ add_subdirectory(tests)
 # source tree's content/ directory, so a freshly built binary runs the
 # showcase straight from the build output with no arguments. The demo
 # projects under projects/ run with --project projects/<name>.
-set(ALPHAENGINE_DEFAULT_PROJECT_FILE "${CMAKE_SOURCE_DIR}/projects/showcase/project.json")
+set(ALPHAENGINE_DEFAULT_PROJECT_FILE "${PROJECT_SOURCE_DIR}/projects/showcase/project.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ALPHAENGINE_DEFAULT_PROJECT_FILE}")
 file(READ "${ALPHAENGINE_DEFAULT_PROJECT_FILE}" ALPHAENGINE_DEFAULT_PROJECT)
 string(JSON ALPHAENGINE_DEFAULT_PROJECT SET "${ALPHAENGINE_DEFAULT_PROJECT}"
-    content_root "\"${CMAKE_SOURCE_DIR}/content\"")
+    content_root "\"${PROJECT_SOURCE_DIR}/content\"")
 file(GENERATE OUTPUT "$<TARGET_FILE_DIR:AlphaEngine>/project.json" CONTENT "${ALPHAENGINE_DEFAULT_PROJECT}\n")
 
 # Shaders — the HLSL sources under shaders/ are embedded into the
@@ -409,7 +409,7 @@ target_link_libraries(AlphaEditor PRIVATE alpha_shader_table)
 target_link_libraries(alpha_tests PRIVATE alpha_shader_table_none)
 target_link_libraries(alpha_shaderc PRIVATE alpha_shader_table_none)
 target_compile_definitions(alpha_rhi PRIVATE
-    $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_SHADER_SOURCE_DIR="${CMAKE_SOURCE_DIR}/shaders">)
+    $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_SHADER_SOURCE_DIR="${PROJECT_SOURCE_DIR}/shaders">)
 
 # Threads — the core worker pool (core/job_pool) uses std::thread. MSVC links its
 # threading support implicitly; on Linux this pulls in pthread.
@@ -517,7 +517,7 @@ target_link_libraries(alpha_rhi PRIVATE GPUOpen::VulkanMemoryAllocator)
 # properties apply to targets defined in the same directory).
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     set_source_files_properties(
-        ${CMAKE_SOURCE_DIR}/rendering_engine/gpu/backend/vulkan/vk_allocator.cpp
+        ${PROJECT_SOURCE_DIR}/rendering_engine/gpu/backend/vulkan/vk_allocator.cpp
         PROPERTIES COMPILE_OPTIONS "-Wno-nullability-completeness")
 endif()
 
@@ -713,7 +713,7 @@ target_link_libraries(alpha_world PRIVATE jolt_link_only)
 # directory, so the engine's warning flags skip Jolt's headers.
 alpha_system_include_options(ALPHAENGINE_JOLT_INCLUDE_OPTIONS ${joltphysics_SOURCE_DIR})
 set_source_files_properties(
-    ${CMAKE_SOURCE_DIR}/runtime/physics/physics_world.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/physics/physics_world.cpp
     PROPERTIES
         COMPILE_DEFINITIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_DEFINITIONS>"
         COMPILE_OPTIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_OPTIONS>;${ALPHAENGINE_JOLT_INCLUDE_OPTIONS}")
@@ -857,20 +857,20 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(sol2)
 
 set(ALPHAENGINE_SCRIPTING_SOURCES
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/asset_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/component_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/event_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/lua_behavior.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/material_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/physics_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/render_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/renderable_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/scene_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/script_debugger.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/script_host.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/ui_bindings.cpp
-    ${CMAKE_SOURCE_DIR}/runtime/scripting/world_bindings.cpp)
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/asset_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/component_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/event_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/lua_behavior.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/material_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/physics_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/render_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/renderable_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/scene_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/script_debugger.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/script_host.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/ui_bindings.cpp
+    ${PROJECT_SOURCE_DIR}/runtime/scripting/world_bindings.cpp)
 alpha_system_include_options(ALPHAENGINE_SCRIPTING_OPTIONS ${sol2_SOURCE_DIR}/include ${lua_SOURCE_DIR})
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     list(APPEND ALPHAENGINE_SCRIPTING_OPTIONS /bigobj)

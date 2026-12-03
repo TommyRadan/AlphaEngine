@@ -58,7 +58,7 @@ function(alpha_add_module_include_checks)
     get_property(include_roots GLOBAL PROPERTY ALPHA_INCLUDE_ROOTS)
 
     set(check_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_module_includes.cmake")
-    set(check_directory "${CMAKE_BINARY_DIR}/module_includes")
+    set(check_directory "${PROJECT_BINARY_DIR}/module_includes")
 
     foreach(module IN LISTS modules)
         # The modules this one sees: its direct links, then the PUBLIC
@@ -101,7 +101,7 @@ function(alpha_add_module_include_checks)
         set(stamp "${check_directory}/${module}.stamp")
         file(GENERATE OUTPUT "${config}" CONTENT
 "set(MODULE \"${module}\")
-set(SOURCE_ROOT \"${CMAKE_SOURCE_DIR}\")
+set(SOURCE_ROOT \"${PROJECT_SOURCE_DIR}\")
 set(VISIBLE \"${visible}\")
 set(OWNERS \"${owners}\")
 set(SOURCES \"${sources}\")

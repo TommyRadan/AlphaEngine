@@ -117,4 +117,4 @@ if(APPLE)
 endif()
 
 # The repository root, where a test finds the project files under projects/.
-target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
