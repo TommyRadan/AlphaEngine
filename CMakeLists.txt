@@ -21,7 +21,9 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT
     set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "The oldest macOS the build runs on")
 endif()
 
-project(AlphaEngine C CXX)
+# The engine's version, major.minor.patch: the version of the public API
+# (<alpha/version.hpp>, cmake/engine_version.cmake) and of the package.
+project(AlphaEngine VERSION 0.1.0 LANGUAGES C CXX)
 
 # The engine builds as the top-level project or as a subproject of a game,
 # which adds it with add_subdirectory() (a git submodule, say) and defines
@@ -178,9 +180,10 @@ endif()
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
-add_definitions(-DVERSION_MAJOR=0)
-add_definitions(-DVERSION_MINOR=0)
-add_definitions(-DVERSION_PATCH=1)
+include(engine_version)
+add_definitions(-DVERSION_MAJOR=${PROJECT_VERSION_MAJOR})
+add_definitions(-DVERSION_MINOR=${PROJECT_VERSION_MINOR})
+add_definitions(-DVERSION_PATCH=${PROJECT_VERSION_PATCH})
 
 if(APPLE)
     execute_process(COMMAND 
