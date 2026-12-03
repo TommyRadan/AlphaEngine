@@ -396,58 +396,71 @@ namespace
         sol::usertype<material_handle> type = types.new_usertype<material_handle>("material", sol::no_constructor);
         type["template"] =
             sol::readonly_property([](const material_handle& self) { return self.instance->get_template().name(); });
-        type["set"] = [](const material_handle& self, const std::string& name, const sol::object& value)
-        {
-            rendering_engine::material& material = *self.instance;
-            if (set_declared(material, name, value) || set_builtin(material, name, value))
+        type["set"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const material_handle& self, const std::string& name, const sol::object& value)
             {
-                return;
-            }
-            raise("material template '" + material.get_template().name() + "' has no parameter '" + name +
-                  "' that takes a " + kind_of(value));
-        };
-        type["get"] = [](const material_handle& self, const std::string& name) -> sol::optional<math::vec4>
-        {
-            const std::optional<math::vec4> value = self.instance->parameter(name);
-            if (!value.has_value())
+                rendering_engine::material& material = *self.instance;
+                if (set_declared(material, name, value) || set_builtin(material, name, value))
+                {
+                    return;
+                }
+                raise("material template '" + material.get_template().name() + "' has no parameter '" + name +
+                      "' that takes a " + kind_of(value));
+            });
+        type["get"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const material_handle& self, const std::string& name) -> sol::optional<math::vec4>
             {
-                return sol::nullopt;
-            }
-            return *value;
-        };
-        type["set_texture"] = [owner](const material_handle& self, const std::string& slot, const sol::object& value)
-        {
-            rendering_engine::material& material = *self.instance;
-            if (const standard_map* map = find_standard_map(material, slot))
+                const std::optional<math::vec4> value = self.instance->parameter(name);
+                if (!value.has_value())
+                {
+                    return sol::nullopt;
+                }
+                return *value;
+            });
+        type["set_texture"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [owner](const material_handle& self, const std::string& slot, const sol::object& value)
             {
-                (static_cast<rendering_engine::standard_material&>(material).*
-                 map->set)(texture_of(owner->services, value, map->space));
-                return;
-            }
-            if (!material.set_texture(slot, texture_of(owner->services, value, assets::color_space::srgb)))
+                rendering_engine::material& material = *self.instance;
+                if (const standard_map* map = find_standard_map(material, slot))
+                {
+                    (static_cast<rendering_engine::standard_material&>(material).*
+                     map->set)(texture_of(owner->services, value, map->space));
+                    return;
+                }
+                if (!material.set_texture(slot, texture_of(owner->services, value, assets::color_space::srgb)))
+                {
+                    raise("material template '" + material.get_template().name() + "' has no texture slot '" + slot +
+                          "'");
+                }
+            });
+        type["clear_texture"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const material_handle& self, const std::string& slot)
             {
-                raise("material template '" + material.get_template().name() + "' has no texture slot '" + slot + "'");
-            }
-        };
-        type["clear_texture"] = [](const material_handle& self, const std::string& slot)
-        {
-            rendering_engine::material& material = *self.instance;
-            if (const standard_map* map = find_standard_map(material, slot))
+                rendering_engine::material& material = *self.instance;
+                if (const standard_map* map = find_standard_map(material, slot))
+                {
+                    (static_cast<rendering_engine::standard_material&>(material).*map->set)(nullptr);
+                    return true;
+                }
+                return material.clear_texture(slot);
+            });
+        type["set_keyword"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const material_handle& self, const std::string& name, bool enabled)
             {
-                (static_cast<rendering_engine::standard_material&>(material).*map->set)(nullptr);
-                return true;
-            }
-            return material.clear_texture(slot);
-        };
-        type["set_keyword"] = [](const material_handle& self, const std::string& name, bool enabled)
-        {
-            if (!self.instance->set_keyword(name, enabled))
-            {
-                raise("material template '" + self.instance->get_template().name() + "' has no keyword '" + name + "'");
-            }
-        };
-        type["has_keyword"] = [](const material_handle& self, const std::string& name)
-        { return self.instance->has_keyword(name); };
+                if (!self.instance->set_keyword(name, enabled))
+                {
+                    raise("material template '" + self.instance->get_template().name() + "' has no keyword '" + name +
+                          "'");
+                }
+            });
+        type["has_keyword"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const material_handle& self, const std::string& name) { return self.instance->has_keyword(name); });
         type["opacity"] =
             sol::property([](const material_handle& self) { return self.instance->params().opacity; },
                           [](const material_handle& self, float value) { self.instance->set_opacity(value); });
@@ -500,15 +513,18 @@ void runtime::scripting::bind_materials(script_host::state& host)
     table["templates"] = [owner] { return sol::as_table(renderer_of(owner->services).materials().template_names()); };
 
     sol::usertype<node_ref> node_type = types["node"];
-    node_type["material"] = [](const node_ref& self) -> sol::optional<material_handle>
-    {
-        const auto* mesh = self.resolve().get_component<runtime::mesh_component>();
-        if (mesh == nullptr || mesh->owned_material() == nullptr)
-        {
-            return sol::nullopt;
-        }
-        return material_handle{mesh->owned_material()};
-    };
+    node_type["material"] =
+        runtime::scripting::function_member(node_type.lua_state(),
+                                            [](const node_ref& self) -> sol::optional<material_handle>
+                                            {
+                                                const auto* mesh =
+                                                    self.resolve().get_component<runtime::mesh_component>();
+                                                if (mesh == nullptr || mesh->owned_material() == nullptr)
+                                                {
+                                                    return sol::nullopt;
+                                                }
+                                                return material_handle{mesh->owned_material()};
+                                            });
 }
 
 void runtime::scripting::give_mesh_material(void* mesh, const material_handle& material)

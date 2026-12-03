@@ -352,8 +352,9 @@ namespace
             });
         // A camera cut (runtime::camera_component::cut): the next frame
         // blends in nothing from before it.
-        type["cut"] = [](const camera_ref& self)
-        { component_of<runtime::camera_component>(self.owner, "camera").cut(); };
+        type["cut"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const camera_ref& self) { component_of<runtime::camera_component>(self.owner, "camera").cut(); });
     }
 
 #if ALPHA_WITH_PHYSICS
@@ -372,18 +373,28 @@ namespace
                           { self.resolve().set_angular_velocity(velocity); });
         type["sleeping"] =
             sol::readonly_property([](const rigidbody_ref& self) { return self.resolve().is_sleeping(); });
-        type["add_force"] = [](const rigidbody_ref& self, const math::vec3& force) { self.resolve().add_force(force); };
-        type["add_force_at"] = [](const rigidbody_ref& self, const math::vec3& force, const math::vec3& point)
-        { self.resolve().add_force_at(force, point); };
-        type["add_torque"] = [](const rigidbody_ref& self, const math::vec3& torque)
-        { self.resolve().add_torque(torque); };
-        type["add_impulse"] = [](const rigidbody_ref& self, const math::vec3& impulse)
-        { self.resolve().add_impulse(impulse); };
-        type["add_impulse_at"] = [](const rigidbody_ref& self, const math::vec3& impulse, const math::vec3& point)
-        { self.resolve().add_impulse_at(impulse, point); };
-        type["add_angular_impulse"] = [](const rigidbody_ref& self, const math::vec3& impulse)
-        { self.resolve().add_angular_impulse(impulse); };
-        type["wake_up"] = [](const rigidbody_ref& self) { self.resolve().wake_up(); };
+        type["add_force"] = runtime::scripting::function_member(type.lua_state(),
+                                                                [](const rigidbody_ref& self, const math::vec3& force)
+                                                                { self.resolve().add_force(force); });
+        type["add_force_at"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const rigidbody_ref& self, const math::vec3& force, const math::vec3& point)
+            { self.resolve().add_force_at(force, point); });
+        type["add_torque"] = runtime::scripting::function_member(type.lua_state(),
+                                                                 [](const rigidbody_ref& self, const math::vec3& torque)
+                                                                 { self.resolve().add_torque(torque); });
+        type["add_impulse"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const rigidbody_ref& self, const math::vec3& impulse) { self.resolve().add_impulse(impulse); });
+        type["add_impulse_at"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const rigidbody_ref& self, const math::vec3& impulse, const math::vec3& point)
+            { self.resolve().add_impulse_at(impulse, point); });
+        type["add_angular_impulse"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const rigidbody_ref& self, const math::vec3& impulse) { self.resolve().add_angular_impulse(impulse); });
+        type["wake_up"] = runtime::scripting::function_member(
+            type.lua_state(), [](const rigidbody_ref& self) { self.resolve().wake_up(); });
     }
 #endif
 
@@ -392,8 +403,10 @@ namespace
     {
         sol::usertype<audio_source_ref> type =
             types.new_usertype<audio_source_ref>("audio_source", sol::no_constructor);
-        type["play"] = [](const audio_source_ref& self) { self.resolve().play(); };
-        type["stop"] = [](const audio_source_ref& self) { self.resolve().stop(); };
+        type["play"] = runtime::scripting::function_member(type.lua_state(),
+                                                           [](const audio_source_ref& self) { self.resolve().play(); });
+        type["stop"] = runtime::scripting::function_member(type.lua_state(),
+                                                           [](const audio_source_ref& self) { self.resolve().stop(); });
         type["playing"] =
             sol::readonly_property([](const audio_source_ref& self) { return self.resolve().is_playing(); });
         type["gain"] = sol::property([](const audio_source_ref& self) { return self.resolve().gain(); },
@@ -487,7 +500,8 @@ namespace
     void bind_node(sol::table& types)
     {
         sol::usertype<node_ref> type = types.new_usertype<node_ref>("node", sol::no_constructor);
-        type["valid"] = [](const node_ref& self) { return self.get() != nullptr; };
+        type["valid"] = runtime::scripting::function_member(type.lua_state(),
+                                                            [](const node_ref& self) { return self.get() != nullptr; });
         type["name"] = sol::property([](const node_ref& self) { return std::string{self.resolve().name().view()}; },
                                      [](const node_ref& self, const std::string& name)
                                      { self.resolve().set_name(core::string_id{name}); });
@@ -520,10 +534,11 @@ namespace
         type["right"] =
             sol::readonly_property([](const node_ref& self) { return self.resolve().transform.get_right(); });
         type["up"] = sol::readonly_property([](const node_ref& self) { return self.resolve().transform.get_up(); });
-        type["look_at"] =
+        type["look_at"] = runtime::scripting::function_member(
+            type.lua_state(),
             sol::overload([](const node_ref& self, const math::vec3& target) { self.resolve().look_at(target); },
                           [](const node_ref& self, const math::vec3& target, const math::vec3& up)
-                          { self.resolve().look_at(target, up); });
+                          { self.resolve().look_at(target, up); }));
 
         type["parent"] = sol::property([](const node_ref& self) { return optional_ref(self.resolve().parent()); },
                                        [](const node_ref& self, const sol::object& parent)
@@ -542,75 +557,92 @@ namespace
                                                raise("a node's parent is a node, or nil for the scene root");
                                            }
                                        });
-        type["children"] = [](const node_ref& self)
-        {
-            std::vector<node_ref> children;
-            for (runtime::node* child : self.resolve().children())
-            {
-                children.push_back(make_node_ref(*child));
-            }
-            return sol::as_table(std::move(children));
-        };
-        type["find"] = [](const node_ref& self, const std::string& name)
-        { return optional_ref(self.resolve().find(core::string_id{name})); };
-        type["scene"] = [](const node_ref& self) -> sol::optional<scene_ref>
-        {
-            runtime::scene* scene = self.resolve().scene();
-            if (scene == nullptr)
-            {
-                return sol::nullopt;
-            }
-            return scene_ref{scene->root.handle()};
-        };
+        type["children"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const node_ref& self)
+                                                {
+                                                    std::vector<node_ref> children;
+                                                    for (runtime::node* child : self.resolve().children())
+                                                    {
+                                                        children.push_back(make_node_ref(*child));
+                                                    }
+                                                    return sol::as_table(std::move(children));
+                                                });
+        type["find"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const node_ref& self, const std::string& name)
+                                                { return optional_ref(self.resolve().find(core::string_id{name})); });
+        type["scene"] = runtime::scripting::function_member(type.lua_state(),
+                                                            [](const node_ref& self) -> sol::optional<scene_ref>
+                                                            {
+                                                                runtime::scene* scene = self.resolve().scene();
+                                                                if (scene == nullptr)
+                                                                {
+                                                                    return sol::nullopt;
+                                                                }
+                                                                return scene_ref{scene->root.handle()};
+                                                            });
 
-        type["light"] = [](const node_ref& self) { return component_ref<runtime::light_component, light_ref>(self); };
-        type["camera"] = [](const node_ref& self)
-        { return component_ref<runtime::camera_component, camera_ref>(self); };
+        type["light"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::light_component, light_ref>(self); });
+        type["camera"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::camera_component, camera_ref>(self); });
 #if ALPHA_WITH_PHYSICS
-        type["rigidbody"] = [](const node_ref& self)
-        { return component_ref<runtime::rigidbody_component, rigidbody_ref>(self); };
+        type["rigidbody"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::rigidbody_component, rigidbody_ref>(self); });
 #endif
 #if ALPHA_WITH_AUDIO
-        type["audio_source"] = [](const node_ref& self)
-        { return component_ref<runtime::audio_source_component, audio_source_ref>(self); };
+        type["audio_source"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self)
+            { return component_ref<runtime::audio_source_component, audio_source_ref>(self); });
 #endif
         // The self of the node's first scripted behaviour — or of the first running the script at path — so
         // scripts can talk to each other.
-        type["script"] = [](const node_ref& self, sol::optional<std::string> path)
-        {
-            const std::string wanted = path ? normalise_script_path(*path) : std::string{};
-            sol::object found;
-            each_script(self.resolve(),
-                        [&](const runtime::lua_behavior& logic)
-                        {
-                            if (wanted.empty() || logic.script() == wanted)
+        type["script"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self, sol::optional<std::string> path)
+            {
+                const std::string wanted = path ? normalise_script_path(*path) : std::string{};
+                sol::object found;
+                each_script(self.resolve(),
+                            [&](const runtime::lua_behavior& logic)
                             {
-                                found = runtime::script_host::state::self_of(logic);
-                                return false;
-                            }
-                            return true;
-                        });
-            return found;
-        };
-        type["scripts"] = [](const node_ref& self, sol::this_state state)
-        {
-            sol::state_view lua{state};
-            sol::table selves = lua.create_table();
-            each_script(self.resolve(),
-                        [&](const runtime::lua_behavior& logic)
-                        {
-                            const sol::object logic_self = runtime::script_host::state::self_of(logic);
-                            if (logic_self.get_type() != sol::type::lua_nil)
-                            {
-                                selves.add(logic_self);
-                            }
-                            return true;
-                        });
-            return selves;
-        };
-        type["add_script"] =
+                                if (wanted.empty() || logic.script() == wanted)
+                                {
+                                    found = runtime::script_host::state::self_of(logic);
+                                    return false;
+                                }
+                                return true;
+                            });
+                return found;
+            });
+        type["scripts"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const node_ref& self, sol::this_state state)
+                                                {
+                                                    sol::state_view lua{state};
+                                                    sol::table selves = lua.create_table();
+                                                    each_script(self.resolve(),
+                                                                [&](const runtime::lua_behavior& logic)
+                                                                {
+                                                                    const sol::object logic_self =
+                                                                        runtime::script_host::state::self_of(logic);
+                                                                    if (logic_self.get_type() != sol::type::lua_nil)
+                                                                    {
+                                                                        selves.add(logic_self);
+                                                                    }
+                                                                    return true;
+                                                                });
+                                                    return selves;
+                                                });
+        type["add_script"] = runtime::scripting::function_member(
+            type.lua_state(),
             [](const node_ref& self, const std::string& path, const sol::optional<sol::table>& properties)
-        { return add_script(self.resolve(), path, properties); };
+            { return add_script(self.resolve(), path, properties); });
 
         runtime::scripting::bind_node_components(type);
 
@@ -625,33 +657,39 @@ namespace
     void bind_scene(sol::table& types)
     {
         sol::usertype<scene_ref> type = types.new_usertype<scene_ref>("scene", sol::no_constructor);
-        type["valid"] = [](const scene_ref& self)
-        {
-            const runtime::node* root = self.root.get();
-            return root != nullptr && root->scene() != nullptr;
-        };
+        type["valid"] = runtime::scripting::function_member(type.lua_state(),
+                                                            [](const scene_ref& self)
+                                                            {
+                                                                const runtime::node* root = self.root.get();
+                                                                return root != nullptr && root->scene() != nullptr;
+                                                            });
         type["root"] = sol::readonly_property([](const scene_ref& self) { return make_node_ref(self.resolve().root); });
         // scene::create_node links the node at the next deferred-command
         // drain when the parent's scene is being walked; destroy_node always
         // waits for it.
-        type["create_node"] = [](const scene_ref& self, sol::optional<std::string> name, sol::optional<node_ref> parent)
-        {
-            runtime::scene& scene = self.resolve();
-            runtime::node* under = parent ? &parent->resolve() : nullptr;
-            return make_node_ref(scene.create_node(core::string_id{name ? *name : std::string{}}, under));
-        };
-        type["destroy_node"] = [](const scene_ref& self, const node_ref& target)
-        {
-            runtime::scene& scene = self.resolve();
-            runtime::node& doomed = target.resolve();
-            if (&doomed == &scene.root)
+        type["create_node"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const scene_ref& self, sol::optional<std::string> name, sol::optional<node_ref> parent)
             {
-                raise("the scene root cannot be destroyed");
-            }
-            scene.destroy_node(doomed);
-        };
-        type["find"] = [](const scene_ref& self, const std::string& name)
-        { return optional_ref(self.resolve().find(core::string_id{name})); };
+                runtime::scene& scene = self.resolve();
+                runtime::node* under = parent ? &parent->resolve() : nullptr;
+                return make_node_ref(scene.create_node(core::string_id{name ? *name : std::string{}}, under));
+            });
+        type["destroy_node"] = runtime::scripting::function_member(type.lua_state(),
+                                                                   [](const scene_ref& self, const node_ref& target)
+                                                                   {
+                                                                       runtime::scene& scene = self.resolve();
+                                                                       runtime::node& doomed = target.resolve();
+                                                                       if (&doomed == &scene.root)
+                                                                       {
+                                                                           raise("the scene root cannot be destroyed");
+                                                                       }
+                                                                       scene.destroy_node(doomed);
+                                                                   });
+        type["find"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const scene_ref& self, const std::string& name)
+                                                { return optional_ref(self.resolve().find(core::string_id{name})); });
         type[sol::meta_function::equal_to] = [](const scene_ref& a, const scene_ref& b) { return a.root == b.root; };
         type[sol::meta_function::to_string] = [](const scene_ref& self)
         {
@@ -720,36 +758,53 @@ namespace
     {
         sol::usertype<player_ref> player_type = types.new_usertype<player_ref>("input_player", sol::no_constructor);
         player_type["index"] = sol::readonly_property([](const player_ref& self) { return self.index; });
-        player_type["action"] = [source](const player_ref& self, const std::string& name)
-        { return source->is_action_down(self.index, name); };
-        player_type["pressed"] = [source](const player_ref& self, const std::string& name)
-        { return source->was_action_pressed(self.index, name); };
-        player_type["released"] = [source](const player_ref& self, const std::string& name)
-        { return source->was_action_released(self.index, name); };
-        player_type["axis"] = [source](const player_ref& self, const std::string& name)
-        { return source->get_axis(self.index, name); };
-        player_type["assign_gamepad"] = [source](const player_ref& self, std::uint32_t gamepad_id)
-        { return source->assign_gamepad(gamepad_id, self.index); };
-        player_type["unassign_gamepad"] = [source](const player_ref& self)
-        {
-            core::input& in = *source;
-            if (const auto gamepad_id = in.player_gamepad(self.index))
+        player_type["action"] =
+            runtime::scripting::function_member(player_type.lua_state(),
+                                                [source](const player_ref& self, const std::string& name)
+                                                { return source->is_action_down(self.index, name); });
+        player_type["pressed"] =
+            runtime::scripting::function_member(player_type.lua_state(),
+                                                [source](const player_ref& self, const std::string& name)
+                                                { return source->was_action_pressed(self.index, name); });
+        player_type["released"] =
+            runtime::scripting::function_member(player_type.lua_state(),
+                                                [source](const player_ref& self, const std::string& name)
+                                                { return source->was_action_released(self.index, name); });
+        player_type["axis"] = runtime::scripting::function_member(
+            player_type.lua_state(),
+            [source](const player_ref& self, const std::string& name) { return source->get_axis(self.index, name); });
+        player_type["assign_gamepad"] =
+            runtime::scripting::function_member(player_type.lua_state(),
+                                                [source](const player_ref& self, std::uint32_t gamepad_id)
+                                                { return source->assign_gamepad(gamepad_id, self.index); });
+        player_type["unassign_gamepad"] =
+            runtime::scripting::function_member(player_type.lua_state(),
+                                                [source](const player_ref& self)
+                                                {
+                                                    core::input& in = *source;
+                                                    if (const auto gamepad_id = in.player_gamepad(self.index))
+                                                    {
+                                                        in.unassign_gamepad(*gamepad_id);
+                                                    }
+                                                });
+        player_type["gamepad_id"] = runtime::scripting::function_member(
+            player_type.lua_state(),
+            [source](const player_ref& self) -> sol::optional<std::uint32_t>
             {
-                in.unassign_gamepad(*gamepad_id);
-            }
-        };
-        player_type["gamepad_id"] = [source](const player_ref& self) -> sol::optional<std::uint32_t>
-        {
-            const auto gamepad_id = source->player_gamepad(self.index);
-            return gamepad_id ? sol::optional<std::uint32_t>{*gamepad_id} : sol::nullopt;
-        };
+                const auto gamepad_id = source->player_gamepad(self.index);
+                return gamepad_id ? sol::optional<std::uint32_t>{*gamepad_id} : sol::nullopt;
+            });
         // The capture runs synchronously inside the native raw-input handler that satisfies it (see
         // core::input::listen_for_next_input), long after this call — and possibly this script's own
         // lua_State — may be gone, so this takes no Lua callback; poll listening() instead.
-        player_type["listen"] = [source](const player_ref& self, const std::string& name, bool is_axis)
-        { source->listen_for_next_input(self.index, name, is_axis); };
-        player_type["listening"] = [source](const player_ref&) { return source->is_listening(); };
-        player_type["cancel_listen"] = [source](const player_ref&) { source->cancel_listen(); };
+        player_type["listen"] =
+            runtime::scripting::function_member(player_type.lua_state(),
+                                                [source](const player_ref& self, const std::string& name, bool is_axis)
+                                                { source->listen_for_next_input(self.index, name, is_axis); });
+        player_type["listening"] = runtime::scripting::function_member(
+            player_type.lua_state(), [source](const player_ref&) { return source->is_listening(); });
+        player_type["cancel_listen"] = runtime::scripting::function_member(
+            player_type.lua_state(), [source](const player_ref&) { source->cancel_listen(); });
 
         sol::table input = lua.create_named_table("input");
         input["is_action_down"] = [source](const std::string& name) { return source->is_action_down(name); };
