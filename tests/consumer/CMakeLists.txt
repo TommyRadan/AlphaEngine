@@ -11,6 +11,12 @@
 #   lua_game/     scene files and Lua scripts alone, no native code
 #   native_game/  a game module in C++ against the public API (src/)
 #
+# The engine's features are the configure's to choose
+# (ALPHAENGINE_WITH_<FEATURE>, cmake/features.cmake): CI builds them with
+# every feature and with physics, audio and Lua scripting left out. The
+# Lua game is built when the engine has scripting, and both games say
+# which features they use (alpha_add_game(... FEATURES ...)).
+#
 # Each is packaged with alpha_package_game() (cmake/packaging.cmake). CI
 # configures, builds, runs and packages them on every platform (the
 # consumer job in .github/workflows/ci.yml), which shows that the engine
@@ -81,5 +87,16 @@ foreach(command IN ITEMS alpha_add_game alpha_package_game)
     endif()
 endforeach()
 
-add_subdirectory(lua_game)
+# The engine says which features it has.
+if(NOT "vulkan" IN_LIST ALPHAENGINE_FEATURES AND NOT "d3d12" IN_LIST ALPHAENGINE_FEATURES
+   AND NOT "metal" IN_LIST ALPHAENGINE_FEATURES)
+    message(FATAL_ERROR "The engine names no GPU backend among its features ('${ALPHAENGINE_FEATURES}')")
+endif()
+if(NOT ALPHAENGINE_WITH_PHYSICS AND TARGET Jolt)
+    message(FATAL_ERROR "The engine has no physics and builds Jolt all the same")
+endif()
+
+if("scripting" IN_LIST ALPHAENGINE_FEATURES)
+    add_subdirectory(lua_game)
+endif()
 add_subdirectory(native_game)
