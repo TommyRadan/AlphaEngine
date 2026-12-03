@@ -188,6 +188,10 @@ namespace assets
         {
             return "prefab";
         }
+        if (ends_with(".ui.json"))
+        {
+            return "ui";
+        }
         struct claim
         {
             std::string_view extension;

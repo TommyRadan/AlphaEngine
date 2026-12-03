@@ -37,6 +37,8 @@ target_sources(alpha_world PRIVATE
     scene_serializer.hpp
     scheduler.cpp
     scheduler.hpp
+    ui_instance.cpp
+    ui_instance.hpp
 )
 
 add_subdirectory(animation)

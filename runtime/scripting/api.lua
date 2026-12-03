@@ -305,6 +305,11 @@ function node:add_panel(props) end
 function node:add_label(props) end
 ---@return widget?
 function node:ui() end
+--- Builds a UI document's widgets as nodes under this one, one per widget, named as the widgets are.
+---@param path string the VFS path of a .ui.json file
+---@param options? { font: string? } font: the font of a label the document gives none
+---@return ui_document
+function node:load_ui(path, options) end
 --- The material the node's mesh draws with, when the mesh shares its ownership (a mesh a scene file or a
 --- script gave a material); it may be shared with other meshes built from the same description.
 ---@return material?
@@ -496,6 +501,21 @@ function widget:on_hover(callback) end
 --- Clips the widget to a rect of the drawable placed as a top-level widget is; nil unclips it.
 ---@param rect { anchor: ui_anchor?, pivot: ui_anchor?, position: vec2?, size: vec2? }?
 function widget:set_clip(rect) end
+
+--- The widgets node:load_ui built, by name.
+---@class ui_document
+local ui_document = {}
+--- The widget named name: a panel or a label with an element; nil for a group or an unknown name.
+---@param name string
+---@return widget?
+function ui_document:widget(name) end
+--- The node of the widget named name, or nil.
+---@param name string
+---@return node?
+function ui_document:node(name) end
+--- Every widget's name, in paint order.
+---@return string[]
+function ui_document:names() end
 
 -------------------------------------------------------------------------------
 -- Scenes, prefabs and assets.
