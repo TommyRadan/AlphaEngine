@@ -44,7 +44,7 @@ namespace runtime
         animation,     ///< Animated poses, sampled between the last two fixed steps.
         transform_propagation, ///< Every world matrix settled.
         audio,                 ///< Listener and source poses, the time scale and changes handed to the mixer.
-        render_extract,        ///< The tool overlay built, the render proxies written, the tool overlay finished.
+        render_extract,        ///< The tools begin their frame, the render proxies are written, the tools finish it.
     };
 
     /** @brief Number of @ref stage values. */
@@ -151,10 +151,10 @@ namespace runtime
         inline constexpr int audio_sync = 0;     ///< The time scale and the listener pose go to the mixer's thread.
 
         // stage::render_extract
-        inline constexpr int overlay = -100;         ///< The tool overlay (the editor) builds its frame.
+        inline constexpr int overlay = -100;         ///< The tools (runtime/tool.hpp) begin their frame.
         inline constexpr int render_proxies = 0;     ///< Meshes, UI, lights and cameras are extracted.
         inline constexpr int texture_streaming = 50; ///< Cooked textures stream by how large those meshes are drawn.
-        inline constexpr int overlay_finish = 100;   ///< The tool overlay finishes its frame from those proxies.
+        inline constexpr int overlay_finish = 100;   ///< The tools finish their frame from those proxies.
     } // namespace engine_order
 
     /** @brief What one system cost in the latest complete frame. */

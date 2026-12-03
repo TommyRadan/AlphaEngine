@@ -22,7 +22,6 @@ target_sources(alpha_world PRIVATE
     node.hpp
     node_handle.cpp
     node_handle.hpp
-    overlay.hpp
     reflection.cpp
     reflection.hpp
     render_extraction.cpp
@@ -37,6 +36,8 @@ target_sources(alpha_world PRIVATE
     scene_serializer.hpp
     scheduler.cpp
     scheduler.hpp
+    tool.cpp
+    tool.hpp
     ui_instance.cpp
     ui_instance.hpp
 )

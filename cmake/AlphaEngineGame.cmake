@@ -14,18 +14,22 @@
 #   alpha_add_game(<name>
 #       [PROJECT <project.json> [CONTENT <directory>]]
 #       [SOURCES <source>...]
-#       [EDITOR | NO_MAIN])
+#       [OVERLAY | EDITOR | NO_MAIN])
 #
 # creates the executable <name> of a game, which runs the project PROJECT
 # names:
 #
 # - It links AlphaEngine::Engine and the runner, the engine's main()
 #   (app/runner/main.cpp), which constructs an app::application, calls
-#   the game's app::register_modules on it and runs it. EDITOR gives it
-#   the standalone editor's runner instead (app/runner/editor_main.cpp:
-#   the same, in the editor's edit mode, in a tools build), and NO_MAIN
-#   none, for a game whose SOURCES define main() themselves against
-#   app::application (<alpha/application.hpp>).
+#   the game's app::register_modules on it and runs it. OVERLAY gives it
+#   the runner that also draws the editor's debug overlay over the game in
+#   a tools build (editor/runner/overlay_main.cpp), EDITOR the standalone
+#   editor's runner (editor/runner/editor_main.cpp: the same project under
+#   the editor, in edit mode, in a tools build), both of which link the
+#   editor and need a build that has it (ALPHAENGINE_BUILD_EDITOR); and
+#   NO_MAIN none, for a game whose SOURCES define main() themselves
+#   against app::application (<alpha/application.hpp>). A game given
+#   neither OVERLAY nor EDITOR links no editor code.
 # - SOURCES are the game's native code: its game modules and its
 #   app::register_modules, which offers them to the application (see
 #   <alpha/module.hpp>). Without SOURCES the game is its content alone,
@@ -78,15 +82,25 @@ if(WIN32)
 endif()
 
 function(alpha_add_game name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "EDITOR;NO_MAIN" "PROJECT;CONTENT" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "OVERLAY;EDITOR;NO_MAIN" "PROJECT;CONTENT" "SOURCES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
     if(arg_CONTENT AND NOT arg_PROJECT)
         message(FATAL_ERROR "alpha_add_game(${name}): CONTENT is the content root of a PROJECT, and none is given")
     endif()
-    if(arg_EDITOR AND arg_NO_MAIN)
-        message(FATAL_ERROR "alpha_add_game(${name}): EDITOR and NO_MAIN exclude each other")
+    set(runner_options 0)
+    foreach(option IN ITEMS OVERLAY EDITOR NO_MAIN)
+        if(arg_${option})
+            math(EXPR runner_options "${runner_options} + 1")
+        endif()
+    endforeach()
+    if(runner_options GREATER 1)
+        message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY, EDITOR and NO_MAIN exclude each other")
+    endif()
+    if((arg_OVERLAY OR arg_EDITOR) AND NOT TARGET alpha_editor)
+        message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY and EDITOR need the editor, which this build of "
+            "the engine does not have (ALPHAENGINE_BUILD_EDITOR)")
     endif()
 
     # The engine's source tree, the directory above this file's.
@@ -138,7 +152,9 @@ void app::register_modules(application& /*application*/) {}
 
     add_executable(${name} ${sources})
     target_link_libraries(${name} PRIVATE AlphaEngine::Engine)
-    if(arg_EDITOR)
+    if(arg_OVERLAY)
+        target_link_libraries(${name} PRIVATE alpha_overlay_runner)
+    elseif(arg_EDITOR)
         target_link_libraries(${name} PRIVATE alpha_editor_runner)
     elseif(NOT arg_NO_MAIN)
         target_link_libraries(${name} PRIVATE alpha_runner)

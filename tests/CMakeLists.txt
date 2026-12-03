@@ -40,17 +40,6 @@ target_sources(alpha_tests PRIVATE
     core/time_tests.cpp
     core/transform_tests.cpp
     core/vfs_tests.cpp
-    editor/asset_catalog_tests.cpp
-    editor/asset_files_tests.cpp
-    editor/asset_workflow_tests.cpp
-    editor/command_stack_tests.cpp
-    editor/editor_camera_tests.cpp
-    editor/import_settings_tests.cpp
-    editor/play_session_tests.cpp
-    editor/prefab_edits_tests.cpp
-    editor/scene_commands_tests.cpp
-    editor/scene_files_tests.cpp
-    editor/ui_designer_tests.cpp
     platform/crash_handler_tests.cpp
     platform/sdl_input_tests.cpp
     rendering_engine/asset_cache_guid_tests.cpp
@@ -113,9 +102,27 @@ target_sources(alpha_tests PRIVATE
     runtime/scene_tests.cpp
     runtime/scheduler_tests.cpp
     runtime/script_debugger_tests.cpp
+    runtime/tool_tests.cpp
     runtime/transform_hierarchy_tests.cpp
     runtime/ui_instance_tests.cpp
 )
+
+# The editor's device-free logic, when the build has the editor.
+if(ALPHAENGINE_BUILD_EDITOR)
+    target_sources(alpha_tests PRIVATE
+        editor/asset_catalog_tests.cpp
+        editor/asset_files_tests.cpp
+        editor/asset_workflow_tests.cpp
+        editor/command_stack_tests.cpp
+        editor/editor_camera_tests.cpp
+        editor/import_settings_tests.cpp
+        editor/play_session_tests.cpp
+        editor/prefab_edits_tests.cpp
+        editor/scene_commands_tests.cpp
+        editor/scene_files_tests.cpp
+        editor/ui_designer_tests.cpp
+    )
+endif()
 
 # The Metal backend's translation to MSL is built on Apple platforms only.
 if(APPLE)

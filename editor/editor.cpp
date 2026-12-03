@@ -10,6 +10,10 @@
 
 #include <editor/editor.hpp>
 
+#include <stdexcept>
+
+#include <app/application.hpp>
+
 #ifdef ALPHAENGINE_HAS_IMGUI
 
 #include <memory>
@@ -85,14 +89,15 @@ namespace editor
         shutdown();
     }
 
-    void editor_layer::init(runtime::engine& eng)
+    void editor_layer::init(runtime::tool_context& context)
     {
         if (m_live)
         {
             return;
         }
 
-        m_engine = &eng;
+        m_context = &context;
+        m_engine = &context.engine();
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -111,23 +116,13 @@ namespace editor
 
         m_live = true;
 
-        // Every OS event reaches the overlay before the engine; while a
-        // focused panel captures the keyboard or the mouse, the window
-        // withholds that input class from every other listener.
-        eng.window->set_event_filter(
-            [this](const void* native_event)
-            {
-                process_event(native_event);
-                return platform::input_capture{wants_keyboard(), wants_mouse()};
-            });
-
         if (m_mode == editor_mode::standalone)
         {
             // Edit mode: the scene is authored, not played, so the game's
             // clock stands still; the editor runs on real time.
-            eng.time->set_paused(true);
+            context.set_play_mode(runtime::play_mode::edit);
             // Unsaved changes hold a quit until the prompt is answered.
-            eng.set_quit_guard([this] { return allow_quit(); });
+            context.set_quit_guard([this] { return allow_quit(); });
             if (core::os::environment_variable("ALPHAENGINE_EDITOR_PLAY_REHEARSAL").has_value())
             {
                 m_rehearsal_frame = 0;
@@ -164,7 +159,7 @@ namespace editor
             return false;
         }
 
-        m_overlay = m_engine->gpu->create_overlay_renderer();
+        m_overlay = m_context->create_overlay_renderer();
         if (m_overlay == nullptr)
         {
             LOG_ERR("editor: the GPU device has no overlay renderer for ImGui");
@@ -178,7 +173,7 @@ namespace editor
             return false;
         }
 
-        m_engine->renderer->set_overlay(m_overlay.get());
+        m_context->attach_overlay(m_overlay.get());
         return true;
     }
 
@@ -188,15 +183,12 @@ namespace editor
         {
             return;
         }
-        // The window stops routing events here before the context they
-        // feed goes.
-        m_engine->window->set_event_filter(nullptr);
-        m_engine->set_quit_guard(nullptr);
+        m_context->set_quit_guard(nullptr);
 
         // The debug pass stops recording the overlay before its renderer
         // releases its GPU resources, which waits for every frame in
         // flight that could still read them.
-        m_engine->renderer->set_overlay(nullptr);
+        m_context->attach_overlay(nullptr);
         m_overlay->shutdown();
         m_overlay.reset();
         ImGui_ImplSDL3_Shutdown();
@@ -216,13 +208,17 @@ namespace editor
         LOG_INF("editor: ImGui overlay shut down");
     }
 
-    void editor_layer::process_event(const void* native_event)
+    // Every OS event reaches ImGui before the engine; while a focused panel
+    // captures the keyboard or the mouse, that input class is withheld from
+    // the game.
+    platform::input_capture editor_layer::handle_event(const void* native_event)
     {
         if (!m_live || native_event == nullptr)
         {
-            return;
+            return {};
         }
         ImGui_ImplSDL3_ProcessEvent(static_cast<const SDL_Event*>(native_event));
+        return platform::input_capture{wants_keyboard(), wants_mouse()};
     }
 
     bool editor_layer::wants_keyboard() const
@@ -346,15 +342,38 @@ namespace editor
         m_shown_textures.clear();
     }
 
-    std::unique_ptr<runtime::overlay> create_overlay()
+    std::unique_ptr<runtime::tool> create_overlay()
     {
         return std::make_unique<editor_layer>();
     }
 
-    std::unique_ptr<runtime::overlay> create_editor()
+    std::unique_ptr<runtime::tool> create_editor()
     {
         return std::make_unique<editor_layer>(editor_mode::standalone);
     }
 } // namespace editor
 
 #endif // ALPHAENGINE_HAS_IMGUI
+
+namespace editor
+{
+    void add_overlay(app::application& application)
+    {
+#ifdef ALPHAENGINE_HAS_IMGUI
+        application.add_tool([] { return create_overlay(); });
+#else
+        static_cast<void>(application);
+#endif
+    }
+
+    void add_editor(app::application& application)
+    {
+#ifdef ALPHAENGINE_HAS_IMGUI
+        application.add_tool([] { return create_editor(); });
+#else
+        application.add_tool(
+            []() -> std::unique_ptr<runtime::tool>
+            { throw std::runtime_error{"the editor is part of the tools builds (Debug and Development) only"}; });
+#endif
+    }
+} // namespace editor
