@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <assets/asset_database.hpp>
+#include <assets/engine_content.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <tests/support/test_support.hpp>
@@ -389,4 +390,27 @@ TEST_CASE("asset database: an added root lists its assets under its prefix, with
     CHECK(database.source_path("engine:/fonts/face.ttf") == engine.path() / "fonts/face.ttf");
     CHECK(database.source_path("scripts/main.lua") == game.path() / "scripts/main.lua");
     CHECK_FALSE(database.source_path("other:/x.lua").has_value());
+}
+
+TEST_CASE("asset database: every asset of the engine's content has its meta, and the default font is one")
+{
+    const std::filesystem::path root = std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "engine_content";
+    const tests::temporary_directory empty;
+    assets::asset_database database{empty.path(), false};
+    database.add_root(std::string{assets::engine_content_prefix}, root);
+    const assets::scan_report report = quiet_scan(database);
+    CHECK(report.invalid.empty());
+    CHECK(report.orphaned.empty());
+    std::size_t claimed = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator{root})
+    {
+        if (entry.is_regular_file() && !assets::importer_for(entry.path().filename().string()).empty())
+        {
+            ++claimed;
+        }
+    }
+    CHECK(database.records().size() == claimed);
+    const assets::asset_record* font = database.find(assets::default_font_path);
+    REQUIRE(font != nullptr);
+    CHECK(font->importer == "font");
 }

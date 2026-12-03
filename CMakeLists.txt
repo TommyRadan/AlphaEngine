@@ -522,6 +522,11 @@ target_link_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>
 if(ALPHAENGINE_SANITIZE)
     target_link_options(alpha_engine INTERFACE -fsanitize=${ALPHAENGINE_SANITIZE})
 endif()
+# The engine's built-in content (assets/engine_content.hpp): a game reads
+# the directory from this property to install it beside its executable as
+# engine_content/, and passes it to alpha_cook's --engine-content.
+set_target_properties(alpha_engine PROPERTIES
+    ALPHAENGINE_ENGINE_CONTENT_DIR "${PROJECT_SOURCE_DIR}/engine_content")
 add_executable(AlphaEngine::cook ALIAS alpha_cook)
 add_executable(AlphaEngine::shaderc ALIAS alpha_shaderc)
 

@@ -15,6 +15,8 @@ target_sources(alpha_assets PRIVATE
     cook.hpp
     cooked_model.cpp
     cooked_model.hpp
+    engine_content.cpp
+    engine_content.hpp
     gltf_importer.cpp
     gltf_importer.hpp
     glyph_cache.cpp
@@ -43,3 +45,9 @@ target_sources(alpha_assets PRIVATE
     texture_decode.hpp
     vertex.hpp
 )
+
+# Where the source tree keeps the engine's built-in content, the directory
+# assets::find_engine_content falls back to when none is beside the
+# executable (see assets/engine_content.hpp).
+target_compile_definitions(alpha_assets PRIVATE
+    ALPHAENGINE_ENGINE_CONTENT_SOURCE_DIR="${PROJECT_SOURCE_DIR}/engine_content")

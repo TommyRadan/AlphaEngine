@@ -16,6 +16,9 @@
 #                       ALPHAENGINE_INSTALL_PROJECT with its content root
 #                       rewritten to the content/ directory beside it
 #   content/            that project's content root
+#   engine_content/     the engine's built-in content (assets/
+#                       engine_content.hpp), which the engine mounts as
+#                       engine:/ below the content root
 #   projects/<name>/    every project of the source tree, at the same depth
 #                       below content/'s parent as in the source tree, so
 #                       their "../../content" content roots still resolve;
@@ -129,6 +132,7 @@ endif()
 
 install(FILES "${alpha_install_project_file}" DESTINATION .)
 install(DIRECTORY "${alpha_install_content_root}/" DESTINATION content)
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/engine_content/" DESTINATION engine_content)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/projects/" DESTINATION projects)
 
 set(CPACK_PACKAGE_NAME "AlphaEngine")

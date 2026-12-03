@@ -286,9 +286,11 @@
  *   @c "scene_loaded" (see @c scenes); a script cannot emit those.
  * - UI widgets — @c node:add_panel([props]) (a flat rectangle; @c size, a
  *   @c vec2 in pixels, 100 by 100 by default) and @c node:add_label(props)
- *   (text; @c font, the VFS path of a TrueType font, required, @c font_size
- *   in pixels, 16 by default, and @c text) give a node the widget it draws
- *   over the frame and return a handle to it; both take @c anchor and
+ *   (text; @c font, the VFS path of a TrueType font or a font asset, the
+ *   engine's built-in font, @c engine:/fonts/DejaVuSans-ascii.ttf, by
+ *   default; @c font_size in pixels, 16 by default, and @c text) give a
+ *   node the widget it draws over the frame and return a handle to it;
+ *   both take @c anchor and
  *   @c pivot (a @c vec2 of fractions, or a name: @c "top_left", @c "top",
  *   @c "top_right", @c "left", @c "center", @c "right", @c "bottom_left",
  *   @c "bottom", @c "bottom_right"), @c position (pixels from the anchor),
