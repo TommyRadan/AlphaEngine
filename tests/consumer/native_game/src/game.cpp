@@ -4,9 +4,10 @@
 /**
  * @file game.cpp
  * @brief The native consumer game (see ../CMakeLists.txt): a game module, @c consumer_native, which builds a
- *        lit, turning sphere in front of the startup scene's camera, and the game's entry point, which offers
- *        it to the application. It includes the whole public API, which compiles against the API's include
- *        directory alone.
+ *        lit, turning sphere in front of the startup scene's camera and, beside it, a cube drawn with a material
+ *        type of the game's own whose shader is in the game's content (content/shaders/consumer/glow.hlsl), and
+ *        the game's entry point, which offers it to the application. It includes the whole public API, which
+ *        compiles against the API's include directory alone.
  */
 
 #include <alpha/alpha.hpp>
@@ -28,6 +29,20 @@ namespace
     private:
         float m_angle{0.0f};
     };
+
+    /** @brief The "consumer_glow" material type: one colour parameter, its shader in the game's content. */
+    rendering_engine::material_template_descriptor glow_descriptor()
+    {
+        rendering_engine::material_template_descriptor descriptor{};
+        descriptor.name = "consumer_glow";
+        descriptor.vertex_shader.path = "consumer/glow.hlsl";
+        descriptor.fragment_shader.path = descriptor.vertex_shader.path;
+        descriptor.required_vertex_format = assets::vertex_format::position_uv_normal;
+        descriptor.parameters = {
+            {"color", rendering_engine::material_parameter_type::float4, {0.2f, 0.6f, 1.0f, 1.0f}},
+        };
+        return descriptor;
+    }
 } // namespace
 
 GAME_MODULE(consumer_native)
@@ -42,6 +57,18 @@ GAME_MODULE(consumer_native)
     sphere.add_component(
         runtime::mesh_component{material, services.assets->get_or_create_mesh(assets::mesh_generators::sphere{})});
     runtime::add_behavior<turn>(sphere);
+
+    rendering_engine::material_library& materials = services.renderer->materials();
+    if (materials.register_template(glow_descriptor()) != nullptr)
+    {
+        std::shared_ptr<rendering_engine::material> glow = materials.create_material("consumer_glow");
+        (void)glow->set_color("color", assets::color{60, 170, 255, 255});
+        runtime::node& cube = scene.create_node("glow_cube");
+        cube.transform.set_position(core::math::vec3{0.0f, 2.5f, 0.0f});
+        cube.add_component(
+            runtime::mesh_component{glow, services.assets->get_or_create_mesh(assets::mesh_generators::box{})});
+        runtime::add_behavior<turn>(cube);
+    }
 
     auto ambient = std::make_unique<rendering_engine::ambient_light>();
     ambient->intensity = 0.2f;

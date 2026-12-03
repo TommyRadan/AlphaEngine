@@ -1555,6 +1555,10 @@ jobs:
   # Windows and on Metal on macOS. It also checks that the games'
   # executables are in the game's own output directory and that nothing was
   # written to the engine's Binaries/, which only the top-level build uses.
+  # Then it packages both games (alpha_package_game()), unpacks each zip
+  # elsewhere and runs the game from it: the native game draws with a
+  # material whose shader is in its content, on the variants its build
+  # precompiled, with no shader compiler in the package.
   # Linux (GCC, Clang + libc++), Windows (MSVC with Ninja and with the
   # Visual Studio generator) and macOS (Apple Clang); on each OS one entry
   # builds the games against the shared engine (ALPHAENGINE_SHARED) and
@@ -1789,6 +1793,82 @@ jobs:
               Windows) test -f "${directory}/AlphaEngine.dll" ;;
             esac
           done
+
+      # Each game's package (alpha_package_game(), cmake/packaging.cmake):
+      # the zip is unpacked outside the checkout and the build, and the
+      # game runs from it with no arguments, on its cooked content (the
+      # Lua game's packed into content.apak) and, the native game, on the
+      # variants of its content shader the build precompiled. A Release
+      # build compiles no shader at run time: a variant its table lacks
+      # fails the run. On Linux and macOS neither the package nor the run
+      # may carry or load the shader compiler; on Windows the package
+      # carries DXC's library, which the Direct3D 12 backend reflects its
+      # precompiled shaders with, and the run must load it from the
+      # package. The runs use an empty engine content directory: a package
+      # carries the engine content its game uses (the Lua game's HUD font),
+      # cooked into its own content. A shared entry's package carries the
+      # shared engine beside the executable.
+      - name: Package and run the packages
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build build-consumer --config Release --target package
+          suffix=""
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            suffix=".exe"
+          fi
+          for game in lua native; do
+            name="alpha_consumer_${game}"
+            # One zip per game: alpha_consumer-<version>-<system>-<game>.zip,
+            # the game's folder in it under alpha_consumer-<version>-<system>/.
+            package="$(pwd)/$(ls build-consumer/packages/alpha_consumer-*-${name}.zip)"
+            unpacked="${RUNNER_TEMP}/package-${game}"
+            rm -rf "${unpacked}"
+            mkdir -p "${unpacked}"
+            (cd "${unpacked}" && cmake -E tar xf "${package}")
+            directory=$(ls -d "${unpacked}"/alpha_consumer-*)
+            ls -R "${directory}" | head -40
+            test -f "${directory}/${name}${suffix}"
+            test -f "${directory}/project.json"
+            if [ "${RUNNER_OS}" != "Windows" ] && find "${directory}" -iname '*dxcompiler*' | grep -q .; then
+              echo "The ${name} package carries the shader compiler" >&2
+              exit 1
+            fi
+            if [ "${RUNNER_OS}" = "Windows" ]; then
+              test -f "${directory}/dxcompiler.dll"
+            fi
+            if [ "${{ matrix.shared }}" = "true" ]; then
+              case "${RUNNER_OS}" in
+                Linux) test -f "${directory}/libAlphaEngine.so" ;;
+                macOS) test -f "${directory}/libAlphaEngine.dylib" ;;
+                Windows) test -f "${directory}/AlphaEngine.dll" ;;
+              esac
+            fi
+            empty_engine_content="${RUNNER_TEMP}/empty-engine-content"
+            mkdir -p "${empty_engine_content}"
+            (cd "${directory}" && ALPHAENGINE_ENGINE_CONTENT_ROOT="${empty_engine_content}" \
+              ${{ matrix.launcher }} "./${name}${suffix}" ${{ matrix.run_args }} \
+              --width 640 --height 360 --frames 60 --fail-on-error) 2>&1 | tee "consumer-package-${game}.log"
+            if grep -q 'was not compiled into this build' "consumer-package-${game}.log"; then
+              echo "The ${name} package lacks a shader variant it uses" >&2
+              exit 1
+            fi
+            if [ "${RUNNER_OS}" != "Windows" ]; then
+              if grep -q 'Shader compiler: DXC from' "consumer-package-${game}.log"; then
+                echo "The ${name} package loaded the shader compiler" >&2
+                exit 1
+              fi
+            elif ! grep 'Shader compiler: DXC from' "consumer-package-${game}.log" | grep -qi 'package-'; then
+              echo "The ${name} package loaded DXC from outside the package" >&2
+              exit 1
+            fi
+          done
+          # The Lua game's HUD font, from the engine content cooked into its
+          # package.
+          grep -q 'Loaded font "engine:/fonts/DejaVuSans-ascii.ttf"' consumer-package-lua.log
+          test -f "$(ls -d "${RUNNER_TEMP}"/package-lua/alpha_consumer-*)/content.apak"
+          test -d "$(ls -d "${RUNNER_TEMP}"/package-native/alpha_consumer-*)/content/shaders/consumer"
 
   # ---------------------------------------------------------------------------
   # comment-artifacts: on pull requests, post (or update) a sticky comment
