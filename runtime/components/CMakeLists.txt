@@ -4,16 +4,10 @@
 target_sources(alpha_world PRIVATE
     animator_component.cpp
     animator_component.hpp
-    audio_listener_component.cpp
-    audio_listener_component.hpp
-    audio_source_component.cpp
-    audio_source_component.hpp
     behavior_component.cpp
     behavior_component.hpp
     camera_component.cpp
     camera_component.hpp
-    collider_component.cpp
-    collider_component.hpp
     component_types.cpp
     component_types.hpp
     drawn_bounds.cpp
@@ -26,8 +20,24 @@ target_sources(alpha_world PRIVATE
     prefab_instance_component.hpp
     renderable_component.cpp
     renderable_component.hpp
-    rigidbody_component.cpp
-    rigidbody_component.hpp
     ui_element_component.cpp
     ui_element_component.hpp
 )
+
+# The components of the optional features (cmake/features.cmake).
+if(ALPHAENGINE_WITH_AUDIO)
+    target_sources(alpha_world PRIVATE
+        audio_listener_component.cpp
+        audio_listener_component.hpp
+        audio_source_component.cpp
+        audio_source_component.hpp
+    )
+endif()
+if(ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_world PRIVATE
+        collider_component.cpp
+        collider_component.hpp
+        rigidbody_component.cpp
+        rigidbody_component.hpp
+    )
+endif()

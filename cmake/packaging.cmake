@@ -209,18 +209,24 @@ function(alpha_package_game game)
     # rather than beside the executable, where only a tools build copies
     # them: the Direct3D 12 backend reads the bindings of every DXIL
     # module, precompiled ones included, through DXC's reflection, and
-    # compiles nothing with it outside the tools configurations.
+    # compiles nothing with it outside the tools configurations. Without
+    # the Direct3D 12 backend only a tools build carries it, and without
+    # the tools (ALPHAENGINE_WITH_TOOLS, features.cmake) none does.
     get_property(dxc_library GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_FILE)
     get_property(dxc_library_name GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_NAME)
     get_property(dxc_validator GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE)
-    if(WIN32)
+    get_property(engine_features GLOBAL PROPERTY ALPHAENGINE_FEATURES)
+    if(NOT "tools" IN_LIST engine_features AND NOT "d3d12" IN_LIST engine_features)
+        set(dxc_library_name "")
+    endif()
+    if(WIN32 AND "d3d12" IN_LIST engine_features)
         if(dxc_library)
             install(FILES "${dxc_library}" DESTINATION . RENAME "${dxc_library_name}" COMPONENT ${game})
         endif()
         if(dxc_validator)
             install(FILES "${dxc_validator}" DESTINATION . RENAME "dxil.dll" COMPONENT ${game})
         endif()
-    elseif(dxc_library_name)
+    elseif(dxc_library_name AND "tools" IN_LIST engine_features)
         install(FILES "$<TARGET_FILE_DIR:${game}>/${dxc_library_name}"
             DESTINATION .
             CONFIGURATIONS Debug Development

@@ -22,8 +22,6 @@ target_sources(alpha_tests PRIVATE
     assets/skin_bounds_tests.cpp
     assets/texture_decode_tests.cpp
     core/async_io_tests.cpp
-    core/audio_stream_tests.cpp
-    core/audio_tests.cpp
     core/dense_pool_tests.cpp
     core/event_bus_tests.cpp
     core/guid_tests.cpp
@@ -87,22 +85,15 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/upload_ring_tests.cpp
     rendering_engine/view_history_tests.cpp
     rendering_engine/view_list_tests.cpp
-    rendering_engine/vulkan_negotiate_tests.cpp
-    runtime/behavior_tests.cpp
-    runtime/camera_cut_tests.cpp
     runtime/game_module_tests.cpp
-    runtime/lua_api_tests.cpp
     runtime/module_state_tests.cpp
     runtime/node_handle_tests.cpp
-    runtime/physics_world_tests.cpp
     runtime/prefab_tests.cpp
-    runtime/reflection_tests.cpp
     runtime/scene_guid_reference_tests.cpp
     runtime/scene_lifetime_tests.cpp
     runtime/scene_serializer_tests.cpp
     runtime/scene_tests.cpp
     runtime/scheduler_tests.cpp
-    runtime/script_debugger_tests.cpp
     runtime/tool_tests.cpp
     runtime/transform_hierarchy_tests.cpp
     runtime/ui_instance_tests.cpp
@@ -125,8 +116,38 @@ if(ALPHAENGINE_BUILD_EDITOR)
     )
 endif()
 
-# The Metal backend's translation to MSL is built on Apple platforms only.
-if(APPLE)
+# The tests of the optional features the build has (cmake/features.cmake).
+if(ALPHAENGINE_WITH_AUDIO)
+    target_sources(alpha_tests PRIVATE
+        core/audio_stream_tests.cpp
+        core/audio_tests.cpp
+    )
+endif()
+if(ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_tests PRIVATE runtime/physics_world_tests.cpp)
+endif()
+# The behaviour and camera tests run Lua behaviours beside native ones.
+if(ALPHAENGINE_WITH_SCRIPTING)
+    target_sources(alpha_tests PRIVATE
+        runtime/behavior_tests.cpp
+        runtime/camera_cut_tests.cpp
+        runtime/script_debugger_tests.cpp
+    )
+endif()
+# The Lua API's tests and the reflection tests cover the physics, audio and
+# scripting types as well.
+if(ALPHAENGINE_WITH_PHYSICS AND ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_SCRIPTING)
+    target_sources(alpha_tests PRIVATE
+        runtime/lua_api_tests.cpp
+        runtime/reflection_tests.cpp
+    )
+endif()
+if(ALPHAENGINE_WITH_VULKAN)
+    target_sources(alpha_tests PRIVATE rendering_engine/vulkan_negotiate_tests.cpp)
+endif()
+
+# The Metal backend's translation to MSL is built with the backend.
+if(ALPHAENGINE_WITH_METAL)
     target_sources(alpha_tests PRIVATE rendering_engine/metal_shader_translate_tests.cpp)
 endif()
 

@@ -44,5 +44,10 @@ target_sources(alpha_world PRIVATE
 
 add_subdirectory(animation)
 add_subdirectory(components)
-add_subdirectory(physics)
-add_subdirectory(scripting)
+# The optional features (cmake/features.cmake).
+if(ALPHAENGINE_WITH_PHYSICS)
+    add_subdirectory(physics)
+endif()
+if(ALPHAENGINE_WITH_SCRIPTING)
+    add_subdirectory(scripting)
+endif()

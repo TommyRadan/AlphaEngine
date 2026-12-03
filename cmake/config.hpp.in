@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file config.hpp
+ * @brief The engine features this build has, written by the build from its feature options (cmake/features.cmake,
+ *        cmake/config.hpp.in).
+ *
+ * @par Stability
+ * Stable: changes only through deprecation (@c ALPHA_DEPRECATED), within a major version (app/CLAUDE.md).
+ *
+ * Part of the public API game code includes (alpha/alpha.hpp lists it all); the engine's own modules read the same
+ * values. Each @c ALPHA_WITH_<FEATURE> is 1 when the build has the feature and 0 when it leaves it out, so it works
+ * in @c #if; @c alpha::config holds the same values as constants. A feature that is off has no public header to
+ * include: the build rejects a game that includes one (see @c alpha_add_game in cmake/AlphaEngineGame.cmake).
+ * @code
+ * #if ALPHA_WITH_PHYSICS
+ *     body.add_impulse(kick);
+ * #endif
+ * @endcode
+ *
+ * @c ALPHA_WITH_TOOLS says whether the build's tools configurations (Debug and Development) have the tools; a
+ * configuration that has them defines @c ALPHAENGINE_TOOLS besides.
+ */
+
+#pragma once
+
+/** @brief 1 when the build has rigid-body physics (@c <alpha/physics.hpp>), else 0. */
+#define ALPHA_WITH_PHYSICS @ALPHA_WITH_PHYSICS@
+/** @brief 1 when the build has audio (@c <alpha/audio.hpp>), else 0. */
+#define ALPHA_WITH_AUDIO @ALPHA_WITH_AUDIO@
+/** @brief 1 when the build has Lua scripting (@c <alpha/scripting.hpp>), else 0. */
+#define ALPHA_WITH_SCRIPTING @ALPHA_WITH_SCRIPTING@
+/** @brief 1 when the build has the Vulkan backend, else 0. */
+#define ALPHA_WITH_VULKAN @ALPHA_WITH_VULKAN@
+/** @brief 1 when the build has the Direct3D 12 backend, else 0. */
+#define ALPHA_WITH_D3D12 @ALPHA_WITH_D3D12@
+/** @brief 1 when the build has the Metal backend, else 0. */
+#define ALPHA_WITH_METAL @ALPHA_WITH_METAL@
+/** @brief 1 when the build's Debug and Development configurations have the tools, else 0. */
+#define ALPHA_WITH_TOOLS @ALPHA_WITH_TOOLS@
+
+namespace alpha::config
+{
+    /** @brief Whether the build has rigid-body physics. */
+    inline constexpr bool physics = ALPHA_WITH_PHYSICS != 0;
+    /** @brief Whether the build has audio. */
+    inline constexpr bool audio = ALPHA_WITH_AUDIO != 0;
+    /** @brief Whether the build has Lua scripting. */
+    inline constexpr bool scripting = ALPHA_WITH_SCRIPTING != 0;
+    /** @brief Whether the build has the Vulkan backend. */
+    inline constexpr bool vulkan = ALPHA_WITH_VULKAN != 0;
+    /** @brief Whether the build has the Direct3D 12 backend. */
+    inline constexpr bool d3d12 = ALPHA_WITH_D3D12 != 0;
+    /** @brief Whether the build has the Metal backend. */
+    inline constexpr bool metal = ALPHA_WITH_METAL != 0;
+    /** @brief Whether the build's tools configurations have the tools. */
+    inline constexpr bool tools = ALPHA_WITH_TOOLS != 0;
+} // namespace alpha::config

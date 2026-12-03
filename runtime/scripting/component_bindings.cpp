@@ -30,11 +30,17 @@
 #include <vector>
 
 #include <core/math/math.hpp>
-#include <runtime/components/audio_source_component.hpp>
-#include <runtime/components/rigidbody_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
+
+#include <alpha/config.hpp>
+#if ALPHA_WITH_AUDIO
+#include <runtime/components/audio_source_component.hpp>
+#endif
+#if ALPHA_WITH_PHYSICS
+#include <runtime/components/rigidbody_component.hpp>
+#endif
 
 namespace
 {
@@ -109,6 +115,7 @@ namespace
     {
         sol::table methods = lua.create_table();
 
+#if ALPHA_WITH_PHYSICS
         sol::table rigidbody = lua.create_table();
         rigidbody["add_force"] = [](const component_ref& self, const math::vec3& force)
         { resolve_as<runtime::rigidbody_component>(self).add_force(force); };
@@ -127,7 +134,9 @@ namespace
         rigidbody["is_sleeping"] = [](const component_ref& self)
         { return resolve_as<runtime::rigidbody_component>(self).is_sleeping(); };
         methods["rigidbody"] = rigidbody;
+#endif
 
+#if ALPHA_WITH_AUDIO
         sol::table audio_source = lua.create_table();
         audio_source["play"] = [](const component_ref& self)
         { resolve_as<runtime::audio_source_component>(self).play(); };
@@ -136,6 +145,7 @@ namespace
         audio_source["is_playing"] = [](const component_ref& self)
         { return resolve_as<runtime::audio_source_component>(self).is_playing(); };
         methods["audio_source"] = audio_source;
+#endif
 
         lua.registry()[k_methods_key] = methods;
     }
