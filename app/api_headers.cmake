@@ -187,6 +187,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/engine_services.hpp
     runtime/engine_settings.hpp
     runtime/game_module.hpp
+    runtime/game_module_library.hpp
     runtime/gltf_instantiate.hpp
     runtime/node.hpp
     runtime/node_handle.hpp
