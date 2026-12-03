@@ -5,13 +5,13 @@
 
 #include <assets/cook.hpp>
 
-#include <algorithm>
 #include <cstddef>
 #include <exception>
 #include <optional>
 #include <set>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -293,7 +293,14 @@ namespace assets
             std::string path = std::string{engine_content_prefix} + "/" + record.path.substr(lead.size());
             return database.find(path) != nullptr ? path : std::string{};
         };
-        std::vector<std::pair<std::size_t, std::string>> overridden;
+        // An engine asset the game overrides, by its index in records and
+        // the path of the game's override.
+        struct overridden_asset
+        {
+            std::size_t index;
+            std::string game_path;
+        };
+        std::vector<overridden_asset> overridden;
         for (std::size_t index = 0; index < records.size(); ++index)
         {
             asset_record& record = records[index];
@@ -301,7 +308,7 @@ namespace assets
             if (std::string game_path = override_of(record); !game_path.empty())
             {
                 LOG_INF("cook: %s is overridden by the game's %s", record.path.c_str(), game_path.c_str());
-                overridden.emplace_back(index, std::move(game_path));
+                overridden.push_back(overridden_asset{index, std::move(game_path)});
                 report.engine_assets.push_back(record.path);
                 continue;
             }
@@ -361,13 +368,16 @@ namespace assets
             }
         }
 
-        for (const auto& [index, game_path] : overridden)
+        std::unordered_map<std::string, std::string> cooked_by_path;
+        for (const asset_record& record : records)
         {
-            const auto game = std::find_if(
-                records.begin(), records.end(), [&game_path](const asset_record& r) { return r.path == game_path; });
-            if (game != records.end())
+            cooked_by_path.emplace(record.path, record.cooked);
+        }
+        for (const overridden_asset& entry : overridden)
+        {
+            if (const auto game = cooked_by_path.find(entry.game_path); game != cooked_by_path.end())
             {
-                records[index].cooked = game->cooked;
+                records[entry.index].cooked = game->second;
             }
         }
 

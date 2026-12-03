@@ -534,6 +534,7 @@ namespace assets
         // added roots' metas hold win over a copy of one under the content
         // root.
         std::vector<scanned_root> roots;
+        roots.reserve(m_extra_roots.size() + 1);
         for (const content_root& root : m_extra_roots)
         {
             roots.push_back(scanned_root{root.root, root.prefix, root.writable, {}, {}});
