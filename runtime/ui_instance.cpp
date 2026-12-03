@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#define LOG_CATEGORY "ui"
+
+#include <runtime/ui_instance.hpp>
+
+#include <exception>
+#include <memory>
+
+#include <core/log.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
+#include <rendering_engine/renderer.hpp>
+#include <rendering_engine/resources/asset_cache.hpp>
+#include <rendering_engine/ui/label.hpp>
+#include <rendering_engine/ui/panel.hpp>
+#include <runtime/components/ui_element_component.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+
+namespace runtime
+{
+    namespace
+    {
+        namespace ui = rendering_engine::ui;
+
+        // Whether @p services can build a widget's element: a device to upload to, the renderer's ui materials and
+        // the asset cache fonts load through.
+        bool can_draw(const engine_services* services)
+        {
+            return services != nullptr && services->gpu != nullptr && services->renderer != nullptr &&
+                   services->assets != nullptr;
+        }
+
+        std::unique_ptr<ui::element> make_panel(const engine_services& services, const ui::placed_widget& placed)
+        {
+            auto panel = std::make_unique<ui::panel>(
+                *services.gpu, &services.renderer->get_ui_material(), placed.source->rect.size);
+            panel->set_rect(placed.rect);
+            panel->set_color(placed.color);
+            return panel;
+        }
+
+        std::unique_ptr<ui::element> make_label(const engine_services& services,
+                                                const ui::placed_widget& placed,
+                                                const ui_instantiate_options& options)
+        {
+            const std::string& font = placed.font.empty() ? options.font : placed.font;
+            if (font.empty())
+            {
+                LOG_DBG("label '%s' has no font, so it is built without text", placed.source->name.c_str());
+                return nullptr;
+            }
+            std::shared_ptr<rendering_engine::font_asset> face;
+            try
+            {
+                face = services.assets->load_font(core::os::utf8_path(font));
+            }
+            catch (const std::exception& error)
+            {
+                LOG_WRN(
+                    "label '%s': font '%s' did not load: %s", placed.source->name.c_str(), font.c_str(), error.what());
+                return nullptr;
+            }
+            if (face == nullptr)
+            {
+                LOG_WRN("label '%s': font '%s' did not load", placed.source->name.c_str(), font.c_str());
+                return nullptr;
+            }
+            auto label = std::make_unique<ui::label>(
+                std::move(face), &services.renderer->get_ui_text_material(), placed.font_size, placed.source->text);
+            label->set_anchor(placed.rect.anchor_min);
+            label->set_pivot(placed.rect.pivot);
+            label->set_position(placed.rect.position);
+            label->set_rotation(placed.rect.rotation);
+            label->set_color(placed.color);
+            return label;
+        }
+    } // namespace
+
+    node* ui_instance::find(std::string_view name) const
+    {
+        for (const auto& [widget_name, handle] : widgets)
+        {
+            if (widget_name == name)
+            {
+                return handle.get();
+            }
+        }
+        return nullptr;
+    }
+
+    rendering_engine::ui::element* ui_instance::element(std::string_view name) const
+    {
+        node* target = find(name);
+        if (target == nullptr)
+        {
+            return nullptr;
+        }
+        const auto* component = target->get_component<ui_element_component>();
+        return component != nullptr ? component->get() : nullptr;
+    }
+
+    std::optional<ui::document> load_ui_document(const std::string& path, std::string& error)
+    {
+        std::string text;
+        std::string read_error;
+        if (!core::default_vfs().read_text_file(core::os::utf8_path(path), text, &read_error))
+        {
+            error = "'" + path + "' could not be read: " + read_error;
+            return std::nullopt;
+        }
+        std::optional<ui::document> doc = ui::parse_document(text, read_error);
+        if (!doc)
+        {
+            error = "'" + path + "' is not a UI document: " + read_error;
+        }
+        return doc;
+    }
+
+    ui_instance
+    instantiate_ui(scene& target_scene, node* parent, const ui::document& doc, const ui_instantiate_options& options)
+    {
+        const engine_services* services = target_scene.services();
+        const bool draw = can_draw(services);
+        const std::vector<ui::placed_widget> placed = ui::place_document(doc);
+
+        ui_instance instance;
+        instance.widgets.reserve(placed.size());
+        std::vector<node*> nodes;
+        nodes.reserve(placed.size());
+        for (const ui::placed_widget& entry : placed)
+        {
+            node* under = entry.parent == ui::placed_widget::npos ? parent : nodes[entry.parent];
+            node& created = target_scene.create_node(core::string_id{entry.source->name}, under);
+            nodes.push_back(&created);
+            instance.widgets.emplace_back(entry.source->name, created.handle());
+
+            std::unique_ptr<ui::element> element;
+            if (draw && entry.source->kind == ui::widget_kind::panel)
+            {
+                element = make_panel(*services, entry);
+            }
+            else if (draw && entry.source->kind == ui::widget_kind::label)
+            {
+                element = make_label(*services, entry, options);
+            }
+            if (element == nullptr)
+            {
+                continue;
+            }
+            if (entry.clip)
+            {
+                element->set_clip(*entry.clip);
+            }
+            created.add_component(ui_element_component{std::move(element)});
+        }
+        return instance;
+    }
+} // namespace runtime
