@@ -72,6 +72,7 @@ namespace
         budget.memory_used = budget.memory_used - held + new_size;
         if (block == nullptr)
         {
+            ++budget.allocations;
             core::memory::record_allocation(core::memory::tag::scripting, new_size);
         }
         else
@@ -1148,6 +1149,23 @@ void runtime::script_host::quit()
 runtime::script_host::state* runtime::script_host::get_state() noexcept
 {
     return m_state.get();
+}
+
+runtime::script_host::memory_stats runtime::script_host::memory() const noexcept
+{
+    if (!m_state)
+    {
+        return {};
+    }
+    return {.bytes = m_state->budget.memory_used, .allocations = m_state->budget.allocations};
+}
+
+void runtime::script_host::collect_garbage()
+{
+    if (m_state)
+    {
+        lua_gc(m_state->lua.lua_state(), LUA_GCCOLLECT);
+    }
 }
 
 std::uint16_t runtime::script_host::debugger_port() const noexcept

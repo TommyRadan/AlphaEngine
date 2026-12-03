@@ -15,7 +15,8 @@ image: two pixels differ when any channel differs by more than --tolerance
 writes a PNG of the per-pixel difference, amplified.
 
 stats: every field of every frame except "timing", "pipelines",
-"memory" and "streaming" (which follows when the I/O thread's reads land)
+"memory", "streaming" (which follows when the I/O thread's reads land)
+and "scripting" (the Lua state's memory, which the collector moves)
 must be equal; the timing is summarised side by side instead
 (mean CPU render time, mean CPU time of the scheduler stages, mean GPU
 frame time), and so are the pipeline compiles (variants compiled ahead of
@@ -132,7 +133,7 @@ def compare_images(a_path, b_path, tolerance, max_differing, diff_path=None):
 
 
 # Per-frame fields that are reported side by side rather than compared.
-UNCOMPARED = ("timing", "pipelines", "memory", "streaming")
+UNCOMPARED = ("timing", "pipelines", "memory", "streaming", "scripting")
 
 
 def load_stats(path):

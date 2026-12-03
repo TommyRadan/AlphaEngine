@@ -365,6 +365,8 @@ namespace runtime
             std::size_t memory_limit{0};
             /** @brief Bytes the state holds. */
             std::size_t memory_used{0};
+            /** @brief Blocks the state has allocated since it was created (a resize is not one). */
+            std::uint64_t allocations{0};
             /** @brief A call into a script is running, so the limits apply. */
             bool armed{false};
             /** @brief The debugger the hook hands line events and the message handler errors to; null for none. */
