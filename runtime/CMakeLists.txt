@@ -16,6 +16,7 @@ target_sources(alpha_world PRIVATE
     frame_capture.hpp
     game_module.cpp
     game_module.hpp
+    game_module_library.hpp
     gltf_instantiate.cpp
     gltf_instantiate.hpp
     node.cpp

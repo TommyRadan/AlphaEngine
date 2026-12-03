@@ -72,6 +72,24 @@ TEST_CASE("game_module: a registry refuses a taken name, an empty name and a nul
     CHECK(installed() == std::vector<std::string>{"first"});
 }
 
+TEST_CASE("game_module: a removed module is no longer offered, and its name is free again")
+{
+    runtime::game_module_registry modules;
+    REQUIRE(modules.add("first", &first_bootstrap));
+    REQUIRE(modules.add("second", &second_bootstrap));
+
+    CHECK(modules.remove("first"));
+    CHECK_FALSE(modules.remove("first"));
+    CHECK_FALSE(modules.has("first"));
+    CHECK(modules.names() == std::vector<std::string>{"second"});
+
+    runtime::scene scene;
+    const runtime::engine_services services;
+    CHECK_FALSE(modules.install("first", scene, services));
+    CHECK(modules.add("first", &second_bootstrap));
+    CHECK(modules.names() == std::vector<std::string>{"second", "first"});
+}
+
 TEST_CASE("game_module: install runs the named module's bootstrap with the services it is given")
 {
     const tests::scoped_log_level quiet{core::logging::verbosity::error};
