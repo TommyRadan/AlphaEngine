@@ -135,6 +135,32 @@ namespace runtime
         /** @brief Runs a full garbage collection of the Lua state; nothing outside @ref init / @ref quit. */
         void collect_garbage();
 
+        /**
+         * @brief The work the collector does each frame, on top of what the Lua state's allocations pay for: a
+         *        step worth the state's size divided by @ref k_garbage_step_divisor in KiB of allocation, at least
+         *        @ref k_garbage_step_min_kib, run once a frame after the frame's scripts (@ref garbage_step_kib).
+         *
+         * Lua's incremental collector paces itself by what the scripts allocate: it waits for the state to
+         * double after a cycle, then works through the state in proportion to new allocations. A state of
+         * several MiB, live or left by a burst a cycle has yet to reach (the stress demo builds its field in
+         * @c on_start), that gains a few hundred bytes a frame (a fly camera's vectors) therefore climbs for
+         * minutes before a cycle finishes: a state holding 24 MiB went from 43 to 60 MiB over 40,000 frames.
+         * The step finishes a cycle every couple of thousand frames whatever the scripts allocate, holding that
+         * state within about 6% of what it holds (25 to 26 MiB), and a small one within a few hundred KiB. It
+         * costs about 0.01 ms a frame on a 24 MiB state in a Debug build, and less on a smaller one.
+         */
+        static constexpr int k_garbage_step_divisor = 2048;
+
+        /** @brief The smallest step of the collector each frame, in KiB (@ref k_garbage_step_divisor). */
+        static constexpr int k_garbage_step_min_kib = 2;
+
+        /** @brief The step, in KiB, the collector takes each frame for a state of @p state_kib KiB. */
+        static constexpr int garbage_step_kib(int state_kib) noexcept
+        {
+            return state_kib / k_garbage_step_divisor > k_garbage_step_min_kib ? state_kib / k_garbage_step_divisor
+                                                                               : k_garbage_step_min_kib;
+        }
+
         /** @brief The port the script debugger listens on; 0 when there is none. */
         std::uint16_t debugger_port() const noexcept;
 
@@ -146,5 +172,6 @@ namespace runtime
         system_registration m_reload_poll;
         system_registration m_scene_loads;
         system_registration m_debugger_poll;
+        system_registration m_garbage_step;
     };
 } // namespace runtime

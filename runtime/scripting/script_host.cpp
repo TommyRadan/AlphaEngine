@@ -1053,6 +1053,20 @@ void runtime::script_host::init(const engine_services& services)
         },
         system_options{.order = engine_order::script_scene_loads, .while_paused = true});
 
+    // Runs while paused too: a paused game's UI scripts still make garbage.
+    m_garbage_step = systems.add(
+        stage::update,
+        "script_garbage",
+        [this](const frame_time&)
+        {
+            if (m_state)
+            {
+                lua_State* lua = m_state->lua.lua_state();
+                lua_gc(lua, LUA_GCSTEP, garbage_step_kib(lua_gc(lua, LUA_GCCOUNT)));
+            }
+        },
+        system_options{.order = engine_order::script_garbage, .while_paused = true});
+
     if (limits.debugger_port != 0)
     {
 #if defined(ALPHAENGINE_TOOLS)
@@ -1113,6 +1127,7 @@ void runtime::script_host::quit()
     m_reload_poll.reset();
     m_scene_loads.reset();
     m_debugger_poll.reset();
+    m_garbage_step.reset();
     if (!m_state)
     {
         return;
