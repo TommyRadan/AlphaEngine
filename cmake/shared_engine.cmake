@@ -22,9 +22,10 @@
 # The shared form (ALPHAENGINE_SHARED): alpha_engine_shared links every
 # module into one shared library,
 # AlphaEngine.dll / libAlphaEngine.so / libAlphaEngine.dylib, with the
-# third-party libraries linked statically inside it. Game code, that of
-# every game alpha_add_game() defines, links that library through
-# alpha_api, which carries the modules' usage requirements (their include
+# third-party libraries linked statically inside it, but for SDL, a
+# shared library of its own beside it (see the root CMakeLists.txt).
+# Game code, that of every game alpha_add_game() defines, links that
+# library through alpha_api, which carries the modules' usage requirements (their include
 # directories and definitions) without their archives. The engine's own
 # code is compiled with ALPHAENGINE_EXPORTS, so ALPHA_API exports
 # (dllexport, default visibility), and with hidden visibility on GCC and
@@ -115,6 +116,9 @@ set_target_properties(alpha_engine_shared PROPERTIES OUTPUT_NAME AlphaEngine)
 # The name alpha_add_game() copies the DLL by, which an installed package's
 # imported target carries as well (cmake/install_package.cmake).
 add_library(AlphaEngine::engine_shared ALIAS alpha_engine_shared)
+# SDL's shared library, which goes wherever the shared engine goes, under
+# the name an installed package's imported target carries as well.
+add_library(AlphaEngine::SDL3-shared ALIAS SDL3-shared)
 foreach(module IN LISTS ALPHAENGINE_MODULES)
     target_sources(alpha_engine_shared PRIVATE $<TARGET_OBJECTS:${module}>)
 endforeach()
@@ -151,7 +155,7 @@ else()
     # The library exports the symbols of the engine's namespaces that are
     # not hidden, which ALPHA_API decides, and nothing else: not a
     # third-party library's that marks its functions with default
-    # visibility whatever the preset (SDL3, KTX's zstd), and not the
+    # visibility whatever the preset (KTX's zstd), and not the
     # standard library's template instantiations the engine's code holds.
     # The patterns name the engine's symbols by their Itanium-mangled
     # names: a function or variable (_ZN, with a member function's cv- and

@@ -152,11 +152,12 @@ install(TARGETS ${alpha_package_targets}
 install(TARGETS alpha_runner
     EXPORT AlphaEngineTargets
     OBJECTS DESTINATION "${alpha_package_library_dir}/objects" COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
-# The shared engine, its import library (Windows) and DLL beside it: a game
-# carries the library beside its executable (alpha_add_game() copies the
-# DLL; elsewhere the executable's RPATH names this directory).
+# The shared engine and SDL's shared library, their import libraries
+# (Windows) and DLLs beside them: a game carries the libraries beside its
+# executable (alpha_add_game() copies the DLLs; elsewhere the executable's
+# RPATH names this directory).
 if(ALPHAENGINE_SHARED)
-    install(TARGETS alpha_engine_shared
+    install(TARGETS alpha_engine_shared SDL3-shared
         EXPORT AlphaEngineTargets
         ARCHIVE DESTINATION "${alpha_package_library_dir}" COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL
         LIBRARY DESTINATION "${alpha_package_library_dir}" COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL
