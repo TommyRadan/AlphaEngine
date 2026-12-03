@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <core/math/vec3.hpp>
 #include <core/memory_tracking.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
@@ -331,6 +332,41 @@ TEST_CASE("behaviour: two behaviours on one node, native and Lua, both run")
     CHECK_FALSE(scripted->has_failed());
     CHECK(fixture.log == event_log{"enable:native", "start:native", "update:native", "update:native"});
 }
+
+#if !ALPHA_WITH_AUDIO
+namespace
+{
+    constexpr const char* k_audio_probe_script = R"(
+local probe = {}
+
+function probe:on_start()
+    local ok, message = pcall(assets.audio, "beep.wav")
+    if not ok and tostring(message):find("assets.audio('beep.wav'): this build of the engine has no audio", 1, true) then
+        self.node.position = vec3(1, 0, 0)
+    end
+end
+
+return probe
+)";
+} // namespace
+
+TEST_CASE("behaviour: without audio, a script asking for an audio asset gets a script error that says so")
+{
+    tests::temporary_directory directory;
+    const std::string script = directory.write_file("probe.lua", k_audio_probe_script).string();
+
+    engine_fixture fixture;
+    runtime::node& owner = fixture.scene().create_node(core::string_id{"owner"});
+    auto* scripted = runtime::add_behavior<runtime::lua_behavior>(owner, *fixture.engine.scripts, script);
+    REQUIRE(scripted != nullptr);
+
+    fixture.frame();
+
+    // The script moves its node only when the call failed with the message.
+    CHECK_FALSE(scripted->has_failed());
+    CHECK(owner.transform.get_position().x == doctest::Approx(1.0f));
+}
+#endif
 
 TEST_CASE("behaviour: one a behaviour adds to its own node during an update first runs on the next update")
 {

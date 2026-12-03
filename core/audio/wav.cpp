@@ -3,6 +3,7 @@
 
 #include <core/audio/wav.hpp>
 
+#include <algorithm>
 #include <cstring>
 
 namespace core
@@ -88,10 +89,13 @@ namespace core
     void convert_wav_frames(const std::byte* data, std::size_t frames, const wav_layout& layout, float* out) noexcept
     {
         const std::size_t channels = layout.channels;
+        // wav_streamable admits one or two channels; bounding the loop by the
+        // array as well lets the compiler see that the writes stay inside it.
+        const std::size_t read = std::min<std::size_t>(channels, 2);
         for (std::size_t frame = 0; frame < frames; ++frame)
         {
             float samples[2] = {0.0f, 0.0f};
-            for (std::size_t channel = 0; channel < channels; ++channel)
+            for (std::size_t channel = 0; channel < read; ++channel)
             {
                 const std::byte* at = data + (frame * channels + channel) * (layout.bits_per_sample / 8u);
                 if (layout.format == 3)

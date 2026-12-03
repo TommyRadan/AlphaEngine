@@ -197,20 +197,26 @@ void runtime::scripting::bind_assets(script_host::state& host)
                   [&] { return std::shared_ptr<const void>{cache->load_font(core::os::utf8_path(handle.reference))}; });
         return handle;
     };
+#if ALPHA_WITH_AUDIO
     table["audio"] = [owner](const std::string& reference)
     {
-#if ALPHA_WITH_AUDIO
         asset_handle handle = resolve_file(owner->services, "audio", reference);
         core::audio* mixer = owner->services != nullptr ? owner->services->audio : nullptr;
         load_into(handle,
                   mixer,
                   [&] { return std::shared_ptr<const void>{mixer->load_clip(core::os::utf8_path(handle.reference))}; });
         return handle;
-#else
-        (void)owner;
-        raise("assets.audio('" + reference + "'): this build of the engine has no audio");
-#endif
     };
+#else
+    // Without audio the function only raises, so it is a C function of Lua's own rather than a
+    // binding sol2 wraps: the code sol2's wrapper runs after a call that never returns cannot be
+    // reached, which MSVC reports (C4702) from sol2's headers.
+    table["audio"] = static_cast<lua_CFunction>(
+        [](lua_State* state) -> int {
+            return luaL_error(
+                state, "assets.audio('%s'): this build of the engine has no audio", luaL_checkstring(state, 1));
+        });
+#endif
     // A mesh is named by its reference, as a scene file names it: a procedural shape's key, or
     // "gltf:<model file>#mesh<i>/prim<j>" for a mesh of a model, whose file must exist.
     table["mesh"] = [owner](const std::string& reference)

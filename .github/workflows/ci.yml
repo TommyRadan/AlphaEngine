@@ -974,12 +974,11 @@ jobs:
           key: fetchcontent-consumer-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: fetchcontent-consumer-${{ matrix.name }}-
 
-      # Without ALPHAENGINE_WARNINGS_AS_ERRORS: a subproject's Release
-      # build compiles without link-time optimisation, and there GCC's
-      # -O3 reports -Warray-bounds / -Wstringop-overflow false positives
-      # in code the top-level builds, which hold every first-party warning
-      # to an error, compile for LTO. This job checks the subproject build,
-      # not the warnings.
+      # With ALPHAENGINE_WARNINGS_AS_ERRORS: a subproject's Release build
+      # compiles without link-time optimisation, which the top-level
+      # Release builds use, and the compilers warn on code there that they
+      # do not with LTO (GCC's -O3, MSVC's code generator), so this is the
+      # build that holds those to an error.
       - name: Configure
         shell: bash
         run: |
@@ -995,6 +994,7 @@ jobs:
           cmake -S tests/consumer -B build-consumer \
             "${generator_args[@]}" \
             -DCMAKE_BUILD_TYPE=${{ matrix.configuration || 'Release' }} \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             "${engine_args[@]}" \
             ${{ matrix.cmake_args }}
 
