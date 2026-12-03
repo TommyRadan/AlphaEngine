@@ -18,7 +18,8 @@ local game = {
 local crate_layer = 1
 local crate_mesh = "box:0.5x0.5x0.5:1x1x1:position_uv_normal_tangent"
 local ground_mesh = "plane:20x20:1x1:position_uv_normal_tangent"
-local font = "fonts/DejaVuSans-ascii.ttf"
+-- The engine's built-in font (engine_content/ in the engine's tree), read through the engine:/ prefix.
+local font = "engine:/fonts/DejaVuSans-ascii.ttf"
 -- The beacon prefab (prefabs/lua_sample_beacon.prefab.json), named by its GUID so moving the file breaks nothing.
 local beacon_prefab = "5c82c04d8440408abdaf5ea8527140eb"
 

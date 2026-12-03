@@ -29,6 +29,7 @@
 #include <vector>
 
 #include <assets/color.hpp>
+#include <assets/engine_content.hpp>
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/math/math.hpp>
@@ -586,9 +587,14 @@ void runtime::scripting::bind_ui(script_host::state& host)
         {
             font = font_value.as<std::string>();
         }
+        else if (font_value.valid() && font_value.get_type() != sol::type::lua_nil)
+        {
+            raise("a label's 'font' is a font file's path or a font asset");
+        }
         if (!font)
         {
-            raise("a label names its font under 'font': a font file's path or a font asset");
+            // The engine's built-in font, for a label that names none.
+            font = std::string{assets::default_font_path};
         }
         const float font_size = static_cast<float>(props.get_or("font_size", 16.0));
         if (!(font_size > 0.0f))
