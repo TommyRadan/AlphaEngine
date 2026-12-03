@@ -40,9 +40,11 @@ target_sources(alpha_tests PRIVATE
     core/time_tests.cpp
     core/transform_tests.cpp
     core/vfs_tests.cpp
+    editor/asset_catalog_tests.cpp
     editor/asset_files_tests.cpp
     editor/command_stack_tests.cpp
     editor/editor_camera_tests.cpp
+    editor/import_settings_tests.cpp
     editor/play_session_tests.cpp
     editor/prefab_edits_tests.cpp
     editor/scene_commands_tests.cpp

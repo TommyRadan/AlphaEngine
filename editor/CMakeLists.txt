@@ -6,10 +6,13 @@
 # Development; see the root CMakeLists.txt, which links ImGui and ImGuizmo
 # for those only); the device-free logic beneath the panels (the editor
 # camera's controller, the undo history, the scene commands, the scene
-# files, the asset files, the play session and the prefab edits) compiles
-# in every configuration, and the unit tests build on it.
+# files, the asset files, the asset catalog, the import settings, the play
+# session and the prefab edits) compiles in every configuration, and the
+# unit tests build on it.
 target_sources(alpha_editor PRIVATE
     asset_browser_panel.cpp
+    asset_catalog.cpp
+    asset_catalog.hpp
     asset_files.cpp
     asset_files.hpp
     command_stack.cpp
@@ -27,6 +30,8 @@ target_sources(alpha_editor PRIVATE
     gizmo.cpp
     helpers_panel.cpp
     hierarchy_panel.cpp
+    import_settings.cpp
+    import_settings.hpp
     inspector_panel.cpp
     memory_panel.cpp
     play.cpp
