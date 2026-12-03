@@ -53,6 +53,11 @@ foreach(target IN ITEMS AlphaEngine::Engine AlphaEngine::cook AlphaEngine::shade
         message(FATAL_ERROR "The engine defines no ${target}")
     endif()
 endforeach()
+# The engine's built-in content, which a game installs beside its executable.
+get_target_property(consumer_engine_content AlphaEngine::Engine ALPHAENGINE_ENGINE_CONTENT_DIR)
+if(NOT IS_DIRECTORY "${consumer_engine_content}")
+    message(FATAL_ERROR "AlphaEngine::Engine names no engine content directory (got '${consumer_engine_content}')")
+endif()
 foreach(target IN ITEMS AlphaEngine AlphaEditor alpha_tests)
     if(TARGET ${target})
         message(FATAL_ERROR "The engine defines ${target} as a subproject")

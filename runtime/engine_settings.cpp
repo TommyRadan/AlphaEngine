@@ -23,11 +23,18 @@ namespace runtime
                 .with_env("ALPHAENGINE_CONTENT_ROOT")
                 .with_cli("--content-root")
                 .with_help("  --content-root <path>    directory relative asset paths resolve under\n");
+            content_section.add_text("engine_root", &content_settings::engine_root)
+                .with_env("ALPHAENGINE_ENGINE_CONTENT_ROOT")
+                .with_cli("--engine-content-root")
+                .with_help("  --engine-content-root <path>\n"
+                           "                           the engine's own content, read as engine:/<path>\n");
             content_section.set_log_resolved(
                 [](const content_settings& s)
                 {
-                    LOG_INF("Content settings resolved: content_root='%s'",
-                            s.root.empty() ? "(beside the executable)" : s.root.c_str());
+                    LOG_INF("Content settings resolved: content_root='%s' engine_root='%s'",
+                            s.root.empty() ? "(beside the executable)" : s.root.c_str(),
+                            s.engine_root.empty() ? "(beside the executable, else the engine's source tree)"
+                                                  : s.engine_root.c_str());
                 });
 
             core::typed_section<diagnostics_settings> diagnostics_section =
