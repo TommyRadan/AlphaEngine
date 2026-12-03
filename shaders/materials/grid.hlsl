@@ -9,16 +9,13 @@
 // axes with derivative-based anti-aliasing, fades with distance, and
 // writes the reconstructed depth so the scene occludes the grid.
 //
-// GRID_FADE_DISTANCE is the world-space radius from the camera past which
-// the grid has fully faded to nothing; grid_material injects it as a
-// define, the default below only keeps the file compiling on its own.
+// The grid's ray-plane intersection and shading are in include/grid.hlsli,
+// which the grid pass after the temporal-AA resolve shares; this is the
+// grid as the scene pass draws it while temporal AA is off.
 
 #include "include/per_frame.hlsli"
 #include "include/per_draw.hlsli"
-
-#ifndef GRID_FADE_DISTANCE
-#define GRID_FADE_DISTANCE 100.0
-#endif
+#include "include/grid.hlsli"
 
 struct vertex_input
 {
@@ -39,51 +36,30 @@ struct fragment_output
     float depth : SV_Depth;
 };
 
-float3 unproject(float2 ndc, float z, float4x4 inverseViewProj)
-{
-    float4 world = mul(inverseViewProj, float4(ndc, z, 1.0));
-    return world.xyz / world.w;
-}
-
 vertex_output vs_main(vertex_input input)
 {
     vertex_output output;
     float2 ndc = input.position.xy;
     // NDC depth: near plane at z = 0, far at z = 1.
-    output.nearPoint = unproject(ndc, 0.0, u_frame.inverseViewProjectionMatrix);
-    output.farPoint = unproject(ndc, 1.0, u_frame.inverseViewProjectionMatrix);
+    output.nearPoint = grid_unproject(ndc, 0.0, u_frame.inverseViewProjectionMatrix);
+    output.farPoint = grid_unproject(ndc, 1.0, u_frame.inverseViewProjectionMatrix);
     output.cameraPoint = u_frame.cameraPosition.xyz;
 
     output.position = float4(ndc, 0.0, 1.0);
     return output;
 }
 
-// Coverage of the nearest grid line at the given spacing, with
-// screen-space-derivative anti-aliasing. 1.0 on a line, 0.0 in a
-// cell.
-float gridCoverage(float2 p, float spacing)
-{
-    float2 coord = p / spacing;
-    float2 derivative = fwidth(coord);
-    float2 lineDistance = abs(frac(coord - 0.5) - 0.5) / max(derivative, (float2)1e-8);
-    float closest = min(lineDistance.x, lineDistance.y);
-    return 1.0 - min(closest, 1.0);
-}
-
 fragment_output ps_main(vertex_output input)
 {
-    float3 rayDirection = input.farPoint - input.nearPoint;
-
-    // Intersect the ray with the Z-up ground plane (z = 0). t
-    // outside (0, 1) means the plane is behind the camera or past
-    // the far plane, so there is nothing to draw.
-    float t = -input.nearPoint.z / rayDirection.z;
+    // t outside (0, 1) means the plane is behind the camera or past the
+    // far plane, so there is nothing to draw.
+    float t = grid_ground_t(input.nearPoint, input.farPoint);
     if (t <= 0.0 || t >= 1.0)
     {
         discard;
     }
 
-    float3 world = input.nearPoint + t * rayDirection;
+    float3 world = input.nearPoint + t * (input.farPoint - input.nearPoint);
 
     // Reconstructed depth, through the per-draw model matrix
     // (identity for the origin grid). The NDC z is already the [0, 1]
@@ -94,38 +70,11 @@ fragment_output ps_main(vertex_output input)
     fragment_output output;
     output.depth = clip.z / clip.w;
 
-    float2 plane = world.xy;
-    float minor = gridCoverage(plane, 1.0);
-    float major = gridCoverage(plane, 10.0);
-
-    float3 minorColor = (float3)0.32;
-    float3 majorColor = (float3)0.55;
-    float3 color = lerp(minorColor, majorColor, major);
-    float alpha = max(minor * 0.55, major);
-
-    // Coloured world axes: the Y axis (x = 0) green, the X axis
-    // (y = 0) red, each one derivative-width wide.
-    float2 axisWidth = fwidth(plane);
-    if (abs(world.x) < axisWidth.x)
-    {
-        color = float3(0.25, 0.85, 0.35);
-        alpha = max(alpha, 1.0);
-    }
-    if (abs(world.y) < axisWidth.y)
-    {
-        color = float3(0.9, 0.3, 0.35);
-        alpha = max(alpha, 1.0);
-    }
-
-    // Fade out with distance from the camera so the grid dissolves
-    // into the horizon rather than aliasing into a solid mass.
-    float fade = 1.0 - clamp(length(world - input.cameraPoint) / GRID_FADE_DISTANCE, 0.0, 1.0);
-    alpha *= fade * fade;
-
-    if (alpha <= 0.001)
+    float4 shaded = grid_shade(world, input.cameraPoint);
+    if (shaded.a <= 0.001)
     {
         discard;
     }
-    output.color = float4(color, alpha);
+    output.color = shaded;
     return output;
 }
