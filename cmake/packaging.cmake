@@ -20,6 +20,9 @@
 #                       below content/'s parent as in the source tree, so
 #                       their "../../content" content roots still resolve;
 #                       run one with `AlphaEngine --project projects/<name>`
+#   AlphaEngine.dll,    the shared engine, with ALPHAENGINE_SHARED
+#   libAlphaEngine.so,
+#   libAlphaEngine.dylib
 #   *.dll               on Windows, the shared libraries the executable
 #                       loads that are not part of the OS or the GPU driver,
 #                       and in every configuration but Debug the MSVC runtime
@@ -63,11 +66,17 @@ string(JSON alpha_install_project SET "${alpha_install_project}" content_root "\
 set(alpha_install_project_file "${PROJECT_BINARY_DIR}/install-staging/project.json")
 file(GENERATE OUTPUT "${alpha_install_project_file}" CONTENT "${alpha_install_project}\n")
 
-# The executable finds nothing through its RPATH today (every dependency
-# but the system's is linked statically); $ORIGIN keeps a shared library
-# installed beside it loadable once one is.
-if(UNIX AND NOT APPLE)
+# The executable finds a shared library installed beside it through its
+# RPATH ($ORIGIN, @loader_path): the shared engine (ALPHAENGINE_SHARED),
+# which is installed there; every other dependency but the system's is
+# linked statically.
+if(APPLE)
+    set_target_properties(AlphaEngine PROPERTIES INSTALL_RPATH "@loader_path")
+elseif(UNIX)
     set_target_properties(AlphaEngine PROPERTIES INSTALL_RPATH "$ORIGIN")
+endif()
+if(ALPHAENGINE_SHARED)
+    install(TARGETS alpha_engine_shared RUNTIME DESTINATION . LIBRARY DESTINATION .)
 endif()
 
 # Lets the dependency paths below be matched with forward slashes where
@@ -82,10 +91,11 @@ if(WIN32)
     # imports and resolving them through PATH: what a MinGW (MSYS2)
     # toolchain links dynamically, and any shared dependency added later.
     # The OS's own DLLs and the Vulkan loader, which comes with the GPU
-    # driver, are left out.
+    # driver, are left out, and so is the shared engine, installed above.
     install(TARGETS AlphaEngine
         RUNTIME_DEPENDENCIES
             PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-" "^[Vv][Uu][Ll][Kk][Aa][Nn]-1\\.[Dd][Ll][Ll]$"
+                "^[Aa][Ll][Pp][Hh][Aa][Ee][Nn][Gg][Ii][Nn][Ee]\\.[Dd][Ll][Ll]$"
             POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]" "[/\\\\][Ss][Yy][Ss][Ww][Oo][Ww]64[/\\\\]"
         RUNTIME DESTINATION .)
 
