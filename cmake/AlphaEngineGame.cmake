@@ -215,6 +215,9 @@ function(alpha_add_game name)
             cmake_path(ABSOLUTE_PATH content_root BASE_DIRECTORY "${project_directory}" NORMALIZE)
         endif()
         string(JSON project SET "${project}" content_root "\"${content_root}\"")
+        # What the packaging cooks: the project as it ships, with no path
+        # of this machine's engine tree in its settings.
+        set(cook_project_text "${project}")
         # The engine's built-in content (assets/engine_content.hpp), as a
         # default of the project's settings, unless the project names
         # another: the game reads its engine:/ files from the engine's tree.
@@ -308,8 +311,14 @@ void app::register_modules(application& /*application*/) {}
     list(REMOVE_DUPLICATES include_only)
     alpha_add_include_check(${name} VISIBLE ${name} alpha_app INCLUDE_ONLY ${include_only})
 
+    # The project file beside the executable, and a copy of it the
+    # packaging (alpha_package_game(), cmake/packaging.cmake) cooks from,
+    # named by the target's ALPHAENGINE_PROJECT property.
     if(arg_PROJECT)
         file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${name}>/project.json" CONTENT "${project}\n")
+        set(cook_project "${CMAKE_CURRENT_BINARY_DIR}/${name}_project/project.json")
+        file(GENERATE OUTPUT "${cook_project}" CONTENT "${cook_project_text}\n")
+        set_target_properties(${name} PROPERTIES ALPHAENGINE_PROJECT "${cook_project}")
     endif()
 
     # The run-time files of a tools build, copied after every link; a
