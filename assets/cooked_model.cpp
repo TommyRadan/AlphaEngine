@@ -304,7 +304,9 @@ namespace assets
         }
     } // namespace
 
-    std::vector<std::byte> write_cooked_model(const gltf_document& document, const std::filesystem::path& content_root)
+    std::vector<std::byte> write_cooked_model(const gltf_document& document,
+                                              const std::filesystem::path& content_root,
+                                              std::string_view path_prefix)
     {
         static_assert(
             std::is_trivially_copyable_v<core::math::vec3> && std::is_trivially_copyable_v<core::math::vec4> &&
@@ -356,7 +358,14 @@ namespace assets
                 const std::filesystem::path relative =
                     source.file.lexically_normal().lexically_relative(content_root.lexically_normal());
                 const bool inside = !relative.empty() && *relative.begin() != "..";
-                out.text(core::os::generic_path_to_utf8(inside ? relative : source.file));
+                if (inside && !path_prefix.empty())
+                {
+                    out.text(std::string{path_prefix} + ":/" + core::os::generic_path_to_utf8(relative));
+                }
+                else
+                {
+                    out.text(core::os::generic_path_to_utf8(inside ? relative : source.file));
+                }
             }
             else if (source.pixels.has_value() && source.pixels->get_pixels() != nullptr)
             {
