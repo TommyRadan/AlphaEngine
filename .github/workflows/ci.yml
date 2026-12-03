@@ -483,6 +483,11 @@ jobs:
         run: |
           set -euo pipefail
           sync_validation=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+          # A game whose content is its startup scene and a script making a label that names no font, which
+          # draws with the engine's built-in font.
+          xvfb-run -a ./Binaries/AlphaEngine --project tests/fixtures/minimal_game \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-minimal-game.log
           for project in projects/*/; do
             name=$(basename "${project}")
             if [ "${name}" = showcase ]; then
@@ -521,6 +526,20 @@ jobs:
           xvfb-run -a ./Binaries/AlphaEngine --project "${RUNNER_TEMP}/cooked-crate" \
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-cooked-crate.log
+          # A game whose content is its startup scene and a script making a label that names no font: its cooked
+          # build carries the engine's default font and nothing else of the engine's, and runs with an engine
+          # content directory that holds nothing.
+          ./Binaries/alpha_cook tests/fixtures/minimal_game "${RUNNER_TEMP}/cooked-minimal-game" 2>&1 | tee cook-minimal-game.log
+          engine_files=$(cd "${RUNNER_TEMP}/cooked-minimal-game/content" && find engine -type f | sort | tr '\n' ' ')
+          if [ "${engine_files}" != "engine/fonts/DejaVuSans-ascii.ttf " ]; then
+            echo "::error::the cooked minimal game carries '${engine_files}' of the engine's content"
+            exit 1
+          fi
+          mkdir -p "${RUNNER_TEMP}/empty-engine-content"
+          ALPHAENGINE_ENGINE_CONTENT_ROOT="${RUNNER_TEMP}/empty-engine-content" \
+            xvfb-run -a ./Binaries/AlphaEngine --project "${RUNNER_TEMP}/cooked-minimal-game" \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-cooked-minimal-game.log
           ./Binaries/alpha_cook --archive projects/crate "${RUNNER_TEMP}/cooked-crate-archive" 2>&1 | tee cook-crate-archive.log
           test -f "${RUNNER_TEMP}/cooked-crate-archive/content.apak"
           test ! -e "${RUNNER_TEMP}/cooked-crate-archive/content"
@@ -554,6 +573,7 @@ jobs:
           cmake --install build --prefix "${RUNNER_TEMP}/alpha-install"
           mv "${RUNNER_TEMP}/alpha-install" "${RUNNER_TEMP}/alpha-moved"
           cd "${RUNNER_TEMP}/alpha-moved"
+          test -f engine_content/fonts/DejaVuSans-ascii.ttf
           xvfb-run -a ./AlphaEngine --width 640 --height 360 --frames 60 --fail-on-error \
             2>&1 | tee "${GITHUB_WORKSPACE}/smoke-install-default.log"
           xvfb-run -a ./AlphaEngine --project projects/fog --width 640 --height 360 --frames 60 --fail-on-error \
@@ -880,7 +900,7 @@ jobs:
           }
 
       # The install folder and the zip package (cmake/packaging.cmake): the
-      # executable, its project and content, the MSVC runtime outside
+      # executable, its project and content, the engine's content, the MSVC runtime outside
       # Debug, and the validation layer staged above and the shader
       # compiler outside Release.
       - name: Install and package
@@ -888,7 +908,7 @@ jobs:
         run: |
           cmake --install build --prefix install-test
           if ($LASTEXITCODE -ne 0) { throw "cmake --install failed" }
-          $expected = @("AlphaEngine.exe", "project.json", "content", "projects\showcase\project.json")
+          $expected = @("AlphaEngine.exe", "project.json", "content", "projects\showcase\project.json", "engine_content\fonts\DejaVuSans-ascii.ttf")
           if ("${{ matrix.configuration }}" -ne "Release") {
             $expected += "VkLayer_khronos_validation.json"
             $expected += "dxcompiler.dll"
