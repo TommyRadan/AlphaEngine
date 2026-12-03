@@ -4,12 +4,15 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
 #include <core/math/vec2.hpp>
 #include <rendering_engine/ui/document.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace
 {
@@ -203,4 +206,115 @@ TEST_CASE("ui document: colours read and write as hex")
     CHECK(opaque->a == 255);
     CHECK_FALSE(ui::color_from_hex("#12345").has_value());
     CHECK_FALSE(ui::color_from_hex("#gg0000").has_value());
+}
+
+TEST_CASE("ui document: the content's UI documents read, and write back to the same text")
+{
+    for (const char* name : {"quit_button.ui.json", "scroll_view.ui.json"})
+    {
+        INFO(name);
+        // A save writes LF line endings; git may check the file out with CRLF.
+        std::string text = tests::read_file(std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "content" / "ui" / name);
+        std::erase(text, '\r');
+        const ui::document doc = parse(text);
+        CHECK(ui::serialize_document(doc) == text);
+    }
+}
+
+namespace
+{
+    // Whether @p a and @p b place a widget at the same pixels on every drawable, and turn it about the same point.
+    bool same_place(const ui::layout_rect& a, const ui::layout_rect& b)
+    {
+        for (const math::vec2 size :
+             {math::vec2{640.0f, 360.0f}, math::vec2{1920.0f, 1080.0f}, math::vec2{1080.0f, 1920.0f}})
+        {
+            const ui::rect drawable = ui::drawable_rect(size);
+            if (!near(a.resolve(drawable).min, b.resolve(drawable).min) ||
+                !near(a.resolve(drawable).max, b.resolve(drawable).max) ||
+                !near(a.resolved_pivot(drawable), b.resolved_pivot(drawable)))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool same_color(const assets::color& a, const assets::color& b)
+    {
+        return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+    }
+
+    ui::document content_document(const char* name)
+    {
+        return parse(tests::read_file(std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "content" / "ui" / name));
+    }
+} // namespace
+
+TEST_CASE("ui document: the quit button lays out where its script placed it in code")
+{
+    const ui::document doc = content_document("quit_button.ui.json");
+    const std::vector<ui::placed_widget> placed = ui::place_document(doc);
+    REQUIRE(placed.size() == 2);
+
+    // A 56 x 32 panel 12 pixels in from the bottom-right corner, and its caption centred on it.
+    CHECK(placed[0].source->name == "quit_button");
+    CHECK(same_place(placed[0].rect,
+                     ui::layout_rect::anchored(
+                         ui::anchor::bottom_right, ui::anchor::bottom_right, {-12.0f, -12.0f}, {56.0f, 32.0f})));
+    CHECK(same_color(placed[0].color, {20, 20, 24, 160}));
+    CHECK(placed[1].source->name == "caption");
+    CHECK(placed[1].source->kind == ui::widget_kind::label);
+    CHECK(placed[1].source->text == "Esc");
+    CHECK(placed[1].font_size == 18.0f);
+    CHECK(placed[1].font.empty());
+    const ui::layout_rect caption = placed[1].rect;
+    CHECK(caption.anchor_min == ui::anchor::bottom_right);
+    CHECK(caption.anchor_max == ui::anchor::bottom_right);
+    CHECK(caption.pivot == ui::anchor::center);
+    CHECK(near(caption.position, {-40.0f, -28.0f}));
+}
+
+TEST_CASE("ui document: the scroll view lays out where its script placed it in code")
+{
+    const ui::document doc = content_document("scroll_view.ui.json");
+    const std::vector<ui::placed_widget> placed = ui::place_document(doc);
+    REQUIRE(placed.size() == 13);
+
+    const ui::layout_rect viewport =
+        ui::layout_rect::anchored(ui::anchor::center, ui::anchor::center, {0.0f, 0.0f}, {240.0f, 200.0f});
+    CHECK(placed[0].source->name == "frame");
+    CHECK(
+        same_place(placed[0].rect,
+                   ui::layout_rect::anchored(ui::anchor::center, ui::anchor::center, {0.0f, 0.0f}, {248.0f, 208.0f})));
+    CHECK(same_color(placed[0].color, {70, 70, 80, 255}));
+    CHECK_FALSE(placed[0].clip.has_value());
+    CHECK(placed[1].source->name == "viewport");
+    CHECK(same_place(placed[1].rect, viewport));
+    CHECK(same_color(placed[1].color, {16, 16, 20, 255}));
+    CHECK_FALSE(placed[1].clip.has_value());
+    CHECK(placed[2].source->name == "content");
+
+    // Ten rows down a hue wheel, 280 x 36, their tops 44 pixels apart from the viewport's top, each clipped to the
+    // viewport.
+    for (int index = 0; index < 10; ++index)
+    {
+        INFO(index);
+        const ui::placed_widget& row = placed[3 + static_cast<std::size_t>(index)];
+        CHECK(row.source->name == "row_" + std::to_string(index));
+        CHECK(same_place(row.rect,
+                         ui::layout_rect::anchored(ui::anchor::center,
+                                                   ui::anchor::top,
+                                                   {0.0f, -100.0f + 44.0f * static_cast<float>(index)},
+                                                   {280.0f, 36.0f})));
+        REQUIRE(row.clip.has_value());
+        CHECK(same_place(*row.clip, viewport));
+        const double hue = index / 10.0;
+        const auto channel = [hue](double offset)
+        {
+            const double value = 0.5 + 0.5 * std::cos(2.0 * 3.14159265358979323846 * (hue + offset));
+            return static_cast<std::uint8_t>(std::floor(40.0 + 200.0 * value + 0.5));
+        };
+        CHECK(same_color(row.color, {channel(0.0), channel(1.0 / 3.0), channel(2.0 / 3.0), 255}));
+    }
 }

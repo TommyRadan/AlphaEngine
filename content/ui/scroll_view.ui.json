@@ -1,0 +1,159 @@
+{
+    "format": "alphaengine.ui",
+    "version": 1,
+    "widgets": [
+        {
+            "name": "frame",
+            "type": "panel",
+            "anchor": "center",
+            "pivot": "center",
+            "size": [
+                248.0,
+                208.0
+            ],
+            "color": "#464650ff",
+            "children": [
+                {
+                    "name": "viewport",
+                    "type": "panel",
+                    "anchor": "center",
+                    "pivot": "center",
+                    "size": [
+                        240.0,
+                        200.0
+                    ],
+                    "color": "#101014ff",
+                    "clip_children": true,
+                    "children": [
+                        {
+                            "name": "content",
+                            "type": "group",
+                            "anchor_min": "top_left",
+                            "anchor_max": "bottom_right",
+                            "size": [
+                                0.0,
+                                0.0
+                            ],
+                            "layout": {
+                                "direction": "vertical",
+                                "spacing": 8.0
+                            },
+                            "children": [
+                                {
+                                    "name": "row_0",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#f05a5aff"
+                                },
+                                {
+                                    "name": "row_1",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#dd3196ff"
+                                },
+                                {
+                                    "name": "row_2",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#ab2acfff"
+                                },
+                                {
+                                    "name": "row_3",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#6d49eeff"
+                                },
+                                {
+                                    "name": "row_4",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#3b82e7ff"
+                                },
+                                {
+                                    "name": "row_5",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#28bebeff"
+                                },
+                                {
+                                    "name": "row_6",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#3be782ff"
+                                },
+                                {
+                                    "name": "row_7",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#6dee49ff"
+                                },
+                                {
+                                    "name": "row_8",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#abcf2aff"
+                                },
+                                {
+                                    "name": "row_9",
+                                    "type": "panel",
+                                    "anchor": "center",
+                                    "pivot": "center",
+                                    "size": [
+                                        280.0,
+                                        36.0
+                                    ],
+                                    "color": "#dd9631ff"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
