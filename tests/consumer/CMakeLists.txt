@@ -37,6 +37,11 @@ set(consumer_build_type "${CMAKE_BUILD_TYPE}")
 set(consumer_configuration_types "${CMAKE_CONFIGURATION_TYPES}")
 
 add_subdirectory("${ALPHAENGINE_ROOT}" alpha)
+# The engine is new enough for the game, and says which version it is.
+alpha_require_engine_version(0.1)
+if(NOT ALPHAENGINE_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "The engine gives no version (ALPHAENGINE_VERSION is '${ALPHAENGINE_VERSION}')")
+endif()
 
 if(NOT "${CMAKE_BUILD_TYPE}" STREQUAL "${consumer_build_type}")
     message(FATAL_ERROR "The engine changed the game's build type from '${consumer_build_type}' "

@@ -29,6 +29,13 @@ target_sources(alpha_app PRIVATE
 # engine (see alpha_add_game in cmake/AlphaEngineGame.cmake).
 target_include_directories(alpha_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
+# <alpha/version.hpp>, the engine's version from the root project(),
+# written at configure time into an include directory of its own beside
+# the API's headers.
+set(alpha_api_generated_root ${CMAKE_CURRENT_BINARY_DIR}/api_generated)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/version.hpp.in ${alpha_api_generated_root}/alpha/version.hpp @ONLY)
+target_include_directories(alpha_app PUBLIC ${alpha_api_generated_root})
+
 # The engine headers the public API may reach (api_headers.cmake), checked
 # against the <alpha/...> headers before alpha_app compiles: the check
 # reruns whenever one of the API's headers or the list changes, and fails
