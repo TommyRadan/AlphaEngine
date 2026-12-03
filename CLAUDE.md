@@ -98,6 +98,7 @@ The root `CMakeLists.txt` states these rules as the modules' links. A module's p
 ## Conventions
 
 - **`ALPHA_API`** (`<core/export.hpp>`, generated into the build tree) marks what the shared engine exports. A declaration in a header the public API reaches (an `<alpha/...>` header or one listed in `app/api_headers.cmake`) that the engine defines out of line carries it: a class with an out-of-line member, a virtual function or static data, as `class ALPHA_API name` (after any `[[...]]` attribute), and a free function, before its return type. An inline function, a template or a class with nothing out of line goes without. It expands to nothing in the static form; a missing one shows as an undefined symbol when the `shared` preset links a game.
+- **Global state** has one home, in the engine binary, behind an exported accessor defined out of line; nothing process-wide lives in a header's inline function or template, and a type's identity across binaries is its `core::type_key`, never an address. Memory crosses binaries freely (one C runtime, `/MD` on Windows); code does not outlive its library. See `core/CLAUDE.md`.
 - `snake_case` for every identifier — namespaces, classes, structs, enums, functions, variables — including in game modules; only macros (`UPPER_CASE`) and template parameters (`CamelCase`) differ.
 - Allman braces, 4-space indent, 120-column limit, pointer-left (`int* p`, not `int *p`). See `.clang-format`.
 - Explicit file lists in every `target_sources()`/`add_library()` call — no `file(GLOB ...)`.
