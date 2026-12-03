@@ -28,3 +28,7 @@ The target is a module of the include check (`cmake/module_includes.cmake`) like
 - Test cases are named `"<area>: <behaviour, as a sentence>"`; every other identifier follows the engine's naming (snake_case) and formatting, and the files carry the SPDX lines. clang-format and clang-tidy check `tests/` with the engine directories.
 - A test describes the engine's current, intended behaviour and passes; a known bug is fixed (with its test) in its own change rather than captured as a failing or skipped test.
 - No test depends on another's state or on the order the cases run in, and none needs the network.
+
+## Fixtures
+
+`tests/fixtures/` holds the projects the smoke runs use besides those under `projects/`: `minimal_game`, a game whose content is its startup scene and a script making a label that names no font, so it draws with the engine's built-in font (`assets/engine_content.hpp`); `scripts/check.sh` runs it, and with `--demos` cooks it, checks that the cooked build carries the default font and nothing else of the engine's content, and runs that with an empty engine content directory.

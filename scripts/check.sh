@@ -295,6 +295,10 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     # model in the scene and undoes it, with synchronization validation.
     smoke_binary=AlphaEditor smoke "smoke editor assets" "$log_dir/smoke-editor-assets.log" "$demo_frames" -- \
         VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT ALPHAENGINE_EDITOR_ASSET_REHEARSAL=1
+    # A game whose content is its startup scene and a script making a label that names no font, which draws with
+    # the engine's built-in font (engine:/, assets/engine_content.hpp).
+    smoke "smoke minimal game" "$log_dir/smoke-minimal-game.log" "$demo_frames" \
+        "$repo_root/tests/fixtures/minimal_game" --
     for project in "${demo_projects[@]}"; do
         smoke "smoke $project" "$log_dir/smoke-$project.log" "$demo_frames" "$project" --
         smoke "smoke $project (sync)" "$log_dir/smoke-$project-sync.log" "$demo_frames" "$project" -- \
@@ -314,6 +318,28 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
             fi
         else
             record "cook crate" FAIL "see ${log_dir#"$repo_root"/}/cook-crate.log"
+        fi
+        # The crate uses none of the engine's content, so its cooked build carries none.
+        if [ -e "$cooked_dir/content/engine" ]; then
+            record "cook crate (engine content)" FAIL "engine content in the output: $cooked_dir/content/engine"
+        fi
+        # The minimal game cooked: it carries the engine's default font, which its label draws with, and nothing
+        # else of the engine's, and runs with an engine content directory that holds nothing.
+        minimal_dir="$repo_root/$build_dir/cooked-minimal-game"
+        empty_engine_dir="$repo_root/$build_dir/empty-engine-content"
+        rm -rf "$minimal_dir" "$empty_engine_dir"
+        mkdir -p "$empty_engine_dir"
+        if ./Binaries/alpha_cook tests/fixtures/minimal_game "$minimal_dir" > "$log_dir/cook-minimal-game.log" 2>&1; then
+            engine_files=$(cd "$minimal_dir/content" && find engine -type f 2> /dev/null | sort | tr '\n' ' ')
+            if [ "$engine_files" = "engine/fonts/DejaVuSans-ascii.ttf " ]; then
+                record "cook minimal game" pass "engine content: $engine_files"
+                smoke "smoke cooked minimal game" "$log_dir/smoke-cooked-minimal-game.log" "$demo_frames" \
+                    "$minimal_dir" -- ALPHAENGINE_ENGINE_CONTENT_ROOT="$empty_engine_dir"
+            else
+                record "cook minimal game" FAIL "engine content in the output: '$engine_files'"
+            fi
+        else
+            record "cook minimal game" FAIL "see ${log_dir#"$repo_root"/}/cook-minimal-game.log"
         fi
         # The same cook packed into an archive, which the engine mounts as its content root.
         archived_dir="$repo_root/$build_dir/cooked-crate-archive"
