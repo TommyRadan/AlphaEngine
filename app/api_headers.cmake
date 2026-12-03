@@ -156,6 +156,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/resources/texture_asset.hpp
     rendering_engine/resources/texture_streamer.hpp
     rendering_engine/scene_index.hpp
+    rendering_engine/ui/document.hpp
     rendering_engine/ui/element.hpp
     rendering_engine/ui/label.hpp
     rendering_engine/ui/layout_rect.hpp
@@ -198,4 +199,5 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/scheduler.hpp
     runtime/scripting/lua_behavior.hpp
     runtime/scripting/script_host.hpp
+    runtime/ui_instance.hpp
 )

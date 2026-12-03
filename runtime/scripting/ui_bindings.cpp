@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,6 +40,8 @@
 #include <rendering_engine/ui/panel.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/ui_instance.hpp>
 
 namespace
 {
@@ -111,6 +114,12 @@ namespace
             }
             raise("this widget has no layout to read");
         }
+    };
+
+    /** @brief The widgets of a UI document a script instantiated, by name. */
+    struct ui_ref
+    {
+        std::shared_ptr<runtime::ui_instance> instance;
     };
 
     std::uint8_t to_byte(float channel)
@@ -481,6 +490,61 @@ void runtime::scripting::bind_ui(script_host::state& host)
     sol::table types = host.lua.registry()["alphaengine.script_types"];
     bind_widget(types, owner);
     sol::usertype<node_ref> node_type = types["node"];
+
+    sol::usertype<ui_ref> ui_type = types.new_usertype<ui_ref>("ui_document", sol::no_constructor);
+    ui_type["widget"] = [](const ui_ref& self, const std::string& name) -> sol::optional<widget_ref>
+    {
+        runtime::node* target = self.instance->find(name);
+        if (target == nullptr || self.instance->element(name) == nullptr)
+        {
+            return sol::nullopt;
+        }
+        return widget_ref{runtime::scripting::make_node_ref(*target)};
+    };
+    ui_type["node"] = [](const ui_ref& self, const std::string& name) -> sol::optional<node_ref>
+    {
+        runtime::node* target = self.instance->find(name);
+        if (target == nullptr)
+        {
+            return sol::nullopt;
+        }
+        return runtime::scripting::make_node_ref(*target);
+    };
+    ui_type["names"] = [](const ui_ref& self, sol::this_state state)
+    {
+        sol::table names = sol::state_view{state}.create_table();
+        for (const auto& [name, handle] : self.instance->widgets)
+        {
+            names.add(name);
+        }
+        return names;
+    };
+
+    // node:load_ui(path [, {font = ...}]): the UI document's widgets as nodes under this one, by name.
+    node_type["load_ui"] = [](const node_ref& self, const std::string& path, sol::optional<sol::table> options)
+    {
+        runtime::node& target = self.resolve();
+        runtime::scene* scene = target.scene();
+        if (scene == nullptr)
+        {
+            raise("node '" + label_of(target) + "' belongs to no scene, so it cannot hold a UI document");
+        }
+        std::string error;
+        const std::optional<ui::document> doc = runtime::load_ui_document(path, error);
+        if (!doc)
+        {
+            raise(error);
+        }
+        runtime::ui_instantiate_options settings;
+        if (options)
+        {
+            if (const sol::optional<std::string> font = (*options)["font"])
+            {
+                settings.font = *font;
+            }
+        }
+        return ui_ref{std::make_shared<runtime::ui_instance>(runtime::instantiate_ui(*scene, &target, *doc, settings))};
+    };
 
     node_type["add_panel"] = [](const node_ref& self, sol::optional<sol::table> props)
     {
