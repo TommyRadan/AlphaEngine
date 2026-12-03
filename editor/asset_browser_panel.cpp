@@ -10,9 +10,9 @@
  *        asset's import settings, written to its meta, with reimport;
  *        renaming and moving an asset or folder (by its menu, or by
  *        dragging it onto a folder) with every GUID kept; new folders and
- *        importing files. An asset dragged out of the panel is placed in a
- *        scene or set on a component field where it is dropped
- *        (asset_placement.cpp).
+ *        importing files; a UI document opens in the UI Designer. An asset
+ *        dragged out of the panel is placed in a scene or set on a
+ *        component field where it is dropped (asset_placement.cpp).
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -85,6 +85,8 @@ namespace editor
                 return "SCN";
             case asset_kind::prefab:
                 return "PFB";
+            case asset_kind::ui:
+                return "UI";
             case asset_kind::script:
                 return "LUA";
             case asset_kind::audio:
@@ -111,6 +113,7 @@ namespace editor
                 return IM_COL32(90, 140, 80, 255);
             case asset_kind::scene:
             case asset_kind::prefab:
+            case asset_kind::ui:
                 return IM_COL32(130, 90, 150, 255);
             case asset_kind::script:
             case asset_kind::shader:
@@ -352,6 +355,10 @@ namespace editor
             request(document_state::pending_action::open_scene,
                     core::os::path_to_utf8(database.root() / core::os::utf8_path(entry.path)));
         }
+        if (entry.importer == "ui" && ImGui::MenuItem("Open in the UI Designer"))
+        {
+            open_ui_document(entry.path);
+        }
         ImGui::EndPopup();
     }
 
@@ -402,6 +409,10 @@ namespace editor
                 {
                     request(document_state::pending_action::open_scene,
                             core::os::path_to_utf8(database.root() / core::os::utf8_path(entry.path)));
+                }
+                else if (entry.importer == "ui")
+                {
+                    open_ui_document(entry.path);
                 }
             }
         }
