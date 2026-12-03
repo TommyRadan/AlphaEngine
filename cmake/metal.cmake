@@ -2,12 +2,12 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 # The Metal backend (rendering_engine/gpu/backend/metal/), built for Apple
-# platforms only. It calls Metal through Apple's metal-cpp, a header-only
+# platforms only, with ALPHAENGINE_WITH_METAL (cmake/features.cmake). It calls Metal through Apple's metal-cpp, a header-only
 # C++ wrapper under the Apache-2.0 licence, fetched as Apple publishes it
 # and checked against its SHA-256; its headers are system headers to the
 # engine, like every fetched library's. alpha_rhi links the Metal,
-# QuartzCore and Foundation frameworks, and ALPHAENGINE_HAS_METAL tells
-# the backend dispatch (rendering_engine/gpu/factory.cpp) that the
+# QuartzCore and Foundation frameworks; ALPHA_WITH_METAL (<alpha/config.hpp>)
+# tells the backend dispatch (rendering_engine/gpu/factory.cpp) that the
 # backend is there.
 #
 # The backend translates the engine's SPIR-V to the Metal Shading
@@ -32,7 +32,6 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(metal_cpp)
 
 target_include_directories(alpha_rhi SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
-target_compile_definitions(alpha_rhi PRIVATE ALPHAENGINE_HAS_METAL)
 target_link_libraries(alpha_rhi PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation")
 
 set(ALPHAENGINE_SPIRV_CROSS_TAG "vulkan-sdk-1.3.296.0")

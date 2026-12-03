@@ -14,6 +14,7 @@
 #include <system_error>
 #include <utility>
 
+#include <alpha/config.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/memory_tracking.hpp>
@@ -1020,12 +1021,16 @@ void runtime::script_host::init(const engine_services& services)
 
     scripting::bind_math(lua);
     m_state->events = services.events;
+#if ALPHA_WITH_PHYSICS
     m_state->physics = services.physics;
+#endif
     m_state->window = services.window;
     m_state->services = &services;
     scripting::bind_world(
         lua, *services.input, *services.time, services.settings != nullptr ? &services.settings->input : nullptr);
+#if ALPHA_WITH_PHYSICS
     scripting::bind_physics(*m_state);
+#endif
     scripting::bind_events(*m_state);
     scripting::bind_ui(*m_state);
     scripting::bind_scenes(*m_state);

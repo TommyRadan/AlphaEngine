@@ -116,6 +116,15 @@ if(ALPHAENGINE_BUILD_EDITOR AND NOT alpha_editor_present)
     set(ALPHAENGINE_BUILD_EDITOR OFF)
 endif()
 
+# The optional features (physics, audio, scripting, each GPU backend, the
+# tools): ALPHAENGINE_WITH_<FEATURE>, every one on by default where the
+# platform has it (see cmake/features.cmake).
+include(${PROJECT_SOURCE_DIR}/cmake/features.cmake)
+if(ALPHAENGINE_BUILD_EDITOR AND NOT ALPHAENGINE_WITH_TOOLS)
+    message(STATUS "The tools are off (ALPHAENGINE_WITH_TOOLS): building without the editor")
+    set(ALPHAENGINE_BUILD_EDITOR OFF)
+endif()
+
 # ImGui's Metal backend, which the Metal backend's overlay draws through,
 # is Objective-C++; nothing of the engine's own is.
 if(APPLE)
@@ -189,10 +198,15 @@ endif()
 # and the editor's ground grid. ALPHAENGINE_TOOLS_ENABLED is the one
 # condition every tools gate of the build uses, a generator expression so
 # a multi-config generator agrees with a single-config one: true in Debug
-# and Development. The ALPHAENGINE_TOOLS definition it adds to alpha_core,
-# public so every module and the code built on them sees it, is the gate
-# the C++ code tests (#if defined(ALPHAENGINE_TOOLS)).
-set(ALPHAENGINE_TOOLS_ENABLED "$<CONFIG:Debug,Development>")
+# and Development, or false in every configuration when the tools are off
+# (ALPHAENGINE_WITH_TOOLS). The ALPHAENGINE_TOOLS definition it adds to
+# alpha_core, public so every module and the code built on them sees it, is
+# the gate the C++ code tests (#if defined(ALPHAENGINE_TOOLS)).
+if(ALPHAENGINE_WITH_TOOLS)
+    set(ALPHAENGINE_TOOLS_ENABLED "$<CONFIG:Debug,Development>")
+else()
+    set(ALPHAENGINE_TOOLS_ENABLED "0")
+endif()
 
 # Add debug definitions and flags. Use generator expressions so this works
 # correctly with multi-config generators (e.g. Visual Studio) where
@@ -397,9 +411,13 @@ if(ALPHAENGINE_BUILD_TESTS)
 endif()
 target_link_libraries(alpha_cook PRIVATE alpha_assets)
 target_link_libraries(alpha_shaderc PRIVATE alpha_rhi)
-# On Windows the table holds each variant as DXIL too, for the Direct3D 12
-# backend.
-if(WIN32)
+# The table holds each variant in the code the build's backends read
+# (cmake/features.cmake): SPIR-V for Vulkan and for Metal, which
+# translates it, and DXIL for Direct3D 12.
+if(ALPHAENGINE_WITH_VULKAN OR ALPHAENGINE_WITH_METAL)
+    target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_SPIRV)
+endif()
+if(ALPHAENGINE_WITH_D3D12)
     target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_DXIL)
 endif()
 
@@ -527,6 +545,13 @@ endif()
 
 target_compile_definitions(alpha_core PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_TOOLS>)
 
+# <alpha/config.hpp>, the features this build has (cmake/features.cmake),
+# in an include directory of alpha_core's own, public so every module and
+# game code read the same values.
+set(ALPHAENGINE_CONFIG_INCLUDE_DIR ${PROJECT_BINARY_DIR}/config_generated)
+alpha_write_feature_config(${ALPHAENGINE_CONFIG_INCLUDE_DIR})
+target_include_directories(alpha_core PUBLIC $<BUILD_INTERFACE:${ALPHAENGINE_CONFIG_INCLUDE_DIR}>)
+
 # The CPU profiler's zone macros (core/profiler.hpp). "auto" defines
 # ALPHAENGINE_PROFILING in the tools configurations (Debug and
 # Development, ALPHAENGINE_TOOLS_ENABLED), "on" for every
@@ -645,6 +670,9 @@ set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
 set(SDL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+# SDL's audio subsystem, and with it the platform audio drivers SDL
+# would build, only for the engine's audio.
+set(SDL_AUDIO ${ALPHAENGINE_WITH_AUDIO} CACHE BOOL "" FORCE)
 FetchContent_Declare(
     SDL3
     GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
@@ -706,8 +734,14 @@ target_include_directories(alpha_assets SYSTEM PRIVATE ${VENDOR_ROOT}stb/ ${VEND
 
 # Vulkan — the GPU backend at rendering_engine/gpu/backend/vulkan/
 # links against the loader from the system Vulkan SDK.
+#
+# The Vulkan SDK is a build dependency whichever backends are on: the
+# shader compiler (DXC) and the Metal backend's SPIRV-Cross come from it
+# where it has them.
 find_package(Vulkan REQUIRED)
-target_link_libraries(alpha_rhi PRIVATE Vulkan::Vulkan)
+if(ALPHAENGINE_WITH_VULKAN)
+    target_link_libraries(alpha_rhi PRIVATE Vulkan::Vulkan)
+endif()
 
 # DXC — HLSL to SPIR-V for the shader compiler, from the Vulkan SDK or a
 # pinned release (see cmake/dxc.cmake).
@@ -725,7 +759,9 @@ include(packaging)
 
 # Metal — the GPU backend at rendering_engine/gpu/backend/metal/, on Apple
 # platforms (see cmake/metal.cmake).
-include(metal)
+if(ALPHAENGINE_WITH_METAL)
+    include(metal)
+endif()
 
 # Vulkan Memory Allocator — header-only, fetched from upstream and
 # pinned by release tag like the other dependencies. Its CMakeLists
@@ -736,24 +772,26 @@ include(metal)
 # implementation TU is rendering_engine/gpu/backend/vulkan/
 # vk_allocator.cpp, and the header lives outside the format / tidy
 # scope with the rest of the fetched code.
-FetchContent_Declare(
-    vma
-    GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
-    GIT_TAG v3.4.0
-    GIT_SHALLOW TRUE
-    SYSTEM
-)
-FetchContent_MakeAvailable(vma)
-target_link_libraries(alpha_rhi PRIVATE GPUOpen::VulkanMemoryAllocator)
-# Clang enables -Wnullability-completeness by default and VMA annotates
-# only its public API, so the implementation TU would emit some nine
-# hundred warnings per build; that one warning is silenced for that
-# one file (a vendored-code exemption, set here because source
-# properties apply to targets defined in the same directory).
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    set_source_files_properties(
-        ${PROJECT_SOURCE_DIR}/rendering_engine/gpu/backend/vulkan/vk_allocator.cpp
-        PROPERTIES COMPILE_OPTIONS "-Wno-nullability-completeness")
+if(ALPHAENGINE_WITH_VULKAN)
+    FetchContent_Declare(
+        vma
+        GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
+        GIT_TAG v3.4.0
+        GIT_SHALLOW TRUE
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(vma)
+    target_link_libraries(alpha_rhi PRIVATE GPUOpen::VulkanMemoryAllocator)
+    # Clang enables -Wnullability-completeness by default and VMA annotates
+    # only its public API, so the implementation TU would emit some nine
+    # hundred warnings per build; that one warning is silenced for that
+    # one file (a vendored-code exemption, set here because source
+    # properties apply to targets defined in the same directory).
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        set_source_files_properties(
+            ${PROJECT_SOURCE_DIR}/rendering_engine/gpu/backend/vulkan/vk_allocator.cpp
+            PROPERTIES COMPILE_OPTIONS "-Wno-nullability-completeness")
+    endif()
 endif()
 
 # D3D12 Memory Allocator — the Direct3D 12 backend's counterpart of VMA,
@@ -762,7 +800,7 @@ endif()
 # with no CMakeLists.txt) and its one implementation file built here as a
 # small static library, outside the first-party warning settings. The
 # backend creates every buffer and texture through it.
-if(WIN32)
+if(ALPHAENGINE_WITH_D3D12)
     FetchContent_Declare(
         d3d12ma
         GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator.git
@@ -799,74 +837,82 @@ endif()
 # code that registers it. Release builds never link ImGui, and there the
 # editor module (editor/) compiles to its registration functions and the
 # device-free logic beneath its panels.
-FetchContent_Declare(
-    imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG v1.92.8-docking
-    GIT_SHALLOW TRUE
-    SYSTEM
-)
-FetchContent_MakeAvailable(imgui)
+# Without the tools (ALPHAENGINE_WITH_TOOLS) no configuration uses ImGui,
+# and neither is fetched.
+if(ALPHAENGINE_WITH_TOOLS)
+    FetchContent_Declare(
+        imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG v1.92.8-docking
+        GIT_SHALLOW TRUE
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(imgui)
 
-# ImGuizmo — the 3D translate/rotate/scale gizmo ImGui itself does not
-# provide, fetched the same way and folded into the same `imgui` static
-# library below so it shares its tools-only fate: Release never compiles
-# or links it either. Only its ImGuizmo.{h,cpp} are used; the repository
-# also ships GraphEditor / ImCurveEdit / ImGradient / ImSequencer /
-# ImVectorEditor, unrelated widget libraries this engine has no editor
-# for, so SOURCE_SUBDIR points at the one directory with no CMakeLists.txt
-# of its own — FetchContent_MakeAvailable then only populates the source
-# (like ImGui above) instead of add_subdirectory-ing ImGuizmo's own
-# ImGuizmo::imguizmo target (and its own copy of every one of those
-# extra widgets) into every configuration. Pinned to the commit that
-# updates ImGuizmo's AddPolyline() / AddRect() calls for the ImGui
-# 1.92.8 argument order above; ImGuizmo's own tags predate that ImGui
-# release.
-FetchContent_Declare(
-    imguizmo
-    GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
-    GIT_TAG 18cef5e031d8c6973d80284c67f60549fafd78c1
-    SOURCE_SUBDIR src
-    SYSTEM
-)
-FetchContent_MakeAvailable(imguizmo)
+    # ImGuizmo — the 3D translate/rotate/scale gizmo ImGui itself does not
+    # provide, fetched the same way and folded into the same `imgui` static
+    # library below so it shares its tools-only fate: Release never compiles
+    # or links it either. Only its ImGuizmo.{h,cpp} are used; the repository
+    # also ships GraphEditor / ImCurveEdit / ImGradient / ImSequencer /
+    # ImVectorEditor, unrelated widget libraries this engine has no editor
+    # for, so SOURCE_SUBDIR points at the one directory with no CMakeLists.txt
+    # of its own — FetchContent_MakeAvailable then only populates the source
+    # (like ImGui above) instead of add_subdirectory-ing ImGuizmo's own
+    # ImGuizmo::imguizmo target (and its own copy of every one of those
+    # extra widgets) into every configuration. Pinned to the commit that
+    # updates ImGuizmo's AddPolyline() / AddRect() calls for the ImGui
+    # 1.92.8 argument order above; ImGuizmo's own tags predate that ImGui
+    # release.
+    FetchContent_Declare(
+        imguizmo
+        GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+        GIT_TAG 18cef5e031d8c6973d80284c67f60549fafd78c1
+        SOURCE_SUBDIR src
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(imguizmo)
 
-add_library(imgui STATIC
-    ${imgui_SOURCE_DIR}/imgui.cpp
-    ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/imgui_demo.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp
-    ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp)
-target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${imguizmo_SOURCE_DIR}/src)
-# The SDL3 backend needs the SDL headers; the Vulkan backend links
-# against the loader (default Vulkan prototypes).
-target_link_libraries(imgui PUBLIC SDL3::SDL3-static Vulkan::Vulkan)
-# On Windows the Direct3D 12 backend draws the overlay through ImGui's
-# Direct3D 12 renderer.
-if(WIN32)
-    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
-    target_link_libraries(imgui PUBLIC d3d12 dxgi)
+    add_library(imgui STATIC
+        ${imgui_SOURCE_DIR}/imgui.cpp
+        ${imgui_SOURCE_DIR}/imgui_draw.cpp
+        ${imgui_SOURCE_DIR}/imgui_tables.cpp
+        ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+        ${imgui_SOURCE_DIR}/imgui_demo.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+        ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp)
+    target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${imguizmo_SOURCE_DIR}/src)
+    # The SDL3 backend needs the SDL headers.
+    target_link_libraries(imgui PUBLIC SDL3::SDL3-static)
+    # ImGui's renderer of each GPU backend the build has: Vulkan's links
+    # against the loader (default Vulkan prototypes).
+    if(ALPHAENGINE_WITH_VULKAN)
+        target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp)
+        target_link_libraries(imgui PUBLIC Vulkan::Vulkan)
+    endif()
+    # The Direct3D 12 backend draws the overlay through ImGui's Direct3D 12
+    # renderer.
+    if(ALPHAENGINE_WITH_D3D12)
+        target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
+        target_link_libraries(imgui PUBLIC d3d12 dxgi)
+    endif()
+    # On Apple platforms ImGui's Metal backend too, in its metal-cpp form
+    # (IMGUI_IMPL_METAL_CPP), which the Metal device's overlay renderer calls;
+    # it is Objective-C++ under manual reference counting, as ImGui writes it
+    # for metal-cpp.
+    if(ALPHAENGINE_WITH_METAL)
+        target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_metal.mm)
+        set_source_files_properties(${imgui_SOURCE_DIR}/backends/imgui_impl_metal.mm
+            PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_METAL_CPP)
+        target_include_directories(imgui SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
+        target_link_libraries(imgui PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+    endif()
+    if(ALPHAENGINE_BUILD_EDITOR)
+        target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
+        target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
+    endif()
+    target_link_libraries(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
+    target_compile_definitions(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
 endif()
-# On Apple platforms ImGui's Metal backend too, in its metal-cpp form
-# (IMGUI_IMPL_METAL_CPP), which the Metal device's overlay renderer calls;
-# it is Objective-C++ under manual reference counting, as ImGui writes it
-# for metal-cpp.
-if(APPLE)
-    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_metal.mm)
-    set_source_files_properties(${imgui_SOURCE_DIR}/backends/imgui_impl_metal.mm
-        PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_METAL_CPP)
-    target_include_directories(imgui SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
-    target_link_libraries(imgui PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation")
-endif()
-if(ALPHAENGINE_BUILD_EDITOR)
-    target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
-    target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
-endif()
-target_link_libraries(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
-target_compile_definitions(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
 
 # Jolt Physics — fetched and built as a static library behind the engine's
 # physics subsystem (runtime/physics). Jolt keeps its CMake project under
@@ -897,68 +943,71 @@ target_compile_definitions(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:ALPH
 #   physics translation units and the rest of the engine are merged at
 #   link time, so whatever those units are compiled for can surface in
 #   engine code too.
-set(TARGET_UNIT_TESTS OFF CACHE BOOL "" FORCE)
-set(TARGET_HELLO_WORLD OFF CACHE BOOL "" FORCE)
-set(TARGET_PERFORMANCE_TEST OFF CACHE BOOL "" FORCE)
-set(TARGET_SAMPLES OFF CACHE BOOL "" FORCE)
-set(TARGET_VIEWER OFF CACHE BOOL "" FORCE)
-set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-set(JPH_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
-set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
-set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
-set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)
-set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
-set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
-set(JPH_USE_DX12 OFF CACHE BOOL "" FORCE)
-set(JPH_USE_VK OFF CACHE BOOL "" FORCE)
-set(JPH_USE_MTL OFF CACHE BOOL "" FORCE)
-set(JPH_USE_CPU_COMPUTE OFF CACHE BOOL "" FORCE)
-set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
-set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
-set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
-set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
-set(USE_SSE4_1 ON CACHE BOOL "" FORCE)
-set(USE_SSE4_2 ON CACHE BOOL "" FORCE)
-set(USE_AVX OFF CACHE BOOL "" FORCE)
-set(USE_AVX2 OFF CACHE BOOL "" FORCE)
-set(USE_AVX512 OFF CACHE BOOL "" FORCE)
-set(USE_LZCNT OFF CACHE BOOL "" FORCE)
-set(USE_TZCNT OFF CACHE BOOL "" FORCE)
-set(USE_F16C OFF CACHE BOOL "" FORCE)
-set(USE_FMADD OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    JoltPhysics
-    GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
-    GIT_TAG v5.6.0
-    GIT_SHALLOW TRUE
-    SOURCE_SUBDIR Build
-    SYSTEM
-)
-FetchContent_MakeAvailable(JoltPhysics)
-# Jolt publishes its configuration as usage requirements: JPH_* defines
-# that must be identical in every translation unit that includes a Jolt
-# header (Jolt checks them against the library in RegisterTypes) plus the
-# matching instruction-set flags. Linking the target normally would push
-# all of that onto every source of the world module, so the module links
-# the library alone — through an interface target whose $<LINK_ONLY:...>
-# link carries no usage requirements — and hands them to the physics
-# implementation unit, the only one that includes Jolt, as source
-# properties (set here because source properties apply to targets defined
-# in the same directory). Both sides evaluate the same properties per
-# configuration, so the Debug / Release defines always agree with the
-# library's.
-add_library(jolt_link_only INTERFACE)
-target_link_libraries(jolt_link_only INTERFACE $<LINK_ONLY:Jolt>)
-target_link_libraries(alpha_world PRIVATE jolt_link_only)
-# Jolt's include directory, the repository root, is passed as a system
-# directory, so the engine's warning flags skip Jolt's headers.
-alpha_system_include_options(ALPHAENGINE_JOLT_INCLUDE_OPTIONS ${joltphysics_SOURCE_DIR})
-set_source_files_properties(
-    ${PROJECT_SOURCE_DIR}/runtime/physics/physics_world.cpp
-    PROPERTIES
-        COMPILE_DEFINITIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_DEFINITIONS>"
-        COMPILE_OPTIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_OPTIONS>;${ALPHAENGINE_JOLT_INCLUDE_OPTIONS}")
+# Jolt is fetched only for the engine's physics (ALPHAENGINE_WITH_PHYSICS).
+if(ALPHAENGINE_WITH_PHYSICS)
+    set(TARGET_UNIT_TESTS OFF CACHE BOOL "" FORCE)
+    set(TARGET_HELLO_WORLD OFF CACHE BOOL "" FORCE)
+    set(TARGET_PERFORMANCE_TEST OFF CACHE BOOL "" FORCE)
+    set(TARGET_SAMPLES OFF CACHE BOOL "" FORCE)
+    set(TARGET_VIEWER OFF CACHE BOOL "" FORCE)
+    set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(JPH_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+    set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+    set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
+    set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)
+    set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+    set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
+    set(JPH_USE_DX12 OFF CACHE BOOL "" FORCE)
+    set(JPH_USE_VK OFF CACHE BOOL "" FORCE)
+    set(JPH_USE_MTL OFF CACHE BOOL "" FORCE)
+    set(JPH_USE_CPU_COMPUTE OFF CACHE BOOL "" FORCE)
+    set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+    set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+    set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
+    set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
+    set(USE_SSE4_1 ON CACHE BOOL "" FORCE)
+    set(USE_SSE4_2 ON CACHE BOOL "" FORCE)
+    set(USE_AVX OFF CACHE BOOL "" FORCE)
+    set(USE_AVX2 OFF CACHE BOOL "" FORCE)
+    set(USE_AVX512 OFF CACHE BOOL "" FORCE)
+    set(USE_LZCNT OFF CACHE BOOL "" FORCE)
+    set(USE_TZCNT OFF CACHE BOOL "" FORCE)
+    set(USE_F16C OFF CACHE BOOL "" FORCE)
+    set(USE_FMADD OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        JoltPhysics
+        GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+        GIT_TAG v5.6.0
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR Build
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(JoltPhysics)
+    # Jolt publishes its configuration as usage requirements: JPH_* defines
+    # that must be identical in every translation unit that includes a Jolt
+    # header (Jolt checks them against the library in RegisterTypes) plus the
+    # matching instruction-set flags. Linking the target normally would push
+    # all of that onto every source of the world module, so the module links
+    # the library alone — through an interface target whose $<LINK_ONLY:...>
+    # link carries no usage requirements — and hands them to the physics
+    # implementation unit, the only one that includes Jolt, as source
+    # properties (set here because source properties apply to targets defined
+    # in the same directory). Both sides evaluate the same properties per
+    # configuration, so the Debug / Release defines always agree with the
+    # library's.
+    add_library(jolt_link_only INTERFACE)
+    target_link_libraries(jolt_link_only INTERFACE $<LINK_ONLY:Jolt>)
+    target_link_libraries(alpha_world PRIVATE jolt_link_only)
+    # Jolt's include directory, the repository root, is passed as a system
+    # directory, so the engine's warning flags skip Jolt's headers.
+    alpha_system_include_options(ALPHAENGINE_JOLT_INCLUDE_OPTIONS ${joltphysics_SOURCE_DIR})
+    set_source_files_properties(
+        ${PROJECT_SOURCE_DIR}/runtime/physics/physics_world.cpp
+        PROPERTIES
+            COMPILE_DEFINITIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_DEFINITIONS>"
+            COMPILE_OPTIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_OPTIONS>;${ALPHAENGINE_JOLT_INCLUDE_OPTIONS}")
+endif()
 
 # KTX-Software — libktx's read-only library (ktx_read), fetched and built
 # statically behind the KTX2 decoder of the CPU asset module
@@ -1046,86 +1095,92 @@ target_link_libraries(alpha_assets PRIVATE meshoptimizer)
 # and sol2's own error printing off (the engine logs script errors). MSVC
 # needs /bigobj for the binding units' section count. The engine builds
 # without warnings-as-errors, and neither library adds any.
-FetchContent_Declare(
-    lua
-    GIT_REPOSITORY https://github.com/lua/lua.git
-    GIT_TAG v5.4.8
-    GIT_SHALLOW TRUE
-    SYSTEM
-)
-FetchContent_MakeAvailable(lua)
-add_library(lua STATIC
-    ${lua_SOURCE_DIR}/lapi.c
-    ${lua_SOURCE_DIR}/lauxlib.c
-    ${lua_SOURCE_DIR}/lbaselib.c
-    ${lua_SOURCE_DIR}/lcode.c
-    ${lua_SOURCE_DIR}/lcorolib.c
-    ${lua_SOURCE_DIR}/lctype.c
-    ${lua_SOURCE_DIR}/ldblib.c
-    ${lua_SOURCE_DIR}/ldebug.c
-    ${lua_SOURCE_DIR}/ldo.c
-    ${lua_SOURCE_DIR}/ldump.c
-    ${lua_SOURCE_DIR}/lfunc.c
-    ${lua_SOURCE_DIR}/lgc.c
-    ${lua_SOURCE_DIR}/linit.c
-    ${lua_SOURCE_DIR}/liolib.c
-    ${lua_SOURCE_DIR}/llex.c
-    ${lua_SOURCE_DIR}/lmathlib.c
-    ${lua_SOURCE_DIR}/lmem.c
-    ${lua_SOURCE_DIR}/loadlib.c
-    ${lua_SOURCE_DIR}/lobject.c
-    ${lua_SOURCE_DIR}/lopcodes.c
-    ${lua_SOURCE_DIR}/loslib.c
-    ${lua_SOURCE_DIR}/lparser.c
-    ${lua_SOURCE_DIR}/lstate.c
-    ${lua_SOURCE_DIR}/lstring.c
-    ${lua_SOURCE_DIR}/lstrlib.c
-    ${lua_SOURCE_DIR}/ltable.c
-    ${lua_SOURCE_DIR}/ltablib.c
-    ${lua_SOURCE_DIR}/ltm.c
-    ${lua_SOURCE_DIR}/lundump.c
-    ${lua_SOURCE_DIR}/lutf8lib.c
-    ${lua_SOURCE_DIR}/lvm.c
-    ${lua_SOURCE_DIR}/lzio.c)
-target_compile_definitions(lua PRIVATE
-    $<$<NOT:$<PLATFORM_ID:Windows>>:LUA_USE_POSIX>
-    $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
-target_link_libraries(alpha_world PRIVATE lua)
+# Lua and sol2 are fetched only for the engine's scripting
+# (ALPHAENGINE_WITH_SCRIPTING).
+if(ALPHAENGINE_WITH_SCRIPTING)
+    FetchContent_Declare(
+        lua
+        GIT_REPOSITORY https://github.com/lua/lua.git
+        GIT_TAG v5.4.8
+        GIT_SHALLOW TRUE
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(lua)
+    add_library(lua STATIC
+        ${lua_SOURCE_DIR}/lapi.c
+        ${lua_SOURCE_DIR}/lauxlib.c
+        ${lua_SOURCE_DIR}/lbaselib.c
+        ${lua_SOURCE_DIR}/lcode.c
+        ${lua_SOURCE_DIR}/lcorolib.c
+        ${lua_SOURCE_DIR}/lctype.c
+        ${lua_SOURCE_DIR}/ldblib.c
+        ${lua_SOURCE_DIR}/ldebug.c
+        ${lua_SOURCE_DIR}/ldo.c
+        ${lua_SOURCE_DIR}/ldump.c
+        ${lua_SOURCE_DIR}/lfunc.c
+        ${lua_SOURCE_DIR}/lgc.c
+        ${lua_SOURCE_DIR}/linit.c
+        ${lua_SOURCE_DIR}/liolib.c
+        ${lua_SOURCE_DIR}/llex.c
+        ${lua_SOURCE_DIR}/lmathlib.c
+        ${lua_SOURCE_DIR}/lmem.c
+        ${lua_SOURCE_DIR}/loadlib.c
+        ${lua_SOURCE_DIR}/lobject.c
+        ${lua_SOURCE_DIR}/lopcodes.c
+        ${lua_SOURCE_DIR}/loslib.c
+        ${lua_SOURCE_DIR}/lparser.c
+        ${lua_SOURCE_DIR}/lstate.c
+        ${lua_SOURCE_DIR}/lstring.c
+        ${lua_SOURCE_DIR}/lstrlib.c
+        ${lua_SOURCE_DIR}/ltable.c
+        ${lua_SOURCE_DIR}/ltablib.c
+        ${lua_SOURCE_DIR}/ltm.c
+        ${lua_SOURCE_DIR}/lundump.c
+        ${lua_SOURCE_DIR}/lutf8lib.c
+        ${lua_SOURCE_DIR}/lvm.c
+        ${lua_SOURCE_DIR}/lzio.c)
+    target_compile_definitions(lua PRIVATE
+        $<$<NOT:$<PLATFORM_ID:Windows>>:LUA_USE_POSIX>
+        $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+    target_link_libraries(alpha_world PRIVATE lua)
 
-FetchContent_Declare(
-    sol2
-    GIT_REPOSITORY https://github.com/ThePhD/sol2.git
-    GIT_TAG v3.5.0
-    GIT_SHALLOW TRUE
-    SOURCE_SUBDIR include
-    SYSTEM
-)
-FetchContent_MakeAvailable(sol2)
+    FetchContent_Declare(
+        sol2
+        GIT_REPOSITORY https://github.com/ThePhD/sol2.git
+        GIT_TAG v3.5.0
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR include
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(sol2)
 
-set(ALPHAENGINE_SCRIPTING_SOURCES
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/asset_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/component_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/event_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/lua_behavior.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/material_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/physics_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/render_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/renderable_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/scene_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/script_debugger.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/script_host.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/ui_bindings.cpp
-    ${PROJECT_SOURCE_DIR}/runtime/scripting/world_bindings.cpp)
-alpha_system_include_options(ALPHAENGINE_SCRIPTING_OPTIONS ${sol2_SOURCE_DIR}/include ${lua_SOURCE_DIR})
-if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    list(APPEND ALPHAENGINE_SCRIPTING_OPTIONS /bigobj)
+    set(ALPHAENGINE_SCRIPTING_SOURCES
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/asset_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/component_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/event_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/lua_behavior.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/material_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/render_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/renderable_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/scene_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/script_debugger.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/script_host.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/ui_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/world_bindings.cpp)
+    if(ALPHAENGINE_WITH_PHYSICS)
+        list(APPEND ALPHAENGINE_SCRIPTING_SOURCES ${PROJECT_SOURCE_DIR}/runtime/scripting/physics_bindings.cpp)
+    endif()
+    alpha_system_include_options(ALPHAENGINE_SCRIPTING_OPTIONS ${sol2_SOURCE_DIR}/include ${lua_SOURCE_DIR})
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        list(APPEND ALPHAENGINE_SCRIPTING_OPTIONS /bigobj)
+    endif()
+    set_source_files_properties(
+        ${ALPHAENGINE_SCRIPTING_SOURCES}
+        PROPERTIES
+            COMPILE_DEFINITIONS "SOL_ALL_SAFETIES_ON=1;SOL_PRINT_ERRORS=0"
+            COMPILE_OPTIONS "${ALPHAENGINE_SCRIPTING_OPTIONS}")
 endif()
-set_source_files_properties(
-    ${ALPHAENGINE_SCRIPTING_SOURCES}
-    PROPERTIES
-        COMPILE_DEFINITIONS "SOL_ALL_SAFETIES_ON=1;SOL_PRINT_ERRORS=0"
-        COMPILE_OPTIONS "${ALPHAENGINE_SCRIPTING_OPTIONS}")
 
 # doctest — header-only, fetched from upstream and pinned by release tag,
 # behind the unit tests (tests/). Only its interface target is used: the
@@ -1172,8 +1227,13 @@ function(alpha_system_includes)
         endif()
     endforeach()
 endfunction()
-alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nlohmann_json
-    GPUOpen::VulkanMemoryAllocator imgui ktx_read meshoptimizer)
+alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nlohmann_json ktx_read meshoptimizer)
+if(ALPHAENGINE_WITH_VULKAN)
+    alpha_system_includes(GPUOpen::VulkanMemoryAllocator)
+endif()
+if(ALPHAENGINE_WITH_TOOLS)
+    alpha_system_includes(imgui)
+endif()
 if(ALPHAENGINE_BUILD_TESTS)
     alpha_system_includes(doctest::doctest)
 endif()

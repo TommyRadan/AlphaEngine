@@ -13,6 +13,12 @@
 
 #pragma once
 
+#include <alpha/config.hpp>
+
+#if !ALPHA_WITH_PHYSICS
+#error "<alpha/physics.hpp>: this build of the engine has no physics (ALPHAENGINE_WITH_PHYSICS is off)"
+#endif
+
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/physics/physics_events.hpp>

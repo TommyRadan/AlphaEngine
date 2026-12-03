@@ -38,14 +38,20 @@
 #include <rendering_engine/lighting/spot_light.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/render_texture.hpp>
-#include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/light_component.hpp>
-#include <runtime/components/rigidbody_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
+
+#include <alpha/config.hpp>
+#if ALPHA_WITH_AUDIO
+#include <runtime/components/audio_source_component.hpp>
+#endif
+#if ALPHA_WITH_PHYSICS
+#include <runtime/components/rigidbody_component.hpp>
+#endif
 
 namespace
 {
@@ -229,6 +235,7 @@ namespace
         }
     };
 
+#if ALPHA_WITH_PHYSICS
     struct rigidbody_ref
     {
         node_ref owner;
@@ -238,7 +245,9 @@ namespace
             return component_of<runtime::rigidbody_component>(owner, "rigidbody");
         }
     };
+#endif
 
+#if ALPHA_WITH_AUDIO
     struct audio_source_ref
     {
         node_ref owner;
@@ -248,6 +257,7 @@ namespace
             return component_of<runtime::audio_source_component>(owner, "audio source");
         }
     };
+#endif
 
     // A handle of type @p Ref to @p owner's @c C component, or nil when the
     // node has none.
@@ -346,6 +356,7 @@ namespace
         { component_of<runtime::camera_component>(self.owner, "camera").cut(); };
     }
 
+#if ALPHA_WITH_PHYSICS
     void bind_rigidbody(sol::table& types)
     {
         sol::usertype<rigidbody_ref> type = types.new_usertype<rigidbody_ref>("rigidbody", sol::no_constructor);
@@ -374,7 +385,9 @@ namespace
         { self.resolve().add_angular_impulse(impulse); };
         type["wake_up"] = [](const rigidbody_ref& self) { self.resolve().wake_up(); };
     }
+#endif
 
+#if ALPHA_WITH_AUDIO
     void bind_audio_source(sol::table& types)
     {
         sol::usertype<audio_source_ref> type =
@@ -389,6 +402,7 @@ namespace
             sol::property([](const audio_source_ref& self) { return self.resolve().pitch(); },
                           [](const audio_source_ref& self, float pitch) { self.resolve().set_pitch(pitch); });
     }
+#endif
 
     // One spelling per script, as lua_behavior keeps it: lexically normal, forward slashes.
     std::string normalise_script_path(const std::string& path)
@@ -552,10 +566,14 @@ namespace
         type["light"] = [](const node_ref& self) { return component_ref<runtime::light_component, light_ref>(self); };
         type["camera"] = [](const node_ref& self)
         { return component_ref<runtime::camera_component, camera_ref>(self); };
+#if ALPHA_WITH_PHYSICS
         type["rigidbody"] = [](const node_ref& self)
         { return component_ref<runtime::rigidbody_component, rigidbody_ref>(self); };
+#endif
+#if ALPHA_WITH_AUDIO
         type["audio_source"] = [](const node_ref& self)
         { return component_ref<runtime::audio_source_component, audio_source_ref>(self); };
+#endif
         // The self of the node's first scripted behaviour — or of the first running the script at path — so
         // scripts can talk to each other.
         type["script"] = [](const node_ref& self, sol::optional<std::string> path)
@@ -905,8 +923,12 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_scene(types);
     bind_light(types);
     bind_camera(types);
+#if ALPHA_WITH_PHYSICS
     bind_rigidbody(types);
+#endif
+#if ALPHA_WITH_AUDIO
     bind_audio_source(types);
+#endif
     bind_components(lua, types);
     bind_input(lua, types, &input, settings);
     bind_time(lua, types, &clock);

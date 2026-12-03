@@ -51,11 +51,18 @@ static_assert(std::is_same_v<alpha::scene, runtime::scene>);
 static_assert(std::is_same_v<alpha::application, app::application>);
 static_assert(std::is_same_v<alpha::game_module_registry, runtime::game_module_registry>);
 static_assert(std::is_same_v<alpha::math::vec3, core::math::vec3>);
-static_assert(std::is_same_v<alpha::physics::world, runtime::physics::world>);
 static_assert(std::is_same_v<alpha::renderer, rendering_engine::renderer>);
 static_assert(std::is_same_v<alpha::gpu::device, rendering_engine::gpu::device>);
 static_assert(std::is_same_v<alpha::ui::panel, rendering_engine::ui::panel>);
+#if ALPHA_WITH_PHYSICS
+static_assert(std::is_same_v<alpha::physics::world, runtime::physics::world>);
+#endif
+#if ALPHA_WITH_AUDIO
+static_assert(std::is_same_v<alpha::audio, core::audio>);
+#endif
+#if ALPHA_WITH_SCRIPTING
 static_assert(std::is_same_v<alpha::lua_behavior, runtime::lua_behavior>);
+#endif
 
 namespace
 {

@@ -14,6 +14,9 @@
 #   INCLUDE_ROOTS  further include directories, relative to SOURCE_ROOT
 #   INCLUDE_ONLY   when not empty, the only directories (relative to
 #                  SOURCE_ROOT) the module may include headers from
+#   EXCLUDED       <feature>=<header> pairs: headers (relative to
+#                  SOURCE_ROOT) of engine features the module may not
+#                  include, since the build or the game leaves them out
 #
 # A quoted include is looked up beside the including file first, then
 # under SOURCE_ROOT and each of INCLUDE_ROOTS; an angle-bracket include
@@ -86,6 +89,26 @@ foreach(source IN LISTS SOURCES)
         cmake_path(NORMAL_PATH resolved)
         file(RELATIVE_PATH relative "${SOURCE_ROOT}" "${resolved}")
         if(relative MATCHES "^\\.\\./")
+            continue()
+        endif()
+
+        set(excluded_feature "")
+        foreach(pair IN LISTS EXCLUDED)
+            string(FIND "${pair}" "=" split)
+            string(SUBSTRING "${pair}" 0 ${split} feature)
+            math(EXPR header_start "${split} + 1")
+            string(SUBSTRING "${pair}" ${header_start} -1 excluded_header)
+            if(relative STREQUAL excluded_header)
+                set(excluded_feature "${feature}")
+            endif()
+        endforeach()
+        if(excluded_feature)
+            line_number_of("${source}" "${line}" number)
+            string(TOUPPER "${excluded_feature}" upper)
+            message(NOTICE "${source}:${number}: error: ${MODULE} may not include ${relative}: it is the header of "
+                           "${excluded_feature}, which this build of the engine (ALPHAENGINE_WITH_${upper}) or the "
+                           "game's FEATURES leave out")
+            math(EXPR violations "${violations} + 1")
             continue()
         endif()
 
