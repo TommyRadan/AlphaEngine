@@ -14,6 +14,13 @@
 # unstaged and untracked); --all checks every file, as CI does. clang-tidy
 # checks a changed header through the translation units in its directory.
 #
+# --game checks a game built on the engine instead (a game repository runs
+# the script from its engine checkout): it smoke-runs the game's
+# executable on the game's project, with validation and with
+# synchronization validation, and holds the shader variants the runs
+# compiled to the engine's manifest and the game's variants.json (see
+# scripts/record_shader_variants.py); the engine's own steps are skipped.
+#
 # Usage: scripts/check.sh [options]
 #   --all            check every file, not only the changed ones
 #   --base <ref>     compare against <ref> instead of origin/master
@@ -28,8 +35,11 @@
 #                    Release AlphaEngine
 #   --capture <dir>  also write a reproducible capture into <dir>: a screenshot and the
 #                    per-frame statistics of each project run (AlphaEngine.* for the default,
-#                    <project>.* for the rest), at a fixed 1/60 s frame time; compare two with
-#                    scripts/compare_capture.py dir <a> <b>
+#                    <project>.* for the rest, <game>.* for --game), at a fixed 1/60 s frame time;
+#                    compare two with scripts/compare_capture.py dir <a> <b>
+#   --game <dir>     check the game whose project.json is in <dir> instead of the engine: smoke-run
+#                    --game-binary on it and check its shader variants, skipping every other step
+#   --game-binary <file>  the game's built executable, which --game runs
 #   --no-tidy        skip clang-tidy
 #   --no-tests       skip the unit tests
 #   --no-smoke       skip the smoke runs
@@ -54,6 +64,8 @@ demos=0
 demo_frames=120
 release=0
 capture_dir=""
+game_dir=""
+game_binary=""
 run_tidy=1
 run_tests=1
 run_smoke=1
@@ -69,6 +81,8 @@ while [ $# -gt 0 ]; do
         --demos) demos=1 ;;
         --release) release=1 ;;
         --capture) capture_dir=$2; shift ;;
+        --game) game_dir=$2; shift ;;
+        --game-binary) game_binary=$2; shift ;;
         --no-tidy) run_tidy=0 ;;
         --no-tests) run_tests=0 ;;
         --no-smoke) run_smoke=0 ;;
@@ -78,6 +92,21 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+# A game's check runs its smoke steps alone, on its own executable and project.
+if [ -n "$game_dir" ]; then
+    if [ -z "$game_binary" ] || [ ! -x "$game_binary" ] || [ ! -f "$game_dir/project.json" ]; then
+        echo "check.sh: --game <dir> needs the directory of a project.json and --game-binary <executable>" >&2
+        exit 2
+    fi
+    game_dir=$(cd "$game_dir" && pwd)
+    game_binary=$(cd "$(dirname "$game_binary")" && pwd)/$(basename "$game_binary")
+    run_build=0
+    run_tidy=0
+    run_tests=0
+    release=0
+    demos=0
+fi
 
 source_dirs=(core platform runtime assets rendering_engine editor app external tests)
 spdx_paths=(core platform runtime assets rendering_engine editor app external tests shaders cmake scripts CMakeLists.txt .github/workflows)
@@ -115,7 +144,8 @@ changed_files() {
     fi
     { git diff --name-only --diff-filter=ACMR "$merge_base"; git ls-files --others --exclude-standard; } | sort -u
 }
-mapfile -t files < <(changed_files | while read -r f; do [ -f "$f" ] && echo "$f"; done)
+files=()
+[ -z "$game_dir" ] && mapfile -t files < <(changed_files | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 
 in_dirs() { # path dir...
     local path=$1; shift
@@ -126,6 +156,7 @@ in_dirs() { # path dir...
 }
 
 # ---- SPDX lines ---------------------------------------------------------
+if [ -z "$game_dir" ]; then
 section "SPDX licence lines"
 spdx_failed=0
 spdx_count=0
@@ -157,6 +188,7 @@ elif clang-format-18 --style=file --dry-run -Werror "${format_files[@]}"; then
 else
     record "clang-format" FAIL "rerun with --fix"
 fi
+fi
 
 # ---- build --------------------------------------------------------------
 built=0
@@ -181,7 +213,7 @@ if [ "$run_build" = 1 ]; then
         tail -20 "$log_dir/configure-$preset.log"
         record "configure ($preset)" FAIL "see build-logs/configure-$preset.log"
     fi
-else
+elif [ -z "$game_dir" ]; then
     record "build" skip "--no-build"
 fi
 
@@ -219,7 +251,7 @@ if [ "$run_tidy" = 1 ]; then
             record "clang-tidy" pass
         fi
     fi
-else
+elif [ -z "$game_dir" ]; then
     record "clang-tidy" skip "--no-tidy"
 fi
 
@@ -245,9 +277,11 @@ if [ "$demos" = 1 ]; then
         [ "$name" = showcase ] || [ ! -f "$dir/project.json" ] || demo_projects+=("$name")
     done
 fi
-# The executable a smoke run starts: AlphaEngine, or AlphaEditor for the standalone editor's runs
-# (smoke_binary=AlphaEditor smoke ...).
+# The executable a smoke run starts: AlphaEngine, AlphaEditor for the standalone editor's runs
+# (smoke_binary=AlphaEditor smoke ...), both in Binaries/, or the game's for --game.
 smoke_binary=AlphaEngine
+[ -n "$game_dir" ] && smoke_binary=$game_binary
+binary_path() { case $1 in /*) echo "$1" ;; *) echo "./Binaries/$1" ;; esac; }
 # Every smoke run records the shader variants it compiles here, which the check below holds the manifests a Release
 # build precompiles to: the engine's shaders/variants.json and the stock game's projects/showcase/variants.json.
 shader_variants="$log_dir/shader-variants.jsonl"
@@ -266,7 +300,7 @@ smoke() { # name log frames [project name, or an absolute project directory] -- 
     if env VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation ALPHAENGINE_SHADER_VARIANTS_OUT="$shader_variants" "$@" \
         VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
         ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
-        xvfb-run -a "./Binaries/$smoke_binary" "${project_args[@]}" --width 640 --height 360 --frames "$run_frames" \
+        xvfb-run -a "$(binary_path "$smoke_binary")" "${project_args[@]}" --width 640 --height 360 --frames "$run_frames" \
         --fail-on-error > "$log" 2>&1; then
         record "$name" pass "$run_frames frames"
     else
@@ -274,7 +308,23 @@ smoke() { # name log frames [project name, or an absolute project directory] -- 
         record "$name" FAIL "see ${log#"$repo_root"/}"
     fi
 }
-if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
+if [ "$run_smoke" = 1 ] && [ -n "$game_dir" ]; then
+    section "smoke runs ($(basename "$game_dir"))"
+    smoke "smoke" "$log_dir/smoke-game.log" "$frames" "$game_dir" --
+    smoke "smoke (sync validation)" "$log_dir/smoke-game-sync.log" "$frames" "$game_dir" -- \
+        VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+    # A build that compiles no shader at run time records none.
+    if [ ! -s "$shader_variants" ]; then
+        record "shader variants" pass "the runs compiled no shader"
+    elif python3 scripts/record_shader_variants.py --check --game "$game_dir" "$shader_variants" \
+        > "$log_dir/shader-variants.log" 2>&1; then
+        record "shader variants" pass "every variant the runs compiled is listed"
+    else
+        head -20 "$log_dir/shader-variants.log"
+        record "shader variants" FAIL \
+            "run scripts/record_shader_variants.py --game $game_dir ${shader_variants#"$repo_root"/}"
+    fi
+elif [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     section "smoke runs"
     smoke "smoke" "$log_dir/smoke.log" "$frames" --
     smoke "smoke (sync validation)" "$log_dir/smoke-sync.log" "$frames" -- \
@@ -381,11 +431,16 @@ elif [ "$run_smoke" = 1 ]; then
 fi
 
 # ---- capture ------------------------------------------------------------
-capture() { # name [project]
+capture() { # name [project name, or an absolute project directory]
     local name=$1 project_args=()
-    [ $# -gt 1 ] && project_args=(--project "projects/$2")
+    if [ $# -gt 1 ]; then
+        case $2 in
+            /*) project_args=(--project "$2") ;;
+            *) project_args=(--project "projects/$2") ;;
+        esac
+    fi
     if VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
-        xvfb-run -a ./Binaries/AlphaEngine "${project_args[@]}" --width 640 --height 360 --frames "$frames" \
+        xvfb-run -a "$(binary_path "$smoke_binary")" "${project_args[@]}" --width 640 --height 360 --frames "$frames" \
         --frame-time 0.0166667 --fail-on-error \
         --screenshot "$capture_dir/$name.png" --stats-out "$capture_dir/$name.jsonl" > "$log_dir/capture-$name.log" 2>&1; then
         record "capture $name" pass "${capture_dir%/}/$name.{png,jsonl}"
@@ -394,7 +449,11 @@ capture() { # name [project]
         record "capture $name" FAIL "see build-logs/capture-$name.log"
     fi
 }
-if [ -n "$capture_dir" ] && [ "$built" = 1 ]; then
+if [ -n "$capture_dir" ] && [ -n "$game_dir" ]; then
+    section "capture"
+    mkdir -p "$capture_dir"
+    capture "$(basename "$game_dir")" "$game_dir"
+elif [ -n "$capture_dir" ] && [ "$built" = 1 ]; then
     section "capture"
     mkdir -p "$capture_dir"
     capture AlphaEngine
