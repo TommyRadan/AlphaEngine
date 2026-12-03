@@ -13,6 +13,7 @@
 #include <utility>
 
 #include <assets/asset_database.hpp>
+#include <assets/engine_content.hpp>
 #include <core/audio/audio.hpp>
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
@@ -332,6 +333,23 @@ namespace runtime
             input->load_user_bindings(pref_path / "input_bindings.json");
         }
 
+        // Mount the engine's own content first, read-only and under the
+        // engine:/ prefix, so the game's content root above it can override
+        // any of its files by path (engine/<path>).
+        const std::filesystem::path engine_content_root = settings->content.engine_root.empty()
+                                                              ? assets::find_engine_content(platform::base_path())
+                                                              : core::os::utf8_path(settings->content.engine_root);
+        if (engine_content_root.empty())
+        {
+            LOG_WRN("Engine content: no engine_content directory beside the executable or in the engine's source "
+                    "tree; engine:/ paths are read only from the content root");
+        }
+        else
+        {
+            LOG_INF("Engine content: %s", core::os::path_to_utf8(engine_content_root).c_str());
+            core::default_vfs().mount_directory(engine_content_root, assets::engine_content_prefix, false);
+        }
+
         // Mount the content root before anything loads a file: the configured
         // directory (the project's, unless the user's settings name another),
         // else the content directory beside the executable. A root that is a
@@ -359,6 +377,12 @@ namespace runtime
         constexpr bool write_meta_files = false;
 #endif
         asset_database = std::make_unique<assets::asset_database>(content_root, write_meta_files);
+        // The engine's content is listed under engine:/ beside the game's;
+        // its meta files ship with the engine and are never written here.
+        if (!engine_content_root.empty())
+        {
+            asset_database->add_root(std::string{assets::engine_content_prefix}, engine_content_root, false);
+        }
         asset_database->scan();
         m_services.asset_database = asset_database.get();
 
