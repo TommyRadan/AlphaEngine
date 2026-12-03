@@ -22,6 +22,7 @@
 
 #include <filesystem>
 
+#include <core/export.hpp>
 namespace platform
 {
     // -- Paths ---------------------------------------------------------------
@@ -38,7 +39,7 @@ namespace platform
      *        the platform has none. Settings and caches live here. Without a
      *        trailing separator.
      */
-    std::filesystem::path pref_path(const char* organization, const char* application);
+    ALPHA_API std::filesystem::path pref_path(const char* organization, const char* application);
 
     // -- Environment ---------------------------------------------------------
 

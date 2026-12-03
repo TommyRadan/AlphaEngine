@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <core/export.hpp>
+
 namespace rendering_engine
 {
     struct render_world;
@@ -25,9 +27,8 @@ namespace runtime::physics
      *        one frame.
      *
      * Call it once per frame the wireframe should show, after the physics
-     * steps (the editor does, from its overlay's @c end_frame, while its
-     * Helpers panel's Physics toggle is on). Like every debug-draw call it
-     * records nothing outside tools builds.
+     * steps (a tool such as the editor does, from its @c end_frame). Like
+     * every debug-draw call it records nothing outside tools builds.
      */
-    void draw_debug(const world& physics, rendering_engine::render_world& target);
+    ALPHA_API void draw_debug(const world& physics, rendering_engine::render_world& target);
 } // namespace runtime::physics

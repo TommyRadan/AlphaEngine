@@ -112,13 +112,14 @@
 #
 # - AlphaEngine::tools, the tools API: the public API and every engine
 #   header by its path from the source root (<runtime/scene.hpp>), the
-#   engine's static modules and the build settings AlphaEngine::Engine
-#   carries (C++20, libc++ under Clang, the sanitizers of
-#   ALPHAENGINE_SANITIZE), so a target that links it alone, the tool's
+#   engine as a game links it (the static modules, or the shared engine
+#   with ALPHAENGINE_SHARED, which exports what a tool calls of the
+#   engine's internals as well as the public API) and the build settings
+#   AlphaEngine::Engine carries (C++20, libc++ under Clang, the sanitizers
+#   of ALPHAENGINE_SANITIZE), so a target that links it alone, the tool's
 #   unit tests say, compiles and links as the engine does (registering no
-#   table of precompiled shader variants: it compiles at run time). It
-#   exists in the static form only: the shared engine (ALPHAENGINE_SHARED)
-#   exports the public API alone. The tool's library links it, and its
+#   table of precompiled shader variants: it compiles at run time). The
+#   tool's library links it, and its
 #   executable is a game defined with alpha_add_game(... NO_MAIN) whose
 #   main() registers the tool.
 # - AlphaEngine::imgui, Dear ImGui and ImGuizmo with the

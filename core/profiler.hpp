@@ -31,6 +31,8 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace core::profiler
 {
     /** @brief Zones each thread's ring holds before the oldest is overwritten. */
@@ -84,28 +86,29 @@ namespace core::profiler
     };
 
     /** @brief Nanoseconds on the monotonic clock every zone and marker is stamped with. */
-    std::uint64_t now_ns() noexcept;
+    ALPHA_API std::uint64_t now_ns() noexcept;
 
     /**
      * @brief Starts or stops recording. While stopped, zones and frame markers are not recorded and what was
      *        recorded stays as it is, so a tool can hold a moment still. On until stopped. Thread-safe.
      */
-    void set_recording(bool recording) noexcept;
+    ALPHA_API void set_recording(bool recording) noexcept;
 
     /** @brief Whether zones and frame markers are recorded (see @ref set_recording). */
-    bool recording() noexcept;
+    ALPHA_API bool recording() noexcept;
 
     /** @brief Names the calling thread's timeline in snapshots and exports. */
-    void set_thread_name(std::string_view name);
+    ALPHA_API void set_thread_name(std::string_view name);
 
     /**
      * @brief Records a completed zone on the calling thread: what a @ref scoped_zone does when it ends. Does
      *        nothing while not recording.
      */
-    void record_zone(const char* name, std::uint64_t begin_ns, std::uint64_t end_ns, std::uint32_t depth) noexcept;
+    ALPHA_API void
+    record_zone(const char* name, std::uint64_t begin_ns, std::uint64_t end_ns, std::uint32_t depth) noexcept;
 
     /** @brief Marks the start of a frame. Does nothing while not recording. */
-    void mark_frame() noexcept;
+    ALPHA_API void mark_frame() noexcept;
 
     /**
      * @brief Copies every thread's zones and the frame markers. Thread-safe; recording goes on meanwhile.
@@ -113,35 +116,35 @@ namespace core::profiler
      *                 copied; 0 copies everything. A tool showing the last frames passes their start, so it copies
      *                 those frames' zones, not whole rings.
      */
-    capture snapshot(std::uint64_t since_ns = 0);
+    ALPHA_API capture snapshot(std::uint64_t since_ns = 0);
 
     /** @brief The newest @p count frame markers (fewer if fewer were kept), oldest first. Thread-safe. */
-    std::vector<frame_marker> recent_frames(std::size_t count);
+    ALPHA_API std::vector<frame_marker> recent_frames(std::size_t count);
 
     /**
      * @brief Drops every recorded zone and frame marker, and the rings of threads that have exited. The frame
      *        count goes on from where it was.
      */
-    void clear();
+    ALPHA_API void clear();
 
     /**
      * @brief The Chrome trace JSON (the Trace Event Format @c chrome://tracing and Perfetto open) of @p from: each
      *        zone as a complete event on its thread's timeline, each thread's name, and each frame marker as a
      *        global instant event.
      */
-    std::string chrome_trace(const capture& from);
+    ALPHA_API std::string chrome_trace(const capture& from);
 
     /**
      * @brief Writes @ref chrome_trace of @p from to @p path, replacing the file.
      * @return Whether the whole file was written; a failure is logged as an error.
      */
-    bool write_chrome_trace(const capture& from, const std::filesystem::path& path);
+    ALPHA_API bool write_chrome_trace(const capture& from, const std::filesystem::path& path);
 
     /**
      * @brief Times its own lifetime as one zone on the constructing thread. What @ref PROFILE_SCOPE declares;
      *        records nothing if recording was off when it began.
      */
-    class scoped_zone
+    class ALPHA_API scoped_zone
     {
     public:
         /** @brief Begins the zone @p name (see the file notes on its lifetime). */
