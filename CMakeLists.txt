@@ -305,9 +305,10 @@ endif()
 add_executable(alpha_cook)
 target_sources(alpha_cook PRIVATE assets/cook_main.cpp)
 # alpha_shaderc is the build's shader compiler (rendering_engine/gpu/
-# shaderc_main.cpp): it compiles the shader variants shaders/variants.json
-# lists into the table a build without runtime shader compilation links
-# (see shaders/CMakeLists.txt).
+# shaderc_main.cpp): it compiles the shader variants the engine's
+# shaders/variants.json and a game's variants.json list into the table a
+# game built without runtime shader compilation links (see
+# shaders/CMakeLists.txt and alpha_add_game()).
 add_executable(alpha_shaderc)
 target_sources(alpha_shaderc PRIVATE rendering_engine/gpu/shaderc_main.cpp)
 
@@ -546,33 +547,24 @@ endif()
 # C++ rebuild (ALPHAENGINE_SHADER_DIR overrides the location).
 add_subdirectory(shaders)
 target_link_libraries(alpha_rhi PRIVATE shader_registry)
-# The precompiled shader variants: the executables a project runs in link
-# the table the build compiles (empty in the tools configurations) through
-# AlphaEngine::Engine, below, or the shared engine holds it, and the
-# targets that always compile at run time, the unit tests and the shader
-# compiler itself, the empty one.
-if(ALPHAENGINE_BUILD_TESTS)
-    target_link_libraries(alpha_tests PRIVATE alpha_shader_table_none)
-endif()
-target_link_libraries(alpha_shaderc PRIVATE alpha_shader_table_none)
+# The precompiled shader variants: each game compiles a table of its own
+# (alpha_add_game()), which registers itself with the engine as the game
+# starts, so the static modules and the shared engine alike serve it; a
+# target that registers none, the unit tests and the shader compiler
+# itself among them, compiles every shader at run time.
 target_compile_definitions(alpha_rhi PRIVATE
     $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_SHADER_SOURCE_DIR="${PROJECT_SOURCE_DIR}/shaders">)
 
 # AlphaEngine::Engine, the target a game links: the application and the
 # public API (alpha_api: the <alpha/...> headers and the engine headers
 # they reach, and nothing else of the engine; the static modules, or the
-# shared engine with ALPHAENGINE_SHARED), the precompiled shader variants
-# (whose objects the executable must hold itself: an object library's
-# objects reach only a target that links it directly; the shared engine
-# holds them itself), C++20, and the build settings the engine's
-# libraries need their executable to link with: libc++ under Clang (see
-# alpha_target_settings) and the sanitizers of ALPHAENGINE_SANITIZE.
+# shared engine with ALPHAENGINE_SHARED), C++20, and the build settings
+# the engine's libraries need their executable to link with: libc++
+# under Clang (see alpha_target_settings) and the sanitizers of
+# ALPHAENGINE_SANITIZE.
 add_library(alpha_engine INTERFACE)
 add_library(AlphaEngine::Engine ALIAS alpha_engine)
 target_link_libraries(alpha_engine INTERFACE alpha_api)
-if(NOT ALPHAENGINE_SHARED)
-    target_sources(alpha_engine INTERFACE $<TARGET_OBJECTS:alpha_shader_table>)
-endif()
 target_compile_features(alpha_engine INTERFACE cxx_std_20)
 target_compile_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
 target_link_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)

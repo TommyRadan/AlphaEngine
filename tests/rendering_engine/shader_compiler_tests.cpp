@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <core/vfs/vfs.hpp>
+#include <rendering_engine/gpu/precompiled_shaders.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
@@ -327,4 +328,34 @@ TEST_CASE("shader compiler: HLSL buffers follow the std140 layout the C++ side w
                                    gpu::shader_stage::fragment,
                                    gpu::shader_compile_options{});
     CHECK(member_offsets(spirv) == std::vector<uint32_t>{0, 16, 32});
+}
+
+TEST_CASE("precompiled shaders: a registered table serves a build that compiles no shader at run time")
+{
+    // A one-variant table, as the source alpha_shaderc generates hands the
+    // engine as a game starts; its words stand in for the compiled code.
+    const uint64_t key =
+        gpu::precompiled_shader_key("passes/tonemap.hlsl", gpu::shader_stage::fragment, {}, gpu::shader_target::spirv);
+    static constexpr uint32_t words[] = {spirv_magic, 1u, 2u, 3u};
+    const gpu::detail::precompiled_shader table[] = {{key, words, 4}};
+    gpu::detail::set_precompiled_shaders(table, 1);
+    gpu::set_runtime_shader_compilation(false);
+
+    std::size_t count = 0;
+    CHECK(gpu::detail::precompiled_shaders(count) == table);
+    CHECK(count == 1);
+    const std::vector<uint32_t> served =
+        gpu::compile_library_shader("passes/tonemap.hlsl", gpu::shader_stage::fragment, {}, gpu::shader_target::spirv);
+    CHECK(served == std::vector<uint32_t>{spirv_magic, 1u, 2u, 3u});
+    // A variant the table lacks fails, naming it, rather than compiling.
+    CHECK_THROWS_AS(
+        gpu::compile_library_shader(
+            "passes/tonemap.hlsl", gpu::shader_stage::fragment, {{"MISSING", ""}}, gpu::shader_target::spirv),
+        std::runtime_error);
+
+    // The unit tests compile at run time, with no table.
+    gpu::detail::set_precompiled_shaders(nullptr, 0);
+    gpu::set_runtime_shader_compilation(true);
+    CHECK(gpu::detail::precompiled_shaders(count) == nullptr);
+    CHECK(count == 0);
 }

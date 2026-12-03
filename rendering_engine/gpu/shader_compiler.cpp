@@ -24,6 +24,34 @@
 
 namespace rendering_engine::gpu
 {
+    namespace detail
+    {
+        namespace
+        {
+            // Constant-initialised, so a table registered while another
+            // translation unit's statics are initialised is never reset.
+            // Registration runs before main, before the log is up, so how
+            // many tables were registered is kept for the first lookup to
+            // report.
+            constinit const precompiled_shader* registered_table = nullptr;
+            constinit std::size_t registered_count = 0;
+            constinit std::size_t registrations = 0;
+        } // namespace
+
+        void set_precompiled_shaders(const precompiled_shader* table, std::size_t count) noexcept
+        {
+            registered_table = table;
+            registered_count = table != nullptr ? count : 0;
+            ++registrations;
+        }
+
+        const precompiled_shader* precompiled_shaders(std::size_t& count) noexcept
+        {
+            count = registered_count;
+            return registered_table;
+        }
+    } // namespace detail
+
     namespace
     {
         const char* stage_name(shader_stage stage)
@@ -423,6 +451,30 @@ namespace rendering_engine::gpu
             const uint64_t key = precompiled_shader_key(path, stage, defines, target);
             std::size_t count = 0;
             const detail::precompiled_shader* table = detail::precompiled_shaders(count);
+            // Once, at the first lookup: which table serves the build. The
+            // executable alpha_add_game() builds registers exactly one; none
+            // fails every lookup below, and a second replaces the first.
+            static std::once_flag reported;
+            std::call_once(reported,
+                           [count]
+                           {
+                               if (detail::registrations == 0)
+                               {
+                                   LOG_ERR("Shader variants: the executable registered no table of precompiled "
+                                           "variants, and this build compiles no shader at run time");
+                               }
+                               else if (detail::registrations > 1)
+                               {
+                                   LOG_WRN("Shader variants: %zu tables were registered; the last, of %zu "
+                                           "variants, serves",
+                                           detail::registrations,
+                                           count);
+                               }
+                               else
+                               {
+                                   LOG_INF("Shader variants: %zu precompiled variants", count);
+                               }
+                           });
             const detail::precompiled_shader* end = table + count;
             const detail::precompiled_shader* found = std::lower_bound(
                 table,
@@ -435,8 +487,8 @@ namespace rendering_engine::gpu
                     "shader variant " + describe_variant(path, stage, defines) + " (" +
                     std::string{shader_target_name(target)} + ")" +
                     " was not compiled into this build, which compiles no shader at run time; list it in "
-                    "shaders/variants.json (scripts/record_shader_variants.py records them), or match its source "
-                    "to the one the build compiled";
+                    "the game's variants.json (scripts/record_shader_variants.py --game records them), or match its "
+                    "source to the one the build compiled";
                 LOG_FTL("%s", message.c_str());
                 throw std::runtime_error{message};
             }

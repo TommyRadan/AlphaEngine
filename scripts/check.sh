@@ -248,8 +248,8 @@ fi
 # The executable a smoke run starts: AlphaEngine, or AlphaEditor for the standalone editor's runs
 # (smoke_binary=AlphaEditor smoke ...).
 smoke_binary=AlphaEngine
-# Every smoke run records the shader variants it compiles here, which the check below holds shaders/variants.json
-# (the variants a Release build precompiles) to.
+# Every smoke run records the shader variants it compiles here, which the check below holds the manifests a Release
+# build precompiles to: the engine's shaders/variants.json and the stock game's projects/showcase/variants.json.
 shader_variants="$log_dir/shader-variants.jsonl"
 rm -f "$shader_variants"
 smoke() { # name log frames [project name, or an absolute project directory] -- [extra env...]
@@ -369,12 +369,12 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
             record "cook lod" FAIL "see ${log_dir#"$repo_root"/}/cook-lod.log"
         fi
     fi
-    # A variant these runs compiled that shaders/variants.json does not list is one a Release build fails on.
-    if python3 scripts/record_shader_variants.py --check "$shader_variants" > "$log_dir/shader-variants.log" 2>&1; then
-        record "shader variants" pass "every variant the runs compiled is in shaders/variants.json"
+    # A variant these runs compiled that neither manifest lists is one a Release build fails on.
+    if python3 scripts/record_shader_variants.py --check --game projects/showcase "$shader_variants" > "$log_dir/shader-variants.log" 2>&1; then
+        record "shader variants" pass "every variant the runs compiled is listed"
     else
         head -20 "$log_dir/shader-variants.log"
-        record "shader variants" FAIL "run scripts/record_shader_variants.py ${shader_variants#"$repo_root"/}"
+        record "shader variants" FAIL "run scripts/record_shader_variants.py --engine --game projects/showcase ${shader_variants#"$repo_root"/}"
     fi
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"

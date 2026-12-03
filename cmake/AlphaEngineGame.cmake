@@ -14,6 +14,7 @@
 #
 #   alpha_add_game(<name>
 #       [PROJECT <project.json> [CONTENT <directory>]]
+#       [VARIANTS <variants.json>]
 #       [SOURCES <source>...]
 #       [OVERLAY | EDITOR | NO_MAIN]
 #       [MIN_VERSION <version>])
@@ -57,6 +58,19 @@
 #   assets/engine_content.hpp). Two executables built
 #   into one directory share the one project.json there: give PROJECT to
 #   one of them.
+# - Outside the tools configurations (Release, RelWithDebInfo,
+#   MinSizeRel) the executable compiles no shader at run time: it links a
+#   table of precompiled shader variants alpha_shaderc compiles for it at
+#   build time from two manifests, the engine's (shaders/variants.json, the
+#   variants of its built-in shaders) and the game's, VARIANTS
+#   (variants.json beside PROJECT by default, when there is one: the
+#   variants of the game's content shaders, read from its content root,
+#   and of any built-in shader the engine's manifest lacks), which hands
+#   it to the engine as it starts. A tools build registers no table and
+#   compiles at run time, and so does a game with EDITOR, which runs in a
+#   tools build alone. scripts/
+#   record_shader_variants.py --game <the directory of project.json>
+#   writes the game's manifest from the variants its runs compiled.
 # - In a tools build (Debug, Development) the shader compiler's library is
 #   copied beside the executable, which compiles shaders at run time, and
 #   on Windows its validator (dxil.dll), which the Direct3D 12 backend
@@ -95,8 +109,61 @@ if(WIN32)
     mark_as_advanced(ALPHAENGINE_VALIDATION_LAYER_MANIFEST ALPHAENGINE_VALIDATION_LAYER_LIBRARY)
 endif()
 
+# The table of precompiled shader variants <name> links (see
+# alpha_add_game() above): compiled by alpha_shaderc from the engine's
+# manifest and <game_variants> (none when empty), reading asset shaders
+# from <content_root>, in every configuration but the tools ones, which
+# write a source with no table; none for the standalone editor (<editor>
+# true), which runs in a tools build alone. The generated source hands its
+# table to the engine as the executable starts
+# (rendering_engine/gpu/precompiled_shaders.hpp), so a game on the shared
+# engine serves its own table as one on the static modules does. One
+# generated source per configuration, each under a name of its own, in an
+# object library: the Visual Studio generators name an object library's
+# objects from the sources of every configuration together, but an
+# executable's link line from those of its own configuration alone, so
+# sources that shared a file name would compile to objects the link line
+# does not name. The executable holds the objects itself, since an object
+# library's objects reach only a target that links it directly.
+function(_alpha_add_shader_table name game_variants content_root editor)
+    if(editor)
+        return()
+    endif()
+    get_filename_component(engine_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" DIRECTORY)
+    get_property(tools GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED)
+    get_property(engine_variants GLOBAL PROPERTY ALPHAENGINE_SHADER_VARIANTS)
+    set(directory "${CMAKE_CURRENT_BINARY_DIR}/${name}_shaders")
+    set(table "${directory}/precompiled_shaders_$<CONFIG>.cpp")
+    set(manifests "${engine_variants}")
+    if(game_variants)
+        list(APPEND manifests "${game_variants}")
+    endif()
+    set(content_arguments "")
+    if(content_root)
+        set(content_arguments --content "${content_root}")
+    endif()
+    add_custom_command(
+        OUTPUT "${table}"
+        COMMAND alpha_shaderc $<${tools}:--empty> ${content_arguments}
+            --depfile "${directory}/precompiled_shaders_$<CONFIG>.d" ${manifests} "${table}"
+        DEPENDS alpha_shaderc ${manifests}
+        DEPFILE "${directory}/precompiled_shaders_$<CONFIG>.d"
+        COMMENT "Compiling the shader variants of ${name}"
+        VERBATIM
+        COMMAND_EXPAND_LISTS)
+    add_library(${name}_shader_table OBJECT "${table}")
+    # The engine's header the source includes, and what game code compiles
+    # with (AlphaEngine::Engine): C++20, which the game's directory may not
+    # name (the source needs std::size), libc++ under Clang, and the
+    # engine's export macros, which import set_precompiled_shaders from the
+    # shared engine.
+    target_include_directories(${name}_shader_table PRIVATE "${engine_root}")
+    target_link_libraries(${name}_shader_table PRIVATE AlphaEngine::Engine)
+    target_sources(${name} PRIVATE $<TARGET_OBJECTS:${name}_shader_table>)
+endfunction()
+
 function(alpha_add_game name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "OVERLAY;EDITOR;NO_MAIN" "PROJECT;CONTENT;MIN_VERSION" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "OVERLAY;EDITOR;NO_MAIN" "PROJECT;CONTENT;VARIANTS;MIN_VERSION" "SOURCES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -127,6 +194,7 @@ function(alpha_add_game name)
     get_filename_component(engine_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" DIRECTORY)
 
     # The project file, with its content root made absolute.
+    set(content_root "")
     if(arg_PROJECT)
         cmake_path(ABSOLUTE_PATH arg_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE
             OUTPUT_VARIABLE project_file)
@@ -165,6 +233,22 @@ function(alpha_add_game name)
         endif()
     endif()
 
+    # The game's shader variant manifest: VARIANTS, or variants.json beside
+    # the project file when there is one.
+    set(game_variants "")
+    if(arg_VARIANTS)
+        cmake_path(ABSOLUTE_PATH arg_VARIANTS BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE
+            OUTPUT_VARIABLE game_variants)
+        if(NOT EXISTS "${game_variants}")
+            message(FATAL_ERROR "alpha_add_game(${name}): no shader variant manifest ${game_variants}")
+        endif()
+    elseif(arg_PROJECT)
+        get_filename_component(project_directory "${project_file}" DIRECTORY)
+        if(EXISTS "${project_directory}/variants.json")
+            set(game_variants "${project_directory}/variants.json")
+        endif()
+    endif()
+
     # The game's sources, absolute; a game with none gets an empty
     # app::register_modules.
     set(sources "")
@@ -188,6 +272,7 @@ void app::register_modules(application& /*application*/) {}
 
     add_executable(${name} ${sources})
     target_link_libraries(${name} PRIVATE AlphaEngine::Engine)
+    _alpha_add_shader_table(${name} "${game_variants}" "${content_root}" ${arg_EDITOR})
     if(arg_OVERLAY)
         target_link_libraries(${name} PRIVATE alpha_overlay_runner)
     elseif(arg_EDITOR)
