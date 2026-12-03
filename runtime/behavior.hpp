@@ -80,6 +80,8 @@
 #include <cassert>
 #include <memory>
 
+#include <core/export.hpp>
+
 namespace runtime
 {
     struct node;
@@ -109,7 +111,7 @@ namespace runtime
      * the derived state only. Either way the copy gets its own owner,
      * @ref on_enable and @ref on_start once it is attached.
      */
-    struct behavior
+    struct ALPHA_API behavior
     {
         virtual ~behavior() = default;
 

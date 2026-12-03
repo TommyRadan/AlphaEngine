@@ -99,6 +99,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <core/export.hpp>
 #include <core/guid.hpp>
 
 namespace assets
@@ -114,7 +115,7 @@ namespace assets
      * @c audio (.wav .ogg .mp3 .flac), @c font (.ttf .otf), @c shader
      * (.hlsl .hlsli).
      */
-    std::string importer_for(std::string_view file_name);
+    ALPHA_API std::string importer_for(std::string_view file_name);
 
     /**
      * @brief The import settings a new meta starts with for @p importer: a
@@ -122,7 +123,7 @@ namespace assets
      *        @c compression (@c "none"); a model's @c scale (1); an empty
      *        object for the rest.
      */
-    nlohmann::json default_import_settings(std::string_view importer);
+    ALPHA_API nlohmann::json default_import_settings(std::string_view importer);
 
     /** @brief One asset the database knows. */
     struct asset_record
@@ -147,7 +148,7 @@ namespace assets
      * @brief Writes @p records as an asset manifest (see the file comment)
      *        to @p path; false, with an error logged, when it cannot.
      */
-    bool write_asset_manifest(const std::filesystem::path& path, const std::vector<asset_record>& records);
+    ALPHA_API bool write_asset_manifest(const std::filesystem::path& path, const std::vector<asset_record>& records);
 
     /** @brief What one @ref asset_database::scan found and did, each list in path order. */
     struct scan_report
@@ -173,7 +174,7 @@ namespace assets
      * @brief The GUID <-> path map of the assets under one content root,
      *        built from their meta files by @ref scan.
      */
-    struct asset_database
+    struct ALPHA_API asset_database
     {
         /**
          * @brief A database over the directory @p root, empty until
@@ -272,7 +273,7 @@ namespace assets
     };
 
     /** @brief The file name of @p asset_path's meta: the path with @c ".meta" appended. */
-    std::filesystem::path meta_path_for(const std::filesystem::path& asset_path);
+    ALPHA_API std::filesystem::path meta_path_for(const std::filesystem::path& asset_path);
 
     /**
      * @brief The digest a meta's @c source_hash holds for @p bytes (FNV-1a
@@ -283,5 +284,5 @@ namespace assets
      * machine and LF on another has one hash, and its committed meta does
      * not change from one checkout to the other.
      */
-    std::string source_hash_of(std::string_view bytes);
+    ALPHA_API std::string source_hash_of(std::string_view bytes);
 } // namespace assets

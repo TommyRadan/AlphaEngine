@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <assets/vertex.hpp>
+#include <core/export.hpp>
 
 namespace assets
 {
@@ -29,6 +30,6 @@ namespace assets
     // discontinuity needs distinct UVs and therefore distinct vertices).
     // The mesh generators feed their vertex/index pair straight through
     // this helper.
-    std::vector<vertex_position_uv_normal_tangent>
+    ALPHA_API std::vector<vertex_position_uv_normal_tangent>
     generate_tangents(const std::vector<vertex_position_uv_normal>& vertices, const std::vector<uint32_t>& indices);
 } // namespace assets

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <assets/mesh_data.hpp>
+#include <core/export.hpp>
 #include <core/math/constants.hpp>
 #include <core/math/vec3.hpp>
 
@@ -136,11 +137,11 @@ namespace assets::mesh_generators
     };
 
     /** @brief A cone along Y: a @ref cylinder whose top radius is 0 and bottom radius @p radius. */
-    cylinder cone(float radius = 1.0f,
-                  float height = 1.0f,
-                  unsigned int radial_segments = 32,
-                  unsigned int height_segments = 1,
-                  bool open_ended = false);
+    ALPHA_API cylinder cone(float radius = 1.0f,
+                            float height = 1.0f,
+                            unsigned int radial_segments = 32,
+                            unsigned int height_segments = 1,
+                            bool open_ended = false);
 
     /**
      * @brief A flat rectangle in the XY plane facing +Z, centred on the
@@ -177,19 +178,19 @@ namespace assets::mesh_generators
     };
 
     /** @brief A regular tetrahedron (4 vertices, 4 triangles) as a @ref polyhedron. */
-    polyhedron tetrahedron(float radius = 1.0f, unsigned int detail = 0);
+    ALPHA_API polyhedron tetrahedron(float radius = 1.0f, unsigned int detail = 0);
 
     /** @brief A regular octahedron (6 vertices, 8 triangles) as a @ref polyhedron. */
-    polyhedron octahedron(float radius = 1.0f, unsigned int detail = 0);
+    ALPHA_API polyhedron octahedron(float radius = 1.0f, unsigned int detail = 0);
 
     /**
      * @brief A regular dodecahedron (20 vertices, 12 pentagons of three
      *        triangles each) as a @ref polyhedron.
      */
-    polyhedron dodecahedron(float radius = 1.0f, unsigned int detail = 0);
+    ALPHA_API polyhedron dodecahedron(float radius = 1.0f, unsigned int detail = 0);
 
     /** @brief A regular icosahedron (12 vertices, 20 triangles) as a @ref polyhedron. */
-    polyhedron icosahedron(float radius = 1.0f, unsigned int detail = 0);
+    ALPHA_API polyhedron icosahedron(float radius = 1.0f, unsigned int detail = 0);
 
     /**
      * @brief A flat annulus in the XY plane facing +Z, between
@@ -243,25 +244,25 @@ namespace assets::mesh_generators
     };
 
     /** @brief Builds the geometry @p shape describes. */
-    mesh_data generate(const box& shape);
+    ALPHA_API mesh_data generate(const box& shape);
     /** @copydoc generate(const box&) */
-    mesh_data generate(const capsule& shape);
+    ALPHA_API mesh_data generate(const capsule& shape);
     /** @copydoc generate(const box&) */
-    mesh_data generate(const circle& shape);
+    ALPHA_API mesh_data generate(const circle& shape);
     /** @copydoc generate(const box&) */
-    mesh_data generate(const cubed_sphere& shape);
+    ALPHA_API mesh_data generate(const cubed_sphere& shape);
     /** @copydoc generate(const box&) */
-    mesh_data generate(const cylinder& shape);
+    ALPHA_API mesh_data generate(const cylinder& shape);
     /** @copydoc generate(const box&) */
-    mesh_data generate(const plane& shape);
+    ALPHA_API mesh_data generate(const plane& shape);
     /** @copydoc generate(const box&) */
-    mesh_data generate(const polyhedron& shape);
+    ALPHA_API mesh_data generate(const polyhedron& shape);
     /** @copydoc generate(const box&) */
-    mesh_data generate(const ring& shape);
+    ALPHA_API mesh_data generate(const ring& shape);
     /** @copydoc generate(const box&) */
-    mesh_data generate(const sphere& shape);
+    ALPHA_API mesh_data generate(const sphere& shape);
     /** @copydoc generate(const box&) */
-    mesh_data generate(const torus& shape);
+    ALPHA_API mesh_data generate(const torus& shape);
 
     /**
      * @brief The structural key a cache holds @p shape's geometry under: the
@@ -274,25 +275,25 @@ namespace assets::mesh_generators
      * solids of one radius and detail stay apart. A @ref box keys its
      * segment counts after raising them to 1.
      */
-    std::string cache_key(const box& shape);
+    ALPHA_API std::string cache_key(const box& shape);
     /** @copydoc cache_key(const box&) */
-    std::string cache_key(const capsule& shape);
+    ALPHA_API std::string cache_key(const capsule& shape);
     /** @copydoc cache_key(const box&) */
-    std::string cache_key(const circle& shape);
+    ALPHA_API std::string cache_key(const circle& shape);
     /** @copydoc cache_key(const box&) */
-    std::string cache_key(const cubed_sphere& shape);
+    ALPHA_API std::string cache_key(const cubed_sphere& shape);
     /** @copydoc cache_key(const box&) */
-    std::string cache_key(const cylinder& shape);
+    ALPHA_API std::string cache_key(const cylinder& shape);
     /** @copydoc cache_key(const box&) */
-    std::string cache_key(const plane& shape);
+    ALPHA_API std::string cache_key(const plane& shape);
     /** @copydoc cache_key(const box&) */
-    std::string cache_key(const polyhedron& shape);
+    ALPHA_API std::string cache_key(const polyhedron& shape);
     /** @copydoc cache_key(const box&) */
-    std::string cache_key(const ring& shape);
+    ALPHA_API std::string cache_key(const ring& shape);
     /** @copydoc cache_key(const box&) */
-    std::string cache_key(const sphere& shape);
+    ALPHA_API std::string cache_key(const sphere& shape);
     /** @copydoc cache_key(const box&) */
-    std::string cache_key(const torus& shape);
+    ALPHA_API std::string cache_key(const torus& shape);
 
     /**
      * @brief The geometry the structural key @p key names, or
@@ -305,7 +306,7 @@ namespace assets::mesh_generators
      * rebuilt here. This is how a scene file that references a procedural
      * mesh by its key gets the mesh back once no cache holds it.
      */
-    std::optional<mesh_data> generate_from_cache_key(std::string_view key);
+    ALPHA_API std::optional<mesh_data> generate_from_cache_key(std::string_view key);
 } // namespace assets::mesh_generators
 
 namespace assets

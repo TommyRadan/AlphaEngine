@@ -16,6 +16,7 @@
 #include <assets/color.hpp>
 #include <assets/image.hpp>
 #include <assets/vertex.hpp>
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
@@ -64,7 +65,7 @@ namespace rendering_engine
     // texture slot, in the per-material bind group it builds, and the
     // setters below write them by name. The names make the surface a
     // scripting binding can wrap as it is.
-    struct material
+    struct ALPHA_API material
     {
         // A new instance of @p tmpl, at the template's default params
         // (@ref material_template_descriptor::default_params), owning its

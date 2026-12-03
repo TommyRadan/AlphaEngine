@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/lighting/light.hpp>
 
@@ -12,7 +13,7 @@ namespace rendering_engine
     // off with distance like a point_light and with angle within a cone.
     // The point and the direction are its owner's world position and
     // forward (+X) axis (see @ref place_light).
-    struct spot_light : light
+    struct ALPHA_API spot_light : light
     {
         spot_light();
 

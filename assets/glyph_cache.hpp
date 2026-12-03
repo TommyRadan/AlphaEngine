@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 
 namespace assets
@@ -62,7 +63,7 @@ namespace assets
      * through @ref page_pixels and keeps them current with the regions
      * @ref take_dirty reports.
      */
-    class glyph_cache
+    class ALPHA_API glyph_cache
     {
     public:
         static constexpr std::uint32_t default_page_extent = 1024;

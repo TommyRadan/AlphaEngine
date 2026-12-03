@@ -3,13 +3,14 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 
 namespace core::math
 {
     /** @brief Axis-aligned bounding box defined by two corner points. */
-    struct aabb
+    struct ALPHA_API aabb
     {
         vec3 min{0.0f, 0.0f, 0.0f};
         vec3 max{0.0f, 0.0f, 0.0f};
@@ -22,8 +23,8 @@ namespace core::math
         bool contains(const vec3& point) const noexcept;
     };
 
-    aabb merge(const aabb& a, const aabb& b) noexcept;
-    aabb merge(const aabb& a, const vec3& point) noexcept;
+    ALPHA_API aabb merge(const aabb& a, const aabb& b) noexcept;
+    ALPHA_API aabb merge(const aabb& a, const vec3& point) noexcept;
 
     /**
      * @brief Axis-aligned box enclosing @p box after the affine transform
@@ -35,5 +36,5 @@ namespace core::math
      * @p m applied to the input half-extents. The bottom row of @p m is
      * ignored, so a projective matrix is not supported.
      */
-    aabb transform(const aabb& box, const mat4& m) noexcept;
+    ALPHA_API aabb transform(const aabb& box, const mat4& m) noexcept;
 } // namespace core::math

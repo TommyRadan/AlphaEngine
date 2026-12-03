@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <core/subscription.hpp>
 #include <rendering_engine/fog.hpp>
@@ -93,7 +94,7 @@ namespace rendering_engine
      * declared so that their destruction follows the same order. All
      * methods must be called from the main thread.
      */
-    struct renderer
+    struct ALPHA_API renderer
     {
         renderer();
         // Defined out-of-line in renderer.cpp so the std::unique_ptr

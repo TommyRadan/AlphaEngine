@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <limits>
 
+#include <core/export.hpp>
+
 namespace runtime
 {
     struct node;
@@ -38,7 +40,7 @@ namespace runtime
      * Main-thread-only, like nodes themselves: nodes are created, destroyed
      * and resolved on the thread that runs the scenes.
      */
-    struct node_handle
+    struct ALPHA_API node_handle
     {
         /** @brief The slot of a handle that refers to nothing. */
         static constexpr std::uint32_t invalid_slot = std::numeric_limits<std::uint32_t>::max();
@@ -70,16 +72,16 @@ namespace runtime
          * @brief Takes a slot for @p target and returns its handle; called by
          *        the node's constructor.
          */
-        node_handle acquire(node& target);
+        ALPHA_API node_handle acquire(node& target);
 
         /**
          * @brief Gives @p handle's slot back and bumps its generation, so
          *        every copy of @p handle reads as empty; called by the node's
          *        destructor.
          */
-        void release(const node_handle& handle) noexcept;
+        ALPHA_API void release(const node_handle& handle) noexcept;
 
         /** @brief The number of nodes alive in the process. */
-        std::size_t live_count() noexcept;
+        ALPHA_API std::size_t live_count() noexcept;
     } // namespace node_registry
 } // namespace runtime

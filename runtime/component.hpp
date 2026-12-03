@@ -46,6 +46,7 @@
 #include <utility>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/log.hpp>
 #include <core/pool.hpp>
 
@@ -60,7 +61,7 @@ namespace runtime
     namespace detail
     {
         // Hands @p type the next free component type id; see component_type_id.
-        uint32_t register_component_type(std::type_index type);
+        ALPHA_API uint32_t register_component_type(std::type_index type);
     } // namespace detail
 
     /**
@@ -84,7 +85,7 @@ namespace runtime
      * @brief The type a @ref component_type_id stands for, or @c typeid(void)
      *        for an id no type has been given.
      */
-    std::type_index component_type_info(uint32_t id);
+    ALPHA_API std::type_index component_type_info(uint32_t id);
 
     /**
      * @brief The update orders of the engine's component types with update
@@ -184,7 +185,7 @@ namespace runtime
      * component whose node outlives the scene still unwinds its external
      * registrations. Not copyable or movable: nodes hold the store's address.
      */
-    struct component_store
+    struct ALPHA_API component_store
     {
         component_store() = default;
 
@@ -471,7 +472,7 @@ namespace runtime
             uint64_t m_outer;
         };
 
-        struct pool_base
+        struct ALPHA_API pool_base
         {
             pool_base(int order, const char* name) noexcept : update_order{order}, type_name{name} {}
             virtual ~pool_base() = default;

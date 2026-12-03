@@ -25,6 +25,8 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace runtime
 {
     struct engine_services;
@@ -44,7 +46,7 @@ namespace runtime
      *
      * Main-thread-only.
      */
-    struct game_module_registry
+    struct ALPHA_API game_module_registry
     {
         /**
          * @brief Offers @p bootstrap as the module named @p name. False, with

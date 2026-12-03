@@ -14,6 +14,7 @@
 #include <span>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
 
@@ -95,9 +96,10 @@ namespace rendering_engine
     // lights and the counts into the block, the point lights and then the
     // spot lights, each in the selection's order, into the local entries,
     // none of them with a shadow tile.
-    void pack_lights(const view_lights& lights, gpu_lights& out, std::vector<gpu_local_light>& local);
+    ALPHA_API void pack_lights(const view_lights& lights, gpu_lights& out, std::vector<gpu_local_light>& local);
 
     // Gives each of @p shadows' lights in @p local its first shadow tile;
     // an index past @p local is ignored.
-    void set_shadow_tiles(std::span<const local_shadow_light> shadows, std::span<gpu_local_light> local) noexcept;
+    ALPHA_API void set_shadow_tiles(std::span<const local_shadow_light> shadows,
+                                    std::span<gpu_local_light> local) noexcept;
 } // namespace rendering_engine

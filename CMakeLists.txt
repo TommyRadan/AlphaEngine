@@ -1119,6 +1119,9 @@ if(ALPHAENGINE_BUILD_TESTS)
     alpha_system_includes(doctest::doctest)
 endif()
 
+# The export macro (see cmake/shared_engine.cmake).
+include(shared_engine)
+
 # Every module's sources and links are in place: add the include checks.
 alpha_add_module_include_checks()
 

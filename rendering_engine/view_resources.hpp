@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
@@ -52,7 +53,7 @@ namespace rendering_engine
      * destroys it, with everything in it, the first frame the view is
      * missing from the list. Main thread only.
      */
-    class view_resources
+    class ALPHA_API view_resources
     {
     public:
         view_resources(gpu::device& device, const view_key& key);

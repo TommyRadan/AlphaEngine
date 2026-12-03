@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <core/event.hpp>
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <core/string_id.hpp>
 #include <core/subscription.hpp>
@@ -34,10 +35,10 @@ namespace core
      * @brief The name a binding string uses for the physical key @p code (@c "space", @c "a", @c "f1", ...), or
      *        @c std::nullopt for a key with no name.
      */
-    std::optional<std::string> key_name(key_code code);
+    ALPHA_API std::optional<std::string> key_name(key_code code);
 
     /** @brief The name a binding string uses for the mouse button @p code (@c "left", ...), or @c std::nullopt. */
-    std::optional<std::string> mouse_button_name(mouse_key_code code);
+    ALPHA_API std::optional<std::string> mouse_button_name(mouse_key_code code);
 
     /** @brief Input / mouse configuration. */
     struct input_settings
@@ -72,7 +73,7 @@ namespace core
      *        `.max_players`, `.bindings`) against @p out. Called once, before @c core::load_settings resolves
      *        the registry.
      */
-    void register_settings(settings_registry& registry, input_settings& out);
+    ALPHA_API void register_settings(settings_registry& registry, input_settings& out);
 
     /** @brief Which physical control an @ref action_binding reads. */
     enum class action_source
@@ -97,7 +98,7 @@ namespace core
      * @ref from_mouse_button / @ref from_gamepad_button / @ref from_gamepad_axis rather than the members
      * directly; only the fields the chosen @ref source uses are meaningful.
      */
-    struct action_binding
+    struct ALPHA_API action_binding
     {
         action_source source{action_source::key};
         key_code key_value{key_code::unknown};
@@ -126,7 +127,7 @@ namespace core
      * An axis' value is the first binding (in registration order) that reads outside its dead zone, or 0 when
      * none does. Build with @ref from_gamepad_axis / @ref from_key_pair rather than the members directly.
      */
-    struct axis_binding
+    struct ALPHA_API axis_binding
     {
         axis_source source{axis_source::gamepad_axis};
         gamepad_axis_code gamepad_axis_value{gamepad_axis_code::unknown};
@@ -144,13 +145,13 @@ namespace core
      *        @c "gamepad_button:south", @c "gamepad_axis:left_y-"), or @c std::nullopt when it names none. The
      *        grammar is the one @ref input_settings::bindings uses, case-insensitive.
      */
-    std::optional<action_binding> parse_action_binding(std::string_view text);
+    ALPHA_API std::optional<action_binding> parse_action_binding(std::string_view text);
 
     /**
      * @brief The axis binding a binding string names (@c "gamepad_axis:right_x", @c "key_pair:a,d"), with the
      *        default dead zone and scale, or @c std::nullopt when it names none.
      */
-    std::optional<axis_binding> parse_axis_binding(std::string_view text);
+    ALPHA_API std::optional<axis_binding> parse_axis_binding(std::string_view text);
 
     /**
      * @brief A named layer on the @ref input context stack.
@@ -220,7 +221,7 @@ namespace core
      *
      * Main-thread-only, like the rest of the engine.
      */
-    struct input
+    struct ALPHA_API input
     {
         /** @brief The player index the single-argument overloads (and the keyboard / mouse by default) use. */
         static constexpr int k_default_player = 0;

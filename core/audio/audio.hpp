@@ -22,6 +22,7 @@
 
 #include <core/audio/audio_backend.hpp>
 #include <core/audio/audio_types.hpp>
+#include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <core/spsc_queue.hpp>
 
@@ -79,7 +80,7 @@ namespace core
      * and advances the voices itself, by the frame's real time, so nothing
      * is ever heard and nothing hangs or throws. Only WAV is decoded.
      */
-    struct audio
+    struct ALPHA_API audio
     {
         /**
          * @param output  The playback device @ref init opens; null leaves the

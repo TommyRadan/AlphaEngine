@@ -25,6 +25,8 @@
 #include <string_view>
 #include <utility>
 
+#include <core/export.hpp>
+
 namespace core::memory
 {
     /** @brief The subsystem an allocation is charged to. */
@@ -42,7 +44,7 @@ namespace core::memory
     inline constexpr std::size_t tag_count = static_cast<std::size_t>(tag::count);
 
     /** @brief The name the editor and the logs show for @p t. */
-    std::string_view tag_name(tag t) noexcept;
+    ALPHA_API std::string_view tag_name(tag t) noexcept;
 
     /** @brief One tag's counters, as @ref stats reads them. */
     struct tag_stats
@@ -56,25 +58,25 @@ namespace core::memory
     };
 
     /** @brief Charges @p bytes in one allocation to @p t. Thread-safe. */
-    void record_allocation(tag t, std::size_t bytes) noexcept;
+    ALPHA_API void record_allocation(tag t, std::size_t bytes) noexcept;
 
     /** @brief Returns @p bytes in one allocation charged to @p t. Thread-safe. */
-    void record_free(tag t, std::size_t bytes) noexcept;
+    ALPHA_API void record_free(tag t, std::size_t bytes) noexcept;
 
     /**
      * @brief Moves a live allocation charged to @p t from @p old_bytes to
      *        @p new_bytes, as a reallocation in place does. Thread-safe.
      */
-    void record_resize(tag t, std::size_t old_bytes, std::size_t new_bytes) noexcept;
+    ALPHA_API void record_resize(tag t, std::size_t old_bytes, std::size_t new_bytes) noexcept;
 
     /** @brief The counters of @p t. */
-    tag_stats stats(tag t) noexcept;
+    ALPHA_API tag_stats stats(tag t) noexcept;
 
     /** @brief Every tag's counters, indexed by tag. */
-    std::array<tag_stats, tag_count> all_stats() noexcept;
+    ALPHA_API std::array<tag_stats, tag_count> all_stats() noexcept;
 
     /** @brief Sets every tag's peak to its live bytes. */
-    void reset_peaks() noexcept;
+    ALPHA_API void reset_peaks() noexcept;
 
     /**
      * @brief A standard allocator that charges what it allocates to @p Tag.

@@ -132,6 +132,8 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace core
 {
     struct guid;
@@ -151,7 +153,7 @@ namespace runtime
      * Cheap to copy (the parsed document is shared and immutable). A
      * default-constructed document is valid and holds no nodes.
      */
-    struct scene_document
+    struct ALPHA_API scene_document
     {
         /** @brief The empty document. */
         scene_document();
@@ -208,13 +210,13 @@ namespace runtime
      * Nodes queued for destruction are left out. Problems (placeholders,
      * lossy fields) are logged as warnings; the save itself cannot fail.
      */
-    prefab_document save_subtree(node& root);
+    ALPHA_API prefab_document save_subtree(node& root);
 
     /** @brief Saves every node under @p scene's root (the root itself is implicit). */
-    scene_document save_scene(scene& scene);
+    ALPHA_API scene_document save_scene(scene& scene);
 
     /** @brief @ref save_scene into the file @p path (through the VFS); false, with an error logged, on failure. */
-    bool save_scene(scene& scene, const std::filesystem::path& path);
+    ALPHA_API bool save_scene(scene& scene, const std::filesystem::path& path);
 
     /**
      * @brief Where saving @p scene writes when nothing else is named: the
@@ -223,7 +225,7 @@ namespace runtime
      *        name @p name the scene manager knows it by (@c "scene" when
      *        that is empty).
      */
-    std::filesystem::path default_scene_path(const scene& scene, std::string_view name);
+    ALPHA_API std::filesystem::path default_scene_path(const scene& scene, std::string_view name);
 
     /**
      * @brief Builds @p document's nodes and components under @p parent and
@@ -245,7 +247,7 @@ namespace runtime
      * scene's next drain. Until then the new nodes are outside the walk and
      * their world matrices are their local poses.
      */
-    std::vector<node*> instantiate(const scene_document& document, node& parent);
+    ALPHA_API std::vector<node*> instantiate(const scene_document& document, node& parent);
 
     /**
      * @brief Instantiates the prefab @p reference names — a prefab file's
@@ -259,7 +261,7 @@ namespace runtime
      * overrides its nodes have picked up by then.
      * Callable from inside a scene walk, as @ref instantiate is.
      */
-    node* instantiate_prefab(std::string_view reference, node& parent);
+    ALPHA_API node* instantiate_prefab(std::string_view reference, node& parent);
 
     /**
      * @brief Loads the scene file @p path (through the VFS) as a scene of
@@ -273,7 +275,7 @@ namespace runtime
      * @p path as its @c scene::source_path. Not callable while the
      * scenes are updating.
      */
-    scene* load_scene(scene_manager& scenes, const std::filesystem::path& path, bool additive = false);
+    ALPHA_API scene* load_scene(scene_manager& scenes, const std::filesystem::path& path, bool additive = false);
 
     /**
      * @brief Loads the scene file whose GUID is @p id, looked up in the
@@ -281,14 +283,14 @@ namespace runtime
      *        as @ref load_scene of its path does; @c nullptr, with an error
      *        logged, when there is no database or it does not know @p id.
      */
-    scene* load_scene(scene_manager& scenes, const core::guid& id, bool additive = false);
+    ALPHA_API scene* load_scene(scene_manager& scenes, const core::guid& id, bool additive = false);
 
     /**
      * @brief Loads the scene @p reference names: by GUID when it is one
      *        (32 hex digits, @c core::guid::parse), by path otherwise. What a
      *        project's @c startup_scene holds.
      */
-    scene* load_scene_reference(scene_manager& scenes, std::string_view reference, bool additive = false);
+    ALPHA_API scene* load_scene_reference(scene_manager& scenes, std::string_view reference, bool additive = false);
 
     /**
      * @brief Keeps @p resource alive until the @ref instantiate (or
@@ -298,5 +300,5 @@ namespace runtime
      * load, so every mesh the document takes from it resolves from that one
      * import rather than importing the file again per mesh.
      */
-    void keep_alive_while_loading(std::shared_ptr<const void> resource);
+    ALPHA_API void keep_alive_while_loading(std::shared_ptr<const void> resource);
 } // namespace runtime

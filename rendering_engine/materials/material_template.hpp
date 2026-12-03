@@ -78,6 +78,7 @@
 #include <vector>
 
 #include <assets/vertex.hpp>
+#include <core/export.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
@@ -251,7 +252,7 @@ namespace rendering_engine
      * @brief The vertex input for @p format, or nothing for @c custom and the
      *        skinned record (whose layout a template declares itself).
      */
-    std::optional<material_vertex_input> material_vertex_layout(assets::vertex_format format);
+    ALPHA_API std::optional<material_vertex_input> material_vertex_layout(assets::vertex_format format);
 
     /**
      * @brief Why @p descriptor cannot make a template, or nothing when it
@@ -260,9 +261,9 @@ namespace rendering_engine
      *        per-material layout beside declared parameters or textures,
      *        or a pre-warm set naming an unknown keyword.
      */
-    std::optional<std::string> validate_material_template(const material_template_descriptor& descriptor);
+    ALPHA_API std::optional<std::string> validate_material_template(const material_template_descriptor& descriptor);
 
-    struct material_template
+    struct ALPHA_API material_template
     {
         // Creates the bind-group layouts on @p device; no shader is
         // compiled and no pipeline built until the first @ref pipeline

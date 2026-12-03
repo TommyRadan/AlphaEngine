@@ -23,10 +23,12 @@
 #include <span>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace rendering_engine
 {
     /** @brief The records of one template's instances, by slot. */
-    class material_records
+    class ALPHA_API material_records
     {
     public:
         /** @brief A table of records of @p stride bytes, a multiple of 16 (a std430 array of structs). */

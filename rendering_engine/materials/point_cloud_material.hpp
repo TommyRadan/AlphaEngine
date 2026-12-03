@@ -7,6 +7,7 @@
 
 #include <assets/color.hpp>
 #include <assets/image.hpp>
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 #include <rendering_engine/materials/material.hpp>
@@ -28,7 +29,7 @@ namespace rendering_engine
     // at slot 1 (model + normal matrix, built by the renderable), and
     // the tint / size / sprite in the per-material group at slot 2
     // owned by each instance.
-    struct point_cloud_material : public material
+    struct ALPHA_API point_cloud_material : public material
     {
         // @p tmpl is the shared point-cloud template (see @ref create_template).
         explicit point_cloud_material(std::shared_ptr<material_template> tmpl);

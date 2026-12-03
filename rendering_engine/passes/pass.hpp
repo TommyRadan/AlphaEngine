@@ -13,6 +13,7 @@
 #include <span>
 #include <utility>
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
@@ -291,7 +292,7 @@ namespace rendering_engine
      * live in different namespaces and the existing engine code
      * already uses @c pass as a local for the encoder.
      */
-    struct pass
+    struct ALPHA_API pass
     {
         virtual ~pass() = default;
 

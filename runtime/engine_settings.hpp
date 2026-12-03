@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 
+#include <core/export.hpp>
 #include <core/input.hpp>
 #include <core/time.hpp>
 #include <platform/window_settings.hpp>
@@ -206,7 +207,7 @@ namespace runtime
      *        content, diagnostics, time, scripting, and finally post-processing (registered last so its many
      *        options print as their own trailing `--help` block, matching the historical command-line layout).
      */
-    void register_engine_settings(core::settings_registry& registry, engine_settings& out);
+    ALPHA_API void register_engine_settings(core::settings_registry& registry, engine_settings& out);
 
     /**
      * @brief Assembles the full `--help` text: the registered sections' own lines (see
@@ -216,5 +217,6 @@ namespace runtime
      * @param leading_options The `--help` lines of the options the caller reads itself, before the settings
      *                        resolve (the application's `--project`), printed first.
      */
-    std::string settings_help_text(const core::settings_registry& registry, std::string_view leading_options = {});
+    ALPHA_API std::string settings_help_text(const core::settings_registry& registry,
+                                             std::string_view leading_options = {});
 } // namespace runtime

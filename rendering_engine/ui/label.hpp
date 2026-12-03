@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <assets/color.hpp>
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/ui/element.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
@@ -50,7 +51,7 @@ namespace rendering_engine::ui
      * drawable's top-left corner, pivot top-left, in opaque white. A
      * @c runtime::ui_element_component draws it.
      */
-    struct label : public element
+    struct ALPHA_API label : public element
     {
         // @p font supplies the glyphs and metrics and is held for the
         // label's lifetime; @p mat is the distance-field ui material (not

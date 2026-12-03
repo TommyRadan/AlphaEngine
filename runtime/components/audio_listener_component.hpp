@@ -10,6 +10,8 @@
 
 #include <cstdint>
 
+#include <core/export.hpp>
+
 namespace core
 {
     struct audio;
@@ -37,7 +39,7 @@ namespace runtime
      * from its node's scene's services (no heap payload), which stay valid
      * across the component being relocated within its pool.
      */
-    struct audio_listener_component
+    struct ALPHA_API audio_listener_component
     {
         audio_listener_component() = default;
 

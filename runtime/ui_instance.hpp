@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/ui/document.hpp>
 #include <runtime/node_handle.hpp>
 
@@ -41,7 +42,7 @@ namespace runtime
     struct scene;
 
     /** @brief The widgets a UI document was built into, by name. */
-    struct ui_instance
+    struct ALPHA_API ui_instance
     {
         /** @brief Each widget's name and node, in paint order. */
         std::vector<std::pair<std::string, node_handle>> widgets;
@@ -79,7 +80,8 @@ namespace runtime
      * @brief Reads the UI document @p path through the VFS.
      * @return The document, or nothing with @p error saying why.
      */
-    std::optional<rendering_engine::ui::document> load_ui_document(const std::string& path, std::string& error);
+    ALPHA_API std::optional<rendering_engine::ui::document> load_ui_document(const std::string& path,
+                                                                             std::string& error);
 
     /**
      * @brief Builds @p doc's widgets in @p target_scene under @p parent
@@ -92,8 +94,8 @@ namespace runtime
      * Callable from a behaviour's hook: it only creates nodes and adds
      * components.
      */
-    ui_instance instantiate_ui(scene& target_scene,
-                               node* parent,
-                               const rendering_engine::ui::document& doc,
-                               const ui_instantiate_options& options = {});
+    ALPHA_API ui_instance instantiate_ui(scene& target_scene,
+                                         node* parent,
+                                         const rendering_engine::ui::document& doc,
+                                         const ui_instantiate_options& options = {});
 } // namespace runtime

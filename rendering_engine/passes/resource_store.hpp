@@ -32,6 +32,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/gpu/types.hpp>
@@ -168,7 +169,7 @@ namespace rendering_engine
      * an ordering-only entry, recorded in place but invisible to the
      * check.
      */
-    class pass_io_builder
+    class ALPHA_API pass_io_builder
     {
     public:
         /// A resource the pass cannot do without (@ref resource_access::read).
@@ -359,7 +360,7 @@ namespace rendering_engine
      * returns a pointer that stays valid until then. Nothing is allocated
      * per frame once each name has been published once. Main-thread only.
      */
-    class resource_store
+    class ALPHA_API resource_store
     {
     public:
         resource_store() = default;

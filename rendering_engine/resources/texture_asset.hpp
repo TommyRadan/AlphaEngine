@@ -10,6 +10,7 @@
 
 #include <cstdint>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
@@ -39,7 +40,7 @@ namespace rendering_engine
      * Non-copyable and non-movable: the GPU handle has a single owner (this
      * object) and is freed exactly once in the destructor.
      */
-    struct texture_asset
+    struct ALPHA_API texture_asset
     {
         /** @brief An empty asset whose texture, once set and owned, belongs to @p device. */
         explicit texture_asset(gpu::device& device);
