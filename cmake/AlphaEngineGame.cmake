@@ -9,16 +9,21 @@
 #   alpha_add_game(MyGame
 #       PROJECT project.json
 #       CONTENT content
-#       SOURCES src/modules.cpp src/player.cpp)   # omit for a Lua-only game
+#       SOURCES src/modules.cpp src/player.cpp    # omit for a Lua-only game
+#       MIN_VERSION 0.1)
 #
 #   alpha_add_game(<name>
 #       [PROJECT <project.json> [CONTENT <directory>]]
 #       [SOURCES <source>...]
-#       [OVERLAY | EDITOR | NO_MAIN])
+#       [OVERLAY | EDITOR | NO_MAIN]
+#       [MIN_VERSION <version>])
 #
 # creates the executable <name> of a game, which runs the project PROJECT
 # names:
 #
+# - MIN_VERSION, a version of one to three numbers (0.3 asks for 0.3.0 or
+#   newer), fails the configure when the engine is older
+#   (alpha_require_engine_version, engine_version.cmake).
 # - It links AlphaEngine::Engine and the runner, the engine's main()
 #   (app/runner/main.cpp), which constructs an app::application, calls
 #   the game's app::register_modules on it and runs it. OVERLAY gives it
@@ -82,7 +87,7 @@ if(WIN32)
 endif()
 
 function(alpha_add_game name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "OVERLAY;EDITOR;NO_MAIN" "PROJECT;CONTENT" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "OVERLAY;EDITOR;NO_MAIN" "PROJECT;CONTENT;MIN_VERSION" "SOURCES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -101,6 +106,12 @@ function(alpha_add_game name)
     if((arg_OVERLAY OR arg_EDITOR) AND NOT TARGET alpha_editor)
         message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY and EDITOR need the editor, which this build of "
             "the engine does not have (ALPHAENGINE_BUILD_EDITOR)")
+    endif()
+    if("MIN_VERSION" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "alpha_add_game(${name}): MIN_VERSION names no version")
+    endif()
+    if(DEFINED arg_MIN_VERSION)
+        alpha_require_engine_version(${arg_MIN_VERSION})
     endif()
 
     # The engine's source tree, the directory above this file's.

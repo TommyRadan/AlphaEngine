@@ -4,8 +4,9 @@
 # The engine's version, for a game's build. The root project() states it
 # (major.minor.patch); ALPHAENGINE_VERSION carries it to whichever project
 # adds the engine, and <alpha/version.hpp> (app/version.hpp.in) carries it
-# to code. A game that needs some version or newer asks for it after it
-# adds the engine:
+# to code. A game that needs some version or newer asks for it with
+# alpha_add_game(... MIN_VERSION 0.1) (AlphaEngineGame.cmake), or on its
+# own after it adds the engine:
 #
 #   add_subdirectory(alpha)
 #   alpha_require_engine_version(0.1)
