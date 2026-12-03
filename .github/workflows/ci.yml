@@ -573,7 +573,7 @@ jobs:
           cmake --install build --prefix "${RUNNER_TEMP}/alpha-install"
           mv "${RUNNER_TEMP}/alpha-install" "${RUNNER_TEMP}/alpha-moved"
           cd "${RUNNER_TEMP}/alpha-moved"
-          test -f engine_content/fonts/DejaVuSans-ascii.ttf
+          test -f content/engine/fonts/DejaVuSans-ascii.ttf
           xvfb-run -a ./AlphaEngine --width 640 --height 360 --frames 60 --fail-on-error \
             2>&1 | tee "${GITHUB_WORKSPACE}/smoke-install-default.log"
           xvfb-run -a ./AlphaEngine --project projects/fog --width 640 --height 360 --frames 60 --fail-on-error \
@@ -995,21 +995,24 @@ jobs:
           }
 
       # The install folder and the zip package (cmake/packaging.cmake): the
-      # executable, its project and content, the engine's content, the
-      # MSVC runtime outside Debug, and the validation layer and the shader
-      # compiler outside Release.
+      # executable, its project and its content cooked by alpha_cook (the
+      # engine content it uses among it), the MSVC runtime outside Debug,
+      # the shader compiler's library (which the Direct3D 12 backend
+      # reflects its shaders with), and the validation layer outside
+      # Release.
       - name: Install and package
         shell: pwsh
         run: |
           cmake --install build --prefix install-test
           if ($LASTEXITCODE -ne 0) { throw "cmake --install failed" }
-          $expected = @("AlphaEngine.exe", "project.json", "content", "projects\showcase\project.json", "engine_content\fonts\DejaVuSans-ascii.ttf")
+          # dxcompiler.dll in every configuration: the Direct3D 12 backend
+          # reads the bindings of its precompiled shaders through DXC. The
+          # engine content the game uses is cooked into content\engine.
+          $expected = @("AlphaEngine.exe", "project.json", "content", "projects\showcase\project.json", "content\engine\fonts\DejaVuSans-ascii.ttf", "dxcompiler.dll")
           if ("${{ matrix.configuration }}" -ne "Release") {
             $expected += "VkLayer_khronos_validation.json"
-            $expected += "dxcompiler.dll"
           } else {
             if (Test-Path "install-test\VkLayer_khronos_validation.json") { throw "Release install carries the validation layer" }
-            if (Test-Path "install-test\dxcompiler.dll") { throw "Release install carries the shader compiler" }
           }
           if ("${{ matrix.configuration }}" -ne "Debug") {
             $expected += "vcruntime140.dll"
