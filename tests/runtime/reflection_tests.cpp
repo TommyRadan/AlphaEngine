@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <typeindex>
 #include <utility>
 #include <vector>
 
@@ -253,6 +254,25 @@ TEST_CASE("reflection: a handle field is neither saved nor loaded, and a resourc
     CHECK(restored->opaque == nullptr);
     CHECK(restored->points == original.points);
     CHECK(g_resolved == 1);
+}
+
+TEST_CASE("reflection: an unregistered type is found neither by name nor by type, and its name is free again")
+{
+    runtime::type_registry registry;
+    registry.register_component<resource_component>("test_unregistered");
+    REQUIRE(registry.find("test_unregistered") != nullptr);
+    const std::size_t registered = registry.types().size();
+
+    CHECK(registry.unregister("test_unregistered"));
+    CHECK_FALSE(registry.unregister("test_unregistered"));
+    CHECK(registry.find("test_unregistered") == nullptr);
+    CHECK(registry.find(std::type_index{typeid(resource_component)}) == nullptr);
+    CHECK(registry.types().size() == registered - 1);
+
+    registry.register_component<resource_component>("test_registered_again");
+    const runtime::type_info* again = registry.find(std::type_index{typeid(resource_component)});
+    REQUIRE(again != nullptr);
+    CHECK(again->name == "test_registered_again");
 }
 
 TEST_CASE("reflection: a component that cannot be copied is left off the clone")

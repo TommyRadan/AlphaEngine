@@ -971,6 +971,14 @@ namespace runtime
          */
         const type_info* find(std::type_index type) const noexcept;
 
+        /**
+         * @brief Removes the type registered as @p name, as the types a module
+         *        library registered are before the library is unloaded (their
+         *        accessors are its code). False when no type has the name.
+         *        Every pointer to its @ref type_info dangles from then on.
+         */
+        bool unregister(std::string_view name);
+
         /** @brief Every registered type, in registration order. */
         std::vector<const type_info*> types() const;
 

@@ -15,8 +15,9 @@
  * comes up (app/application.hpp) — and the project it runs names the ones
  * to install (app/project.hpp), which the application installs through
  * @ref runtime::game_module_registry::install once the engine is up. A
- * module compiled into a shared library registers the same way, from an
- * entry point the application calls once it has loaded the library.
+ * module compiled into a shared library registers the same way, from the
+ * library's entry point (runtime/game_module_library.hpp), which the
+ * application calls once it has loaded the library.
  */
 
 #pragma once
@@ -54,6 +55,13 @@ namespace runtime
          *        keeps it) or @p bootstrap is null.
          */
         bool add(std::string name, game_module_bootstrap bootstrap);
+
+        /**
+         * @brief Withdraws the module named @p name, as a module library's
+         *        do before the library is unloaded. False when none is
+         *        offered under @p name.
+         */
+        bool remove(std::string_view name);
 
         /** @brief Whether a module is offered under @p name. */
         bool has(std::string_view name) const noexcept;

@@ -204,6 +204,24 @@ const runtime::type_info* runtime::type_registry::find(std::type_index type) con
     return it != m_by_type.end() ? it->second : nullptr;
 }
 
+bool runtime::type_registry::unregister(std::string_view name)
+{
+    const auto named = m_by_name.find(name);
+    if (named == m_by_name.end())
+    {
+        return false;
+    }
+    const type_info* doomed = named->second;
+    m_by_name.erase(named);
+    if (const auto typed = m_by_type.find(core::type_key_of(doomed->type));
+        typed != m_by_type.end() && typed->second == doomed)
+    {
+        m_by_type.erase(typed);
+    }
+    std::erase_if(m_types, [doomed](const std::unique_ptr<type_info>& info) { return info.get() == doomed; });
+    return true;
+}
+
 std::vector<const runtime::type_info*> runtime::type_registry::types() const
 {
     std::vector<const type_info*> all;

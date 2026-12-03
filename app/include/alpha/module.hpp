@@ -78,12 +78,36 @@
  *     registry.register_behavior<spinner>("spinner");
  * }
  * @endcode
+ *
+ * A game's modules may also be built into a **module library**, a shared
+ * library the application loads when the project names it
+ * (@c "module_libraries" in project.json; app/project.hpp), in place of
+ * being linked into the game's executable: a generic runner and the editor
+ * then run the game's code with none of it linked in. The library's
+ * @c ALPHA_GAME_MODULE_LIBRARY(name) block is its entry point, which offers
+ * its modules the way @c app::register_modules does for an executable's;
+ * @c alpha_add_game_module() builds it (cmake/AlphaEngineGame.cmake):
+ * @code
+ * void register_spinner_demo_module(alpha::game_module_registry& registry);
+ *
+ * ALPHA_GAME_MODULE_LIBRARY(Gameplay)
+ * {
+ *     register_spinner_demo_module(registry);
+ * }
+ * @endcode
+ * The application refuses a library built against another engine version
+ * or with another toolset or configuration (runtime/game_module_library.hpp),
+ * and when it shuts down it unloads every library after the engine, having
+ * withdrawn the library's modules and the types its @c REFLECT_TYPES()
+ * blocks registered.
  */
 
 #pragma once
 
 #include <alpha/scene.hpp>
+#include <alpha/version.hpp>
 #include <runtime/game_module.hpp>
+#include <runtime/game_module_library.hpp>
 
 namespace alpha
 {
@@ -109,3 +133,35 @@ namespace alpha
     }                                                                                                                  \
     static void game_module_bootstrap([[maybe_unused]] alpha::scene& scene,                                            \
                                       [[maybe_unused]] const alpha::engine_services& services)
+
+/// @cond ALPHA_GAME_MODULE_LIBRARY_PARTS
+#if defined(_WIN32)
+#define ALPHA_GAME_MODULE_LIBRARY_EXPORT extern "C" __declspec(dllexport)
+#else
+#define ALPHA_GAME_MODULE_LIBRARY_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+/// @endcond
+
+/**
+ * @brief Defines a module library's entry point, @c alpha_module_entry,
+ *        whose descriptor names the library @p name and carries the engine
+ *        version and build ID it is compiled against, and opens the body of
+ *        its registration function — a function of
+ *        @c alpha::game_module_registry& @c registry that calls the
+ *        registration function of every module the library offers. Use it
+ *        once per library.
+ */
+#define ALPHA_GAME_MODULE_LIBRARY(name)                                                                                \
+    static void alpha_game_module_library_register(alpha::game_module_registry& registry);                             \
+    ALPHA_GAME_MODULE_LIBRARY_EXPORT const alpha_game_module_library* alpha_module_entry()                             \
+    {                                                                                                                  \
+        static const alpha_game_module_library descriptor{runtime::game_module_library_layout,                         \
+                                                          ALPHA_VERSION_MAJOR,                                         \
+                                                          ALPHA_VERSION_MINOR,                                         \
+                                                          ALPHA_VERSION_PATCH,                                         \
+                                                          ALPHA_GAME_MODULE_BUILD_ID,                                  \
+                                                          #name,                                                       \
+                                                          &alpha_game_module_library_register};                        \
+        return &descriptor;                                                                                            \
+    }                                                                                                                  \
+    static void alpha_game_module_library_register([[maybe_unused]] alpha::game_module_registry& registry)
