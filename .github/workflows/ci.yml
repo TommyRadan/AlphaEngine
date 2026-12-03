@@ -686,6 +686,101 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
+  # smoke-shared: builds the engine as one shared library
+  # (ALPHAENGINE_SHARED, libAlphaEngine.so) in Debug, with the stock
+  # executables and the unit tests linked against it as the shared form
+  # links them (the tests keep the static modules), runs the unit tests,
+  # and runs AlphaEngine headlessly on lavapipe with the Khronos
+  # validation layer: the default project for 300 frames, then the native
+  # sample, whose game modules live in the executable and reach the
+  # engine through the library's exports, and the editor's default
+  # project for 120. The build itself fails on a symbol the library
+  # exports outside the engine's namespaces (cmake/check_exports.cmake).
+  # ---------------------------------------------------------------------------
+  smoke-shared:
+    name: smoke (linux vulkan shared)
+    runs-on: ubuntu-24.04
+    env:
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+      ALPHAENGINE_GRAPHICS_BACKEND: vulkan
+      SDL_AUDIO_DRIVER: dummy
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and dev headers
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} ccache g++ \
+            mesa-vulkan-drivers vulkan-validationlayers xvfb
+          g++ --version
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+            build/_deps/*-subbuild
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-smoke-shared-debug-${{ github.sha }}
+          restore-keys: ccache-linux-smoke-shared-debug-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+            -DALPHAENGINE_SHARED=ON
+
+      - name: Build engine, editor and unit tests
+        run: cmake --build build --target AlphaEngine AlphaEditor alpha_tests
+
+      - name: Unit tests
+        run: ./Binaries/alpha_tests
+
+      - name: Smoke run (shared engine, validation)
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          if ! ldd ./Binaries/AlphaEngine | grep -q 'libAlphaEngine\.so => '; then
+            echo "::error::AlphaEngine does not load libAlphaEngine.so"
+            exit 1
+          fi
+          xvfb-run -a ./Binaries/AlphaEngine \
+            --width 640 --height 360 --frames 300 --fail-on-error \
+            2>&1 | tee smoke-shared.log
+          xvfb-run -a ./Binaries/AlphaEngine --project projects/native_sample \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-shared-native_sample.log
+          xvfb-run -a ./Binaries/AlphaEditor \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-shared-editor.log
+
+      - name: Upload smoke log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs-shared
+          path: smoke-*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
   # build: Windows MSVC build matrix (Debug, Development, Release), building the default
   # target (AlphaEngine, with every game module), then the demo target
   # (alpha_demos) and the unit tests (alpha_tests), which the default build
@@ -1456,7 +1551,9 @@ jobs:
   # executables are in the game's own output directory and that nothing was
   # written to the engine's Binaries/, which only the top-level build uses.
   # Linux (GCC, Clang + libc++), Windows (MSVC with Ninja and with the
-  # Visual Studio generator) and macOS (Apple Clang).
+  # Visual Studio generator) and macOS (Apple Clang); on each OS one entry
+  # builds the games against the shared engine (ALPHAENGINE_SHARED) and
+  # checks that their executables load it.
   # ---------------------------------------------------------------------------
   consumer:
     name: consumer (${{ matrix.name }})
@@ -1498,6 +1595,27 @@ jobs:
             generator: Ninja
             cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
             run_args: --backend metal
+          # The same games against the shared engine (ALPHAENGINE_SHARED):
+          # each executable loads AlphaEngine.dll / libAlphaEngine.so /
+          # libAlphaEngine.dylib.
+          - name: linux-gcc-shared
+            os: ubuntu-24.04
+            generator: Ninja
+            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DALPHAENGINE_SHARED=ON
+            launcher: xvfb-run -a
+            shared: true
+          - name: windows-msvc-ninja-shared
+            os: windows-latest
+            generator: Ninja
+            cmake_args: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DALPHAENGINE_SHARED=ON
+            run_args: --backend d3d12 --d3d12-adapter warp
+            shared: true
+          - name: macos-shared
+            os: macos-15
+            generator: Ninja
+            cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DALPHAENGINE_SHARED=ON
+            run_args: --backend metal
+            shared: true
     env:
       VULKAN_SDK_VERSION: "1.3.296.0"
       # Linux runs on Mesa's lavapipe, the runner having no GPU; Vulkan is
@@ -1567,7 +1685,7 @@ jobs:
       # cl.exe and link.exe on PATH, for the Ninja entry; the Visual Studio
       # generator finds the compiler itself.
       - name: Set up MSVC developer environment
-        if: matrix.name == 'windows-msvc-ninja'
+        if: matrix.generator == 'Ninja' && runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -1648,6 +1766,23 @@ jobs:
               echo "${executable} links editor code" >&2
               exit 1
             fi
+          done
+
+      # The shared entries' games load the engine as a shared library (on
+      # Windows the DLL alpha_add_game() copied beside each executable),
+      # which the runs above ran on.
+      - name: Check the shared engine is loaded
+        if: matrix.shared
+        shell: bash
+        run: |
+          set -euo pipefail
+          for game in lua native; do
+            directory="build-consumer/bin/${game}_game/${{ matrix.configuration_dir }}"
+            case "${RUNNER_OS}" in
+              Linux) ldd "${directory}/alpha_consumer_${game}" | grep 'libAlphaEngine\.so => ' ;;
+              macOS) otool -L "${directory}/alpha_consumer_${game}" | grep 'libAlphaEngine\.dylib' ;;
+              Windows) test -f "${directory}/AlphaEngine.dll" ;;
+            esac
           done
 
   # ---------------------------------------------------------------------------
