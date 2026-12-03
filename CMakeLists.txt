@@ -24,14 +24,19 @@ endif()
 project(AlphaEngine C CXX)
 
 # The engine builds as the top-level project or as a subproject of a game,
-# which adds it with add_subdirectory() (a git submodule, say) and links
-# AlphaEngine::Engine:
+# which adds it with add_subdirectory() (a git submodule, say) and defines
+# its executable with alpha_add_game() (cmake/AlphaEngineGame.cmake):
 #
 #   cmake_minimum_required(VERSION 3.25)
 #   project(MyGame CXX)
 #   add_subdirectory(alpha)
-#   add_executable(MyGame main.cpp)   # defines app::register_modules
-#   target_link_libraries(MyGame PRIVATE AlphaEngine::Engine)
+#   alpha_add_game(MyGame
+#       PROJECT project.json
+#       CONTENT content
+#       SOURCES src/modules.cpp)   # defines app::register_modules
+#
+# alpha_add_game() links AlphaEngine::Engine and the engine's main() (or,
+# with NO_MAIN, leaves main() to the game's sources).
 #
 # The settings that belong to whichever project is on top - the default
 # build type, the configurations of a multi-config generator, the output
@@ -39,7 +44,8 @@ project(AlphaEngine C CXX)
 # the install rules and the package - apply only when the engine is the
 # top-level project (PROJECT_IS_TOP_LEVEL); everything else the engine
 # sets is scoped to its own directories and targets. tests/consumer/ is a
-# minimal game built this way.
+# minimal game built this way: two games, one of scenes and Lua scripts
+# alone and one with native code.
 #
 # The targets a game uses are namespaced, and those names are the
 # contract; the module libraries behind them (alpha_core, ...) are not:
@@ -52,8 +58,9 @@ project(AlphaEngine C CXX)
 #
 # ALPHAENGINE_BUILD_TESTS (the unit tests, alpha_tests) and
 # ALPHAENGINE_BUILD_SAMPLES (the stock executables AlphaEngine and
-# AlphaEditor with the native sample's game modules, external/, and their
-# install rules) are on by default only at the top level.
+# AlphaEditor with the native sample's game modules, external/, defined
+# with alpha_add_game(), and their install rules) are on by default only at
+# the top level.
 option(ALPHAENGINE_BUILD_TESTS "Build the unit tests (alpha_tests)" ${PROJECT_IS_TOP_LEVEL})
 option(ALPHAENGINE_BUILD_SAMPLES
     "Build the stock executables (AlphaEngine, AlphaEditor) with the native sample's game modules"
@@ -219,14 +226,15 @@ set(VENDOR_ROOT ${PROJECT_SOURCE_DIR}/vendor/)
 #   alpha_app       the application: the project it runs, the engine, the
 #                   frame loop and the start-up and shutdown around them
 #
-# AlphaEngine, the stock executable, is built from its entry point
-# (app/main.cpp) and alpha_game, an object library with every game module
-# (external/); AlphaEditor, the standalone editor, from its entry point
-# (app/editor_main.cpp) and the same alpha_game, so it opens every project
-# the game runs. The game's entry point
-# (app::register_modules, external/modules.cpp) offers each module to the
-# application by name, and the project it runs names the modules to
-# install.
+# alpha_runner and alpha_editor_runner are the runners, object libraries
+# holding the main() alpha_add_game() links into a game's executable
+# (app/runner/): the game's, and the standalone editor's. AlphaEngine, the
+# stock executable, and AlphaEditor, the standalone editor, are games
+# defined with alpha_add_game() in external/, both with every game module
+# of the native sample, so the editor opens every project the game runs.
+# The game's entry point (app::register_modules, external/modules.cpp)
+# offers each module to the application by name, and the project it runs
+# names the modules to install.
 #
 # alpha_tests is the unit-test executable (tests/), built on doctest
 # against the engine libraries with no window, GPU device or audio
@@ -240,11 +248,8 @@ add_library(alpha_render STATIC)
 add_library(alpha_world STATIC)
 add_library(alpha_editor STATIC)
 add_library(alpha_app STATIC)
-if(ALPHAENGINE_BUILD_SAMPLES)
-    add_library(alpha_game OBJECT)
-    add_executable(AlphaEngine)
-    add_executable(AlphaEditor)
-endif()
+add_library(alpha_runner OBJECT)
+add_library(alpha_editor_runner OBJECT)
 if(ALPHAENGINE_BUILD_TESTS)
     add_executable(alpha_tests EXCLUDE_FROM_ALL)
 endif()
@@ -281,11 +286,12 @@ alpha_module_directories(alpha_world runtime)
 alpha_module_directories(alpha_editor editor)
 alpha_module_directories(alpha_app app)
 alpha_include_root(app/include)
-if(ALPHAENGINE_BUILD_SAMPLES)
-    alpha_module_directories(alpha_game external)
-    # Game code includes the engine through its public API alone.
-    alpha_module_include_only(alpha_game app/include/alpha external)
-endif()
+alpha_module_directories(alpha_runner app/runner)
+alpha_module_directories(alpha_editor_runner app/runner)
+# The runners include the engine through its public API alone, as game code
+# does.
+alpha_module_include_only(alpha_runner app/include/alpha)
+alpha_module_include_only(alpha_editor_runner app/include/alpha)
 if(ALPHAENGINE_BUILD_TESTS)
     alpha_module_directories(alpha_tests tests)
 endif()
@@ -298,13 +304,8 @@ target_link_libraries(alpha_editor PUBLIC alpha_world)
 # The application draws the editor over the engine in tools builds; nothing
 # that builds on the application sees the editor's headers.
 target_link_libraries(alpha_app PUBLIC alpha_world PRIVATE alpha_editor)
-if(ALPHAENGINE_BUILD_SAMPLES)
-    target_link_libraries(alpha_game PUBLIC alpha_api)
-    target_link_libraries(AlphaEngine PRIVATE alpha_game)
-    target_link_libraries(AlphaEditor PRIVATE alpha_game)
-    add_dependencies(AlphaEngine alpha_cook)
-    add_dependencies(AlphaEditor alpha_cook)
-endif()
+target_link_libraries(alpha_runner PUBLIC alpha_api)
+target_link_libraries(alpha_editor_runner PUBLIC alpha_api)
 if(ALPHAENGINE_BUILD_TESTS)
     # The tests reach the editor's device-free logic (the editor camera's
     # controller), which compiles in every configuration.
@@ -383,15 +384,14 @@ function(alpha_system_include_options out_var)
     set(${out_var} "${options}" PARENT_SCOPE)
 endfunction()
 
-# The first-party targets this build defines, besides shader_registry.
+# The first-party targets this build defines, besides shader_registry and
+# the games (external/, which alpha_add_game() defines).
 set(ALPHAENGINE_TARGETS
     alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app
-    alpha_cook alpha_shaderc)
-# The game targets among them, built on the public API alone.
-set(ALPHAENGINE_GAME_TARGETS alpha_game AlphaEngine AlphaEditor)
-if(ALPHAENGINE_BUILD_SAMPLES)
-    list(APPEND ALPHAENGINE_TARGETS ${ALPHAENGINE_GAME_TARGETS})
-endif()
+    alpha_runner alpha_editor_runner alpha_cook alpha_shaderc)
+# The targets among them built on the public API alone, as game code is:
+# the runners, whose main() a game's executable links.
+set(ALPHAENGINE_GAME_TARGETS alpha_runner alpha_editor_runner)
 if(ALPHAENGINE_BUILD_TESTS)
     list(APPEND ALPHAENGINE_TARGETS alpha_tests)
 endif()
@@ -402,9 +402,9 @@ endforeach()
 # First-party code includes an engine header by its path from the source
 # root (<runtime/scene.hpp>). The source root is a PRIVATE include
 # directory of each engine target, so it reaches no target that links
-# one: game code, the native sample's modules (alpha_game) and the entry
-# points among it, sees the public API's include directory alone (see
-# alpha_api in app/CMakeLists.txt).
+# one: game code, the games alpha_add_game() defines and the runners
+# whose main() they link, sees the public API's include directory alone
+# (see alpha_api in app/CMakeLists.txt).
 foreach(target IN LISTS ALPHAENGINE_TARGETS)
     if(NOT target IN_LIST ALPHAENGINE_GAME_TARGETS)
         target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR})
@@ -412,7 +412,8 @@ foreach(target IN LISTS ALPHAENGINE_TARGETS)
 endforeach()
 
 # Embeds platform/windows/alpha_engine.manifest, which makes UTF-8 the
-# process's active code page, in an executable an MSVC build links: the
+# process's active code page, in an executable an MSVC build links (a
+# game's executable gets it from alpha_add_game()): the
 # linker merges a .manifest source into the manifest it generates. A path
 # the engine converts itself goes through core::os's UTF-8 helpers on every
 # toolchain; the manifest covers the narrow-string file access left to the
@@ -423,10 +424,6 @@ function(alpha_windows_manifest target)
     endif()
 endfunction()
 
-if(ALPHAENGINE_BUILD_SAMPLES)
-    alpha_windows_manifest(AlphaEngine)
-    alpha_windows_manifest(AlphaEditor)
-endif()
 if(ALPHAENGINE_BUILD_TESTS)
     alpha_windows_manifest(alpha_tests)
 endif()
@@ -459,26 +456,8 @@ add_subdirectory(rendering_engine)
 add_subdirectory(runtime)
 add_subdirectory(editor)
 add_subdirectory(app)
-if(ALPHAENGINE_BUILD_SAMPLES)
-    add_subdirectory(external)
-endif()
 if(ALPHAENGINE_BUILD_TESTS)
     add_subdirectory(tests)
-endif()
-
-# The project AlphaEngine runs when none is named: project.json beside the
-# executable (see app/application.hpp). The build tree gets a copy of the
-# showcase's project file there, with its content root spelled out as the
-# source tree's content/ directory, so a freshly built binary runs the
-# showcase straight from the build output with no arguments. The demo
-# projects under projects/ run with --project projects/<name>.
-if(ALPHAENGINE_BUILD_SAMPLES)
-    set(ALPHAENGINE_DEFAULT_PROJECT_FILE "${PROJECT_SOURCE_DIR}/projects/showcase/project.json")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ALPHAENGINE_DEFAULT_PROJECT_FILE}")
-    file(READ "${ALPHAENGINE_DEFAULT_PROJECT_FILE}" ALPHAENGINE_DEFAULT_PROJECT)
-    string(JSON ALPHAENGINE_DEFAULT_PROJECT SET "${ALPHAENGINE_DEFAULT_PROJECT}"
-        content_root "\"${PROJECT_SOURCE_DIR}/content\"")
-    file(GENERATE OUTPUT "$<TARGET_FILE_DIR:AlphaEngine>/project.json" CONTENT "${ALPHAENGINE_DEFAULT_PROJECT}\n")
 endif()
 
 # Shaders — the HLSL sources under shaders/ are embedded into the
@@ -490,13 +469,9 @@ endif()
 add_subdirectory(shaders)
 target_link_libraries(alpha_rhi PRIVATE shader_registry)
 # The precompiled shader variants: the executables a project runs in link
-# the table the build compiles (empty in the tools configurations), and
-# the targets that always compile at run time, the unit tests and the
-# shader compiler itself, the empty one.
-if(ALPHAENGINE_BUILD_SAMPLES)
-    target_link_libraries(AlphaEngine PRIVATE alpha_shader_table)
-    target_link_libraries(AlphaEditor PRIVATE alpha_shader_table)
-endif()
+# the table the build compiles (empty in the tools configurations) through
+# AlphaEngine::Engine, below, and the targets that always compile at run
+# time, the unit tests and the shader compiler itself, the empty one.
 if(ALPHAENGINE_BUILD_TESTS)
     target_link_libraries(alpha_tests PRIVATE alpha_shader_table_none)
 endif()
@@ -507,11 +482,11 @@ target_compile_definitions(alpha_rhi PRIVATE
 # AlphaEngine::Engine, the target a game links: the application and the
 # public API (alpha_api: the <alpha/...> headers and the engine headers
 # they reach, and nothing else of the engine), the precompiled shader
-# variants (whose objects the executable must hold itself, as the stock
-# executables link alpha_shader_table), C++20, and the build settings the
-# engine's libraries need their executable to link with: libc++ under
-# Clang (see alpha_target_settings) and the sanitizers of
-# ALPHAENGINE_SANITIZE.
+# variants (whose objects the executable must hold itself: an object
+# library's objects reach only a target that links it directly), C++20,
+# and the build settings the engine's libraries need their executable to
+# link with: libc++ under Clang (see alpha_target_settings) and the
+# sanitizers of ALPHAENGINE_SANITIZE.
 add_library(alpha_engine INTERFACE)
 add_library(AlphaEngine::Engine ALIAS alpha_engine)
 target_link_libraries(alpha_engine INTERFACE alpha_api)
@@ -627,6 +602,13 @@ target_link_libraries(alpha_rhi PRIVATE Vulkan::Vulkan)
 # DXC — HLSL to SPIR-V for the shader compiler, from the Vulkan SDK or a
 # pinned release (see cmake/dxc.cmake).
 include(dxc)
+
+# alpha_add_game(), which defines a game's executable (see
+# cmake/AlphaEngineGame.cmake); the stock executables (external/) and every
+# game built on the engine use it. It reads the configurations with the
+# tools from this global property, since it runs in the game's scope.
+set_property(GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED "${ALPHAENGINE_TOOLS_ENABLED}")
+include(AlphaEngineGame)
 
 # Metal — the GPU backend at rendering_engine/gpu/backend/metal/, on Apple
 # platforms (see cmake/metal.cmake).
@@ -1103,10 +1085,21 @@ if(ALPHAENGINE_LTO)
         foreach(target IN LISTS ALPHAENGINE_TARGETS ITEMS shader_registry)
             set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
         endforeach()
+        # A game's executable links the LTO objects: alpha_add_game() links
+        # it with LTO too.
+        set_property(GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED ON)
     else()
         message(STATUS "Link-time optimisation is not supported by this toolchain; Release builds without it: "
             "${ALPHAENGINE_LTO_OUTPUT}")
     endif()
+endif()
+
+# The stock executables, AlphaEngine and AlphaEditor, with the native
+# sample's game modules (see external/CMakeLists.txt): games defined with
+# alpha_add_game() once the engine is complete, as a game that adds the
+# engine defines its own.
+if(ALPHAENGINE_BUILD_SAMPLES)
+    add_subdirectory(external)
 endif()
 
 # The install rules and the zip package of the stock executable (see

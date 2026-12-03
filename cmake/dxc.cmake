@@ -23,9 +23,13 @@
 #   alpha_dxc_runtime            a target copying that library beside the
 #                                engine's executables, where alpha_shaderc
 #                                is built (and the install rule in
-#                                cmake/packaging.cmake staging it); a
-#                                game's executable built elsewhere loads it
-#                                from where it was found
+#                                cmake/packaging.cmake staging it)
+#   ALPHAENGINE_DXC_LIBRARY_FILE, ALPHAENGINE_DXC_LIBRARY_NAME,
+#   ALPHAENGINE_DXC_VALIDATOR_FILE
+#                                global properties: the library's file, the
+#                                name it is loaded under and the validator
+#                                (Windows, or empty), which alpha_add_game()
+#                                copies beside a game's executable
 
 set(ALPHAENGINE_DXC "auto" CACHE STRING "Where DXC comes from: auto, sdk or fetch")
 set_property(CACHE ALPHAENGINE_DXC PROPERTY STRINGS auto sdk fetch)
@@ -122,6 +126,11 @@ if(WIN32)
             "which Direct3D 12 refuses")
     endif()
 endif()
+# The same files, for alpha_add_game() (cmake/AlphaEngineGame.cmake), which
+# copies them beside a game's executable in a tools build.
+set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_FILE "${alpha_dxc_library_file}")
+set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_NAME "${alpha_dxc_library_name}")
+set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE "${alpha_dxc_validator_file}")
 add_custom_target(alpha_dxc_runtime
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:alpha_shaderc>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
