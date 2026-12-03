@@ -72,6 +72,9 @@ else()
 endif()
 set_property(TARGET AlphaEngine::Engine PROPERTY ALPHAENGINE_ENGINE_CONTENT_DIR
     "${alpha_package_bin_dir}/engine_content")
+# The tools gate as AlphaEngine::Engine carries it in a build from source.
+get_property(alpha_package_tools_enabled GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED)
+set_property(TARGET AlphaEngine::Engine PROPERTY ALPHAENGINE_TOOLS_ENABLED "${alpha_package_tools_enabled}")
 set_property(GLOBAL PROPERTY ALPHAENGINE_SHADER_VARIANTS "${CMAKE_CURRENT_LIST_DIR}/variants.json")
 set_property(GLOBAL PROPERTY ALPHAENGINE_SHADER_TABLE_INCLUDE_DIR
     "${PACKAGE_PREFIX_DIR}/@alpha_package_include_dir@/shader_table")

@@ -1575,6 +1575,11 @@ jobs:
   # (CONSUMER_FIND_PACKAGE; the source tree's cmake/AlphaEngineConfig.cmake
   # adds it); the package job builds the same games against an installed
   # package.
+  # One more Linux entry builds in Development, a tools configuration,
+  # where tests/consumer/ also builds a tool through the engine's tools
+  # contract (AlphaEngine::tools, AlphaEngine::imgui), and runs its unit
+  # tests, which link the tools API without AlphaEngine::Engine, and its
+  # executable on the Lua game.
   # ---------------------------------------------------------------------------
   consumer:
     name: consumer (${{ matrix.name }})
@@ -1639,6 +1644,16 @@ jobs:
             generator: Ninja
             cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
             run_args: --backend metal
+            games: lua native
+          # A tools configuration, with the tool built on the tools
+          # contract beside the games.
+          - name: linux-gcc-tools
+            os: ubuntu-24.04
+            generator: Ninja
+            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+            launcher: xvfb-run -a
+            configuration: Development
+            tool: true
             games: lua native
           # The same games against the shared engine (ALPHAENGINE_SHARED):
           # each executable loads AlphaEngine.dll / libAlphaEngine.so /
@@ -1778,13 +1793,13 @@ jobs:
           fi
           cmake -S tests/consumer -B build-consumer \
             "${generator_args[@]}" \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=${{ matrix.configuration || 'Release' }} \
             "${engine_args[@]}" \
             ${{ matrix.cmake_args }}
 
       - name: Build
         shell: bash
-        run: cmake --build build-consumer --config Release --parallel 4
+        run: cmake --build build-consumer --config ${{ matrix.configuration || 'Release' }} --parallel 4
 
       # Each game runs with no arguments: the project.json beside its
       # executable names the project and its content root.
@@ -1812,6 +1827,19 @@ jobs:
             echo "The subproject build wrote to the engine's Binaries/" >&2
             exit 1
           fi
+
+      # The tool's unit tests, linked through the tools API alone, and the
+      # tool's executable on the Lua game, whose tool logs the frames it saw
+      # at shutdown.
+      - name: Run the tool
+        if: matrix.tool
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          build-consumer/bin/tool/alpha_consumer_tool_tests
+          ${{ matrix.launcher }} build-consumer/bin/tool/alpha_consumer_tool \
+            --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee consumer-tool.log
+          grep -q 'Consumer tool saw 60 frames in play mode' consumer-tool.log
 
       # A game that asks for none of the editor's tools links no editor
       # code: no symbol of the editor's namespace is in its executable (or
@@ -1869,8 +1897,10 @@ jobs:
       # package. The runs use an empty engine content directory: a package
       # carries the engine content its game uses (the Lua game's HUD font),
       # cooked into its own content. A shared entry's package carries the
-      # shared engine beside the executable.
+      # shared engine beside the executable. The tools entry, a Development
+      # build, packages nothing: a package is a Release build's.
       - name: Package and run the packages
+        if: ${{ !matrix.tool }}
         timeout-minutes: 15
         shell: bash
         run: |

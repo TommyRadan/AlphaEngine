@@ -110,16 +110,23 @@ else()
     target_link_libraries(alpha_api INTERFACE alpha_app)
 endif()
 
-# alpha_tools_api, the engine as a tool compiles against it: the public
-# API and every engine header, by its path from the source root. A tool —
-# the editor — plugs into the engine's extension points for tools
-# (runtime/tool.hpp) and reads and edits the engine's internals (the
-# renderer and its views, the type registry, the serializer, the GPU
-# device), which the public API keeps from game code; so the tools API is
-# a set of its own, and game code, which links alpha_api, never sees it.
+# alpha_tools_api, the engine as a tool compiles against it, which a tool
+# links as AlphaEngine::tools (the root CMakeLists.txt): the public API and
+# every engine header, by its path from the source root. A tool — the
+# editor, AlphaEditor (github.com/TommyRadan/AlphaEditor) — plugs into the
+# engine's extension points for tools (runtime/tool.hpp) and reads and edits
+# the engine's internals (the renderer and its views, the type registry,
+# the serializer, the GPU device), which the public API keeps from game
+# code; so the tools API is a set of its own, and game code, which links
+# alpha_api, never sees it. It links the static modules and the build
+# settings AlphaEngine::Engine carries (C++20, libc++ under Clang, the
+# sanitizers), so a target that links it alone (a tool's unit tests)
+# compiles and links as the engine does; such a target registers no table
+# of precompiled shader variants and compiles shaders at run time
+# (rendering_engine/gpu/precompiled_shaders.hpp).
 add_library(alpha_tools_api INTERFACE)
 target_include_directories(alpha_tools_api INTERFACE ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(alpha_tools_api INTERFACE alpha_app)
+target_link_libraries(alpha_tools_api INTERFACE alpha_app alpha_build_settings)
 
 # The game's runner: the entry point alpha_add_game() gives a game's
 # executable (see cmake/AlphaEngineGame.cmake). It includes
