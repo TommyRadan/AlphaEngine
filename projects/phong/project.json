@@ -1,7 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "Phong",
-    "content_root": "../../content",
-    "startup_scene": "scenes/phong.scene.json"
-}

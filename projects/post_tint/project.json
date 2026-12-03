@@ -1,8 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "Post-process tint",
-    "content_root": "../../content",
-    "startup_scene": "scenes/post_tint.scene.json",
-    "modules": ["post_tint_demo"]
-}

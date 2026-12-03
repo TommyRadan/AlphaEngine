@@ -22,11 +22,11 @@
  * its registration function: @c GAME_MODULE(native_sample) defines
  * @c register_native_sample_module(alpha::game_module_registry&), which offers
  * the bootstrap as @c native_sample. The game's entry point,
- * @c app::register_modules (the stock executable's is external/modules.cpp),
- * calls the registration function of every module the executable offers;
- * nothing registers itself. A module runs only in a project that names it
- * (app/project.hpp): the project's @c modules list picks the modules to
- * install and the order their bootstraps run in.
+ * @c app::register_modules, which the game defines, calls the registration
+ * function of every module the executable offers; nothing registers itself.
+ * A module runs only in a project that names it (app/project.hpp): the
+ * project's @c modules list picks the modules to install and the order
+ * their bootstraps run in.
  *
  * @code
  * struct spinner final : alpha::behavior

@@ -10,7 +10,7 @@
  * @code
  * alpha_cook [--archive] [--engine-content <dir>] [--engine-asset engine:/<path>]...
  *            <project.json or its directory> <output directory>
- * AlphaEngine --project <output directory>
+ * <game> --project <output directory>
  * @endcode
  *
  * The engine's content (assets/engine_content.hpp) is @c --engine-content,
@@ -45,8 +45,9 @@ namespace
         "usage: alpha_cook [--archive] [--engine-content <dir>] [--engine-asset engine:/<path>]...\n"
         "                  <project.json or its directory> <output directory>\n"
         "Cooks the project's content, with the engine assets it uses, into <output directory>/content\n"
-        "and writes <output directory>/project.json, which `AlphaEngine --project <output directory>`\n"
-        "runs. --archive packs the content into <output directory>/content.apak instead.\n"
+        "and writes <output directory>/project.json, which a game's executable runs with\n"
+        "`--project <output directory>`. --archive packs the content into\n"
+        "<output directory>/content.apak instead.\n"
         "--engine-content names the engine's content directory (by default the engine_content\n"
         "directory beside alpha_cook, else the engine's source tree's); --engine-asset keeps an\n"
         "engine asset the project's content does not name.\n";

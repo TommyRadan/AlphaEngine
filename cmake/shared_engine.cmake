@@ -22,13 +22,13 @@
 # The shared form (ALPHAENGINE_SHARED): alpha_engine_shared links every
 # module into one shared library,
 # AlphaEngine.dll / libAlphaEngine.so / libAlphaEngine.dylib, with the
-# third-party libraries linked statically inside it. Game code, the stock
-# executables' among it, links that library through alpha_api, which
-# carries the modules' usage requirements (their include directories and
-# definitions) without their archives. The engine's own code is compiled
-# with ALPHAENGINE_EXPORTS, so ALPHA_API exports (dllexport, default
-# visibility), and with hidden visibility on GCC and Clang
-# (-fvisibility=hidden, -fvisibility-inlines-hidden), so nothing without
+# third-party libraries linked statically inside it. Game code, that of
+# every game alpha_add_game() defines, links that library through
+# alpha_api, which carries the modules' usage requirements (their include
+# directories and definitions) without their archives. The engine's own
+# code is compiled with ALPHAENGINE_EXPORTS, so ALPHA_API exports
+# (dllexport, default visibility), and with hidden visibility on GCC and
+# Clang (-fvisibility=hidden, -fvisibility-inlines-hidden), so nothing without
 # ALPHA_API is exported; game code and a tool see ALPHA_API as an
 # import. The fetched libraries are compiled with hidden visibility as
 # well (see the root CMakeLists.txt), and the linker hides what is left of
@@ -142,9 +142,9 @@ if(MSVC)
         target_compile_options(${target} PRIVATE /wd4251 /wd4275)
     endforeach()
     target_compile_options(alpha_engine_shared INTERFACE /wd4251 /wd4275)
-    # The stock executable AlphaEngine.exe shares the directory and the
-    # name: the library's program database gets a name of its own, and
-    # the library no incremental-link database (AlphaEngine.ilk).
+    # A game named AlphaEngine would share the directory and the name: the
+    # library's program database gets a name of its own, and the library
+    # no incremental-link database (AlphaEngine.ilk).
     set_target_properties(alpha_engine_shared PROPERTIES PDB_NAME AlphaEngine.dll)
     target_link_options(alpha_engine_shared PRIVATE /INCREMENTAL:NO)
 else()

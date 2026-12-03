@@ -1,7 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "UI clip",
-    "content_root": "../../content",
-    "startup_scene": "scenes/ui_clip.scene.json"
-}

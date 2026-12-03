@@ -1,8 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "Custom material",
-    "content_root": "../../content",
-    "startup_scene": "scenes/custom_material.scene.json",
-    "modules": ["custom_material_demo"]
-}

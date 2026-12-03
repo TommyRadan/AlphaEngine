@@ -85,17 +85,14 @@ project(AlphaEngine VERSION 0.1.0 LANGUAGES C CXX)
 # alpha_target_settings() and alpha_windows_manifest() as the functions;
 # cmake/AlphaEngineGame.cmake describes them all.
 #
-# ALPHAENGINE_BUILD_TESTS (the unit tests, alpha_tests) and
-# ALPHAENGINE_BUILD_SAMPLES (the stock executable AlphaEngine with the
-# native sample's game modules, external/, defined with alpha_add_game(),
-# and its install rules) are on by default only at the top level.
+# ALPHAENGINE_BUILD_TESTS (the unit tests, alpha_tests) is on by default
+# only at the top level. The engine defines no game of its own: the
+# showcases and the native sample are games in the AlphaSamples
+# repository, built on the engine as any game is.
 option(ALPHAENGINE_BUILD_TESTS "Build the unit tests (alpha_tests)" ${PROJECT_IS_TOP_LEVEL})
-option(ALPHAENGINE_BUILD_SAMPLES
-    "Build the stock executable (AlphaEngine) with the native sample's game modules"
-    ${PROJECT_IS_TOP_LEVEL})
 # ALPHAENGINE_SHARED builds the engine as one shared library
 # (AlphaEngine.dll, libAlphaEngine.so, libAlphaEngine.dylib) that
-# AlphaEngine::Engine and the stock executables link, in place of the
+# AlphaEngine::Engine, and so a game's executable, links in place of the
 # static modules; see cmake/shared_engine.cmake.
 option(ALPHAENGINE_SHARED "Build the engine as one shared library that games link" OFF)
 
@@ -253,21 +250,19 @@ set(VENDOR_ROOT ${PROJECT_SOURCE_DIR}/vendor/)
 #                   frame loop and the start-up and shutdown around them
 #
 # The runner, alpha_runner (app/runner/), is an object library holding the
-# main() alpha_add_game() links into a game's executable. AlphaEngine, the
-# stock executable, is a game defined with alpha_add_game() in external/,
-# with every game module of the native sample. The engine has no editor:
-# a tool, such as the editor AlphaEditor
-# (github.com/TommyRadan/AlphaEditor), is a project of its own built on
-# the tools contract (AlphaEngine::tools; see cmake/AlphaEngineGame.cmake)
-# that plugs into the engine's extension points for tools
-# (runtime/tool.hpp). The game's entry point (app::register_modules, external/modules.cpp)
-# offers each module to the application by name, and the project it runs
-# names the modules to install.
+# main() alpha_add_game() links into a game's executable; the game's entry
+# point (app::register_modules) offers each of its modules to the
+# application by name, and the project it runs names the modules to
+# install. The engine defines no game of its own and has no editor: a
+# tool, such as the editor AlphaEditor (github.com/TommyRadan/AlphaEditor),
+# is a project of its own built on the tools contract (AlphaEngine::tools;
+# see cmake/AlphaEngineGame.cmake) that plugs into the engine's extension
+# points for tools (runtime/tool.hpp).
 #
 # alpha_tests is the unit-test executable (tests/), built on doctest
 # against the engine libraries with no window, GPU device or audio
-# device. Like the showcase executables it is left out of the default
-# build: `cmake --build build --target alpha_tests` builds it.
+# device. It is left out of the default build: `cmake --build build
+# --target alpha_tests` builds it.
 add_library(alpha_core STATIC)
 add_library(alpha_platform STATIC)
 add_library(alpha_rhi STATIC)
@@ -419,7 +414,7 @@ function(alpha_system_include_options out_var)
 endfunction()
 
 # The first-party targets this build defines, besides shader_registry and
-# the games (external/, which alpha_add_game() defines).
+# the games alpha_add_game() defines.
 set(ALPHAENGINE_TARGETS
     alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_app
     alpha_runner alpha_cook alpha_shaderc)
@@ -704,9 +699,9 @@ endif()
 include(dxc)
 
 # alpha_add_game(), which defines a game's executable (see
-# cmake/AlphaEngineGame.cmake); the stock executables (external/) and every
-# game built on the engine use it. It reads the configurations with the
-# tools from this global property, since it runs in the game's scope.
+# cmake/AlphaEngineGame.cmake); every game built on the engine uses it.
+# It reads the configurations with the tools from this global property,
+# since it runs in the game's scope.
 set_property(GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED "${ALPHAENGINE_TOOLS_ENABLED}")
 include(AlphaEngineGame)
 # alpha_package_game(), the install rules and the zip package of a game
@@ -1229,13 +1224,6 @@ if(ALPHAENGINE_LTO)
     endif()
 endif()
 
-# The stock executable, AlphaEngine, with the native sample's game modules
-# (see external/CMakeLists.txt): a game defined with alpha_add_game() once
-# the engine is complete, as a game that adds the engine defines its own.
-if(ALPHAENGINE_BUILD_SAMPLES)
-    add_subdirectory(external)
-endif()
-
 # The engine as an installable package a game finds with
 # find_package(AlphaEngine): the install component `sdk` (see
 # cmake/install_package.cmake), which a plain `cmake --install` leaves out.
@@ -1243,17 +1231,4 @@ option(ALPHAENGINE_INSTALL_PACKAGE "Add the install rules of the engine's packag
     ${PROJECT_IS_TOP_LEVEL})
 if(ALPHAENGINE_INSTALL_PACKAGE)
     include(install_package)
-endif()
-
-# The install rules and the zip package of the stock executable (see
-# cmake/packaging.cmake): AlphaEngine, cooking ALPHAENGINE_INSTALL_PROJECT,
-# with every project of the source tree beside it, each run with
-# `AlphaEngine --project projects/<name>`. A game that adds the engine
-# installs and packages itself.
-if(ALPHAENGINE_BUILD_SAMPLES AND PROJECT_IS_TOP_LEVEL)
-    set(ALPHAENGINE_INSTALL_PROJECT "${PROJECT_SOURCE_DIR}/projects/showcase/project.json" CACHE FILEPATH
-        "Project file the installed AlphaEngine runs when none is named; its content is cooked into content/")
-    alpha_package_game(AlphaEngine
-        PROJECT "${ALPHAENGINE_INSTALL_PROJECT}"
-        PROJECTS "${PROJECT_SOURCE_DIR}/projects")
 endif()

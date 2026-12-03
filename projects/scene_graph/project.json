@@ -1,7 +1,0 @@
-{
-    "format": "alphaengine.project",
-    "version": 1,
-    "name": "Scene graph",
-    "content_root": "../../content",
-    "startup_scene": "scenes/scene_graph.scene.json"
-}

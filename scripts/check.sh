@@ -4,14 +4,24 @@
 
 # Runs, on Linux, the checks CI runs on a pull request and prints a
 # pass / fail summary: the SPDX lines, clang-format, the build (with
-# compiler warnings as errors), clang-tidy, the unit tests when
-# the tree has them, and the headless smoke run on lavapipe with
-# validation and with synchronization validation.
+# compiler warnings as errors), clang-tidy, the unit tests when the tree
+# has them, and the cook of the minimal game fixture. The engine defines
+# no game of its own: --samples builds and smoke-runs the sample games of
+# an AlphaSamples checkout against this tree, as CI's samples jobs do.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
 # that differ from the merge base with origin/master (committed, staged,
 # unstaged and untracked); --all checks every file, as CI does. clang-tidy
 # checks a changed header through the translation units in its directory.
+#
+# --samples <dir> runs, after the engine's own steps, the samples' check
+# (<dir>/scripts/check.sh) with this tree as its engine (--engine): the
+# build of the showcases' runner and its smoke runs on lavapipe with
+# validation and with synchronization validation, and with --demos,
+# --release and --capture every project, the cooked projects, the Release
+# runs and the captures (see the samples' check.sh). An AlphaSamples
+# checkout is `git clone https://github.com/TommyRadan/AlphaSamples`; its
+# own submodule is not needed.
 #
 # --game checks a game built on the engine instead (a game repository runs
 # the script from its engine checkout): it smoke-runs the game's
@@ -25,17 +35,14 @@
 #   --base <ref>     compare against <ref> instead of origin/master
 #   --fix            reformat with clang-format instead of failing on a diff
 #   --preset <name>  configure / build preset from CMakePresets.json (default: debug)
+#   --samples <dir>  also build and smoke-run the AlphaSamples checkout <dir> against this tree
 #   --frames <n>     smoke-run length in frames (default: 300, as in CI)
-#   --demos          also smoke-run every project under projects/ besides the default one,
-#                    with validation and with synchronization validation, for 120 frames as in CI
-#   --release        also build the release preset and smoke-run the default project (with --demos,
-#                    every project) without the validation layer, failing a run that loads the
-#                    shader compiler, as CI's release smoke job does; Binaries/ then holds the
-#                    Release AlphaEngine
-#   --capture <dir>  also write a reproducible capture into <dir>: a screenshot and the
-#                    per-frame statistics of each project run (AlphaEngine.* for the default,
-#                    <project>.* for the rest, <game>.* for --game), at a fixed 1/60 s frame time;
-#                    compare two with scripts/compare_capture.py dir <a> <b>
+#   --demos          with --samples, also smoke-run every sample project, and the cooked ones
+#   --release        with --samples, also build the samples in Release and smoke-run them without
+#                    the validation layer, failing a run that loads the shader compiler
+#   --capture <dir>  with --samples or --game, also write a reproducible capture into <dir>: a
+#                    screenshot and the per-frame statistics of each project run, at a fixed
+#                    1/60 s frame time; compare two with scripts/compare_capture.py dir <a> <b>
 #   --game <dir>     check the game whose project.json is in <dir> instead of the engine: smoke-run
 #                    --game-binary on it and check its shader variants, skipping every other step
 #   --game-binary <file>  the game's built executable, which --game runs
@@ -46,11 +53,14 @@
 #   -h, --help       print this help
 #
 # Needs: cmake, ninja, gcc / clang 18, clang-format-18, clang-tidy-18
-# (run-clang-tidy-18), xvfb-run, the Vulkan loader, Mesa's lavapipe and the
-# Khronos validation layer (see the README for the package names).
+# (run-clang-tidy-18), python3, xvfb-run, the Vulkan loader, Mesa's
+# lavapipe and the Khronos validation layer (see the README for the
+# package names).
 
 set -uo pipefail
 
+# Paths on the command line are relative to where the script is run from.
+invoked_from=$(pwd)
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
@@ -60,9 +70,9 @@ fix=0
 preset=debug
 frames=300
 demos=0
-demo_frames=120
 release=0
 capture_dir=""
+samples_dir=""
 game_dir=""
 game_binary=""
 run_tidy=1
@@ -80,6 +90,7 @@ while [ $# -gt 0 ]; do
         --demos) demos=1 ;;
         --release) release=1 ;;
         --capture) capture_dir=$2; shift ;;
+        --samples) samples_dir=$2; shift ;;
         --game) game_dir=$2; shift ;;
         --game-binary) game_binary=$2; shift ;;
         --no-tidy) run_tidy=0 ;;
@@ -105,10 +116,23 @@ if [ -n "$game_dir" ]; then
     run_tests=0
     release=0
     demos=0
+    samples_dir=""
 fi
+case $samples_dir in
+    "" | /*) ;;
+    *) samples_dir="$invoked_from/$samples_dir" ;;
+esac
+if [ -n "$samples_dir" ] && [ ! -x "$samples_dir/scripts/check.sh" ]; then
+    echo "check.sh: --samples <dir> needs an AlphaSamples checkout, with its scripts/check.sh" >&2
+    exit 2
+fi
+case $capture_dir in
+    "" | /*) ;;
+    *) capture_dir="$invoked_from/$capture_dir" ;;
+esac
 
-source_dirs=(core platform runtime assets rendering_engine app external tests)
-spdx_paths=(core platform runtime assets rendering_engine app external tests shaders cmake scripts CMakeLists.txt .github/workflows)
+source_dirs=(core platform runtime assets rendering_engine app tests)
+spdx_paths=(core platform runtime assets rendering_engine app tests shaders cmake scripts CMakeLists.txt .github/workflows)
 log_dir="$repo_root/build-logs"
 mkdir -p "$log_dir"
 
@@ -194,8 +218,7 @@ built=0
 tests_built=0
 if [ "$run_build" = 1 ]; then
     section "configure and build ($preset)"
-    targets=(AlphaEngine)
-    [ "$demos" = 1 ] && targets+=(alpha_demos)
+    targets=(all alpha_cook alpha_shaderc)
     if cmake --preset "$preset" "${launcher_args[@]}" -DALPHAENGINE_WARNINGS_AS_ERRORS=ON > "$log_dir/configure-$preset.log" 2>&1; then
         # grep reads the whole list: with pipefail, an early exit (grep -q) would fail ninja on a closed pipe.
         if ninja -C "$build_dir" -t targets all 2> /dev/null | grep '^alpha_tests:' > /dev/null && [ "$run_tests" = 1 ]; then
@@ -229,7 +252,7 @@ if [ "$run_tidy" = 1 ]; then
         esac
     done
     if [ "$all" = 1 ]; then
-        tidy_pattern="$repo_root/(runtime|core|platform|assets|rendering_engine|app|external|tests)/"
+        tidy_pattern="$repo_root/(runtime|core|platform|assets|rendering_engine|app|tests)/"
     elif [ ${#tidy_sources[@]} -gt 0 ]; then
         tidy_pattern=$(printf '%s\n' "${tidy_sources[@]}" | sort -u | sed 's/[.[\*^$()+?{|]/\\&/g' | paste -sd '|')
     else
@@ -242,7 +265,7 @@ if [ "$run_tidy" = 1 ]; then
     else
         run-clang-tidy-18 -p build-tidy -quiet "$tidy_pattern" > "$log_dir/tidy.log" 2>&1
         tidy_exit=$?
-        warnings=$(grep -E "^$repo_root/(runtime|core|platform|assets|rendering_engine|app|external|tests)/.*(warning|error):" "$log_dir/tidy.log" | sort -u)
+        warnings=$(grep -E "^$repo_root/(runtime|core|platform|assets|rendering_engine|app|tests)/.*(warning|error):" "$log_dir/tidy.log" | sort -u)
         if [ "$tidy_exit" != 0 ] || [ -n "$warnings" ]; then
             echo "$warnings" | head -40
             record "clang-tidy" FAIL "see build-logs/tidy.log"
@@ -267,38 +290,17 @@ if [ "$run_tests" = 1 ] && [ "$built" = 1 ] && [ "$tests_built" = 1 ]; then
 fi
 
 # ---- smoke runs ---------------------------------------------------------
-# The projects --demos adds: every directory under projects/ but the default one, showcase, which the build writes
-# beside the executable as the project.json AlphaEngine runs with no --project.
-demo_projects=()
-if [ "$demos" = 1 ]; then
-    for dir in projects/*/; do
-        name=$(basename "$dir")
-        [ "$name" = showcase ] || [ ! -f "$dir/project.json" ] || demo_projects+=("$name")
-    done
-fi
-# The executable a smoke run starts: AlphaEngine, in Binaries/, or the game's for --game.
-smoke_binary=AlphaEngine
-[ -n "$game_dir" ] && smoke_binary=$game_binary
-binary_path() { case $1 in /*) echo "$1" ;; *) echo "./Binaries/$1" ;; esac; }
-# Every smoke run records the shader variants it compiles here, which the check below holds the manifests a Release
-# build precompiles to: the engine's shaders/variants.json and the stock game's projects/showcase/variants.json.
+# Every smoke run of a game records the shader variants it compiles here, which the check below holds to the
+# manifests a Release build of the game precompiles: the engine's shaders/variants.json and the game's own.
 shader_variants="$log_dir/shader-variants.jsonl"
 rm -f "$shader_variants"
-smoke() { # name log frames [project name, or an absolute project directory] -- [extra env...]
-    local name=$1 log=$2 run_frames=$3 project_args=()
-    shift 3
-    if [ "${1:-}" != -- ]; then
-        case $1 in
-            /*) project_args=(--project "$1") ;;
-            *) project_args=(--project "projects/$1") ;;
-        esac
-        shift
-    fi
-    shift
+smoke() { # name log frames project-directory -- [extra env...]
+    local name=$1 log=$2 run_frames=$3 project=$4
+    shift 5
     if env VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation ALPHAENGINE_SHADER_VARIANTS_OUT="$shader_variants" "$@" \
         VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
         ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
-        xvfb-run -a "$(binary_path "$smoke_binary")" "${project_args[@]}" --width 640 --height 360 --frames "$run_frames" \
+        xvfb-run -a "$game_binary" --project "$project" --width 640 --height 360 --frames "$run_frames" \
         --fail-on-error > "$log" 2>&1; then
         record "$name" pass "$run_frames frames"
     else
@@ -322,109 +324,15 @@ if [ "$run_smoke" = 1 ] && [ -n "$game_dir" ]; then
         record "shader variants" FAIL \
             "run scripts/record_shader_variants.py --game $game_dir ${shader_variants#"$repo_root"/}"
     fi
-elif [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
-    section "smoke runs"
-    smoke "smoke" "$log_dir/smoke.log" "$frames" --
-    smoke "smoke (sync validation)" "$log_dir/smoke-sync.log" "$frames" -- \
-        VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-    smoke "smoke (async compute, sync)" "$log_dir/smoke-async.log" "$demo_frames" -- \
-        VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT ALPHAENGINE_ASYNC_COMPUTE=on
-    # A game whose content is its startup scene and a script making a label that names no font, which draws with
-    # the engine's built-in font (engine:/, assets/engine_content.hpp).
-    smoke "smoke minimal game" "$log_dir/smoke-minimal-game.log" "$demo_frames" \
-        "$repo_root/tests/fixtures/minimal_game" --
-    for project in "${demo_projects[@]}"; do
-        smoke "smoke $project" "$log_dir/smoke-$project.log" "$demo_frames" "$project" --
-        smoke "smoke $project (sync)" "$log_dir/smoke-$project-sync.log" "$demo_frames" "$project" -- \
-            VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-    done
-    # The cooked build: cook the crate project and run it from content that holds no source model or image.
-    if [ "$demos" = 1 ]; then
-        cooked_dir="$repo_root/$build_dir/cooked-crate"
-        rm -rf "$cooked_dir"
-        if ./Binaries/alpha_cook projects/crate "$cooked_dir" > "$log_dir/cook-crate.log" 2>&1; then
-            sources=$(find "$cooked_dir" -type f \( -name '*.gltf' -o -name '*.glb' -o -name '*.bin' -o -name '*.png' \))
-            if [ -z "$sources" ]; then
-                record "cook crate" pass "no source model or image in the output"
-                smoke "smoke cooked crate" "$log_dir/smoke-cooked-crate.log" "$demo_frames" "$cooked_dir" --
-            else
-                record "cook crate" FAIL "source files in the output: $sources"
-            fi
-        else
-            record "cook crate" FAIL "see ${log_dir#"$repo_root"/}/cook-crate.log"
-        fi
-        # The minimal game cooked: it carries the engine's default font, which its label draws with, and nothing
-        # else of the engine's, and runs with an engine content directory that holds nothing.
-        minimal_dir="$repo_root/$build_dir/cooked-minimal-game"
-        empty_engine_dir="$repo_root/$build_dir/empty-engine-content"
-        rm -rf "$minimal_dir" "$empty_engine_dir"
-        mkdir -p "$empty_engine_dir"
-        if ./Binaries/alpha_cook tests/fixtures/minimal_game "$minimal_dir" > "$log_dir/cook-minimal-game.log" 2>&1; then
-            engine_files=$(cd "$minimal_dir/content" && find engine -type f 2> /dev/null | sort | tr '\n' ' ')
-            if [ "$engine_files" = "engine/fonts/DejaVuSans-ascii.ttf " ]; then
-                record "cook minimal game" pass "engine content: $engine_files"
-                smoke "smoke cooked minimal game" "$log_dir/smoke-cooked-minimal-game.log" "$demo_frames" \
-                    "$minimal_dir" -- ALPHAENGINE_ENGINE_CONTENT_ROOT="$empty_engine_dir"
-            else
-                record "cook minimal game" FAIL "engine content in the output: '$engine_files'"
-            fi
-        else
-            record "cook minimal game" FAIL "see ${log_dir#"$repo_root"/}/cook-minimal-game.log"
-        fi
-        # The same cook packed into an archive, which the engine mounts as its content root.
-        archived_dir="$repo_root/$build_dir/cooked-crate-archive"
-        rm -rf "$archived_dir"
-        if ./Binaries/alpha_cook --archive projects/crate "$archived_dir" > "$log_dir/cook-crate-archive.log" 2>&1 \
-            && [ -f "$archived_dir/content.apak" ] && [ ! -e "$archived_dir/content" ]; then
-            record "cook crate (archive)" pass "content.apak only"
-            smoke "smoke cooked crate (archive)" "$log_dir/smoke-cooked-crate-archive.log" "$demo_frames" \
-                "$archived_dir" --
-        else
-            record "cook crate (archive)" FAIL "see ${log_dir#"$repo_root"/}/cook-crate-archive.log"
-        fi
-        # The streaming demo cooked, so its textures stream within the project's budget.
-        streaming_dir="$repo_root/$build_dir/cooked-streaming"
-        rm -rf "$streaming_dir"
-        if ./Binaries/alpha_cook --archive projects/streaming "$streaming_dir" > "$log_dir/cook-streaming.log" 2>&1; then
-            record "cook streaming" pass "content.apak"
-            smoke "smoke cooked streaming" "$log_dir/smoke-cooked-streaming.log" "$demo_frames" "$streaming_dir" --
-            smoke "smoke cooked streaming (sync)" "$log_dir/smoke-cooked-streaming-sync.log" "$demo_frames" \
-                "$streaming_dir" -- VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-        else
-            record "cook streaming" FAIL "see ${log_dir#"$repo_root"/}/cook-streaming.log"
-        fi
-        # The level-of-detail demo cooked, so its meshes carry the levels the cook builds.
-        lod_dir="$repo_root/$build_dir/cooked-lod"
-        rm -rf "$lod_dir"
-        if ./Binaries/alpha_cook --archive projects/lod "$lod_dir" > "$log_dir/cook-lod.log" 2>&1; then
-            record "cook lod" pass "content.apak"
-            smoke "smoke cooked lod" "$log_dir/smoke-cooked-lod.log" "$demo_frames" "$lod_dir" --
-        else
-            record "cook lod" FAIL "see ${log_dir#"$repo_root"/}/cook-lod.log"
-        fi
-    fi
-    # A variant these runs compiled that neither manifest lists is one a Release build fails on.
-    if python3 scripts/record_shader_variants.py --check --game projects/showcase "$shader_variants" > "$log_dir/shader-variants.log" 2>&1; then
-        record "shader variants" pass "every variant the runs compiled is listed"
-    else
-        head -20 "$log_dir/shader-variants.log"
-        record "shader variants" FAIL "run scripts/record_shader_variants.py --engine --game projects/showcase ${shader_variants#"$repo_root"/}"
-    fi
-elif [ "$run_smoke" = 1 ]; then
-    record "smoke" skip "nothing built"
 fi
 
 # ---- capture ------------------------------------------------------------
-capture() { # name [project name, or an absolute project directory]
-    local name=$1 project_args=()
-    if [ $# -gt 1 ]; then
-        case $2 in
-            /*) project_args=(--project "$2") ;;
-            *) project_args=(--project "projects/$2") ;;
-        esac
-    fi
+if [ -n "$capture_dir" ] && [ -n "$game_dir" ]; then
+    section "capture"
+    mkdir -p "$capture_dir"
+    name=$(basename "$game_dir")
     if VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
-        xvfb-run -a "$(binary_path "$smoke_binary")" "${project_args[@]}" --width 640 --height 360 --frames "$frames" \
+        xvfb-run -a "$game_binary" --project "$game_dir" --width 640 --height 360 --frames "$frames" \
         --frame-time 0.0166667 --fail-on-error \
         --screenshot "$capture_dir/$name.png" --stats-out "$capture_dir/$name.jsonl" > "$log_dir/capture-$name.log" 2>&1; then
         record "capture $name" pass "${capture_dir%/}/$name.{png,jsonl}"
@@ -432,52 +340,44 @@ capture() { # name [project name, or an absolute project directory]
         grep -E '\[ERR\]|\[FTL\]' "$log_dir/capture-$name.log" | head -10
         record "capture $name" FAIL "see build-logs/capture-$name.log"
     fi
-}
-if [ -n "$capture_dir" ] && [ -n "$game_dir" ]; then
-    section "capture"
-    mkdir -p "$capture_dir"
-    capture "$(basename "$game_dir")" "$game_dir"
-elif [ -n "$capture_dir" ] && [ "$built" = 1 ]; then
-    section "capture"
-    mkdir -p "$capture_dir"
-    capture AlphaEngine
-    for project in "${demo_projects[@]}"; do
-        capture "$project" "$project"
-    done
-elif [ -n "$capture_dir" ]; then
-    record "capture" skip "nothing built"
 fi
 
-# ---- release smoke run --------------------------------------------------
-# Every preset writes its static libraries to the same Binaries/, and Ninja
-# would take another preset's newer archive for its own, so they are removed
-# before the Release build and after it.
-if [ "$release" = 1 ] && [ "$run_build" = 1 ]; then
-    section "configure and build (release)"
-    rm -f Binaries/*.a
-    if cmake --preset release "${launcher_args[@]}" -DALPHAENGINE_WARNINGS_AS_ERRORS=ON > "$log_dir/configure-release.log" 2>&1 \
-        && cmake --build build-release --target AlphaEngine > "$log_dir/build-release.log" 2>&1; then
-        record "build (release)" pass "AlphaEngine"
-        if [ "$run_smoke" = 1 ]; then
-            section "release smoke run"
-            # A Release build runs on the shader variants it compiled and never loads the shader compiler.
-            release_smoke() { # name log frames [project] --
-                smoke "$@" VK_INSTANCE_LAYERS=
-                if grep -q 'Shader compiler: DXC from' "$2"; then
-                    record "$1" FAIL "loaded the shader compiler"
-                fi
-            }
-            release_smoke "smoke (release)" "$log_dir/smoke-release.log" "$frames" --
-            for project in "${demo_projects[@]}"; do
-                release_smoke "smoke $project (release)" "$log_dir/smoke-$project-release.log" "$demo_frames" \
-                    "$project" --
-            done
+# ---- cooked minimal game ------------------------------------------------
+# A game whose content is its startup scene and a script making a label that names no font (tests/fixtures/): its
+# cooked build carries the engine's default font, which the label draws with, and nothing else of the engine's.
+if [ "$built" = 1 ]; then
+    section "cook the minimal game"
+    minimal_dir="$repo_root/$build_dir/cooked-minimal-game"
+    rm -rf "$minimal_dir"
+    if ./Binaries/alpha_cook tests/fixtures/minimal_game "$minimal_dir" > "$log_dir/cook-minimal-game.log" 2>&1; then
+        engine_files=$(cd "$minimal_dir/content" && find engine -type f 2> /dev/null | sort | tr '\n' ' ')
+        if [ "$engine_files" = "engine/fonts/DejaVuSans-ascii.ttf " ]; then
+            record "cook minimal game" pass "engine content: $engine_files"
+        else
+            record "cook minimal game" FAIL "engine content in the output: '$engine_files'"
         fi
     else
-        grep -E 'error|FAILED' "$log_dir/build-release.log" "$log_dir/configure-release.log" | head -20
-        record "build (release)" FAIL "see build-logs/build-release.log"
+        record "cook minimal game" FAIL "see ${log_dir#"$repo_root"/}/cook-minimal-game.log"
     fi
-    rm -f Binaries/*.a
+fi
+
+# ---- samples ------------------------------------------------------------
+# The samples' own check, against this tree: their build, smoke runs and shader variant check, and with --demos,
+# --release and --capture the rest. Its SPDX, format and tidy steps look at the samples' own changed files.
+if [ -n "$samples_dir" ]; then
+    section "samples ($samples_dir)"
+    samples_args=(--engine "$repo_root" --no-tidy --frames "$frames")
+    [ "$demos" = 1 ] && samples_args+=(--demos)
+    [ "$release" = 1 ] && samples_args+=(--release)
+    [ -n "$capture_dir" ] && samples_args+=(--capture "$capture_dir")
+    [ "$run_smoke" = 0 ] && samples_args+=(--no-smoke)
+    [ "$run_build" = 0 ] && samples_args+=(--no-build)
+    if (cd "$samples_dir" && ./scripts/check.sh "${samples_args[@]}") > "$log_dir/samples.log" 2>&1; then
+        record "samples" pass "see ${log_dir#"$repo_root"/}/samples.log"
+    else
+        sed -n '/==== summary/,$p' "$log_dir/samples.log" | grep -E 'FAIL'
+        record "samples" FAIL "see ${log_dir#"$repo_root"/}/samples.log and $samples_dir/build-logs/"
+    fi
 fi
 
 # ---- summary ------------------------------------------------------------
