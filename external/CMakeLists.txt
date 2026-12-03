@@ -29,36 +29,19 @@ if(ALPHAENGINE_WITH_PHYSICS)
     list(APPEND alpha_sample_sources native_sample_module.cpp)
 endif()
 
-# The stock executables, games defined as any game built on the engine is
-# (see cmake/AlphaEngineGame.cmake): AlphaEngine, which opts into the
-# editor's debug overlay when the build has the editor, and AlphaEditor,
-# the standalone editor, which opens the same projects with the same
-# modules.
-# Both run the showcase when no project is named: the project.json
-# AlphaEngine has written beside it, which AlphaEditor, built into the same
-# directory, shares, is the showcase's, with its content root spelled out
-# as the source tree's content/, so a freshly built binary runs it straight
-# from the build output; the other projects under projects/ run with
-# --project projects/<name>.
-if(ALPHAENGINE_BUILD_EDITOR)
-    set(alpha_sample_overlay OVERLAY)
-else()
-    set(alpha_sample_overlay "")
-endif()
+# The stock executable, a game defined as any game built on the engine is
+# (see cmake/AlphaEngineGame.cmake). It runs the showcase when no project is
+# named: the project.json written beside it is the showcase's, with its
+# content root spelled out as the source tree's content/, so a freshly
+# built binary runs it straight from the build output; the other projects
+# under projects/ run with --project projects/<name>.
 alpha_add_game(AlphaEngine
     PROJECT ${PROJECT_SOURCE_DIR}/projects/showcase/project.json
     CONTENT ${PROJECT_SOURCE_DIR}/content
-    SOURCES ${alpha_sample_sources}
-    ${alpha_sample_overlay})
+    SOURCES ${alpha_sample_sources})
 # The engine's own warnings, which the sample is held to like the engine's
 # code.
 alpha_target_settings(AlphaEngine)
-if(ALPHAENGINE_BUILD_EDITOR)
-    alpha_add_game(AlphaEditor
-        SOURCES ${alpha_sample_sources}
-        EDITOR)
-    alpha_target_settings(AlphaEditor)
-endif()
 
 # What the demo projects run on: AlphaEngine, which links every game module.
 add_custom_target(alpha_demos)

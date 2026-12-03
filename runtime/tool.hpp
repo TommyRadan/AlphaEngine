@@ -4,9 +4,11 @@
 /**
  * @file tool.hpp
  * @brief The engine's extension points for tools: @ref runtime::tool, a
- *        layer an executable installs on the engine (the editor, its debug
- *        overlay, or any other tool), and @ref runtime::tool_context, what
- *        the engine offers it.
+ *        layer an executable installs on the engine (an editor such as
+ *        AlphaEditor, github.com/TommyRadan/AlphaEditor, or any other
+ *        tool), and @ref runtime::tool_context, what the engine offers it.
+ *        A tool builds against the engine's tools contract
+ *        (@c AlphaEngine::tools, cmake/AlphaEngineGame.cmake).
  *
  * The engine knows no tool. An executable creates its tools and hands them
  * to the engine before @ref engine::init (@ref engine::add_tool; the
@@ -115,8 +117,8 @@ namespace runtime
     };
 
     /**
-     * @brief A layer of tooling the engine drives: the editor, its debug
-     *        overlay over the game, or any other tool (see the file notes).
+     * @brief A layer of tooling the engine drives: an editor such as
+     *        AlphaEditor, or any other tool (see the file notes).
      *
      * Only @ref init and @ref shutdown must be written; every other hook
      * does nothing by default.

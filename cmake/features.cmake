@@ -21,7 +21,8 @@
 #   ALPHAENGINE_WITH_METAL      the Metal backend (metal-cpp and
 #                               SPIRV-Cross); Apple platforms only
 #   ALPHAENGINE_WITH_TOOLS      the tools in the tools configurations
-#                               (Debug and Development: the editor, ImGui,
+#                               (Debug and Development: ImGui, which a
+#                               tool such as the editor draws with,
 #                               hot reload, the validation layer, ...); off,
 #                               every configuration builds as Release does,
 #                               on the precompiled shader variants
@@ -32,7 +33,7 @@
 # script that calls into one raises a Lua error. In the shared form
 # (ALPHAENGINE_SHARED, shared_engine.cmake) the library holds, and
 # exports, only the code of the features the build has. At least one GPU
-# backend is on, and the editor needs the tools.
+# backend is on.
 #
 # A game chooses them before it adds the engine, as cache entries on the
 # command line or in a preset, or as variables of its own CMakeLists.txt:

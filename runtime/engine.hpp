@@ -181,8 +181,8 @@ namespace runtime
         }
 
         /**
-         * @brief Adds @p value to the tools the engine drives (the editor,
-         *        its debug overlay; see runtime/tool.hpp), after any added
+         * @brief Adds @p value to the tools the engine drives (an editor,
+         *        any other tool; see runtime/tool.hpp), after any added
          *        before; null adds none. Call before @ref init. The engine
          *        owns it from then on.
          */

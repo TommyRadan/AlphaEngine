@@ -6,8 +6,7 @@
 # pass / fail summary: the SPDX lines, clang-format, the build (with
 # compiler warnings as errors), clang-tidy, the unit tests when
 # the tree has them, and the headless smoke run on lavapipe with
-# validation and with synchronization validation, and the standalone
-# editor's smoke runs.
+# validation and with synchronization validation.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
 # that differ from the merge base with origin/master (committed, staged,
@@ -108,8 +107,8 @@ if [ -n "$game_dir" ]; then
     demos=0
 fi
 
-source_dirs=(core platform runtime assets rendering_engine editor app external tests)
-spdx_paths=(core platform runtime assets rendering_engine editor app external tests shaders cmake scripts CMakeLists.txt .github/workflows)
+source_dirs=(core platform runtime assets rendering_engine app external tests)
+spdx_paths=(core platform runtime assets rendering_engine app external tests shaders cmake scripts CMakeLists.txt .github/workflows)
 log_dir="$repo_root/build-logs"
 mkdir -p "$log_dir"
 
@@ -195,7 +194,7 @@ built=0
 tests_built=0
 if [ "$run_build" = 1 ]; then
     section "configure and build ($preset)"
-    targets=(AlphaEngine AlphaEditor)
+    targets=(AlphaEngine)
     [ "$demos" = 1 ] && targets+=(alpha_demos)
     if cmake --preset "$preset" "${launcher_args[@]}" -DALPHAENGINE_WARNINGS_AS_ERRORS=ON > "$log_dir/configure-$preset.log" 2>&1; then
         # grep reads the whole list: with pipefail, an early exit (grep -q) would fail ninja on a closed pipe.
@@ -230,7 +229,7 @@ if [ "$run_tidy" = 1 ]; then
         esac
     done
     if [ "$all" = 1 ]; then
-        tidy_pattern="$repo_root/(runtime|core|platform|assets|rendering_engine|editor|app|external|tests)/"
+        tidy_pattern="$repo_root/(runtime|core|platform|assets|rendering_engine|app|external|tests)/"
     elif [ ${#tidy_sources[@]} -gt 0 ]; then
         tidy_pattern=$(printf '%s\n' "${tidy_sources[@]}" | sort -u | sed 's/[.[\*^$()+?{|]/\\&/g' | paste -sd '|')
     else
@@ -243,7 +242,7 @@ if [ "$run_tidy" = 1 ]; then
     else
         run-clang-tidy-18 -p build-tidy -quiet "$tidy_pattern" > "$log_dir/tidy.log" 2>&1
         tidy_exit=$?
-        warnings=$(grep -E "^$repo_root/(runtime|core|platform|assets|rendering_engine|editor|app|external|tests)/.*(warning|error):" "$log_dir/tidy.log" | sort -u)
+        warnings=$(grep -E "^$repo_root/(runtime|core|platform|assets|rendering_engine|app|external|tests)/.*(warning|error):" "$log_dir/tidy.log" | sort -u)
         if [ "$tidy_exit" != 0 ] || [ -n "$warnings" ]; then
             echo "$warnings" | head -40
             record "clang-tidy" FAIL "see build-logs/tidy.log"
@@ -277,8 +276,7 @@ if [ "$demos" = 1 ]; then
         [ "$name" = showcase ] || [ ! -f "$dir/project.json" ] || demo_projects+=("$name")
     done
 fi
-# The executable a smoke run starts: AlphaEngine, AlphaEditor for the standalone editor's runs
-# (smoke_binary=AlphaEditor smoke ...), both in Binaries/, or the game's for --game.
+# The executable a smoke run starts: AlphaEngine, in Binaries/, or the game's for --game.
 smoke_binary=AlphaEngine
 [ -n "$game_dir" ] && smoke_binary=$game_binary
 binary_path() { case $1 in /*) echo "$1" ;; *) echo "./Binaries/$1" ;; esac; }
@@ -331,20 +329,6 @@ elif [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
     smoke "smoke (async compute, sync)" "$log_dir/smoke-async.log" "$demo_frames" -- \
         VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT ALPHAENGINE_ASYNC_COMPUTE=on
-    # The standalone editor on the default project, with validation and with synchronization validation.
-    smoke_binary=AlphaEditor smoke "smoke editor" "$log_dir/smoke-editor.log" "$frames" --
-    smoke_binary=AlphaEditor smoke "smoke editor (sync)" "$log_dir/smoke-editor-sync.log" "$demo_frames" -- \
-        VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-    # Play mode: the editor presses Play, Pause, Step, Resume and Stop on fixed frames, twice over, on the default
-    # project (played in place) and on crate (a scene file, played as a copy).
-    smoke_binary=AlphaEditor smoke "smoke editor play" "$log_dir/smoke-editor-play.log" "$demo_frames" -- \
-        ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1
-    smoke_binary=AlphaEditor smoke "smoke editor play crate" "$log_dir/smoke-editor-play-crate.log" "$demo_frames" \
-        crate -- ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1
-    # The Assets panel: the editor renders the models' thumbnails off-screen, shows the textures', places the crate
-    # model in the scene and undoes it, with synchronization validation.
-    smoke_binary=AlphaEditor smoke "smoke editor assets" "$log_dir/smoke-editor-assets.log" "$demo_frames" -- \
-        VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT ALPHAENGINE_EDITOR_ASSET_REHEARSAL=1
     # A game whose content is its startup scene and a script making a label that names no font, which draws with
     # the engine's built-in font (engine:/, assets/engine_content.hpp).
     smoke "smoke minimal game" "$log_dir/smoke-minimal-game.log" "$demo_frames" \
