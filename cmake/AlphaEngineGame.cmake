@@ -2,8 +2,10 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 # alpha_add_game(), the executable of a game built on the engine. The root
-# CMakeLists.txt includes this file, so a game that adds the engine with
-# add_subdirectory() calls it from its own CMakeLists.txt:
+# CMakeLists.txt includes this file, and so does an installed package's
+# AlphaEngineConfig.cmake (cmake/install_package.cmake), so a game that
+# adds the engine with add_subdirectory() or finds it with
+# find_package(AlphaEngine) calls it from its own CMakeLists.txt:
 #
 #   add_subdirectory(alpha)
 #   alpha_add_game(MyGame
@@ -44,7 +46,8 @@
 # - The game's sources include the engine through its public API alone,
 #   the <alpha/...> headers: before they compile, the include check
 #   (module_includes.cmake) fails the build on any other header of the
-#   engine's source tree they include.
+#   engine's source tree they include. An installed package holds no other
+#   header of the engine, so there is nothing to check.
 # - project.json is written beside the executable: a copy of PROJECT with
 #   its content root spelled out as the absolute path of CONTENT (a
 #   directory relative to the calling CMakeLists.txt; the content root
@@ -129,7 +132,7 @@ function(_alpha_add_shader_table name game_variants content_root editor)
     if(editor)
         return()
     endif()
-    get_filename_component(engine_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" DIRECTORY)
+    get_property(table_include GLOBAL PROPERTY ALPHAENGINE_SHADER_TABLE_INCLUDE_DIR)
     get_property(tools GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED)
     get_property(engine_variants GLOBAL PROPERTY ALPHAENGINE_SHADER_VARIANTS)
     set(directory "${CMAKE_CURRENT_BINARY_DIR}/${name}_shaders")
@@ -144,9 +147,9 @@ function(_alpha_add_shader_table name game_variants content_root editor)
     endif()
     add_custom_command(
         OUTPUT "${table}"
-        COMMAND alpha_shaderc $<${tools}:--empty> ${content_arguments}
+        COMMAND AlphaEngine::shaderc $<${tools}:--empty> ${content_arguments}
             --depfile "${directory}/precompiled_shaders_$<CONFIG>.d" ${manifests} "${table}"
-        DEPENDS alpha_shaderc ${manifests}
+        DEPENDS AlphaEngine::shaderc ${manifests}
         DEPFILE "${directory}/precompiled_shaders_$<CONFIG>.d"
         COMMENT "Compiling the shader variants of ${name}"
         VERBATIM
@@ -157,7 +160,7 @@ function(_alpha_add_shader_table name game_variants content_root editor)
     # name (the source needs std::size), libc++ under Clang, and the
     # engine's export macros, which import set_precompiled_shaders from the
     # shared engine.
-    target_include_directories(${name}_shader_table PRIVATE "${engine_root}")
+    target_include_directories(${name}_shader_table PRIVATE "${table_include}")
     target_link_libraries(${name}_shader_table PRIVATE AlphaEngine::Engine)
     target_sources(${name} PRIVATE $<TARGET_OBJECTS:${name}_shader_table>)
 endfunction()
@@ -179,7 +182,7 @@ function(alpha_add_game name)
     if(runner_options GREATER 1)
         message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY, EDITOR and NO_MAIN exclude each other")
     endif()
-    if((arg_OVERLAY OR arg_EDITOR) AND NOT TARGET alpha_editor)
+    if((arg_OVERLAY OR arg_EDITOR) AND NOT TARGET AlphaEngine::overlay_runner)
         message(FATAL_ERROR "alpha_add_game(${name}): OVERLAY and EDITOR need the editor, which this build of "
             "the engine does not have (ALPHAENGINE_BUILD_EDITOR)")
     endif()
@@ -189,9 +192,6 @@ function(alpha_add_game name)
     if(DEFINED arg_MIN_VERSION)
         alpha_require_engine_version(${arg_MIN_VERSION})
     endif()
-
-    # The engine's source tree, the directory above this file's.
-    get_filename_component(engine_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" DIRECTORY)
 
     # The project file, with its content root made absolute.
     set(content_root "")
@@ -277,39 +277,48 @@ void app::register_modules(application& /*application*/) {}
     target_link_libraries(${name} PRIVATE AlphaEngine::Engine)
     _alpha_add_shader_table(${name} "${game_variants}" "${content_root}" ${arg_EDITOR})
     if(arg_OVERLAY)
-        target_link_libraries(${name} PRIVATE alpha_overlay_runner)
+        target_link_libraries(${name} PRIVATE AlphaEngine::overlay_runner)
     elseif(arg_EDITOR)
-        target_link_libraries(${name} PRIVATE alpha_editor_runner)
+        target_link_libraries(${name} PRIVATE AlphaEngine::editor_runner)
     elseif(NOT arg_NO_MAIN)
-        target_link_libraries(${name} PRIVATE alpha_runner)
+        target_link_libraries(${name} PRIVATE AlphaEngine::runner)
     endif()
-    # A build of the game builds the tool that cooks its content.
-    add_dependencies(${name} alpha_cook)
+    # A build of the game builds the tool that cooks its content (an
+    # installed package's is built already).
+    if(TARGET alpha_cook)
+        add_dependencies(${name} alpha_cook)
+    endif()
 
     if(NOT WIN32)
         set_target_properties(${name} PROPERTIES ENABLE_EXPORTS ON)
     endif()
     if(MSVC)
-        target_sources(${name} PRIVATE "${engine_root}/platform/windows/alpha_engine.manifest")
+        get_property(manifest GLOBAL PROPERTY ALPHAENGINE_WINDOWS_MANIFEST)
+        target_sources(${name} PRIVATE "${manifest}")
     endif()
     get_property(lto GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED)
     if(lto)
         set_property(TARGET ${name} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
     endif()
 
-    # The include check: the public API, and of the engine's source tree
-    # the game's own directories, should the game live inside it.
-    set(include_only app/include/alpha)
-    foreach(source IN LISTS sources)
-        cmake_path(IS_PREFIX engine_root "${source}" NORMALIZE inside)
-        if(inside)
-            get_filename_component(directory "${source}" DIRECTORY)
-            file(RELATIVE_PATH directory "${engine_root}" "${directory}")
-            list(APPEND include_only "${directory}")
-        endif()
-    endforeach()
-    list(REMOVE_DUPLICATES include_only)
-    alpha_add_include_check(${name} VISIBLE ${name} alpha_app INCLUDE_ONLY ${include_only})
+    # The include check, in a build from the engine's sources: the public
+    # API, and of the engine's source tree the game's own directories,
+    # should the game live inside it.
+    if(COMMAND alpha_add_include_check)
+        # The engine's source tree, the directory above this file's.
+        get_filename_component(engine_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" DIRECTORY)
+        set(include_only app/include/alpha)
+        foreach(source IN LISTS sources)
+            cmake_path(IS_PREFIX engine_root "${source}" NORMALIZE inside)
+            if(inside)
+                get_filename_component(directory "${source}" DIRECTORY)
+                file(RELATIVE_PATH directory "${engine_root}" "${directory}")
+                list(APPEND include_only "${directory}")
+            endif()
+        endforeach()
+        list(REMOVE_DUPLICATES include_only)
+        alpha_add_include_check(${name} VISIBLE ${name} alpha_app INCLUDE_ONLY ${include_only})
+    endif()
 
     # The project file beside the executable, and a copy of it the
     # packaging (alpha_package_game(), cmake/packaging.cmake) cooks from,
@@ -343,10 +352,10 @@ void app::register_modules(application& /*application*/) {}
                 "${ALPHAENGINE_VALIDATION_LAYER_MANIFEST}" "${ALPHAENGINE_VALIDATION_LAYER_LIBRARY}"
                 "$<TARGET_FILE_DIR:${name}>")
     endif()
-    if(WIN32 AND TARGET alpha_engine_shared)
+    if(WIN32 AND TARGET AlphaEngine::engine_shared)
         list(APPEND commands
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:alpha_engine_shared>" "$<TARGET_FILE_DIR:${name}>")
+                "$<TARGET_FILE:AlphaEngine::engine_shared>" "$<TARGET_FILE_DIR:${name}>")
     endif()
     if(commands)
         add_custom_command(TARGET ${name} POST_BUILD ${commands} VERBATIM)
