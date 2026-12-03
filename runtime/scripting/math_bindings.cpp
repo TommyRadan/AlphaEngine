@@ -59,11 +59,15 @@ namespace
     template<typename V>
     void bind_vector(sol::usertype<V>& type)
     {
-        type["dot"] = [](const V& a, const V& b) { return math::dot(a, b); };
-        type["length"] = [](const V& value) { return math::length(value); };
-        type["normalize"] = [](const V& value) { return math::normalize(value); };
-        type["distance"] = [](const V& a, const V& b) { return math::distance(a, b); };
-        type["lerp"] = [](const V& a, const V& b, float t) { return math::lerp(a, b, t); };
+        lua_State* lua = type.lua_state();
+        type["dot"] = runtime::scripting::function_member(lua, [](const V& a, const V& b) { return math::dot(a, b); });
+        type["length"] = runtime::scripting::function_member(lua, [](const V& value) { return math::length(value); });
+        type["normalize"] =
+            runtime::scripting::function_member(lua, [](const V& value) { return math::normalize(value); });
+        type["distance"] =
+            runtime::scripting::function_member(lua, [](const V& a, const V& b) { return math::distance(a, b); });
+        type["lerp"] = runtime::scripting::function_member(
+            lua, [](const V& a, const V& b, float t) { return math::lerp(a, b, t); });
         type[sol::meta_function::addition] = [](const V& a, const V& b) { return a + b; };
         type[sol::meta_function::subtraction] = [](const V& a, const V& b) { return a - b; };
         type[sol::meta_function::unary_minus] = [](const V& value) { return -value; };
@@ -79,7 +83,7 @@ namespace
                                         [](float scalar) { return vec2{scalar}; },
                                         [](float x, float y) { return vec2{x, y}; });
         sol::usertype<vec2> type = lua.new_usertype<vec2>("vec2", sol::call_constructor, construct);
-        type["new"] = construct;
+        type["new"] = runtime::scripting::function_member(type.lua_state(), construct);
         type["x"] = component<vec2, &vec2::x>();
         type["y"] = component<vec2, &vec2::y>();
         bind_vector(type);
@@ -97,15 +101,17 @@ namespace
                                         [](float scalar) { return vec3{scalar}; },
                                         [](float x, float y, float z) { return vec3{x, y, z}; });
         sol::usertype<vec3> type = lua.new_usertype<vec3>("vec3", sol::call_constructor, construct);
-        type["new"] = construct;
+        type["new"] = runtime::scripting::function_member(type.lua_state(), construct);
         type["x"] = component<vec3, &vec3::x>();
         type["y"] = component<vec3, &vec3::y>();
         type["z"] = component<vec3, &vec3::z>();
         bind_vector(type);
-        type["cross"] = [](const vec3& a, const vec3& b) { return math::cross(a, b); };
-        type["world_up"] = [] { return math::world_up; };
-        type["world_forward"] = [] { return math::world_forward; };
-        type["world_right"] = [] { return math::world_right; };
+        type["cross"] = runtime::scripting::function_member(
+            type.lua_state(), [](const vec3& a, const vec3& b) { return math::cross(a, b); });
+        type["world_up"] = runtime::scripting::function_member(type.lua_state(), [] { return math::world_up; });
+        type["world_forward"] =
+            runtime::scripting::function_member(type.lua_state(), [] { return math::world_forward; });
+        type["world_right"] = runtime::scripting::function_member(type.lua_state(), [] { return math::world_right; });
         type[sol::meta_function::multiplication] =
             sol::overload([](const vec3& a, const vec3& b) { return a * b; },
                           [](const vec3& value, float scalar) { return value * scalar; },
@@ -123,7 +129,7 @@ namespace
                                         [](const vec3& xyz, float w) { return vec4{xyz, w}; },
                                         [](float x, float y, float z, float w) { return vec4{x, y, z, w}; });
         sol::usertype<vec4> type = lua.new_usertype<vec4>("vec4", sol::call_constructor, construct);
-        type["new"] = construct;
+        type["new"] = runtime::scripting::function_member(type.lua_state(), construct);
         type["x"] = component<vec4, &vec4::x>();
         type["y"] = component<vec4, &vec4::y>();
         type["z"] = component<vec4, &vec4::z>();
@@ -145,24 +151,35 @@ namespace
         auto construct =
             sol::factories([] { return quat{}; }, [](float w, float x, float y, float z) { return quat{w, x, y, z}; });
         sol::usertype<quat> type = lua.new_usertype<quat>("quat", sol::call_constructor, construct);
-        type["new"] = construct;
+        type["new"] = runtime::scripting::function_member(type.lua_state(), construct);
         type["w"] = component<quat, &quat::w>();
         type["x"] = component<quat, &quat::x>();
         type["y"] = component<quat, &quat::y>();
         type["z"] = component<quat, &quat::z>();
-        type["from_euler"] = [](const vec3& euler_radians) { return math::quat_from_euler(euler_radians); };
-        type["look_at"] =
+        type["from_euler"] = runtime::scripting::function_member(
+            type.lua_state(), [](const vec3& euler_radians) { return math::quat_from_euler(euler_radians); });
+        type["look_at"] = runtime::scripting::function_member(
+            type.lua_state(),
             sol::overload([](const vec3& direction) { return math::quat_look_at(direction, math::world_up); },
-                          [](const vec3& direction, const vec3& up) { return math::quat_look_at(direction, up); });
-        type["from_basis"] = [](const vec3& x_axis, const vec3& y_axis, const vec3& z_axis)
-        { return math::quat_from_basis(x_axis, y_axis, z_axis); };
-        type["euler"] = [](const quat& rotation) { return math::euler_from_quat(rotation); };
-        type["normalize"] = [](const quat& rotation) { return math::normalize(rotation); };
-        type["inverse"] = [](const quat& rotation) { return math::inverse(rotation); };
-        type["dot"] = [](const quat& a, const quat& b) { return math::dot(a, b); };
-        type["slerp"] = [](const quat& a, const quat& b, float t) { return math::slerp(a, b, t); };
-        type["nlerp"] = [](const quat& a, const quat& b, float t) { return math::nlerp(a, b, t); };
-        type["to_mat4"] = [](const quat& rotation) { return math::to_mat4(rotation); };
+                          [](const vec3& direction, const vec3& up) { return math::quat_look_at(direction, up); }));
+        type["from_basis"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const vec3& x_axis, const vec3& y_axis, const vec3& z_axis)
+                                                { return math::quat_from_basis(x_axis, y_axis, z_axis); });
+        type["euler"] = runtime::scripting::function_member(
+            type.lua_state(), [](const quat& rotation) { return math::euler_from_quat(rotation); });
+        type["normalize"] = runtime::scripting::function_member(
+            type.lua_state(), [](const quat& rotation) { return math::normalize(rotation); });
+        type["inverse"] = runtime::scripting::function_member(
+            type.lua_state(), [](const quat& rotation) { return math::inverse(rotation); });
+        type["dot"] = runtime::scripting::function_member(type.lua_state(),
+                                                          [](const quat& a, const quat& b) { return math::dot(a, b); });
+        type["slerp"] = runtime::scripting::function_member(
+            type.lua_state(), [](const quat& a, const quat& b, float t) { return math::slerp(a, b, t); });
+        type["nlerp"] = runtime::scripting::function_member(
+            type.lua_state(), [](const quat& a, const quat& b, float t) { return math::nlerp(a, b, t); });
+        type["to_mat4"] = runtime::scripting::function_member(
+            type.lua_state(), [](const quat& rotation) { return math::to_mat4(rotation); });
         type[sol::meta_function::multiplication] =
             sol::overload([](const quat& a, const quat& b) { return a * b; },
                           [](const quat& rotation, const vec3& value) { return rotation * value; },
@@ -194,26 +211,40 @@ namespace
         using math::vec4;
         auto construct = sol::factories([] { return mat4{}; }, [](float diagonal) { return mat4{diagonal}; });
         sol::usertype<mat4> type = lua.new_usertype<mat4>("mat4", sol::call_constructor, construct);
-        type["new"] = construct;
-        type["get"] = [](const mat4& matrix, int column, int row) { return matrix.m[element(column, row)]; };
-        type["set"] = [](mat4& matrix, int column, int row, float value) { matrix.m[element(column, row)] = value; };
-        type["translate"] =
+        type["new"] = runtime::scripting::function_member(type.lua_state(), construct);
+        type["get"] = runtime::scripting::function_member(
+            type.lua_state(), [](const mat4& matrix, int column, int row) { return matrix.m[element(column, row)]; });
+        type["set"] = runtime::scripting::function_member(type.lua_state(),
+                                                          [](mat4& matrix, int column, int row, float value)
+                                                          { matrix.m[element(column, row)] = value; });
+        type["translate"] = runtime::scripting::function_member(
+            type.lua_state(),
             sol::overload([](const vec3& offset) { return math::translate(offset); },
-                          [](const mat4& matrix, const vec3& offset) { return math::translate(matrix, offset); });
-        type["rotate"] = sol::overload([](float angle, const vec3& axis) { return math::rotate(angle, axis); },
-                                       [](const mat4& matrix, float angle, const vec3& axis)
-                                       { return math::rotate(matrix, angle, axis); });
-        type["scale"] =
+                          [](const mat4& matrix, const vec3& offset) { return math::translate(matrix, offset); }));
+        type["rotate"] = runtime::scripting::function_member(
+            type.lua_state(),
+            sol::overload([](float angle, const vec3& axis) { return math::rotate(angle, axis); },
+                          [](const mat4& matrix, float angle, const vec3& axis)
+                          { return math::rotate(matrix, angle, axis); }));
+        type["scale"] = runtime::scripting::function_member(
+            type.lua_state(),
             sol::overload([](const vec3& factors) { return math::scale(factors); },
-                          [](const mat4& matrix, const vec3& factors) { return math::scale(matrix, factors); });
-        type["look_at"] = [](const vec3& eye, const vec3& center, const vec3& up)
-        { return math::look_at(eye, center, up); };
-        type["perspective"] = [](float fov_y, float aspect, float near_z, float far_z)
-        { return math::perspective(fov_y, aspect, near_z, far_z); };
-        type["ortho"] = [](float left, float right, float bottom, float top, float near_z, float far_z)
-        { return math::ortho(left, right, bottom, top, near_z, far_z); };
-        type["inverse"] = [](const mat4& matrix) { return math::inverse(matrix); };
-        type["transpose"] = [](const mat4& matrix) { return math::transpose(matrix); };
+                          [](const mat4& matrix, const vec3& factors) { return math::scale(matrix, factors); }));
+        type["look_at"] = runtime::scripting::function_member(type.lua_state(),
+                                                              [](const vec3& eye, const vec3& center, const vec3& up)
+                                                              { return math::look_at(eye, center, up); });
+        type["perspective"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](float fov_y, float aspect, float near_z, float far_z)
+                                                { return math::perspective(fov_y, aspect, near_z, far_z); });
+        type["ortho"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](float left, float right, float bottom, float top, float near_z, float far_z)
+            { return math::ortho(left, right, bottom, top, near_z, far_z); });
+        type["inverse"] = runtime::scripting::function_member(type.lua_state(),
+                                                              [](const mat4& matrix) { return math::inverse(matrix); });
+        type["transpose"] = runtime::scripting::function_member(
+            type.lua_state(), [](const mat4& matrix) { return math::transpose(matrix); });
         type[sol::meta_function::multiplication] =
             sol::overload([](const mat4& a, const mat4& b) { return a * b; },
                           [](const mat4& matrix, const vec4& value) { return matrix * value; });

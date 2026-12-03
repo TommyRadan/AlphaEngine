@@ -36,6 +36,7 @@ extern "C"
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <core/guid.hpp>
@@ -255,6 +256,26 @@ namespace runtime
 
         /** @brief A copy of @p value that shares nothing mutable with it (a vector is copied, not aliased). */
         sol::object copy_value(const sol::state_view& lua, const sol::object& value);
+
+        /**
+         * @brief A function member of a usertype (a method, or a function the type's table offers, such as
+         *        @c vec3.cross): @p function made into a Lua function once, which every lookup of the member hands
+         *        out, as a read-only property.
+         *
+         * sol2 makes a new closure each time a script looks up a function bound to a usertype directly, so
+         * @c v:length() or @c vec3.cross(a, b) would allocate on every call; a member bound through this helper
+         * allocates nothing to be looked up. Being read-only, it also refuses an assignment through a value
+         * (@c v.length = 1), which would otherwise replace it for every value of the type. @p lua is the state
+         * the usertype lives in (@c type.lua_state()). The function is pushed as a function, never as a userdata
+         * of its type: sol2 names a callable userdata's metatable after its type, which two lambdas of one
+         * signature in one function share, so they would both call the first.
+         */
+        template<typename F>
+        auto function_member(lua_State* lua, F&& function)
+        {
+            sol::object made = sol::make_object(lua, sol::as_function(std::forward<F>(function)));
+            return sol::readonly_property([made] { return made; });
+        }
 
         /** @brief Registers the math types: vec2, vec3, vec4, quat, mat4. */
         void bind_math(sol::state& lua);

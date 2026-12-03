@@ -193,11 +193,13 @@ namespace
     void bind_component_type(sol::table& types)
     {
         sol::usertype<component_ref> type = types.new_usertype<component_ref>("component", sol::no_constructor);
-        type["valid"] = [](const component_ref& self)
-        {
-            runtime::node* target = self.owner.get();
-            return target != nullptr && self.type->find(*target) != nullptr;
-        };
+        type["valid"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const component_ref& self)
+                                                {
+                                                    runtime::node* target = self.owner.get();
+                                                    return target != nullptr && self.type->find(*target) != nullptr;
+                                                });
         type["type"] = sol::readonly_property([](const component_ref& self) { return self.type->name; });
         type["node"] = sol::readonly_property([](const component_ref& self) { return self.owner; });
         type[sol::meta_function::index] =
@@ -489,105 +491,115 @@ void runtime::scripting::bind_components(sol::state& lua, sol::table& types)
 
 void runtime::scripting::bind_node_components(sol::usertype<node_ref>& type)
 {
-    type["add_component"] = [](const node_ref& self, const std::string& name, sol::optional<sol::table> fields)
-    {
-        runtime::node& target = self.resolve();
-        const type_info& component = component_type(name);
-        if (component.find(target) != nullptr)
+    type["add_component"] = runtime::scripting::function_member(
+        type.lua_state(),
+        [](const node_ref& self, const std::string& name, sol::optional<sol::table> fields)
         {
-            raise("node '" + label(target) + "' already has a " + name +
-                  "; get it with get_component, or remove it first");
-        }
-        const engine_services* services = runtime::services_of(target);
-        // A mesh may be given a material instance a script made, which no field can carry: the other fields
-        // are applied, then the mesh is given the instance, before it attaches.
-        std::optional<material_handle> material;
-        sol::optional<sol::table> applied = fields;
-        if (fields && name == "mesh")
-        {
-            const sol::object given = fields->get<sol::object>("material");
-            if (given.is<material_handle>())
+            runtime::node& target = self.resolve();
+            const type_info& component = component_type(name);
+            if (component.find(target) != nullptr)
             {
-                material = given.as<material_handle>();
-                sol::table rest = sol::state_view{fields->lua_state()}.create_table();
-                for (const auto& [key, value] : *fields)
+                raise("node '" + label(target) + "' already has a " + name +
+                      "; get it with get_component, or remove it first");
+            }
+            const engine_services* services = runtime::services_of(target);
+            // A mesh may be given a material instance a script made, which no field can carry: the other fields
+            // are applied, then the mesh is given the instance, before it attaches.
+            std::optional<material_handle> material;
+            sol::optional<sol::table> applied = fields;
+            if (fields && name == "mesh")
+            {
+                const sol::object given = fields->get<sol::object>("material");
+                if (given.is<material_handle>())
                 {
-                    if (!(key.get_type() == sol::type::string && key.as<std::string>() == "material"))
+                    material = given.as<material_handle>();
+                    sol::table rest = sol::state_view{fields->lua_state()}.create_table();
+                    for (const auto& [key, value] : *fields)
                     {
-                        rest.set(key, value);
+                        if (!(key.get_type() == sol::type::string && key.as<std::string>() == "material"))
+                        {
+                            rest.set(key, value);
+                        }
                     }
+                    applied = rest;
                 }
-                applied = rest;
             }
-        }
-        const bool attached = component.attach(target,
-                                               [&](void* object)
-                                               {
-                                                   if (applied)
+            const bool attached = component.attach(target,
+                                                   [&](void* object)
                                                    {
-                                                       apply_fields(component, object, *applied, services);
-                                                   }
-                                                   if (material)
-                                                   {
-                                                       give_mesh_material(object, *material);
-                                                   }
-                                                   return true;
-                                               });
-        if (!attached || component.find(target) == nullptr)
-        {
-            raise("a " + name + " could not be added to node '" + label(target) + "'");
-        }
-        return component_ref{self, &component};
-    };
-    type["get_component"] = [](const node_ref& self, const std::string& name) -> sol::optional<component_ref>
-    {
-        const type_info& component = component_type(name);
-        if (component.find(self.resolve()) == nullptr)
-        {
-            return sol::nullopt;
-        }
-        return component_ref{self, &component};
-    };
-    type["has_component"] = [](const node_ref& self, const std::string& name)
-    { return component_type(name).find(self.resolve()) != nullptr; };
-    // Waits for the walk to finish when called from inside one, as the native deferred removal does.
-    type["remove_component"] = [](const node_ref& self, const std::string& name)
-    {
-        runtime::node& target = self.resolve();
-        const type_info& component = component_type(name);
-        if (component.find(target) == nullptr)
-        {
-            return false;
-        }
-        runtime::scene* scene = target.scene();
-        if (scene != nullptr && scene->is_traversing())
-        {
-            scene->defer(
-                [handle = self.handle, &component]
-                {
-                    if (runtime::node* still = handle.get())
-                    {
-                        component.remove(*still);
-                    }
-                });
-        }
-        else
-        {
-            component.remove(target);
-        }
-        return true;
-    };
-    type["components"] = [](const node_ref& self)
-    {
-        runtime::node& target = self.resolve();
-        std::vector<std::string> names;
-        for (const type_info* component : runtime::default_type_registry().types())
-        {
-            if (component->category == type_category::component && component->find(target) != nullptr)
+                                                       if (applied)
+                                                       {
+                                                           apply_fields(component, object, *applied, services);
+                                                       }
+                                                       if (material)
+                                                       {
+                                                           give_mesh_material(object, *material);
+                                                       }
+                                                       return true;
+                                                   });
+            if (!attached || component.find(target) == nullptr)
             {
-                names.push_back(component->name);
+                raise("a " + name + " could not be added to node '" + label(target) + "'");
             }
-        }
-        return sol::as_table(std::move(names));
-    };
+            return component_ref{self, &component};
+        });
+    type["get_component"] = runtime::scripting::function_member(
+        type.lua_state(),
+        [](const node_ref& self, const std::string& name) -> sol::optional<component_ref>
+        {
+            const type_info& component = component_type(name);
+            if (component.find(self.resolve()) == nullptr)
+            {
+                return sol::nullopt;
+            }
+            return component_ref{self, &component};
+        });
+    type["has_component"] =
+        runtime::scripting::function_member(type.lua_state(),
+                                            [](const node_ref& self, const std::string& name)
+                                            { return component_type(name).find(self.resolve()) != nullptr; });
+    // Waits for the walk to finish when called from inside one, as the native deferred removal does.
+    type["remove_component"] =
+        runtime::scripting::function_member(type.lua_state(),
+                                            [](const node_ref& self, const std::string& name)
+                                            {
+                                                runtime::node& target = self.resolve();
+                                                const type_info& component = component_type(name);
+                                                if (component.find(target) == nullptr)
+                                                {
+                                                    return false;
+                                                }
+                                                runtime::scene* scene = target.scene();
+                                                if (scene != nullptr && scene->is_traversing())
+                                                {
+                                                    scene->defer(
+                                                        [handle = self.handle, &component]
+                                                        {
+                                                            if (runtime::node* still = handle.get())
+                                                            {
+                                                                component.remove(*still);
+                                                            }
+                                                        });
+                                                }
+                                                else
+                                                {
+                                                    component.remove(target);
+                                                }
+                                                return true;
+                                            });
+    type["components"] = runtime::scripting::function_member(
+        type.lua_state(),
+        [](const node_ref& self)
+        {
+            runtime::node& target = self.resolve();
+            std::vector<std::string> names;
+            for (const type_info* component : runtime::default_type_registry().types())
+            {
+                if (component->category == type_category::component && component->find(target) != nullptr)
+                {
+                    names.push_back(component->name);
+                }
+            }
+            return sol::as_table(std::move(names));
+        });
 }

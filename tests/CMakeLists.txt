@@ -115,6 +115,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         runtime/behavior_tests.cpp
         runtime/camera_cut_tests.cpp
         runtime/script_debugger_tests.cpp
+        runtime/script_memory_tests.cpp
     )
 endif()
 # The Lua API's tests and the reflection tests cover the physics, audio and
