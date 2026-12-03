@@ -1553,7 +1553,13 @@ jobs:
   # Linux (GCC, Clang + libc++), Windows (MSVC with Ninja and with the
   # Visual Studio generator) and macOS (Apple Clang); on each OS one entry
   # builds the games against the shared engine (ALPHAENGINE_SHARED) and
-  # checks that their executables load it.
+  # checks that their executables load it. The entries build the engine
+  # with different feature sets (cmake/features.cmake): without physics and
+  # audio (Linux GCC, static and shared); without physics, audio and Lua
+  # scripting, which leaves the Lua game out (Linux Clang); on Direct3D 12
+  # alone, without Vulkan, physics or audio (Windows Ninja); and with every
+  # feature (the others). On Linux a step checks that the executables, and
+  # the shared engine, hold nothing of a feature the build leaves out.
   # ---------------------------------------------------------------------------
   consumer:
     name: consumer (${{ matrix.name }})
@@ -1565,21 +1571,36 @@ jobs:
           - name: linux-gcc
             os: ubuntu-24.04
             generator: Ninja
-            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+            cmake_args: >-
+              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF
             launcher: xvfb-run -a
+            games: lua native
+            # Jolt's namespace, the mixer and its SDL device.
+            absent_symbols: "JPH:: core::audio platform::sdl_audio"
           - name: linux-clang
             os: ubuntu-24.04
             generator: Ninja
             # The whole tree on libc++, as in build-linux: the fetched C++
             # dependencies take CMAKE_CXX_FLAGS, the engine's targets and
             # the game's executable add -stdlib=libc++ themselves.
-            cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
+            cmake_args: >-
+              -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
+              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF -DALPHAENGINE_WITH_SCRIPTING=OFF
             launcher: xvfb-run -a
+            # The Lua game needs scripting, which this build leaves out.
+            games: native
+            # Jolt's namespace, the mixer and its SDL device, Lua and sol2.
+            absent_symbols: "JPH:: core::audio platform::sdl_audio lua_newstate sol::"
           - name: windows-msvc-ninja
             os: windows-latest
             generator: Ninja
-            cmake_args: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
-            run_args: --backend d3d12 --d3d12-adapter warp
+            cmake_args: >-
+              -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF -DALPHAENGINE_WITH_VULKAN=OFF
+            # Direct3D 12 is the only backend, and the default: no --backend.
+            run_args: --d3d12-adapter warp
+            games: lua native
           - name: windows-msvc-vs
             os: windows-latest
             # No -G: CMake's default generator on Windows is the newest
@@ -1590,32 +1611,40 @@ jobs:
             # executables in a directory of its own.
             configuration_dir: Release/
             run_args: --backend d3d12 --d3d12-adapter warp
+            games: lua native
           - name: macos
             os: macos-15
             generator: Ninja
             cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
             run_args: --backend metal
+            games: lua native
           # The same games against the shared engine (ALPHAENGINE_SHARED):
           # each executable loads AlphaEngine.dll / libAlphaEngine.so /
           # libAlphaEngine.dylib.
           - name: linux-gcc-shared
             os: ubuntu-24.04
             generator: Ninja
-            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DALPHAENGINE_SHARED=ON
+            cmake_args: >-
+              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DALPHAENGINE_SHARED=ON
+              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF
             launcher: xvfb-run -a
             shared: true
+            games: lua native
+            absent_symbols: "JPH:: core::audio platform::sdl_audio"
           - name: windows-msvc-ninja-shared
             os: windows-latest
             generator: Ninja
             cmake_args: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DALPHAENGINE_SHARED=ON
             run_args: --backend d3d12 --d3d12-adapter warp
             shared: true
+            games: lua native
           - name: macos-shared
             os: macos-15
             generator: Ninja
             cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DALPHAENGINE_SHARED=ON
             run_args: --backend metal
             shared: true
+            games: lua native
     env:
       VULKAN_SDK_VERSION: "1.3.296.0"
       # Linux runs on Mesa's lavapipe, the runner having no GPU; Vulkan is
@@ -1740,7 +1769,7 @@ jobs:
           if [ "${RUNNER_OS}" = "Windows" ]; then
             suffix=".exe"
           fi
-          for game in lua native; do
+          for game in ${{ matrix.games }}; do
             directory="build-consumer/bin/${game}_game/${{ matrix.configuration_dir }}"
             test -f "${directory}/project.json"
             ${{ matrix.launcher }} "${directory}/alpha_consumer_${game}${suffix}" ${{ matrix.run_args }} \
@@ -1748,24 +1777,38 @@ jobs:
           done
           # The Lua game's label names no font, so it draws with the engine's
           # built-in one, which the game's content does not hold.
-          grep -q 'Loaded font "engine:/fonts/DejaVuSans-ascii.ttf"' consumer-lua.log
+          if [ -f consumer-lua.log ]; then
+            grep -q 'Loaded font "engine:/fonts/DejaVuSans-ascii.ttf"' consumer-lua.log
+          fi
           if [ -e Binaries ]; then
             echo "The subproject build wrote to the engine's Binaries/" >&2
             exit 1
           fi
 
       # A game that asks for none of the editor's tools links no editor
-      # code: no symbol of the editor's namespace is in its executable.
-      - name: Check the games link no editor code (Linux)
+      # code: no symbol of the editor's namespace is in its executable (or
+      # in the shared engine it loads); nor anything of a feature its
+      # engine leaves out.
+      - name: Check the games link no editor code, nor a left-out feature (Linux)
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          for game in lua native; do
-            executable="build-consumer/bin/${game}_game/alpha_consumer_${game}"
-            if nm -C "${executable}" | grep -E ' editor::' ; then
-              echo "${executable} links editor code" >&2
-              exit 1
-            fi
+          binaries=()
+          for game in ${{ matrix.games }}; do
+            binaries+=("build-consumer/bin/${game}_game/alpha_consumer_${game}")
+          done
+          if [ "${{ matrix.shared }}" = "true" ]; then
+            binaries+=("$(find build-consumer -name 'libAlphaEngine.so' | head -1)")
+          fi
+          for binary in "${binaries[@]}"; do
+            symbols=$(nm -C "${binary}")
+            for pattern in " editor::" ${{ matrix.absent_symbols }}; do
+              if grep -F -- "${pattern}" <<< "${symbols}" | head -5 | grep . ; then
+                echo "${binary} links '${pattern}'" >&2
+                exit 1
+              fi
+            done
+            size "${binary}"
           done
 
       # The shared entries' games load the engine as a shared library (on
@@ -1776,7 +1819,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for game in lua native; do
+          for game in ${{ matrix.games }}; do
             directory="build-consumer/bin/${game}_game/${{ matrix.configuration_dir }}"
             case "${RUNNER_OS}" in
               Linux) ldd "${directory}/alpha_consumer_${game}" | grep 'libAlphaEngine\.so => ' ;;
