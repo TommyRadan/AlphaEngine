@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/lighting/light.hpp>
 
@@ -11,7 +12,7 @@ namespace rendering_engine
     // Omni-directional light radiating from a point and falling off with
     // distance. The point is its owner's world position (see
     // @ref place_light).
-    struct point_light : light
+    struct ALPHA_API point_light : light
     {
         point_light();
 

@@ -16,6 +16,7 @@
 #include <span>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 #include <rendering_engine/ui_clip.hpp>
@@ -55,7 +56,7 @@ namespace rendering_engine
      * groups; a proxy's quads are uploaded again only when its revision
      * moved, and its resources are released once the proxy is gone.
      */
-    class ui_draw_builder
+    class ALPHA_API ui_draw_builder
     {
     public:
         ui_draw_builder() = default;

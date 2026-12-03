@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/vec2.hpp>
 
 namespace assets
@@ -76,7 +77,7 @@ namespace assets
      * file cannot be read or is not a font stb_truetype accepts.
      * Move-only.
      */
-    class sdf_font
+    class ALPHA_API sdf_font
     {
     public:
         static constexpr float default_base_size = 32.0f;

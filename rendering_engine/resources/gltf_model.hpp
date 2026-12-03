@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <assets/gltf_importer.hpp>
+#include <core/export.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
 
 namespace rendering_engine
@@ -128,7 +129,7 @@ namespace rendering_engine
      * skinned twin as well. The geometry and pixels are released from the
      * document the model keeps.
      */
-    gltf_model upload_gltf(assets::gltf_document document, asset_cache& cache, renderer& renderer);
+    ALPHA_API gltf_model upload_gltf(assets::gltf_document document, asset_cache& cache, renderer& renderer);
 
     /**
      * @brief The base material parameters a glTF material description asks
@@ -140,5 +141,5 @@ namespace rendering_engine
      * standard material's alpha test (@ref standard_material::set_alpha_test)
      * with the description's cutoff, and the material stays opaque.
      */
-    material_params gltf_material_params(const assets::gltf_material& description);
+    ALPHA_API material_params gltf_material_params(const assets::gltf_material& description);
 } // namespace rendering_engine

@@ -47,6 +47,8 @@
 #include <string>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace app
 {
     /** @brief The file name a project directory holds its project file under. */
@@ -86,7 +88,7 @@ namespace app
      * @return The project, or @c std::nullopt with the reason in @p error when
      *         the file cannot be read or is not a project this build reads.
      */
-    std::optional<project> read_project(const std::filesystem::path& path, std::string& error);
+    ALPHA_API std::optional<project> read_project(const std::filesystem::path& path, std::string& error);
 
     /** @brief A command line with the @c --project option taken out (see @ref split_project_option). */
     struct project_command_line
@@ -109,7 +111,7 @@ namespace app
      * and dropped. @c argv[0] is always kept, even when it reads
      * @c --project.
      */
-    project_command_line split_project_option(int argc, char* argv[]);
+    ALPHA_API project_command_line split_project_option(int argc, char* argv[]);
 
     /**
      * @brief The settings layers @p value provides, in the order they apply
@@ -117,5 +119,5 @@ namespace app
      *        @c content.root, then its own default settings. A layer is
      *        left out when the project has nothing for it.
      */
-    std::vector<std::string> project_settings_layers(const project& value);
+    ALPHA_API std::vector<std::string> project_settings_layers(const project& value);
 } // namespace app

@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/constants.hpp>
 #include <core/math/frustum.hpp>
@@ -49,7 +50,7 @@
 
 namespace core::math
 {
-    float lerp(float a, float b, float t) noexcept;
+    ALPHA_API float lerp(float a, float b, float t) noexcept;
 
     /** @brief The direction an identity orientation faces: +X. */
     inline constexpr vec3 world_forward{1.0f, 0.0f, 0.0f};
@@ -74,5 +75,5 @@ namespace core::math
      * zero @p direction returns @p up itself (or @ref world_up when that is
      * zero too).
      */
-    vec3 reference_up(const vec3& direction, const vec3& up = world_up) noexcept;
+    ALPHA_API vec3 reference_up(const vec3& direction, const vec3& up = world_up) noexcept;
 } // namespace core::math

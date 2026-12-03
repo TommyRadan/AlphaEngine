@@ -7,6 +7,7 @@
 
 #include <assets/color.hpp>
 #include <assets/image.hpp>
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 #include <rendering_engine/materials/material.hpp>
@@ -24,7 +25,7 @@ namespace rendering_engine
     // built-in 3D materials, so renderables need no changes. The tint
     // and texture live in the per-material group at slot 2 owned by
     // each instance — every renderable that fronts it shares them.
-    struct basic_material : public material
+    struct ALPHA_API basic_material : public material
     {
         // @p tmpl is the shared basic template (see @ref create_template).
         explicit basic_material(std::shared_ptr<material_template> tmpl);

@@ -15,6 +15,7 @@
 #include <functional>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/job_pool.hpp>
 #include <core/math/aabb.hpp>
 
@@ -62,7 +63,7 @@ namespace rendering_engine
      * Not thread-safe to modify; the queries only read and may run
      * concurrently with each other.
      */
-    class scene_index
+    class ALPHA_API scene_index
     {
     public:
         /** @brief The value of a node link that names no node. */
@@ -307,5 +308,5 @@ namespace rendering_engine
     }
 
     /** @brief Whether boxes @p a and @p b overlap (touching counts). */
-    bool boxes_overlap(const core::math::aabb& a, const core::math::aabb& b) noexcept;
+    ALPHA_API bool boxes_overlap(const core::math::aabb& a, const core::math::aabb& b) noexcept;
 } // namespace rendering_engine

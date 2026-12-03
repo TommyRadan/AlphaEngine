@@ -6,6 +6,7 @@
 #include <memory>
 
 #include <assets/color.hpp>
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -33,7 +34,7 @@ namespace rendering_engine
     // Line width is fixed at one pixel: the Vulkan backend pins
     // @c lineWidth to 1.0 and wide lines are not portable on either
     // backend, so the @c linewidth knob is intentionally omitted.
-    struct line_material : public material
+    struct ALPHA_API line_material : public material
     {
         // @p tmpl is the shared line template (see @ref create_template).
         //

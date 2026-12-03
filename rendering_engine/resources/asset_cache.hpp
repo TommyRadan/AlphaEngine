@@ -30,6 +30,7 @@
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
 #include <assets/texture_decode.hpp>
+#include <core/export.hpp>
 #include <core/guid.hpp>
 #include <rendering_engine/resources/font_asset.hpp>
 #include <rendering_engine/resources/mesh_arena.hpp>
@@ -134,7 +135,7 @@ namespace rendering_engine
      * are safe from any thread, and the worker side of an asynchronous load
      * (or reload) touches only the state its own job carries.
      */
-    struct asset_cache
+    struct ALPHA_API asset_cache
     {
         asset_cache();
 
@@ -518,7 +519,7 @@ namespace rendering_engine
         // an asset the game had dropped would be destroyed, and its GPU
         // resource released, on that worker. A Debug build asserts that a
         // job holding either closure dies on the thread that queued it.
-        struct pending_job
+        struct ALPHA_API pending_job
         {
             pending_job() = default;
             ~pending_job();

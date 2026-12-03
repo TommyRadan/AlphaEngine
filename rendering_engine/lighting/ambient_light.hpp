@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <rendering_engine/lighting/light.hpp>
 
 namespace rendering_engine
@@ -11,7 +12,7 @@ namespace rendering_engine
     // equally — no position, no direction. The scene pass sums every
     // ambient light's @c color * @c intensity into a single ambient term
     // in the lights UBO.
-    struct ambient_light : light
+    struct ALPHA_API ambient_light : light
     {
         ambient_light();
     };

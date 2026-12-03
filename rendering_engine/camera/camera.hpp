@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
@@ -33,7 +34,7 @@ namespace rendering_engine
      * its proxy) promotes the next. Non-copyable, so its projection cache and
      * settings have one owner.
      */
-    struct camera
+    struct ALPHA_API camera
     {
         camera();
         virtual ~camera() = default;
@@ -144,5 +145,5 @@ namespace rendering_engine
      *        not distort the view). A degenerate (zero-scale) column falls
      *        back to the identity orientation rather than producing NaNs.
      */
-    core::math::mat4 view_matrix_from_world(const core::math::mat4& world);
+    ALPHA_API core::math::mat4 view_matrix_from_world(const core::math::mat4& world);
 } // namespace rendering_engine

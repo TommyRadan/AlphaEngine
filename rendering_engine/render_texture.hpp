@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
@@ -42,7 +43,7 @@ namespace rendering_engine
      * render texture as long as a material samples it. It is released on
      * the device it was created on once no frame uses it.
      */
-    class render_texture
+    class ALPHA_API render_texture
     {
     public:
         /// The format of every render texture.

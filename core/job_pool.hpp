@@ -17,6 +17,8 @@
 #include <thread>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace core
 {
     /**
@@ -59,7 +61,7 @@ namespace core
      * Unlike every other subsystem, this type is itself thread-safe: its
      * queues, dispatch, and completion tracking are synchronised.
      */
-    struct job_pool
+    struct ALPHA_API job_pool
     {
         /** @brief Callable unit of work handed to @ref dispatch. */
         using job_fn = std::function<void()>;

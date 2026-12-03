@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include <core/export.hpp>
+
 namespace core
 {
     struct time;
@@ -51,10 +53,10 @@ namespace runtime
     inline constexpr std::size_t stage_count = 9;
 
     /** @brief The stage's name as written in @ref stage, e.g. "scripts_fixed". */
-    const char* stage_name(stage value) noexcept;
+    ALPHA_API const char* stage_name(stage value) noexcept;
 
     /** @brief True for the three stages that run once per fixed step. */
-    bool is_fixed_stage(stage value) noexcept;
+    ALPHA_API bool is_fixed_stage(stage value) noexcept;
 
     /**
      * @brief The clock as a system sees it, in seconds.
@@ -188,7 +190,7 @@ namespace runtime
      * The handle reaches its scheduler through a weak reference, so one that
      * outlives the scheduler does nothing.
      */
-    struct [[nodiscard]] system_registration
+    struct [[nodiscard]] ALPHA_API system_registration
     {
         system_registration() noexcept = default;
         ~system_registration();
@@ -247,7 +249,7 @@ namespace runtime
      * effect at once (the system is not run again), an addition when the
      * stage run in progress returns. Main-thread-only.
      */
-    struct scheduler
+    struct ALPHA_API scheduler
     {
         /** @brief A system: called once per run of its stage. */
         using system_function = std::function<void(const frame_time&)>;

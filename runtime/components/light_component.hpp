@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 
+#include <core/export.hpp>
 #include <rendering_engine/lighting/light.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
@@ -50,7 +51,7 @@ namespace runtime
      * stopping its updates. The settings' own enabled flag, toggled directly,
      * takes effect at the next extraction.
      */
-    struct light_component
+    struct ALPHA_API light_component
     {
         /** @brief Empty component — owns no light. */
         light_component() = default;

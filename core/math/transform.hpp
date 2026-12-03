@@ -5,11 +5,12 @@
 
 #include <cstdint>
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 
 namespace core
 {
-    struct transform
+    struct ALPHA_API transform
     {
         transform();
 

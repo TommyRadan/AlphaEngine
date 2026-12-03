@@ -18,6 +18,7 @@
 #include <span>
 
 #include <assets/mesh_data.hpp>
+#include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
@@ -55,7 +56,7 @@ namespace rendering_engine
      *        @p error_pixels; disabled when @p error_pixels is 0 or there is
      *        no camera.
      */
-    lod_view make_lod_view(const camera_proxy* camera, float viewport_height, float error_pixels);
+    ALPHA_API lod_view make_lod_view(const camera_proxy* camera, float viewport_height, float error_pixels);
 
     /**
      * @brief The level of @p lods a mesh at @p bounds (world space), placed by
@@ -68,9 +69,9 @@ namespace rendering_engine
      *        margin, or @p current when none is. Level 0 for a mesh with no
      *        levels, a disabled view or a camera inside the sphere.
      */
-    uint32_t select_lod(std::span<const assets::mesh_lod> lods,
-                        const core::math::aabb& bounds,
-                        const core::math::mat4& world,
-                        const lod_view& view,
-                        uint32_t current);
+    ALPHA_API uint32_t select_lod(std::span<const assets::mesh_lod> lods,
+                                  const core::math::aabb& bounds,
+                                  const core::math::mat4& world,
+                                  const lod_view& view,
+                                  uint32_t current);
 } // namespace rendering_engine

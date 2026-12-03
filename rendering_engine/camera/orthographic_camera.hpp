@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/camera/camera.hpp>
 
@@ -14,7 +15,7 @@ namespace rendering_engine
      *        goes through a setter that invalidates the cached projection.
      *        The drawable aspect is ignored (see @ref camera::set_aspect_ratio).
      */
-    struct orthographic_camera : public camera
+    struct ALPHA_API orthographic_camera : public camera
     {
         orthographic_camera();
 

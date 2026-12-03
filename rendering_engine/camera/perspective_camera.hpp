@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/camera/camera.hpp>
 
@@ -36,7 +37,7 @@ namespace rendering_engine
      * it attaches to keeps the aspect in step with the drawable through
      * @ref set_aspect_ratio.
      */
-    struct perspective_camera : public camera
+    struct ALPHA_API perspective_camera : public camera
     {
         perspective_camera(float field_of_view, float aspect_ratio, float near_clip = 0.1f, float far_clip = 10000.0f);
 

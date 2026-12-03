@@ -7,6 +7,7 @@
 
 #include <assets/color.hpp>
 #include <assets/image.hpp>
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 #include <rendering_engine/materials/material.hpp>
@@ -26,7 +27,7 @@ namespace rendering_engine
     // renderable), so renderables need no changes. The diffuse /
     // specular params and the optional diffuse map live in the
     // per-material group at slot 2 owned by each instance.
-    struct phong_material : public material
+    struct ALPHA_API phong_material : public material
     {
         // @p tmpl is the shared phong template (see @ref create_template).
         explicit phong_material(std::shared_ptr<material_template> tmpl);

@@ -7,6 +7,7 @@
 #include <memory>
 
 #include <assets/color.hpp>
+#include <core/export.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -32,7 +33,7 @@ namespace rendering_engine
     // @ref scene_pass) and the per-material group at slot 2 (a flat tint
     // multiplied onto every instance, owned by each instance). The per-draw
     // group (slot 1) is unused.
-    struct instanced_material : public material
+    struct ALPHA_API instanced_material : public material
     {
         // @p tmpl is the shared instanced template (see @ref create_template).
         explicit instanced_material(std::shared_ptr<material_template> tmpl);

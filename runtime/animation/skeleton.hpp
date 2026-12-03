@@ -16,6 +16,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/math.hpp>
 
 namespace runtime::animation
@@ -69,7 +70,7 @@ namespace runtime::animation
      * entry naming no joint poses its vertices by the identity, and missing
      * inverse bind matrices are identity (glTF's default).
      */
-    struct skeleton
+    struct ALPHA_API skeleton
     {
         skeleton() = default;
         explicit skeleton(std::vector<skeleton_joint> joints, std::vector<skeleton_skin> skins = {});
