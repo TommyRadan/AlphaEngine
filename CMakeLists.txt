@@ -144,9 +144,8 @@ endif()
 # and the asserts of the fetched libraries that key on NDEBUG stay on; a
 # multi-config generator (Visual Studio, Ninja Multi-Config) lists it
 # among its configurations, and an imported target with no Development
-# variant resolves to its RelWithDebInfo, then its Release one. project()
-# leaves an empty cache entry for the flags of a configuration CMake does
-# not know, so an empty entry is filled here; one given a value is kept.
+# variant resolves to its RelWithDebInfo, then its Release one (see
+# cmake/development_configuration.cmake).
 #
 # The configurations and the default build type (Debug) are the top-level
 # project's to choose. A game that adds the engine keeps its own: it
@@ -166,24 +165,7 @@ if(ALPHAENGINE_MULTI_CONFIG)
 elseif(NOT CMAKE_BUILD_TYPE AND PROJECT_IS_TOP_LEVEL)
     set(CMAKE_BUILD_TYPE Debug)
 endif()
-foreach(lang IN ITEMS C CXX)
-    if("${CMAKE_${lang}_FLAGS_DEVELOPMENT}" STREQUAL "")
-        string(REGEX REPLACE "[-/]D *NDEBUG" "" flags "${CMAKE_${lang}_FLAGS_RELWITHDEBINFO}")
-        string(REGEX REPLACE "  +" " " flags "${flags}")
-        string(STRIP "${flags}" flags)
-        set(CMAKE_${lang}_FLAGS_DEVELOPMENT "${flags}" CACHE STRING
-            "Flags the ${lang} compiler uses in the Development configuration" FORCE)
-    endif()
-endforeach()
-foreach(kind IN ITEMS EXE SHARED MODULE STATIC)
-    if("${CMAKE_${kind}_LINKER_FLAGS_DEVELOPMENT}" STREQUAL "")
-        set(CMAKE_${kind}_LINKER_FLAGS_DEVELOPMENT "${CMAKE_${kind}_LINKER_FLAGS_RELWITHDEBINFO}" CACHE STRING
-            "Linker flags of the Development configuration" FORCE)
-    endif()
-endforeach()
-mark_as_advanced(CMAKE_C_FLAGS_DEVELOPMENT CMAKE_CXX_FLAGS_DEVELOPMENT CMAKE_EXE_LINKER_FLAGS_DEVELOPMENT
-    CMAKE_SHARED_LINKER_FLAGS_DEVELOPMENT CMAKE_MODULE_LINKER_FLAGS_DEVELOPMENT CMAKE_STATIC_LINKER_FLAGS_DEVELOPMENT)
-set(CMAKE_MAP_IMPORTED_CONFIG_DEVELOPMENT RelWithDebInfo Release "")
+include(${PROJECT_SOURCE_DIR}/cmake/development_configuration.cmake)
 # MSVC's debug information: CMake's default gives Debug and RelWithDebInfo
 # a program database (/Zi) and Development nothing, so Development is
 # added to it here; a value given on the command line (CI's Embedded, /Z7)
@@ -325,6 +307,14 @@ if(ALPHAENGINE_BUILD_EDITOR)
 endif()
 if(ALPHAENGINE_SHARED)
     add_library(alpha_engine_shared SHARED)
+endif()
+# The runners by the names alpha_add_game() links them under, which an
+# installed package's imported targets carry as well (see
+# cmake/install_package.cmake).
+add_library(AlphaEngine::runner ALIAS alpha_runner)
+if(ALPHAENGINE_BUILD_EDITOR)
+    add_library(AlphaEngine::overlay_runner ALIAS alpha_overlay_runner)
+    add_library(AlphaEngine::editor_runner ALIAS alpha_editor_runner)
 endif()
 if(ALPHAENGINE_BUILD_TESTS)
     add_executable(alpha_tests EXCLUDE_FROM_ALL)
@@ -538,6 +528,11 @@ function(alpha_windows_manifest target)
         target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/platform/windows/alpha_engine.manifest)
     endif()
 endfunction()
+set_property(GLOBAL PROPERTY ALPHAENGINE_WINDOWS_MANIFEST "${PROJECT_SOURCE_DIR}/platform/windows/alpha_engine.manifest")
+# The include directory a game's table of precompiled shader variants
+# (alpha_add_game()) finds the engine header it includes in,
+# <rendering_engine/gpu/precompiled_shaders.hpp>.
+set_property(GLOBAL PROPERTY ALPHAENGINE_SHADER_TABLE_INCLUDE_DIR "${PROJECT_SOURCE_DIR}")
 
 if(ALPHAENGINE_BUILD_TESTS)
     alpha_windows_manifest(alpha_tests)
@@ -811,7 +806,7 @@ if(ALPHAENGINE_WITH_D3D12)
     )
     FetchContent_MakeAvailable(d3d12ma)
     add_library(d3d12ma STATIC ${d3d12ma_SOURCE_DIR}/src/D3D12MemAlloc.cpp)
-    target_include_directories(d3d12ma SYSTEM PUBLIC ${d3d12ma_SOURCE_DIR}/include)
+    target_include_directories(d3d12ma SYSTEM PUBLIC $<BUILD_INTERFACE:${d3d12ma_SOURCE_DIR}/include>)
     target_link_libraries(d3d12ma PUBLIC d3d12 dxgi dxguid)
     target_link_libraries(alpha_rhi PRIVATE d3d12ma)
 endif()
@@ -880,7 +875,10 @@ if(ALPHAENGINE_WITH_TOOLS)
         ${imgui_SOURCE_DIR}/imgui_demo.cpp
         ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
         ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp)
-    target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${imguizmo_SOURCE_DIR}/src)
+    target_include_directories(imgui PUBLIC
+        $<BUILD_INTERFACE:${imgui_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${imgui_SOURCE_DIR}/backends>
+        $<BUILD_INTERFACE:${imguizmo_SOURCE_DIR}/src>)
     # The SDL3 backend needs the SDL headers.
     target_link_libraries(imgui PUBLIC SDL3::SDL3-static)
     # ImGui's renderer of each GPU backend the build has: Vulkan's links
@@ -910,7 +908,9 @@ if(ALPHAENGINE_WITH_TOOLS)
         target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
         target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
     endif()
-    target_link_libraries(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
+    # $<TARGET_NAME:...> names the target so an exported link of it names
+    # the package's (cmake/install_package.cmake).
+    target_link_libraries(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:$<TARGET_NAME:imgui>>)
     target_compile_definitions(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
 endif()
 
@@ -1221,10 +1221,13 @@ function(alpha_system_includes)
         if(aliased)
             set(dependency ${aliased})
         endif()
+        # Each directory as the build tree sees it: an installed package's
+        # imported targets give their directories as system ones already.
         get_target_property(directories ${dependency} INTERFACE_INCLUDE_DIRECTORIES)
-        if(directories)
-            set_property(TARGET ${dependency} APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES ${directories})
-        endif()
+        foreach(directory IN LISTS directories)
+            set_property(TARGET ${dependency} APPEND PROPERTY
+                INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${directory}>")
+        endforeach()
     endforeach()
 endfunction()
 alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nlohmann_json ktx_read meshoptimizer)
@@ -1279,6 +1282,15 @@ endif()
 # engine defines its own.
 if(ALPHAENGINE_BUILD_SAMPLES)
     add_subdirectory(external)
+endif()
+
+# The engine as an installable package a game finds with
+# find_package(AlphaEngine): the install component `sdk` (see
+# cmake/install_package.cmake), which a plain `cmake --install` leaves out.
+option(ALPHAENGINE_INSTALL_PACKAGE "Add the install rules of the engine's package (the sdk component)"
+    ${PROJECT_IS_TOP_LEVEL})
+if(ALPHAENGINE_INSTALL_PACKAGE)
+    include(install_package)
 endif()
 
 # The install rules and the zip package of the stock executable (see

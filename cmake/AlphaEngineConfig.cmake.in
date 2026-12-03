@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# AlphaEngineConfig.cmake of an installed engine package (written from
+# cmake/AlphaEngineConfig.cmake.in by cmake/install_package.cmake), which
+# find_package(AlphaEngine) loads. It defines the imported targets of the
+# contract (AlphaEngine::Engine, AlphaEngine::cook, AlphaEngine::shaderc)
+# with alpha_add_game() and alpha_package_game(), as adding the engine's
+# sources does:
+#
+#   find_package(AlphaEngine 0.1 REQUIRED)
+#   alpha_add_game(MyGame PROJECT project.json CONTENT content SOURCES ...)
+#
+# A game builds a configuration the package holds: the engine's libraries
+# of one configuration and the game's code of another would disagree on
+# the tools (ALPHAENGINE_TOOLS), so a single-config build of a
+# configuration the package lacks fails here.
+
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# The engine's libraries link the threads library and the Vulkan loader.
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_dependency(Threads)
+find_dependency(Vulkan)
+
+# The Development configuration's flags, as the engine's own build sets
+# them.
+include("${CMAKE_CURRENT_LIST_DIR}/development_configuration.cmake")
+
+if(NOT TARGET AlphaEngine::Engine)
+    include("${CMAKE_CURRENT_LIST_DIR}/AlphaEngineTargets.cmake")
+endif()
+
+get_target_property(alpha_package_configurations AlphaEngine::alpha_core IMPORTED_CONFIGURATIONS)
+get_property(alpha_package_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT alpha_package_multi_config)
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" alpha_package_build_type)
+    if(NOT alpha_package_build_type IN_LIST alpha_package_configurations)
+        list(JOIN alpha_package_configurations ", " alpha_package_configuration_names)
+        set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)
+        string(CONCAT ${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE
+            "The AlphaEngine package at ${PACKAGE_PREFIX_DIR} holds the configurations "
+            "${alpha_package_configuration_names}, and this build is '${CMAKE_BUILD_TYPE}': build one the "
+            "package holds, or install the engine's package of this configuration into it")
+        return()
+    endif()
+endif()
+
+# alpha_require_engine_version() and the engine's version (which
+# engine_version.cmake takes from the engine's own project()).
+include("${CMAKE_CURRENT_LIST_DIR}/engine_version.cmake")
+set(ALPHAENGINE_VERSION "@PROJECT_VERSION@" CACHE INTERNAL "The engine's version (major.minor.patch)")
+
+# What alpha_add_game() reads of the engine: the configurations with the
+# tools, the manifest an MSVC executable embeds, the shader compiler's
+# library a tools build carries beside the executable, the engine's
+# built-in content a game's project.json names, the engine's manifest of
+# shader variants and the header a game's table of them includes, and
+# whether the package's Release libraries are compiled for link-time
+# optimisation.
+set_property(GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED "$<CONFIG:Debug,Development>")
+set_property(GLOBAL PROPERTY ALPHAENGINE_WINDOWS_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/alpha_engine.manifest")
+set_and_check(alpha_package_bin_dir "@PACKAGE_CMAKE_INSTALL_BINDIR@")
+set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_FILE "${alpha_package_bin_dir}/@ALPHAENGINE_PACKAGE_DXC_LIBRARY_NAME@")
+set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_NAME "@ALPHAENGINE_PACKAGE_DXC_LIBRARY_NAME@")
+if(EXISTS "${alpha_package_bin_dir}/dxil.dll")
+    set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE "${alpha_package_bin_dir}/dxil.dll")
+else()
+    set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE "")
+endif()
+set_property(TARGET AlphaEngine::Engine PROPERTY ALPHAENGINE_ENGINE_CONTENT_DIR
+    "${alpha_package_bin_dir}/engine_content")
+set_property(GLOBAL PROPERTY ALPHAENGINE_SHADER_VARIANTS "${CMAKE_CURRENT_LIST_DIR}/variants.json")
+set_property(GLOBAL PROPERTY ALPHAENGINE_SHADER_TABLE_INCLUDE_DIR
+    "${PACKAGE_PREFIX_DIR}/@alpha_package_include_dir@/shader_table")
+# The features the package's engine was built with (cmake/features.cmake):
+# ALPHAENGINE_FEATURES for the game's build, and what alpha_add_game()
+# checks a game's FEATURES against, with the include check of the feature
+# headers a game leaves out run against the package's include directory.
+set(ALPHAENGINE_FEATURES "@ALPHAENGINE_PACKAGE_FEATURES@" CACHE INTERNAL "The engine features this build has")
+set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURES "@ALPHAENGINE_PACKAGE_FEATURES@")
+set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURE_NAMES "@ALPHAENGINE_PACKAGE_FEATURE_NAMES@")
+set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURE_HEADERS "@ALPHAENGINE_PACKAGE_FEATURE_HEADERS@")
+set_property(GLOBAL PROPERTY ALPHAENGINE_PACKAGE_INCLUDE_DIR "${PACKAGE_PREFIX_DIR}/@alpha_package_include_dir@")
+set_property(GLOBAL PROPERTY ALPHAENGINE_INCLUDE_CHECK_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/check_module_includes.cmake")
+if(@ALPHAENGINE_PACKAGE_LTO@)
+    set_property(GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED ON)
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/AlphaEngineGame.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/packaging.cmake")
+
+check_required_components(AlphaEngine)

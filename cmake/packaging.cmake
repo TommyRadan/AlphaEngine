@@ -137,9 +137,15 @@ function(alpha_package_game game)
     # there (ALPHAENGINE_SHARED; every other dependency but the system's is
     # linked statically), and on macOS the Vulkan loader, under the name
     # the executable asks for.
+    # An installed engine package's shared engine is an imported target,
+    # installed from the package as it is.
     set(installed_targets ${game})
-    if(TARGET alpha_engine_shared)
-        list(APPEND installed_targets alpha_engine_shared)
+    set(shared_imported OFF)
+    if(TARGET AlphaEngine::engine_shared)
+        get_target_property(shared_imported AlphaEngine::engine_shared IMPORTED)
+        if(NOT shared_imported)
+            list(APPEND installed_targets alpha_engine_shared)
+        endif()
     endif()
     if(APPLE)
         set_target_properties(${installed_targets} PROPERTIES INSTALL_RPATH "@loader_path")
@@ -152,7 +158,11 @@ function(alpha_package_game game)
     endif()
     # The shared engine beside the executable; its import library (on
     # Windows) is no part of the game.
-    if(TARGET alpha_engine_shared)
+    if(shared_imported)
+        install(IMPORTED_RUNTIME_ARTIFACTS AlphaEngine::engine_shared
+            RUNTIME DESTINATION . COMPONENT ${game}
+            LIBRARY DESTINATION . COMPONENT ${game})
+    elseif(TARGET AlphaEngine::engine_shared)
         install(TARGETS alpha_engine_shared
             RUNTIME DESTINATION . COMPONENT ${game}
             LIBRARY DESTINATION . COMPONENT ${game}
@@ -249,7 +259,7 @@ function(alpha_package_game game)
         set(alpha_cook_output \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\")
         message(STATUS \"Cooking ${game}'s content into \${alpha_cook_output}\")
         execute_process(
-            COMMAND \"$<TARGET_FILE:alpha_cook>\" ${cook_arguments} \"${project}\" \"\${alpha_cook_output}\"
+            COMMAND \"$<TARGET_FILE:AlphaEngine::cook>\" ${cook_arguments} \"${project}\" \"\${alpha_cook_output}\"
             RESULT_VARIABLE alpha_cook_result)
         if(NOT alpha_cook_result EQUAL 0)
             message(FATAL_ERROR \"alpha_cook failed to cook ${project} (exit \${alpha_cook_result})\")
