@@ -3,6 +3,7 @@
 
 #include <core/vfs/vfs.hpp>
 
+#include <algorithm>
 #include <mutex>
 #include <system_error>
 #include <utility>
@@ -20,29 +21,89 @@ namespace core
         return path.is_absolute() || path.has_root_path();
     }
 
-    std::optional<std::string> vfs::mount_relative(const std::filesystem::path& path)
+    bool vfs::valid_prefix(std::string_view prefix)
     {
-        const std::filesystem::path normal = path.lexically_normal();
-        std::string text = os::generic_path_to_utf8(normal);
-        if (text.empty() || text == "." || text == ".." || text.starts_with("../"))
+        return prefix.size() >= 2 &&
+               std::all_of(prefix.begin(),
+                           prefix.end(),
+                           [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
+    }
+
+    std::optional<vfs::virtual_location> vfs::mount_relative(const std::filesystem::path& path)
+    {
+        virtual_location location;
+        std::filesystem::path rest = path;
+        const std::string spelled = os::generic_path_to_utf8(path);
+        if (const std::size_t colon = spelled.find(":/");
+            colon != std::string::npos && valid_prefix(std::string_view{spelled}.substr(0, colon)))
+        {
+            location.prefix = spelled.substr(0, colon);
+            rest = os::utf8_path(spelled.substr(colon + 2));
+        }
+        std::string text = os::generic_path_to_utf8(rest.lexically_normal());
+        if (text.empty() || text == "." || text == ".." || text.starts_with("../") || text.starts_with("/"))
         {
             return std::nullopt;
         }
-        return text;
+        location.relative = std::move(text);
+        return location;
     }
 
-    void vfs::mount(std::unique_ptr<vfs_mount> mount)
+    std::optional<std::string> vfs::path_in(const mount_entry& entry, const virtual_location& location)
+    {
+        if (entry.prefix.empty())
+        {
+            return location.prefix.empty() ? location.relative : location.prefix + "/" + location.relative;
+        }
+        if (entry.prefix == location.prefix)
+        {
+            return location.relative;
+        }
+        return std::nullopt;
+    }
+
+    std::pair<vfs_mount*, std::string> vfs::find_locked(const virtual_location& location) const
+    {
+        for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
+        {
+            if (std::optional<std::string> held = path_in(*it, location); held.has_value() && it->mount->exists(*held))
+            {
+                return {it->mount.get(), std::move(*held)};
+            }
+        }
+        return {nullptr, std::string{}};
+    }
+
+    void vfs::mount(std::unique_ptr<vfs_mount> mount, std::string_view prefix)
     {
         if (mount == nullptr)
         {
             return;
         }
-        LOG_INF("VFS: mounted %s", mount->describe().c_str());
+        if (!prefix.empty() && !valid_prefix(prefix))
+        {
+            LOG_ERR("VFS: '%.*s' is not a mount prefix (two or more of a-z, 0-9 and _); %s not mounted",
+                    static_cast<int>(prefix.size()),
+                    prefix.data(),
+                    mount->describe().c_str());
+            return;
+        }
+        if (prefix.empty())
+        {
+            LOG_INF("VFS: mounted %s", mount->describe().c_str());
+        }
+        else
+        {
+            LOG_INF("VFS: mounted %s under %.*s:/",
+                    mount->describe().c_str(),
+                    static_cast<int>(prefix.size()),
+                    prefix.data());
+        }
         std::unique_lock lock{m_mutex};
-        m_mounts.push_back(std::move(mount));
+        m_mounts.push_back(mount_entry{std::move(mount), std::string{prefix}});
     }
 
-    void vfs::mount_directory(const std::filesystem::path& root)
+    void vfs::mount_directory(const std::filesystem::path& root, std::string_view prefix, bool writable)
     {
         std::error_code error;
         if (!std::filesystem::is_directory(root, error))
@@ -51,7 +112,7 @@ namespace core
                     "directory until it does",
                     os::path_to_utf8(root).c_str());
         }
-        mount(std::make_unique<directory_mount>(root));
+        mount(std::make_unique<directory_mount>(root, writable), prefix);
     }
 
     void vfs::unmount_all()
@@ -72,22 +133,19 @@ namespace core
         {
             return os::file_exists(path);
         }
-        const std::optional<std::string> relative = mount_relative(path);
-        if (!relative.has_value())
+        const std::optional<virtual_location> location = mount_relative(path);
+        if (!location.has_value())
         {
             return false;
         }
         {
             std::shared_lock lock{m_mutex};
-            for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
+            if (find_locked(*location).first != nullptr)
             {
-                if ((*it)->exists(*relative))
-                {
-                    return true;
-                }
+                return true;
             }
         }
-        return os::file_exists(path);
+        return location->prefix.empty() && os::file_exists(path);
     }
 
     bool vfs::mounted(const std::filesystem::path& path) const
@@ -96,20 +154,13 @@ namespace core
         {
             return false;
         }
-        const std::optional<std::string> relative = mount_relative(path);
-        if (!relative.has_value())
+        const std::optional<virtual_location> location = mount_relative(path);
+        if (!location.has_value())
         {
             return false;
         }
         std::shared_lock lock{m_mutex};
-        for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
-        {
-            if ((*it)->exists(*relative))
-            {
-                return true;
-            }
-        }
-        return false;
+        return find_locked(*location).first != nullptr;
     }
 
     bool vfs_mount::read_range(const std::string& relative,
@@ -153,20 +204,21 @@ namespace core
         {
             return native(path);
         }
-        const std::optional<std::string> relative = mount_relative(path);
-        if (!relative.has_value())
+        const std::optional<virtual_location> location = mount_relative(path);
+        if (!location.has_value())
         {
             return decltype(native(path)){};
         }
         {
             std::shared_lock lock{m_mutex};
-            for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
+            if (const auto [mount, held] = find_locked(*location); mount != nullptr)
             {
-                if ((*it)->exists(*relative))
-                {
-                    return mounted(**it, *relative);
-                }
+                return mounted(*mount, held);
             }
+        }
+        if (!location->prefix.empty())
+        {
+            return decltype(native(path)){};
         }
         return native(path);
     }
@@ -178,7 +230,7 @@ namespace core
                               std::string* error) const
     {
         out.clear();
-        std::string reason = "path escapes the mount";
+        std::string reason = "no mount holds the path, or it escapes its mount";
         const bool ok = dispatch(
             path,
             [&](const vfs_mount& mount, const std::string& relative)
@@ -202,45 +254,12 @@ namespace core
 
     bool vfs::read_file(const std::filesystem::path& path, std::vector<std::byte>& out, std::string* error) const
     {
-        std::string reason;
-        if (is_native(path))
-        {
-            const bool ok = os::read_file(path, out, &reason);
-            if (!ok && error != nullptr)
-            {
-                *error = reason;
-            }
-            return ok;
-        }
-
-        const std::optional<std::string> relative = mount_relative(path);
-        if (!relative.has_value())
-        {
-            out.clear();
-            if (error != nullptr)
-            {
-                *error = "path escapes the mount";
-            }
-            return false;
-        }
-        {
-            std::shared_lock lock{m_mutex};
-            for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
-            {
-                if ((*it)->exists(*relative))
-                {
-                    const bool ok = (*it)->read(*relative, out, reason);
-                    if (!ok && error != nullptr)
-                    {
-                        *error = reason;
-                    }
-                    return ok;
-                }
-            }
-        }
-
-        // No mount holds it: the working-directory fallback.
-        const bool ok = os::read_file(path, out, &reason);
+        out.clear();
+        std::string reason = "no mount holds the path, or it escapes its mount";
+        const bool ok = dispatch(
+            path,
+            [&](const vfs_mount& mount, const std::string& relative) { return mount.read(relative, out, reason); },
+            [&](const std::filesystem::path& native) { return os::read_file(native, out, &reason); });
         if (!ok && error != nullptr)
         {
             *error = reason;
@@ -266,19 +285,16 @@ namespace core
         {
             return path;
         }
-        const std::optional<std::string> relative = mount_relative(path);
-        if (!relative.has_value())
+        const std::optional<virtual_location> location = mount_relative(path);
+        if (!location.has_value())
         {
             return path;
         }
         std::shared_lock lock{m_mutex};
-        for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
+        if (const auto [mount, held] = find_locked(*location); mount != nullptr)
         {
-            if ((*it)->exists(*relative))
-            {
-                std::filesystem::path native = (*it)->native_path(*relative);
-                return native.empty() ? path : native;
-            }
+            std::filesystem::path native = mount->native_path(held);
+            return native.empty() ? path : native;
         }
         return path;
     }
@@ -337,8 +353,8 @@ namespace core
             return finish(write_native(path));
         }
 
-        const std::optional<std::string> relative = mount_relative(path);
-        if (!relative.has_value())
+        const std::optional<virtual_location> location = mount_relative(path);
+        if (!location.has_value())
         {
             reason = "path escapes the mount";
             return finish(false);
@@ -346,29 +362,30 @@ namespace core
         {
             std::shared_lock lock{m_mutex};
             vfs_mount* target = nullptr;
-            for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
+            std::string target_path;
+            if (auto [mount, held] = find_locked(*location); mount != nullptr && mount->writable())
             {
-                if ((*it)->exists(*relative) && (*it)->writable())
-                {
-                    target = it->get();
-                    break;
-                }
+                target = mount;
+                target_path = std::move(held);
             }
-            if (target == nullptr)
+            for (auto it = m_mounts.rbegin(); target == nullptr && it != m_mounts.rend(); ++it)
             {
-                for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
+                if (std::optional<std::string> held = path_in(*it, *location);
+                    held.has_value() && it->mount->writable())
                 {
-                    if ((*it)->writable())
-                    {
-                        target = it->get();
-                        break;
-                    }
+                    target = it->mount.get();
+                    target_path = std::move(*held);
                 }
             }
             if (target != nullptr)
             {
-                return finish(target->write(*relative, data, size, reason));
+                return finish(target->write(target_path, data, size, reason));
             }
+        }
+        if (!location->prefix.empty())
+        {
+            reason = "no writable mount holds the prefix " + location->prefix;
+            return finish(false);
         }
 
         // No writable mount: the working-directory fallback reads use.
@@ -386,7 +403,7 @@ namespace core
         std::shared_lock lock{m_mutex};
         for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
         {
-            const std::filesystem::path root = (*it)->native_path(std::string{});
+            const std::filesystem::path root = it->mount->native_path(std::string{});
             if (root.empty())
             {
                 continue;
@@ -401,42 +418,28 @@ namespace core
             {
                 continue;
             }
-            std::string relative = target.substr(prefix.size() + 1);
+            const std::string relative = target.substr(prefix.size() + 1);
+            const virtual_location location{it->prefix, relative};
             // Under that path a read looks in the higher mounts first.
             for (auto higher = m_mounts.rbegin(); higher != it; ++higher)
             {
-                if ((*higher)->exists(relative))
+                if (std::optional<std::string> held = path_in(*higher, location);
+                    held.has_value() && higher->mount->exists(*held))
                 {
                     return std::nullopt;
                 }
             }
-            return relative;
+            return location.prefix.empty() ? location.relative : location.prefix + ":/" + location.relative;
         }
         return std::nullopt;
     }
 
     std::optional<std::filesystem::file_time_type> vfs::last_write_time(const std::filesystem::path& path) const
     {
-        if (is_native(path))
-        {
-            return os::last_write_time(path);
-        }
-        const std::optional<std::string> relative = mount_relative(path);
-        if (!relative.has_value())
-        {
-            return std::nullopt;
-        }
-        {
-            std::shared_lock lock{m_mutex};
-            for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
-            {
-                if ((*it)->exists(*relative))
-                {
-                    return (*it)->last_write_time(*relative);
-                }
-            }
-        }
-        return os::last_write_time(path);
+        return dispatch(
+            path,
+            [](const vfs_mount& mount, const std::string& relative) { return mount.last_write_time(relative); },
+            [](const std::filesystem::path& native) { return os::last_write_time(native); });
     }
 
     vfs& default_vfs()
