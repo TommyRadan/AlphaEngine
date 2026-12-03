@@ -327,6 +327,7 @@ namespace editor
         draw_post_window();
         draw_helpers_window();
         draw_asset_browser_window();
+        draw_ui_designer_window();
         draw_gizmo(dockspace_id);
         if (m_mode == editor_mode::standalone)
         {
