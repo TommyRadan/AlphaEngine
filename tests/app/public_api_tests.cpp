@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <alpha/alpha.hpp>
+#include <core/version.hpp>
 #include <tests/support/test_support.hpp>
 
 // A game module written against the public API alone, as a game writes one.
@@ -41,4 +42,26 @@ TEST_CASE("public api: a GAME_MODULE registers under its name and installs into 
     CHECK(spawned() == "public_api_prop");
     CHECK(scene.find(core::string_id{"public_api_prop"}) != nullptr);
     scene.quit();
+}
+
+TEST_CASE("public api: the engine's version comes from the build and orders as versions do")
+{
+    CHECK(alpha::engine_version.major_version == ALPHA_VERSION_MAJOR);
+    CHECK(alpha::engine_version.minor_version == ALPHA_VERSION_MINOR);
+    CHECK(alpha::engine_version.patch_version == ALPHA_VERSION_PATCH);
+    CHECK(alpha::engine_version_string == std::to_string(ALPHA_VERSION_MAJOR) + "." +
+                                              std::to_string(ALPHA_VERSION_MINOR) + "." +
+                                              std::to_string(ALPHA_VERSION_PATCH));
+    CHECK(alpha::engine_version_string == core::version::get_version());
+
+    CHECK(ALPHA_VERSION_AT_LEAST(ALPHA_VERSION_MAJOR, ALPHA_VERSION_MINOR, ALPHA_VERSION_PATCH));
+    CHECK_FALSE(ALPHA_VERSION_AT_LEAST(ALPHA_VERSION_MAJOR, ALPHA_VERSION_MINOR, ALPHA_VERSION_PATCH + 1));
+    CHECK_FALSE(ALPHA_VERSION_AT_LEAST(ALPHA_VERSION_MAJOR + 1, 0, 0));
+    CHECK(ALPHA_MAKE_VERSION(0, 10, 0) > ALPHA_MAKE_VERSION(0, 9, 999));
+
+    constexpr alpha::version_number older{0, 9, 12};
+    constexpr alpha::version_number newer{0, 10, 0};
+    static_assert(older < newer);
+    static_assert(alpha::version_number{1, 0, 0} > newer);
+    CHECK(alpha::engine_version >= alpha::version_number{0, 0, 0});
 }
