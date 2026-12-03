@@ -8,4 +8,5 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/native_gam
 alpha_add_game(alpha_consumer_native
     PROJECT project.json
     CONTENT content
-    SOURCES src/game.cpp)
+    SOURCES src/game.cpp
+    MIN_VERSION 0.1)
