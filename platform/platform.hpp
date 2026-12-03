@@ -31,7 +31,7 @@ namespace platform
      * @brief The directory the running executable lives in, or an empty path
      *        when the platform cannot say. Without a trailing separator.
      */
-    std::filesystem::path base_path();
+    ALPHA_API std::filesystem::path base_path();
 
     /**
      * @brief The per-user, writable preference directory for @p application
