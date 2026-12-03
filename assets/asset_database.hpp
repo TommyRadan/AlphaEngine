@@ -110,8 +110,9 @@ namespace assets
      *
      * By extension, ignoring case: @c texture (.png .jpg .jpeg .tga .bmp
      * .ktx2), @c model (.gltf .glb), @c scene (.scene.json), @c prefab
-     * (.prefab.json), @c script (.lua), @c audio (.wav .ogg .mp3 .flac),
-     * @c font (.ttf .otf), @c shader (.hlsl .hlsli).
+     * (.prefab.json), @c ui (.ui.json, a UI document), @c script (.lua),
+     * @c audio (.wav .ogg .mp3 .flac), @c font (.ttf .otf), @c shader
+     * (.hlsl .hlsli).
      */
     std::string importer_for(std::string_view file_name);
 
