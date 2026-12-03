@@ -269,64 +269,65 @@ void runtime::scripting::bind_assets(script_host::state& host)
     };
 
     sol::usertype<node_ref> node_type = types["node"];
-    node_type["add_model"] =
+    node_type["add_model"] = runtime::scripting::function_member(
+        node_type.lua_state(),
         [owner](const node_ref& self, const asset_handle& model, sol::optional<sol::function> on_spawned)
-    {
-        if (owner->running == nullptr)
         {
-            raise("node:add_model spawns from a hook (on_start, say), so the spawn has a behaviour to belong to");
-        }
-        if (model.kind != "model")
-        {
-            raise("node:add_model takes a model (assets.model), not a " + model.kind);
-        }
-        std::shared_ptr<const rendering_engine::gltf_asset> asset =
-            std::static_pointer_cast<const rendering_engine::gltf_asset>(model.resource);
-        if (asset == nullptr)
-        {
-            raise("model '" + model.reference + "' is not loaded: models need a running renderer");
-        }
-        runtime::node& target = self.resolve();
-        if (held_models* held = target.get_component<held_models>())
-        {
-            held->models.push_back(asset);
-        }
-        else
-        {
-            target.add_component(held_models{{asset}});
-        }
-
-        auto spawn = std::make_unique<script_host::state::model_spawn>();
-        script_host::state::model_spawn* entry = spawn.get();
-        entry->owner = owner->running;
-        entry->on_spawned = on_spawned ? sol::object{*on_spawned} : sol::object{};
-        const rendering_engine::gltf_asset* loaded = asset.get();
-        entry->spawn = runtime::instantiate_gltf_when_ready(
-            std::move(asset),
-            target,
-            [owner, entry, loaded](const std::vector<runtime::node*>&)
+            if (owner->running == nullptr)
             {
-                if (!entry->on_spawned.valid() || entry->owner == nullptr || entry->owner->has_failed())
+                raise("node:add_model spawns from a hook (on_start, say), so the spawn has a behaviour to belong to");
+            }
+            if (model.kind != "model")
+            {
+                raise("node:add_model takes a model (assets.model), not a " + model.kind);
+            }
+            std::shared_ptr<const rendering_engine::gltf_asset> asset =
+                std::static_pointer_cast<const rendering_engine::gltf_asset>(model.resource);
+            if (asset == nullptr)
+            {
+                raise("model '" + model.reference + "' is not loaded: models need a running renderer");
+            }
+            runtime::node& target = self.resolve();
+            if (held_models* held = target.get_component<held_models>())
+            {
+                held->models.push_back(asset);
+            }
+            else
+            {
+                target.add_component(held_models{{asset}});
+            }
+
+            auto spawn = std::make_unique<script_host::state::model_spawn>();
+            script_host::state::model_spawn* entry = spawn.get();
+            entry->owner = owner->running;
+            entry->on_spawned = on_spawned ? sol::object{*on_spawned} : sol::object{};
+            const rendering_engine::gltf_asset* loaded = asset.get();
+            entry->spawn = runtime::instantiate_gltf_when_ready(
+                std::move(asset),
+                target,
+                [owner, entry, loaded](const std::vector<runtime::node*>&)
                 {
-                    return;
-                }
-                sol::state_view lua{owner->lua};
-                std::vector<sol::object> args;
-                if (const std::optional<core::math::aabb> bounds = runtime::gltf_model_bounds(loaded->model))
-                {
-                    args.push_back(sol::make_object(lua, bounds->min));
-                    args.push_back(sol::make_object(lua, bounds->max));
-                }
-                runtime::lua_behavior* previous = owner->running;
-                owner->running = entry->owner;
-                std::string error;
-                const bool succeeded = owner->call_function(entry->on_spawned, args, error);
-                owner->running = previous;
-                if (!succeeded)
-                {
-                    script_host::state::fail(*entry->owner, "a model's on_spawned", error);
-                }
-            });
-        owner->model_spawns.push_back(std::move(spawn));
-    };
+                    if (!entry->on_spawned.valid() || entry->owner == nullptr || entry->owner->has_failed())
+                    {
+                        return;
+                    }
+                    sol::state_view lua{owner->lua};
+                    std::vector<sol::object> args;
+                    if (const std::optional<core::math::aabb> bounds = runtime::gltf_model_bounds(loaded->model))
+                    {
+                        args.push_back(sol::make_object(lua, bounds->min));
+                        args.push_back(sol::make_object(lua, bounds->max));
+                    }
+                    runtime::lua_behavior* previous = owner->running;
+                    owner->running = entry->owner;
+                    std::string error;
+                    const bool succeeded = owner->call_function(entry->on_spawned, args, error);
+                    owner->running = previous;
+                    if (!succeeded)
+                    {
+                        script_host::state::fail(*entry->owner, "a model's on_spawned", error);
+                    }
+                });
+            owner->model_spawns.push_back(std::move(spawn));
+        });
 }
