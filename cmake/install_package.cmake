@@ -122,6 +122,7 @@ endif()
 # (FetchContent's FIND_PACKAGE_ARGS) is an imported target and stays out.
 set(alpha_package_targets
     alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_app alpha_api alpha_engine
+    alpha_build_settings
     shader_registry jolt_link_only)
 foreach(dependency IN ITEMS SDL3::SDL3-static SDL3::Headers glm::glm-header-only nlohmann_json::nlohmann_json
         GPUOpen::VulkanMemoryAllocator Jolt ktx_read astcenc-none-static astcenc-sse2-static astcenc-sse4.1-static
