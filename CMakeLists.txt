@@ -594,7 +594,8 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 #     makes the game's declaration the one used: another version, a fork
 #     or a local SOURCE_DIR, or FIND_PACKAGE_ARGS to take an installed
 #     package, which must then provide the targets the engine links
-#     (SDL3::SDL3-static, glm::glm-header-only,
+#     (SDL3::SDL3-static, or SDL3::SDL3-shared with ALPHAENGINE_SHARED,
+#     glm::glm-header-only,
 #     nlohmann_json::nlohmann_json, GPUOpen::VulkanMemoryAllocator,
 #     doctest::doctest; Jolt, ktx_read and meshoptimizer as the
 #     libraries' own builds name them);
@@ -613,9 +614,23 @@ if(ALPHAENGINE_SHARED)
 endif()
 include(FetchContent)
 
-# SDL3 — fetched and built statically from source
-set(SDL_STATIC ON CACHE BOOL "" FORCE)
-set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+# SDL3 — fetched and built from source: statically into the engine, or,
+# with the shared engine (ALPHAENGINE_SHARED), as a shared library of its
+# own (SDL3.dll, libSDL3.so, libSDL3.dylib) beside the engine's. A tool
+# built on the shared engine calls SDL as well (Dear ImGui's SDL3
+# platform backend, AlphaEngine::imgui) on the window and the events the
+# engine's SDL owns, so both link the one shared SDL; a copy of SDL inside
+# the engine's library would be a second SDL to the tool's.
+# ALPHAENGINE_SDL_TARGET names the target the engine links.
+if(ALPHAENGINE_SHARED)
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    set(SDL_SHARED ON CACHE BOOL "" FORCE)
+    set(ALPHAENGINE_SDL_TARGET SDL3::SDL3-shared)
+else()
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(ALPHAENGINE_SDL_TARGET SDL3::SDL3-static)
+endif()
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -632,7 +647,7 @@ FetchContent_Declare(
     SYSTEM
 )
 FetchContent_MakeAvailable(SDL3)
-target_link_libraries(alpha_platform PRIVATE SDL3::SDL3-static)
+target_link_libraries(alpha_platform PRIVATE ${ALPHAENGINE_SDL_TARGET})
 # The crash handler (platform/crash_handler) symbolises stack traces and
 # writes minidumps through DbgHelp, a Windows system library.
 if(WIN32)
@@ -644,7 +659,7 @@ if(WIN32)
 endif()
 # The unit tests call platform's pure SDL translations, whose headers name SDL types.
 if(ALPHAENGINE_BUILD_TESTS)
-    target_link_libraries(alpha_tests PRIVATE SDL3::SDL3-static)
+    target_link_libraries(alpha_tests PRIVATE ${ALPHAENGINE_SDL_TARGET})
 endif()
 
 # GLM — header-only, fetched from upstream and pinned to 1.0.1. Only
@@ -832,7 +847,7 @@ if(ALPHAENGINE_WITH_TOOLS)
         $<BUILD_INTERFACE:${imgui_SOURCE_DIR}/backends>
         $<BUILD_INTERFACE:${imguizmo_SOURCE_DIR}/src>)
     # The SDL3 backend needs the SDL headers.
-    target_link_libraries(imgui PUBLIC SDL3::SDL3-static)
+    target_link_libraries(imgui PUBLIC ${ALPHAENGINE_SDL_TARGET})
     # ImGui's renderer of each GPU backend the build has: Vulkan's links
     # against the loader (default Vulkan prototypes).
     if(ALPHAENGINE_WITH_VULKAN)
@@ -1178,7 +1193,7 @@ function(alpha_system_includes)
         endforeach()
     endforeach()
 endfunction()
-alpha_system_includes(SDL3::SDL3-static glm::glm-header-only nlohmann_json::nlohmann_json ktx_read meshoptimizer)
+alpha_system_includes(${ALPHAENGINE_SDL_TARGET} glm::glm-header-only nlohmann_json::nlohmann_json ktx_read meshoptimizer)
 if(ALPHAENGINE_WITH_VULKAN)
     alpha_system_includes(GPUOpen::VulkanMemoryAllocator)
 endif()

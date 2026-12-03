@@ -89,9 +89,10 @@
 #   needs, and the Vulkan SDK's Khronos validation layer, which the engine
 #   finds beside the executable (see runtime::engine::init).
 # - With the shared engine (ALPHAENGINE_SHARED) on Windows, the engine's
-#   DLL is copied beside the executable after every link, since Windows
-#   loads a DLL from the executable's directory; on Linux and macOS the
-#   executable finds the library through the RPATH CMake gives it.
+#   DLL and SDL's (SDL3.dll) are copied beside the executable after every
+#   link, since Windows loads a DLL from the executable's directory; on
+#   Linux and macOS the executable finds the libraries through the RPATH
+#   CMake gives it.
 # - Outside Windows the executable exports its symbols (ENABLE_EXPORTS), so
 #   the crash handler's backtrace names functions; on MSVC it embeds the
 #   engine's manifest, which makes UTF-8 the process's code page
@@ -451,7 +452,8 @@ void app::register_modules(application& /*application*/) {}
     if(WIN32 AND TARGET AlphaEngine::engine_shared)
         list(APPEND commands
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:AlphaEngine::engine_shared>" "$<TARGET_FILE_DIR:${name}>")
+                "$<TARGET_FILE:AlphaEngine::engine_shared>" "$<TARGET_FILE:AlphaEngine::SDL3-shared>"
+                "$<TARGET_FILE_DIR:${name}>")
     endif()
     if(commands)
         add_custom_command(TARGET ${name} POST_BUILD ${commands} VERBATIM)

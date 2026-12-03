@@ -33,9 +33,9 @@
 #                       as it is: run one with `<game> --project
 #                       projects/<name>` (a content root of
 #                       "../../content" reaches the cooked content/)
-#   AlphaEngine.dll,    the shared engine, with ALPHAENGINE_SHARED
-#   libAlphaEngine.so,
-#   libAlphaEngine.dylib
+#   AlphaEngine.dll,    the shared engine, with ALPHAENGINE_SHARED, and
+#   libAlphaEngine.so,  SDL's shared library beside it (SDL3.dll,
+#   libAlphaEngine.dylib  libSDL3.so.0, libSDL3.0.dylib)
 #   *.dll               on Windows, the shared libraries the executable
 #                       loads that are not part of the OS or the GPU driver,
 #                       and in every configuration but Debug the MSVC runtime
@@ -133,10 +133,10 @@ function(alpha_package_game game)
     endif()
 
     # The RPATH of the executable, and of the shared engine, is their own
-    # directory ($ORIGIN, @loader_path): the shared engine is installed
-    # there (ALPHAENGINE_SHARED; every other dependency but the system's is
-    # linked statically), and on macOS the Vulkan loader, under the name
-    # the executable asks for.
+    # directory ($ORIGIN, @loader_path): the shared engine and SDL's shared
+    # library are installed there (ALPHAENGINE_SHARED; every other
+    # dependency but the system's is linked statically), and on macOS the
+    # Vulkan loader, under the name the executable asks for.
     # An installed engine package's shared engine is an imported target,
     # installed from the package as it is.
     set(installed_targets ${game})
@@ -156,14 +156,14 @@ function(alpha_package_game game)
     elseif(UNIX)
         set_target_properties(${installed_targets} PROPERTIES INSTALL_RPATH "$ORIGIN")
     endif()
-    # The shared engine beside the executable; its import library (on
-    # Windows) is no part of the game.
+    # The shared engine and SDL's shared library beside the executable;
+    # their import libraries (on Windows) are no part of the game.
     if(shared_imported)
-        install(IMPORTED_RUNTIME_ARTIFACTS AlphaEngine::engine_shared
+        install(IMPORTED_RUNTIME_ARTIFACTS AlphaEngine::engine_shared AlphaEngine::SDL3-shared
             RUNTIME DESTINATION . COMPONENT ${game}
             LIBRARY DESTINATION . COMPONENT ${game})
     elseif(TARGET AlphaEngine::engine_shared)
-        install(TARGETS alpha_engine_shared
+        install(TARGETS alpha_engine_shared SDL3-shared
             RUNTIME DESTINATION . COMPONENT ${game}
             LIBRARY DESTINATION . COMPONENT ${game}
             ARCHIVE DESTINATION lib COMPONENT ${game}_development EXCLUDE_FROM_ALL)
@@ -175,12 +175,12 @@ function(alpha_package_game game)
         # toolchain links dynamically, and any shared dependency added
         # later. The OS's own DLLs (API sets, System32, SysWOW64) and the
         # Vulkan loader, which comes with the GPU driver, are left out,
-        # matched case-insensitively and with either slash, and so is the
-        # shared engine, installed above.
+        # matched case-insensitively and with either slash, and so are the
+        # shared engine and SDL's shared library, installed above.
         install(TARGETS ${game}
             RUNTIME_DEPENDENCIES
                 PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-" "^[Vv][Uu][Ll][Kk][Aa][Nn]-1\\.[Dd][Ll][Ll]$"
-                    "^[Aa][Ll][Pp][Hh][Aa][Ee][Nn][Gg][Ii][Nn][Ee]\\.[Dd][Ll][Ll]$"
+                    "^[Aa][Ll][Pp][Hh][Aa][Ee][Nn][Gg][Ii][Nn][Ee]\\.[Dd][Ll][Ll]$" "^[Ss][Dd][Ll]3\\.[Dd][Ll][Ll]$"
                 POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]" "[/\\\\][Ss][Yy][Ss][Ww][Oo][Ww]64[/\\\\]"
             RUNTIME DESTINATION . COMPONENT ${game})
 
