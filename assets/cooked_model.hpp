@@ -48,10 +48,15 @@ namespace assets
      *
      * @p content_root is the directory the document's image files are
      * written relative to; an image file outside it is written by its
-     * absolute path, which a reader can still open. Pixels of an image with
-     * a file are not written (the file, or its cooked texture, holds them).
+     * absolute path, which a reader can still open. An image file inside it
+     * is written behind the VFS prefix @p path_prefix when one is given
+     * (@c engine: @c engine:/textures/a.png, for a model of the engine's
+     * content, assets/engine_content.hpp). Pixels of an image with a file
+     * are not written (the file, or its cooked texture, holds them).
      */
-    std::vector<std::byte> write_cooked_model(const gltf_document& document, const std::filesystem::path& content_root);
+    std::vector<std::byte> write_cooked_model(const gltf_document& document,
+                                              const std::filesystem::path& content_root,
+                                              std::string_view path_prefix = {});
 
     /**
      * @brief Turns an image file a cooked model names into its pixels:
