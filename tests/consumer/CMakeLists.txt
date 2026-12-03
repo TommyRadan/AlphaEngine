@@ -1,16 +1,25 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
-# A minimal game built against the engine as a subproject, the way a game
+# Minimal games built against the engine as a subproject, the way a game
 # repository with AlphaEngine as a git submodule builds: it adds the
-# engine with add_subdirectory() and links AlphaEngine::Engine. CI
-# configures, builds and runs it on every platform (the consumer job in
-# .github/workflows/ci.yml), which shows that the engine builds inside
-# another project and leaves the game's own build settings alone:
+# engine with add_subdirectory() and defines each game with
+# alpha_add_game() (cmake/AlphaEngineGame.cmake). There are two, each in a
+# directory of its own laid out as a game's repository is, with its
+# project.json and content/:
+#
+#   lua_game/     scene files and Lua scripts alone, no native code
+#   native_game/  a game module in C++ against the public API (src/)
+#
+# CI configures, builds and runs them on every platform (the consumer job
+# in .github/workflows/ci.yml), which shows that the engine builds inside
+# another project, leaves the game's own build settings alone, and that
+# each game runs its startup scene:
 #
 #   cmake -S tests/consumer -B build-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-consumer
-#   build-consumer/bin/alpha_consumer --help
+#   build-consumer/bin/lua_game/alpha_consumer_lua --frames 60
+#   build-consumer/bin/native_game/alpha_consumer_native --frames 60
 #
 # ALPHAENGINE_ROOT names the engine's source tree, the repository root
 # this directory is in by default.
@@ -20,8 +29,9 @@ project(alpha_consumer CXX)
 
 set(ALPHAENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." CACHE PATH "The engine's source tree")
 
-# The game's own output directory and configurations, which the engine
-# must leave as they are.
+# The game's own configurations, which the engine must leave as they are,
+# and output directory, under which each game's executable goes in a
+# directory of its own beside its project.json.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(consumer_build_type "${CMAKE_BUILD_TYPE}")
 set(consumer_configuration_types "${CMAKE_CONFIGURATION_TYPES}")
@@ -36,18 +46,22 @@ if(NOT "${CMAKE_CONFIGURATION_TYPES}" STREQUAL "${consumer_configuration_types}"
     message(FATAL_ERROR "The engine changed the game's configurations from '${consumer_configuration_types}' "
         "to '${CMAKE_CONFIGURATION_TYPES}'")
 endif()
-# The contract's targets are there, and what the engine builds only at the
-# top level is not.
+# The contract's targets and alpha_add_game() are there, and what the
+# engine builds only at the top level is not.
 foreach(target IN ITEMS AlphaEngine::Engine AlphaEngine::cook AlphaEngine::shaderc)
     if(NOT TARGET ${target})
         message(FATAL_ERROR "The engine defines no ${target}")
     endif()
 endforeach()
-foreach(target IN ITEMS AlphaEngine AlphaEditor alpha_game alpha_tests)
+foreach(target IN ITEMS AlphaEngine AlphaEditor alpha_tests)
     if(TARGET ${target})
         message(FATAL_ERROR "The engine defines ${target} as a subproject")
     endif()
 endforeach()
 
-add_executable(alpha_consumer main.cpp)
-target_link_libraries(alpha_consumer PRIVATE AlphaEngine::Engine)
+if(NOT COMMAND alpha_add_game)
+    message(FATAL_ERROR "The engine defines no alpha_add_game()")
+endif()
+
+add_subdirectory(lua_game)
+add_subdirectory(native_game)
