@@ -3,6 +3,7 @@
 
 target_sources(alpha_core PRIVATE
     dense_pool.hpp
+    deprecated.hpp
     event.hpp
     guid.cpp
     guid.hpp

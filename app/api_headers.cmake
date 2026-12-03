@@ -37,6 +37,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/audio/audio_types.hpp
     core/audio/wav.hpp
     core/dense_pool.hpp
+    core/deprecated.hpp
     core/event.hpp
     core/event_engine.hpp
     core/guid.hpp
