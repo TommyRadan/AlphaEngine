@@ -45,7 +45,7 @@ namespace rendering_engine::gpu::backend::metal
         public:
             explicit mtl_overlay_renderer(mtl_device& device) : m_device(device) {}
 
-            bool init() override
+            bool do_init() override
             {
                 if (!ImGui_ImplMetal_Init(m_device.native_device()))
                 {
@@ -56,7 +56,7 @@ namespace rendering_engine::gpu::backend::metal
                 return true;
             }
 
-            void shutdown() override
+            void do_shutdown() override
             {
                 if (!m_live)
                 {
@@ -71,12 +71,12 @@ namespace rendering_engine::gpu::backend::metal
                 m_live = false;
             }
 
-            void new_frame() override
+            void do_new_frame() override
             {
                 m_frame_open = m_live;
             }
 
-            void render(render_pass_encoder& encoder) override
+            void do_render(render_pass_encoder& encoder) override
             {
                 if (!m_frame_open)
                 {
@@ -98,7 +98,7 @@ namespace rendering_engine::gpu::backend::metal
                 pass->invalidate_state();
             }
 
-            overlay_texture texture(gpu::texture handle) override
+            overlay_texture do_texture(gpu::texture handle) override
             {
                 const mtl_texture* record = m_device.lookup_texture(handle);
                 if (record == nullptr || record->texture == nullptr)
@@ -117,7 +117,7 @@ namespace rendering_engine::gpu::backend::metal
                     reinterpret_cast<uint64_t>(registered), record->descriptor.width, record->descriptor.height};
             }
 
-            void retain_textures(std::span<const uint64_t> ids) override
+            void do_retain_textures(std::span<const uint64_t> ids) override
             {
                 const std::unordered_set<uint64_t> kept(ids.begin(), ids.end());
                 for (auto it = m_textures.begin(); it != m_textures.end();)
