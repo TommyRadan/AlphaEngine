@@ -197,8 +197,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(VENDOR_ROOT ${PROJECT_SOURCE_DIR}/vendor/)
 
-include_directories(${PROJECT_SOURCE_DIR})
-
 # The engine modules, lowest layer first. Each is a static library whose
 # sources the per-directory CMakeLists.txt files contribute through
 # target_sources(), with explicit file lists.
@@ -301,7 +299,7 @@ target_link_libraries(alpha_editor PUBLIC alpha_world)
 # that builds on the application sees the editor's headers.
 target_link_libraries(alpha_app PUBLIC alpha_world PRIVATE alpha_editor)
 if(ALPHAENGINE_BUILD_SAMPLES)
-    target_link_libraries(alpha_game PUBLIC alpha_app)
+    target_link_libraries(alpha_game PUBLIC alpha_api)
     target_link_libraries(AlphaEngine PRIVATE alpha_game)
     target_link_libraries(AlphaEditor PRIVATE alpha_game)
     add_dependencies(AlphaEngine alpha_cook)
@@ -389,14 +387,28 @@ endfunction()
 set(ALPHAENGINE_TARGETS
     alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app
     alpha_cook alpha_shaderc)
+# The game targets among them, built on the public API alone.
+set(ALPHAENGINE_GAME_TARGETS alpha_game AlphaEngine AlphaEditor)
 if(ALPHAENGINE_BUILD_SAMPLES)
-    list(APPEND ALPHAENGINE_TARGETS alpha_game AlphaEngine AlphaEditor)
+    list(APPEND ALPHAENGINE_TARGETS ${ALPHAENGINE_GAME_TARGETS})
 endif()
 if(ALPHAENGINE_BUILD_TESTS)
     list(APPEND ALPHAENGINE_TARGETS alpha_tests)
 endif()
 foreach(target IN LISTS ALPHAENGINE_TARGETS)
     alpha_target_settings(${target})
+endforeach()
+
+# First-party code includes an engine header by its path from the source
+# root (<runtime/scene.hpp>). The source root is a PRIVATE include
+# directory of each engine target, so it reaches no target that links
+# one: game code, the native sample's modules (alpha_game) and the entry
+# points among it, sees the public API's include directory alone (see
+# alpha_api in app/CMakeLists.txt).
+foreach(target IN LISTS ALPHAENGINE_TARGETS)
+    if(NOT target IN_LIST ALPHAENGINE_GAME_TARGETS)
+        target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR})
+    endif()
 endforeach()
 
 # Embeds platform/windows/alpha_engine.manifest, which makes UTF-8 the
@@ -493,17 +505,17 @@ target_compile_definitions(alpha_rhi PRIVATE
     $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_SHADER_SOURCE_DIR="${PROJECT_SOURCE_DIR}/shaders">)
 
 # AlphaEngine::Engine, the target a game links: the application and the
-# public API (<alpha/...>, whose headers include the engine's by their
-# path from the source root), the precompiled shader variants (whose
-# objects the executable must hold itself, as the stock executables link
-# alpha_shader_table), C++20, and the build settings the engine's
-# libraries need their executable to link with: libc++ under Clang (see
-# alpha_target_settings) and the sanitizers of ALPHAENGINE_SANITIZE.
+# public API (alpha_api: the <alpha/...> headers and the engine headers
+# they reach, and nothing else of the engine), the precompiled shader
+# variants (whose objects the executable must hold itself, as the stock
+# executables link alpha_shader_table), C++20, and the build settings the
+# engine's libraries need their executable to link with: libc++ under
+# Clang (see alpha_target_settings) and the sanitizers of
+# ALPHAENGINE_SANITIZE.
 add_library(alpha_engine INTERFACE)
 add_library(AlphaEngine::Engine ALIAS alpha_engine)
-target_link_libraries(alpha_engine INTERFACE alpha_app)
+target_link_libraries(alpha_engine INTERFACE alpha_api)
 target_sources(alpha_engine INTERFACE $<TARGET_OBJECTS:alpha_shader_table>)
-target_include_directories(alpha_engine INTERFACE ${PROJECT_SOURCE_DIR})
 target_compile_features(alpha_engine INTERFACE cxx_std_20)
 target_compile_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
 target_link_options(alpha_engine INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
