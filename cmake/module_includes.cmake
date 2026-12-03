@@ -46,20 +46,6 @@ endfunction()
 # links are in place.
 function(alpha_add_module_include_checks)
     get_property(modules GLOBAL PROPERTY ALPHA_MODULES)
-
-    set(owners "")
-    foreach(module IN LISTS modules)
-        get_target_property(directories ${module} ALPHA_MODULE_DIRECTORIES)
-        foreach(directory IN LISTS directories)
-            list(APPEND owners "${module}=${directory}")
-        endforeach()
-    endforeach()
-
-    get_property(include_roots GLOBAL PROPERTY ALPHA_INCLUDE_ROOTS)
-
-    set(check_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_module_includes.cmake")
-    set(check_directory "${PROJECT_BINARY_DIR}/module_includes")
-
     foreach(module IN LISTS modules)
         # The modules this one sees: its direct links, then the PUBLIC
         # links of each module reached. A PRIVATE link of a static library
@@ -92,42 +78,71 @@ function(alpha_add_module_include_checks)
             endif()
         endwhile()
 
-        get_target_property(source_directory ${module} SOURCE_DIR)
-        get_target_property(target_sources ${module} SOURCES)
-        set(sources "")
-        foreach(source IN LISTS target_sources)
-            if(NOT source MATCHES "\\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl)$" OR source MATCHES "\\$<")
-                continue()
-            endif()
-            if(NOT IS_ABSOLUTE "${source}")
-                set(source "${source_directory}/${source}")
-            endif()
-            list(APPEND sources "${source}")
-        endforeach()
-
         get_target_property(include_only ${module} ALPHA_MODULE_INCLUDE_ONLY)
         if(NOT include_only)
             set(include_only "")
         endif()
+        alpha_add_include_check(${module} VISIBLE ${visible} INCLUDE_ONLY ${include_only})
+    endforeach()
+endfunction()
 
-        set(config "${check_directory}/${module}.cmake")
-        set(stamp "${check_directory}/${module}.stamp")
-        file(GENERATE OUTPUT "${config}" CONTENT
-"set(MODULE \"${module}\")
-set(SOURCE_ROOT \"${PROJECT_SOURCE_DIR}\")
-set(VISIBLE \"${visible}\")
+# Adds the include check of `target`, a recorded module or a target of a
+# game (see alpha_add_game in AlphaEngineGame.cmake): a
+# <target>_include_check target that `target` depends on, and that reruns
+# whenever one of its sources changes. VISIBLE names the modules whose
+# headers it may include, and INCLUDE_ONLY, when given, the only
+# directories of the engine's source tree it may include headers from.
+# The check covers the sources the target has when this is called.
+function(alpha_add_include_check target)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "VISIBLE;INCLUDE_ONLY")
+    get_property(modules GLOBAL PROPERTY ALPHA_MODULES)
+
+    set(owners "")
+    foreach(module IN LISTS modules)
+        get_target_property(directories ${module} ALPHA_MODULE_DIRECTORIES)
+        foreach(directory IN LISTS directories)
+            list(APPEND owners "${module}=${directory}")
+        endforeach()
+    endforeach()
+
+    get_property(include_roots GLOBAL PROPERTY ALPHA_INCLUDE_ROOTS)
+
+    # The engine's source tree is this file's directory's parent, whichever
+    # project calls the function.
+    get_filename_component(source_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" DIRECTORY)
+    set(check_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_module_includes.cmake")
+    set(check_directory "${CMAKE_CURRENT_BINARY_DIR}/module_includes")
+
+    get_target_property(source_directory ${target} SOURCE_DIR)
+    get_target_property(target_sources ${target} SOURCES)
+    set(sources "")
+    foreach(source IN LISTS target_sources)
+        if(NOT source MATCHES "\\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl)$" OR source MATCHES "\\$<")
+            continue()
+        endif()
+        if(NOT IS_ABSOLUTE "${source}")
+            set(source "${source_directory}/${source}")
+        endif()
+        list(APPEND sources "${source}")
+    endforeach()
+
+    set(config "${check_directory}/${target}.cmake")
+    set(stamp "${check_directory}/${target}.stamp")
+    file(GENERATE OUTPUT "${config}" CONTENT
+"set(MODULE \"${target}\")
+set(SOURCE_ROOT \"${source_root}\")
+set(VISIBLE \"${arg_VISIBLE}\")
 set(OWNERS \"${owners}\")
 set(SOURCES \"${sources}\")
 set(INCLUDE_ROOTS \"${include_roots}\")
-set(INCLUDE_ONLY \"${include_only}\")
+set(INCLUDE_ONLY \"${arg_INCLUDE_ONLY}\")
 ")
-        add_custom_command(
-            OUTPUT "${stamp}"
-            COMMAND ${CMAKE_COMMAND} "-DCONFIG=${config}" "-DSTAMP=${stamp}" -P "${check_script}"
-            DEPENDS ${sources} "${config}" "${check_script}"
-            COMMENT "Checking the includes of ${module} against its dependencies"
-            VERBATIM)
-        add_custom_target(${module}_include_check DEPENDS "${stamp}")
-        add_dependencies(${module} ${module}_include_check)
-    endforeach()
+    add_custom_command(
+        OUTPUT "${stamp}"
+        COMMAND ${CMAKE_COMMAND} "-DCONFIG=${config}" "-DSTAMP=${stamp}" -P "${check_script}"
+        DEPENDS ${sources} "${config}" "${check_script}"
+        COMMENT "Checking the includes of ${target} against its dependencies"
+        VERBATIM)
+    add_custom_target(${target}_include_check DEPENDS "${stamp}")
+    add_dependencies(${target} ${target}_include_check)
 endfunction()
