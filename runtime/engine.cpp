@@ -14,7 +14,6 @@
 
 #include <assets/asset_database.hpp>
 #include <assets/engine_content.hpp>
-#include <core/audio/audio.hpp>
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
 #include <core/job_pool.hpp>
@@ -25,7 +24,6 @@
 #include <core/vfs/archive.hpp>
 #include <core/vfs/async_io.hpp>
 #include <core/vfs/vfs.hpp>
-#include <platform/audio_device.hpp>
 #include <platform/platform.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -34,17 +32,26 @@
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/animator_component.hpp>
-#include <runtime/components/audio_listener_component.hpp>
-#include <runtime/components/audio_source_component.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
-#include <runtime/physics/physics_world.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/render_extraction.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
-#include <runtime/scripting/script_host.hpp>
 #include <runtime/tool.hpp>
+
+#if ALPHA_WITH_AUDIO
+#include <core/audio/audio.hpp>
+#include <platform/audio_device.hpp>
+#include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_source_component.hpp>
+#endif
+#if ALPHA_WITH_PHYSICS
+#include <runtime/physics/physics_world.hpp>
+#endif
+#if ALPHA_WITH_SCRIPTING
+#include <runtime/scripting/script_host.hpp>
+#endif
 
 namespace runtime
 {
@@ -71,9 +78,10 @@ namespace runtime
 
         // The backend the engine brings up for the configured one: a backend
         // this build has no implementation of (Direct3D 12 off Windows,
-        // Metal off Apple platforms) falls back to Vulkan, which every build
-        // has. The settings then name the backend that runs, so the window,
-        // the editor and the settings panel agree with the device.
+        // Metal off Apple platforms, or one its feature options leave out)
+        // falls back to the build's default backend, which it always has.
+        // The settings then name the backend that runs, so the window, the
+        // editor and the settings panel agree with the device.
         rendering_engine::gpu::backend_type resolve_backend(rendering_engine::graphics_settings& graphics)
         {
             const rendering_engine::gpu::backend_type wanted = to_backend_type(graphics.backend);
@@ -81,10 +89,11 @@ namespace runtime
             {
                 return wanted;
             }
-            LOG_WRN("graphics backend '%s' is not available in this build; using vulkan",
-                    rendering_engine::graphics_backend_name(graphics.backend));
-            graphics.backend = rendering_engine::graphics_backend::vulkan;
-            return rendering_engine::gpu::backend_type::vulkan;
+            LOG_WRN("graphics backend '%s' is not available in this build; using %s",
+                    rendering_engine::graphics_backend_name(graphics.backend),
+                    rendering_engine::graphics_backend_name(rendering_engine::default_graphics_backend));
+            graphics.backend = rendering_engine::default_graphics_backend;
+            return to_backend_type(rendering_engine::default_graphics_backend);
         }
 
         rendering_engine::gpu::device_options device_options_for(const rendering_engine::graphics_settings& graphics)
@@ -219,9 +228,11 @@ namespace runtime
         // its first request, so it is up before anything that reads.
         io = std::make_unique<core::async_io>(core::default_vfs());
         events = std::make_unique<core::event_bus>();
+#if ALPHA_WITH_AUDIO
         // The mixer plays and decodes through the platform's audio device.
         audio = std::make_unique<core::audio>(std::make_unique<platform::sdl_audio_output>(),
                                               std::make_unique<platform::sdl_audio_decoder>());
+#endif
         // Maps physical input to actions and axes from the same raw events the window will emit once it starts
         // pumping OS events; it only needs the bus, so it can be constructed here, ahead of the window.
         input = std::make_unique<core::input>();
@@ -247,14 +258,20 @@ namespace runtime
         // Cooked textures stream within the configured budget once the
         // cache is initialised on the device.
         assets->set_streaming(settings->streaming);
+#if ALPHA_WITH_AUDIO
         // Long clips stream from disk on the I/O thread too.
         audio->set_io(io.get());
+#endif
         // The built-in materials inside @c renderer are deferred
         // until init() because they build shader modules and pipelines
         // on the device, which needs the window to be live first.
         renderer = std::make_unique<rendering_engine::renderer>();
+#if ALPHA_WITH_PHYSICS
         physics = std::make_unique<runtime::physics::world>();
+#endif
+#if ALPHA_WITH_SCRIPTING
         scripts = std::make_unique<runtime::script_host>();
+#endif
         // Every scene the manager creates feeds this renderer's world: its
         // render_world member exists from construction (renderer::init has
         // not built the passes yet, but the world holds no GPU resource),
@@ -266,15 +283,23 @@ namespace runtime
                                      .jobs = jobs.get(),
                                      .io = io.get(),
                                      .events = events.get(),
-                                     .audio = audio.get(),
                                      .input = input.get(),
                                      .window = window.get(),
                                      .gpu = gpu.get(),
                                      .assets = assets.get(),
                                      .renderer = renderer.get(),
-                                     .physics = physics.get(),
-                                     .scripts = scripts.get(),
                                      .scenes = nullptr};
+        // The subsystems of the optional features, null in a build without
+        // them.
+#if ALPHA_WITH_AUDIO
+        m_services.audio = audio.get();
+#endif
+#if ALPHA_WITH_PHYSICS
+        m_services.physics = physics.get();
+#endif
+#if ALPHA_WITH_SCRIPTING
+        m_services.scripts = scripts.get();
+#endif
         scenes = std::make_unique<runtime::scene_manager>(renderer->world(), &m_services);
         m_services.scenes = scenes.get();
     }
@@ -287,8 +312,12 @@ namespace runtime
         m_tools.reset();
         m_tool_context.reset();
         scenes.reset();
+#if ALPHA_WITH_SCRIPTING
         scripts.reset();
+#endif
+#if ALPHA_WITH_PHYSICS
         physics.reset();
+#endif
         renderer.reset();
         // Destroyed after its consumers (renderer / scenes) so their handles
         // are already released, and before the gpu device so any asset still
@@ -298,7 +327,9 @@ namespace runtime
         window.reset();
         // Reverse of construction order: input was made after audio, so it goes first here.
         input.reset();
+#if ALPHA_WITH_AUDIO
         audio.reset();
+#endif
         m_quit_subscription.reset();
         events.reset();
         // Cancels the reads it has not started and joins the I/O thread; a
@@ -319,7 +350,9 @@ namespace runtime
         // No renderer/VFS dependency: opens (or gracefully declines) the
         // playback device up front so a module's on_engine_start can play a
         // sound immediately.
+#if ALPHA_WITH_AUDIO
         audio->init();
+#endif
         // Subscribes to the raw input events the window will start emitting once it is up, and picks up any
         // `input.bindings` rebind from settings ahead of the game modules' bind_action / bind_axis calls, which run
         // once the engine is up.
@@ -448,13 +481,17 @@ namespace runtime
             assets->enable_hot_reload(content_root);
         }
 #endif
+#if ALPHA_WITH_PHYSICS
         // Jolt runs its jobs on the engine's worker pool rather than on
         // threads of its own.
         physics->init(events.get(), *jobs);
+#endif
+#if ALPHA_WITH_SCRIPTING
         // Before the scenes, so the game modules' bootstraps and scene files
         // can attach scripted behaviours; scripts read through the VFS
         // mounted above.
         scripts->init(m_services);
+#endif
         scenes->init();
 
         // Every subsystem the frame runs is up: schedule it.
@@ -490,10 +527,14 @@ namespace runtime
         // renderer, light and camera registration and releases its GPU
         // buffers, which needs the renderer and the asset cache still up.
         scenes->quit();
+#if ALPHA_WITH_SCRIPTING
         // Every scripted behaviour went with its scene; close the Lua state.
         scripts->quit();
+#endif
+#if ALPHA_WITH_PHYSICS
         // Every physics component has unregistered with its scene.
         physics->quit();
+#endif
         if (m_capture != nullptr)
         {
             m_capture->quit();
@@ -527,7 +568,9 @@ namespace runtime
         m_services.asset_database = nullptr;
         asset_database.reset();
         input->quit();
+#if ALPHA_WITH_AUDIO
         audio->quit();
+#endif
         m_quit_subscription.reset();
         events->quit();
     }
@@ -588,11 +631,13 @@ namespace runtime
             order::fixed_update,
             game,
             [this](const frame_time&) { scenes->fixed_update(); });
+#if ALPHA_WITH_PHYSICS
         add(stage::physics,
             "physics_step",
             order::physics_step,
             game,
             [this](const frame_time& frame) { physics->step(frame.delta); });
+#endif
         add(stage::post_physics,
             "animation_step",
             order::animation_step,
@@ -612,11 +657,13 @@ namespace runtime
         // physics steps, so they move smoothly at the render rate (not while
         // paused, so the tools can move them); run every scene's on_update;
         // apply what it queued.
+#if ALPHA_WITH_PHYSICS
         add(stage::update,
             "physics_interpolation",
             order::physics_interpolation,
             game,
             [this](const frame_time& frame) { physics->interpolate(static_cast<float>(frame.alpha)); });
+#endif
         add(stage::update, "scene_update", order::scene_update, game, [this](const frame_time&) { scenes->update(); });
         add(stage::update,
             "deferred_commands",
@@ -646,6 +693,7 @@ namespace runtime
         // scale and every other change reach the mixer through its command
         // queue; it mixes on the audio device's own thread, on real time,
         // and plays its voices at the time scale.
+#if ALPHA_WITH_AUDIO
         add(stage::audio,
             "audio_poses",
             order::audio_poses,
@@ -666,6 +714,7 @@ namespace runtime
                 audio->set_time_scale(static_cast<float>(frame.time_scale));
                 audio->update(frame.unscaled_delta);
             });
+#endif
 
         // Render extraction, for a frame that is drawn: begin the tools'
         // frame (which may edit nodes too), then write the meshes, UI

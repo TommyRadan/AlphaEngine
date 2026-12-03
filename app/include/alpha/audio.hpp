@@ -13,6 +13,12 @@
 
 #pragma once
 
+#include <alpha/config.hpp>
+
+#if !ALPHA_WITH_AUDIO
+#error "<alpha/audio.hpp>: this build of the engine has no audio (ALPHAENGINE_WITH_AUDIO is off)"
+#endif
+
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <runtime/components/audio_listener_component.hpp>

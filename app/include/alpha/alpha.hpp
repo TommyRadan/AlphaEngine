@@ -14,17 +14,18 @@
  * - alpha/module.hpp — @c GAME_MODULE(name), the game-module bootstrap
  * - alpha/scene.hpp — scenes, nodes, behaviours, the engine's services, the frame's schedule, scene files
  * - alpha/components.hpp — meshes, renderables, lights, cameras, UI elements, animators
- * - alpha/physics.hpp — rigid bodies, colliders and physics queries
- * - alpha/audio.hpp — the mixer, clips and the audio components
+ * - alpha/physics.hpp — rigid bodies, colliders and physics queries (with @c ALPHA_WITH_PHYSICS)
+ * - alpha/audio.hpp — the mixer, clips and the audio components (with @c ALPHA_WITH_AUDIO)
  * - alpha/input.hpp — actions, axes and the event bus
  * - alpha/assets.hpp — mesh data and generators, images, the asset cache
  * - alpha/rendering.hpp — the renderer, materials, lights, cameras, fog, renderables
  * - alpha/ui.hpp — panels, labels and the window
  * - alpha/render_passes.hpp — render passes of a game's own
  * - alpha/debug_draw.hpp — immediate-mode debug geometry
- * - alpha/scripting.hpp — Lua behaviours
+ * - alpha/scripting.hpp — Lua behaviours (with @c ALPHA_WITH_SCRIPTING)
  * - alpha/math.hpp, alpha/log.hpp — math and the log
  * - alpha/version.hpp — the engine's version
+ * - alpha/config.hpp — the engine features the build has (@c ALPHA_WITH_PHYSICS, ...)
  * - alpha/deprecated.hpp — @c ALPHA_DEPRECATED
  *
  * @par The alpha namespace
@@ -54,9 +55,10 @@
 
 #pragma once
 
+#include <alpha/config.hpp>
+
 #include <alpha/application.hpp>
 #include <alpha/assets.hpp>
-#include <alpha/audio.hpp>
 #include <alpha/components.hpp>
 #include <alpha/debug_draw.hpp>
 #include <alpha/deprecated.hpp>
@@ -64,10 +66,19 @@
 #include <alpha/log.hpp>
 #include <alpha/math.hpp>
 #include <alpha/module.hpp>
-#include <alpha/physics.hpp>
 #include <alpha/render_passes.hpp>
 #include <alpha/rendering.hpp>
 #include <alpha/scene.hpp>
-#include <alpha/scripting.hpp>
 #include <alpha/ui.hpp>
 #include <alpha/version.hpp>
+
+// The headers of the optional features this build has.
+#if ALPHA_WITH_AUDIO
+#include <alpha/audio.hpp>
+#endif
+#if ALPHA_WITH_PHYSICS
+#include <alpha/physics.hpp>
+#endif
+#if ALPHA_WITH_SCRIPTING
+#include <alpha/scripting.hpp>
+#endif
