@@ -21,8 +21,11 @@
 #   ALPHAENGINE_DXC_INCLUDE_DIR  the directory holding dxc/dxcapi.h
 #   ALPHAENGINE_DXC_LIBRARY      the shared library to load, as found
 #   alpha_dxc_runtime            a target copying that library beside the
-#                                executables (and the install rule in
-#                                cmake/packaging.cmake staging it)
+#                                engine's executables, where alpha_shaderc
+#                                is built (and the install rule in
+#                                cmake/packaging.cmake staging it); a
+#                                game's executable built elsewhere loads it
+#                                from where it was found
 
 set(ALPHAENGINE_DXC "auto" CACHE STRING "Where DXC comes from: auto, sdk or fetch")
 set_property(CACHE ALPHAENGINE_DXC PROPERTY STRINGS auto sdk fetch)
@@ -84,6 +87,7 @@ if(NOT ALPHAENGINE_DXC_LIBRARY)
         URL "${ALPHAENGINE_DXC_RELEASE_URL}"
         URL_HASH "SHA256=${ALPHAENGINE_DXC_RELEASE_SHA256}"
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SYSTEM
     )
     # The archive holds no CMake project, so this only downloads and
     # unpacks it.
@@ -111,7 +115,7 @@ if(WIN32)
     if(EXISTS "${alpha_dxc_library_dir}/dxil.dll")
         set(alpha_dxc_validator_file "${alpha_dxc_library_dir}/dxil.dll")
         set(alpha_dxc_validator_copy COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${alpha_dxc_validator_file}" "$<TARGET_FILE_DIR:AlphaEngine>/dxil.dll")
+            "${alpha_dxc_validator_file}" "$<TARGET_FILE_DIR:alpha_shaderc>/dxil.dll")
         message(STATUS "DXC: the validator, ${alpha_dxc_validator_file}")
     else()
         message(WARNING "DXC: no dxil.dll beside ${alpha_dxc_library_file}; the DXIL it compiles is unsigned, "
@@ -119,9 +123,9 @@ if(WIN32)
     endif()
 endif()
 add_custom_target(alpha_dxc_runtime
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:AlphaEngine>"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:alpha_shaderc>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${alpha_dxc_library_file}" "$<TARGET_FILE_DIR:AlphaEngine>/${alpha_dxc_library_name}"
+        "${alpha_dxc_library_file}" "$<TARGET_FILE_DIR:alpha_shaderc>/${alpha_dxc_library_name}"
     ${alpha_dxc_validator_copy}
     COMMENT "Copying ${alpha_dxc_library_name} beside the executables"
     VERBATIM)

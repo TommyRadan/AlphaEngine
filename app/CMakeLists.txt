@@ -32,9 +32,11 @@ target_include_directories(alpha_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # The entry points: the game's (AlphaEngine) and the standalone editor's
 # (AlphaEditor), each linked with the game modules (alpha_game, see
 # external/). Each includes <alpha/application.hpp> alone.
-target_sources(AlphaEngine PRIVATE
-    main.cpp
-)
-target_sources(AlphaEditor PRIVATE
-    editor_main.cpp
-)
+if(ALPHAENGINE_BUILD_SAMPLES)
+    target_sources(AlphaEngine PRIVATE
+        main.cpp
+    )
+    target_sources(AlphaEditor PRIVATE
+        editor_main.cpp
+    )
+endif()
