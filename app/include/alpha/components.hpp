@@ -6,6 +6,9 @@
  * @brief The engine's components that make a node visible or animated: meshes, renderables, lights, cameras, UI
  * elements and animators (audio and physics have headers of their own).
  *
+ * @par Stability
+ * Unstable: may change in a minor release (app/CLAUDE.md).
+ *
  * Part of the public API game code includes (alpha/alpha.hpp lists it all).
  */
 
@@ -17,3 +20,14 @@
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
+
+namespace alpha
+{
+    using runtime::animator_component;
+    using runtime::camera_component;
+    using runtime::light_component;
+    using runtime::mesh_component;
+    using runtime::playback;
+    using runtime::renderable_component;
+    using runtime::ui_element_component;
+} // namespace alpha

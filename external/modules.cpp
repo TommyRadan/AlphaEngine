@@ -15,13 +15,13 @@
 #include <alpha/module.hpp>
 
 // Defined by each module's GAME_MODULE(name) (alpha/module.hpp).
-void register_custom_material_demo_module(runtime::game_module_registry& registry);
-void register_native_sample_module(runtime::game_module_registry& registry);
-void register_post_tint_demo_module(runtime::game_module_registry& registry);
+void register_custom_material_demo_module(alpha::game_module_registry& registry);
+void register_native_sample_module(alpha::game_module_registry& registry);
+void register_post_tint_demo_module(alpha::game_module_registry& registry);
 
-void app::register_modules(application& application)
+void app::register_modules(alpha::application& application)
 {
-    runtime::game_module_registry& registry = application.modules();
+    alpha::game_module_registry& registry = application.modules();
     register_custom_material_demo_module(registry);
     register_native_sample_module(registry);
     register_post_tint_demo_module(registry);

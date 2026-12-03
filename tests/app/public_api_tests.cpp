@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <alpha/alpha.hpp>
@@ -41,6 +42,40 @@ TEST_CASE("public api: a GAME_MODULE registers under its name and installs into 
     CHECK(modules.install("tests_public_api", scene, services));
     CHECK(spawned() == "public_api_prop");
     CHECK(scene.find(core::string_id{"public_api_prop"}) != nullptr);
+    scene.quit();
+}
+
+// The alpha:: names are the engine's own types and functions, not copies.
+static_assert(std::is_same_v<alpha::node, runtime::node>);
+static_assert(std::is_same_v<alpha::scene, runtime::scene>);
+static_assert(std::is_same_v<alpha::application, app::application>);
+static_assert(std::is_same_v<alpha::game_module_registry, runtime::game_module_registry>);
+static_assert(std::is_same_v<alpha::math::vec3, core::math::vec3>);
+static_assert(std::is_same_v<alpha::physics::world, runtime::physics::world>);
+static_assert(std::is_same_v<alpha::renderer, rendering_engine::renderer>);
+static_assert(std::is_same_v<alpha::gpu::device, rendering_engine::gpu::device>);
+static_assert(std::is_same_v<alpha::ui::panel, rendering_engine::ui::panel>);
+static_assert(std::is_same_v<alpha::lua_behavior, runtime::lua_behavior>);
+
+namespace
+{
+    struct public_api_old_name
+    {
+        int value{0};
+    };
+
+    // ALPHA_DEPRECATED where an API rename puts it, on the old name's alias. It compiles as a declaration; a use
+    // would warn, an error under ALPHAENGINE_WARNINGS_AS_ERRORS, so nothing here uses it.
+    using public_api_renamed ALPHA_DEPRECATED("use public_api_old_name") = public_api_old_name;
+} // namespace
+
+TEST_CASE("public api: the alpha namespace names the engine's own objects")
+{
+    runtime::scene scene;
+    scene.init();
+    alpha::node& prop = scene.create_node(alpha::string_id{"alpha_named_prop"});
+    alpha::scene& same_scene = scene;
+    CHECK(same_scene.find(core::string_id{"alpha_named_prop"}) == &prop);
     scene.quit();
 }
 
