@@ -9,9 +9,11 @@
 # build tree) marks what the shared engine exports: the classes and
 # functions the public API's headers declare (the <alpha/...> headers and
 # the engine headers of app/api_headers.cmake) that are defined in the
-# engine, each class as a whole. A declaration the API reaches that the
-# engine defines out of line carries it; an inline function, a class
-# template or a class with nothing out of line needs none.
+# engine, each class as a whole, and those of the engine's internals a
+# tool calls through the tools API (AlphaEngine::tools: the tool
+# interface, the profiler, the VFS, ...). A declaration either reaches
+# that the engine defines out of line carries it; an inline function, a
+# class template or a class with nothing out of line needs none.
 #
 # The static form (the default): every engine module is a static library
 # that the executables, the unit tests and the tools link, and ALPHA_API
@@ -27,12 +29,12 @@
 # with ALPHAENGINE_EXPORTS, so ALPHA_API exports (dllexport, default
 # visibility), and with hidden visibility on GCC and Clang
 # (-fvisibility=hidden, -fvisibility-inlines-hidden), so nothing without
-# ALPHA_API is exported; game code sees ALPHA_API as an import. The
-# fetched libraries are compiled with hidden visibility as well (see the
-# root CMakeLists.txt), and the linker hides what is left of theirs. The
-# unit tests and the tools (alpha_cook, alpha_shaderc) reach the engine's
-# internals, so they keep linking the static modules in both forms, and
-# are compiled as engine code.
+# ALPHA_API is exported; game code and a tool see ALPHA_API as an
+# import. The fetched libraries are compiled with hidden visibility as
+# well (see the root CMakeLists.txt), and the linker hides what is left of
+# theirs. The unit tests and the engine's own tools (alpha_cook,
+# alpha_shaderc) reach every internal, so they keep linking the static
+# modules in both forms, and are compiled as engine code.
 #
 # Where the library goes: beside the executables in the top-level build
 # (Binaries/), and in a game's build to the game's

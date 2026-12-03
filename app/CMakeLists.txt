@@ -118,15 +118,24 @@ endif()
 # the engine's internals (the renderer and its views, the type registry,
 # the serializer, the GPU device), which the public API keeps from game
 # code; so the tools API is a set of its own, and game code, which links
-# alpha_api, never sees it. It links the static modules and the build
-# settings AlphaEngine::Engine carries (C++20, libc++ under Clang, the
-# sanitizers), so a target that links it alone (a tool's unit tests)
-# compiles and links as the engine does; such a target registers no table
-# of precompiled shader variants and compiles shaders at run time
-# (rendering_engine/gpu/precompiled_shaders.hpp).
+# alpha_api, never sees it. It links the engine as games do, the static
+# modules or, with ALPHAENGINE_SHARED, the shared engine, so a tool's
+# executable holds one engine, and the build settings AlphaEngine::Engine
+# carries (C++20, libc++ under Clang, the sanitizers), so a target that
+# links it alone (a tool's unit tests) compiles and links as the engine
+# does; such a target registers no table of precompiled shader variants
+# and compiles shaders at run time
+# (rendering_engine/gpu/precompiled_shaders.hpp). The shared engine
+# exports what ALPHA_API marks, in the headers the public API reaches and
+# in those of the engine's internals a tool calls (see
+# cmake/shared_engine.cmake).
 add_library(alpha_tools_api INTERFACE)
 target_include_directories(alpha_tools_api INTERFACE ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(alpha_tools_api INTERFACE alpha_app alpha_build_settings)
+if(ALPHAENGINE_SHARED)
+    target_link_libraries(alpha_tools_api INTERFACE alpha_engine_shared alpha_build_settings)
+else()
+    target_link_libraries(alpha_tools_api INTERFACE alpha_app alpha_build_settings)
+endif()
 
 # The game's runner: the entry point alpha_add_game() gives a game's
 # executable (see cmake/AlphaEngineGame.cmake). It includes

@@ -76,8 +76,8 @@ project(AlphaEngine VERSION 0.1.0 LANGUAGES C CXX)
 #   AlphaEngine::cook     alpha_cook, the cook step's tool
 #   AlphaEngine::shaderc  alpha_shaderc, the build's shader compiler
 #   AlphaEngine::tools    the tools API, which a tool (an editor) builds
-#                         against: every engine header and the static
-#                         modules (static engine only)
+#                         against: every engine header, with the static
+#                         modules or the shared engine
 #   AlphaEngine::imgui    Dear ImGui and ImGuizmo, in the tools
 #                         configurations only
 #
@@ -550,19 +550,19 @@ target_link_libraries(alpha_engine INTERFACE alpha_api alpha_build_settings)
 # AlphaEngine::imgui, Dear ImGui and ImGuizmo as a tool draws with them:
 # in the tools configurations (Debug and Development) the imgui library
 # below and the ALPHAENGINE_HAS_IMGUI definition, and nothing in the
-# others, which never compile or link ImGui.
+# others, which never compile or link ImGui. The tool links its own copy:
+# with the shared engine (ALPHAENGINE_SHARED) the library holds another,
+# behind the GPU backends' overlay renderers, which therefore draw only
+# with the static engine (runtime::tool_context::create_overlay_renderer).
 add_library(alpha_imgui INTERFACE)
 add_library(AlphaEngine::imgui ALIAS alpha_imgui)
 target_link_libraries(alpha_imgui INTERFACE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
 target_compile_definitions(alpha_imgui INTERFACE $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
 
 # AlphaEngine::tools, the tools API (alpha_tools_api, app/CMakeLists.txt)
-# under its contract name. A tool reaches the engine's internals, which the
-# shared engine does not export, so it links the static modules, and the
-# contract target exists only in the static form (ALPHAENGINE_SHARED off).
-if(NOT ALPHAENGINE_SHARED)
-    add_library(AlphaEngine::tools ALIAS alpha_tools_api)
-endif()
+# under its contract name: the static modules, or the shared engine with
+# ALPHAENGINE_SHARED.
+add_library(AlphaEngine::tools ALIAS alpha_tools_api)
 
 # The tools gate, which a game or a tool reads from either contract target
 # (get_target_property(<var> AlphaEngine::Engine ALPHAENGINE_TOOLS_ENABLED)):

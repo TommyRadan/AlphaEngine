@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include <core/export.hpp>
 namespace core
 {
     /**
@@ -141,7 +142,7 @@ namespace core
      * unmounting take the exclusive lock and belong to the main thread at
      * start-up and shutdown.
      */
-    struct vfs
+    struct ALPHA_API vfs
     {
         vfs() = default;
         vfs(const vfs&) = delete;
@@ -327,5 +328,5 @@ namespace core
      * mounted every path is read natively, so code that hands the loaders
      * real paths keeps working unchanged.
      */
-    vfs& default_vfs();
+    ALPHA_API vfs& default_vfs();
 } // namespace core
