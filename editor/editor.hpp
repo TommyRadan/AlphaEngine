@@ -3,53 +3,77 @@
 
 /**
  * @file editor.hpp
- * @brief The debug editor: a Dear ImGui + ImGuizmo overlay over the
- *        running engine (hierarchy, inspector and transform gizmo,
- *        console, render-target viewer, profiler, scene statistics,
- *        settings, post-processing and debug-visualisation (Helpers)
- *        panels).
+ * @brief The debug editor: a Dear ImGui + ImGuizmo tool over the running
+ *        engine (hierarchy, inspector and transform gizmo, console,
+ *        render-target viewer, profiler, scene statistics, settings,
+ *        post-processing and debug-visualisation (Helpers) panels), and the
+ *        functions an executable registers it with.
  *
- * The editor sits above @c runtime, @c rendering_engine and
- * @c platform: it reads and edits the world through the engine it is
- * handed, draws through the GPU device's @c gpu::overlay_renderer, and
- * sees the window's events through the event filter it installs
- * (@c platform::window::set_event_filter). Nothing below it includes
- * this module; the executable creates the editor and installs it on the
- * engine as its @ref runtime::overlay.
+ * The editor is a client of the engine: it plugs into the engine's
+ * extension points for tools (runtime/tool.hpp), reads and edits the world
+ * through the @c runtime::tool_context it is handed, and draws through the
+ * overlay renderer that context makes. Nothing in the engine includes this
+ * module; an executable that wants the editor links it and registers it
+ * with its application before @c app::application::run:
+ * @ref add_overlay for the debug overlay over a game, @ref add_editor for
+ * the standalone editor.
  *
- * Tools builds only: ImGui and ImGuizmo are linked, and
- * @c ALPHAENGINE_HAS_IMGUI defined, in Debug and Development alone (see
- * the root CMakeLists.txt). Every translation unit of the module
- * compiles to nothing without that macro, so a caller includes this
- * header and calls @ref create_overlay under the same guard.
+ * The editor itself is a tools-build feature: ImGui and ImGuizmo are
+ * linked, and @c ALPHAENGINE_HAS_IMGUI defined, in Debug and Development
+ * alone (see the root CMakeLists.txt). Every translation unit that draws
+ * compiles to nothing without that macro; the registration functions
+ * compile in every configuration and say what a build without the tools
+ * does.
  */
 
 #pragma once
 
 #include <memory>
 
-#include <runtime/overlay.hpp>
+#include <runtime/tool.hpp>
+
+namespace app
+{
+    class application;
+}
 
 namespace editor
 {
     /**
-     * @brief A new editor, not yet brought up, as the overlay the engine
-     *        drives (@c runtime::engine::set_overlay). The engine owns it
-     *        from then on; all panel state lives in it.
+     * @brief Has @p application draw the debug overlay over the game it
+     *        runs: the panels, without a main menu or a scene view, over the
+     *        game's own cameras. Does nothing in a build without the tools,
+     *        which runs the game alone.
      */
-    std::unique_ptr<runtime::overlay> create_overlay();
+    void add_overlay(app::application& application);
 
     /**
-     * @brief A new standalone editor, not yet brought up, as the overlay
-     *        the engine drives: the panels of @ref create_overlay plus a main
+     * @brief Has @p application open its project under the standalone
+     *        editor (@ref create_editor) instead of playing it. In a build
+     *        without the tools the application then fails to start, saying
+     *        so.
+     */
+    void add_editor(app::application& application);
+
+#ifdef ALPHAENGINE_HAS_IMGUI
+    /**
+     * @brief A new debug overlay, not yet brought up, as a tool the engine
+     *        drives (@c runtime::engine::add_tool). The engine owns it from
+     *        then on; all panel state lives in it.
+     */
+    std::unique_ptr<runtime::tool> create_overlay();
+
+    /**
+     * @brief A new standalone editor, not yet brought up, as a tool the
+     *        engine drives: the panels of @ref create_overlay plus a main
      *        menu, and a scene view through an editor camera of its own.
      *
-     * It starts in edit mode: the game's clock is paused, so no behaviour,
-     * physics or animation runs while the scene is authored, and the scene
-     * renders through the editor camera, which the viewport's fly controls
-     * move (hold the right mouse button: the mouse looks, W/A/S/D move,
-     * Q/E go down / up, Shift goes faster). The @c AlphaEditor executable
-     * installs it (@c app::launch_mode::editor).
+     * It starts in edit mode (@c runtime::play_mode::edit): the game's clock
+     * is paused, so no behaviour, physics or animation runs while the scene
+     * is authored, and the scene renders through the editor camera, which
+     * the viewport's fly controls move (hold the right mouse button: the
+     * mouse looks, W/A/S/D move, Q/E go down / up, Shift goes faster).
      */
-    std::unique_ptr<runtime::overlay> create_editor();
+    std::unique_ptr<runtime::tool> create_editor();
+#endif
 } // namespace editor

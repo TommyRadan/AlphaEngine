@@ -66,6 +66,31 @@ option(ALPHAENGINE_BUILD_SAMPLES
     "Build the stock executables (AlphaEngine, AlphaEditor) with the native sample's game modules"
     ${PROJECT_IS_TOP_LEVEL})
 
+# The editor (editor/) is a client of the engine, not a part of it: it
+# plugs into the engine's extension points for tools (runtime/tool.hpp)
+# and is built against the tools API (alpha_tools_api, app/CMakeLists.txt),
+# and nothing in the engine links it. ALPHAENGINE_BUILD_EDITOR builds it
+# and its runners (editor/runner/): the standalone editor's, which
+# alpha_add_game(... EDITOR) links, and the game's with the editor's debug
+# overlay, which alpha_add_game(... OVERLAY) links. It is on by default at
+# the top level when editor/ is present, and the engine builds and runs
+# without it.
+if(EXISTS ${PROJECT_SOURCE_DIR}/editor/CMakeLists.txt)
+    set(alpha_editor_present ON)
+else()
+    set(alpha_editor_present OFF)
+endif()
+if(PROJECT_IS_TOP_LEVEL AND alpha_editor_present)
+    set(alpha_editor_default ON)
+else()
+    set(alpha_editor_default OFF)
+endif()
+option(ALPHAENGINE_BUILD_EDITOR "Build the editor (editor/): AlphaEditor and the debug overlay" ${alpha_editor_default})
+if(ALPHAENGINE_BUILD_EDITOR AND NOT alpha_editor_present)
+    message(STATUS "There is no editor/ directory: building without the editor")
+    set(ALPHAENGINE_BUILD_EDITOR OFF)
+endif()
+
 # ImGui's Metal backend, which the Metal backend's overlay draws through,
 # is Objective-C++; nothing of the engine's own is.
 if(APPLE)
@@ -222,16 +247,21 @@ set(VENDOR_ROOT ${PROJECT_SOURCE_DIR}/vendor/)
 #                   drawing
 #   alpha_world     scenes, nodes, components, physics, animation,
 #                   scripting, serialisation, reflection and the engine
-#   alpha_editor    the ImGui panels and gizmos (tools builds; see below)
 #   alpha_app       the application: the project it runs, the engine, the
 #                   frame loop and the start-up and shutdown around them
 #
-# alpha_runner and alpha_editor_runner are the runners, object libraries
-# holding the main() alpha_add_game() links into a game's executable
-# (app/runner/): the game's, and the standalone editor's. AlphaEngine, the
-# stock executable, and AlphaEditor, the standalone editor, are games
-# defined with alpha_add_game() in external/, both with every game module
-# of the native sample, so the editor opens every project the game runs.
+# and, built on them as a tool (ALPHAENGINE_BUILD_EDITOR):
+#
+#   alpha_editor    the ImGui panels and gizmos (tools builds; see below)
+#
+# The runners are object libraries holding the main() alpha_add_game()
+# links into a game's executable: the game's, alpha_runner (app/runner/),
+# and, with the editor, the game's with the editor's debug overlay,
+# alpha_overlay_runner, and the standalone editor's, alpha_editor_runner
+# (editor/runner/). AlphaEngine, the stock executable, and AlphaEditor, the
+# standalone editor, are games defined with alpha_add_game() in external/,
+# both with every game module of the native sample, so the editor opens
+# every project the game runs; AlphaEngine opts into the debug overlay.
 # The game's entry point (app::register_modules, external/modules.cpp)
 # offers each module to the application by name, and the project it runs
 # names the modules to install.
@@ -246,10 +276,13 @@ add_library(alpha_rhi STATIC)
 add_library(alpha_assets STATIC)
 add_library(alpha_render STATIC)
 add_library(alpha_world STATIC)
-add_library(alpha_editor STATIC)
 add_library(alpha_app STATIC)
 add_library(alpha_runner OBJECT)
-add_library(alpha_editor_runner OBJECT)
+if(ALPHAENGINE_BUILD_EDITOR)
+    add_library(alpha_editor STATIC)
+    add_library(alpha_overlay_runner OBJECT)
+    add_library(alpha_editor_runner OBJECT)
+endif()
 if(ALPHAENGINE_BUILD_TESTS)
     add_executable(alpha_tests EXCLUDE_FROM_ALL)
 endif()
@@ -283,15 +316,19 @@ alpha_module_directories(alpha_rhi rendering_engine/gpu)
 alpha_module_directories(alpha_assets assets)
 alpha_module_directories(alpha_render rendering_engine)
 alpha_module_directories(alpha_world runtime)
-alpha_module_directories(alpha_editor editor)
 alpha_module_directories(alpha_app app)
 alpha_include_root(app/include)
 alpha_module_directories(alpha_runner app/runner)
-alpha_module_directories(alpha_editor_runner app/runner)
 # The runners include the engine through its public API alone, as game code
-# does.
+# does, and the editor's runners the editor's registration header besides.
 alpha_module_include_only(alpha_runner app/include/alpha)
-alpha_module_include_only(alpha_editor_runner app/include/alpha)
+if(ALPHAENGINE_BUILD_EDITOR)
+    alpha_module_directories(alpha_editor editor)
+    alpha_module_directories(alpha_overlay_runner editor/runner)
+    alpha_module_directories(alpha_editor_runner editor/runner)
+    alpha_module_include_only(alpha_overlay_runner app/include/alpha editor)
+    alpha_module_include_only(alpha_editor_runner app/include/alpha editor)
+endif()
 if(ALPHAENGINE_BUILD_TESTS)
     alpha_module_directories(alpha_tests tests)
 endif()
@@ -300,16 +337,24 @@ target_link_libraries(alpha_rhi PUBLIC alpha_core)
 target_link_libraries(alpha_assets PUBLIC alpha_core)
 target_link_libraries(alpha_render PUBLIC alpha_core alpha_rhi alpha_assets)
 target_link_libraries(alpha_world PUBLIC alpha_core alpha_platform alpha_assets alpha_render)
-target_link_libraries(alpha_editor PUBLIC alpha_world)
-# The application draws the editor over the engine in tools builds; nothing
-# that builds on the application sees the editor's headers.
-target_link_libraries(alpha_app PUBLIC alpha_world PRIVATE alpha_editor)
+target_link_libraries(alpha_app PUBLIC alpha_world)
 target_link_libraries(alpha_runner PUBLIC alpha_api)
-target_link_libraries(alpha_editor_runner PUBLIC alpha_api)
+# The editor is a tool built on the application, against the tools API
+# (every engine header; see app/CMakeLists.txt), which reaches whatever
+# links the editor: its runners include its registration header.
+if(ALPHAENGINE_BUILD_EDITOR)
+    target_link_libraries(alpha_editor PUBLIC alpha_tools_api)
+    target_link_libraries(alpha_overlay_runner PUBLIC alpha_api alpha_editor)
+    target_link_libraries(alpha_editor_runner PUBLIC alpha_api alpha_editor)
+endif()
 if(ALPHAENGINE_BUILD_TESTS)
-    # The tests reach the editor's device-free logic (the editor camera's
-    # controller), which compiles in every configuration.
-    target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app alpha_editor)
+    target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app)
+    if(ALPHAENGINE_BUILD_EDITOR)
+        # The tests reach the editor's device-free logic (the editor camera's
+        # controller, the history, ...), which compiles in every
+        # configuration.
+        target_link_libraries(alpha_tests PRIVATE alpha_editor)
+    endif()
 endif()
 target_link_libraries(alpha_cook PRIVATE alpha_assets)
 target_link_libraries(alpha_shaderc PRIVATE alpha_rhi)
@@ -387,11 +432,16 @@ endfunction()
 # The first-party targets this build defines, besides shader_registry and
 # the games (external/, which alpha_add_game() defines).
 set(ALPHAENGINE_TARGETS
-    alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_editor alpha_app
-    alpha_runner alpha_editor_runner alpha_cook alpha_shaderc)
+    alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_app
+    alpha_runner alpha_cook alpha_shaderc)
 # The targets among them built on the public API alone, as game code is:
-# the runners, whose main() a game's executable links.
-set(ALPHAENGINE_GAME_TARGETS alpha_runner alpha_editor_runner)
+# the runners, whose main() a game's executable links (the editor's with
+# the tools API besides, through the editor).
+set(ALPHAENGINE_GAME_TARGETS alpha_runner)
+if(ALPHAENGINE_BUILD_EDITOR)
+    list(APPEND ALPHAENGINE_TARGETS alpha_editor alpha_overlay_runner alpha_editor_runner)
+    list(APPEND ALPHAENGINE_GAME_TARGETS alpha_overlay_runner alpha_editor_runner)
+endif()
 if(ALPHAENGINE_BUILD_TESTS)
     list(APPEND ALPHAENGINE_TARGETS alpha_tests)
 endif()
@@ -404,7 +454,9 @@ endforeach()
 # directory of each engine target, so it reaches no target that links
 # one: game code, the games alpha_add_game() defines and the runners
 # whose main() they link, sees the public API's include directory alone
-# (see alpha_api in app/CMakeLists.txt).
+# (see alpha_api in app/CMakeLists.txt). A tool sees the source root
+# through the tools API (alpha_tools_api), and so does whatever links one,
+# the editor's runners among them.
 foreach(target IN LISTS ALPHAENGINE_TARGETS)
     if(NOT target IN_LIST ALPHAENGINE_GAME_TARGETS)
         target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR})
@@ -454,8 +506,10 @@ add_subdirectory(platform)
 add_subdirectory(assets)
 add_subdirectory(rendering_engine)
 add_subdirectory(runtime)
-add_subdirectory(editor)
 add_subdirectory(app)
+if(ALPHAENGINE_BUILD_EDITOR)
+    add_subdirectory(editor)
+endif()
 if(ALPHAENGINE_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
@@ -683,8 +737,9 @@ endif()
 # graphics API; every GPU backend carries its own ImGui renderer). That
 # link is the one exception to ImGui belonging to the editor alone, and
 # it is private to alpha_rhi. The macro is public on the editor for the
-# entry point, which installs the editor under it. Release builds never
-# link ImGui, and there the editor module (editor/) compiles to nothing.
+# code that registers it. Release builds never link ImGui, and there the
+# editor module (editor/) compiles to its registration functions and the
+# device-free logic beneath its panels.
 FetchContent_Declare(
     imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
@@ -747,8 +802,10 @@ if(APPLE)
     target_include_directories(imgui SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
     target_link_libraries(imgui PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation")
 endif()
-target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
-target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
+if(ALPHAENGINE_BUILD_EDITOR)
+    target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
+    target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
+endif()
 target_link_libraries(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
 target_compile_definitions(alpha_rhi PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
 

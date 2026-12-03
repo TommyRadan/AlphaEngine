@@ -71,8 +71,10 @@ namespace rendering_engine
 namespace runtime
 {
     class frame_capture;
-    struct overlay;
     struct scene_manager;
+    struct tool;
+    class tool_context;
+    class tool_host;
 } // namespace runtime
 namespace runtime
 {
@@ -178,13 +180,12 @@ namespace runtime
         }
 
         /**
-         * @brief Installs @p value, the tool layer drawn over every
-         *        rendered frame (the debug editor), replacing any previous
-         *        one; null installs none. Call before @ref init. The engine
-         *        owns it from then on and drives it as @ref overlay
-         *        describes.
+         * @brief Adds @p value to the tools the engine drives (the editor,
+         *        its debug overlay; see runtime/tool.hpp), after any added
+         *        before; null adds none. Call before @ref init. The engine
+         *        owns it from then on.
          */
-        void set_overlay(std::unique_ptr<overlay> value);
+        void add_tool(std::unique_ptr<tool> value);
 
         // Subsystems. Owned as unique_ptr so lifetime mirrors the
         // engine's own lifetime, in the order they are declared here.
@@ -243,9 +244,11 @@ namespace runtime
         // Writes the screenshot and the per-frame statistics the diagnostics
         // settings ask for (see frame_capture).
         std::unique_ptr<runtime::frame_capture> m_capture;
-        // The tool layer drawn over every rendered frame, when the
-        // executable installed one (see set_overlay).
-        std::unique_ptr<runtime::overlay> m_overlay;
+        // The tools the executable added (see add_tool), and what the
+        // engine offers them; the context is made by init, when there are
+        // tools.
+        std::unique_ptr<runtime::tool_host> m_tools;
+        std::unique_ptr<runtime::tool_context> m_tool_context;
         // The engine's own systems; dropped in quit, before the subsystems
         // they run go down.
         std::vector<system_registration> m_engine_systems;

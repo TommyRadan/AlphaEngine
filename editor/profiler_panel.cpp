@@ -30,13 +30,17 @@ namespace editor
     {
         // Pause, resume and the time scale of the game. The editor itself
         // runs on real time, so it stays responsive while the game is paused.
-        void draw_time_controls(core::time& clock, const runtime::scheduler& systems)
+        // A game held for editing stays held: Play starts it.
+        void draw_time_controls(runtime::tool_context& context, const runtime::scheduler& systems)
         {
+            core::time& clock = *context.engine().time;
             ImGui::SeparatorText("Time");
-            bool paused = clock.is_paused();
+            const runtime::play_mode mode = context.get_play_mode();
+            bool paused = mode != runtime::play_mode::play;
+            ImGui::BeginDisabled(mode == runtime::play_mode::edit);
             if (ImGui::Checkbox("Paused", &paused))
             {
-                clock.set_paused(paused);
+                context.set_play_mode(paused ? runtime::play_mode::pause : runtime::play_mode::play);
             }
             ImGui::SameLine();
             if (ImGui::Button("Real time"))
@@ -48,6 +52,7 @@ namespace editor
             {
                 clock.set_time_scale(static_cast<double>(scale));
             }
+            ImGui::EndDisabled();
             ImGui::Text("fixed steps this frame: %u", systems.fixed_steps());
         }
 
@@ -122,7 +127,7 @@ namespace editor
         ImGui::SetNextWindowSize(ImVec2{340.0f, 420.0f}, ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Profiler", &m_show.profiler))
         {
-            draw_time_controls(*m_engine->time, *m_engine->systems);
+            draw_time_controls(*m_context, *m_engine->systems);
 
             ImGui::SeparatorText("Frame");
             float min_ms = m_profiler.frame_times[0];

@@ -44,7 +44,7 @@ namespace editor
             camera->set_active(false);
         }
         m_scene_view.flying = false;
-        m_engine->time->set_paused(false);
+        m_context->set_play_mode(runtime::play_mode::play);
     }
 
     void editor_layer::stop_play()
@@ -55,7 +55,7 @@ namespace editor
         }
         commit_edits(true);
         m_selection.reset();
-        m_engine->time->set_paused(true);
+        m_context->set_play_mode(runtime::play_mode::edit);
         m_play.stop(*m_engine->scenes);
         // The play history goes after the copies: a node it deleted waits in
         // the trash and is destroyed with it.
@@ -85,12 +85,12 @@ namespace editor
             break;
         case 60:
             LOG_INF("editor: play rehearsal: Pause, Step");
-            clock.set_paused(true);
+            m_context->set_play_mode(runtime::play_mode::pause);
             clock.step();
             break;
         case 62:
             LOG_INF("editor: play rehearsal: Resume");
-            clock.set_paused(false);
+            m_context->set_play_mode(runtime::play_mode::play);
             break;
         case 90:
         case 110:
@@ -121,10 +121,10 @@ namespace editor
             return;
         }
         ImGui::SameLine();
-        const bool paused = clock.is_paused();
+        const bool paused = m_context->get_play_mode() == runtime::play_mode::pause;
         if (ImGui::SmallButton(paused ? "Resume" : "Pause"))
         {
-            clock.set_paused(!paused);
+            m_context->set_play_mode(paused ? runtime::play_mode::play : runtime::play_mode::pause);
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!paused);

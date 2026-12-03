@@ -37,13 +37,13 @@
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
-#include <runtime/overlay.hpp>
 #include <runtime/physics/physics_world.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/render_extraction.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scripting/script_host.hpp>
+#include <runtime/tool.hpp>
 
 namespace runtime
 {
@@ -193,6 +193,7 @@ namespace runtime
             throw std::logic_error{"engine: another instance is already live"};
         }
         g_engine_live = true;
+        m_tools = std::make_unique<runtime::tool_host>();
         // Before the workers start, so the main thread's timeline is the
         // profiler's first.
         PROFILE_THREAD("main");
@@ -280,9 +281,10 @@ namespace runtime
     engine::~engine()
     {
         // Tear down in reverse construction order, then let another engine
-        // be constructed. The overlay sits on top of every subsystem, so it
-        // goes first.
-        m_overlay.reset();
+        // be constructed. The tools sit on top of every subsystem, so they
+        // go first.
+        m_tools.reset();
+        m_tool_context.reset();
         scenes.reset();
         scripts.reset();
         physics.reset();
@@ -397,11 +399,15 @@ namespace runtime
         renderer->init(render);
         m_capture = std::make_unique<runtime::frame_capture>();
         m_capture->init(settings->diagnostics);
-        // The overlay draws through the window, the device and the
-        // renderer's debug pass, all live from here on.
-        if (m_overlay != nullptr)
+        // The tools draw through the window, the device and the renderer's
+        // debug pass, all live from here on. Every OS event reaches them
+        // before the engine; an input class any of them is capturing is
+        // withheld from the game.
+        if (!m_tools->empty())
         {
-            m_overlay->init(*this);
+            m_tool_context = std::make_unique<runtime::tool_context>(*this);
+            window->set_event_filter([this](const void* native_event) { return m_tools->handle_event(native_event); });
+            m_tools->init(*m_tool_context);
         }
         // The asset cache's loaders need a live device, so it is initialised
         // right after the renderer, handed the device its uploads (and every
@@ -478,11 +484,15 @@ namespace runtime
         }
         assets->set_database(nullptr);
         assets->quit();
-        // The overlay goes while the window, the device and the renderer
-        // it draws through are still up.
-        if (m_overlay != nullptr)
+        // The tools go while the window, the device and the renderer they
+        // draw through are still up; then nothing routes events to them or
+        // records an overlay of theirs.
+        if (m_tool_context != nullptr)
         {
-            m_overlay->shutdown();
+            m_tools->shutdown();
+            window->set_event_filter(nullptr);
+            renderer->set_overlay(nullptr);
+            m_quit_guard = nullptr;
         }
         renderer->quit();
         // Reverse of init: the device goes before the window its surface
@@ -633,10 +643,11 @@ namespace runtime
                 audio->update(frame.unscaled_delta);
             });
 
-        // Render extraction, for a frame that is drawn: build the overlay
-        // (which may edit nodes too), then write the meshes, UI elements,
-        // lights and cameras the renderer reads into its world, once, from
-        // that final state, then have the overlay finish its frame from it
+        // Render extraction, for a frame that is drawn: begin the tools'
+        // frame (which may edit nodes too), then write the meshes, UI
+        // elements, lights and cameras the renderer reads into its world,
+        // once, from that final state, then have the tools finish their
+        // frame from it
         // — the editor draws its light and camera gizmos from the proxies
         // just written, and the physics world's colliders, through the
         // debug-draw functions — so the renderer reads neither the scene nor
@@ -645,13 +656,7 @@ namespace runtime
             "overlay",
             order::overlay,
             always,
-            [this](const frame_time&)
-            {
-                if (m_overlay != nullptr)
-                {
-                    m_overlay->begin_frame();
-                }
-            });
+            [this](const frame_time&) { m_tools->begin_frame(); });
         add(stage::render_extract,
             "render_proxies",
             order::render_proxies,
@@ -673,13 +678,7 @@ namespace runtime
             "overlay_finish",
             order::overlay_finish,
             always,
-            [this](const frame_time&)
-            {
-                if (m_overlay != nullptr)
-                {
-                    m_overlay->end_frame();
-                }
-            });
+            [this](const frame_time&) { m_tools->end_frame(); });
     }
 
     void engine::tick()
@@ -754,8 +753,8 @@ namespace runtime
         return m_quit_requested;
     }
 
-    void engine::set_overlay(std::unique_ptr<overlay> value)
+    void engine::add_tool(std::unique_ptr<tool> value)
     {
-        m_overlay = std::move(value);
+        m_tools->add(std::move(value));
     }
 } // namespace runtime
