@@ -21,6 +21,8 @@ target_sources(alpha_app PRIVATE
     include/alpha/scene.hpp
     include/alpha/scripting.hpp
     include/alpha/ui.hpp
+    module_libraries.cpp
+    module_libraries.hpp
     project.cpp
     project.hpp
 )
