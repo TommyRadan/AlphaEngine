@@ -26,7 +26,7 @@ namespace app
 
         // The keys a version 1 project file may hold.
         constexpr const char* k_known_keys[] = {
-            "format", "version", "name", "content_root", "startup_scene", "modules", "settings"};
+            "format", "version", "name", "content_root", "startup_scene", "modules", "module_libraries", "settings"};
 
         // The project file @p path names: the path itself, or the project file
         // inside it when it is a directory.
@@ -154,6 +154,31 @@ namespace app
                     continue;
                 }
                 result.modules.push_back(std::move(name));
+            }
+        }
+
+        if (const auto libraries = document.find("module_libraries"); libraries != document.end())
+        {
+            if (!libraries->is_array())
+            {
+                return fail("\"module_libraries\" is not an array");
+            }
+            for (const json& entry : *libraries)
+            {
+                if (!entry.is_string() || entry.get<std::string>().empty())
+                {
+                    return fail("\"module_libraries\" holds an entry that is not a library name");
+                }
+                std::string name = entry.get<std::string>();
+                if (std::find(result.module_libraries.begin(), result.module_libraries.end(), name) !=
+                    result.module_libraries.end())
+                {
+                    LOG_WRN("Project %s lists the module library '%s' more than once; it is loaded once",
+                            file_text.c_str(),
+                            name.c_str());
+                    continue;
+                }
+                result.module_libraries.push_back(std::move(name));
             }
         }
 

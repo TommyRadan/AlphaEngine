@@ -69,10 +69,13 @@
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
+#include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/components/placeholder_component.hpp>
+#include <runtime/components/prefab_instance_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
@@ -1139,6 +1142,16 @@ namespace
 
 void runtime::register_component_types(type_registry& registry)
 {
+    // The engine's component types no scene file names by a registered
+    // name, named here so their ids' std::type_index is the engine's and
+    // never a module library's, which may unload while the ids live on
+    // (runtime::component_type_info). Every registered type is named as it
+    // is registered.
+    component_type_id<behavior_component>();
+    component_type_id<placeholder_component>();
+    component_type_id<prefab_instance_component>();
+    component_type_id<prefab_node_component>();
+
     register_material_types(registry);
     register_camera(registry);
     register_light(registry);

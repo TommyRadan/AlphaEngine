@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include <app/module_libraries.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/settings.hpp>
@@ -228,6 +229,15 @@ namespace app
         if (!selected.has_value())
         {
             LOG_ERR("Cannot start: %s", project_error.c_str());
+            return EXIT_FAILURE;
+        }
+        // The project's module libraries offer their modules beside the
+        // executable's own. They are unloaded when this object goes, after
+        // the engine below, whose scenes hold what their modules made.
+        module_libraries libraries{m_modules};
+        if (std::string library_error; !libraries.load_project(*selected, platform::base_path(), library_error))
+        {
+            LOG_ERR("Cannot start: %s", library_error.c_str());
             return EXIT_FAILURE;
         }
         if (!has_every_module(*selected, m_modules))
