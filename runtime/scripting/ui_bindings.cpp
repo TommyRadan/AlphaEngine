@@ -329,13 +329,15 @@ namespace
     void bind_widget(sol::table& types, runtime::script_host::state* host)
     {
         sol::usertype<widget_ref> type = types.new_usertype<widget_ref>("widget", sol::no_constructor);
-        type["valid"] = [](const widget_ref& self)
-        {
-            runtime::node* target = self.owner.get();
-            const auto* component =
-                target != nullptr ? target->get_component<runtime::ui_element_component>() : nullptr;
-            return component != nullptr && component->get() != nullptr;
-        };
+        type["valid"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const widget_ref& self)
+            {
+                runtime::node* target = self.owner.get();
+                const auto* component =
+                    target != nullptr ? target->get_component<runtime::ui_element_component>() : nullptr;
+                return component != nullptr && component->get() != nullptr;
+            });
         type["node"] = sol::readonly_property([](const widget_ref& self) { return self.owner; });
         type["kind"] = sol::readonly_property(
             [](const widget_ref& self) -> std::string
@@ -425,34 +427,38 @@ namespace
                                          });
         // A clip is placed like a top-level widget: anchor, pivot, position and size, by default a 100 by 100 rect
         // centred on its anchor's top-left corner; nil draws the widget unclipped again.
-        type["set_clip"] = [](const widget_ref& self, const sol::object& clip)
-        {
-            ui::element& element = self.resolve();
-            if (clip.get_type() == sol::type::lua_nil)
+        type["set_clip"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const widget_ref& self, const sol::object& clip)
             {
-                element.clear_clip();
-                return;
-            }
-            if (clip.get_type() != sol::type::table)
-            {
-                raise("widget:set_clip takes a table (anchor, pivot, position, size), or nil for no clip");
-            }
-            const sol::table props = clip.as<sol::table>();
-            math::vec2 anchor{0.0f, 0.0f};
-            math::vec2 pivot{0.0f, 0.0f};
-            if (const sol::object given = props["anchor"]; given.valid() && given.get_type() != sol::type::lua_nil)
-            {
-                anchor = anchor_of(given, "anchor");
-            }
-            if (const sol::object given = props["pivot"]; given.valid() && given.get_type() != sol::type::lua_nil)
-            {
-                pivot = anchor_of(given, "pivot");
-            }
-            const sol::optional<math::vec2> position = props["position"];
-            const sol::optional<math::vec2> size = props["size"];
-            element.set_clip(ui::layout_rect::anchored(
-                anchor, pivot, position.value_or(math::vec2{0.0f, 0.0f}), size.value_or(math::vec2{100.0f, 100.0f})));
-        };
+                ui::element& element = self.resolve();
+                if (clip.get_type() == sol::type::lua_nil)
+                {
+                    element.clear_clip();
+                    return;
+                }
+                if (clip.get_type() != sol::type::table)
+                {
+                    raise("widget:set_clip takes a table (anchor, pivot, position, size), or nil for no clip");
+                }
+                const sol::table props = clip.as<sol::table>();
+                math::vec2 anchor{0.0f, 0.0f};
+                math::vec2 pivot{0.0f, 0.0f};
+                if (const sol::object given = props["anchor"]; given.valid() && given.get_type() != sol::type::lua_nil)
+                {
+                    anchor = anchor_of(given, "anchor");
+                }
+                if (const sol::object given = props["pivot"]; given.valid() && given.get_type() != sol::type::lua_nil)
+                {
+                    pivot = anchor_of(given, "pivot");
+                }
+                const sol::optional<math::vec2> position = props["position"];
+                const sol::optional<math::vec2> size = props["size"];
+                element.set_clip(ui::layout_rect::anchored(anchor,
+                                                           pivot,
+                                                           position.value_or(math::vec2{0.0f, 0.0f}),
+                                                           size.value_or(math::vec2{100.0f, 100.0f})));
+            });
         // Callbacks: a function, or nil to clear it. They belong to the behaviour whose hook sets them.
         const auto set_callback = [host](const widget_ref& self, const sol::object& function, bool click)
         {
@@ -476,10 +482,14 @@ namespace
                 entry.hovered = false;
             }
         };
-        type["on_click"] = [set_callback](const widget_ref& self, const sol::object& function)
-        { set_callback(self, function, true); };
-        type["on_hover"] = [set_callback](const widget_ref& self, const sol::object& function)
-        { set_callback(self, function, false); };
+        type["on_click"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [set_callback](const widget_ref& self, const sol::object& function)
+                                                { set_callback(self, function, true); });
+        type["on_hover"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [set_callback](const widget_ref& self, const sol::object& function)
+                                                { set_callback(self, function, false); });
         type[sol::meta_function::equal_to] = [](const widget_ref& a, const widget_ref& b)
         { return a.owner.handle == b.owner.handle; };
     }
@@ -493,139 +503,154 @@ void runtime::scripting::bind_ui(script_host::state& host)
     sol::usertype<node_ref> node_type = types["node"];
 
     sol::usertype<ui_ref> ui_type = types.new_usertype<ui_ref>("ui_document", sol::no_constructor);
-    ui_type["widget"] = [](const ui_ref& self, const std::string& name) -> sol::optional<widget_ref>
-    {
-        runtime::node* target = self.instance->find(name);
-        if (target == nullptr || self.instance->element(name) == nullptr)
-        {
-            return sol::nullopt;
-        }
-        return widget_ref{runtime::scripting::make_node_ref(*target)};
-    };
-    ui_type["node"] = [](const ui_ref& self, const std::string& name) -> sol::optional<node_ref>
-    {
-        runtime::node* target = self.instance->find(name);
-        if (target == nullptr)
-        {
-            return sol::nullopt;
-        }
-        return runtime::scripting::make_node_ref(*target);
-    };
-    ui_type["names"] = [](const ui_ref& self, sol::this_state state)
-    {
-        sol::table names = sol::state_view{state}.create_table();
-        for (const auto& [name, handle] : self.instance->widgets)
-        {
-            names.add(name);
-        }
-        return names;
-    };
+    ui_type["widget"] =
+        runtime::scripting::function_member(ui_type.lua_state(),
+                                            [](const ui_ref& self, const std::string& name) -> sol::optional<widget_ref>
+                                            {
+                                                runtime::node* target = self.instance->find(name);
+                                                if (target == nullptr || self.instance->element(name) == nullptr)
+                                                {
+                                                    return sol::nullopt;
+                                                }
+                                                return widget_ref{runtime::scripting::make_node_ref(*target)};
+                                            });
+    ui_type["node"] =
+        runtime::scripting::function_member(ui_type.lua_state(),
+                                            [](const ui_ref& self, const std::string& name) -> sol::optional<node_ref>
+                                            {
+                                                runtime::node* target = self.instance->find(name);
+                                                if (target == nullptr)
+                                                {
+                                                    return sol::nullopt;
+                                                }
+                                                return runtime::scripting::make_node_ref(*target);
+                                            });
+    ui_type["names"] = runtime::scripting::function_member(ui_type.lua_state(),
+                                                           [](const ui_ref& self, sol::this_state state)
+                                                           {
+                                                               sol::table names = sol::state_view{state}.create_table();
+                                                               for (const auto& [name, handle] : self.instance->widgets)
+                                                               {
+                                                                   names.add(name);
+                                                               }
+                                                               return names;
+                                                           });
 
     // node:load_ui(path [, {font = ...}]): the UI document's widgets as nodes under this one, by name.
-    node_type["load_ui"] = [](const node_ref& self, const std::string& path, sol::optional<sol::table> options)
-    {
-        runtime::node& target = self.resolve();
-        runtime::scene* scene = target.scene();
-        if (scene == nullptr)
+    node_type["load_ui"] = runtime::scripting::function_member(
+        node_type.lua_state(),
+        [](const node_ref& self, const std::string& path, sol::optional<sol::table> options)
         {
-            raise("node '" + label_of(target) + "' belongs to no scene, so it cannot hold a UI document");
-        }
-        std::string error;
-        const std::optional<ui::document> doc = runtime::load_ui_document(path, error);
-        if (!doc)
-        {
-            raise(error);
-        }
-        runtime::ui_instantiate_options settings;
-        if (options)
-        {
-            if (const sol::optional<std::string> font = (*options)["font"])
+            runtime::node& target = self.resolve();
+            runtime::scene* scene = target.scene();
+            if (scene == nullptr)
             {
-                settings.font = *font;
+                raise("node '" + label_of(target) + "' belongs to no scene, so it cannot hold a UI document");
             }
-        }
-        return ui_ref{std::make_shared<runtime::ui_instance>(runtime::instantiate_ui(*scene, &target, *doc, settings))};
-    };
+            std::string error;
+            const std::optional<ui::document> doc = runtime::load_ui_document(path, error);
+            if (!doc)
+            {
+                raise(error);
+            }
+            runtime::ui_instantiate_options settings;
+            if (options)
+            {
+                if (const sol::optional<std::string> font = (*options)["font"])
+                {
+                    settings.font = *font;
+                }
+            }
+            return ui_ref{
+                std::make_shared<runtime::ui_instance>(runtime::instantiate_ui(*scene, &target, *doc, settings))};
+        });
 
-    node_type["add_panel"] = [](const node_ref& self, sol::optional<sol::table> props)
-    {
-        runtime::node& target = self.resolve();
-        require_no_widget(target);
-        const engine_services& services = ui_services(target);
-        math::vec2 size{100.0f, 100.0f};
-        if (props)
+    node_type["add_panel"] = runtime::scripting::function_member(
+        node_type.lua_state(),
+        [](const node_ref& self, sol::optional<sol::table> props)
         {
-            if (const sol::optional<math::vec2> given = (*props)["size"])
+            runtime::node& target = self.resolve();
+            require_no_widget(target);
+            const engine_services& services = ui_services(target);
+            math::vec2 size{100.0f, 100.0f};
+            if (props)
             {
-                size = *given;
+                if (const sol::optional<math::vec2> given = (*props)["size"])
+                {
+                    size = *given;
+                }
             }
-        }
-        auto panel = std::make_unique<ui::panel>(*services.gpu, &services.renderer->get_ui_material(), size);
-        if (props)
-        {
-            apply_common(*panel, *props);
-        }
-        return attach(target, std::move(panel));
-    };
-    node_type["add_label"] = [](const node_ref& self, const sol::table& props)
-    {
-        runtime::node& target = self.resolve();
-        require_no_widget(target);
-        const engine_services& services = ui_services(target);
-        const sol::object font_value = props["font"];
-        sol::optional<std::string> font;
-        if (font_value.is<runtime::scripting::asset_handle>())
-        {
-            const auto& handle = font_value.as<const runtime::scripting::asset_handle&>();
-            if (handle.kind != "font")
+            auto panel = std::make_unique<ui::panel>(*services.gpu, &services.renderer->get_ui_material(), size);
+            if (props)
             {
-                raise("a label's 'font' is a font, not a " + handle.kind);
+                apply_common(*panel, *props);
             }
-            font = handle.reference;
-        }
-        else if (font_value.get_type() == sol::type::string)
+            return attach(target, std::move(panel));
+        });
+    node_type["add_label"] = runtime::scripting::function_member(
+        node_type.lua_state(),
+        [](const node_ref& self, const sol::table& props)
         {
-            font = font_value.as<std::string>();
-        }
-        else if (font_value.valid() && font_value.get_type() != sol::type::lua_nil)
-        {
-            raise("a label's 'font' is a font file's path or a font asset");
-        }
-        if (!font)
-        {
-            // The engine's built-in font, for a label that names none.
-            font = std::string{assets::default_font_path};
-        }
-        const float font_size = static_cast<float>(props.get_or("font_size", 16.0));
-        if (!(font_size > 0.0f))
-        {
-            raise("a font size is positive");
-        }
-        std::shared_ptr<rendering_engine::font_asset> face;
-        try
-        {
-            face = services.assets->load_font(*font);
-        }
-        catch (const std::exception& error)
-        {
-            raise("font '" + *font + "' did not load: " + error.what());
-        }
-        auto label = std::make_unique<ui::label>(std::move(face),
-                                                 &services.renderer->get_ui_text_material(),
-                                                 font_size,
-                                                 props.get_or<std::string>("text", ""));
-        apply_common(*label, props);
-        return attach(target, std::move(label));
-    };
-    node_type["ui"] = [](const node_ref& self) -> sol::optional<widget_ref>
-    {
-        const auto* component = self.resolve().get_component<runtime::ui_element_component>();
-        if (component == nullptr || component->get() == nullptr)
-        {
-            return sol::nullopt;
-        }
-        return widget_ref{self};
-    };
+            runtime::node& target = self.resolve();
+            require_no_widget(target);
+            const engine_services& services = ui_services(target);
+            const sol::object font_value = props["font"];
+            sol::optional<std::string> font;
+            if (font_value.is<runtime::scripting::asset_handle>())
+            {
+                const auto& handle = font_value.as<const runtime::scripting::asset_handle&>();
+                if (handle.kind != "font")
+                {
+                    raise("a label's 'font' is a font, not a " + handle.kind);
+                }
+                font = handle.reference;
+            }
+            else if (font_value.get_type() == sol::type::string)
+            {
+                font = font_value.as<std::string>();
+            }
+            else if (font_value.valid() && font_value.get_type() != sol::type::lua_nil)
+            {
+                raise("a label's 'font' is a font file's path or a font asset");
+            }
+            if (!font)
+            {
+                // The engine's built-in font, for a label that names none.
+                font = std::string{assets::default_font_path};
+            }
+            const float font_size = static_cast<float>(props.get_or("font_size", 16.0));
+            if (!(font_size > 0.0f))
+            {
+                raise("a font size is positive");
+            }
+            std::shared_ptr<rendering_engine::font_asset> face;
+            try
+            {
+                face = services.assets->load_font(*font);
+            }
+            catch (const std::exception& error)
+            {
+                raise("font '" + *font + "' did not load: " + error.what());
+            }
+            auto label = std::make_unique<ui::label>(std::move(face),
+                                                     &services.renderer->get_ui_text_material(),
+                                                     font_size,
+                                                     props.get_or<std::string>("text", ""));
+            apply_common(*label, props);
+            return attach(target, std::move(label));
+        });
+    node_type["ui"] =
+        runtime::scripting::function_member(node_type.lua_state(),
+                                            [](const node_ref& self) -> sol::optional<widget_ref>
+                                            {
+                                                const auto* component =
+                                                    self.resolve().get_component<runtime::ui_element_component>();
+                                                if (component == nullptr || component->get() == nullptr)
+                                                {
+                                                    return sol::nullopt;
+                                                }
+                                                return widget_ref{self};
+                                            });
 
     if (host.events == nullptr)
     {

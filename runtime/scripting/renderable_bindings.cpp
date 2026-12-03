@@ -355,142 +355,159 @@ void runtime::scripting::bind_renderables(script_host::state& host)
     sol::usertype<instances_ref> instances_type = types.new_usertype<instances_ref>("instances", sol::no_constructor);
     instances_type["count"] =
         sol::readonly_property([](const instances_ref& self) { return self.resolve().instance_count(); });
-    instances_type["set_transform"] = [](const instances_ref& self, std::int64_t index, const math::mat4& transform)
-    { self.resolve().set_instance_transform(self.slot(index), transform); };
-    instances_type["set_color"] = [](const instances_ref& self, std::int64_t index, const sol::object& color)
-    {
-        math::vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
-        if (color.is<math::vec4>())
-        {
-            rgba = color.as<math::vec4>();
-        }
-        else if (color.is<math::vec3>())
-        {
-            rgba = math::vec4{color.as<math::vec3>(), 1.0f};
-        }
-        else
-        {
-            raise("an instance's colour is a vec3 or a vec4");
-        }
-        self.resolve().set_instance_color(self.slot(index), to_color(rgba));
-    };
-    instances_type["set_transforms"] =
+    instances_type["set_transform"] = runtime::scripting::function_member(
+        instances_type.lua_state(),
+        [](const instances_ref& self, std::int64_t index, const math::mat4& transform)
+        { self.resolve().set_instance_transform(self.slot(index), transform); });
+    instances_type["set_color"] =
+        runtime::scripting::function_member(instances_type.lua_state(),
+                                            [](const instances_ref& self, std::int64_t index, const sol::object& color)
+                                            {
+                                                math::vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
+                                                if (color.is<math::vec4>())
+                                                {
+                                                    rgba = color.as<math::vec4>();
+                                                }
+                                                else if (color.is<math::vec3>())
+                                                {
+                                                    rgba = math::vec4{color.as<math::vec3>(), 1.0f};
+                                                }
+                                                else
+                                                {
+                                                    raise("an instance's colour is a vec3 or a vec4");
+                                                }
+                                                self.resolve().set_instance_color(self.slot(index), to_color(rgba));
+                                            });
+    instances_type["set_transforms"] = runtime::scripting::function_member(
+        instances_type.lua_state(),
         [](const instances_ref& self, const sol::object& list, const sol::object& first, sol::this_state lua)
-    { set_transforms(lua, self.resolve(), list, first); };
-    instances_type["set_colors"] =
+        { set_transforms(lua, self.resolve(), list, first); });
+    instances_type["set_colors"] = runtime::scripting::function_member(
+        instances_type.lua_state(),
         [](const instances_ref& self, const sol::object& list, const sol::object& first, sol::this_state lua)
-    { set_colors(lua, self.resolve(), list, first); };
-    node_type["instances"] = [](const node_ref& self) -> sol::optional<instances_ref>
-    {
-        const auto* drawn = self.resolve().get_component<runtime::renderable_component>();
-        if (drawn == nullptr || drawn->get_as<rendering_engine::instanced_mesh>() == nullptr)
+        { set_colors(lua, self.resolve(), list, first); });
+    node_type["instances"] = runtime::scripting::function_member(
+        node_type.lua_state(),
+        [](const node_ref& self) -> sol::optional<instances_ref>
         {
-            return sol::nullopt;
-        }
-        return instances_ref{self};
-    };
+            const auto* drawn = self.resolve().get_component<runtime::renderable_component>();
+            if (drawn == nullptr || drawn->get_as<rendering_engine::instanced_mesh>() == nullptr)
+            {
+                return sol::nullopt;
+            }
+            return instances_ref{self};
+        });
 
     // The instances carry world transforms, so the node's pose does not move them.
-    node_type["add_instances"] = [](const node_ref& self, const sol::table& props)
-    {
-        const std::string what = "node:add_instances";
-        runtime::node& target = self.resolve();
-        require_no_renderable(target, what);
-        const sol::object mesh = props["mesh"];
-        if (!mesh.is<asset_handle>() || mesh.as<const asset_handle&>().kind != "mesh")
+    node_type["add_instances"] = runtime::scripting::function_member(
+        node_type.lua_state(),
+        [](const node_ref& self, const sol::table& props)
         {
-            raise(what + ": 'mesh' is a mesh asset (assets.mesh)");
-        }
-        const sol::optional<std::int64_t> count = props["count"];
-        if (!count || *count < 1 || *count > 1'000'000)
-        {
-            raise(what + ": 'count' is a number of instances from 1 to 1000000");
-        }
-        // The unlit "instanced" template, or a standard material set to draw instances, lit and shadowed.
-        const sol::object given = props["material"];
-        const auto* standard = given.is<material_handle>() ? dynamic_cast<const rendering_engine::standard_material*>(
-                                                                 given.as<const material_handle&>().instance.get())
-                                                           : nullptr;
-        std::shared_ptr<rendering_engine::material> material =
-            standard != nullptr && standard->instanced()
-                ? given.as<const material_handle&>().instance
-                : material_of<rendering_engine::instanced_material>(props, what, "instanced");
-        std::shared_ptr<rendering_engine::mesh_asset> geometry = std::static_pointer_cast<rendering_engine::mesh_asset>(
-            std::const_pointer_cast<void>(mesh.as<const asset_handle&>().resource));
-        if (geometry == nullptr)
-        {
-            raise(what + ": mesh '" + mesh.as<const asset_handle&>().reference + "' is not loaded");
-        }
-        auto instances = std::make_unique<rendering_engine::instanced_mesh>(
-            device_of(target, what), material.get(), static_cast<std::uint32_t>(*count));
-        instances->set_geometry(std::move(geometry));
-        target.add_component(runtime::renderable_component{std::move(instances), std::move(material)});
-        return instances_ref{self};
-    };
+            const std::string what = "node:add_instances";
+            runtime::node& target = self.resolve();
+            require_no_renderable(target, what);
+            const sol::object mesh = props["mesh"];
+            if (!mesh.is<asset_handle>() || mesh.as<const asset_handle&>().kind != "mesh")
+            {
+                raise(what + ": 'mesh' is a mesh asset (assets.mesh)");
+            }
+            const sol::optional<std::int64_t> count = props["count"];
+            if (!count || *count < 1 || *count > 1'000'000)
+            {
+                raise(what + ": 'count' is a number of instances from 1 to 1000000");
+            }
+            // The unlit "instanced" template, or a standard material set to draw instances, lit and shadowed.
+            const sol::object given = props["material"];
+            const auto* standard = given.is<material_handle>()
+                                       ? dynamic_cast<const rendering_engine::standard_material*>(
+                                             given.as<const material_handle&>().instance.get())
+                                       : nullptr;
+            std::shared_ptr<rendering_engine::material> material =
+                standard != nullptr && standard->instanced()
+                    ? given.as<const material_handle&>().instance
+                    : material_of<rendering_engine::instanced_material>(props, what, "instanced");
+            std::shared_ptr<rendering_engine::mesh_asset> geometry =
+                std::static_pointer_cast<rendering_engine::mesh_asset>(
+                    std::const_pointer_cast<void>(mesh.as<const asset_handle&>().resource));
+            if (geometry == nullptr)
+            {
+                raise(what + ": mesh '" + mesh.as<const asset_handle&>().reference + "' is not loaded");
+            }
+            auto instances = std::make_unique<rendering_engine::instanced_mesh>(
+                device_of(target, what), material.get(), static_cast<std::uint32_t>(*count));
+            instances->set_geometry(std::move(geometry));
+            target.add_component(runtime::renderable_component{std::move(instances), std::move(material)});
+            return instances_ref{self};
+        });
 
-    node_type["add_lines"] = [](const node_ref& self, const sol::table& props)
-    {
-        const std::string what = "node:add_lines";
-        runtime::node& target = self.resolve();
-        require_no_renderable(target, what);
-        const std::vector<math::vec3> positions = vectors(props, "positions", what, true);
-        const std::vector<math::vec3> colors = vectors(props, "colors", what, false);
-        if (positions.size() < 2)
+    node_type["add_lines"] = runtime::scripting::function_member(
+        node_type.lua_state(),
+        [](const node_ref& self, const sol::table& props)
         {
-            raise(what + ": a line needs two positions or more");
-        }
-        if (!colors.empty() && colors.size() != positions.size())
-        {
-            raise(what + ": 'colors' has " + std::to_string(colors.size()) + " entries for " +
-                  std::to_string(positions.size()) + " positions");
-        }
-        const std::string mode = props.get_or<std::string>("mode", "strip");
-        if (mode != "strip" && mode != "segments")
-        {
-            raise(what + ": mode '" + mode + "' is neither \"strip\" nor \"segments\"");
-        }
-        std::shared_ptr<rendering_engine::material> material =
-            material_of<rendering_engine::line_material>(props, what, "line");
-        auto lines = std::make_unique<rendering_engine::line_mesh>(device_of(target, what), material.get());
-        lines->set_mode(mode == "strip" ? rendering_engine::line_mode::strip : rendering_engine::line_mode::segments);
-        if (colors.empty())
-        {
-            lines->set_positions(positions);
-        }
-        else
-        {
-            lines->set_positions(positions, colors);
-        }
-        target.add_component(runtime::renderable_component{std::move(lines), std::move(material)});
-    };
+            const std::string what = "node:add_lines";
+            runtime::node& target = self.resolve();
+            require_no_renderable(target, what);
+            const std::vector<math::vec3> positions = vectors(props, "positions", what, true);
+            const std::vector<math::vec3> colors = vectors(props, "colors", what, false);
+            if (positions.size() < 2)
+            {
+                raise(what + ": a line needs two positions or more");
+            }
+            if (!colors.empty() && colors.size() != positions.size())
+            {
+                raise(what + ": 'colors' has " + std::to_string(colors.size()) + " entries for " +
+                      std::to_string(positions.size()) + " positions");
+            }
+            const std::string mode = props.get_or<std::string>("mode", "strip");
+            if (mode != "strip" && mode != "segments")
+            {
+                raise(what + ": mode '" + mode + "' is neither \"strip\" nor \"segments\"");
+            }
+            std::shared_ptr<rendering_engine::material> material =
+                material_of<rendering_engine::line_material>(props, what, "line");
+            auto lines = std::make_unique<rendering_engine::line_mesh>(device_of(target, what), material.get());
+            lines->set_mode(mode == "strip" ? rendering_engine::line_mode::strip
+                                            : rendering_engine::line_mode::segments);
+            if (colors.empty())
+            {
+                lines->set_positions(positions);
+            }
+            else
+            {
+                lines->set_positions(positions, colors);
+            }
+            target.add_component(runtime::renderable_component{std::move(lines), std::move(material)});
+        });
 
-    node_type["add_points"] = [](const node_ref& self, const sol::table& props)
-    {
-        const std::string what = "node:add_points";
-        runtime::node& target = self.resolve();
-        require_no_renderable(target, what);
-        const std::vector<math::vec3> positions = vectors(props, "positions", what, true);
-        const std::vector<math::vec3> colors = vectors(props, "colors", what, false);
-        if (positions.empty())
+    node_type["add_points"] = runtime::scripting::function_member(
+        node_type.lua_state(),
+        [](const node_ref& self, const sol::table& props)
         {
-            raise(what + ": a point cloud needs a position or more");
-        }
-        if (!colors.empty() && colors.size() != positions.size())
-        {
-            raise(what + ": 'colors' has " + std::to_string(colors.size()) + " entries for " +
-                  std::to_string(positions.size()) + " positions");
-        }
-        std::shared_ptr<rendering_engine::material> material =
-            material_of<rendering_engine::point_cloud_material>(props, what, "points");
-        auto points = std::make_unique<rendering_engine::point_cloud>(device_of(target, what), material.get());
-        if (colors.empty())
-        {
-            points->set_positions(positions);
-        }
-        else
-        {
-            points->set_positions(positions, colors);
-        }
-        target.add_component(runtime::renderable_component{std::move(points), std::move(material)});
-    };
+            const std::string what = "node:add_points";
+            runtime::node& target = self.resolve();
+            require_no_renderable(target, what);
+            const std::vector<math::vec3> positions = vectors(props, "positions", what, true);
+            const std::vector<math::vec3> colors = vectors(props, "colors", what, false);
+            if (positions.empty())
+            {
+                raise(what + ": a point cloud needs a position or more");
+            }
+            if (!colors.empty() && colors.size() != positions.size())
+            {
+                raise(what + ": 'colors' has " + std::to_string(colors.size()) + " entries for " +
+                      std::to_string(positions.size()) + " positions");
+            }
+            std::shared_ptr<rendering_engine::material> material =
+                material_of<rendering_engine::point_cloud_material>(props, what, "points");
+            auto points = std::make_unique<rendering_engine::point_cloud>(device_of(target, what), material.get());
+            if (colors.empty())
+            {
+                points->set_positions(positions);
+            }
+            else
+            {
+                points->set_positions(positions, colors);
+            }
+            target.add_component(runtime::renderable_component{std::move(points), std::move(material)});
+        });
 }
