@@ -10,7 +10,10 @@
 
 namespace core
 {
-    directory_mount::directory_mount(std::filesystem::path root) : m_root{std::move(root)} {}
+    directory_mount::directory_mount(std::filesystem::path root, bool writable)
+        : m_root{std::move(root)}, m_writable{writable}
+    {
+    }
 
     const std::filesystem::path& directory_mount::root() const noexcept
     {
@@ -58,7 +61,7 @@ namespace core
 
     bool directory_mount::writable() const
     {
-        return true;
+        return m_writable;
     }
 
     bool directory_mount::write(const std::string& relative, const void* data, std::size_t size, std::string& error)
