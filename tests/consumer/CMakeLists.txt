@@ -124,6 +124,13 @@ foreach(command IN ITEMS alpha_add_game alpha_add_game_module alpha_package_game
         message(FATAL_ERROR "The engine defines no ${command}()")
     endif()
 endforeach()
+# The scripts a game's checks run, from the engine's sources or the
+# package alike.
+foreach(script IN ITEMS record_shader_variants.py compare_capture.py)
+    if(NOT EXISTS "${ALPHAENGINE_SCRIPTS_DIR}/${script}")
+        message(FATAL_ERROR "The engine's scripts directory ('${ALPHAENGINE_SCRIPTS_DIR}') holds no ${script}")
+    endif()
+endforeach()
 
 # The engine says which features it has.
 if(NOT "vulkan" IN_LIST ALPHAENGINE_FEATURES AND NOT "d3d12" IN_LIST ALPHAENGINE_FEATURES

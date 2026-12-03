@@ -37,6 +37,17 @@ must be of a built-in shader, and goes to the engine's manifest.
 --check changes nothing and exits 1, naming them, when a recorded variant
 is in neither manifest: what a Release build of the same game would fail
 on.
+
+The script runs from the engine's source tree (scripts/, beside
+shaders/variants.json) or from an installed package
+(lib/cmake/AlphaEngine/scripts/, beside the package's variants.json); a
+game's build names its directory in ALPHAENGINE_SCRIPTS_DIR. A package
+holds no shader sources, so there a shader the game's content does not
+hold counts as built-in, and the engine's manifest, which only the
+engine's source tree keeps, takes no --engine.
+
+Stability: unstable. The command line and the manifests' format may
+change in a minor release of the engine.
 """
 
 import argparse
@@ -44,8 +55,12 @@ import json
 import pathlib
 import sys
 
-ENGINE_ROOT = pathlib.Path(__file__).resolve().parent.parent
-ENGINE_MANIFEST = ENGINE_ROOT / "shaders" / "variants.json"
+SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
+# The engine's shader sources: shaders/ of the source tree, or none in a
+# package.
+ENGINE_SHADERS = SCRIPTS_DIR.parent / "shaders"
+IN_SOURCE_TREE = (ENGINE_SHADERS / "variants.json").is_file()
+ENGINE_MANIFEST = ENGINE_SHADERS / "variants.json" if IN_SOURCE_TREE else SCRIPTS_DIR.parent / "variants.json"
 # The built-in shader the build generates rather than keeps under shaders/.
 GENERATED_SHADERS = {"include/bindings.hlsli"}
 BY_INDEX = "AE_MATERIAL_BY_INDEX"
@@ -119,7 +134,9 @@ def is_built_in(path, the_game):
     """Whether the engine serves path itself: a shader of its own the game's content does not override."""
     if the_game is not None and (the_game.shaders / path).is_file():
         return False
-    return path in GENERATED_SHADERS or (ENGINE_ROOT / "shaders" / path).is_file()
+    if not IN_SOURCE_TREE:
+        return True
+    return path in GENERATED_SHADERS or (ENGINE_SHADERS / path).is_file()
 
 
 def describe(variant):
@@ -135,6 +152,11 @@ def main():
                         help="add the built-in shaders' variants to the engine's manifest, not the game's")
     parser.add_argument("records", nargs="+", help="files ALPHAENGINE_SHADER_VARIANTS_OUT wrote")
     args = parser.parse_args()
+    if not ENGINE_MANIFEST.is_file():
+        sys.exit(f"record_shader_variants.py: no engine manifest of shader variants at {ENGINE_MANIFEST}")
+    if args.engine and not IN_SOURCE_TREE:
+        sys.exit("record_shader_variants.py: --engine adds to the engine's manifest, which only its source tree "
+                 f"keeps; this is an installed package's copy ({ENGINE_MANIFEST})")
 
     the_game = game(args.game) if args.game else None
     engine_listed = read_manifest(ENGINE_MANIFEST)
@@ -148,13 +170,13 @@ def main():
         if key not in listed_keys:
             missing[key] = variant
 
-    engine_name = ENGINE_MANIFEST.relative_to(ENGINE_ROOT).as_posix()
+    engine_name = str(ENGINE_MANIFEST)
     names = f"{engine_name} or {the_game.manifest}" if the_game else engine_name
     if args.check:
         if missing:
             where = f"in neither {engine_name} nor {the_game.manifest}" if the_game else f"not in {engine_name}"
             print(f"{len(missing)} shader variant(s) the runs compiled are {where}; a Release build "
-                  "would fail on them. Run scripts/record_shader_variants.py on the same records to add them:",
+                  "would fail on them. Run record_shader_variants.py on the same records to add them:",
                   file=sys.stderr)
             for variant in missing.values():
                 print(f"  {describe(variant)}", file=sys.stderr)

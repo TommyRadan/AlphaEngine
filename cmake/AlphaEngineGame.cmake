@@ -80,9 +80,9 @@
 #   variants of the game's content shaders, read from its content root,
 #   and of any built-in shader the engine's manifest lacks), which hands
 #   it to the engine as it starts. A tools build registers no table and
-#   compiles at run time. scripts/record_shader_variants.py --game <the
-#   directory of project.json> writes the game's manifest from the
-#   variants its runs compiled.
+#   compiles at run time. ${ALPHAENGINE_SCRIPTS_DIR}/record_shader_variants.py
+#   --game <the directory of project.json> writes the game's manifest from
+#   the variants its runs compiled (see the scripts below).
 # - In a tools build (Debug, Development) the shader compiler's library is
 #   copied beside the executable, which compiles shaders at run time, and
 #   on Windows its validator (dxil.dll), which the Direct3D 12 backend
@@ -122,6 +122,18 @@
 #   targets alone.
 # - alpha_windows_manifest(<target>), the engine's manifest (UTF-8 as the
 #   process's code page) on an MSVC executable.
+#
+# The scripts a game's checks run are part of the contract too, in the
+# directory ALPHAENGINE_SCRIPTS_DIR names (the source tree's scripts/, or
+# the package's lib/cmake/AlphaEngine/scripts/), each with its stability
+# tier in its own description (--help):
+#
+# - record_shader_variants.py keeps the game's manifest of shader variants
+#   in step with the variants its runs compiled (--game), and fails on one
+#   neither manifest lists (--check), reading the engine's manifest from
+#   the source tree or the package it is in;
+# - compare_capture.py compares two captures of the game (--screenshot,
+#   --stats-out).
 #
 # The contract for tools. A tool — an editor such as AlphaEditor
 # (github.com/TommyRadan/AlphaEditor) — builds on the engine as a game

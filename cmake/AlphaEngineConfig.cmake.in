@@ -52,6 +52,10 @@ endif()
 # engine_version.cmake takes from the engine's own project()).
 include("${CMAKE_CURRENT_LIST_DIR}/engine_version.cmake")
 set(ALPHAENGINE_VERSION "@PROJECT_VERSION@" CACHE INTERNAL "The engine's version (major.minor.patch)")
+# The scripts a game's checks run, as the root CMakeLists.txt names them in
+# a build from source.
+set(ALPHAENGINE_SCRIPTS_DIR "${CMAKE_CURRENT_LIST_DIR}/scripts" CACHE INTERNAL
+    "The engine's scripts a game runs (record_shader_variants.py, compare_capture.py)")
 
 # What alpha_add_game() reads of the engine: the configurations with the
 # tools, the manifest an MSVC executable embeds, the shader compiler's
