@@ -9,6 +9,7 @@
 #include <cstring>
 #include <memory>
 #include <string_view>
+#include <type_traits>
 #include <typeindex>
 #include <typeinfo>
 #include <utility>
@@ -21,8 +22,11 @@
 #include <rendering_engine/renderer.hpp>
 #include <runtime/component.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/camera_component.hpp>
+#include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/renderable_component.hpp>
+#include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
@@ -76,6 +80,27 @@ namespace runtime
             // The control block's first word, its virtual table pointer.
             // NOLINTNEXTLINE(bugprone-multi-level-implicit-pointer-conversion)
             std::memcpy(&table, block, sizeof(table));
+            return table;
+        }
+
+        /**
+         * The address of @p object's virtual table, read from the pointer to
+         * it the object starts with: the Itanium and the MSVC ABIs both lay a
+         * polymorphic object out so. An engine type's object a library
+         * made may point to that library's copy of the table, though its
+         * type is the engine's: MSVC never imports a virtual table, and
+         * builds a copy in a module that needs one for a class it imports
+         * (a light a game module made), where an Itanium ABI build takes the
+         * engine's, so only an MSVC build finds one.
+         */
+        template<typename T>
+        const void* virtual_table_of(const T& object) noexcept
+        {
+            static_assert(std::is_polymorphic_v<T>, "only a polymorphic object has a virtual table");
+            const void* table = nullptr;
+            // Reads the object's first word, its virtual table pointer.
+            // NOLINTNEXTLINE(bugprone-multi-level-implicit-pointer-conversion)
+            std::memcpy(&table, static_cast<const void*>(&object), sizeof(table));
             return table;
         }
 
@@ -314,18 +339,32 @@ namespace runtime
         {
             return left;
         }
+        // An object an engine component keeps whose type, or virtual table,
+        // is the image's.
+        const auto check_object = [&left, &in_image](const node& owner, const auto* object, std::string_view what)
+        {
+            if (object == nullptr)
+            {
+                return;
+            }
+            if (in_image(&typeid(*object)))
+            {
+                left.push_back("the " + std::string{what} + " of node '" + label_of(owner) + "' (" +
+                               typeid(*object).name() + ")");
+            }
+            else if (in_image(virtual_table_of(*object)))
+            {
+                left.push_back("the " + std::string{what} + " of node '" + label_of(owner) + "' (" +
+                               typeid(*object).name() + ", with a virtual table of its code)");
+            }
+        };
         for (std::size_t i = 0; i < services.scenes->scene_count(); ++i)
         {
             scene& current = services.scenes->scene_at(i);
             current.each<mesh_component>(
                 [&](node& owner, mesh_component& mesh)
                 {
-                    const rendering_engine::material* material = mesh.material();
-                    if (material != nullptr && in_image(&typeid(*material)))
-                    {
-                        left.push_back("the material of node '" + label_of(owner) + "' (" + typeid(*material).name() +
-                                       ")");
-                    }
+                    check_object(owner, mesh.material(), "material");
                     const void* releases = control_block_code(mesh.owned_material());
                     if (releases != nullptr && in_image(releases))
                     {
@@ -336,12 +375,7 @@ namespace runtime
             current.each<renderable_component>(
                 [&](node& owner, renderable_component& renderable)
                 {
-                    const rendering_engine::mesh_source* source = renderable.get();
-                    if (source != nullptr && in_image(&typeid(*source)))
-                    {
-                        left.push_back("the mesh source of node '" + label_of(owner) + "' (" + typeid(*source).name() +
-                                       ")");
-                    }
+                    check_object(owner, renderable.get(), "mesh source");
                     const void* releases = control_block_code(renderable.owned_material());
                     if (releases != nullptr && in_image(releases))
                     {
@@ -349,6 +383,12 @@ namespace runtime
                                        "' (a shared pointer its code made)");
                     }
                 });
+            current.each<light_component>([&](node& owner, light_component& light)
+                                          { check_object(owner, light.get(), "light"); });
+            current.each<camera_component>([&](node& owner, camera_component& camera)
+                                           { check_object(owner, camera.get(), "camera"); });
+            current.each<ui_element_component>([&](node& owner, ui_element_component& element)
+                                               { check_object(owner, element.get(), "UI element"); });
         }
         return left;
     }

@@ -99,8 +99,14 @@ namespace runtime
      *   more are dropped (@c core::event_bus::drop_idle_channels);
      * - the scheduler's systems (@c runtime::scheduler::visit_code);
      * - the renderer's passes;
-     * - the material of each mesh component and the mesh source of each
-     *   renderable component in the scenes;
+     * - the material of each mesh component, the mesh source of each
+     *   renderable component, the light of each light component, the
+     *   camera of each camera component and the element of each UI element
+     *   component in the scenes, by their type and by their virtual table:
+     *   an engine type's object a library made may point to the library's
+     *   copy of its virtual table (a light a game module made does on
+     *   MSVC), so a module leaves such objects to the engine to make, from
+     *   a scene file say;
      * - the control block of the shared material each mesh and renderable
      *   component keeps, by the address of its virtual table: a
      *   @c std::shared_ptr made in the image's code (@c std::make_shared,
