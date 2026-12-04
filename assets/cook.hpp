@@ -34,8 +34,10 @@
  *   one (core/audio/audio.hpp);
  * - every **string table** (@c .strings.json) in its cooked form,
  *   @c cooked/<guid>.astr (assets/string_table.hpp), checked as it is read;
- * - every other asset (scenes, prefabs, scripts, fonts, shaders, audio
- *   left in its source format) as a copy at its own path;
+ * - every other asset (scenes, prefabs, scripts, fonts, shaders, physics
+ *   materials, audio left in its source format) as a copy at its own path,
+ *   a physics material only once it reads as one
+ *   (assets/physics_material.hpp; with the engine's physics);
  * - an asset manifest, @c asset_manifest.json, listing every asset by GUID
  *   with its source path, importer, settings and cooked file
  *   (assets/asset_database.hpp), which the engine's asset database reads in

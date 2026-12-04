@@ -131,6 +131,7 @@ endif()
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_tests PRIVATE
         assets/navmesh_build_tests.cpp
+        assets/physics_material_tests.cpp
         runtime/character_controller_tests.cpp
         runtime/navigation_tests.cpp
         runtime/physics_world_tests.cpp
