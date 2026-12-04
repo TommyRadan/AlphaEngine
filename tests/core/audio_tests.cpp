@@ -15,6 +15,8 @@
 #include <core/audio/audio_backend.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_types.hpp>
+#include <core/log.hpp>
+#include <tests/support/test_support.hpp>
 
 // core::audio is driven here through a stand-in playback device: the test pulls the mix itself, as the device's
 // thread would, so what reaches the mix and when is observable block by block.
@@ -281,4 +283,87 @@ TEST_CASE("audio: the mix runs on another thread while the main thread plays and
     {
         audio.mixer->stop(voice);
     }
+}
+
+TEST_CASE("audio buses: the mixer starts with master and its music, effects, voice and ui buses")
+{
+    core::audio mixer{nullptr, nullptr};
+    CHECK(mixer.bus_count() == 5);
+    CHECK(mixer.find_bus("master") == core::audio_buses::master);
+    CHECK(mixer.find_bus("music") == core::audio_buses::music);
+    CHECK(mixer.find_bus("ui") == core::audio_buses::ui);
+    CHECK(mixer.find_bus("nope") == core::audio_buses::none);
+    CHECK(mixer.bus_name(core::audio_buses::voice) == "voice");
+    CHECK(mixer.bus_parent(core::audio_buses::effects) == core::audio_buses::master);
+    CHECK(mixer.bus_parent(core::audio_buses::master) == core::audio_buses::none);
+
+    const core::audio_bus_id footsteps = mixer.add_bus("footsteps", core::audio_buses::effects);
+    CHECK(footsteps == 5);
+    CHECK(mixer.bus_parent(footsteps) == core::audio_buses::effects);
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        CHECK(mixer.add_bus("footsteps") == core::audio_buses::none);
+        CHECK(mixer.add_bus("", core::audio_buses::master) == core::audio_buses::none);
+        CHECK(mixer.add_bus("orphan", 99) == core::audio_buses::none);
+    }
+    CHECK(mixer.bus_count() == 6);
+}
+
+TEST_CASE("audio buses: a voice is scaled by its bus's volume and every parent's, and silent under a muted one")
+{
+    fixture audio;
+    const core::audio_bus_id footsteps = audio.mixer->add_bus("footsteps", core::audio_buses::effects);
+    core::audio_play_params params = params_for(make_clip(4096), true);
+    params.bus = footsteps;
+    audio.mixer->play(params);
+    audio.mixer->set_bus_volume(footsteps, 0.5f);
+    audio.mixer->set_bus_volume(core::audio_buses::effects, 0.5f);
+    audio.mixer->set_bus_volume(core::audio_buses::master, 0.8f);
+    CHECK(audio.mixer->bus_volume(footsteps) == 0.5f);
+
+    // The first block ramps from the old gains to the new; the next is at them.
+    audio.pull(core::audio::k_block_frames);
+    std::vector<float> block = audio.pull(8);
+    CHECK(block[0] == doctest::Approx(k_left * 0.5f * 0.5f * 0.8f));
+    CHECK(block[1] == doctest::Approx(k_right * 0.5f * 0.5f * 0.8f));
+    // What reached the footsteps bus, before its volume.
+    CHECK(audio.mixer->bus_level(footsteps) == doctest::Approx(k_left));
+
+    audio.mixer->set_bus_muted(core::audio_buses::effects, true);
+    CHECK(audio.mixer->bus_muted(core::audio_buses::effects));
+    audio.pull(core::audio::k_block_frames);
+    CHECK(silent(audio.pull(8)));
+    // Unmuted, the volume it kept applies again.
+    audio.mixer->set_bus_muted(core::audio_buses::effects, false);
+    audio.pull(core::audio::k_block_frames);
+    block = audio.pull(8);
+    CHECK(block[0] == doctest::Approx(k_left * 0.5f * 0.5f * 0.8f));
+}
+
+TEST_CASE("audio buses: a volume change ramps across a block rather than stepping")
+{
+    fixture audio;
+    audio.mixer->play(params_for(make_clip(4096), true));
+    audio.pull(8);
+    audio.mixer->set_bus_volume(core::audio_buses::master, 0.0f);
+    const std::vector<float> block = audio.pull(core::audio::k_block_frames);
+    // Falling from full to nothing a little each frame.
+    CHECK(block[0] < k_left);
+    CHECK(block[0] > k_left * 0.9f);
+    CHECK(block[(core::audio::k_block_frames / 2) * 2] == doctest::Approx(k_left * 0.5f).epsilon(0.02));
+    CHECK(block[(core::audio::k_block_frames - 1) * 2] == doctest::Approx(0.0f));
+}
+
+TEST_CASE("audio buses: a playing voice moves to another bus")
+{
+    fixture audio;
+    core::audio_play_params params = params_for(make_clip(4096), true);
+    params.bus = core::audio_buses::music;
+    const core::audio_voice_id voice = audio.mixer->play(params);
+    audio.mixer->set_bus_muted(core::audio_buses::music, true);
+    audio.pull(core::audio::k_block_frames);
+    CHECK(silent(audio.pull(8)));
+    audio.mixer->set_bus(voice, core::audio_buses::ui);
+    const std::vector<float> block = audio.pull(8);
+    CHECK(block[0] == doctest::Approx(k_left));
 }
