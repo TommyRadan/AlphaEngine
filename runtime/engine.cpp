@@ -938,19 +938,7 @@ namespace runtime
     bool engine::save_audio_settings()
     {
 #if ALPHA_WITH_AUDIO
-        if (audio == nullptr)
-        {
-            return false;
-        }
-        settings->audio = core::capture_settings(*audio);
-        std::string error;
-        if (!core::write_settings_section(settings->settings_file, "audio", core::to_json(settings->audio), &error))
-        {
-            LOG_WRN("engine: could not save the audio settings: %s", error.c_str());
-            return false;
-        }
-        LOG_INF("engine: saved the audio settings to %s", core::os::path_to_utf8(settings->settings_file).c_str());
-        return true;
+        return audio != nullptr && runtime::save_audio_settings(*settings, *audio);
 #else
         LOG_WRN("engine: this build has no audio; no audio settings to save");
         return false;

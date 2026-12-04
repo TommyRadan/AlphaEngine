@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <assets/string_table.hpp>
+#include <core/audio/audio.hpp>
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
@@ -1071,14 +1072,15 @@ TEST_CASE("lua: the api.lua stub declares what the host binds, and the host bind
 local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
-local plain_tables = { "input", "physics", "events", "engine", "render", "scenes", "saves", "navigation", "prefab", "assets", "materials", "log",
-                       "localization" }
+local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
+                       "assets", "materials", "log", "localization" }
 
 function checker:on_start()
     local problems = {}
     local globals = { vec2 = vec2, vec3 = vec3, vec4 = vec4, quat = quat, mat4 = mat4, input = input,
-                      physics = physics, events = events, scenes = scenes, saves = saves, navigation = navigation,
-                      prefab = prefab, assets = assets, materials = materials, engine = engine, render = render, log = log,
+                      physics = physics, audio = audio, events = events, scenes = scenes, saves = saves,
+                      navigation = navigation, prefab = prefab, assets = assets, materials = materials, engine = engine,
+                      render = render, log = log,
                       localization = localization }
     local known = {}
     for _, entry in ipairs(declared_functions) do
@@ -1558,4 +1560,53 @@ return walker
     CHECK(number(*walker, "path_points") >= 2.0f);
     CHECK(flag(*walker, "arrived"));
     CHECK(number(*walker, "reached_x") > 4.0f);
+}
+
+TEST_CASE("lua: the audio table sets the mixer's buses, ducks, blends to a snapshot and saves the volumes")
+{
+    engine_fixture fixture;
+    const std::filesystem::path settings_file = fixture.directory.path() / "prefs" / "settings.json";
+    fixture.engine.settings->settings_file = settings_file;
+    runtime::lua_behavior* user = fixture.attach("user", "mixer.lua", R"(
+local mixer = { properties = { names = "", missing = false, added = "", bad_bus = "", duck = 0, bad_duck = "",
+                               blended = false, saved = false } }
+function mixer:on_start()
+    local music = audio.bus("music")
+    music.volume = 0.5
+    audio.bus("ui").muted = true
+    self.names = music.name .. "<" .. music.parent
+    self.missing = audio.bus("nope") == nil
+    self.added = audio.add_bus("footsteps", "effects").parent
+    local ok, message = pcall(audio.add_bus, "footsteps")
+    self.bad_bus = ok and "" or message
+    self.duck = audio.duck({ target = "music", trigger = "voice", amount_db = -9 })
+    ok, message = pcall(audio.duck, { target = "music", trigger = "nope" })
+    self.bad_duck = ok and "" or message
+    audio.define_snapshot("quiet", { effects = 0.25, voice = { volume = 0.5, muted = false } })
+    self.blended = audio.apply_snapshot("quiet") and not audio.blending()
+    self.saved = audio.save_settings()
+end
+return mixer
+)");
+    REQUIRE(user != nullptr);
+    fixture.frame();
+    CHECK_FALSE(user->has_failed());
+
+    core::audio& mixer = *fixture.engine.audio;
+    CHECK(mixer.bus_volume(core::audio_buses::music) == 0.5f);
+    CHECK(mixer.bus_muted(core::audio_buses::ui));
+    CHECK(text(*user, "names") == "music<master");
+    CHECK(flag(*user, "missing"));
+    CHECK(text(*user, "added") == "effects");
+    CHECK(text(*user, "bad_bus").find("footsteps") != std::string::npos);
+    CHECK(number(*user, "duck") == 1.0f);
+    CHECK(text(*user, "bad_duck").find("nope") != std::string::npos);
+    CHECK(flag(*user, "blended"));
+    CHECK(mixer.bus_volume(core::audio_buses::effects) == 0.25f);
+    CHECK(mixer.bus_volume(core::audio_buses::voice) == 0.5f);
+
+    REQUIRE(flag(*user, "saved"));
+    const nlohmann::json saved = nlohmann::json::parse(tests::read_file(settings_file));
+    CHECK(saved["audio"]["music_volume"].get<float>() == 0.5f);
+    CHECK(saved["audio"]["effects_volume"].get<float>() == 0.25f);
 }

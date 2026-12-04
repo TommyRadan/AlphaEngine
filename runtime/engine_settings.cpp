@@ -3,11 +3,17 @@
 
 #include <runtime/engine_settings.hpp>
 
+#include <string>
+
 #include <core/log.hpp>
+#include <core/os/os.hpp>
 #include <core/settings.hpp>
 #include <core/settings_registry.hpp>
 #include <core/time.hpp>
 #include <rendering_engine/settings_registration.hpp>
+#if ALPHA_WITH_AUDIO
+#include <core/audio/audio_settings.hpp>
+#endif
 
 namespace runtime
 {
@@ -229,6 +235,21 @@ namespace runtime
         // every other section, matching the historical command-line layout (see register_post_settings).
         rendering_engine::register_post_settings(registry, out.post);
     }
+
+#if ALPHA_WITH_AUDIO
+    bool save_audio_settings(engine_settings& settings, const core::audio& mixer)
+    {
+        settings.audio = core::capture_settings(mixer);
+        std::string error;
+        if (!core::write_settings_section(settings.settings_file, "audio", core::to_json(settings.audio), &error))
+        {
+            LOG_WRN("settings: could not save the audio settings: %s", error.c_str());
+            return false;
+        }
+        LOG_INF("settings: saved the audio settings to %s", core::os::path_to_utf8(settings.settings_file).c_str());
+        return true;
+    }
+#endif
 
     std::string settings_help_text(const core::settings_registry& registry, std::string_view leading_options)
     {
