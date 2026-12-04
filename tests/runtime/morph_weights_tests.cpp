@@ -108,3 +108,61 @@ TEST_CASE("morph weights: a mesh component without morph targets takes no weight
     CHECK(empty.morph_weights().empty());
     CHECK(empty.morph_weight(0) == 0.0f);
 }
+
+TEST_CASE("morph weights: a cross-fade blends each layer's weights, a layer that drives none counting as rest")
+{
+    using runtime::animation::blend_clip_weights;
+    using runtime::animation::weighted_clip_sample;
+
+    const animation_clip blink = blink_clip();
+    joint_track posed;
+    posed.joint = 1;
+    posed.translation.keys = {{.time = 0.0f, .value = math::vec3{0.0f, 0.0f, 0.0f}}};
+    const animation_clip walk{"walk", {posed}};
+    const std::array<float, 2> rest{0.2f, 0.4f};
+    std::vector<float> out;
+
+    // A quarter of blink at 1.5 s (weights 0.75 and 0.75) and three
+    // quarters of walk, which leaves the weights at rest.
+    const std::array<weighted_clip_sample, 2> fade{weighted_clip_sample{&blink, 1.5f, 0.5f},
+                                                   weighted_clip_sample{&walk, 0.0f, 1.5f}};
+    blend_clip_weights(fade, 1, rest, 2, out);
+    REQUIRE(out.size() == 2);
+    CHECK(out[0] == doctest::Approx(0.25f * 0.75f + 0.75f * 0.2f));
+    CHECK(out[1] == doctest::Approx(0.25f * 0.75f + 0.75f * 0.4f));
+
+    // The bind-pose layer (no clip) counts as rest too.
+    const std::array<weighted_clip_sample, 2> from_bind{weighted_clip_sample{nullptr, 0.0f, 1.0f},
+                                                        weighted_clip_sample{&blink, 0.5f, 1.0f}};
+    blend_clip_weights(from_bind, 1, rest, 2, out);
+    CHECK(out[0] == doctest::Approx(0.5f * 0.2f + 0.5f * 0.25f));
+    CHECK(out[1] == doctest::Approx(0.5f * 0.4f + 0.5f * 0.25f));
+}
+
+TEST_CASE("morph weights: one layer gives its own weights, no layer the rest, padded to the target count")
+{
+    using runtime::animation::blend_clip_weights;
+    using runtime::animation::weighted_clip_sample;
+
+    const animation_clip blink = blink_clip();
+    const std::array<float, 1> rest{0.6f};
+    std::vector<float> out;
+
+    // No layer: the rest weights, and 0 for a target past them.
+    blend_clip_weights({}, 1, rest, 3, out);
+    REQUIRE(out.size() == 3);
+    CHECK(out[0] == doctest::Approx(0.6f));
+    CHECK(out[1] == 0.0f);
+    CHECK(out[2] == 0.0f);
+
+    // One layer counts whole whatever its weight, even 0.
+    const std::array<weighted_clip_sample, 1> alone{weighted_clip_sample{&blink, 1.0f, 0.0f}};
+    blend_clip_weights(alone, 1, rest, 2, out);
+    REQUIRE(out.size() == 2);
+    CHECK(out[0] == doctest::Approx(0.5f));
+    CHECK(out[1] == doctest::Approx(0.75f));
+
+    // Another joint's weights are not this clip's: the rest stays.
+    blend_clip_weights(alone, 0, rest, 1, out);
+    CHECK(out[0] == doctest::Approx(0.6f));
+}
