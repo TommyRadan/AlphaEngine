@@ -1250,9 +1250,19 @@ jobs:
         shell: bash
         env:
           RELOAD_FRAMES: ${{ runner.os == 'Windows' && '150' || '1500' }}
+          RELOAD_ARTIFACTS: reload-failure
         run: >-
           scripts/check_module_reload.sh "build-consumer/bin/module_game/${{ matrix.configuration_dir }}"
           ${{ matrix.launcher }} -- ${{ matrix.run_args }}
+
+      # A reload that failed leaves the runner's log and its crash report.
+      - name: Upload the reload's log and crash report
+        if: failure() && matrix.shared && matrix.tool
+        uses: actions/upload-artifact@v4
+        with:
+          name: reload-failure-${{ matrix.name }}
+          path: reload-failure/
+          if-no-files-found: ignore
 
       # Each game's package (alpha_package_game(), cmake/packaging.cmake):
       # the zip is unpacked outside the checkout and the build, and the
