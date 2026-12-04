@@ -120,6 +120,17 @@ float rendering_engine::camera::render_scale() const noexcept
     return m_render_scale;
 }
 
+void rendering_engine::camera::set_ambient_occlusion(const std::optional<ambient_occlusion_settings>& settings) noexcept
+{
+    m_ambient_occlusion = settings;
+}
+
+const std::optional<rendering_engine::ambient_occlusion_settings>&
+rendering_engine::camera::ambient_occlusion() const noexcept
+{
+    return m_ambient_occlusion;
+}
+
 float rendering_engine::camera::output_aspect(float drawable_aspect) const noexcept
 {
     const float target_aspect = m_target != nullptr

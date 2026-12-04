@@ -43,6 +43,8 @@ namespace rendering_engine
         constexpr float k_max_volumetric_fog_distance = 10000.0f;
         constexpr unsigned int k_max_volumetric_fog_steps = 128;
         constexpr float k_max_volumetric_fog_intensity = 64.0f;
+        constexpr float k_max_ambient_occlusion_radius = 100.0f;
+        constexpr float k_max_ambient_occlusion_intensity = 8.0f;
         constexpr float k_max_motion_blur_intensity = 2.0f;
         constexpr unsigned int k_min_motion_blur_samples = 2;
         constexpr unsigned int k_max_motion_blur_samples = 32;
@@ -120,6 +122,20 @@ namespace rendering_engine
                 if (core::equals_ignoring_case(text, tonemap_curve_name(curve)))
                 {
                     return curve;
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::optional<ambient_occlusion_level> parse_ambient_occlusion_level(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const ambient_occlusion_level level :
+                 {ambient_occlusion_level::low, ambient_occlusion_level::medium, ambient_occlusion_level::high})
+            {
+                if (core::equals_ignoring_case(text, ambient_occlusion_level_name(level)))
+                {
+                    return level;
                 }
             }
             return std::nullopt;
@@ -453,6 +469,31 @@ namespace rendering_engine
         with_post_surface(section.add_flag("fxaa", &post_process_settings::fxaa),
                           "fxaa",
                           "  --fxaa <on|off>                       fast approximate anti-aliasing\n");
+        with_post_surface(section.add_flag("ambient_occlusion", &post_process_settings::ambient_occlusion),
+                          "ambient_occlusion",
+                          "  --ambient-occlusion <on|off>          ground-truth ambient occlusion\n");
+        with_post_surface(section.add_number("ambient_occlusion_radius",
+                                             &post_process_settings::ambient_occlusion_radius,
+                                             0.0f,
+                                             k_max_ambient_occlusion_radius),
+                          "ambient_occlusion_radius",
+                          "  --ambient-occlusion-radius <r>        world-space occlusion radius\n");
+        with_post_surface(section.add_number("ambient_occlusion_intensity",
+                                             &post_process_settings::ambient_occlusion_intensity,
+                                             0.0f,
+                                             k_max_ambient_occlusion_intensity),
+                          "ambient_occlusion_intensity",
+                          "  --ambient-occlusion-intensity <p>     exponent on the visibility, 1 physical\n");
+        with_post_surface(section.add_choice(
+                              "ambient_occlusion_quality",
+                              [](std::string_view s) { return parse_ambient_occlusion_level(s).has_value(); },
+                              [](post_process_settings& s, std::string_view text)
+                              { s.ambient_occlusion_quality = *parse_ambient_occlusion_level(text); },
+                              [](const post_process_settings& s) -> std::string
+                              { return ambient_occlusion_level_name(s.ambient_occlusion_quality); },
+                              "one of low|medium|high"),
+                          "ambient_occlusion_quality",
+                          "  --ambient-occlusion-quality <q>       ambient occlusion quality: low, medium or high\n");
         with_post_surface(section.add_flag("volumetric_fog", &post_process_settings::volumetric_fog),
                           "volumetric_fog",
                           "  --volumetric-fog <on|off>             raymarched height fog\n");
@@ -581,6 +622,11 @@ namespace rendering_engine
                         static_cast<double>(s.auto_exposure_speed_up),
                         static_cast<double>(s.auto_exposure_speed_down),
                         static_cast<double>(s.auto_exposure_compensation));
+                LOG_INF("Post settings: ambient_occlusion=%s (radius=%.2f intensity=%.2f quality=%s)",
+                        core::on_off(s.ambient_occlusion),
+                        static_cast<double>(s.ambient_occlusion_radius),
+                        static_cast<double>(s.ambient_occlusion_intensity),
+                        ambient_occlusion_level_name(s.ambient_occlusion_quality));
             });
     }
 } // namespace rendering_engine

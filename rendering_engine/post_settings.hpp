@@ -153,6 +153,68 @@ namespace rendering_engine
     }
 
     /**
+     * @brief How many directions and steps @ref ambient_occlusion_pass
+     *        searches per pixel for its horizons (see
+     *        @ref ambient_occlusion_sampling_for).
+     *
+     * The enumerator values are what the settings and the statistics name
+     * by position, so they must not be reordered.
+     */
+    enum class ambient_occlusion_quality : int
+    {
+        /// One slice of four steps each way.
+        low = 0,
+        /// Two slices of six steps each way. The default.
+        medium = 1,
+        /// Four slices of eight steps each way.
+        high = 2,
+    };
+
+    /**
+     * @brief Runtime-tunable ground-truth ambient occlusion
+     *        (@ref post_settings::ambient_occlusion).
+     *
+     * @ref ambient_occlusion_pass computes it at half resolution from the
+     * scene depth the depth pre-pass lays down, before the scene is shaded,
+     * and the lit materials darken their ambient and image-based light by
+     * it, never their direct light. While it is active the depth pre-pass
+     * runs whatever @c graphics_settings::depth_prepass says, since the
+     * scene pass shades with the occlusion of its own frame.
+     *
+     * A camera overrides these for its own view
+     * (@c camera::set_ambient_occlusion). Off by default, so the pass stays
+     * in the list but dispatches nothing and the image is exactly what it
+     * was without it.
+     */
+    struct ambient_occlusion_settings
+    {
+        bool enabled{false};
+
+        /// World-space distance around a pixel that occludes it: what lies
+        /// further from it along the search fades out of its horizon.
+        float radius{1.0f};
+
+        /// Exponent on the visibility the pass computes: 1 is the physical
+        /// result, above 1 darkens the occluded parts further, below 1
+        /// lightens them and 0 removes the occlusion.
+        float intensity{1.0f};
+
+        /// The directions and steps per pixel.
+        ambient_occlusion_quality quality{ambient_occlusion_quality::medium};
+
+        constexpr bool operator==(const ambient_occlusion_settings& other) const noexcept = default;
+    };
+
+    /**
+     * @brief Whether @p settings make @ref ambient_occlusion_pass run at
+     *        all: enabled, with a positive radius and intensity.
+     */
+    inline bool ambient_occlusion_active(const ambient_occlusion_settings& settings)
+    {
+        return settings.enabled && settings.radius > 0.0f && settings.intensity > 0.0f;
+    }
+
+    /**
      * @brief Runtime-tunable colour grading (@ref post_settings::grading).
      *
      * @ref tonemap_pass applies a lookup table to the display-referred
@@ -286,6 +348,11 @@ namespace rendering_engine
 
         /// Tonemap curve @ref tonemap_pass applies.
         tonemap_operator tonemap_op{tonemap_operator::aces};
+
+        /// The screen-space ambient occlusion the scene is shaded with; a
+        /// camera's own (@c camera::set_ambient_occlusion) replaces it for
+        /// its view.
+        ambient_occlusion_settings ambient_occlusion{};
 
         volumetric_fog_settings volumetric{};
         motion_blur_settings motion_blur{};
