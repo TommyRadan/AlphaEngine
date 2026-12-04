@@ -812,6 +812,59 @@ function physics.overlap_sphere(center, radius, layer_mask, include_triggers) en
 ---@param include_triggers? boolean
 ---@return node[]
 function physics.overlap_box(center, half_extents, rotation, layer_mask, include_triggers) end
+--- The capsule runs along the local z of rotation: a cylinder reaching half_height either side of center,
+--- capped by hemispheres of radius.
+---@param center vec3
+---@param radius number
+---@param half_height number
+---@param rotation? quat
+---@param layer_mask? integer
+---@param include_triggers? boolean
+---@return node[]
+function physics.overlap_capsule(center, radius, half_height, rotation, layer_mask, include_triggers) end
+--- The first body a sphere moving from center along direction meets within max_distance; one it starts out
+--- touching is hit at distance 0.
+---@param center vec3
+---@param radius number
+---@param direction vec3
+---@param max_distance number
+---@param layer_mask? integer
+---@param include_triggers? boolean
+---@return raycast_hit?
+function physics.sphere_cast(center, radius, direction, max_distance, layer_mask, include_triggers) end
+---@param center vec3
+---@param half_extents vec3
+---@param rotation quat? nil for none
+---@param direction vec3
+---@param max_distance number
+---@param layer_mask? integer
+---@param include_triggers? boolean
+---@return raycast_hit?
+function physics.box_cast(center, half_extents, rotation, direction, max_distance, layer_mask, include_triggers) end
+---@param center vec3
+---@param radius number
+---@param half_height number
+---@param rotation quat? nil for none
+---@param direction vec3
+---@param max_distance number
+---@param layer_mask? integer
+---@param include_triggers? boolean
+---@return raycast_hit?
+function physics.capsule_cast(center, radius, half_height, rotation, direction, max_distance, layer_mask,
+                              include_triggers) end
+--- The collision layer of that name in the physics settings, or its number written out; nil for none.
+---@param name string
+---@return integer?
+function physics.layer(name) end
+--- The layer mask of the layers given by name or number; an unknown name is an error.
+---@param ... string|integer
+---@return integer
+function physics.mask(...) end
+--- Whether the collision matrix lets bodies on the two layers meet.
+---@param a string|integer
+---@param b string|integer
+---@return boolean
+function physics.layers_collide(a, b) end
 
 -------------------------------------------------------------------------------
 -- Localisation.
