@@ -65,7 +65,10 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
         return;
     }
     float3 position = position_at(pixel, fullSize);
-    float3 view = normalize(-position);
+    // Toward the eye: along the ray through the pixel for a perspective
+    // camera, along the view axis everywhere for an orthographic one.
+    bool perspective = u_params.frame.w > 0.5;
+    float3 view = perspective ? normalize(-position) : float3(0.0, 0.0, 1.0);
 
     // The normal from the neighbours' positions, each axis from the side
     // closer in depth.
@@ -85,7 +88,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     int slices = max((int)(u_params.settings.z), 1);
     int steps = max((int)(u_params.settings.w), 1);
     float viewDepth = -position.z;
-    float radiusPixels = radius * u_params.frame.z / (u_params.frame.w > 0.5 ? viewDepth : 1.0);
+    float radiusPixels = radius * u_params.frame.z / (perspective ? viewDepth : 1.0);
     radiusPixels = min(radiusPixels, MAX_RADIUS_PIXELS);
     if (radiusPixels < 1.0)
     {
