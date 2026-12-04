@@ -74,9 +74,10 @@ namespace assets
                    category == HB_UNICODE_GENERAL_CATEGORY_FORMAT;
         }
 
-        // The strong right-to-left type of a letter of a right-to-left
-        // script's block (Arabic letters are AL), or std::nullopt.
-        std::optional<bidi_type> right_to_left_letter(char32_t c)
+        // The strong right-to-left type of a right-to-left script's block
+        // (Arabic's is AL), which its letters, punctuation and symbols take,
+        // or std::nullopt.
+        std::optional<bidi_type> right_to_left_block(char32_t c)
         {
             if ((c >= 0x0590 && c <= 0x05FF) || (c >= 0x07C0 && c <= 0x085F) || (c >= 0xFB1D && c <= 0xFB4F) ||
                 (c >= 0x10800 && c <= 0x10FFF) || (c >= 0x1E800 && c <= 0x1EFFF))
@@ -184,9 +185,16 @@ namespace assets
             {
                 return bidi_type::ws;
             }
+            // A right-to-left block's letters, punctuation and symbols (the
+            // Arabic question mark, the Hebrew maqaf) are strong; its numbers,
+            // separators and terminators were classed above.
+            if (const std::optional<bidi_type> block = right_to_left_block(c))
+            {
+                return *block;
+            }
             if (is_letter(category) || is_number(category))
             {
-                return right_to_left_letter(c).value_or(bidi_type::l);
+                return bidi_type::l;
             }
             return bidi_type::on;
         }

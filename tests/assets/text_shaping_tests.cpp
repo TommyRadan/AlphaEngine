@@ -149,6 +149,40 @@ TEST_CASE("text shaping: a number's separators and terminators stay with it insi
     CHECK(assets::bidi_levels(U"שלום $5-6.") == std::vector<std::uint8_t>{1, 1, 1, 1, 1, 2, 2, 2, 2, 1});
 }
 
+TEST_CASE("text shaping: the edge cases of the levels hold")
+{
+    // A currency sign before a number at the start of a forced right-to-left line goes with the number.
+    CHECK(assets::bidi_levels(U"$5", assets::paragraph_direction::right_to_left) == std::vector<std::uint8_t>{2, 2});
+
+    // An Arabic number in a left-to-right line with no right-to-left letter: even levels alone, and the runs keep
+    // their logical order.
+    const std::u32string arabic_digits = U"x ١٢";
+    CHECK(assets::bidi_levels(arabic_digits) == std::vector<std::uint8_t>{0, 0, 2, 2});
+    const std::vector<assets::bidi_run> even = assets::visual_runs(arabic_digits);
+    REQUIRE(even.size() == 2);
+    CHECK(even[0].begin == 0);
+    CHECK(even[1].begin == 2);
+
+    // Whitespace at the end of a forced right-to-left line takes the paragraph's level.
+    CHECK(assets::bidi_levels(U"abc  ", assets::paragraph_direction::right_to_left) ==
+          std::vector<std::uint8_t>{2, 2, 2, 1, 1});
+
+    // A combining mark at the start of a line takes the paragraph's direction.
+    CHECK(assets::bidi_levels(U"َabc") == std::vector<std::uint8_t>{0, 0, 0, 0});
+    CHECK(assets::bidi_levels(U"َم") == std::vector<std::uint8_t>{1, 1});
+
+    // Arabic and Hebrew punctuation is strong right to left: the Arabic question mark ends the Arabic phrase in a
+    // left-to-right line.
+    const std::u32string question = U"Name: ما اسمك؟";
+    const std::vector<std::uint8_t> levels = assets::bidi_levels(question);
+    CHECK(levels.back() == 1);
+    const std::vector<assets::bidi_run> runs = assets::visual_runs(question);
+    REQUIRE(runs.size() == 2);
+    CHECK(runs[1].begin == 6);
+    CHECK(runs[1].end == question.size());
+    CHECK(assets::bidi_levels(U"א־ב") == std::vector<std::uint8_t>{1, 1, 1});
+}
+
 TEST_CASE("text shaping: Arabic is shaped right to left, its letters joined")
 {
     const fonts loaded;
