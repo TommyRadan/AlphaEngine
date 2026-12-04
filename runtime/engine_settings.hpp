@@ -27,6 +27,9 @@
 #if ALPHA_WITH_AUDIO
 #include <core/audio/audio_settings.hpp>
 #endif
+#if ALPHA_WITH_PHYSICS
+#include <runtime/physics/physics_settings.hpp>
+#endif
 
 namespace core
 {
@@ -283,6 +286,9 @@ namespace runtime
         scripting_settings scripting;
         module_settings modules;
         localization_settings localization;
+#if ALPHA_WITH_PHYSICS
+        physics::physics_settings physics;
+#endif
 
         /**
          * @brief The user's settings file (@c core::settings_load_result::settings_file), which
@@ -295,8 +301,9 @@ namespace runtime
     /**
      * @brief Registers every module's settings section against @p registry, in the order that fixes the
      *        `--help` layout and the "resolved" log lines: window, graphics / camera / shadows, streaming, input,
-     *        audio, content, diagnostics, time, scripting, and finally post-processing (registered last so its many
-     *        options print as their own trailing `--help` block, matching the historical command-line layout).
+     *        audio, content, diagnostics, time, scripting, modules, localization, physics (with the engine's
+     *        physics), and finally post-processing (registered last so its many options print as their own
+     *        trailing `--help` block, matching the historical command-line layout).
      */
     ALPHA_API void register_engine_settings(core::settings_registry& registry, engine_settings& out);
 

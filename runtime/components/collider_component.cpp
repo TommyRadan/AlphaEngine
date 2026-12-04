@@ -145,6 +145,26 @@ namespace runtime
         state().settings = settings;
     }
 
+    std::shared_ptr<const physics::physics_material> collider_component::material() const
+    {
+        return state().settings.material;
+    }
+
+    void collider_component::set_material(std::shared_ptr<const physics::physics_material> material)
+    {
+        state().settings.material = std::move(material);
+    }
+
+    std::uint32_t collider_component::layer() const
+    {
+        return state().settings.layer;
+    }
+
+    void collider_component::set_layer(std::uint32_t layer)
+    {
+        state().settings.layer = layer;
+    }
+
     physics::collider_shape collider_component::shape() const
     {
         return state().settings.shape;
