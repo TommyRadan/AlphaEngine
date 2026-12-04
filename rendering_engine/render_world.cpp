@@ -400,6 +400,40 @@ rendering_engine::render_world::reflection_probe(reflection_probe_proxy_handle p
     return m_reflection_probes.get(probe);
 }
 
+rendering_engine::decal_proxy_handle rendering_engine::render_world::create_decal(const decal_proxy& proxy)
+{
+    assert(!m_in_frame && "decal proxies are created between frames");
+    return m_decals.insert(proxy);
+}
+
+void rendering_engine::render_world::destroy_decal(decal_proxy_handle decal)
+{
+    assert(!m_in_frame && "decal proxies are destroyed between frames");
+    m_decals.erase(decal);
+}
+
+rendering_engine::decal_proxy* rendering_engine::render_world::decal(decal_proxy_handle decal) noexcept
+{
+    return m_decals.get(decal);
+}
+
+const rendering_engine::decal_proxy* rendering_engine::render_world::decal(decal_proxy_handle decal) const noexcept
+{
+    return m_decals.get(decal);
+}
+
+void rendering_engine::render_world::collect_drawn_decals(std::vector<const decal_proxy*>& out) const
+{
+    out.clear();
+    for (const decal_proxy& proxy : m_decals.values())
+    {
+        if (proxy.active && proxy.settings.enabled)
+        {
+            out.push_back(&proxy);
+        }
+    }
+}
+
 rendering_engine::light_proxy_handle rendering_engine::render_world::create_light(const light_proxy& proxy,
                                                                                   bool enabled)
 {
