@@ -16,6 +16,8 @@ target_sources(alpha_render PRIVATE
     mesh_lod.hpp
     mesh_draws.hpp
     mesh_proxy.hpp
+    morph_deformer.cpp
+    morph_deformer.hpp
     post_process_settings.cpp
     post_process_settings.hpp
     post_settings.hpp

@@ -127,6 +127,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/mesh_draws.hpp
     rendering_engine/mesh_lod.hpp
     rendering_engine/mesh_proxy.hpp
+    rendering_engine/morph_deformer.hpp
     rendering_engine/passes/frame_graph.hpp
     rendering_engine/passes/frame_resources.hpp
     rendering_engine/passes/pass.hpp
