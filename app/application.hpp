@@ -83,7 +83,9 @@ namespace app
      * game modules in the project's order into the persistent scene, then
      * runs the frame loop until a quit is requested and takes everything
      * down again. A failure at any point is logged, shown in a message box
-     * once the window exists, and turned into a failing exit code after an
+     * once the window exists if the run is attended
+     * (app/message_box.hpp: not with @c --frames, @c --fail-on-error or
+     * @c --unattended), and turned into a failing exit code after an
      * orderly shutdown.
      *
      * One application runs at a time, on the main thread.

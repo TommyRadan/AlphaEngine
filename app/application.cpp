@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include <app/message_box.hpp>
 #include <app/module_libraries.hpp>
 #include <app/project_modules.hpp>
 #include <app/project_selection.hpp>
@@ -259,6 +260,10 @@ namespace app
         // settings; it lives for this scope, and the game reaches it only
         // through the services it is handed (install_project).
         runtime::engine engine{std::move(engine_settings)};
+        // Decided once, for both failure paths below: a run nobody watches
+        // reports a failure through the log and its exit code alone, since a
+        // modal message box would block it until someone dismissed it.
+        const bool show_message_box = may_show_message_box(engine.settings->diagnostics);
         // The tools see the project picked above, from their init on.
         runtime::project_info project_info = make_project_info(*chosen);
         project_info.skipped_modules = resolved->skipped;
@@ -282,7 +287,7 @@ namespace app
         catch (const std::exception& e)
         {
             LOG_ERR("Start-up failed: %s", e.what());
-            if (engine.window != nullptr)
+            if (show_message_box && engine.window != nullptr)
             {
                 engine.window->show_message("Initialization Error", e.what());
             }
@@ -309,7 +314,7 @@ namespace app
         catch (const std::exception& e)
         {
             LOG_ERR("Unrecoverable error in main loop: %s", e.what());
-            if (engine.window != nullptr)
+            if (show_message_box && engine.window != nullptr)
             {
                 engine.window->show_message("Error", e.what());
             }

@@ -49,6 +49,11 @@ namespace runtime
                 .with_cli("--fail-on-error", core::settings_cli_style::presence)
                 .with_help("  --fail-on-error          exit non-zero if any [ERR] line is logged, not only "
                            "[FTL]\n");
+            diagnostics_section.add_flag("unattended", &diagnostics_settings::unattended)
+                .with_env("ALPHAENGINE_UNATTENDED")
+                .with_cli("--unattended", core::settings_cli_style::presence)
+                .with_help("  --unattended             report a failure through the log and the exit code alone, "
+                           "never in a message box\n");
             diagnostics_section.add_text("screenshot", &diagnostics_settings::screenshot_path)
                 .with_env("ALPHAENGINE_SCREENSHOT")
                 .with_cli("--screenshot")
@@ -72,11 +77,12 @@ namespace runtime
             diagnostics_section.set_log_resolved(
                 [](const diagnostics_settings& s)
                 {
-                    LOG_INF("Diagnostics settings: frames=%u%s fail_on_error=%s screenshot='%s' (frame %u) "
-                            "stats_out='%s' trace_out='%s'",
+                    LOG_INF("Diagnostics settings: frames=%u%s fail_on_error=%s unattended=%s screenshot='%s' "
+                            "(frame %u) stats_out='%s' trace_out='%s'",
                             s.frame_limit,
                             s.frame_limit == 0 ? " (run forever)" : "",
                             core::on_off(s.fail_on_error),
+                            core::on_off(s.unattended),
                             s.screenshot_path.c_str(),
                             s.screenshot_frame,
                             s.stats_path.c_str(),
