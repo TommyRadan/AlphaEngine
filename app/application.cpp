@@ -67,6 +67,39 @@ namespace app
             }
         }
 
+#if defined(ALPHAENGINE_TOOLS)
+        // Installs the game modules the libraries a reload request loaded
+        // late (module_libraries::take_loaded_late) brought, which the
+        // project named and start-up skipped, into the persistent scene in
+        // the project's order; tells the tools the new set through their
+        // project and runtime::game_modules_installed.
+        void install_late_modules(runtime::engine& engine,
+                                  module_libraries& libraries,
+                                  const runtime::game_module_registry& modules)
+        {
+            std::vector<std::string> loaded = libraries.take_loaded_late();
+            if (loaded.empty())
+            {
+                return;
+            }
+            runtime::project_info project = engine.project();
+            const project_modules offered = split_skipped_modules(project.skipped_modules, modules);
+            runtime::scene& persistent = engine.scenes->persistent_scene();
+            for (const std::string& name : offered.installed)
+            {
+                modules.install(name, persistent, engine.services());
+            }
+            project.skipped_modules = offered.skipped;
+            project.skipped_module_libraries = libraries.skipped();
+            engine.set_project(std::move(project));
+            LOG_INF("Module libraries loaded on request: %zu library(ies), %zu game module(s) installed",
+                    loaded.size(),
+                    offered.installed.size());
+            engine.events->emit<runtime::game_modules_installed>(
+                runtime::game_modules_installed{std::move(loaded), offered.installed});
+        }
+#endif
+
         // Tears the engine down after a failure. The game lives in the scenes —
         // the game modules' nodes, components and behaviours — so quit() unwinds
         // it while the renderer is still alive: it brings the subsystems down in
@@ -234,12 +267,17 @@ namespace app
         // tools build they reload when rebuilt (modules.hot_reload).
         module_libraries libraries{m_modules};
 #if defined(ALPHAENGINE_TOOLS)
+        // A tools build loads a project's libraries from copies, so a tool's
+        // reload request (runtime::reload_module_libraries) reloads them, and
+        // loads the ones skipped here once they exist; modules.hot_reload
+        // adds reloading a library whose file was rebuilt.
         const runtime::module_settings module_options = engine_settings.modules;
-        if (module_options.hot_reload && !selected->module_libraries.empty())
+        if (!selected->module_libraries.empty())
         {
             std::error_code ignored;
             libraries.enable_hot_reload(std::filesystem::temp_directory_path(ignored) / "AlphaEngine" /
-                                        "module_libraries");
+                                            "module_libraries",
+                                        module_options.hot_reload);
         }
 #endif
         if (std::string library_error;
@@ -283,6 +321,7 @@ namespace app
         // The tools see the project picked above, from their init on.
         runtime::project_info project_info = make_project_info(*chosen);
         project_info.skipped_modules = resolved->skipped;
+        project_info.skipped_module_libraries = libraries.skipped();
         engine.set_project(std::move(project_info));
         // And which settings layer gave each value, as resolved above.
         engine.set_settings_sources(startup.sources);
@@ -320,13 +359,16 @@ namespace app
             engine.broadcast_engine_start();
 
 #if defined(ALPHAENGINE_TOOLS)
-            // The reload key and a tool's request reload every library at
-            // the next frame boundary.
+            // A tool's request, and with modules.hot_reload the reload key,
+            // reload every library at the next frame boundary.
             std::vector<core::subscription> reload_triggers;
             if (libraries.hot_reload_enabled())
             {
                 reload_triggers.push_back(engine.events->subscribe<runtime::reload_module_libraries>(
                     [&libraries](const runtime::reload_module_libraries&) { libraries.request_reload(); }));
+            }
+            if (libraries.hot_reload_enabled() && module_options.hot_reload)
+            {
                 if (!module_options.reload_key.empty())
                 {
                     reload_triggers.push_back(engine.events->subscribe<core::key_down>(
@@ -350,6 +392,7 @@ namespace app
 #if defined(ALPHAENGINE_TOOLS)
                 // Between two frames: no scene is being walked.
                 libraries.update(&engine.services());
+                install_late_modules(engine, libraries, m_modules);
 #endif
             }
 

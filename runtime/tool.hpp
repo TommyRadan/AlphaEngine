@@ -105,12 +105,31 @@ namespace runtime
     /**
      * @brief The event a tool emits on the engine's bus (@c engine::events)
      *        to have the application reload every game module library at the
-     *        next frame boundary, as the reload key does
-     *        (app/module_libraries.hpp; tools builds with
-     *        @c modules.hot_reload only).
+     *        next frame boundary, as the reload key does, and load the
+     *        libraries the project names that were skipped and exist now
+     *        (app/module_libraries.hpp; tools builds, whether or not
+     *        @c modules.hot_reload watches the files).
      */
     struct reload_module_libraries
     {
+    };
+
+    /**
+     * @brief The event the application emits on the engine's bus once a
+     *        reload request (@ref reload_module_libraries) loaded a game
+     *        module library the project names that was skipped at start-up,
+     *        not built yet say, and installed the project's game modules it
+     *        brought into the persistent scene. The tools' project
+     *        (@ref tool_context::project) holds the modules and libraries
+     *        still skipped by then.
+     */
+    struct game_modules_installed
+    {
+        /** @brief The module libraries loaded, by the names the project gives them, in order. */
+        std::vector<std::string> module_libraries;
+
+        /** @brief The game modules installed, in the project's order. */
+        std::vector<std::string> modules;
     };
 
     /**
@@ -199,6 +218,16 @@ namespace runtime
          *        the executable allowed it (@c app::application::allow_missing_modules).
          */
         std::vector<std::string> skipped_modules;
+
+        /**
+         * @brief The game module libraries the project names that the
+         *        application skipped, neither linked into the executable nor
+         *        found (not built yet, say), in the project's order; empty
+         *        unless the executable allowed missing modules. A reload
+         *        request loads the ones that exist by then
+         *        (@ref game_modules_installed).
+         */
+        std::vector<std::string> skipped_module_libraries;
     };
 
     /**

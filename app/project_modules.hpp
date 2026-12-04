@@ -13,7 +13,9 @@
  * executable that opted in with @c app::application::allow_missing_modules
  * — an editor, which opens projects whose code it does not hold — skips
  * it, and its tools see what it skipped
- * (@c runtime::project_info::skipped_modules).
+ * (@c runtime::project_info::skipped_modules). A module library a reload
+ * request loads later brings modules that were skipped, which
+ * @ref split_skipped_modules picks out for the application to install.
  *
  * Not part of the public API: game code never installs a project.
  */
@@ -52,4 +54,13 @@ namespace app
      */
     std::optional<project_modules>
     resolve_project_modules(const project& value, const runtime::game_module_registry& modules, bool allow_missing);
+
+    /**
+     * @brief Splits @p skipped, the modules a project named that were
+     *        skipped, into those @p modules offers now — a module library a
+     *        reload request loaded brought them — and those it still lacks,
+     *        each in the order of @p skipped (the project's). Logs nothing.
+     */
+    project_modules split_skipped_modules(const std::vector<std::string>& skipped,
+                                          const runtime::game_module_registry& modules);
 } // namespace app

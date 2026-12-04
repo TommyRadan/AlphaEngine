@@ -33,13 +33,17 @@
  * misbehave there; the check stops everything after.
  *
  * In a tools build a library can be reloaded while the game runs
- * (@ref module_libraries::enable_hot_reload, the @c modules settings): when
- * its file is rebuilt, when the reload key is pressed or a tool emits
- * @c runtime::reload_module_libraries, the application reloads it between
- * two frames (@ref module_libraries::update). The components and behaviours
- * of the library's types leave the scenes with their fields, the library
- * unloads, its new build loads and offers its modules, and they come back
- * as objects of the new build's types (runtime/module_objects.hpp).
+ * (@ref module_libraries::enable_hot_reload): when a tool emits
+ * @c runtime::reload_module_libraries and, with @c modules.hot_reload, when
+ * its file is rebuilt or the reload key is pressed, the application reloads
+ * it between two frames (@ref module_libraries::update). The components and
+ * behaviours of the library's types leave the scenes with their fields, the
+ * library unloads, its new build loads and offers its modules, and they
+ * come back as objects of the new build's types (runtime/module_objects.hpp).
+ * A reload request also loads the libraries the project names that
+ * @ref module_libraries::load_project skipped, once they exist: an editor
+ * that opened a game whose code is not built yet runs it once it has built
+ * it, without a restart.
  *
  * That is the contract of a reloadable library: whatever its code runs in
  * belongs to its components and behaviours, which let go of it as they are
@@ -158,8 +162,10 @@ namespace app
          *        With @p skip_missing, a library that is neither linked in
          *        nor found is skipped with a warning (an executable that
          *        allows missing game modules, an editor, opens a project whose
-         *        libraries another executable links in); one that is found and
-         *        cannot be loaded still fails.
+         *        libraries another executable links in, or that are not built
+         *        yet) and kept in @ref skipped, for a reload request to load
+         *        once it exists (@ref update); one that is found and cannot be
+         *        loaded still fails.
          * @return false, with the library and the reason in @p error, at the
          *         first that cannot be found or loaded; the ones loaded
          *         before it stay loaded.
@@ -175,6 +181,23 @@ namespace app
          */
         void unload_all() noexcept;
 
+        /**
+         * @brief The libraries the project names that @ref load_project
+         *        skipped and no reload request has loaded since, by name, in
+         *        the project's order.
+         */
+        const std::vector<std::string>& skipped() const noexcept
+        {
+            return m_skipped;
+        }
+
+        /**
+         * @brief The skipped libraries the reload requests since the last
+         *        call loaded (@ref update), by name, in the order they loaded;
+         *        the list starts empty again.
+         */
+        std::vector<std::string> take_loaded_late() noexcept;
+
         /** @brief How many libraries are loaded. */
         std::size_t size() const noexcept
         {
@@ -188,9 +211,11 @@ namespace app
          *        rebuilt while it runs — Windows locks a loaded DLL — and
          *        each reload loads a new copy, which the platform's loader
          *        takes for a new library. The copies are deleted as their
-         *        libraries unload.
+         *        libraries unload. With @p watch_files, @ref update also
+         *        reloads a library whose file was rebuilt; without it, only a
+         *        reload request (@ref request_reload) reloads.
          */
-        void enable_hot_reload(std::filesystem::path copy_directory);
+        void enable_hot_reload(std::filesystem::path copy_directory, bool watch_files = true);
 
         /** @brief Whether @ref enable_hot_reload was called. */
         bool hot_reload_enabled() const noexcept
@@ -198,7 +223,10 @@ namespace app
             return !m_copy_directory.empty();
         }
 
-        /** @brief Has the next @ref update reload every library. */
+        /**
+         * @brief Has the next @ref update reload every library and load the
+         *        skipped ones that exist now.
+         */
         void request_reload() noexcept
         {
             m_reload_requested = true;
@@ -206,14 +234,20 @@ namespace app
 
         /**
          * @brief What a frame boundary does with reloadable libraries (the
-         *        application calls it between two ticks): reloads every
-         *        loaded library (none linked into the executable) when
-         *        @ref request_reload asked, and each whose file
+         *        application calls it between two ticks). When
+         *        @ref request_reload asked, it reloads every loaded library
+         *        (none linked into the executable), in @p services' scenes
+         *        (see @ref reload), then loads each @ref skipped library that
+         *        is linked in or found now, with the checks of
+         *        @ref load_project, and adds it to @ref take_loaded_late; one
+         *        still missing stays skipped with a warning, one refused with
+         *        an error. Otherwise, when files are watched
+         *        (@ref enable_hot_reload), it reloads each library whose file
          *        changed and has stayed the same for a moment (a link
-         *        finished writing it), in @p services' scenes (see
-         *        @ref reload).
+         *        finished writing it).
          *        Nothing without @ref enable_hot_reload.
-         * @return How many libraries were reloaded.
+         * @return How many libraries were reloaded; the ones loaded for the
+         *         first time are not counted.
          */
         std::size_t update(const runtime::engine_services* services);
 
@@ -264,6 +298,17 @@ namespace app
                           library& loaded,
                           std::string& error);
         bool adopt(library& loaded, alpha_game_module_library_entry entry, std::string& error);
+        enum class named_outcome
+        {
+            loaded,
+            missing,
+            failed,
+        };
+        named_outcome load_named(const project& value,
+                                 const std::string& name,
+                                 const std::filesystem::path& executable_directory,
+                                 std::string& error);
+        std::vector<std::string> load_skipped();
         static void log_offered(const library& offered, const std::string& origin);
         std::filesystem::path copy_of(const std::filesystem::path& source, std::string& error);
         void unload(library& loaded, bool keep_copy = false) noexcept;
@@ -273,6 +318,13 @@ namespace app
         std::filesystem::path m_copy_directory;
         unsigned int m_copies{0};
         bool m_reload_requested{false};
+        bool m_watch_files{true};
+        // The project load_project read, and where it looked, for the
+        // libraries it skipped.
+        project m_project;
+        std::filesystem::path m_executable_directory;
+        std::vector<std::string> m_skipped;
+        std::vector<std::string> m_loaded_late;
         // A change seen in a library's source and when it was first seen as
         // it is, which a reload waits to see settle.
         struct pending_change

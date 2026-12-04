@@ -197,7 +197,10 @@ namespace runtime
          * @brief Sets the project the engine runs as its tools see it
          *        (@c tool_context::project; the application sets the one it
          *        resolved). Call before @ref init, so the tools see it from
-         *        their @c tool::init.
+         *        their @c tool::init; the application sets it again when a
+         *        reload request loads module libraries the project names that
+         *        were skipped, with the modules and libraries still skipped
+         *        (@c runtime::game_modules_installed).
          */
         void set_project(project_info value);
 

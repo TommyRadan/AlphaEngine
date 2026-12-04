@@ -89,6 +89,16 @@ namespace app
             std::filesystem::remove(symbols, ignored);
         }
 
+        // @p text with its first letter upper-case, to open a log line.
+        std::string sentence(std::string text)
+        {
+            if (!text.empty() && text[0] >= 'a' && text[0] <= 'z')
+            {
+                text[0] = static_cast<char>(text[0] - 'a' + 'A');
+            }
+            return text;
+        }
+
         void unregister_types(const std::vector<std::string>& types)
         {
             runtime::type_registry& registry = runtime::default_type_registry();
@@ -319,74 +329,122 @@ namespace app
                 offered.types.size());
     }
 
+    module_libraries::named_outcome module_libraries::load_named(const project& value,
+                                                                 const std::string& name,
+                                                                 const std::filesystem::path& executable_directory,
+                                                                 std::string& error)
+    {
+        // A library linked into the executable (the static engine) is
+        // found by its name, not loaded.
+        if (const alpha_game_module_library_entry linked = linked_module_library(name); linked != nullptr)
+        {
+            if (std::string reason; !link(name, linked, reason))
+            {
+                error = "module library '";
+                error += name;
+                error += "' (linked into the executable) ";
+                error += reason;
+                return named_outcome::failed;
+            }
+            return named_outcome::loaded;
+        }
+        const std::vector<std::filesystem::path> candidates =
+            module_library_candidates(value, name, executable_directory);
+        const auto found = std::find_if(candidates.begin(),
+                                        candidates.end(),
+                                        [](const std::filesystem::path& candidate)
+                                        {
+                                            std::error_code ignored;
+                                            return std::filesystem::is_regular_file(candidate, ignored);
+                                        });
+        if (found == candidates.end())
+        {
+            std::string tried;
+            for (const std::filesystem::path& candidate : candidates)
+            {
+                if (!tried.empty())
+                {
+                    tried += ", ";
+                }
+                tried += core::os::path_to_utf8(candidate);
+            }
+            error = "module library '";
+            error += name;
+            error += "' not found (looked for ";
+            error += tried;
+            error += ")";
+            return named_outcome::missing;
+        }
+        std::string reason;
+        if (!load(*found, reason))
+        {
+            error = "module library '";
+            error += name;
+            error += "' (";
+            error += core::os::path_to_utf8(*found);
+            error += ") ";
+            error += reason;
+            return named_outcome::failed;
+        }
+        return named_outcome::loaded;
+    }
+
     bool module_libraries::load_project(const project& value,
                                         const std::filesystem::path& executable_directory,
                                         std::string& error,
                                         bool skip_missing)
     {
+        m_project = value;
+        m_executable_directory = executable_directory;
+        m_skipped.clear();
         for (const std::string& name : value.module_libraries)
         {
-            // A library linked into the executable (the static engine) is
-            // found by its name, not loaded.
-            if (const alpha_game_module_library_entry linked = linked_module_library(name); linked != nullptr)
+            std::string reason;
+            const named_outcome outcome = load_named(value, name, executable_directory, reason);
+            if (outcome == named_outcome::missing && skip_missing)
             {
-                if (std::string reason; !link(name, linked, reason))
-                {
-                    error = "module library '";
-                    error += name;
-                    error += "' (linked into the executable) ";
-                    error += reason;
-                    return false;
-                }
+                LOG_WRN("%s, which this executable skips", sentence(reason).c_str());
+                m_skipped.push_back(name);
                 continue;
             }
-            const std::vector<std::filesystem::path> candidates =
-                module_library_candidates(value, name, executable_directory);
-            const auto found = std::find_if(candidates.begin(),
-                                            candidates.end(),
-                                            [](const std::filesystem::path& candidate)
-                                            {
-                                                std::error_code ignored;
-                                                return std::filesystem::is_regular_file(candidate, ignored);
-                                            });
-            if (found == candidates.end())
+            if (outcome != named_outcome::loaded)
             {
-                std::string tried;
-                for (const std::filesystem::path& candidate : candidates)
-                {
-                    if (!tried.empty())
-                    {
-                        tried += ", ";
-                    }
-                    tried += core::os::path_to_utf8(candidate);
-                }
-                if (skip_missing)
-                {
-                    LOG_WRN("Module library '%s' not found (looked for %s), which this executable skips",
-                            name.c_str(),
-                            tried.c_str());
-                    continue;
-                }
-                error = "module library '";
-                error += name;
-                error += "' not found (looked for ";
-                error += tried;
-                error += ")";
-                return false;
-            }
-            std::string reason;
-            if (!load(*found, reason))
-            {
-                error = "module library '";
-                error += name;
-                error += "' (";
-                error += core::os::path_to_utf8(*found);
-                error += ") ";
-                error += reason;
+                error = std::move(reason);
                 return false;
             }
         }
         return true;
+    }
+
+    std::vector<std::string> module_libraries::load_skipped()
+    {
+        std::vector<std::string> loaded;
+        std::vector<std::string> still_skipped;
+        for (const std::string& name : m_skipped)
+        {
+            std::string reason;
+            switch (load_named(m_project, name, m_executable_directory, reason))
+            {
+            case named_outcome::loaded:
+                loaded.push_back(name);
+                break;
+            case named_outcome::missing:
+                LOG_WRN("%s, which this executable still skips", sentence(reason).c_str());
+                still_skipped.push_back(name);
+                break;
+            case named_outcome::failed:
+                LOG_ERR("%s; it stays skipped", sentence(reason).c_str());
+                still_skipped.push_back(name);
+                break;
+            }
+        }
+        m_skipped = std::move(still_skipped);
+        return loaded;
+    }
+
+    std::vector<std::string> module_libraries::take_loaded_late() noexcept
+    {
+        return std::exchange(m_loaded_late, {});
     }
 
     void module_libraries::unload_all() noexcept
@@ -421,9 +479,10 @@ namespace app
         }
     }
 
-    void module_libraries::enable_hot_reload(std::filesystem::path copy_directory)
+    void module_libraries::enable_hot_reload(std::filesystem::path copy_directory, bool watch_files)
     {
         m_copy_directory = std::move(copy_directory);
+        m_watch_files = watch_files;
     }
 
     bool module_libraries::reload(std::size_t index, const runtime::engine_services* services, std::string& error)
@@ -533,16 +592,21 @@ namespace app
 
     std::size_t module_libraries::update(const runtime::engine_services* services)
     {
-        if (!hot_reload_enabled() || m_libraries.empty())
+        if (!hot_reload_enabled() || (m_libraries.empty() && m_skipped.empty()))
         {
             m_reload_requested = false;
             return 0;
         }
         std::vector<std::size_t> due;
-        if (m_reload_requested)
+        const bool requested = m_reload_requested;
+        if (requested)
         {
             m_reload_requested = false;
-            for (std::size_t i = 0; i < m_libraries.size(); ++i)
+            // The libraries there now are reloaded; the ones the project
+            // names that were skipped and exist now load for the first time,
+            // after them.
+            const std::size_t loaded_before = m_libraries.size();
+            for (std::size_t i = 0; i < loaded_before; ++i)
             {
                 // Libraries linked into the executable are not reloaded.
                 if (m_libraries[i].handle.is_open())
@@ -551,7 +615,7 @@ namespace app
                 }
             }
         }
-        else
+        else if (m_watch_files)
         {
             // The files are looked at a few times a second, not every frame.
             const auto now = std::chrono::steady_clock::now();
@@ -615,6 +679,13 @@ namespace app
             {
                 LOG_ERR(
                     "Module library '%s' was not reloaded: %s; it keeps the build it had", name.c_str(), error.c_str());
+            }
+        }
+        if (requested && !m_skipped.empty())
+        {
+            for (std::string& name : load_skipped())
+            {
+                m_loaded_late.push_back(std::move(name));
             }
         }
         return reloaded;
