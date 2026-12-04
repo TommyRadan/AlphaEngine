@@ -670,6 +670,26 @@ TEST_CASE("scene: component type ids are dense, stable and name their type")
     CHECK(runtime::component_type_info(0xffffffffu) == std::type_index{typeid(void)});
 }
 
+TEST_CASE("scene: a forgotten component type keeps its id and takes the type information of the next binary to name it")
+{
+    const uint32_t kept = runtime::component_type_id<numbered_component<102>>();
+    const uint32_t forgotten = runtime::component_type_id<numbered_component<103>>();
+    const core::type_key key = runtime::component_type_key(forgotten);
+
+    // As before a module library unloads: only the type it holds goes.
+    const std::size_t count = runtime::forget_component_types([](const std::type_info& type)
+                                                              { return type == typeid(numbered_component<103>); });
+    CHECK(count == 1);
+    CHECK(runtime::component_type_info(forgotten) == std::type_index{typeid(void)});
+    CHECK(runtime::component_type_key(forgotten) == key);
+    CHECK(runtime::component_type_info(kept) == std::type_index{typeid(numbered_component<102>)});
+
+    // The library's next build names it again and gets the same id.
+    CHECK(runtime::detail::register_component_type(typeid(numbered_component<103>)) == forgotten);
+    CHECK(runtime::component_type_info(forgotten) == std::type_index{typeid(numbered_component<103>)});
+    CHECK(runtime::forget_component_types([](const std::type_info&) { return false; }) == 0);
+}
+
 TEST_CASE("scene: a node with many component types finds each one by its type and keeps their order")
 {
     scene_fixture fixture;
