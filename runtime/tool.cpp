@@ -129,6 +129,11 @@ namespace runtime
         return m_engine->project();
     }
 
+    const core::settings_sources& tool_context::settings_sources() const noexcept
+    {
+        return m_engine->settings_sources();
+    }
+
     scene_manager& tool_context::scenes() const noexcept
     {
         return *m_engine->scenes;

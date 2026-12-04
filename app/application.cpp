@@ -263,6 +263,8 @@ namespace app
         runtime::project_info project_info = make_project_info(*chosen);
         project_info.skipped_modules = resolved->skipped;
         engine.set_project(std::move(project_info));
+        // And which settings layer gave each value, as resolved above.
+        engine.set_settings_sources(startup.sources);
         for (const plugin_content_root& plugin : plugin_content_to_mount(*selected, m_plugin_content))
         {
             engine.add_plugin_content(plugin.name, plugin.root);
