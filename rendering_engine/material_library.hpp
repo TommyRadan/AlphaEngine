@@ -142,6 +142,28 @@ namespace rendering_engine
             return std::unique_ptr<T>{static_cast<T*>(instance.release())};
         }
 
+        /**
+         * @brief @ref create_material, shared: the @c std::shared_ptr is made
+         *        here, in the engine, so its control block is the engine's
+         *        code. A game module library hands a scene shared materials
+         *        made this way: one it makes itself (@c std::make_shared, or
+         *        from a @c std::unique_ptr) has a control block of the
+         *        library's code, which a reload refuses to unload
+         *        (@c runtime::code_left_in_image).
+         */
+        std::shared_ptr<material> create_shared_material(std::string_view template_name);
+
+        /**
+         * @brief @ref create_shared_material as the instance type @p T, or
+         *        null when the template makes another type; the cast shares
+         *        the engine's control block.
+         */
+        template<typename T>
+        std::shared_ptr<T> create_shared_material_as(std::string_view template_name)
+        {
+            return std::dynamic_pointer_cast<T>(create_shared_material(template_name));
+        }
+
         /** @brief Built-in unlit 3D scene material. */
         basic_material& get_basic_material();
 
