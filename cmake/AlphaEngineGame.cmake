@@ -79,7 +79,9 @@
 #   (variants.json beside PROJECT by default, when there is one: the
 #   variants of the game's content shaders, read from its content root,
 #   and of any built-in shader the engine's manifest lacks), which hands
-#   it to the engine as it starts. A tools build registers no table and
+#   it to the engine as it starts. VARIANTS needs PROJECT, whose content
+#   root alpha_shaderc reads the content shaders from: without it the
+#   configure fails. A tools build registers no table and
 #   compiles at run time. ${ALPHAENGINE_SCRIPTS_DIR}/record_shader_variants.py
 #   --game <the directory of project.json> writes the game's manifest from
 #   the variants its runs compiled (see the scripts below).
@@ -411,6 +413,14 @@ function(alpha_add_game name)
     endif()
     if(arg_CONTENT AND NOT arg_PROJECT)
         message(FATAL_ERROR "alpha_add_game(${name}): CONTENT is the content root of a PROJECT, and none is given")
+    endif()
+    # The game's manifest lists variants of its content shaders, which
+    # alpha_shaderc reads from the project's content root: without a
+    # project there is none, and only a build that precompiles the table
+    # would find out.
+    if(arg_VARIANTS AND NOT arg_PROJECT)
+        message(FATAL_ERROR "alpha_add_game(${name}): VARIANTS needs the PROJECT whose content root holds the "
+            "shaders it lists; add PROJECT <project.json> (and CONTENT <directory> if the content root is elsewhere)")
     endif()
     # The features the game uses, which the engine must have; the public
     # API's header of every optional feature outside them is excluded from
