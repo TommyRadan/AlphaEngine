@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/lighting/light.hpp>
@@ -15,6 +17,15 @@ namespace rendering_engine
     struct ALPHA_API point_light : light
     {
         point_light();
+
+        /**
+         * @brief A new point light on the constructor's terms, made in the engine's
+         *        code. Game code makes one this way: one a game module library
+         *        made itself may carry the library's copy of its virtual table
+         *        (MSVC builds one there), which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<point_light> create();
 
         // Distance at which the light fades to nothing: its falloff is
         // multiplied by a window, (1 - (d / range)^4)^2, that eases it to

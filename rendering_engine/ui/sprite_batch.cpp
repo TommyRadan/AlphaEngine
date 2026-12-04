@@ -4,6 +4,7 @@
 #include <rendering_engine/ui/sprite_batch.hpp>
 
 #include <cmath>
+#include <memory>
 
 namespace rendering_engine::ui
 {
@@ -111,3 +112,8 @@ namespace rendering_engine::ui
         return data;
     }
 } // namespace rendering_engine::ui
+
+std::unique_ptr<rendering_engine::ui::sprite_batch> rendering_engine::ui::sprite_batch::create(ui_material* mat)
+{
+    return std::make_unique<sprite_batch>(mat);
+}

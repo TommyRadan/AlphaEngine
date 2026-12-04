@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 #include <assets/mesh_data.hpp>
@@ -212,4 +213,16 @@ void rendering_engine::instanced_mesh::write_instances(render_world& world, mesh
     world.write_mesh_instances(proxy, m_instances, m_dirty_begin, m_dirty_end, args);
     m_dirty_begin = 0;
     m_dirty_end = 0;
+}
+
+std::unique_ptr<rendering_engine::instanced_mesh>
+rendering_engine::instanced_mesh::create(gpu::device& device, material* mat, uint32_t instance_count)
+{
+    return std::make_unique<instanced_mesh>(device, mat, instance_count);
+}
+
+std::unique_ptr<rendering_engine::instanced_mesh> rendering_engine::instanced_mesh::create(material* mat,
+                                                                                           uint32_t instance_count)
+{
+    return std::make_unique<instanced_mesh>(mat, instance_count);
 }
