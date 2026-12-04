@@ -6,8 +6,9 @@
 # build that sets none of them builds every subsystem:
 #
 #   ALPHAENGINE_WITH_PHYSICS    rigid bodies, colliders and characters on Jolt Physics
-#                               (runtime/physics, the rigidbody and collider
-#                               components, Lua's physics table)
+#                               (runtime/physics, the rigidbody, collider and
+#                               character controller components, Lua's
+#                               physics table)
 #   ALPHAENGINE_WITH_AUDIO      the mixer and its device (core/audio,
 #                               platform/audio_device, the audio source and
 #                               listener components; SDL is configured
