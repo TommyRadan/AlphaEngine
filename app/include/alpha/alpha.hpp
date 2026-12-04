@@ -14,6 +14,7 @@
  * - alpha/module.hpp — @c GAME_MODULE(name), the game-module bootstrap
  * - alpha/settings.hpp — settings sections of the game's own
  * - alpha/scene.hpp — scenes, nodes, behaviours, the engine's services, the frame's schedule, scene files
+ * - alpha/save.hpp — save games: slots, the nodes and component types they carry, custom data
  * - alpha/components.hpp — meshes, renderables, lights, cameras, UI elements, animators
  * - alpha/physics.hpp — rigid bodies, colliders and physics queries (with @c ALPHA_WITH_PHYSICS)
  * - alpha/audio.hpp — the mixer, clips and the audio components (with @c ALPHA_WITH_AUDIO)
@@ -69,6 +70,7 @@
 #include <alpha/module.hpp>
 #include <alpha/render_passes.hpp>
 #include <alpha/rendering.hpp>
+#include <alpha/save.hpp>
 #include <alpha/scene.hpp>
 #include <alpha/settings.hpp>
 #include <alpha/ui.hpp>
