@@ -19,6 +19,8 @@ target_sources(alpha_world PRIVATE
     game_module_library.hpp
     gltf_instantiate.cpp
     gltf_instantiate.hpp
+    module_objects.cpp
+    module_objects.hpp
     node.cpp
     node.hpp
     node_handle.cpp

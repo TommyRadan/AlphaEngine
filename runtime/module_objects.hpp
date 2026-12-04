@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file module_objects.hpp
+ * @brief The components and behaviours of one binary's types, taken out of
+ *        every scene and put back: what reloading a game module library does
+ *        around unloading the old build and loading the new one.
+ *
+ * Which objects belong to the library is told by where their type
+ * information lies (@c platform::dynamic_library::contains on the address
+ * of their @c std::type_info): a component whose type the library defines,
+ * whether the type is registered or not, and a behaviour whose dynamic type
+ * it defines. @ref take_module_objects saves each one's fields as a scene
+ * file would (@ref save_object_fields) and removes it, so its
+ * @c on_destroy (and a behaviour's @c on_disable) runs while the library's
+ * code is still loaded, and whatever it registered (a system, a listener)
+ * goes with it; @ref restore_module_objects attaches each again, as a new
+ * object of the type registered under the same name — the library's next
+ * build's — with the saved fields. Nodes, and every other component and
+ * behaviour on them, stay as they are.
+ *
+ * What does not come back, with a warning naming it: an object of a type
+ * with no registered name (there is nothing to build it from), an object
+ * whose type the new build no longer registers, and one whose node is gone
+ * by then. An object whose type's fields changed, in name or kind, comes
+ * back with its type's defaults rather than fields that may not fit it. A
+ * restored behaviour that had started does not run its @c on_start again;
+ * its @c on_enable does run, as the library's code may register what its
+ * old instance let go of. A restored component joins the end of its node's
+ * component order; a restored behaviour takes its old place among the
+ * node's behaviours.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include <runtime/node_handle.hpp>
+
+namespace runtime
+{
+    struct scene_manager;
+
+    /** @brief One component or behaviour taken out of a scene, as @ref take_module_objects keeps it. */
+    struct held_module_object
+    {
+        /** @brief The node it was on. */
+        node_handle owner;
+        /** @brief Its type's registered name. */
+        std::string type;
+        /** @brief Its fields, as @ref save_object_fields wrote them. */
+        std::string fields;
+        /** @brief Its type's field names and kinds when it was taken, to tell a changed type by. */
+        std::string layout;
+        /** @brief Whether it is a behaviour (else a component). */
+        bool behavior{false};
+        /** @brief A behaviour's place among its node's behaviours. */
+        std::size_t position{0};
+        /** @brief Whether a behaviour had run its @c on_start. */
+        bool started{false};
+    };
+
+    /** @brief What @ref take_module_objects took out of the scenes. */
+    struct held_module_objects
+    {
+        /** @brief The objects that can come back, components then behaviours, node by node. */
+        std::vector<held_module_object> objects;
+        /** @brief How many were removed with nothing to bring them back by (no registered name). */
+        std::size_t dropped{0};
+    };
+
+    /**
+     * @brief Saves and removes, from every scene of @p scenes, each
+     *        component and behaviour whose type information @p in_image
+     *        says lies in the image about to be unloaded (see the file
+     *        notes). Call it outside the frame: between two ticks.
+     */
+    held_module_objects take_module_objects(scene_manager& scenes,
+                                            const std::function<bool(const void* address)>& in_image);
+
+    /**
+     * @brief Attaches every object of @p held again, by its type's
+     *        registered name, with its saved fields (see the file notes).
+     * @return How many came back.
+     */
+    std::size_t restore_module_objects(const held_module_objects& held);
+} // namespace runtime

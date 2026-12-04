@@ -428,6 +428,17 @@ namespace runtime
         }
 
         /**
+         * @brief Removes this node's component of type @p type (a
+         *        @ref component_type_id) and frees its pooled storage
+         *        (dispatching @c on_destroy), as @ref remove_component<C>
+         *        does, for code that holds a component's type by id alone:
+         *        one whose type it cannot name. No-op if absent.
+         *
+         * Not callable during a traversal — see the class notes.
+         */
+        void remove_component(uint32_t type);
+
+        /**
          * @brief Removes every component on this node, freeing their pooled
          *        storage (dispatching @c on_destroy on each). Children are
          *        untouched.
@@ -445,6 +456,15 @@ namespace runtime
          * registered name (runtime/reflection.hpp).
          */
         std::vector<std::type_index> component_types() const;
+
+        /**
+         * @brief The @ref component_type_id of every component on this node,
+         *        in the order of @ref component_types.
+         */
+        std::vector<uint32_t> component_type_ids() const
+        {
+            return m_component_order;
+        }
 
     private:
         // The scene applies deferred commands against these and owns the

@@ -3,6 +3,9 @@
 
 #include <runtime/components/behavior_component.hpp>
 
+#include <algorithm>
+#include <cstddef>
+
 #include <typeindex>
 #include <typeinfo>
 #include <utility>
@@ -125,6 +128,40 @@ runtime::behavior* runtime::behavior_component::add(node& owner, std::unique_ptr
         enable(added);
     }
     return &added;
+}
+
+runtime::behavior*
+runtime::behavior_component::insert(node& owner, std::size_t index, std::unique_ptr<behavior> logic, bool started)
+{
+    if (!logic)
+    {
+        return nullptr;
+    }
+    const std::size_t at = std::min(index, m_behaviors.size());
+    const component_store* store = owner.store();
+    const auto placed = m_behaviors.insert(m_behaviors.begin() + static_cast<std::ptrdiff_t>(at),
+                                           entry{std::move(logic), store != nullptr ? store->dispatch_stamp() : 0});
+    behavior& inserted = *placed->logic;
+    inserted.m_owner = &owner;
+    inserted.m_started = started;
+    if (owner.is_effective_active())
+    {
+        enable(inserted);
+    }
+    return &inserted;
+}
+
+void runtime::behavior_component::remove(std::size_t index)
+{
+    if (index >= m_behaviors.size())
+    {
+        return;
+    }
+    // Taken out first, so a hook that adds a behaviour does not move it.
+    std::unique_ptr<behavior> logic = std::move(m_behaviors[index].logic);
+    m_behaviors.erase(m_behaviors.begin() + static_cast<std::ptrdiff_t>(index));
+    disable(*logic);
+    logic->on_destroy();
 }
 
 void runtime::behavior_component::on_fixed_update(node& owner)

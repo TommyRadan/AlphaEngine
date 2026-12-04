@@ -420,6 +420,25 @@ void runtime::node::remove_all_components()
     release_components();
 }
 
+void runtime::node::remove_component(uint32_t type)
+{
+    const component_handle handle = component_handle_of(type);
+    if (!handle.valid())
+    {
+        return;
+    }
+    if (reject_during_traversal("remove_component"))
+    {
+        defer([this, type] { remove_component(type); });
+        return;
+    }
+    if (m_store != nullptr)
+    {
+        m_store->erase(type, handle);
+    }
+    forget_component(type);
+}
+
 std::vector<std::type_index> runtime::node::component_types() const
 {
     std::vector<std::type_index> types;

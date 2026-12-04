@@ -145,6 +145,8 @@ namespace runtime
     struct node;
     struct scene_manager;
     struct scene_io;
+    struct type_info;
+    struct engine_services;
 
     /**
      * @brief A scene or prefab document in memory: parsed once, then
@@ -301,4 +303,31 @@ namespace runtime
      * import rather than importing the file again per mesh.
      */
     ALPHA_API void keep_alive_while_loading(std::shared_ptr<const void> resource);
+
+    /**
+     * @brief The fields of @p object, a @p type (a registered component or
+     *        behaviour; its most-derived object), as the JSON text a scene
+     *        file holds in an entry's @c "fields": the type's fields and the
+     *        ones this object carries beyond them, asset references with
+     *        their GUIDs from @p services' asset database. A field with no
+     *        data form (a @c handle) is left out.
+     */
+    ALPHA_API std::string
+    save_object_fields(const type_info& type, const void* object, const engine_services* services);
+
+    /**
+     * @brief Applies @p fields, JSON text in the form @ref save_object_fields
+     *        writes, to @p object, a @p type, as a scene load does before
+     *        the object attaches: each field present, in the type's order;
+     *        one of the wrong shape, one that does not apply and one the
+     *        type does not know are skipped with a warning that starts with
+     *        @p where.
+     * @return false when the text is no JSON object or a setter refused its
+     *         value, which leaves the object unfit to attach.
+     */
+    ALPHA_API bool load_object_fields(const type_info& type,
+                                      void* object,
+                                      std::string_view fields,
+                                      const engine_services* services,
+                                      std::string_view where);
 } // namespace runtime
