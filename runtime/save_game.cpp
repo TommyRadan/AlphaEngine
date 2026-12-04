@@ -554,7 +554,10 @@ namespace runtime
                 }
                 const std::string name = item["name"].get<std::string>();
                 const std::string fields = item["fields"].dump();
-                const std::string where = "save load: node '" + label + "', " + name;
+                std::string where = "save load: node '";
+                where += label;
+                where += "', ";
+                where += name;
                 const std::vector<saved_object> present = objects_of(target);
                 const auto found = std::find_if(present.begin(),
                                                 present.end(),
