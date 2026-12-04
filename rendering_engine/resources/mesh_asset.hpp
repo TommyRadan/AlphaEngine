@@ -117,11 +117,17 @@ namespace rendering_engine
         // target, per vertex, the position, normal and tangent offsets as
         // nine floats (@ref morph_offset_floats), target after target. The
         // vertex buffer is then a buffer of the asset's own, readable as
-        // storage, and @ref bounds and @ref joint_bounds hold the geometry
-        // for any weights from 0 to 1 (@c assets::morph_position_extent).
-        // Invalid, with no targets, for any other geometry.
+        // storage. Invalid, with no targets, for any other geometry.
         gpu::buffer morph_offsets{};
         uint32_t morph_target_count{0};
+
+        // How far the targets move the positions with every weight from 0
+        // to 1 (@c assets::morph_position_extent), or none. @ref bounds stays
+        // the geometry at rest, the box physics and tools size things by; a
+        // morphed proxy is culled by the box grown by it
+        // (@c morph_cull_bounds), and @ref joint_bounds, which only culling
+        // reads, are grown by it.
+        std::optional<core::math::aabb> morph_reach;
 
         // The targets' names, in target order (empty for an unnamed one).
         std::vector<std::string> morph_target_names;
@@ -138,6 +144,16 @@ namespace rendering_engine
     private:
         gpu::device* m_device;
     };
+
+    /**
+     * @brief The box a proxy drawing geometry with morph targets is culled
+     *        by: @p bounds, the box of the geometry at rest, grown by the
+     *        targets' @p reach (@ref mesh_asset::morph_reach), so the morphed
+     *        geometry stays inside it for any weights from 0 to 1. @p bounds
+     *        as it is without a reach.
+     */
+    ALPHA_API core::math::aabb morph_cull_bounds(const std::optional<core::math::aabb>& reach,
+                                                 const core::math::aabb& bounds);
 
     /**
      * @brief The offsets of @p data's morph targets as
