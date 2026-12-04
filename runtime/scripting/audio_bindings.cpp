@@ -3,17 +3,23 @@
 
 /**
  * @file audio_bindings.cpp
- * @brief The @c audio table: the mixer's buses, their volume and mute,
- *        ducking rules, snapshots and saving the bus volumes to the user's
- *        settings (runtime/scripting/lua_behavior.hpp lists the API).
+ * @brief The @c audio table: the mixer's buses, their volume, mute and
+ *        effects, ducking rules, snapshots and saving the bus volumes to the
+ *        user's settings (runtime/scripting/lua_behavior.hpp lists the API).
  */
 
 #define LOG_CATEGORY "script"
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include <core/audio/audio.hpp>
 #include <runtime/engine_services.hpp>
@@ -29,6 +35,51 @@ namespace
         core::audio* mixer{nullptr};
         core::audio_bus_id id{core::audio_buses::none};
     };
+
+    // An effect as a script holds it: the mixer and the effect's id.
+    struct effect_ref
+    {
+        core::audio* mixer{nullptr};
+        core::audio_effect_id id{0};
+    };
+
+    /**
+     * @brief Registers the script type @p Ref, which scripts cannot construct, under @p name.
+     *
+     * The name reaches sol2 as a pointer rather than as a string literal's
+     * array: sol2 instantiates its field setter once per literal length, GCC's
+     * identical code folding merges the instantiations of the two reference
+     * types, whose code is the same, and its array-bounds check then reports a
+     * write past the shorter literal.
+     */
+    template<typename Ref>
+    sol::usertype<Ref> new_ref_type(sol::table& types, const char* name)
+    {
+        return types.new_usertype<Ref>(name, sol::no_constructor);
+    }
+
+    // An effect parameter a script reads and writes by name.
+    struct effect_field
+    {
+        std::string_view name;
+        float core::audio_effect_params::*field;
+    };
+
+    constexpr std::array<effect_field, 13> k_effect_fields{{
+        {"frequency", &core::audio_effect_params::frequency},
+        {"q", &core::audio_effect_params::q},
+        {"gain_db", &core::audio_effect_params::gain_db},
+        {"threshold_db", &core::audio_effect_params::threshold_db},
+        {"ratio", &core::audio_effect_params::ratio},
+        {"attack", &core::audio_effect_params::attack},
+        {"release", &core::audio_effect_params::release},
+        {"makeup_db", &core::audio_effect_params::makeup_db},
+        {"time", &core::audio_effect_params::time},
+        {"feedback", &core::audio_effect_params::feedback},
+        {"room_size", &core::audio_effect_params::room_size},
+        {"damping", &core::audio_effect_params::damping},
+        {"mix", &core::audio_effect_params::mix},
+    }};
 
     core::audio& mixer_of(const runtime::script_host::state& host)
     {
@@ -56,9 +107,107 @@ namespace
         return value ? static_cast<float>(*value) : fallback;
     }
 
+    const core::audio_effect_params& params_of(const effect_ref& self)
+    {
+        const core::audio_effect_params* params = self.mixer->effect_params(self.id);
+        if (params == nullptr)
+        {
+            raise("the audio effect was removed");
+        }
+        return *params;
+    }
+
+    // An effect's parameters from a script's table: its type by name, and
+    // any of the parameters by name over their defaults.
+    core::audio_effect_params effect_params_from(const sol::table& table)
+    {
+        core::audio_effect_params params;
+        const sol::optional<std::string> type = table["type"];
+        const std::optional<core::audio_effect_type> parsed =
+            type ? core::audio_effect_type_from_string(*type) : std::nullopt;
+        if (!parsed)
+        {
+            raise("an audio effect names its type: eq, low_pass, high_pass, compressor, limiter, delay or reverb");
+        }
+        params.type = *parsed;
+        for (const auto& [key, value] : table)
+        {
+            if (!key.is<std::string>())
+            {
+                raise("an audio effect's parameters are named");
+            }
+            const std::string name = key.as<std::string>();
+            if (name == "type")
+            {
+                continue;
+            }
+            const auto found = std::find_if(k_effect_fields.begin(),
+                                            k_effect_fields.end(),
+                                            [&name](const effect_field& field) { return field.name == name; });
+            if (found == k_effect_fields.end())
+            {
+                raise("an audio effect has no parameter '" + name + "'");
+            }
+            if (!value.is<double>())
+            {
+                raise("the audio effect parameter '" + name + "' is a number");
+            }
+            params.*(found->field) = static_cast<float>(value.as<double>());
+        }
+        return params;
+    }
+
+    // Binds parameter @p Index of k_effect_fields as a property of @p type.
+    template<std::size_t Index>
+    void bind_effect_field(sol::usertype<effect_ref>& type)
+    {
+        type[k_effect_fields[Index].name] =
+            sol::property([](const effect_ref& self) { return params_of(self).*(k_effect_fields[Index].field); },
+                          [](const effect_ref& self, float value)
+                          {
+                              core::audio_effect_params params = params_of(self);
+                              params.*(k_effect_fields[Index].field) = value;
+                              self.mixer->set_effect_params(self.id, params);
+                          });
+    }
+
+    template<std::size_t... Indices>
+    void bind_effect_fields(sol::usertype<effect_ref>& type, std::index_sequence<Indices...>)
+    {
+        (bind_effect_field<Indices>(type), ...);
+    }
+
+    void bind_effect(sol::table& types)
+    {
+        sol::usertype<effect_ref> type = new_ref_type<effect_ref>(types, "audio_effect");
+        type["type"] =
+            sol::readonly_property([](const effect_ref& self) { return std::string{to_string(params_of(self).type)}; });
+        type["bus"] = sol::readonly_property(
+            [](const effect_ref& self)
+            {
+                const core::audio_bus_id bus = self.mixer->effect_bus(self.id);
+                if (bus == core::audio_buses::none)
+                {
+                    raise("the audio effect was removed");
+                }
+                return std::string{self.mixer->bus_name(bus)};
+            });
+        type["removed"] = sol::readonly_property([](const effect_ref& self)
+                                                 { return self.mixer->effect_params(self.id) == nullptr; });
+        bind_effect_fields(type, std::make_index_sequence<k_effect_fields.size()>{});
+        type["remove"] = [](const effect_ref& self) { self.mixer->remove_effect(self.id); };
+        type[sol::meta_function::equal_to] = [](const effect_ref& a, const effect_ref& b) { return a.id == b.id; };
+        type[sol::meta_function::to_string] = [](const effect_ref& self)
+        {
+            const core::audio_effect_params* params = self.mixer->effect_params(self.id);
+            return params == nullptr ? std::string{"removed audio effect"}
+                                     : "audio effect '" + std::string{to_string(params->type)} + "'";
+        };
+    }
+
     void bind_bus(sol::table& types)
     {
-        sol::usertype<bus_ref> type = types.new_usertype<bus_ref>("audio_bus", sol::no_constructor);
+        sol::usertype<bus_ref> type = new_ref_type<bus_ref>(types, "audio_bus");
         type["name"] =
             sol::readonly_property([](const bus_ref& self) { return std::string{self.mixer->bus_name(self.id)}; });
         type["parent"] = sol::readonly_property(
@@ -80,6 +229,24 @@ namespace
         type["level"] = sol::readonly_property([](const bus_ref& self) { return self.mixer->bus_level(self.id); });
         type["duck_gain"] =
             sol::readonly_property([](const bus_ref& self) { return self.mixer->bus_duck_gain(self.id); });
+        type["add_effect"] = [](const bus_ref& self, const sol::table& params)
+        {
+            const core::audio_effect_id id = self.mixer->add_effect(self.id, effect_params_from(params));
+            if (id == 0)
+            {
+                raise("the mixer bus '" + std::string{self.mixer->bus_name(self.id)} + "' has no room for an effect");
+            }
+            return effect_ref{self.mixer, id};
+        };
+        type["effects"] = [](const bus_ref& self)
+        {
+            std::vector<effect_ref> effects;
+            for (const core::audio_effect_id id : self.mixer->bus_effects(self.id))
+            {
+                effects.push_back(effect_ref{self.mixer, id});
+            }
+            return sol::as_table(std::move(effects));
+        };
         type[sol::meta_function::equal_to] = [](const bus_ref& a, const bus_ref& b) { return a.id == b.id; };
         type[sol::meta_function::to_string] = [](const bus_ref& self)
         { return "audio bus '" + std::string{self.mixer->bus_name(self.id)} + "'"; };
@@ -91,6 +258,7 @@ void runtime::scripting::bind_audio(script_host::state& host)
     script_host::state* owner = &host;
     sol::state& lua = host.lua;
     sol::table types = lua.registry()["alphaengine.script_types"];
+    bind_effect(types);
     bind_bus(types);
 
     sol::table audio = lua.create_named_table("audio");
