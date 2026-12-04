@@ -859,6 +859,20 @@ namespace runtime::physics
             math::vec3 previous_position{};
             math::vec3 current_position{};
             bool interpolating{false};
+
+            // Standing on a kinematic body at the end of the latest step:
+            // the body, its pose before and after the step, and the
+            // character's previous and latest positions in the body's frame
+            // at those times. Game code places a kinematic body's node once
+            // per step, so the node is drawn where the body ends the step;
+            // the character is drawn in that frame too, so it does not slide
+            // to and fro on the platform between steps.
+            bool riding{false};
+            JPH::BodyID ride_body{};
+            math::vec3 ride_position{};
+            math::quat ride_rotation{};
+            math::vec3 ride_previous_local{};
+            math::vec3 ride_current_local{};
         };
 
         // Stops a character that is not asked to move from sliding down
@@ -2258,6 +2272,7 @@ namespace runtime::physics
 
                 state.velocity = from_jolt(character.GetLinearVelocity());
                 state.ground = from_jolt(character.GetGroundState());
+                note_ride(record, state.ground != ground_state::in_air ? character.GetGroundBodyID() : JPH::BodyID{});
                 const bool touching = state.ground != ground_state::in_air;
                 state.ground_normal = touching ? from_jolt(character.GetGroundNormal()) : math::vec3{};
                 state.ground_velocity = touching ? from_jolt(character.GetGroundVelocity()) : math::vec3{};
@@ -2266,9 +2281,58 @@ namespace runtime::physics
             }
         }
 
+        // Records whether @p record stands on a kinematic body, @p ground,
+        // and, when it does, where the character was in the body's frame at
+        // the start of the step, while the body is still where the previous
+        // step left it.
+        void note_ride(character_record& record, const JPH::BodyID& ground)
+        {
+            record.riding = false;
+            if (ground.IsInvalid())
+            {
+                return;
+            }
+            const JPH::BodyLockRead lock{system->GetBodyLockInterface(), ground};
+            if (!lock.Succeeded() || !lock.GetBody().IsKinematic())
+            {
+                return;
+            }
+            const JPH::Body& body = lock.GetBody();
+            const math::quat rotation = from_jolt(body.GetRotation());
+            record.riding = true;
+            record.ride_body = ground;
+            record.ride_previous_local =
+                math::inverse(rotation) * (record.previous_position - from_jolt_position(body.GetPosition()));
+        }
+
+        // After the bodies are simulated: where each riding character ends
+        // the step in its body's frame, now that the body has moved.
+        void finish_rides()
+        {
+            for (auto& entry : characters)
+            {
+                character_record& record = *entry;
+                if (record.released || record.character == nullptr || !record.riding)
+                {
+                    continue;
+                }
+                const JPH::BodyLockRead lock{system->GetBodyLockInterface(), record.ride_body};
+                if (!lock.Succeeded())
+                {
+                    record.riding = false;
+                    continue;
+                }
+                const JPH::Body& body = lock.GetBody();
+                record.ride_position = from_jolt_position(body.GetPosition());
+                record.ride_rotation = from_jolt(body.GetRotation());
+                record.ride_current_local =
+                    math::inverse(record.ride_rotation) * (record.current_position - record.ride_position);
+            }
+        }
+
         // Moves every moving character's node @p t of the way from its
-        // previous step's position to its latest one; its rotation is the
-        // game's.
+        // previous step's position to its latest one, in the frame of the
+        // kinematic body it rides, if any; its rotation is the game's.
         void interpolate_characters(float t)
         {
             for (auto& entry : characters)
@@ -2284,7 +2348,11 @@ namespace runtime::physics
                     record.interpolating = false;
                     continue;
                 }
-                record.synced_position = math::lerp(record.previous_position, record.current_position, t);
+                record.synced_position =
+                    record.riding ? record.ride_position + record.ride_rotation * math::lerp(record.ride_previous_local,
+                                                                                             record.ride_current_local,
+                                                                                             t)
+                                  : math::lerp(record.previous_position, record.current_position, t);
                 record.owner->set_world_position(record.synced_position);
                 record.interpolating = record.previous_position != record.current_position;
             }
@@ -2431,6 +2499,7 @@ namespace runtime::physics
                 self.system->Update(step_seconds, 1, self.temp_allocator.get(), self.job_system.get()));
         }
         self.sync_out();
+        self.finish_rides();
         self.process_contacts();
         ++self.revision;
         self.dispatch();
