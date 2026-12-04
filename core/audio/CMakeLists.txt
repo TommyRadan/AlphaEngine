@@ -4,6 +4,8 @@
 target_sources(alpha_core PRIVATE
     audio.cpp
     audio.hpp
+    audio_effects.cpp
+    audio_effects.hpp
     audio_backend.hpp
     audio_settings.cpp
     audio_settings.hpp
