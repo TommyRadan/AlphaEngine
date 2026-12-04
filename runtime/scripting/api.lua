@@ -497,6 +497,7 @@ function character_controller:jump(speed) end
 ---@field playing boolean read only
 ---@field gain number
 ---@field pitch number
+---@field bus string the mixer bus it plays into, by name
 local audio_source = {}
 function audio_source:play() end
 function audio_source:stop() end

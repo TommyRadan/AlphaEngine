@@ -1139,6 +1139,10 @@ namespace
             .field("pitch", &audio_source_component::pitch, &audio_source_component::set_pitch)
             .field("loop", &audio_source_component::loop, &audio_source_component::set_loop)
             .field(
+                "bus",
+                [](const audio_source_component& source) { return source.bus(); },
+                [](audio_source_component& source, const std::string& value) { source.set_bus(value); })
+            .field(
                 "play_on_attach",
                 [](const audio_source_component& source) { return source.configuration().play_on_attach; },
                 [](audio_source_component& source, bool value)
