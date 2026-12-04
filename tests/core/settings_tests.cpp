@@ -641,6 +641,48 @@ TEST_CASE("load_settings: --settings names the file to read instead of the prefe
     CHECK(values.count == 6);
 }
 
+TEST_CASE("load_settings: the result names the settings file the user's layer comes from, read or not")
+{
+    tests::temporary_directory directory;
+    const tests::scoped_environment_variable count{"ALPHAENGINE_TEST_COUNT", std::nullopt};
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+    const char* argv[] = {"alpha_tests", nullptr};
+    const core::settings_load_result result =
+        core::load_settings(registry, 1, const_cast<char* const*>(argv), [&] { return directory.path(); });
+    CHECK(result.settings_file == directory.path() / "settings.json");
+}
+
+TEST_CASE("write_settings_section: one section's keys are written, the rest of the file kept")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.path() / "prefs" / "settings.json";
+
+    // A first write makes the file and its directory.
+    REQUIRE(core::write_settings_section(file, "audio", nlohmann::json{{"music_volume", 0.5}}));
+    nlohmann::json document = nlohmann::json::parse(tests::read_file(file));
+    CHECK(document["audio"]["music_volume"] == 0.5);
+
+    // Another section and other keys of the same section stay.
+    const std::string kept = R"({"window": {"width": 800}, "audio": {"ui_volume": 0.25, "music_volume": 1}})";
+    REQUIRE(core::os::write_file(file, kept.data(), kept.size()));
+    REQUIRE(core::write_settings_section(file, "audio", nlohmann::json{{"music_volume", 0.75}}));
+    document = nlohmann::json::parse(tests::read_file(file));
+    CHECK(document["window"]["width"] == 800);
+    CHECK(document["audio"]["ui_volume"] == 0.25);
+    CHECK(document["audio"]["music_volume"] == 0.75);
+
+    // A file that is not a JSON object is left alone.
+    const std::string broken = "[1, 2";
+    REQUIRE(core::os::write_file(file, broken.data(), broken.size()));
+    std::string error;
+    CHECK_FALSE(core::write_settings_section(file, "audio", nlohmann::json{{"music_volume", 1.0}}, &error));
+    CHECK_FALSE(error.empty());
+    CHECK(tests::read_file(file) == broken);
+    CHECK_FALSE(core::write_settings_section({}, "audio", nlohmann::json::object()));
+}
+
 TEST_CASE("load_settings: a missing or malformed settings file leaves the defaults")
 {
     tests::temporary_directory directory;

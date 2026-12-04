@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file audio_settings.hpp
+ * @brief The `audio` settings section: the volume of each of the mixer's
+ *        built-in buses, which the engine applies to @ref core::audio as it
+ *        starts and a game writes back to the user's settings file.
+ */
+
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <core/export.hpp>
+
+namespace core
+{
+    struct audio;
+    class settings_registry;
+
+    /**
+     * @brief The volume of each built-in bus (@c audio_buses), a linear gain
+     *        from 0 to 4 (1 leaves the bus as it is): `audio.master_volume`,
+     *        `audio.music_volume`, `audio.effects_volume`,
+     *        `audio.voice_volume` and `audio.ui_volume` in `settings.json`,
+     *        `ALPHAENGINE_AUDIO_<BUS>_VOLUME` and `--audio-<bus>-volume`.
+     */
+    struct audio_settings
+    {
+        float master_volume{1.0f};
+        float music_volume{1.0f};
+        float effects_volume{1.0f};
+        float voice_volume{1.0f};
+        float ui_volume{1.0f};
+    };
+
+    /** @brief Registers @ref audio_settings as the `audio` section of @p registry, backed by @p out. */
+    ALPHA_API void register_settings(settings_registry& registry, audio_settings& out);
+
+    /** @brief Sets the built-in buses of @p mixer to the volumes @p settings holds. */
+    ALPHA_API void apply_settings(audio& mixer, const audio_settings& settings);
+
+    /** @brief The volumes the built-in buses of @p mixer have now. */
+    ALPHA_API audio_settings capture_settings(const audio& mixer);
+
+    /** @brief @p settings as the `audio` object of `settings.json` holds them. */
+    ALPHA_API nlohmann::json to_json(const audio_settings& settings);
+} // namespace core
