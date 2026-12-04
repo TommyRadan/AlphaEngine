@@ -121,7 +121,10 @@ if(ALPHAENGINE_WITH_AUDIO)
     )
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)
-    target_sources(alpha_tests PRIVATE runtime/physics_world_tests.cpp)
+    target_sources(alpha_tests PRIVATE
+        runtime/character_controller_tests.cpp
+        runtime/physics_world_tests.cpp
+    )
 endif()
 # The behaviour and camera tests run Lua behaviours beside native ones.
 if(ALPHAENGINE_WITH_SCRIPTING)
