@@ -93,4 +93,34 @@ namespace runtime::animation
         std::vector<joint_track> m_tracks;
         float m_duration{0.0f};
     };
+
+    /**
+     * @brief One layer of a blend of morph-target weights: its clip (null for
+     *        the bind pose, which drives no weights), where on the clip it
+     *        samples, and how much it counts.
+     */
+    struct weighted_clip_sample
+    {
+        const animation_clip* clip{nullptr};
+        float time{0.0f};
+        float weight{0.0f};
+    };
+
+    /**
+     * @brief Blends the morph-target weights @p layers give @p joint into
+     *        @p out, @p count weights, the way an animator blends a pose.
+     *
+     * Each layer starts from @p rest (a target past its end at 0), takes the
+     * weights its clip samples for the joint at its time
+     * (@ref animation_clip::sample_weights) and counts by its share of the
+     * layers' total weight; a layer whose clip does not drive the joint's
+     * weights contributes @p rest. One layer, or layers whose weights sum to
+     * nothing, give the last layer's weights whatever its own. With no layer
+     * @p out is @p rest.
+     */
+    ALPHA_API void blend_clip_weights(std::span<const weighted_clip_sample> layers,
+                                      std::size_t joint,
+                                      std::span<const float> rest,
+                                      std::size_t count,
+                                      std::vector<float>& out);
 } // namespace runtime::animation
