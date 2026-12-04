@@ -28,3 +28,7 @@ target_sources(alpha_world PRIVATE
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_world PRIVATE navigation_bindings.cpp physics_bindings.cpp)
 endif()
+# Lua's audio table, with the engine's audio.
+if(ALPHAENGINE_WITH_AUDIO)
+    target_sources(alpha_world PRIVATE audio_bindings.cpp)
+endif()
