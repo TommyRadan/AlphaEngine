@@ -128,6 +128,16 @@
  *   a hook), @c active(), @c set_active(scene), @c persistent(),
  *   @c find(name) (@c nil when none is loaded) and @c loaded() (every
  *   loaded scene, the persistent one first).
+ * - @c audio — the mixer's buses (core/audio/audio.hpp), in a build with
+ *   audio: @c bus(name) (@c nil for none) and @c add_bus(name, [parent]) give
+ *   an @c audio_bus (@c name, @c parent, @c volume, @c muted, read-only
+ *   @c level and @c duck_gain); @c duck{target, trigger, amount_db,
+ *   threshold_db, attack, release} adds a ducking rule and returns its id,
+ *   @c remove_duck(id) removes it; @c define_snapshot(name, buses) keeps a
+ *   snapshot (each bus by name with a volume, or a table of @c volume and
+ *   @c muted), @c apply_snapshot(name, [seconds]) blends to it and
+ *   @c blending() tells whether a blend runs; @c save_settings() writes the
+ *   built-in buses' volumes to the user's settings file for the next start.
  * - @c saves — save games (runtime/save_game.hpp): @c save(slot) captures
  *   the loaded levels now and writes them to the slot in the background,
  *   @c load(slot) reads the slot in the background and loads it between
