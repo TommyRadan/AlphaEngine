@@ -304,7 +304,7 @@ sol::object runtime::scripting::from_json_text(sol::state_view lua, std::string_
     {
         return sol::lua_nil;
     }
-    return decode(lua, parsed);
+    return decode(std::move(lua), parsed);
 }
 
 std::optional<std::string> runtime::lua_behavior::save_state()
