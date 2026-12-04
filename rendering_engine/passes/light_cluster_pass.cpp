@@ -12,6 +12,7 @@
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/lighting/reflection_probes.hpp>
 
 namespace rendering_engine
 {
@@ -64,7 +65,28 @@ namespace rendering_engine
                             gpu::buffer_usage_storage,
                             gpu::buffer_usage_hint::static_data,
                             "light cluster indices");
+            probe_clusters = make_buffer(gpu,
+                                         static_cast<size_t>(light_cluster_count) * 2 * sizeof(uint32_t),
+                                         gpu::buffer_usage_storage,
+                                         gpu::buffer_usage_hint::static_data,
+                                         "reflection probe clusters");
+            probe_indices = make_buffer(gpu,
+                                        static_cast<size_t>(light_cluster_count) * max_reflection_probes_per_cluster *
+                                            sizeof(uint32_t),
+                                        gpu::buffer_usage_storage,
+                                        gpu::buffer_usage_hint::static_data,
+                                        "reflection probe cluster indices");
+        }
 
+        // Builds the group over the view's buffers and @p probes, the
+        // renderer's reflection probe records.
+        void build_group(const light_cluster_pass& owner, gpu::buffer probes)
+        {
+            auto& gpu = *device;
+            if (bind_group.valid())
+            {
+                gpu.destroy(bind_group);
+            }
             const auto buffer_slot = [](uint32_t binding, gpu::binding_kind kind, gpu::buffer buffer)
             {
                 gpu::binding_value value{};
@@ -83,7 +105,14 @@ namespace rendering_engine
                 buffer_slot(gpu::shader_bindings::light_clusters, gpu::binding_kind::storage_buffer, clusters));
             group_descriptor.entries.push_back(
                 buffer_slot(gpu::shader_bindings::light_cluster_indices, gpu::binding_kind::storage_buffer, indices));
+            group_descriptor.entries.push_back(
+                buffer_slot(gpu::shader_bindings::reflection_probes, gpu::binding_kind::storage_buffer, probes));
+            group_descriptor.entries.push_back(buffer_slot(
+                gpu::shader_bindings::reflection_probe_clusters, gpu::binding_kind::storage_buffer, probe_clusters));
+            group_descriptor.entries.push_back(buffer_slot(
+                gpu::shader_bindings::reflection_probe_indices, gpu::binding_kind::storage_buffer, probe_indices));
             bind_group = gpu.create_bind_group(group_descriptor);
+            bound_probes = probes;
         }
 
         ~view_state() override
@@ -92,7 +121,7 @@ namespace rendering_engine
             {
                 device->destroy(bind_group);
             }
-            for (gpu::buffer buffer : {params, bounds, clusters, indices})
+            for (gpu::buffer buffer : {params, bounds, clusters, indices, probe_clusters, probe_indices})
             {
                 if (buffer.valid())
                 {
@@ -109,7 +138,11 @@ namespace rendering_engine
         gpu::buffer bounds{};
         gpu::buffer clusters{};
         gpu::buffer indices{};
+        gpu::buffer probe_clusters{};
+        gpu::buffer probe_indices{};
         gpu::bind_group bind_group{};
+        // The probe records the group was built over.
+        gpu::buffer bound_probes{};
         gpu_light_cluster_params last_params{};
     };
 
@@ -140,7 +173,22 @@ namespace rendering_engine
             compute_entry(gpu::shader_bindings::light_clusters, gpu::binding_kind::storage_buffer));
         layout_descriptor.entries.push_back(
             compute_entry(gpu::shader_bindings::light_cluster_indices, gpu::binding_kind::storage_buffer));
+        layout_descriptor.entries.push_back(
+            compute_entry(gpu::shader_bindings::reflection_probes, gpu::binding_kind::storage_buffer));
+        layout_descriptor.entries.push_back(
+            compute_entry(gpu::shader_bindings::reflection_probe_clusters, gpu::binding_kind::storage_buffer));
+        layout_descriptor.entries.push_back(
+            compute_entry(gpu::shader_bindings::reflection_probe_indices, gpu::binding_kind::storage_buffer));
         m_layout = gpu.create_bind_group_layout(layout_descriptor);
+
+        // The records bound on a view no renderer publishes probes to: one
+        // zeroed record the count never reaches.
+        const gpu_reflection_probe no_probe{};
+        gpu::buffer_descriptor no_probes_descriptor{};
+        no_probes_descriptor.size = sizeof(gpu_reflection_probe);
+        no_probes_descriptor.usage = gpu::buffer_usage_storage;
+        no_probes_descriptor.initial_data = &no_probe;
+        m_no_probes = gpu.create_buffer(no_probes_descriptor);
 
         gpu::compute_pipeline_descriptor pipeline_descriptor{};
         pipeline_descriptor.compute_shader = m_shader;
@@ -153,6 +201,10 @@ namespace rendering_engine
     light_cluster_pass::~light_cluster_pass()
     {
         auto& gpu = *m_device;
+        if (m_no_probes.valid())
+        {
+            gpu.destroy(m_no_probes);
+        }
         if (m_pipeline.valid())
         {
             gpu.destroy(m_pipeline);
@@ -171,6 +223,13 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
         view_state& state = ctx.view_state<view_state>(this, *this);
+        const reflection_probe_data* probes = ctx.resources->find(frame_resources::reflection_probes);
+        const gpu::buffer probe_records = probes != nullptr && probes->probes.valid() ? probes->probes : m_no_probes;
+        const uint32_t probe_count = probes != nullptr ? probes->count : 0u;
+        if (!state.bind_group.valid() || state.bound_probes != probe_records)
+        {
+            state.build_group(*this, probe_records);
+        }
         m_bind_group = state.bind_group;
 
         // The bounding spheres in packed order, as far as the budget
@@ -196,6 +255,7 @@ namespace rendering_engine
         {
             state.last_params.info[0] = light_count;
         }
+        state.last_params.info[2] = probe_count;
         gpu.write_buffer(state.params, &state.last_params, sizeof(gpu_light_cluster_params));
 
         light_cluster_data clusters{};
@@ -203,6 +263,8 @@ namespace rendering_engine
         clusters.clusters = state.clusters;
         clusters.indices = state.indices;
         clusters.light_count = light_count;
+        clusters.probe_clusters = state.probe_clusters;
+        clusters.probe_indices = state.probe_indices;
         ctx.resources->publish(frame_resources::light_clusters, clusters);
     }
 

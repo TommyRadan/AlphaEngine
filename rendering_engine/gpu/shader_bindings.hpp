@@ -123,8 +123,19 @@ namespace rendering_engine::gpu::shader_bindings
     // Set 0, owned by the scene pass: the screen-space ambient occlusion
     // the lit materials darken their ambient light by
     // (passes/ambient_occlusion_pass.hpp, include/ambient_occlusion.hlsli),
-    // in the run 14 to 20 nothing else of the scene's sets takes.
+    // in the run 14 to 20 nothing else of the scene's sets takes, which the
+    // reflection probes below continue.
     constexpr uint32_t ambient_occlusion = 14;
+
+    // Set 0 as well, published by the renderer and the light cluster pass
+    // and bound by the scene pass: the view's ready reflection probes (a
+    // storage buffer of their records), the atlas their captures live in,
+    // and each cluster's list of them (offset and count, and the indices),
+    // which the cluster pass writes in a set 0 of its own at these numbers.
+    constexpr uint32_t reflection_probes = 15;
+    constexpr uint32_t reflection_probe_atlas = 16;
+    constexpr uint32_t reflection_probe_clusters = 17;
+    constexpr uint32_t reflection_probe_indices = 18;
 
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the
