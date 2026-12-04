@@ -30,6 +30,7 @@ The target is a module of the include check (`cmake/module_includes.cmake`) like
 - Test cases are named `"<area>: <behaviour, as a sentence>"`; every other identifier follows the engine's naming (snake_case) and formatting, and the files carry the SPDX lines. clang-format and clang-tidy check `tests/` with the engine directories.
 - A test describes the engine's current, intended behaviour and passes; a known bug is fixed (with its test) in its own change rather than captured as a failing or skipped test.
 - No test depends on another's state or on the order the cases run in, and none needs the network.
+- A check that compares floats bit for bit computes both sides at run time: given a constant input, an optimising compiler folds the test's side with its own correctly rounded maths, which can differ in the last bit from the run-time library the engine calls, so the test reads such an input back through a volatile first (`opaque` in `core/transform_tests.cpp`). CI's `build-linux` runs the tests from an optimised GCC build, where such a fold shows.
 
 ## Fixtures
 
