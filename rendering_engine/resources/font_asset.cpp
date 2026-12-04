@@ -40,6 +40,7 @@ namespace rendering_engine
                       [this](const std::shared_ptr<font_asset>& fallback)
                       { return fallback == nullptr || fallback.get() == this; });
         m_fallbacks = std::move(fallbacks);
+        ++m_fallback_revision;
     }
 
     const font_glyph* font_asset::glyph_at(std::uint32_t index)
