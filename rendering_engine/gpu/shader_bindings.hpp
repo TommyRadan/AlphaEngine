@@ -113,12 +113,16 @@ namespace rendering_engine::gpu::shader_bindings
     // Set 0, published by the light cluster pass and bound by the scene
     // pass: the cluster grid's parameters, each cluster's offset and count
     // in the light-index list, and that list. The cluster pass's compute
-    // kernel binds the same three, plus the local lights' bounding spheres
-    // it assigns from, in a set 0 of its own at these numbers.
+    // kernel binds the same three at these numbers in a set 0 of its own,
+    // with the local lights' bounding spheres below.
     constexpr uint32_t light_cluster_params = 28;
     constexpr uint32_t light_clusters = 29;
     constexpr uint32_t light_cluster_indices = 30;
-    constexpr uint32_t light_cluster_bounds = 31;
+
+    // The cluster pass's kernel alone: the local lights' bounding spheres
+    // it assigns from, in its own set 0, which holds none of the scene's
+    // per-frame blocks, so it takes 0 there and no scene set sees it.
+    constexpr uint32_t light_cluster_bounds = 0;
 
     // Set 0, owned by the scene pass: the screen-space ambient occlusion
     // the lit materials darken their ambient light by
@@ -145,6 +149,15 @@ namespace rendering_engine::gpu::shader_bindings
     // include/decals.hlsli), the end of the run 14 to 20.
     constexpr uint32_t decals = 19;
     constexpr uint32_t decal_atlas = 20;
+
+    // Set 0 as well, published by the screen-space reflection pass and
+    // bound by the scene pass: the view's reflection history, the previous
+    // frame's colour and view depth the lit materials trace their
+    // reflections through (passes/screen_space_reflections.hpp,
+    // include/screen_space_reflections.hlsli), at the number the cluster
+    // kernel's bounds leave to the scene's sets. The traces' settings ride
+    // in the per_frame block.
+    constexpr uint32_t screen_space_reflection_history = 31;
 
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the

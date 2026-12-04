@@ -45,6 +45,9 @@ namespace rendering_engine
         constexpr float k_max_volumetric_fog_intensity = 64.0f;
         constexpr float k_max_ambient_occlusion_radius = 100.0f;
         constexpr float k_max_ambient_occlusion_intensity = 8.0f;
+        constexpr float k_max_screen_space_reflection_distance = 1000.0f;
+        constexpr float k_max_screen_space_reflection_thickness = 100.0f;
+        constexpr unsigned int k_max_screen_space_reflection_steps = 512;
         constexpr float k_max_motion_blur_intensity = 2.0f;
         constexpr unsigned int k_min_motion_blur_samples = 2;
         constexpr unsigned int k_max_motion_blur_samples = 32;
@@ -529,6 +532,34 @@ namespace rendering_engine
                               "one of low|medium|high"),
                           "ambient_occlusion_quality",
                           "  --ambient-occlusion-quality <q>       ambient occlusion quality: low, medium or high\n");
+        with_post_surface(
+            section.add_flag("screen_space_reflections", &post_process_settings::screen_space_reflections),
+            "screen_space_reflections",
+            "  --screen-space-reflections <on|off>   reflections traced through the previous frame\n");
+        with_post_surface(section.add_number("screen_space_reflection_max_distance",
+                                             &post_process_settings::screen_space_reflection_max_distance,
+                                             0.0f,
+                                             k_max_screen_space_reflection_distance),
+                          "screen_space_reflection_max_distance",
+                          "  --screen-space-reflection-max-distance <d>  world-space length of a traced reflection\n");
+        with_post_surface(section.add_number("screen_space_reflection_thickness",
+                                             &post_process_settings::screen_space_reflection_thickness,
+                                             0.0f,
+                                             k_max_screen_space_reflection_thickness),
+                          "screen_space_reflection_thickness",
+                          "  --screen-space-reflection-thickness <t>  world-space thickness of every surface\n");
+        with_post_surface(section.add_number("screen_space_reflection_max_roughness",
+                                             &post_process_settings::screen_space_reflection_max_roughness,
+                                             0.0f,
+                                             1.0f),
+                          "screen_space_reflection_max_roughness",
+                          "  --screen-space-reflection-max-roughness <r>  roughness from which nothing is traced\n");
+        with_post_surface(section.add_count("screen_space_reflection_steps",
+                                            &post_process_settings::screen_space_reflection_steps,
+                                            1,
+                                            k_max_screen_space_reflection_steps),
+                          "screen_space_reflection_steps",
+                          "  --screen-space-reflection-steps <n>   most trace steps, 1 to 512\n");
         with_post_surface(section.add_flag("volumetric_fog", &post_process_settings::volumetric_fog),
                           "volumetric_fog",
                           "  --volumetric-fog <on|off>             raymarched height fog\n");
@@ -662,6 +693,13 @@ namespace rendering_engine
                         static_cast<double>(s.ambient_occlusion_radius),
                         static_cast<double>(s.ambient_occlusion_intensity),
                         ambient_occlusion_level_name(s.ambient_occlusion_quality));
+                LOG_INF("Post settings: screen_space_reflections=%s (max_distance=%.1f thickness=%.2f "
+                        "max_roughness=%.2f steps=%u)",
+                        core::on_off(s.screen_space_reflections),
+                        static_cast<double>(s.screen_space_reflection_max_distance),
+                        static_cast<double>(s.screen_space_reflection_thickness),
+                        static_cast<double>(s.screen_space_reflection_max_roughness),
+                        s.screen_space_reflection_steps);
             });
     }
 } // namespace rendering_engine

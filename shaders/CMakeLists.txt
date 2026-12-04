@@ -35,6 +35,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/reflection_probes.hlsli
     include/reprojection.hlsli
     include/screen_space_reflection_trace.hlsli
+    include/screen_space_reflections.hlsli
     include/shadows.hlsli
     include/texture_size.hlsli
     materials/basic.hlsl
@@ -75,6 +76,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/reflection_probe_downsample.hlsl
     passes/reflection_probe_prefilter.hlsl
     passes/reflection_probe_store.hlsl
+    passes/screen_space_reflection_downsample.hlsl
+    passes/screen_space_reflection_history.hlsl
     passes/shadow.hlsl
     passes/shadow_alpha.hlsl
     passes/shadow_clear.hlsl

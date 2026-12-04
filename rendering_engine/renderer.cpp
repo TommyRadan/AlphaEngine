@@ -47,6 +47,7 @@
 #include <rendering_engine/passes/post/volumetric_fog_pass.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
 #include <rendering_engine/passes/scene_pass.hpp>
+#include <rendering_engine/passes/screen_space_reflection_pass.hpp>
 #include <rendering_engine/passes/shadow_pass.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/passes/skybox_pass.hpp>
@@ -121,6 +122,12 @@ namespace
             settings.ambient_occlusion.quality = rendering_engine::ambient_occlusion_quality::high;
             break;
         }
+
+        settings.screen_space_reflections.enabled = source.screen_space_reflections;
+        settings.screen_space_reflections.max_distance = source.screen_space_reflection_max_distance;
+        settings.screen_space_reflections.thickness = source.screen_space_reflection_thickness;
+        settings.screen_space_reflections.max_roughness = source.screen_space_reflection_max_roughness;
+        settings.screen_space_reflections.max_steps = static_cast<int>(source.screen_space_reflection_steps);
 
         settings.volumetric.enabled = source.volumetric_fog;
         settings.volumetric.density_scale = source.volumetric_fog_density_scale;
@@ -400,8 +407,14 @@ void rendering_engine::renderer::init(const render_services& services)
     // scene pass what it shades the ambient light with; it dispatches
     // nothing until post_settings::ambient_occlusion enables it.
     add_pass(std::make_unique<ambient_occlusion_pass>(device), pass_placement::in(render_stage::scene));
+    // The screen-space reflections hand the scene pass the view's previous
+    // frame to trace through, and the history pass records this frame into
+    // it once the sky is drawn; both do nothing until
+    // post_settings::screen_space_reflections enables them.
+    add_pass(std::make_unique<screen_space_reflection_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::move(scene), pass_placement::in(render_stage::scene));
     add_pass(std::move(skybox), pass_placement::in(render_stage::scene));
+    add_pass(std::make_unique<reflection_history_pass>(), pass_placement::in(render_stage::scene));
     // Motion vectors are computed from the finalised scene depth, before
     // the post chain consumes the colour.
     add_pass(std::move(velocity), pass_placement::in(render_stage::post));
@@ -900,12 +913,14 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     ctx.active_camera = v.proxy;
 
     // A capture view renders the scene's radiance as it is: no temporal
-    // jitter for a resolve that does not run, and no ambient occlusion,
-    // whose history and pre-pass serve the views that are seen.
+    // jitter for a resolve that does not run, and no ambient occlusion or
+    // screen-space reflections, whose histories and pre-pass serve the
+    // views that are seen.
     if (v.capture)
     {
         ctx.post.taa.enabled = false;
         ctx.post.ambient_occlusion.enabled = false;
+        ctx.post.screen_space_reflections.enabled = false;
     }
 
     // A camera's own ambient occlusion replaces the renderer's for its
