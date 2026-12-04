@@ -22,6 +22,8 @@ namespace
         // holds it (forget_component_types).
         std::vector<const std::type_info*> type_infos;
         std::vector<core::type_key> keys;
+        // Per id, the factory of its pools, the first binary's to name it.
+        std::vector<runtime::detail::component_pool_factory> factories;
         // Per id, whether its type information was forgotten (its image
         // unloaded); the next binary to name the type hands its own.
         std::vector<bool> forgotten;
@@ -35,7 +37,7 @@ namespace
     }
 } // namespace
 
-uint32_t runtime::detail::register_component_type(const std::type_info& type)
+uint32_t runtime::detail::register_component_type(const std::type_info& type, component_pool_factory make_pool)
 {
     const core::type_key key = core::type_key_of(std::type_index{type});
     component_type_table& registered = table();
@@ -46,15 +48,28 @@ uint32_t runtime::detail::register_component_type(const std::type_info& type)
         registered.types.emplace_back(type);
         registered.type_infos.push_back(&type);
         registered.keys.push_back(key);
+        registered.factories.push_back(make_pool);
         registered.forgotten.push_back(false);
     }
     else if (registered.forgotten[it->second])
     {
         registered.types[it->second] = std::type_index{type};
         registered.type_infos[it->second] = &type;
+        registered.factories[it->second] = make_pool;
         registered.forgotten[it->second] = false;
     }
     return it->second;
+}
+
+void* runtime::detail::make_component_pool(uint32_t type)
+{
+    component_pool_factory make_pool = nullptr;
+    {
+        component_type_table& registered = table();
+        const std::lock_guard<std::mutex> lock{registered.mutex};
+        make_pool = type < registered.factories.size() ? registered.factories[type] : nullptr;
+    }
+    return make_pool != nullptr ? make_pool() : nullptr;
 }
 
 std::type_index runtime::component_type_info(uint32_t id)
@@ -82,6 +97,7 @@ std::size_t runtime::forget_component_types(const std::function<bool(const std::
         {
             registered.types[id] = std::type_index{typeid(void)};
             registered.type_infos[id] = &typeid(void);
+            registered.factories[id] = nullptr;
             registered.forgotten[id] = true;
             ++count;
         }
