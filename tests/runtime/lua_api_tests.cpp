@@ -20,9 +20,11 @@
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/instanced_mesh.hpp>
+#include <rendering_engine/ui/label.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/renderable_component.hpp>
+#include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/localization.hpp>
@@ -1471,4 +1473,40 @@ return probe
     CHECK(text(*probe, "seen") == "en>de");
     CHECK(flag(*probe, "known"));
     CHECK(flag(*probe, "refused"));
+}
+
+TEST_CASE("lua: a label's text_key shows the key's text and follows the locale until its text is set")
+{
+    engine_fixture fixture;
+    fixture.engine.localization->add_table(assets::string_table{"en", {{"greeting", "Hello"}}});
+    fixture.engine.localization->add_table(assets::string_table{"de", {{"greeting", "Hallo"}}});
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { shown = "", followed = "", kept = "", key = "", cleared = "" } }
+
+function probe:on_start()
+    local widget = self.node:ui()
+    widget.text_key = "greeting"
+    self.key = widget.text_key
+    self.shown = widget.text
+    localization.set_locale("de")
+    self.followed = widget.text
+    widget.text = "Score: 42"
+    self.cleared = widget.text_key
+    localization.set_locale("en")
+    self.kept = widget.text
+end
+
+return probe
+)");
+    // A label with no font, attached from C++ as a running engine's UI would be: it holds the text it is given.
+    runtime::node& owner = *fixture.scene().find(core::string_id{"probe"});
+    REQUIRE(owner.add_component(runtime::ui_element_component{
+                std::make_unique<rendering_engine::ui::label>(nullptr, nullptr, 16.0f, "")}) != nullptr);
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    fixture.frame();
+    CHECK(text(*probe, "key") == "greeting");
+    CHECK(text(*probe, "shown") == "Hello");
+    CHECK(text(*probe, "followed") == "Hallo");
+    CHECK(text(*probe, "cleared") == "");
+    CHECK(text(*probe, "kept") == "Score: 42");
 }
