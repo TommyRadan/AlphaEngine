@@ -46,6 +46,7 @@ namespace runtime
 {
     struct engine_settings;
     struct node;
+    struct save_games;
     struct scene_manager;
     struct scheduler;
     struct script_host;
@@ -106,6 +107,8 @@ namespace runtime
         script_host* scripts{nullptr};
         /** @brief Every scene: the persistent one plus whatever is loaded. */
         scene_manager* scenes{nullptr};
+        /** @brief Save games: slots in the user's preference directory (runtime/save_game.hpp). */
+        save_games* saves{nullptr};
     };
 
     /**

@@ -541,6 +541,33 @@ function scenes.find(name) end
 ---@return scene[]
 function scenes.loaded() end
 
+saves = {}
+--- Saves the loaded levels to a slot, written in the background; emits "save_written" ({ slot, ok, error }).
+---@param slot string 1 to 64 letters, digits, '_' or '-'
+---@return boolean
+function saves.save(slot) end
+--- Loads a slot once it is read, between frames; emits "save_loaded" ({ slot, ok, error }).
+---@param slot string
+---@return boolean
+function saves.load(slot) end
+---@param slot string
+---@return boolean
+function saves.exists(slot) end
+---@param slot string
+---@return boolean
+function saves.remove(slot) end
+--- The slots that hold a save, by name.
+---@return string[]
+function saves.list() end
+--- Whether a save or a load is in flight.
+---@return boolean
+function saves.busy() end
+--- The game's data version, written into every save and handed to every on_load.
+---@return integer
+function saves.game_version() end
+---@param version integer
+function saves.set_game_version(version) end
+
 prefab = {}
 --- Builds a prefab file under parent (by default the calling script's scene root) and returns its root.
 ---@param path_or_guid string
@@ -846,3 +873,5 @@ function log.error(...) end
 ---@field on_collision_exit? fun(self: behaviour, other: node, point: vec3, normal: vec3)
 ---@field on_trigger_enter? fun(self: behaviour, other: node)
 ---@field on_trigger_exit? fun(self: behaviour, other: node)
+---@field on_save? fun(self: behaviour): any state a save game keeps (plain data, math values and tables of them)
+---@field on_load? fun(self: behaviour, state: any, game_version: integer) after on_start, with what on_save returned

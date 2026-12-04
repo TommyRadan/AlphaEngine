@@ -335,6 +335,27 @@ namespace runtime
          */
         void bind_renderables(script_host::state& host);
 
+        /**
+         * @brief Registers the @c saves table over @p host's save games
+         *        (runtime/save_game.hpp) and forwards their
+         *        @c save_finished events as @c "save_written" and
+         *        @c "save_loaded". After @ref bind_events.
+         */
+        void bind_saves(script_host::state& host);
+
+        /**
+         * @brief @p value as JSON text, the form a save game holds a
+         *        script's state in: @c nil, booleans, numbers, strings, the
+         *        math values (@c vec2, @c vec3, @c vec4, @c quat) and tables
+         *        of them, a sequence as an array and any other table as an
+         *        object with string keys; @c std::nullopt, with @p error
+         *        set, for anything else (a function, a node, a cycle).
+         */
+        std::optional<std::string> to_json_text(const sol::object& value, std::string& error);
+
+        /** @brief The Lua value of @p text, JSON in the form @ref to_json_text writes; nil when it is not JSON. */
+        sol::object from_json_text(sol::state_view lua, std::string_view text);
+
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);
 
@@ -363,6 +384,10 @@ namespace runtime
         bool enabled{false};
         /** @brief An error stopped the behaviour. */
         bool failed{false};
+        /** @brief A save game's state for the script's @c on_load, held until its @c on_start has run. */
+        std::optional<std::string> pending_state;
+        /** @brief The game version @ref pending_state was saved with. */
+        std::int64_t pending_game_version{0};
     };
 
     namespace scripting
@@ -479,8 +504,12 @@ namespace runtime
         /**
          * @brief Calls @p function(args...) under the message handler and the
          *        budget; false, with @p error set, when it raised an error.
+         *        With @p result, it receives the function's first return value.
          */
-        bool call_function(const sol::object& function, std::span<const sol::object> args, std::string& error);
+        bool call_function(const sol::object& function,
+                           std::span<const sol::object> args,
+                           std::string& error,
+                           sol::object* result = nullptr);
 
         /**
          * @brief Runs the hook @p hook of @p behavior's script (with

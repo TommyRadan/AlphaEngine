@@ -29,6 +29,8 @@ target_sources(alpha_world PRIVATE
     reflection.hpp
     render_extraction.cpp
     render_extraction.hpp
+    save_game.cpp
+    save_game.hpp
     scene.cpp
     scene.hpp
     scene_assets.cpp

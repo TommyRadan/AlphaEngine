@@ -1090,6 +1090,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         ${PROJECT_SOURCE_DIR}/runtime/scripting/math_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/render_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/renderable_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/save_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/scene_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/script_debugger.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/script_host.cpp
