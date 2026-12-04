@@ -36,7 +36,8 @@ namespace runtime
 namespace core
 {
     struct event_bus;
-}
+    class settings_sources;
+} // namespace core
 namespace core
 {
     struct input;
@@ -202,6 +203,18 @@ namespace runtime
 
         /** @brief The project set with @ref set_project; a default @c project_info until then. */
         const project_info& project() const noexcept;
+
+        /**
+         * @brief Sets which settings layer gave each setting its value, as
+         *        the engine's tools see it (@c tool_context::settings_sources;
+         *        the application sets the record @c core::load_settings kept).
+         *        Call before @ref init, so the tools see it from their
+         *        @c tool::init.
+         */
+        void set_settings_sources(core::settings_sources value);
+
+        /** @brief The record set with @ref set_settings_sources; empty until then. */
+        const core::settings_sources& settings_sources() const noexcept;
 
         /**
          * @brief Has @ref init mount the content directory @p root of the

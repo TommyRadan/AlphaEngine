@@ -856,4 +856,14 @@ namespace runtime
     {
         return m_tools->project();
     }
+
+    void engine::set_settings_sources(core::settings_sources value)
+    {
+        m_tools->set_settings_sources(std::move(value));
+    }
+
+    const core::settings_sources& engine::settings_sources() const noexcept
+    {
+        return m_tools->settings_sources();
+    }
 } // namespace runtime

@@ -36,6 +36,11 @@
  * - **The project.** @ref tool_context::project, the project the
  *   application runs, as it resolved it (see @ref project_info), set before
  *   @ref tool::init.
+ * - **The settings' sources.** @ref tool_context::settings_sources, which
+ *   layer gave each registered setting its value (the compiled default,
+ *   the project, the user's settings file, the environment or the command
+ *   line), as @c core::load_settings resolved them, set before
+ *   @ref tool::init.
  * - **The engine.** @ref tool_context::scenes, @ref tool_context::asset_database
  *   and @ref tool_context::renderer (whose world holds the views and their
  *   proxies), and @ref tool_context::engine for every other subsystem.
@@ -53,6 +58,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/settings_sources.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 
@@ -305,9 +311,22 @@ namespace runtime
             return m_project;
         }
 
+        /** @brief Sets the settings' sources the tools see (see @ref tool_context::settings_sources). */
+        void set_settings_sources(core::settings_sources value)
+        {
+            m_settings_sources = std::move(value);
+        }
+
+        /** @brief The settings' sources the tools see; empty until set. */
+        const core::settings_sources& settings_sources() const noexcept
+        {
+            return m_settings_sources;
+        }
+
     private:
         std::vector<std::unique_ptr<tool>> m_tools;
         project_info m_project;
+        core::settings_sources m_settings_sources;
     };
 
     /**
@@ -343,6 +362,24 @@ namespace runtime
          *        for an engine handed no project.
          */
         const project_info& project() const noexcept;
+
+        /**
+         * @brief Which layer gave each setting its value, as
+         *        @c core::load_settings resolved them before the engine came
+         *        up (@c engine::set_settings_sources): every field of the
+         *        engine's sections and of a game's or a plugin's, with its
+         *        effective value, the layer it came from and what each layer
+         *        that named it gave it. Read-only; empty for an engine handed
+         *        no record.
+         * @code
+         * if (const core::settings_value_source* width = context.settings_sources().find("window", "width"))
+         * {
+         *     LOG_INF("window.width = %s from the %s",
+         *             width->value.dump().c_str(), core::settings_layer_name(width->layer));
+         * }
+         * @endcode
+         */
+        const core::settings_sources& settings_sources() const noexcept;
 
         /** @brief Every loaded scene, the persistent one among them. */
         scene_manager& scenes() const noexcept;
