@@ -133,6 +133,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         assets/navmesh_build_tests.cpp
         assets/physics_material_tests.cpp
         runtime/character_controller_tests.cpp
+        runtime/joint_tests.cpp
         runtime/navigation_tests.cpp
         runtime/physics_fixture.hpp
         runtime/physics_layers_tests.cpp

@@ -25,6 +25,7 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -54,6 +55,12 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -97,6 +104,11 @@ namespace runtime::physics
 
         constexpr int k_circle_segments = 24;
         constexpr float k_contact_marker_size = 0.05f;
+        // The joint debug draw: the cross on its anchor, the length of its
+        // axis and the radius its angles and limits are drawn at.
+        constexpr float k_joint_marker_size = 0.05f;
+        constexpr float k_joint_axis_length = 0.3f;
+        constexpr float k_joint_limit_radius = 0.25f;
 
         // Worlds sharing the process-wide Jolt state (allocator hooks, type
         // factory, collision dispatch tables).
@@ -1142,8 +1154,22 @@ namespace runtime::physics
                                                   JPH::RVec3Arg /*base_offset*/,
                                                   const JPH::CollideShapeResult& /*result*/) override
             {
-                return body1.IsSensor() && body2.IsSensor() ? JPH::ValidateResult::RejectAllContactsForThisBodyPair
-                                                            : JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+                if (body1.IsSensor() && body2.IsSensor())
+                {
+                    return JPH::ValidateResult::RejectAllContactsForThisBodyPair;
+                }
+                // Bodies a joint ties together do not collide unless the
+                // joint lets them.
+                if (!joined.empty())
+                {
+                    const std::uint32_t first = raw_id(body1.GetID());
+                    const std::uint32_t second = raw_id(body2.GetID());
+                    if (joined.contains(pair_key(std::min(first, second), std::max(first, second))))
+                    {
+                        return JPH::ValidateResult::RejectAllContactsForThisBodyPair;
+                    }
+                }
+                return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
             }
 
             void OnContactAdded(const JPH::Body& body1,
@@ -1172,6 +1198,12 @@ namespace runtime::physics
                 const std::lock_guard<std::mutex> lock{m_mutex};
                 m_buffer.push_back(contact);
             }
+
+            // The pairs of bodies (pair_key of their raw ids, the lower
+            // first) that may not collide, each with how many joints keep it
+            // so. Changed on the main thread between steps only, and read
+            // concurrently by the workers during one.
+            std::unordered_map<std::uint64_t, int> joined;
 
             // Hands the buffered callbacks to the caller and starts afresh.
             std::vector<raw_contact> take()
@@ -1346,6 +1378,427 @@ namespace runtime::physics
             }
             return math::vec3{1.0f, 1.0f, 1.0f};
         }
+
+        // A joint's Jolt constraint: what it was made with, and the frames it
+        // is made from. The second body's frame comes from the settings (in
+        // the owner's space); the first body's is taken once, from where the
+        // second's is, and kept until the joint's kind, frame or connected
+        // node changes, so remaking the joint (a body rebuilt, a node
+        // enabled again) keeps its rest position.
+        struct joint_record
+        {
+            runtime::node* owner{nullptr};
+            joint_state* state{nullptr};
+            // The component is gone; the record is dropped at the start of
+            // the next step.
+            bool released{false};
+
+            JPH::Ref<JPH::TwoBodyConstraint> constraint;
+            // The bodies it ties: the connected node's (invalid for the
+            // world) and the owner's.
+            JPH::BodyID body1{};
+            JPH::BodyID body2{};
+            // The pair kept from colliding while the constraint is in the
+            // simulation, if any.
+            std::optional<std::uint64_t> joined_pair;
+            // The settings the constraint was made with.
+            joint_settings built;
+
+            // The first body's frame in its own space (world space for the
+            // world), the settings and connected node it was taken with, and
+            // how far apart the anchors were then.
+            bool captured{false};
+            joint_settings captured_with;
+            runtime::node_handle captured_connected{};
+            math::vec3 local_position1{};
+            math::quat local_rotation1{};
+            float captured_distance{0.0f};
+            // The second body's frame in its own space, from the settings
+            // and the owner's scale.
+            math::vec3 local_position2{};
+            math::quat local_rotation2{};
+
+            // The node the connected name was last resolved to, and the
+            // name, so the scene is searched again only when the name
+            // changes or the node is gone.
+            std::string resolved_name;
+            runtime::node_handle resolved{};
+
+            // A warning about what the joint is missing was logged; reset
+            // once it is made.
+            bool warned{false};
+        };
+
+        math::vec3 joint_color()
+        {
+            return math::vec3{1.0f, 0.3f, 1.0f};
+        }
+
+        math::vec3 joint_limit_color()
+        {
+            return math::vec3{1.0f, 0.85f, 0.2f};
+        }
+
+        float to_radians(float degrees)
+        {
+            return degrees * (math::pi / 180.0f);
+        }
+
+        float to_degrees(float radians)
+        {
+            return radians * (180.0f / math::pi);
+        }
+
+        math::vec3 to_radians(const math::vec3& degrees)
+        {
+            return degrees * (math::pi / 180.0f);
+        }
+
+        // The rotation of a joint frame whose first axis is @p axis and whose
+        // second is @p normal made perpendicular to it.
+        math::quat joint_frame(const math::vec3& axis, const math::vec3& normal)
+        {
+            const float axis_length = math::length(axis);
+            const math::vec3 x = axis_length > 1.0e-6f ? axis / axis_length : math::vec3{0.0f, 0.0f, 1.0f};
+            math::vec3 y = normal - x * math::dot(normal, x);
+            if (math::length(y) < 1.0e-4f)
+            {
+                // The normal is missing or along the axis: take any perpendicular.
+                const math::vec3 other =
+                    std::fabs(x.x) < 0.9f ? math::vec3{1.0f, 0.0f, 0.0f} : math::vec3{0.0f, 1.0f, 0.0f};
+                y = other - x * math::dot(other, x);
+            }
+            y = math::normalize(y);
+            return math::quat_from_basis(x, y, math::cross(x, y));
+        }
+
+        // Whether a joint of @p a is made from the frames of one of @p b.
+        bool same_joint_frame(const joint_settings& a, const joint_settings& b)
+        {
+            return a.type == b.type && a.connected == b.connected && a.anchor == b.anchor && a.axis == b.axis &&
+                   a.normal == b.normal && a.auto_connected_anchor == b.auto_connected_anchor &&
+                   a.connected_anchor == b.connected_anchor;
+        }
+
+        // Whether a constraint made with @p a stands for @p b but for its
+        // motor's mode and targets.
+        bool same_joint_build(const joint_settings& a, const joint_settings& b)
+        {
+            return same_joint_frame(a, b) && a.collide_connected == b.collide_connected &&
+                   a.limits_enabled == b.limits_enabled && a.limit_min == b.limit_min && a.limit_max == b.limit_max &&
+                   a.min_distance == b.min_distance && a.max_distance == b.max_distance &&
+                   a.cone_angle_y == b.cone_angle_y && a.cone_angle_z == b.cone_angle_z && a.twist_min == b.twist_min &&
+                   a.twist_max == b.twist_max && a.linear_min == b.linear_min && a.linear_max == b.linear_max &&
+                   a.angular_min == b.angular_min && a.angular_max == b.angular_max && a.free_axes == b.free_axes &&
+                   a.limit_spring_frequency == b.limit_spring_frequency &&
+                   a.limit_spring_damping == b.limit_spring_damping && a.motor_max_force == b.motor_max_force &&
+                   a.motor_max_torque == b.motor_max_torque && a.motor_frequency == b.motor_frequency &&
+                   a.motor_damping == b.motor_damping;
+        }
+
+        bool same_joint_motor(const joint_settings& a, const joint_settings& b)
+        {
+            const auto same_rotation = [](const math::quat& p, const math::quat& q)
+            { return p.w == q.w && p.x == q.x && p.y == q.y && p.z == q.z; };
+            return a.motor == b.motor && a.motor_target == b.motor_target &&
+                   same_rotation(a.motor_target_rotation, b.motor_target_rotation) &&
+                   a.motor_target_angular_velocity == b.motor_target_angular_velocity &&
+                   a.motor_target_position == b.motor_target_position &&
+                   a.motor_target_velocity == b.motor_target_velocity;
+        }
+
+        JPH::EMotorState to_motor_state(motor_mode mode)
+        {
+            switch (mode)
+            {
+            case motor_mode::off:
+                break;
+            case motor_mode::velocity:
+                return JPH::EMotorState::Velocity;
+            case motor_mode::position:
+                return JPH::EMotorState::Position;
+            }
+            return JPH::EMotorState::Off;
+        }
+
+        JPH::MotorSettings motor_settings_of(const joint_settings& settings)
+        {
+            JPH::MotorSettings motor;
+            motor.mSpringSettings.mFrequency = std::max(settings.motor_frequency, 0.0f);
+            motor.mSpringSettings.mDamping = std::max(settings.motor_damping, 0.0f);
+            motor.SetForceLimit(std::max(settings.motor_max_force, 0.0f));
+            motor.SetTorqueLimit(std::max(settings.motor_max_torque, 0.0f));
+            return motor;
+        }
+
+        JPH::SpringSettings limit_spring_of(const joint_settings& settings)
+        {
+            JPH::SpringSettings spring;
+            spring.mFrequency = std::max(settings.limit_spring_frequency, 0.0f);
+            spring.mDamping = std::max(settings.limit_spring_damping, 0.0f);
+            return spring;
+        }
+
+        // A joint frame in world space: its point and the rotation whose
+        // columns are its three axes.
+        struct joint_world_frame
+        {
+            math::vec3 position{};
+            math::quat rotation{};
+
+            math::vec3 axis(int index) const
+            {
+                const math::vec3 unit = index == 0   ? math::vec3{1.0f, 0.0f, 0.0f}
+                                        : index == 1 ? math::vec3{0.0f, 1.0f, 0.0f}
+                                                     : math::vec3{0.0f, 0.0f, 1.0f};
+                return rotation * unit;
+            }
+        };
+
+        // The library's settings for a joint of @p settings between the
+        // world-space frames @p frame1 and @p frame2, the anchors having been
+        // @p captured_distance apart when the joint was first made.
+        JPH::Ref<JPH::TwoBodyConstraintSettings> constraint_settings(const joint_settings& settings,
+                                                                     const joint_world_frame& frame1,
+                                                                     const joint_world_frame& frame2,
+                                                                     float captured_distance)
+        {
+            const JPH::RVec3 point1 = to_jolt_position(frame1.position);
+            const JPH::RVec3 point2 = to_jolt_position(frame2.position);
+            const JPH::Vec3 x1 = to_jolt(frame1.axis(0));
+            const JPH::Vec3 y1 = to_jolt(frame1.axis(1));
+            const JPH::Vec3 x2 = to_jolt(frame2.axis(0));
+            const JPH::Vec3 y2 = to_jolt(frame2.axis(1));
+            const JPH::SpringSettings limit_spring = limit_spring_of(settings);
+            const JPH::MotorSettings motor = motor_settings_of(settings);
+            switch (settings.type)
+            {
+            case joint_type::fixed:
+            {
+                auto fixed = new JPH::FixedConstraintSettings();
+                fixed->mPoint1 = point1;
+                fixed->mAxisX1 = x1;
+                fixed->mAxisY1 = y1;
+                fixed->mPoint2 = point2;
+                fixed->mAxisX2 = x2;
+                fixed->mAxisY2 = y2;
+                return fixed;
+            }
+            case joint_type::hinge:
+            {
+                auto hinge = new JPH::HingeConstraintSettings();
+                hinge->mPoint1 = point1;
+                hinge->mHingeAxis1 = x1;
+                hinge->mNormalAxis1 = y1;
+                hinge->mPoint2 = point2;
+                hinge->mHingeAxis2 = x2;
+                hinge->mNormalAxis2 = y2;
+                if (settings.limits_enabled)
+                {
+                    hinge->mLimitsMin = std::clamp(to_radians(settings.limit_min), -math::pi, 0.0f);
+                    hinge->mLimitsMax = std::clamp(to_radians(settings.limit_max), 0.0f, math::pi);
+                }
+                hinge->mLimitsSpringSettings = limit_spring;
+                hinge->mMotorSettings = motor;
+                return hinge;
+            }
+            case joint_type::slider:
+            {
+                auto slider = new JPH::SliderConstraintSettings();
+                slider->mPoint1 = point1;
+                slider->mSliderAxis1 = x1;
+                slider->mNormalAxis1 = y1;
+                slider->mPoint2 = point2;
+                slider->mSliderAxis2 = x2;
+                slider->mNormalAxis2 = y2;
+                if (settings.limits_enabled)
+                {
+                    slider->mLimitsMin = std::min(settings.limit_min, 0.0f);
+                    slider->mLimitsMax = std::max(settings.limit_max, 0.0f);
+                }
+                slider->mLimitsSpringSettings = limit_spring;
+                slider->mMotorSettings = motor;
+                return slider;
+            }
+            case joint_type::distance:
+            {
+                auto distance = new JPH::DistanceConstraintSettings();
+                distance->mPoint1 = point1;
+                distance->mPoint2 = point2;
+                const float min_distance = settings.min_distance < 0.0f ? captured_distance : settings.min_distance;
+                const float max_distance = settings.max_distance < 0.0f ? captured_distance : settings.max_distance;
+                distance->mMinDistance = std::min(min_distance, max_distance);
+                distance->mMaxDistance = max_distance;
+                distance->mLimitsSpringSettings = limit_spring;
+                return distance;
+            }
+            case joint_type::cone:
+            {
+                auto cone = new JPH::SwingTwistConstraintSettings();
+                cone->mPosition1 = point1;
+                cone->mTwistAxis1 = x1;
+                cone->mPlaneAxis1 = y1;
+                cone->mPosition2 = point2;
+                cone->mTwistAxis2 = x2;
+                cone->mPlaneAxis2 = y2;
+                // The library swings about its plane axis (the frame's second)
+                // by the plane angle and about its normal axis (the third) by
+                // the normal angle.
+                cone->mPlaneHalfConeAngle = std::clamp(to_radians(settings.cone_angle_y), 0.0f, math::pi);
+                cone->mNormalHalfConeAngle = std::clamp(to_radians(settings.cone_angle_z), 0.0f, math::pi);
+                const float twist_min = std::clamp(to_radians(settings.twist_min), -math::pi, math::pi);
+                const float twist_max = std::clamp(to_radians(settings.twist_max), -math::pi, math::pi);
+                cone->mTwistMinAngle = std::min(twist_min, twist_max);
+                cone->mTwistMaxAngle = twist_max;
+                cone->mSwingMotorSettings = motor;
+                cone->mTwistMotorSettings = motor;
+                return cone;
+            }
+            case joint_type::six_dof:
+            {
+                using axis = JPH::SixDOFConstraintSettings::EAxis;
+                auto six = new JPH::SixDOFConstraintSettings();
+                six->mPosition1 = point1;
+                six->mAxisX1 = x1;
+                six->mAxisY1 = y1;
+                six->mPosition2 = point2;
+                six->mAxisX2 = x2;
+                six->mAxisY2 = y2;
+                six->mSwingType = JPH::ESwingType::Pyramid;
+                const std::array<float, 6> lows{settings.linear_min.x,
+                                                settings.linear_min.y,
+                                                settings.linear_min.z,
+                                                to_radians(settings.angular_min.x),
+                                                to_radians(settings.angular_min.y),
+                                                to_radians(settings.angular_min.z)};
+                const std::array<float, 6> highs{settings.linear_max.x,
+                                                 settings.linear_max.y,
+                                                 settings.linear_max.z,
+                                                 to_radians(settings.angular_max.x),
+                                                 to_radians(settings.angular_max.y),
+                                                 to_radians(settings.angular_max.z)};
+                for (int index = 0; index < axis::Num; ++index)
+                {
+                    const auto which = static_cast<axis>(index);
+                    const bool rotation = index >= axis::NumTranslation;
+                    if ((settings.free_axes & (1u << static_cast<unsigned>(index))) != 0)
+                    {
+                        six->MakeFreeAxis(which);
+                    }
+                    else if (lows[index] < highs[index])
+                    {
+                        const float low = rotation ? std::clamp(lows[index], -math::pi, math::pi) : lows[index];
+                        const float high = rotation ? std::clamp(highs[index], -math::pi, math::pi) : highs[index];
+                        six->SetLimitedAxis(which, low, high);
+                    }
+                    else
+                    {
+                        six->MakeFixedAxis(which);
+                    }
+                    six->mMotorSettings[index] = motor;
+                }
+                for (int index = 0; index < axis::NumTranslation; ++index)
+                {
+                    six->mLimitsSpringSettings[index] = limit_spring;
+                }
+                return six;
+            }
+            }
+            return nullptr;
+        }
+
+        // Sets @p constraint's motor (a joint of @p settings) going, or off.
+        void apply_motor(JPH::TwoBodyConstraint& constraint, const joint_settings& settings)
+        {
+            const JPH::EMotorState state = to_motor_state(settings.motor);
+            const bool velocity = settings.motor == motor_mode::velocity;
+            switch (settings.type)
+            {
+            case joint_type::hinge:
+            {
+                auto& hinge = static_cast<JPH::HingeConstraint&>(constraint);
+                if (velocity)
+                {
+                    hinge.SetTargetAngularVelocity(to_radians(settings.motor_target));
+                }
+                else
+                {
+                    hinge.SetTargetAngle(to_radians(settings.motor_target));
+                }
+                hinge.SetMotorState(state);
+                break;
+            }
+            case joint_type::slider:
+            {
+                auto& slider = static_cast<JPH::SliderConstraint&>(constraint);
+                if (velocity)
+                {
+                    slider.SetTargetVelocity(settings.motor_target);
+                }
+                else
+                {
+                    slider.SetTargetPosition(settings.motor_target);
+                }
+                slider.SetMotorState(state);
+                break;
+            }
+            case joint_type::cone:
+            {
+                auto& cone = static_cast<JPH::SwingTwistConstraint&>(constraint);
+                cone.SetTargetAngularVelocityCS(to_jolt(to_radians(settings.motor_target_angular_velocity)));
+                cone.SetTargetOrientationCS(to_jolt(settings.motor_target_rotation));
+                cone.SetSwingMotorState(state);
+                cone.SetTwistMotorState(state);
+                break;
+            }
+            case joint_type::six_dof:
+            {
+                using axis = JPH::SixDOFConstraintSettings::EAxis;
+                auto& six = static_cast<JPH::SixDOFConstraint&>(constraint);
+                six.SetTargetVelocityCS(to_jolt(settings.motor_target_velocity));
+                six.SetTargetAngularVelocityCS(to_jolt(to_radians(settings.motor_target_angular_velocity)));
+                six.SetTargetPositionCS(to_jolt(settings.motor_target_position));
+                six.SetTargetOrientationCS(to_jolt(settings.motor_target_rotation));
+                for (int index = 0; index < axis::Num; ++index)
+                {
+                    const auto which = static_cast<axis>(index);
+                    six.SetMotorState(which, six.IsFixedAxis(which) ? JPH::EMotorState::Off : state);
+                }
+                break;
+            }
+            case joint_type::fixed:
+            case joint_type::distance:
+                break;
+            }
+        }
+
+        // The nearest node named @p name to @p owner: the first found in the
+        // subtree of its parent, then of each ancestor above it in turn, the
+        // owner itself left out.
+        runtime::node* find_connected(runtime::node& owner, const core::string_id& name)
+        {
+            std::vector<runtime::node*> pending;
+            for (runtime::node* ancestor = owner.parent(); ancestor != nullptr; ancestor = ancestor->parent())
+            {
+                pending.assign(1, ancestor);
+                while (!pending.empty())
+                {
+                    runtime::node* candidate = pending.back();
+                    pending.pop_back();
+                    if (candidate != &owner && candidate->name() == name)
+                    {
+                        return candidate;
+                    }
+                    const std::vector<runtime::node*>& children = candidate->children();
+                    // Last child pushed first, so children are visited in order.
+                    for (auto child = children.rbegin(); child != children.rend(); ++child)
+                    {
+                        pending.push_back(*child);
+                    }
+                }
+            }
+            return nullptr;
+        }
     } // namespace
 
     struct world::impl
@@ -1400,6 +1853,12 @@ namespace runtime::physics
         std::unordered_map<std::uint32_t, character_record*> characters_by_body;
         std::size_t released_characters{0};
 
+        // Joints in the order their components were attached, kept like the
+        // body records.
+        std::vector<std::unique_ptr<joint_record>> joints;
+        std::unordered_map<const joint_state*, joint_record*> by_joint;
+        std::size_t released_joints{0};
+
         body_record* find(std::uint32_t id) const
         {
             const auto live = by_body.find(id);
@@ -1431,6 +1890,7 @@ namespace runtime::physics
             {
                 return;
             }
+            drop_joints_of(record.body);
             JPH::BodyInterface& bodies = system->GetBodyInterface();
             const std::uint32_t id = raw_id(record.body);
             if (record.added)
@@ -1596,6 +2056,7 @@ namespace runtime::physics
             }
             else if (!add && record.added)
             {
+                drop_joints_of(record.body);
                 bodies.RemoveBody(record.body);
                 record.added = false;
                 ++revision;
@@ -2536,8 +2997,355 @@ namespace runtime::physics
             }
         }
 
+        // The pose of the body @p id, or the world's frame for an invalid id.
+        void body_pose(const JPH::BodyID& id, math::vec3& position, math::quat& rotation) const
+        {
+            if (id.IsInvalid())
+            {
+                position = math::vec3{};
+                rotation = math::quat{};
+                return;
+            }
+            JPH::RVec3 body_position;
+            JPH::Quat body_rotation;
+            system->GetBodyInterface().GetPositionAndRotation(id, body_position, body_rotation);
+            position = from_jolt_position(body_position);
+            rotation = from_jolt(body_rotation);
+        }
+
+        // The world-space frames of @p record's joint, the first body's and
+        // the second's, as its bodies are now.
+        std::pair<joint_world_frame, joint_world_frame> joint_frames(const joint_record& record) const
+        {
+            math::vec3 position;
+            math::quat rotation;
+            body_pose(record.body1, position, rotation);
+            joint_world_frame frame1{position + rotation * record.local_position1,
+                                     math::normalize(rotation * record.local_rotation1)};
+            body_pose(record.body2, position, rotation);
+            joint_world_frame frame2{position + rotation * record.local_position2,
+                                     math::normalize(rotation * record.local_rotation2)};
+            return {frame1, frame2};
+        }
+
+        // Takes the joint's second frame, in its owner's body space, from
+        // the settings and the owner's scale.
+        static void set_owner_frame(joint_record& record)
+        {
+            const joint_settings& settings = record.state->settings;
+            record.local_position2 = decompose(record.owner->world_matrix()).scale * settings.anchor;
+            record.local_rotation2 = joint_frame(settings.axis, settings.normal);
+        }
+
+        // Wakes the dynamic body @p id, if it is in the simulation.
+        void wake(const JPH::BodyID& id)
+        {
+            JPH::BodyInterface& bodies = system->GetBodyInterface();
+            if (!id.IsInvalid() && bodies.IsAdded(id) && bodies.GetMotionType(id) == JPH::EMotionType::Dynamic)
+            {
+                bodies.ActivateBody(id);
+            }
+        }
+
+        // Takes @p record's constraint out of the simulation, waking its
+        // bodies so a body it held up falls.
+        void drop_joint(joint_record& record)
+        {
+            if (record.constraint == nullptr)
+            {
+                return;
+            }
+            system->RemoveConstraint(record.constraint.GetPtr());
+            record.constraint = nullptr;
+            if (record.joined_pair.has_value())
+            {
+                const auto it = contacts.joined.find(*record.joined_pair);
+                if (it != contacts.joined.end() && --it->second <= 0)
+                {
+                    contacts.joined.erase(it);
+                }
+                record.joined_pair.reset();
+            }
+            wake(record.body1);
+            wake(record.body2);
+            record.body1 = JPH::BodyID{};
+            record.body2 = JPH::BodyID{};
+            if (record.state != nullptr)
+            {
+                record.state->simulated = false;
+            }
+            ++revision;
+        }
+
+        // Takes out every constraint on the body @p id, before the body
+        // leaves the simulation.
+        void drop_joints_of(const JPH::BodyID& id)
+        {
+            for (auto& entry : joints)
+            {
+                joint_record& record = *entry;
+                if (!record.released && record.constraint != nullptr && (record.body1 == id || record.body2 == id))
+                {
+                    drop_joint(record);
+                }
+            }
+        }
+
+        void compact_joints()
+        {
+            if (released_joints == 0)
+            {
+                return;
+            }
+            std::erase_if(joints, [](const std::unique_ptr<joint_record>& entry) { return entry->released; });
+            released_joints = 0;
+        }
+
+        static void warn_joint(joint_record& record, const char* reason)
+        {
+            if (!record.warned)
+            {
+                LOG_WRN("Physics: the joint on node '%s' is not made: %s", record.owner->name().c_str(), reason);
+                record.warned = true;
+            }
+        }
+
+        // Takes the first body's frame from where the second's is now.
+        void capture_joint(joint_record& record,
+                           const JPH::BodyID& body1,
+                           const JPH::BodyID& body2,
+                           runtime::node* connected)
+        {
+            const joint_settings& settings = record.state->settings;
+            set_owner_frame(record);
+            math::vec3 position2;
+            math::quat rotation2;
+            body_pose(body2, position2, rotation2);
+            const math::vec3 anchor2 = position2 + rotation2 * record.local_position2;
+            const math::quat frame2 = math::normalize(rotation2 * record.local_rotation2);
+            math::vec3 position1;
+            math::quat rotation1;
+            body_pose(body1, position1, rotation1);
+            const math::quat inverse1 = math::inverse(rotation1);
+            record.local_rotation1 = math::normalize(inverse1 * frame2);
+            if (settings.auto_connected_anchor)
+            {
+                record.local_position1 = inverse1 * (anchor2 - position1);
+            }
+            else
+            {
+                record.local_position1 = connected != nullptr
+                                             ? decompose(connected->world_matrix()).scale * settings.connected_anchor
+                                             : settings.connected_anchor;
+            }
+            record.captured_distance = math::distance(anchor2, position1 + rotation1 * record.local_position1);
+            record.captured = true;
+            record.captured_with = settings;
+            record.captured_connected = connected != nullptr ? connected->handle() : runtime::node_handle{};
+        }
+
+        // Makes @p record's constraint between @p body1 (invalid for the
+        // world) and @p body2 from its captured frames.
+        void build_joint(joint_record& record, const JPH::BodyID& body1, const JPH::BodyID& body2)
+        {
+            const joint_settings& settings = record.state->settings;
+            set_owner_frame(record);
+            record.body1 = body1;
+            record.body2 = body2;
+            const auto [frame1, frame2] = joint_frames(record);
+            const JPH::Ref<JPH::TwoBodyConstraintSettings> creation =
+                constraint_settings(settings, frame1, frame2, record.captured_distance);
+            const JPH::BodyLockInterfaceNoLock& locks = system->GetBodyLockInterfaceNoLock();
+            JPH::Body* first = body1.IsInvalid() ? &JPH::Body::sFixedToWorld : locks.TryGetBody(body1);
+            JPH::Body* second = locks.TryGetBody(body2);
+            if (creation == nullptr || first == nullptr || second == nullptr)
+            {
+                record.body1 = JPH::BodyID{};
+                record.body2 = JPH::BodyID{};
+                return;
+            }
+            record.constraint = creation->Create(*first, *second);
+            system->AddConstraint(record.constraint.GetPtr());
+            apply_motor(*record.constraint, settings);
+            JPH::BodyInterface& bodies = system->GetBodyInterface();
+            if (!body1.IsInvalid() && !settings.collide_connected)
+            {
+                const std::uint32_t a = raw_id(body1);
+                const std::uint32_t b = raw_id(body2);
+                const std::uint64_t key = pair_key(std::min(a, b), std::max(a, b));
+                ++contacts.joined[key];
+                record.joined_pair = key;
+                // Contacts the pair already has would otherwise persist.
+                bodies.InvalidateContactCache(body2);
+            }
+            bodies.ActivateConstraint(record.constraint.GetPtr());
+            record.built = settings;
+            record.state->simulated = true;
+            record.warned = false;
+            ++revision;
+        }
+
+        // Makes, remakes or drops every joint's constraint as its bodies
+        // and settings are now, after the bodies are synced.
+        void sync_joints()
+        {
+            for (auto& entry : joints)
+            {
+                joint_record& record = *entry;
+                if (record.released)
+                {
+                    continue;
+                }
+                const joint_state& state = *record.state;
+                const joint_settings& settings = state.settings;
+                if (!state.active)
+                {
+                    drop_joint(record);
+                    continue;
+                }
+
+                const auto own = by_owner.find(record.owner);
+                if (own == by_owner.end())
+                {
+                    drop_joint(record);
+                    warn_joint(record, "its node has no rigidbody or collider");
+                    continue;
+                }
+                const body_record& second = *own->second;
+
+                // A connected node game code named directly wins over the
+                // name; one since destroyed leaves the joint unmade.
+                const bool named_directly = state.connected_node != runtime::node_handle{};
+                runtime::node* connected = nullptr;
+                if (named_directly || !settings.connected.empty())
+                {
+                    if (named_directly)
+                    {
+                        connected = state.connected_node.get();
+                    }
+                    else
+                    {
+                        connected = record.resolved_name == settings.connected ? record.resolved.get() : nullptr;
+                        if (connected == nullptr)
+                        {
+                            connected = find_connected(*record.owner, core::string_id{settings.connected});
+                            record.resolved_name = settings.connected;
+                            record.resolved = connected != nullptr ? connected->handle() : runtime::node_handle{};
+                        }
+                    }
+                    if (connected == nullptr || connected == record.owner)
+                    {
+                        drop_joint(record);
+                        warn_joint(record, "its connected node is not found");
+                        continue;
+                    }
+                }
+                const body_record* first = nullptr;
+                if (connected != nullptr)
+                {
+                    const auto other = by_owner.find(connected);
+                    if (other == by_owner.end())
+                    {
+                        drop_joint(record);
+                        warn_joint(record, "its connected node has no rigidbody or collider");
+                        continue;
+                    }
+                    first = other->second;
+                }
+
+                // Both bodies have to be in the simulation, and one has to move.
+                const bool present = !second.body.IsInvalid() && second.added &&
+                                     (first == nullptr || (!first->body.IsInvalid() && first->added));
+                const bool moving = second.built_type == body_type::dynamic_body ||
+                                    (first != nullptr && first->built_type == body_type::dynamic_body);
+                if (!present || !moving)
+                {
+                    drop_joint(record);
+                    continue;
+                }
+
+                const JPH::BodyID body1 = first != nullptr ? first->body : JPH::BodyID{};
+                const runtime::node_handle connected_handle =
+                    connected != nullptr ? connected->handle() : runtime::node_handle{};
+                const bool recapture = !record.captured || !same_joint_frame(record.captured_with, settings) ||
+                                       record.captured_connected != connected_handle;
+                if (record.constraint != nullptr &&
+                    (recapture || record.body1 != body1 || record.body2 != second.body ||
+                     !same_joint_build(record.built, settings)))
+                {
+                    drop_joint(record);
+                }
+                if (recapture)
+                {
+                    capture_joint(record, body1, second.body, connected);
+                }
+                if (record.constraint == nullptr)
+                {
+                    build_joint(record, body1, second.body);
+                }
+                else if (!same_joint_motor(record.built, settings))
+                {
+                    apply_motor(*record.constraint, settings);
+                    record.built = settings;
+                    system->GetBodyInterface().ActivateConstraint(record.constraint.GetPtr());
+                }
+            }
+        }
+
+        // Writes where every joint is to its state, after the step.
+        void report_joints()
+        {
+            for (auto& entry : joints)
+            {
+                joint_record& record = *entry;
+                if (record.released || record.constraint == nullptr)
+                {
+                    continue;
+                }
+                joint_state& state = *record.state;
+                const auto [frame1, frame2] = joint_frames(record);
+                state.rotation = math::normalize(math::inverse(frame1.rotation) * frame2.rotation);
+                switch (record.built.type)
+                {
+                case joint_type::hinge:
+                    state.position =
+                        to_degrees(static_cast<const JPH::HingeConstraint&>(*record.constraint).GetCurrentAngle());
+                    break;
+                case joint_type::slider:
+                    state.position = static_cast<const JPH::SliderConstraint&>(*record.constraint).GetCurrentPosition();
+                    break;
+                case joint_type::distance:
+                    state.position = math::distance(frame1.position, frame2.position);
+                    break;
+                case joint_type::fixed:
+                case joint_type::cone:
+                case joint_type::six_dof:
+                    state.position = 0.0f;
+                    break;
+                }
+            }
+        }
+
         void shut_down()
         {
+            // Constraints point at their bodies, so they go first.
+            for (auto& entry : joints)
+            {
+                if (entry->released)
+                {
+                    continue;
+                }
+                if (system != nullptr)
+                {
+                    drop_joint(*entry);
+                }
+                entry->state->attached = nullptr;
+                entry->state->simulated = false;
+            }
+            joints.clear();
+            by_joint.clear();
+            released_joints = 0;
+            contacts.joined.clear();
             for (auto& entry : characters)
             {
                 if (entry->released)
@@ -2664,6 +3472,7 @@ namespace runtime::physics
         }
         self.compact_records();
         self.compact_characters();
+        self.compact_joints();
         if (self.sync_in(step_seconds) >= k_bulk_add_bodies)
         {
             // Bodies added one at a time leave the broad phase unbalanced
@@ -2671,6 +3480,7 @@ namespace runtime::physics
             // (a scene loaded, a level spawned) rebuild it before simulating.
             self.system->OptimizeBroadPhase();
         }
+        self.sync_joints();
         self.sync_characters();
         self.update_characters(step_seconds);
         if (self.system->GetNumBodies() > 0)
@@ -2679,6 +3489,7 @@ namespace runtime::physics
                 self.system->Update(step_seconds, 1, self.temp_allocator.get(), self.job_system.get()));
         }
         self.sync_out();
+        self.report_joints();
         self.finish_rides();
         self.process_contacts();
         ++self.revision;
@@ -3046,6 +3857,16 @@ namespace runtime::physics
         return count;
     }
 
+    std::size_t world::joint_count() const noexcept
+    {
+        std::size_t count = 0;
+        for (const auto& entry : m_impl->joints)
+        {
+            count += !entry->released && entry->constraint != nullptr ? 1 : 0;
+        }
+        return count;
+    }
+
     std::optional<std::uint32_t> world::body_id(const runtime::node& owner) const
     {
         const auto it = m_impl->by_owner.find(&owner);
@@ -3161,6 +3982,109 @@ namespace runtime::physics
                         record.drawn.radius,
                         record.drawn.half_height,
                         color);
+        }
+
+        // Joints: their two anchors joined, a cross on the second, its axis
+        // and, for a hinge, the second body's normal; their limits about the
+        // first body's frame.
+        for (const auto& entry : self.joints)
+        {
+            if (entry->released || entry->constraint == nullptr)
+            {
+                continue;
+            }
+            const joint_record& record = *entry;
+            const joint_settings& settings = record.built;
+            const auto [frame1, frame2] = self.joint_frames(record);
+            const math::vec3 color = joint_color();
+            const math::vec3 limit_color = joint_limit_color();
+            add_segment(positions, colors, frame1.position, frame2.position, color);
+            for (int index = 0; index < 3; ++index)
+            {
+                const math::vec3 arm = frame2.axis(index) * k_joint_marker_size;
+                add_segment(positions, colors, frame2.position - arm, frame2.position + arm, color);
+            }
+            add_segment(
+                positions, colors, frame2.position, frame2.position + frame2.axis(0) * k_joint_axis_length, color);
+            switch (settings.type)
+            {
+            case joint_type::hinge:
+                add_segment(
+                    positions, colors, frame2.position, frame2.position + frame2.axis(1) * k_joint_limit_radius, color);
+                if (settings.limits_enabled)
+                {
+                    const float low = std::clamp(to_radians(settings.limit_min), -math::pi, 0.0f);
+                    const float high = std::clamp(to_radians(settings.limit_max), 0.0f, math::pi);
+                    add_arc(positions,
+                            colors,
+                            frame1.position,
+                            frame1.axis(1),
+                            frame1.axis(2),
+                            k_joint_limit_radius,
+                            low,
+                            high,
+                            k_circle_segments,
+                            limit_color);
+                    for (const float angle : {low, high})
+                    {
+                        add_segment(positions,
+                                    colors,
+                                    frame1.position,
+                                    frame1.position +
+                                        (frame1.axis(1) * std::cos(angle) + frame1.axis(2) * std::sin(angle)) *
+                                            k_joint_limit_radius,
+                                    limit_color);
+                    }
+                }
+                break;
+            case joint_type::slider:
+                if (settings.limits_enabled)
+                {
+                    const math::vec3 low = frame1.position + frame1.axis(0) * std::min(settings.limit_min, 0.0f);
+                    const math::vec3 high = frame1.position + frame1.axis(0) * std::max(settings.limit_max, 0.0f);
+                    add_segment(positions, colors, low, high, limit_color);
+                    for (const math::vec3& end : {low, high})
+                    {
+                        const math::vec3 tick = frame1.axis(1) * k_joint_marker_size;
+                        add_segment(positions, colors, end - tick, end + tick, limit_color);
+                    }
+                }
+                break;
+            case joint_type::cone:
+            {
+                // The cone the first axis swings in: about the second axis it
+                // tips towards the third, about the third towards the second.
+                const float swing_y = std::clamp(to_radians(settings.cone_angle_y), 0.0f, math::pi);
+                const float swing_z = std::clamp(to_radians(settings.cone_angle_z), 0.0f, math::pi);
+                math::vec3 previous{};
+                for (int i = 0; i <= k_circle_segments; ++i)
+                {
+                    const float around = math::two_pi * static_cast<float>(i) / static_cast<float>(k_circle_segments);
+                    const float towards_y = std::cos(around);
+                    const float towards_z = std::sin(around);
+                    const float swing = std::sqrt(swing_z * swing_z * towards_y * towards_y +
+                                                  swing_y * swing_y * towards_z * towards_z);
+                    const math::vec3 direction =
+                        frame1.axis(0) * std::cos(swing) +
+                        (frame1.axis(1) * towards_y + frame1.axis(2) * towards_z) * std::sin(swing);
+                    const math::vec3 point = frame1.position + direction * k_joint_limit_radius;
+                    if (i > 0)
+                    {
+                        add_segment(positions, colors, previous, point, limit_color);
+                    }
+                    if (i % (k_circle_segments / 4) == 0)
+                    {
+                        add_segment(positions, colors, frame1.position, point, limit_color);
+                    }
+                    previous = point;
+                }
+                break;
+            }
+            case joint_type::fixed:
+            case joint_type::distance:
+            case joint_type::six_dof:
+                break;
+            }
         }
 
         const math::vec3 contact_color{1.0f, 0.2f, 0.2f};
@@ -3326,5 +4250,61 @@ namespace runtime::physics
         }
         body_record& record = *it->second;
         self.set_added(record, record_active(record), decompose(owner.world_matrix()));
+    }
+
+    void world::attach(runtime::node& owner, joint_state& state)
+    {
+        if (state.attached != nullptr)
+        {
+            state.attached->detach(state);
+        }
+        state.owner = &owner;
+        impl& self = *m_impl;
+        if (!self.initialized)
+        {
+            LOG_WRN("Physics: joint attached before the physics world is up; it is not made");
+            return;
+        }
+        self.joints.push_back(std::make_unique<joint_record>());
+        joint_record& record = *self.joints.back();
+        record.owner = &owner;
+        record.state = &state;
+        self.by_joint[&state] = &record;
+        state.attached = this;
+    }
+
+    void world::detach(joint_state& state)
+    {
+        if (state.attached != this)
+        {
+            return;
+        }
+        state.attached = nullptr;
+        impl& self = *m_impl;
+        const auto it = self.by_joint.find(&state);
+        if (it == self.by_joint.end())
+        {
+            return;
+        }
+        joint_record& record = *it->second;
+        self.drop_joint(record);
+        record.state = nullptr;
+        record.released = true;
+        ++self.released_joints;
+        self.by_joint.erase(it);
+    }
+
+    void world::refresh_active(joint_state& state)
+    {
+        impl& self = *m_impl;
+        const auto it = self.by_joint.find(&state);
+        if (!self.initialized || state.attached != this || it == self.by_joint.end())
+        {
+            return;
+        }
+        if (!state.active)
+        {
+            self.drop_joint(*it->second);
+        }
     }
 } // namespace runtime::physics

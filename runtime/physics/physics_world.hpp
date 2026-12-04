@@ -142,10 +142,28 @@ namespace runtime::physics
      * (runtime/physics/physics_layers.hpp); the queries' layer masks
      * select by the same layers.
      *
+     * **Joints.** A node carrying a @ref runtime::joint_component ties its
+     * body to the body of the node the joint connects it to, or to the
+     * world, with one of the library's constraints (see
+     * @ref joint_settings). A joint is made at the start of the first step
+     * where both bodies are in the simulation and at least one of them is
+     * dynamic, after the bodies are synced and before anything is
+     * simulated, in the order the joints were registered; it leaves the
+     * simulation at once when either body does (a node disabled or
+     * destroyed, a body rebuilt), or its own node is disabled, and is made
+     * again, from the frames it was first made with, when they are back.
+     * Unless the joint lets them, its two bodies do not collide with each
+     * other. A change to its settings remakes it at the next step, but for
+     * its motor's mode and targets, which apply to the joint in place.
+     * After each step the joint's state reports where it is (a hinge's
+     * angle, a slider's position, a distance joint's length).
+     *
      * **Debug draw.** @ref debug_lines describes every collider — green
      * dynamic (dim when asleep), blue kinematic, grey static, yellow
      * trigger — every character, cyan on walkable ground and orange
-     * otherwise, and the last step's contact points in red. Tools builds
+     * otherwise, every joint in magenta (its two anchors joined, its axis
+     * and, for a hinge, its angle) with its limits in yellow, and the last
+     * step's contact points in red. Tools builds
      * draw it on top of the scene through the debug-draw functions
      * (@ref draw_debug, physics_debug_draw.hpp), which the editor calls
      * every frame while its Helpers panel's Physics toggle is on. The world
@@ -329,9 +347,13 @@ namespace runtime::physics
         /** @brief Number of characters currently in the simulation. */
         std::size_t character_count() const noexcept;
 
+        /** @brief Number of joints currently in the simulation. */
+        std::size_t joint_count() const noexcept;
+
         /**
-         * @brief Appends the debug wireframe — every collider and character
-         *        plus the last step's contact points — as line-segment pairs.
+         * @brief Appends the debug wireframe — every collider, character and
+         *        joint plus the last step's contact points — as line-segment
+         *        pairs.
          */
         void debug_lines(std::vector<core::math::vec3>& positions, std::vector<core::math::vec3>& colors) const;
 
@@ -349,8 +371,8 @@ namespace runtime::physics
         std::uint64_t revision() const noexcept;
 
         // Called by rigidbody_component / collider_component /
-        // character_controller_component from their hooks; not meant for
-        // game code.
+        // character_controller_component / joint_component from their
+        // hooks; not meant for game code.
 
         /** @brief Registers @p state as the rigidbody of @p owner. */
         void attach(runtime::node& owner, rigidbody_state& state);
@@ -370,6 +392,16 @@ namespace runtime::physics
          *        node is after it went on.
          */
         void refresh_active(character_state& state);
+        /** @brief Registers @p state as a joint of @p owner. */
+        void attach(runtime::node& owner, joint_state& state);
+        /** @brief Unregisters @p state; its joint leaves the simulation at once. */
+        void detach(joint_state& state);
+        /**
+         * @brief Takes @p state's joint out of the simulation at once after
+         *        its active flag went off; one that went on is made again at
+         *        the next step.
+         */
+        void refresh_active(joint_state& state);
         /** @brief Adds or removes @p owner's body after a component's active flag changed. */
         void refresh_active(runtime::node& owner);
 
