@@ -36,7 +36,9 @@ namespace assets
      * @brief Reorders @p mesh for the GPU without changing what it draws: its
      *        triangles for the post-transform vertex cache and then against
      *        overdraw, and its vertices into the order the triangles first
-     *        use them, so vertex fetches run forward through memory.
+     *        use them, so vertex fetches run forward through memory. The
+     *        morph targets' offsets (@ref mesh_data::morph_targets) move with
+     *        the vertices they belong to.
      *
      * Indexed triangle geometry whose records lead with a @c vec3 position
      * (every named @ref vertex_format) only; anything else, and geometry
@@ -53,7 +55,8 @@ namespace assets
      *        reordered for the vertex cache, until a level would exceed
      *        @ref lod_options::max_error, would barely shrink, or
      *        @ref lod_options::max_levels is reached. Every level shares the
-     *        vertices. Geometry with no coarser level that qualifies keeps no
+     *        vertices, so the morph targets apply to every level as they
+     *        do to the full mesh. Geometry with no coarser level that qualifies keeps no
      *        levels. Returns the number of levels, the full mesh included
      *        (1 when it added none).
      */

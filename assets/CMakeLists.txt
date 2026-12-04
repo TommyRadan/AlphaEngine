@@ -33,6 +33,8 @@ target_sources(alpha_assets PRIVATE
     mesh_generators.hpp
     mesh_optimize.cpp
     mesh_optimize.hpp
+    morph_targets.cpp
+    morph_targets.hpp
     png_encode.cpp
     png_encode.hpp
     sdf_font.cpp

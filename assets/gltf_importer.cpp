@@ -382,6 +382,69 @@ namespace assets
             return out;
         }
 
+        // The morph targets of @p primitive, following the vertices the
+        // records were built from (@p sources: output vertex -> file vertex,
+        // so the flat-shading split carries them too). A channel the file
+        // gives no offsets for, or that cannot be read (warned about), stays
+        // empty. Normal offsets are dropped for flat-shaded geometry, whose
+        // normals are the faces', and tangent offsets for geometry whose
+        // tangents were derived rather than read, since neither base they
+        // offset is the file's.
+        std::vector<morph_target> read_morph_targets(const cgltf_primitive& primitive,
+                                                     const std::vector<uint32_t>& sources,
+                                                     std::size_t vertex_count,
+                                                     bool file_normals,
+                                                     bool file_tangents,
+                                                     const std::string& label)
+        {
+            std::vector<morph_target> targets(primitive.targets_count);
+            for (std::size_t t = 0; t < primitive.targets_count; ++t)
+            {
+                const cgltf_morph_target& source = primitive.targets[t];
+                for (std::size_t a = 0; a < source.attributes_count; ++a)
+                {
+                    const cgltf_attribute& attribute = source.attributes[a];
+                    std::vector<math::vec3>* channel = nullptr;
+                    const char* name = "";
+                    if (attribute.type == cgltf_attribute_type_position && attribute.index == 0)
+                    {
+                        channel = &targets[t].positions;
+                        name = "morph target POSITION";
+                    }
+                    else if (attribute.type == cgltf_attribute_type_normal && attribute.index == 0 && file_normals)
+                    {
+                        channel = &targets[t].normals;
+                        name = "morph target NORMAL";
+                    }
+                    else if (attribute.type == cgltf_attribute_type_tangent && attribute.index == 0 && file_tangents)
+                    {
+                        channel = &targets[t].tangents;
+                        name = "morph target TANGENT";
+                    }
+                    if (channel == nullptr || attribute.data == nullptr)
+                    {
+                        continue;
+                    }
+                    std::vector<float> values;
+                    if (attribute.data->count != vertex_count ||
+                        !unpack_floats(*attribute.data, 3, values, name, label))
+                    {
+                        LOG_WRN("gltf: %s of target %zu of %s does not match the vertices; skipped",
+                                name,
+                                t,
+                                label.c_str());
+                        continue;
+                    }
+                    channel->reserve(sources.size());
+                    for (const uint32_t vertex : sources)
+                    {
+                        channel->push_back(read_vec3(values, vertex));
+                    }
+                }
+            }
+            return targets;
+        }
+
         // Builds the vertex_position_uv_normal_tangent records (with the skin
         // channels, vertex_position_uv_normal_tangent_skin, when the
         // primitive has JOINTS_0 and WEIGHTS_0) and 32-bit indices of one
@@ -532,11 +595,15 @@ namespace assets
                 records = options.generate_missing_tangents ? generate_tangents(vertices, indices)
                                                             : with_placeholder_tangents(vertices);
             }
-            if (has_skin)
+            mesh_data geometry =
+                has_skin ? mesh_data::from_vertices(with_skin(records, sources, joints, weights), std::move(indices))
+                         : mesh_data::from_vertices(records, std::move(indices));
+            if (primitive.targets_count > 0)
             {
-                return mesh_data::from_vertices(with_skin(records, sources, joints, weights), std::move(indices));
+                geometry.morph_targets = read_morph_targets(
+                    primitive, sources, vertex_count, has_normals, has_normals && has_tangents, label);
             }
-            return mesh_data::from_vertices(records, std::move(indices));
+            return geometry;
         }
 
         std::string primitive_label(std::size_t mesh, std::size_t primitive, const std::filesystem::path& path)
@@ -663,6 +730,14 @@ namespace assets
                     imported.geometry.bounds =
                         accessor_bounds(*cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0));
                     imported.key = document.identity + "#mesh" + std::to_string(i) + "/prim" + std::to_string(j);
+                    for (std::size_t t = 0; t < imported.geometry.morph_targets.size() && t < mesh.target_names_count;
+                         ++t)
+                    {
+                        if (mesh.target_names[t] != nullptr)
+                        {
+                            imported.geometry.morph_targets[t].name = mesh.target_names[t];
+                        }
+                    }
                     imported.skinned = imported.geometry.format == vertex_format::position_uv_normal_tangent_skin;
                     imported.material =
                         primitive.material != nullptr ? cgltf_material_index(&ctx.data, primitive.material) : gltf_npos;
@@ -954,6 +1029,15 @@ namespace assets
                 if (source.mesh != nullptr)
                 {
                     node.primitives = primitives_by_mesh[cgltf_mesh_index(&ctx.data, source.mesh)];
+                    // The node's own weights override its mesh's defaults.
+                    if (source.weights_count > 0)
+                    {
+                        node.weights.assign(source.weights, source.weights + source.weights_count);
+                    }
+                    else if (source.mesh->weights_count > 0)
+                    {
+                        node.weights.assign(source.mesh->weights, source.mesh->weights + source.mesh->weights_count);
+                    }
                 }
                 node.skin = source.skin != nullptr ? cgltf_skin_index(&ctx.data, source.skin) : gltf_npos;
             }
@@ -982,21 +1066,6 @@ namespace assets
                         document.root_nodes.push_back(k);
                     }
                 }
-            }
-
-            const bool morphs = std::any_of(ctx.data.meshes,
-                                            ctx.data.meshes + ctx.data.meshes_count,
-                                            [](const cgltf_mesh& mesh)
-                                            {
-                                                return std::any_of(mesh.primitives,
-                                                                   mesh.primitives + mesh.primitives_count,
-                                                                   [](const cgltf_primitive& primitive)
-                                                                   { return primitive.targets_count > 0; });
-                                            });
-            if (morphs)
-            {
-                LOG_WRN("gltf: '%s' carries morph targets, which are not imported; those meshes keep their base shape",
-                        ctx.path_name());
             }
         }
 
@@ -1084,6 +1153,43 @@ namespace assets
             return result;
         }
 
+        // One curve per morph target from a weights channel's output, which
+        // holds the @p targets weights of each key in turn (for a cubic
+        // spline, each key's in-tangents, then its values, then its
+        // out-tangents).
+        std::vector<math::curve<float>> make_weight_curves(const std::vector<float>& times,
+                                                           const std::vector<float>& values,
+                                                           math::interpolation mode,
+                                                           std::size_t targets)
+        {
+            std::vector<math::curve<float>> curves(targets);
+            const bool cubic = mode == math::interpolation::cubic_spline;
+            const std::size_t per_key = cubic ? targets * 3 : targets;
+            for (std::size_t t = 0; t < targets; ++t)
+            {
+                math::curve<float>& curve = curves[t];
+                curve.mode = mode;
+                curve.keys.resize(times.size());
+                for (std::size_t k = 0; k < times.size(); ++k)
+                {
+                    math::keyframe<float>& key = curve.keys[k];
+                    key.time = times[k];
+                    const std::size_t base = k * per_key;
+                    if (cubic)
+                    {
+                        key.in_tangent = values[base + t];
+                        key.value = values[base + targets + t];
+                        key.out_tangent = values[base + 2 * targets + t];
+                    }
+                    else
+                    {
+                        key.value = values[base + t];
+                    }
+                }
+            }
+            return curves;
+        }
+
         // One entry per glTF animation. Channels are grouped into one track
         // per node they drive.
         void import_animations(import_context& ctx)
@@ -1098,7 +1204,6 @@ namespace assets
 
                 std::vector<gltf_node_track> tracks;
                 std::vector<std::size_t> track_of(document.nodes.size(), gltf_npos);
-                bool weights_reported = false;
                 for (std::size_t c = 0; c < animation.channels_count; ++c)
                 {
                     const cgltf_animation_channel& channel = animation.channels[c];
@@ -1107,17 +1212,9 @@ namespace assets
                     {
                         continue;
                     }
-                    if (channel.target_path == cgltf_animation_path_type_weights)
-                    {
-                        if (!weights_reported)
-                        {
-                            LOG_WRN("gltf: %s animates morph-target weights, which are not imported", label.c_str());
-                            weights_reported = true;
-                        }
-                        continue;
-                    }
+                    const bool is_weights = channel.target_path == cgltf_animation_path_type_weights;
                     const bool is_rotation = channel.target_path == cgltf_animation_path_type_rotation;
-                    if (!is_rotation && channel.target_path != cgltf_animation_path_type_translation &&
+                    if (!is_rotation && !is_weights && channel.target_path != cgltf_animation_path_type_translation &&
                         channel.target_path != cgltf_animation_path_type_scale)
                     {
                         continue;
@@ -1137,6 +1234,31 @@ namespace assets
                     const math::interpolation mode = to_interpolation(sampler.interpolation);
                     const std::size_t per_key = mode == math::interpolation::cubic_spline ? 3 : 1;
                     std::vector<float> values;
+                    if (is_weights)
+                    {
+                        // One scalar per morph target of the node's mesh per
+                        // key (three per key for a cubic spline).
+                        const cgltf_mesh* mesh = channel.target_node->mesh;
+                        const std::size_t targets =
+                            mesh != nullptr && mesh->primitives_count > 0 ? mesh->primitives[0].targets_count : 0;
+                        if (targets == 0 || sampler.output->count != times.size() * per_key * targets ||
+                            !unpack_floats(*sampler.output, 1, values, "animation output", label))
+                        {
+                            LOG_WRN("gltf: %s has a weights channel that does not match its node's morph targets; "
+                                    "skipped",
+                                    label.c_str());
+                            continue;
+                        }
+                        const std::size_t node = cgltf_node_index(&ctx.data, channel.target_node);
+                        if (track_of[node] == gltf_npos)
+                        {
+                            track_of[node] = tracks.size();
+                            tracks.push_back(gltf_node_track{});
+                            tracks.back().node = node;
+                        }
+                        tracks[track_of[node]].weights = make_weight_curves(times, values, mode, targets);
+                        continue;
+                    }
                     if (sampler.output->count != times.size() * per_key ||
                         !unpack_floats(*sampler.output, is_rotation ? 4 : 3, values, "animation output", label))
                     {
