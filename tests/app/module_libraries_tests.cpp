@@ -399,6 +399,29 @@ TEST_CASE("module libraries: a build that subscribed straight on the event bus i
     events.emit<core::key_down>();
 }
 
+TEST_CASE("module libraries: a build that made a shared material the scene keeps is not unloaded, and keeps running")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    reload_fixture fixture;
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_6_PATH);
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load(fixture.library_file, error), error);
+    const std::filesystem::path loaded = fixture.libraries.loaded_file(0);
+    const runtime::engine_services services;
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), services));
+    fixture.scenes.update();
+
+    // The material's type is no concern of the library's, but the control
+    // block that releases it is the library's code.
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
+    CHECK_FALSE(fixture.libraries.reload(0, &fixture.services, error));
+    CHECK(contains(error, "the material of node 'test_reload_shared' (a shared pointer its code made)"));
+    CHECK(fixture.libraries.loaded_file(0) == loaded);
+    CHECK(fixture.turns() == doctest::Approx(1.0));
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(2.0));
+}
+
 TEST_CASE("module libraries: a reloaded type whose fields changed starts from its defaults")
 {
     const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
