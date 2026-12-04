@@ -30,6 +30,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/mesh_data.hpp
     assets/mesh_generators.hpp
     assets/navmesh_build.hpp
+    assets/navmesh_data.hpp
     assets/physics_material.hpp
     assets/sdf_font.hpp
     assets/string_table.hpp
