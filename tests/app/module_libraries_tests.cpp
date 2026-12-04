@@ -18,9 +18,11 @@
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/string_id.hpp>
+#include <rendering_engine/lighting/light.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/component.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/light_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/game_module.hpp>
 #include <runtime/game_module_library.hpp>
@@ -526,6 +528,32 @@ TEST_CASE("module libraries: a build that made a shared material the scene keeps
     CHECK(fixture.turns() == doctest::Approx(1.0));
     fixture.scenes.update();
     CHECK(fixture.turns() == doctest::Approx(2.0));
+}
+
+TEST_CASE("module libraries: a light a build made through the engine's factory stays across its reload")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    reload_fixture fixture;
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_7_PATH);
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load(fixture.library_file, error), error);
+    const runtime::engine_services services;
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), services));
+    fixture.scenes.update();
+    runtime::node* lit = fixture.scenes.persistent_scene().find(core::string_id{"test_reload_lit"});
+    REQUIRE(lit != nullptr);
+    const rendering_engine::light* light = lit->get_component<runtime::light_component>()->get();
+    REQUIRE(light != nullptr);
+
+    // The engine made the light, so nothing of it is the library's: the
+    // reload goes through, and the light outlives the build that asked for
+    // it, to be destroyed with the scene once the library is gone.
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
+    REQUIRE_MESSAGE(fixture.libraries.reload(0, &fixture.services, error), error);
+    CHECK(lit->get_component<runtime::light_component>()->get() == light);
+    CHECK(light->type() == rendering_engine::light_type::ambient);
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(3.0));
 }
 
 TEST_CASE("module libraries: a reloaded type whose fields changed starts from its defaults")
