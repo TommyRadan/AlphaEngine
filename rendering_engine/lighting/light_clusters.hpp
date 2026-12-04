@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <vector>
 
+#include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
@@ -111,7 +112,9 @@ namespace rendering_engine
         // x near depth, y far depth, z slice scale, w slice bias.
         float depth[4]{};
 
-        // x local light count, y 1 for linear depth slices, zw unused.
+        // x local light count, y 1 for linear depth slices, z reflection
+        // probe count, w the decal count (low 16 bits) and the most decals a
+        // cluster lists (high 16 bits).
         uint32_t info[4]{};
     };
     static_assert(sizeof(gpu_light_cluster_params) == 240, "gpu_light_cluster_params mirrors a std140 block");
@@ -125,6 +128,17 @@ namespace rendering_engine
                                                        const core::math::mat4& projection,
                                                        uint32_t local_light_count,
                                                        uint32_t lights_per_cluster) noexcept;
+
+    /**
+     * @brief The view-space box the light cluster kernel
+     *        (@c shaders/passes/light_clusters.hlsl) tests lights and decals
+     *        against for @p cluster of the grid @p params describes: the
+     *        box around the cluster's tile and slice, the edge tiles grown
+     *        one tile past the view, the first and last slices past the near
+     *        and far planes, and every box by a relative epsilon. The C++
+     *        twin of the kernel's.
+     */
+    core::math::aabb light_cluster_bounds(const gpu_light_cluster_params& params, uint32_t cluster) noexcept;
 
     /**
      * @brief The bounding spheres of @p lights' local lights in the order

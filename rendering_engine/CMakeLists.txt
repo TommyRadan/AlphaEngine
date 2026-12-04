@@ -47,6 +47,7 @@ target_sources(alpha_render PRIVATE
 
 add_subdirectory(camera)
 add_subdirectory(debug_draw)
+add_subdirectory(decals)
 add_subdirectory(gpu)
 add_subdirectory(lighting)
 add_subdirectory(materials)
