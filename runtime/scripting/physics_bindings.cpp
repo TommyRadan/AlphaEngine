@@ -18,6 +18,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,49 @@ namespace
     runtime::physics::world* world_of(runtime::script_host::state& host)
     {
         return host.physics;
+    }
+
+    // A hit as a script receives it: a table, or nil for no hit.
+    sol::object hit_object(sol::this_state state, const std::optional<runtime::physics::raycast_hit>& hit)
+    {
+        if (!hit || hit->node == nullptr)
+        {
+            return sol::make_object(state, sol::lua_nil);
+        }
+        sol::state_view lua_view{state};
+        sol::table result = lua_view.create_table(0, 5);
+        result["node"] = make_node_ref(*hit->node);
+        result["point"] = hit->point;
+        result["normal"] = hit->normal;
+        result["distance"] = static_cast<double>(hit->distance);
+        result["trigger"] = hit->trigger;
+        return result;
+    }
+
+    // A layer as a script names it: its number, or its name in the world's collision layers.
+    std::uint32_t layer_of(const runtime::physics::world* world, const sol::object& layer)
+    {
+        if (layer.is<double>())
+        {
+            const double number = layer.as<double>();
+            if (!(number >= 0.0) || number >= 32.0 || std::floor(number) != number)
+            {
+                raise("a layer is an integer from 0 to 31, or a layer's name");
+            }
+            return static_cast<std::uint32_t>(number);
+        }
+        if (layer.is<std::string>())
+        {
+            const std::string name = layer.as<std::string>();
+            const std::optional<std::uint32_t> found =
+                world != nullptr ? world->layers().find(name) : std::optional<std::uint32_t>{};
+            if (!found)
+            {
+                raise("no collision layer is named '" + name + "' (the physics settings name them)");
+            }
+            return *found;
+        }
+        raise("a layer is an integer from 0 to 31, or a layer's name");
     }
 
     sol::table nodes_table(sol::state_view lua, const std::vector<runtime::node*>& nodes)
@@ -95,22 +139,80 @@ void runtime::scripting::bind_physics(script_host::state& host)
         {
             return sol::make_object(state, sol::lua_nil);
         }
-        const std::optional<runtime::physics::raycast_hit> hit = world->raycast(math::ray{origin, direction},
-                                                                                static_cast<float>(max_distance),
-                                                                                include_triggers.value_or(false),
-                                                                                layer_mask_of(layer_mask));
-        if (!hit || hit->node == nullptr)
+        return hit_object(state,
+                          world->raycast(math::ray{origin, direction},
+                                         static_cast<float>(max_distance),
+                                         include_triggers.value_or(false),
+                                         layer_mask_of(layer_mask)));
+    };
+    physics["sphere_cast"] = [owner](const math::vec3& center,
+                                     double radius,
+                                     const math::vec3& direction,
+                                     double max_distance,
+                                     sol::optional<double> layer_mask,
+                                     sol::optional<bool> include_triggers,
+                                     sol::this_state state) -> sol::object
+    {
+        runtime::physics::world* world = world_of(*owner);
+        if (world == nullptr)
         {
             return sol::make_object(state, sol::lua_nil);
         }
-        sol::state_view lua_view{state};
-        sol::table result = lua_view.create_table(0, 5);
-        result["node"] = make_node_ref(*hit->node);
-        result["point"] = hit->point;
-        result["normal"] = hit->normal;
-        result["distance"] = static_cast<double>(hit->distance);
-        result["trigger"] = hit->trigger;
-        return result;
+        return hit_object(state,
+                          world->sphere_cast(center,
+                                             static_cast<float>(radius),
+                                             direction,
+                                             static_cast<float>(max_distance),
+                                             include_triggers.value_or(false),
+                                             layer_mask_of(layer_mask)));
+    };
+    physics["box_cast"] = [owner](const math::vec3& center,
+                                  const math::vec3& half_extents,
+                                  sol::optional<math::quat> rotation,
+                                  const math::vec3& direction,
+                                  double max_distance,
+                                  sol::optional<double> layer_mask,
+                                  sol::optional<bool> include_triggers,
+                                  sol::this_state state) -> sol::object
+    {
+        runtime::physics::world* world = world_of(*owner);
+        if (world == nullptr)
+        {
+            return sol::make_object(state, sol::lua_nil);
+        }
+        return hit_object(state,
+                          world->box_cast(center,
+                                          half_extents,
+                                          rotation.value_or(math::quat{}),
+                                          direction,
+                                          static_cast<float>(max_distance),
+                                          include_triggers.value_or(false),
+                                          layer_mask_of(layer_mask)));
+    };
+    physics["capsule_cast"] = [owner](const math::vec3& center,
+                                      double radius,
+                                      double half_height,
+                                      sol::optional<math::quat> rotation,
+                                      const math::vec3& direction,
+                                      double max_distance,
+                                      sol::optional<double> layer_mask,
+                                      sol::optional<bool> include_triggers,
+                                      sol::this_state state) -> sol::object
+    {
+        runtime::physics::world* world = world_of(*owner);
+        if (world == nullptr)
+        {
+            return sol::make_object(state, sol::lua_nil);
+        }
+        return hit_object(state,
+                          world->capsule_cast(center,
+                                              static_cast<float>(radius),
+                                              static_cast<float>(half_height),
+                                              rotation.value_or(math::quat{}),
+                                              direction,
+                                              static_cast<float>(max_distance),
+                                              include_triggers.value_or(false),
+                                              layer_mask_of(layer_mask)));
     };
     physics["overlap_sphere"] = [owner](const math::vec3& center,
                                         double radius,
@@ -145,6 +247,49 @@ void runtime::scripting::bind_physics(script_host::state& host)
                                        layer_mask_of(layer_mask));
         }
         return nodes_table(state, nodes);
+    };
+    physics["overlap_capsule"] = [owner](const math::vec3& center,
+                                         double radius,
+                                         double half_height,
+                                         sol::optional<math::quat> rotation,
+                                         sol::optional<double> layer_mask,
+                                         sol::optional<bool> include_triggers,
+                                         sol::this_state state)
+    {
+        runtime::physics::world* world = world_of(*owner);
+        std::vector<runtime::node*> nodes;
+        if (world != nullptr)
+        {
+            nodes = world->overlap_capsule(center,
+                                           static_cast<float>(radius),
+                                           static_cast<float>(half_height),
+                                           rotation.value_or(math::quat{}),
+                                           include_triggers.value_or(false),
+                                           layer_mask_of(layer_mask));
+        }
+        return nodes_table(state, nodes);
+    };
+    physics["layer"] = [owner](const std::string& name) -> sol::optional<std::uint32_t>
+    {
+        const runtime::physics::world* world = world_of(*owner);
+        const std::optional<std::uint32_t> found =
+            world != nullptr ? world->layers().find(name) : std::optional<std::uint32_t>{};
+        return found ? sol::optional<std::uint32_t>{*found} : sol::nullopt;
+    };
+    physics["mask"] = [owner](sol::variadic_args layers)
+    {
+        const runtime::physics::world* world = world_of(*owner);
+        std::uint32_t mask = 0;
+        for (const sol::object layer : layers)
+        {
+            mask |= std::uint32_t{1} << layer_of(world, layer);
+        }
+        return mask;
+    };
+    physics["layers_collide"] = [owner](const sol::object& a, const sol::object& b)
+    {
+        const runtime::physics::world* world = world_of(*owner);
+        return world == nullptr || world->layers().collides(layer_of(world, a), layer_of(world, b));
     };
 
     if (host.events == nullptr)
