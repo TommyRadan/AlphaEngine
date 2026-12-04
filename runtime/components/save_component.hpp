@@ -34,10 +34,14 @@ namespace runtime
         /**
          * @brief The fields of each saved component and behaviour (a type
          *        registered with @c type_builder::saved) as JSON text, by the
-         *        object's save name: the type's name, and for the second and
-         *        later behaviour of one type on the node, @c "<type>#<n>".
+         *        object's save name (see runtime/save_game.hpp).
          */
         std::vector<std::pair<std::string, std::string>> objects;
+        /**
+         * @brief The save name of every component of a saved type and every
+         *        behaviour the node had: a save records the ones gone since.
+         */
+        std::vector<std::string> names;
     };
 
     /**
@@ -74,8 +78,8 @@ namespace runtime
         /** @brief Whether a save carries the node's own active flag. */
         bool active{true};
         /**
-         * @brief What the level gave the node, or null for a node the level
-         *        did not give (set by @c runtime::mark_save_baseline; not a
+         * @brief What the level gave the node, or null for one marked after
+         *        the level loaded (set by @c runtime::mark_save_baseline; not a
          *        field, so a clone is a node of its own).
          */
         std::shared_ptr<const save_baseline> level;

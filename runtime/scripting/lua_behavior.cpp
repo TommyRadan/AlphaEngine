@@ -227,12 +227,15 @@ bool runtime::lua_behavior::ensure_started()
         // again after a hot reload brings the behaviour back.
         call("on_start");
         state.started = !state.failed;
-        // A save game's state, handed over once the start cannot reset it.
-        if (state.started && state.pending_state.has_value())
+        // What a save game restores, once the start cannot reset it.
+        if (state.started && !state.after_start.empty())
         {
-            std::string saved = std::move(*state.pending_state);
-            state.pending_state.reset();
-            restore_state(std::move(saved), state.pending_game_version);
+            std::vector<std::function<void()>> waiting = std::move(state.after_start);
+            state.after_start.clear();
+            for (const std::function<void()>& action : waiting)
+            {
+                action();
+            }
         }
     }
     return !state.failed;
