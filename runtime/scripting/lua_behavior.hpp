@@ -307,9 +307,10 @@
  *   node created later paints over it, and one on a disabled node is
  *   hidden. @c node:ui() is the node's widget, or @c nil. A widget handle has
  *   @c kind (@c "panel" or @c "label"), @c color, @c position, @c anchor,
- *   @c pivot and @c rotation; a panel's @c size; a label's @c text,
- *   @c text_key (setting it shows the key's text and follows the locale;
- *   @c "" stops following), @c font_size and @c width (read only); @c node
+ *   @c pivot and @c rotation; a panel's @c size; a label's @c text
+ *   (setting it stops the label following its text key), @c text_key
+ *   (setting it shows the key's text and follows the locale; @c "" stops
+ *   following), @c font_size and @c width (read only); @c node
  *   and @c valid();
  *   @c set_clip(rect) clips the widget to a rect of the drawable placed as
  *   a top-level widget is (@c anchor, @c pivot, @c position and @c size),

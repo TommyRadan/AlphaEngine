@@ -70,8 +70,13 @@ namespace runtime
                 LOG_WRN("label '%s': font '%s' did not load", placed.source->name.c_str(), font.c_str());
                 return nullptr;
             }
+            // A label with a text key is laid out once, with the key's text in
+            // the current locale rather than the designer's text.
+            const std::string& key = placed.source->text_key;
+            const std::string text = !key.empty() && services.localization != nullptr ? services.localization->text(key)
+                                                                                      : placed.source->text;
             auto label = std::make_unique<ui::label>(
-                std::move(face), &services.renderer->get_ui_text_material(), placed.font_size, placed.source->text);
+                std::move(face), &services.renderer->get_ui_text_material(), placed.font_size, text);
             label->set_anchor(placed.rect.anchor_min);
             label->set_pivot(placed.rect.pivot);
             label->set_position(placed.rect.position);

@@ -37,6 +37,15 @@ namespace runtime
             }
         }
         ++m_revision;
+        apply_to_scenes();
+    }
+
+    void localization::apply_to_scenes() const
+    {
+        if (m_scenes != nullptr)
+        {
+            apply_text_keys(*m_scenes, *this);
+        }
     }
 
     std::size_t localization::load(const assets::asset_database& database)
@@ -83,6 +92,7 @@ namespace runtime
         m_tables.clear();
         m_reported_missing.clear();
         ++m_revision;
+        apply_to_scenes();
     }
 
     bool localization::set_default_locale(std::string_view locale)
@@ -100,6 +110,7 @@ namespace runtime
         {
             m_default_locale = std::move(normalized);
             ++m_revision;
+            apply_to_scenes();
         }
         return true;
     }
@@ -119,8 +130,7 @@ namespace runtime
         {
             return true;
         }
-        if (!m_tables.empty() && !m_tables.contains(normalized) &&
-            !m_tables.contains(assets::parent_locale(normalized)))
+        if (!m_tables.empty() && !holds_locale(normalized))
         {
             LOG_WRN("no string table holds the locale '%s'; its text is the default locale's, '%s'",
                     normalized.c_str(),
@@ -129,10 +139,7 @@ namespace runtime
         std::string previous = std::exchange(m_locale, std::move(normalized));
         ++m_revision;
         LOG_INF("Locale: %s", m_locale.c_str());
-        if (m_scenes != nullptr)
-        {
-            apply_text_keys(*m_scenes, *this);
-        }
+        apply_to_scenes();
         if (m_events != nullptr)
         {
             m_events->emit<locale_changed>(m_locale, std::move(previous));
@@ -149,6 +156,18 @@ namespace runtime
             out.push_back(locale);
         }
         return out;
+    }
+
+    bool localization::holds_locale(std::string_view locale) const
+    {
+        for (std::string at = assets::normalize_locale(locale); !at.empty(); at = assets::parent_locale(at))
+        {
+            if (m_tables.contains(at))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool localization::has(std::string_view key, std::string_view locale) const

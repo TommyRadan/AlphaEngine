@@ -488,7 +488,7 @@ function audio_source:stop() end
 ---@field pivot vec2
 ---@field rotation number
 ---@field size vec2 a panel's
----@field text string a label's
+---@field text string a label's; setting it stops the label following its text_key
 ---@field text_key string a label's key of its text in the current locale; "" for none
 ---@field font_size number a label's
 ---@field width number a label's, read only
