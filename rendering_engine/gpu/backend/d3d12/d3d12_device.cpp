@@ -202,6 +202,9 @@ namespace rendering_engine::gpu::backend::d3d12
         m_limits.max_compute_workgroup_count[1] = max_dispatch_groups_per_dimension;
         m_limits.max_compute_workgroup_count[2] = max_dispatch_groups_per_dimension;
         m_limits.max_compute_workgroup_invocations = max_threads_per_group;
+        // A buffer view reaches 2^27 elements; the engine's storage buffers
+        // are bound as views of 4-byte elements at the least.
+        m_limits.max_storage_buffer_range = (uint64_t{1} << D3D12_REQ_BUFFER_RESOURCE_TEXEL_COUNT_2_TO_EXP) * 4u;
         m_limits.max_push_constants_size = 128;
     }
 

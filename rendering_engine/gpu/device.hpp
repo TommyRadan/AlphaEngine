@@ -144,6 +144,9 @@ namespace rendering_engine::gpu
         float timestamp_period_ns{1.0f};
         uint32_t max_compute_workgroup_count[3]{0, 0, 0};
         uint32_t max_compute_workgroup_invocations{0};
+        // Bytes of one storage buffer a binding may reach (Vulkan's
+        // maxStorageBufferRange); 0 when the backend does not say.
+        uint64_t max_storage_buffer_range{0};
         // Bytes of push constants a pipeline may declare (Vulkan's
         // maxPushConstantsSize); never below @c min_push_constants_size,
         // which a device must offer to be brought up.
