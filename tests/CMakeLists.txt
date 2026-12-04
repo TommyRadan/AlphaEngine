@@ -10,6 +10,7 @@ target_sources(alpha_tests PRIVATE
     support/test_support.cpp
     support/test_support.hpp
     app/module_libraries_tests.cpp
+    app/project_selection_tests.cpp
     app/project_tests.cpp
     app/public_api_tests.cpp
     assets/gltf_importer_tests.cpp

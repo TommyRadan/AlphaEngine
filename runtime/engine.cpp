@@ -831,4 +831,14 @@ namespace runtime
     {
         m_tools->add(std::move(value));
     }
+
+    void engine::set_project(project_info value)
+    {
+        m_tools->set_project(std::move(value));
+    }
+
+    const project_info& engine::project() const noexcept
+    {
+        return m_tools->project();
+    }
 } // namespace runtime

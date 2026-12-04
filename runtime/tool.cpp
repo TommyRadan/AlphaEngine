@@ -27,6 +27,24 @@ namespace runtime
         return "play";
     }
 
+    const char* project_source_name(project_source source) noexcept
+    {
+        switch (source)
+        {
+        case project_source::none:
+            return "none";
+        case project_source::command_line:
+            return "command line";
+        case project_source::environment:
+            return "environment";
+        case project_source::beside_executable:
+            return "beside the executable";
+        case project_source::executable_default:
+            return "executable default";
+        }
+        return "none";
+    }
+
     play_state::play_state(core::time& clock) noexcept : m_clock{&clock} {}
 
     play_mode play_state::mode() const noexcept
@@ -105,6 +123,11 @@ namespace runtime
     }
 
     tool_context::tool_context(runtime::engine& owner) : m_engine{&owner}, m_play{*owner.time} {}
+
+    const project_info& tool_context::project() const noexcept
+    {
+        return m_engine->project();
+    }
 
     scene_manager& tool_context::scenes() const noexcept
     {

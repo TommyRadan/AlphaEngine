@@ -61,6 +61,10 @@ namespace app
      * 3. @c project.json beside the executable;
      * 4. the project the executable set with @ref set_default_project.
      *
+     * (@c app::select_project, app/project_selection.hpp.) The tools see
+     * the project it picked, and what named it, from their @c tool::init on
+     * (@c runtime::tool_context::project).
+     *
      * It then resolves the settings — the compiled defaults, the project's
      * content root and default settings, the user's @c settings.json, the
      * environment and the command line, each overriding the one before (see

@@ -25,6 +25,8 @@ target_sources(alpha_app PRIVATE
     module_libraries.hpp
     project.cpp
     project.hpp
+    project_selection.cpp
+    project_selection.hpp
 )
 
 # The public API game code includes, as <alpha/...> (see
