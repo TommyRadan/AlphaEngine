@@ -12,8 +12,8 @@
  * the engine's and a game module's alike, is reachable with no binding of
  * its own. A component handle holds its node's handle and the type, and
  * finds the component again on every use. A few types add methods the
- * reflection data cannot describe (a rigidbody's forces, an audio source's
- * play and stop).
+ * reflection data cannot describe (a rigidbody's forces, a character
+ * controller's walking and jumping, an audio source's play and stop).
  */
 
 #define LOG_CATEGORY "script"
@@ -39,6 +39,7 @@
 #include <runtime/components/audio_source_component.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
+#include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #endif
 
@@ -134,6 +135,19 @@ namespace
         rigidbody["is_sleeping"] = [](const component_ref& self)
         { return resolve_as<runtime::rigidbody_component>(self).is_sleeping(); };
         methods["rigidbody"] = rigidbody;
+
+        sol::table character = lua.create_table();
+        character["move"] = [](const component_ref& self, const math::vec3& velocity)
+        { resolve_as<runtime::character_controller_component>(self).move(velocity); };
+        character["jump"] = [](const component_ref& self, float speed)
+        { resolve_as<runtime::character_controller_component>(self).jump(speed); };
+        character["set_velocity"] = [](const component_ref& self, const math::vec3& velocity)
+        { resolve_as<runtime::character_controller_component>(self).set_velocity(velocity); };
+        character["velocity"] = [](const component_ref& self)
+        { return resolve_as<runtime::character_controller_component>(self).velocity(); };
+        character["is_grounded"] = [](const component_ref& self)
+        { return resolve_as<runtime::character_controller_component>(self).is_grounded(); };
+        methods["character_controller"] = character;
 #endif
 
 #if ALPHA_WITH_AUDIO
