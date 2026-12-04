@@ -364,7 +364,9 @@ namespace runtime
             current.each<mesh_component>(
                 [&](node& owner, mesh_component& mesh)
                 {
-                    check_object(owner, mesh.material(), "material");
+                    // Only a material the component shares ownership of: a plain
+                    // pointer's material may have gone with the objects taken out.
+                    check_object(owner, mesh.owned_material().get(), "material");
                     const void* releases = control_block_code(mesh.owned_material());
                     if (releases != nullptr && in_image(releases))
                     {
