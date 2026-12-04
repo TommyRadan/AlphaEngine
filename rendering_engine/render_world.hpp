@@ -331,6 +331,33 @@ namespace rendering_engine
         void collect_enabled_lights(std::vector<const light_proxy*>& out, std::vector<uint64_t>& keys) const;
 
         /**
+         * @brief Adds a reflection probe proxy holding @p proxy and returns
+         *        its handle. Between frames only.
+         */
+        reflection_probe_proxy_handle create_reflection_probe(const reflection_probe_proxy& proxy);
+
+        /** @brief Removes the probe @p probe names. No-op for a stale handle. Between frames only. */
+        void destroy_reflection_probe(reflection_probe_proxy_handle probe);
+
+        /** @brief The probe @p probe names, or @c nullptr for a stale handle. */
+        reflection_probe_proxy* reflection_probe(reflection_probe_proxy_handle probe) noexcept;
+
+        /** @copydoc reflection_probe(reflection_probe_proxy_handle) */
+        const reflection_probe_proxy* reflection_probe(reflection_probe_proxy_handle probe) const noexcept;
+
+        /** @brief Every reflection probe, enabled or not, in creation order. */
+        std::span<const reflection_probe_proxy> reflection_probes() const noexcept
+        {
+            return m_reflection_probes.values();
+        }
+
+        /** @brief The handle of the probe at @p position of @ref reflection_probes. */
+        reflection_probe_proxy_handle reflection_probe_at(std::size_t position) const noexcept
+        {
+            return m_reflection_probes.handle_at(position);
+        }
+
+        /**
          * @brief Adds a camera proxy holding @p proxy and returns its handle.
          *        It is the newest camera, so it wins arbitration ties against
          *        every camera created before it.
@@ -501,6 +528,7 @@ namespace rendering_engine
         core::dense_pool<light_proxy, light_proxy_tag> m_lights;
         std::vector<light_proxy_handle> m_enabled_lights;
         core::dense_pool<camera_proxy, camera_proxy_tag> m_cameras;
+        core::dense_pool<reflection_probe_proxy, reflection_probe_proxy_tag> m_reflection_probes;
         debug_draw::draw_list m_debug_draw;
 
         // The last value handed to set_drawable_aspect; 0 when none is
