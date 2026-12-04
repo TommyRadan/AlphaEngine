@@ -54,7 +54,8 @@ namespace runtime
      *
      * The character is created at the start of the next physics step, leaves
      * the simulation while the node is disabled and comes back where the node
-     * then is; changing its radius or height rebuilds it. The settings and
+     * then is; changing its radius or height reshapes it in place, at the
+     * first step where the new capsule fits. The settings and
      * state live on the heap (a stable address the physics world keeps while
      * the component is relocated in its pool). A node with a character
      * controller should carry no rigidbody or collider: the character is its
@@ -85,10 +86,14 @@ namespace runtime
         void set_settings(const physics::character_settings& settings);
 
         float radius() const;
-        /** @brief Rebuilds the character at the next step. */
+        /**
+         * @brief Reshapes the character, keeping where it is and how it
+         *        moves, at the first step where the new capsule fits; until
+         *        then (grown under a low ceiling, say) it keeps its old one.
+         */
         void set_radius(float radius);
         float height() const;
-        /** @brief Rebuilds the character at the next step. */
+        /** @brief Reshapes the character as @ref set_radius does. */
         void set_height(float height);
         /** @brief The steepest walkable slope, in degrees from level. */
         float max_slope_angle() const;
