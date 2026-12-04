@@ -100,7 +100,7 @@
  *   parent's frame), @c active_in_hierarchy, @c destroy_pending (read
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
- *   @c camera(), @c rigidbody(), @c character_controller(),
+ *   @c camera(), @c rigidbody(), @c character_controller(), @c joint(),
  *   @c audio_source() (@c nil when the node has none); @c script([path]) (the @c self of the node's first scripted
  * behaviour, or of the first running the script at @p path; @c nil when there is none), @c scripts() (every scripted
  * behaviour's @c self, in the order they were added),
@@ -244,7 +244,8 @@
  * - components by type — @c node:add_component(type[, fields]) adds a
  *   component of the type registered under the name @p type (the name a
  *   scene file uses: @c "light", @c "camera", @c "mesh", @c "rigidbody",
- *   @c "collider", @c "character_controller", @c "audio_source", ... and
+ *   @c "collider", @c "character_controller", @c "joint",
+ *   @c "audio_source", ... and
  *   any a game module
  *   registers), with the registered fields @p fields names set before it
  *   attaches, and returns a handle to it (an error when the node already
@@ -270,7 +271,8 @@
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
  *   @c wake_up() and @c is_sleeping(); for a character controller,
  *   @c move(v), @c jump(speed), @c set_velocity(v), @c velocity() and
- *   @c is_grounded(); for a navigation agent (@c "nav_agent"),
+ *   @c is_grounded(); for a joint, @c position() and
+ *   @c is_simulated(); for a navigation agent (@c "nav_agent"),
  *   @c set_destination(v), @c stop(), @c destination() (@c nil without
  *   one), @c arrived(), @c velocity() and @c on_mesh(); for an audio
  *   source, @c play(),
@@ -295,8 +297,25 @@
  *   @c "on_steep_ground", @c "not_supported" or @c "in_air"),
  *   @c ground_normal, @c ground_velocity, @c ground_node (@c nil in the
  *   air), @c move(v), @c jump(speed) (at the next step, when on walkable
- *   ground); an audio source: @c play(), @c stop(), @c playing,
- *   @c gain, @c pitch, @c bus (the mixer bus it plays into, by name).
+ *   ground); a joint: @c type (@c "fixed", @c "hinge", @c "slider",
+ *   @c "distance", @c "cone" or @c "six_dof"), @c connected (the node it
+ *   is tied to directly, @c nil when none; assigning @c nil ties it to the
+ *   world), @c connected_name (the name of the node it ties to, the
+ *   nearest above it; @c "" for the world), @c anchor, @c axis,
+ *   @c normal, @c auto_connected_anchor, @c connected_anchor,
+ *   @c collide_connected, @c limits_enabled, @c limit_min, @c limit_max
+ *   (a hinge's degrees, a slider's metres), @c min_distance,
+ *   @c max_distance, @c cone_angle_y, @c cone_angle_z, @c twist_min,
+ *   @c twist_max (degrees), @c motor (@c "off", @c "velocity" or
+ *   @c "position"), @c motor_target, @c motor_target_rotation,
+ *   @c motor_target_angular_velocity (degrees per second),
+ *   @c motor_target_position, @c motor_target_velocity,
+ *   @c motor_max_force, @c motor_max_torque, @c simulated, @c position (a
+ *   hinge's angle, a slider's position, a distance joint's length),
+ *   @c rotation (read only), @c set_limits(min, max),
+ *   @c set_motor(mode[, target]); an audio source: @c play(), @c stop(),
+ *   @c playing, @c gain, @c pitch, @c bus (the mixer bus it plays into,
+ *   by name).
  * - @c input — @c is_action_down(name), @c was_action_pressed(name),
  *   @c was_action_released(name), @c get_axis(name) (player 0), @c mouse_position(),
  *   @c mouse_delta(), @c mouse_wheel_delta(), over the actions and axes

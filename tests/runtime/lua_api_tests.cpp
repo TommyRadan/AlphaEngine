@@ -732,6 +732,69 @@ return walker
     CHECK(number(*walker, "z") == doctest::Approx(0.0f).epsilon(0.05));
 }
 
+TEST_CASE("lua: a script hinges a door, drives a platform on a slider and reads where they are")
+{
+    engine_fixture fixture{{}, true};
+    runtime::lua_behavior* builder = fixture.attach("builder", "builder.lua", R"(
+local builder = { properties = { door_angle = 0, simulated = false, platform = 0, kind = "", motor = "",
+                                 handle_position = 0, connected = "", bad_motor = false } }
+function builder:on_start()
+    local scene = self.node:scene()
+    local post = scene:create_node("post")
+    post.position = vec3(0, 0, 1)
+    post:add_component("collider", { fit_to_mesh = false, half_extents = vec3(0.05, 0.05, 1) })
+    local door = scene:create_node("door")
+    door.position = vec3(0.6, 0, 1)
+    door:add_component("collider", { fit_to_mesh = false, half_extents = vec3(0.5, 0.05, 0.9) })
+    door:add_component("rigidbody", { mass = 20 })
+    door:add_component("joint", { type = "hinge", connected = "post", anchor = vec3(-0.55, 0, 0),
+                                  limits_enabled = true, limit_min = -90, limit_max = 0,
+                                  motor = "velocity", motor_target = -45 })
+    local platform = scene:create_node("platform")
+    platform.position = vec3(5, 0, 2)
+    platform:add_component("collider", { fit_to_mesh = false, half_extents = vec3(1, 1, 0.1) })
+    platform:add_component("rigidbody", { mass = 100 })
+    platform:add_component("joint", {})
+    local slider = platform:joint()
+    slider.type = "slider"
+    slider.axis = vec3(1, 0, 0)
+    slider.normal = vec3(0, 1, 0)
+    slider.motor_max_force = 5000
+    slider:set_limits(0, 2)
+    slider:set_motor("position", 1.5)
+    self.bad_motor = not pcall(function() slider.motor = "sideways" end)
+end
+function builder:on_fixed_update(dt)
+    local scene = self.node:scene()
+    local hinge = scene:find("door"):joint()
+    self.door_angle = hinge.position
+    self.simulated = hinge.simulated
+    self.kind = hinge.type
+    self.motor = hinge.motor
+    self.connected = hinge.connected_name
+    self.platform = scene:find("platform"):joint().position
+    self.handle_position = scene:find("platform"):get_component("joint"):position()
+end
+return builder
+)");
+    REQUIRE(builder != nullptr);
+
+    fixture.frame();
+    fixture.fixed_steps(180);
+    fixture.frame();
+
+    CHECK_FALSE(builder->has_failed());
+    CHECK(flag(*builder, "simulated"));
+    CHECK(flag(*builder, "bad_motor"));
+    CHECK(text(*builder, "kind") == "hinge");
+    CHECK(text(*builder, "motor") == "velocity");
+    CHECK(text(*builder, "connected") == "post");
+    // Turning at 45 degrees a second, it reaches its limit within the three seconds.
+    CHECK(number(*builder, "door_angle") == doctest::Approx(-90.0f).epsilon(0.05));
+    CHECK(number(*builder, "platform") == doctest::Approx(1.5f).epsilon(0.05));
+    CHECK(number(*builder, "handle_position") == doctest::Approx(number(*builder, "platform")));
+}
+
 TEST_CASE("lua: scripts emit and hear custom events, and a script's subscriptions go with it")
 {
     engine_fixture fixture;
