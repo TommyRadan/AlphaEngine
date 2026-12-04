@@ -20,6 +20,7 @@ target_sources(alpha_app PRIVATE
     include/alpha/physics.hpp
     include/alpha/render_passes.hpp
     include/alpha/rendering.hpp
+    include/alpha/save.hpp
     include/alpha/scene.hpp
     include/alpha/scripting.hpp
     include/alpha/settings.hpp
