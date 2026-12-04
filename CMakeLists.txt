@@ -543,7 +543,7 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 # The third-party libraries. Each is fetched from source with
 # FetchContent and pinned, under the FetchContent name its declaration
 # below gives (SDL3, glm, json, vma, d3d12ma, imgui, imguizmo,
-# JoltPhysics, ktx, meshoptimizer, lua, sol2, doctest; dxc in
+# JoltPhysics, ktx, meshoptimizer, harfbuzz, lua, sol2, doctest; dxc in
 # cmake/dxc.cmake, metal_cpp and spirv_cross in cmake/metal.cmake, ogg,
 # vorbis and opus in cmake/audio_codecs.cmake), and
 # declared SYSTEM, so its headers are system headers to the engine and to
@@ -558,8 +558,8 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 #     glm::glm-header-only,
 #     nlohmann_json::nlohmann_json, GPUOpen::VulkanMemoryAllocator,
 #     doctest::doctest, Ogg::ogg, Vorbis::vorbis, Vorbis::vorbisenc,
-#     Opus::opus; Jolt, ktx_read and meshoptimizer as the libraries' own
-#     builds name them);
+#     Opus::opus; Jolt, ktx_read, meshoptimizer and harfbuzz as the
+#     libraries' own builds name them);
 #   - FETCHCONTENT_SOURCE_DIR_<NAME> (the name upper-cased) points the
 #     engine's own declaration at a local checkout, for an offline build.
 #
@@ -990,6 +990,54 @@ if(ALPHAENGINE_WITH_AUDIO)
     include(audio_codecs)
 endif()
 
+# HarfBuzz — text shaping for every script, complex ones included (the
+# joining forms of Arabic, the marks of Indic scripts), behind
+# assets/text_shaping.hpp. Built as a static library on its own OpenType
+# implementation alone: no FreeType, GLib, ICU or graphite, and no
+# CoreText, Uniscribe or DirectWrite shaper, so it shapes the same on
+# every platform; nor its subsetter, utilities or install rules, which a
+# game's install would otherwise carry. Linked privately: only the assets
+# module calls it.
+set(HB_HAVE_FREETYPE OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_GLIB OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_ICU OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_GRAPHITE2 OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_CAIRO OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_GOBJECT OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_INTROSPECTION OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_CORETEXT OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_UNISCRIBE OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_GDI OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_DIRECTWRITE OFF CACHE BOOL "" FORCE)
+set(HB_BUILD_UTILS OFF CACHE BOOL "" FORCE)
+set(HB_BUILD_SUBSET OFF CACHE BOOL "" FORCE)
+set(BUILD_FRAMEWORK OFF CACHE BOOL "" FORCE)
+set(ALPHAENGINE_BUILD_SHARED_LIBS_SAVED ${BUILD_SHARED_LIBS})
+set(BUILD_SHARED_LIBS OFF)
+set(SKIP_INSTALL_ALL ON)
+FetchContent_Declare(
+    harfbuzz
+    GIT_REPOSITORY https://github.com/harfbuzz/harfbuzz.git
+    GIT_TAG 12.3.2
+    GIT_SHALLOW TRUE
+    SYSTEM
+)
+FetchContent_MakeAvailable(harfbuzz)
+unset(SKIP_INSTALL_ALL)
+set(BUILD_SHARED_LIBS ${ALPHAENGINE_BUILD_SHARED_LIBS_SAVED})
+set_property(DIRECTORY ${harfbuzz_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
+# The engine's package carries the library and not its headers, which only
+# the assets module's sources include: its include directory is the source
+# tree's alone.
+if(TARGET harfbuzz)
+    get_target_property(alpha_harfbuzz_imported harfbuzz IMPORTED)
+    if(NOT alpha_harfbuzz_imported)
+        set_target_properties(harfbuzz PROPERTIES
+            INTERFACE_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${harfbuzz_SOURCE_DIR}/src>")
+    endif()
+endif()
+target_link_libraries(alpha_assets PRIVATE harfbuzz)
+
 # Lua 5.4 and sol2 — the embedded scripting behind runtime/scripting (the
 # script host and lua_behavior).
 #
@@ -1159,7 +1207,8 @@ function(alpha_system_includes)
         endforeach()
     endforeach()
 endfunction()
-alpha_system_includes(${ALPHAENGINE_SDL_TARGET} glm::glm-header-only nlohmann_json::nlohmann_json ktx_read meshoptimizer)
+alpha_system_includes(${ALPHAENGINE_SDL_TARGET} glm::glm-header-only nlohmann_json::nlohmann_json ktx_read meshoptimizer
+    harfbuzz)
 if(ALPHAENGINE_WITH_VULKAN)
     alpha_system_includes(GPUOpen::VulkanMemoryAllocator)
 endif()

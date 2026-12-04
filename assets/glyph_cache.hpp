@@ -79,7 +79,7 @@ namespace assets
                              std::uint32_t padding = default_padding);
 
         /** @brief The entry cached under @p key, or @c nullptr. */
-        const glyph_cache_entry* find(char32_t key) const;
+        const glyph_cache_entry* find(std::uint32_t key) const;
 
         /**
          * @brief Packs the @p width x @p height bitmap at @p pixels (rows of
@@ -90,7 +90,7 @@ namespace assets
          *        not fit a page or every page allowed is full.
          */
         const glyph_cache_entry*
-        insert(char32_t key, std::uint32_t width, std::uint32_t height, const std::uint8_t* pixels);
+        insert(std::uint32_t key, std::uint32_t width, std::uint32_t height, const std::uint8_t* pixels);
 
         /** @brief Pages in use. */
         std::size_t page_count() const noexcept
@@ -152,6 +152,6 @@ namespace assets
         std::uint32_t m_max_pages;
         std::uint32_t m_padding;
         std::vector<page> m_pages;
-        std::unordered_map<char32_t, glyph_cache_entry> m_entries;
+        std::unordered_map<std::uint32_t, glyph_cache_entry> m_entries;
     };
 } // namespace assets
