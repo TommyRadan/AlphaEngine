@@ -99,7 +99,7 @@ namespace runtime
      *   more are dropped (@c core::event_bus::drop_idle_channels);
      * - the scheduler's systems (@c runtime::scheduler::visit_code);
      * - the renderer's passes;
-     * - the material of each mesh component, the mesh source of each
+     * - the shared material of each mesh component, the mesh source of each
      *   renderable component, the light of each light component, the
      *   camera of each camera component and the element of each UI element
      *   component in the scenes, by their type and by their virtual table:
@@ -113,6 +113,12 @@ namespace runtime
      *   or from a @c std::unique_ptr) is released by that code, whatever
      *   type it points to, so a module takes shared materials from the
      *   engine (@c rendering_engine::material_library::create_shared_material).
+     *
+     * A mesh component's plain material pointer is not looked into: what it
+     * points to may have gone with the objects taken out, and a module
+     * whose objects own a material it hands a mesh component that way
+     * leaves the mesh a dangling pointer after the reload; it hands mesh
+     * components shared materials instead.
      *
      * Not looked into, and the module's to give back with the objects that
      * hold it: a completion handed to the asset cache or the I/O thread, a
