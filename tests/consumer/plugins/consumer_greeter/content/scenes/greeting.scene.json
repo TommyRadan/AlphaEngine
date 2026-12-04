@@ -1,0 +1,18 @@
+{
+    "format": "alphaengine.scene",
+    "version": 3,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "greeting",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1, 0, 0, 0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": []
+        }
+    ]
+}

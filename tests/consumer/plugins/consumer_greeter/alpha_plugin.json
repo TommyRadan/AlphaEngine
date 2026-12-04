@@ -1,0 +1,8 @@
+{
+    "format": "alphaengine.plugin",
+    "version": 1,
+    "name": "consumer_greeter",
+    "plugin_version": "1.0.0",
+    "engine": { "min": "0.1", "below": "1.0" },
+    "content": "content"
+}
