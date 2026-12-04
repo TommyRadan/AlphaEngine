@@ -11,7 +11,10 @@
  * the subscription belongs to that behaviour and goes with its script. The
  * engine events come from the engine's event bus, delivered in the frame's
  * input stage, outside the scene walks; a custom event is emitted by a
- * script and reaches its listeners at once, inside the emitting call.
+ * script and reaches its listeners at once, inside the emitting call. The
+ * transitions an animator's graph takes reach the scripts on its node as
+ * their @c on_animation_state hook, after the fixed step's animators have
+ * advanced.
  */
 
 #define LOG_CATEGORY "script"
@@ -28,6 +31,9 @@
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
 #include <core/os/os.hpp>
+#include <runtime/animation/animation_graph.hpp>
+#include <runtime/components/animator_component.hpp>
+#include <runtime/node.hpp>
 
 namespace
 {
@@ -143,6 +149,24 @@ void runtime::scripting::bind_events(script_host::state& host)
     {
         return;
     }
+    // on_animation_state(layer, state, previous) on the scripts of the animator's node, by name.
+    host.bus_subscriptions.push_back(host.events->subscribe<runtime::animation_transition_event>(
+        [owner](const runtime::animation_transition_event& event)
+        {
+            if (event.owner == nullptr || event.graph == nullptr ||
+                event.transition.layer >= event.graph->layers.size())
+            {
+                return;
+            }
+            const runtime::animation::graph_layer& layer = event.graph->layers[event.transition.layer];
+            const auto state_name = [&layer](std::size_t state)
+            { return state < layer.states.size() ? layer.states[state].name : std::string{}; };
+            sol::state_view lua_view{owner->lua};
+            const sol::object args[] = {sol::make_object(lua_view, layer.name),
+                                        sol::make_object(lua_view, state_name(event.transition.to_state)),
+                                        sol::make_object(lua_view, state_name(event.transition.from_state))};
+            owner->dispatch(*event.owner, "on_animation_state", args);
+        }));
     forward<core::quit_requested>(host,
                                   "quit",
                                   [](sol::state_view& view, const core::quit_requested&)

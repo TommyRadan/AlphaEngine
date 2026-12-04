@@ -19,6 +19,10 @@
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/instanced_mesh.hpp>
+#include <runtime/animation/animation_clip.hpp>
+#include <runtime/animation/graph_instance.hpp>
+#include <runtime/animation/skeleton.hpp>
+#include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/renderable_component.hpp>
@@ -1402,6 +1406,139 @@ return painter
     CHECK_FALSE(painter->has_failed());
     CHECK(text(*painter, "refused").find("materials need a running renderer") != std::string::npos);
     CHECK(flag(*painter, "none"));
+}
+
+TEST_CASE("lua: an animator handle plays an animation graph and sets its parameters")
+{
+    engine_fixture fixture;
+    const std::string graph = fixture.directory
+                                  .write_file("hero.graph.json", R"({
+        "parameters": [ { "name": "speed" }, { "name": "armed", "type": "bool" }, { "name": "jump", "type": "trigger" } ],
+        "layers": [ { "name": "base", "states": [ { "name": "idle", "motion": "hold" }, { "name": "air", "motion": "hold" } ] },
+                    { "name": "upper", "weight": 0.5, "states": [ { "name": "aim", "motion": "hold" } ] } ]
+    })")
+                                  .generic_string();
+
+    runtime::node& hero = fixture.scene().create_node(core::string_id{"hero"});
+    auto skeleton = std::make_shared<const runtime::animation::skeleton>(
+        std::vector<runtime::animation::skeleton_joint>{{.name = "bone"}});
+    runtime::animation::joint_track track;
+    track.joint = 0;
+    track.translation.keys = {{.time = 0.0f, .value = core::math::vec3{1.0f, 0.0f, 0.0f}}};
+    auto clip = std::make_shared<const runtime::animation::animation_clip>(
+        "hold", std::vector<runtime::animation::joint_track>{track});
+    hero.add_component(runtime::animator_component{std::move(skeleton), {std::move(clip)}});
+
+    const std::string path = fixture.directory
+                                 .write_file("hero.lua", R"(
+local hero = { properties = { refused_before = false, has = false, speed = -1, armed = false, state = "",
+                              upper = "", weight = -1, refused_parameter = false, refused_layer = false,
+                              refused_file = false, cleared = true } }
+function hero:on_start()
+    local animator = self.node:get_component("animator")
+    self.refused_before = not pcall(function() animator:set_float("speed", 1) end)
+    animator:set_graph([[)" + graph + R"(]])
+    self.has = animator:has_graph()
+    animator:set_float("speed", 0.5)
+    animator:set_bool("armed", true)
+    animator:set_trigger("jump")
+    self.speed = animator:parameter("speed")
+    self.armed = animator:parameter("armed")
+    animator:set_state("air")
+    self.state = animator:state()
+    self.upper = animator:state("upper")
+    animator:set_layer_weight(2, 0.25)
+    self.weight = animator:layer_weight("upper")
+    self.refused_parameter = not pcall(function() animator:set_float("nope", 1) end)
+    self.refused_layer = not pcall(function() return animator:state(3) end)
+    self.refused_file = not pcall(function() animator:set_graph("missing.graph.json") end)
+end
+return hero
+)")
+                                 .string();
+    runtime::lua_behavior* script = runtime::add_behavior<runtime::lua_behavior>(hero, *fixture.engine.scripts, path);
+    REQUIRE(script != nullptr);
+
+    fixture.frame();
+
+    CHECK_FALSE(script->has_failed());
+    CHECK(flag(*script, "refused_before"));
+    CHECK(flag(*script, "has"));
+    CHECK(number(*script, "speed") == doctest::Approx(0.5f));
+    CHECK(flag(*script, "armed"));
+    CHECK(text(*script, "state") == "air");
+    CHECK(text(*script, "upper") == "aim");
+    CHECK(number(*script, "weight") == doctest::Approx(0.25f));
+    CHECK(flag(*script, "refused_parameter"));
+    CHECK(flag(*script, "refused_layer"));
+    CHECK(flag(*script, "refused_file"));
+
+    const runtime::animator_component* animator = hero.get_component<runtime::animator_component>();
+    REQUIRE(animator != nullptr);
+    REQUIRE(animator->graph() != nullptr);
+    CHECK(animator->graph()->parameter("jump") == 1.0f);
+    CHECK(animator->graph()->state_name(0) == "air");
+}
+
+TEST_CASE("lua: a script hears its animator's graph transitions after the step's animators advance")
+{
+    engine_fixture fixture;
+    const std::string graph = fixture.directory
+                                  .write_file("dancer.animgraph.json", R"({
+        "parameters": [ { "name": "jump", "type": "trigger" } ],
+        "layers": [ { "name": "base",
+            "states": [ { "name": "idle", "motion": "hold" }, { "name": "air", "motion": "hold" } ],
+            "transitions": [ { "from": "idle", "to": "air", "duration": 0.25, "conditions": [ { "parameter": "jump" } ] } ] } ]
+    })")
+                                  .generic_string();
+
+    runtime::node& dancer = fixture.scene().create_node(core::string_id{"dancer"});
+    auto skeleton = std::make_shared<const runtime::animation::skeleton>(
+        std::vector<runtime::animation::skeleton_joint>{{.name = "bone"}});
+    runtime::animation::joint_track track;
+    track.joint = 0;
+    track.translation.keys = {{.time = 0.0f, .value = core::math::vec3{1.0f, 0.0f, 0.0f}},
+                              {.time = 1.0f, .value = core::math::vec3{1.0f, 0.0f, 0.0f}}};
+    auto clip = std::make_shared<const runtime::animation::animation_clip>(
+        "hold", std::vector<runtime::animation::joint_track>{track});
+    dancer.add_component(runtime::animator_component{std::move(skeleton), {std::move(clip)}});
+
+    const std::string path = fixture.directory
+                                 .write_file("dancer.lua", R"(
+local dancer = { properties = { heard = 0, layer = "", state = "", previous = "", inside = "" } }
+function dancer:on_start()
+    local animator = self.node:get_component("animator")
+    animator:set_graph([[)" + graph + R"(]])
+    animator:set_trigger("jump")
+end
+function dancer:on_animation_state(layer, state, previous)
+    self.heard = self.heard + 1
+    self.layer = layer
+    self.state = state
+    self.previous = previous
+    self.inside = self.node:get_component("animator"):state(layer)
+end
+return dancer
+)")
+                                 .string();
+    runtime::lua_behavior* script = runtime::add_behavior<runtime::lua_behavior>(dancer, *fixture.engine.scripts, path);
+    REQUIRE(script != nullptr);
+
+    fixture.frame();
+    CHECK(number(*script, "heard") == 0.0f);
+
+    runtime::advance_animators(
+        *fixture.engine.scenes, fixture.engine.jobs.get(), fixture.engine.events.get(), 1.0 / 64.0);
+    CHECK_FALSE(script->has_failed());
+    CHECK(number(*script, "heard") == 1.0f);
+    CHECK(text(*script, "layer") == "base");
+    CHECK(text(*script, "state") == "air");
+    CHECK(text(*script, "previous") == "idle");
+    CHECK(text(*script, "inside") == "air");
+
+    runtime::advance_animators(
+        *fixture.engine.scenes, fixture.engine.jobs.get(), fixture.engine.events.get(), 1.0 / 64.0);
+    CHECK(number(*script, "heard") == 1.0f);
 }
 
 TEST_CASE("lua: a mesh handle reports its morph targets and refuses a target the mesh lacks")
