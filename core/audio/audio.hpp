@@ -278,6 +278,33 @@ namespace core
         /** @brief The gain ducking applied to bus @p bus in the last block the mix rendered: 1 when not ducked. */
         float bus_duck_gain(audio_bus_id bus) const noexcept;
 
+        // --- Snapshots ---------------------------------------------------
+
+        /** @brief Every bus's volume and mute as they are now. */
+        audio_snapshot capture_snapshot() const;
+
+        /**
+         * @brief Blends the buses @p snapshot names to its volumes over
+         *        @p blend_seconds of real time, a step each @ref update (at
+         *        once for 0). A bus it unmutes is unmuted as the blend starts
+         *        and one it mutes is muted as it ends. A blend started while
+         *        another runs takes over from where that one got to; setting a
+         *        bus's volume or mute by hand ends the blend for that bus.
+         */
+        void apply_snapshot(const audio_snapshot& snapshot, double blend_seconds);
+
+        /** @brief Keeps @p snapshot under @p name, replacing one of that name. */
+        void define_snapshot(std::string name, audio_snapshot snapshot);
+
+        /** @brief The snapshot kept under @p name, or null. */
+        const audio_snapshot* find_snapshot(std::string_view name) const noexcept;
+
+        /** @brief @ref apply_snapshot of the snapshot kept under @p name; false (and nothing applied) when none is. */
+        bool apply_snapshot(std::string_view name, double blend_seconds);
+
+        /** @brief Whether a snapshot blend is still moving some bus. */
+        bool snapshot_blending() const noexcept;
+
         // --- Listener arbitration --------------------------------------
         //
         // Mirrors camera arbitration in spirit (rendering_engine/camera/
@@ -395,13 +422,19 @@ namespace core
             std::shared_ptr<audio_stream> stream;
         };
 
-        // The main thread's record of one bus.
+        // The main thread's record of one bus, and the snapshot blend moving
+        // it: from a volume to one, a fraction of the way there so far, and
+        // the mute to take at the end.
         struct bus_record
         {
             std::string name;
             audio_bus_id parent{audio_buses::none};
             float volume{1.0f};
             bool muted{false};
+            bool blending{false};
+            float blend_from{1.0f};
+            float blend_to{1.0f};
+            bool blend_mute{false};
         };
 
         struct listener_record
@@ -536,6 +569,11 @@ namespace core
         // The mix's buses as the main thread's records describe them; the
         // mix is the main thread's when this runs.
         void reset_mixer_buses() noexcept;
+        // Main thread: moves every blending bus by @p delta_seconds.
+        void step_snapshot_blend(double delta_seconds);
+        // Main thread: posts bus @p bus's volume or mute as its record holds it.
+        void post_bus_volume(audio_bus_id bus);
+        void post_bus_muted(audio_bus_id bus);
         // Main thread: whether @p bus names a bus.
         bool valid_bus(audio_bus_id bus) const noexcept;
         // Mixes @p frame_count frames of streamed voice @p v (slot @p index)
@@ -561,6 +599,10 @@ namespace core
         std::vector<bus_record> m_buses;
         // The ducking rules by slot; a slot's id is its index plus 1.
         std::array<bool, k_max_ducks> m_ducks{};
+        std::unordered_map<std::string, audio_snapshot> m_snapshots;
+        // The snapshot blend: its length and how far it has run, in seconds.
+        double m_blend_seconds{0.0};
+        double m_blend_elapsed{0.0};
         bool m_available{false};
         bool m_voice_cap_warned{false};
         bool m_overflow_warned{false};
