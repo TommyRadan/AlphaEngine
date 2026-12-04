@@ -18,6 +18,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/brdf.hlsli
     include/constants.hlsli
     include/coordinates.hlsli
+    include/decals.hlsli
     include/depth_utils.hlsli
     include/fog.hlsli
     include/fullscreen.hlsli
@@ -46,6 +47,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/bloom_blur.hlsl
     passes/bloom_composite.hlsl
     passes/bloom_threshold.hlsl
+    passes/decal_atlas.hlsl
     passes/depth_pyramid_copy.hlsl
     passes/depth_pyramid_reduce.hlsl
     passes/editor_grid.hlsl

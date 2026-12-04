@@ -4,6 +4,7 @@
 #include <rendering_engine/passes/light_cluster_pass.hpp>
 
 #include <algorithm>
+#include <bit>
 
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
@@ -36,12 +37,15 @@ namespace rendering_engine
 
     // What the pass keeps for one view: the grid's parameters (rewritten
     // every frame), the lights' bounding spheres (as far as this frame's
-    // lights reach), the two lists the dispatch writes, and the group over
+    // lights reach), the decal records (sized for the decals the view drew
+    // so far), the lists the dispatch writes (the light and decal index
+    // list sized for that many decals per cluster), and the group over
     // them; and the last parameters built from a camera, written again on a
     // frame without one.
     struct light_cluster_pass::view_state final : pass_view_state
     {
-        explicit view_state(const light_cluster_pass& owner) : device(owner.m_device)
+        explicit view_state(const light_cluster_pass& owner)
+            : device(owner.m_device), lights_per_cluster(owner.m_lights_per_cluster)
         {
             auto& gpu = *device;
             params = make_buffer(gpu,
@@ -55,16 +59,10 @@ namespace rendering_engine
                                  gpu::buffer_usage_hint::dynamic_data,
                                  "light cluster bounds");
             clusters = make_buffer(gpu,
-                                   static_cast<size_t>(light_cluster_count) * 2 * sizeof(uint32_t),
+                                   static_cast<size_t>(light_cluster_count) * 4 * sizeof(uint32_t),
                                    gpu::buffer_usage_storage,
                                    gpu::buffer_usage_hint::static_data,
                                    "light clusters");
-            indices =
-                make_buffer(gpu,
-                            static_cast<size_t>(light_cluster_count) * owner.m_lights_per_cluster * sizeof(uint32_t),
-                            gpu::buffer_usage_storage,
-                            gpu::buffer_usage_hint::static_data,
-                            "light cluster indices");
             probe_clusters = make_buffer(gpu,
                                          static_cast<size_t>(light_cluster_count) * 2 * sizeof(uint32_t),
                                          gpu::buffer_usage_storage,
@@ -76,6 +74,48 @@ namespace rendering_engine
                                         gpu::buffer_usage_storage,
                                         gpu::buffer_usage_hint::static_data,
                                         "reflection probe cluster indices");
+            reserve_decals(1, 1);
+        }
+
+        // Grows the decal records to hold @p records and the index list to
+        // @p per_cluster decals per cluster past every cluster's lights,
+        // each to the next power of two; true when a buffer was replaced,
+        // so the group is built again. The buffers a frame in flight reads
+        // are released once it retires.
+        bool reserve_decals(uint32_t records, uint32_t per_cluster)
+        {
+            auto& gpu = *device;
+            bool replaced = false;
+            if (records > decal_capacity)
+            {
+                if (decals.valid())
+                {
+                    gpu.destroy(decals);
+                }
+                decal_capacity = std::bit_ceil(records);
+                decals = make_buffer(gpu,
+                                     static_cast<size_t>(decal_capacity) * sizeof(gpu_decal),
+                                     gpu::buffer_usage_storage,
+                                     gpu::buffer_usage_hint::dynamic_data,
+                                     "decals");
+                replaced = true;
+            }
+            if (per_cluster > decals_per_cluster)
+            {
+                if (indices.valid())
+                {
+                    gpu.destroy(indices);
+                }
+                decals_per_cluster = std::bit_ceil(per_cluster);
+                indices = make_buffer(gpu,
+                                      static_cast<size_t>(light_cluster_count) *
+                                          (lights_per_cluster + decals_per_cluster) * sizeof(uint32_t),
+                                      gpu::buffer_usage_storage,
+                                      gpu::buffer_usage_hint::static_data,
+                                      "light cluster indices");
+                replaced = true;
+            }
+            return replaced;
         }
 
         // Builds the group over the view's buffers and @p probes, the
@@ -111,6 +151,8 @@ namespace rendering_engine
                 gpu::shader_bindings::reflection_probe_clusters, gpu::binding_kind::storage_buffer, probe_clusters));
             group_descriptor.entries.push_back(buffer_slot(
                 gpu::shader_bindings::reflection_probe_indices, gpu::binding_kind::storage_buffer, probe_indices));
+            group_descriptor.entries.push_back(
+                buffer_slot(gpu::shader_bindings::decals, gpu::binding_kind::storage_buffer, decals));
             bind_group = gpu.create_bind_group(group_descriptor);
             bound_probes = probes;
         }
@@ -121,7 +163,7 @@ namespace rendering_engine
             {
                 device->destroy(bind_group);
             }
-            for (gpu::buffer buffer : {params, bounds, clusters, indices, probe_clusters, probe_indices})
+            for (gpu::buffer buffer : {params, bounds, clusters, indices, probe_clusters, probe_indices, decals})
             {
                 if (buffer.valid())
                 {
@@ -140,15 +182,20 @@ namespace rendering_engine
         gpu::buffer indices{};
         gpu::buffer probe_clusters{};
         gpu::buffer probe_indices{};
+        gpu::buffer decals{};
+        uint32_t lights_per_cluster{1};
+        uint32_t decal_capacity{0};
+        uint32_t decals_per_cluster{0};
         gpu::bind_group bind_group{};
         // The probe records the group was built over.
         gpu::buffer bound_probes{};
         gpu_light_cluster_params last_params{};
     };
 
-    light_cluster_pass::light_cluster_pass(gpu::device& device, uint32_t local_light_budget)
+    light_cluster_pass::light_cluster_pass(gpu::device& device, uint32_t local_light_budget, uint32_t decal_budget)
         : m_device(&device), m_local_light_budget(std::max(local_light_budget, 1u)),
-          m_lights_per_cluster(std::min(m_local_light_budget, max_lights_per_cluster))
+          m_lights_per_cluster(std::min(m_local_light_budget, max_lights_per_cluster)),
+          m_decal_budget(std::clamp(decal_budget, 1u, max_decal_budget))
     {
         auto& gpu = *m_device;
 
@@ -179,6 +226,8 @@ namespace rendering_engine
             compute_entry(gpu::shader_bindings::reflection_probe_clusters, gpu::binding_kind::storage_buffer));
         layout_descriptor.entries.push_back(
             compute_entry(gpu::shader_bindings::reflection_probe_indices, gpu::binding_kind::storage_buffer));
+        layout_descriptor.entries.push_back(
+            compute_entry(gpu::shader_bindings::decals, gpu::binding_kind::storage_buffer));
         m_layout = gpu.create_bind_group_layout(layout_descriptor);
 
         // The records bound on a view no renderer publishes probes to: one
@@ -226,7 +275,24 @@ namespace rendering_engine
         const reflection_probe_data* probes = ctx.resources->find(frame_resources::reflection_probes);
         const gpu::buffer probe_records = probes != nullptr && probes->probes.valid() ? probes->probes : m_no_probes;
         const uint32_t probe_count = probes != nullptr ? probes->count : 0u;
-        if (!state.bind_group.valid() || state.bound_probes != probe_records)
+
+        // The decal records in blend order, as far as the budget reaches,
+        // in buffers grown to hold them and every one of them per cluster,
+        // up to the per-cluster cap.
+        m_decals.clear();
+        if (ctx.selected_decals != nullptr)
+        {
+            pack_decals(*ctx.selected_decals, m_decals);
+        }
+        const auto decal_count = static_cast<uint32_t>(std::min<size_t>(m_decals.size(), m_decal_budget));
+        const bool decals_replaced =
+            state.reserve_decals(std::max(decal_count, 1u), std::clamp(decal_count, 1u, max_decals_per_cluster));
+        if (decal_count != 0)
+        {
+            gpu.write_buffer(state.decals, m_decals.data(), decal_count * sizeof(gpu_decal));
+        }
+
+        if (!state.bind_group.valid() || state.bound_probes != probe_records || decals_replaced)
         {
             state.build_group(*this, probe_records);
         }
@@ -254,8 +320,10 @@ namespace rendering_engine
         else
         {
             state.last_params.info[0] = light_count;
+            state.last_params.grid[3] = m_lights_per_cluster;
         }
         state.last_params.info[2] = probe_count;
+        state.last_params.info[3] = pack_decal_cluster_info(decal_count, state.decals_per_cluster);
         gpu.write_buffer(state.params, &state.last_params, sizeof(gpu_light_cluster_params));
 
         light_cluster_data clusters{};
@@ -265,6 +333,8 @@ namespace rendering_engine
         clusters.light_count = light_count;
         clusters.probe_clusters = state.probe_clusters;
         clusters.probe_indices = state.probe_indices;
+        clusters.decals = state.decals;
+        clusters.decal_count = decal_count;
         ctx.resources->publish(frame_resources::light_clusters, clusters);
     }
 

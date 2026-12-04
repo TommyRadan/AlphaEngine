@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <core/math/vec4.hpp>
+#include <rendering_engine/decals/packed_decals.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/lighting/light_clusters.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
@@ -16,7 +17,8 @@ namespace rendering_engine
 {
     /**
      * @brief The view's light clusters, assigned on the GPU every frame
-     *        (clustered forward lighting; see @c lighting/light_clusters.hpp).
+     *        (clustered forward lighting; see @c lighting/light_clusters.hpp),
+     *        with the view's decals binned into the same clusters.
      *
      * A compute pass at the head of the scene stage. Its @ref prepare
      * writes the cluster grid's parameters for the active camera (its view
@@ -25,15 +27,23 @@ namespace rendering_engine
      * scene pass packs them: the points, then the spots); its @ref record
      * dispatches @c shaders/passes/light_clusters.hlsl, one
      * invocation per cluster, which lists every light whose sphere meets
-     * the cluster's view-space box. It publishes the parameters and the
-     * two lists as @ref frame_resources::light_clusters, which the scene
-     * pass binds in its per-frame group so the lit materials loop over
-     * their fragment's cluster only.
+     * the cluster's view-space box. The same prepare packs the view's
+     * decals (@ref frame_context::selected_decals, in blend order) into
+     * @ref gpu_decal records, and the same invocation lists every decal
+     * whose box, bounded in view space, meets the cluster's
+     * (@c decals/packed_decals.hpp), in the same index list past every
+     * cluster's lights. It publishes the parameters, the lists and the
+     * decal records as @ref frame_resources::light_clusters, which the
+     * scene pass binds in its per-frame group so the lit materials loop
+     * over their fragment's cluster only.
      *
      * The buffers are the view's: one set per view, sized for
      * @ref light_cluster_count clusters of up to
      * min(@ref max_lights_per_cluster, the local light budget) lights
-     * each. The pass declares itself async compute, so while async compute
+     * each, and the decals the view draws: the decal records and the decal
+     * share of the index list grow, to the next power of two, with them, up
+     * to the decal budget and @ref max_decals_per_cluster per cluster. The
+     * pass declares itself async compute, so while async compute
      * is on the frame graph records it into an async compute encoder of its
      * own, which overlaps the shadow passes and the depth pre-pass, and the
      * scene pass's submission waits for it; the end of that encoder returns
@@ -48,8 +58,10 @@ namespace rendering_engine
     {
         // @p local_light_budget is the most local lights a view selects
         // (@c graphics_settings::local_light_budget), which sizes the
-        // bounds buffer and the per-cluster capacity.
-        light_cluster_pass(gpu::device& device, uint32_t local_light_budget);
+        // bounds buffer and the per-cluster capacity; @p decal_budget is the
+        // most decals a view draws (@c graphics_settings::decal_budget),
+        // which caps the decal buffers.
+        light_cluster_pass(gpu::device& device, uint32_t local_light_budget, uint32_t decal_budget);
         ~light_cluster_pass() override;
 
         light_cluster_pass(const light_cluster_pass&) = delete;
@@ -81,6 +93,7 @@ namespace rendering_engine
 
         uint32_t m_local_light_budget{1};
         uint32_t m_lights_per_cluster{1};
+        uint32_t m_decal_budget{1};
 
         gpu::shader_module m_shader{};
         gpu::bind_group_layout m_layout{};
@@ -94,7 +107,8 @@ namespace rendering_engine
         // The group of the view this pass records, picked by prepare().
         gpu::bind_group m_bind_group{};
 
-        // Scratch for the bounds, reused across frames.
+        // Scratch for the bounds and the decal records, reused across frames.
         std::vector<core::math::vec4> m_bound_spheres;
+        std::vector<gpu_decal> m_decals;
     };
 } // namespace rendering_engine

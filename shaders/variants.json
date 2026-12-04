@@ -34,6 +34,7 @@
     {"path": "passes/bloom_blur.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/bloom_composite.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/bloom_threshold.hlsl", "stage": "fragment", "defines": []},
+    {"path": "passes/decal_atlas.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/depth_pyramid_copy.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/depth_pyramid_reduce.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/editor_grid.hlsl", "stage": "fragment", "defines": [["GRID_FADE_DISTANCE", "100.000000"]]},

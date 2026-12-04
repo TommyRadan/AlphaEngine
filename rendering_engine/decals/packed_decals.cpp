@@ -3,10 +3,16 @@
 
 #include <rendering_engine/decals/packed_decals.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace rendering_engine
 {
+    uint32_t pack_decal_cluster_info(uint32_t count, uint32_t per_cluster) noexcept
+    {
+        return std::min(count, 0xFFFFu) | (std::min(per_cluster, max_decals_per_cluster) << 16);
+    }
+
     gpu_decal pack_decal(const selected_decal& selected) noexcept
     {
         const frame_decal& decal = *selected.decal;

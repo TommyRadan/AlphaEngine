@@ -10,6 +10,8 @@
 
 #include <core/math/math.hpp>
 #include <rendering_engine/decals/decal.hpp>
+#include <rendering_engine/decals/decal_atlas.hpp>
+#include <rendering_engine/decals/decal_atlas_layers.hpp>
 #include <rendering_engine/decals/decal_selection.hpp>
 #include <rendering_engine/decals/packed_decals.hpp>
 #include <rendering_engine/lighting/light_clusters.hpp>
@@ -187,6 +189,16 @@ TEST_CASE("decals: overlapping decals share a cluster in blend order, up to its 
     CHECK(listed == std::vector<uint32_t>{0});
 }
 
+TEST_CASE("decals: the cluster grid carries the decal count and the per-cluster capacity in one word")
+{
+    const uint32_t info = rendering_engine::pack_decal_cluster_info(107, 128);
+    CHECK((info & 0xFFFFu) == 107u);
+    CHECK((info >> 16) == 128u);
+    // The capacity is held to what a cluster lists, the count to 16 bits.
+    CHECK((rendering_engine::pack_decal_cluster_info(3, 1000) >> 16) == rendering_engine::max_decals_per_cluster);
+    CHECK((rendering_engine::pack_decal_cluster_info(70000, 1) & 0xFFFFu) == 0xFFFFu);
+}
+
 TEST_CASE("decals: a view blends its decals by sort order, then creation order")
 {
     std::vector<decal_proxy> proxies = {decal_at(math::vec3{5.0f, 0.0f, 0.0f}),
@@ -302,4 +314,52 @@ TEST_CASE("decals: the render world draws its active, enabled decals in creation
     world.destroy_decal(second);
     world.destroy_decal(third);
     CHECK(world.decals().empty());
+}
+
+TEST_CASE("decals: the atlas gives each set of maps a layer and draws it again when a map changes")
+{
+    rendering_engine::decal_atlas_layers layers;
+    const int albedo = 0;
+    const int normal = 0;
+    const rendering_engine::decal_atlas_key first{{&albedo, nullptr, nullptr}};
+    const rendering_engine::decal_atlas_key second{{&albedo, &normal, nullptr}};
+    std::vector<uint32_t> dirty;
+
+    CHECK(layers.acquire(first, {1, 0, 0}, 1) == 0u);
+    CHECK(layers.acquire(second, {1, 4, 0}, 1) == 1u);
+    // The same set shares its layer.
+    CHECK(layers.acquire(first, {1, 0, 0}, 1) == 0u);
+    CHECK(layers.layer_count() == 2u);
+    layers.take_dirty(dirty);
+    CHECK(dirty == std::vector<uint32_t>{0, 1});
+    layers.take_dirty(dirty);
+    CHECK(dirty.empty());
+
+    // A map that reports another version is drawn again.
+    CHECK(layers.acquire(second, {1, 5, 0}, 2) == 1u);
+    layers.take_dirty(dirty);
+    CHECK(dirty == std::vector<uint32_t>{1});
+
+    // An idle layer is freed and its number given to the next new set.
+    std::vector<uint32_t> freed;
+    layers.retire(1 + rendering_engine::decal_atlas::idle_frames, rendering_engine::decal_atlas::idle_frames, freed);
+    CHECK(freed.empty());
+    layers.acquire(second, {1, 5, 0}, 200);
+    layers.retire(200, 10, freed);
+    CHECK(freed == std::vector<uint32_t>{0});
+    CHECK(layers.live_count() == 1u);
+    CHECK(layers.layer_count() == 2u);
+    const rendering_engine::decal_atlas_key third{{nullptr, &normal, nullptr}};
+    CHECK(layers.acquire(third, {0, 5, 0}, 201) == 0u);
+    CHECK(layers.key(0) == third);
+
+    // A new atlas draws every live layer.
+    layers.take_dirty(dirty);
+    layers.mark_all_dirty();
+    layers.take_dirty(dirty);
+    CHECK(dirty == std::vector<uint32_t>{0, 1});
+
+    // The trailing free layers drop off the count.
+    layers.retire(1000, 10, freed);
+    CHECK(layers.layer_count() == 0u);
 }
