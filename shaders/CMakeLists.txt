@@ -64,6 +64,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/instance_cull.hlsl
     passes/light_cluster_heatmap.hlsl
     passes/light_clusters.hlsl
+    passes/morph.hlsl
     passes/motion_blur.hlsl
     passes/object_velocity.hlsl
     passes/shadow.hlsl

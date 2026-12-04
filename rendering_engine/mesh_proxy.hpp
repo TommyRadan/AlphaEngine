@@ -4,7 +4,7 @@
 /**
  * @file mesh_proxy.hpp
  * @brief The renderer's copy of one drawn mesh: what it draws, where, and the
- *        instance and joint data captured for it.
+ *        instance, joint and morph-weight data captured for it.
  */
 
 #pragma once
@@ -138,7 +138,8 @@ namespace rendering_engine
      * description (@ref render_world::set_mesh_source), the placement
      * (@ref render_world::set_mesh_world, which keeps @ref normal,
      * @ref mirrored and @ref world_bounds consistent with @ref world), the
-     * visibility, the instance snapshot and the joint palette. The passes
+     * visibility, the instance snapshot, the joint palette and the morph
+     * weights (@ref render_world::set_mesh_morph_weights). The passes
      * build their draws from it and nothing else.
      */
     struct mesh_proxy
@@ -185,6 +186,13 @@ namespace rendering_engine
         // matrix per joint, and a stamp that advances with every write.
         std::vector<core::math::mat4> joints;
         uint64_t joints_revision{0};
+
+        // The weights the geometry's morph targets are blended with before
+        // it is drawn (morph_deformer.hpp), one per target in target order,
+        // a missing one counting as 0, and a stamp that advances with every
+        // write. Ignored for geometry without targets.
+        std::vector<float> morph_weights;
+        uint64_t morph_revision{0};
 
         // The motion history the velocity pass reprojects through: the
         // world matrix and the joint palette (with the stamp of the palette

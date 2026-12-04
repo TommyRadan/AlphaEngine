@@ -23,6 +23,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/mesh_lod.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/morph_deformer.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 
@@ -31,7 +32,8 @@ namespace rendering_engine
     namespace gpu
     {
         struct device;
-    }
+        struct command_encoder;
+    } // namespace gpu
 
     struct render_world;
 
@@ -127,9 +129,16 @@ namespace rendering_engine
      * its transforms travel in its per-instance stream.
      *
      * The per-proxy resources — an instanced proxy's per-instance stream
-     * and indirect record — are brought up to date from the proxy here, once
-     * per frame, so no pass writes GPU memory while it builds its draws, and
-     * are released once their proxy is gone.
+     * and indirect record, and a morphed proxy's vertex stream — are brought
+     * up to date from the proxy here, once per frame, so no pass writes GPU
+     * memory while it builds its draws, and are released once their proxy is
+     * gone.
+     *
+     * A proxy whose geometry has morph targets draws, while a weight moves
+     * one, from the stream its @ref morph_deformer blends them into
+     * (@ref draw_item::vertex_buffer names it), which @ref record_morphs
+     * writes before any pass draws; one at rest draws its geometry's own
+     * buffer.
      */
     class ALPHA_API mesh_draw_builder
     {
@@ -163,6 +172,13 @@ namespace rendering_engine
         {
             return m_overlay_draws;
         }
+
+        /**
+         * @brief Records the morph pass of this frame's draws (see
+         *        @ref morph_deformer) into @p encoder: the renderer calls it
+         *        once per frame after @ref build, before any pass records.
+         */
+        void record_morphs(gpu::command_encoder& encoder);
 
         /** @brief Releases every per-proxy resource on @p device. */
         void release(gpu::device& device);
@@ -237,5 +253,8 @@ namespace rendering_engine
         std::size_t m_joints_capacity{0};
         gpu::bind_group_layout m_draw_layout{};
         gpu::bind_group m_draw_group{};
+
+        // The morphed proxies' vertex streams and the pass that writes them.
+        morph_deformer m_morphs;
     };
 } // namespace rendering_engine
