@@ -172,14 +172,18 @@ jobs:
   # ---------------------------------------------------------------------------
   # build-linux: compile the engine's default build (every module library,
   # alpha_cook and alpha_shaderc) and the unit tests (alpha_tests) with GCC
-  # and with Clang + libc++ on Linux, then run the unit tests, which need
-  # no window or GPU. The distribution's Vulkan package has no DXC, so
-  # CMake fetches the pinned release cmake/dxc.cmake names, as in every
-  # Linux job. Nothing runs on a GPU here: the samples and consumer jobs
-  # below run games built on the engine, so this job proves that the tree
-  # compiles, links and passes its unit tests on both Linux toolchains.
-  # Every build job configures with ALPHAENGINE_WARNINGS_AS_ERRORS, so a
-  # compiler warning in first-party code fails it.
+  # in Release and with Clang + libc++ in Debug on Linux, then run the unit
+  # tests, which need no window or GPU. The GCC leg is the one Linux run of
+  # the unit tests from an optimised build (with link-time optimisation),
+  # where the optimiser can fold a test's constant inputs at compile time;
+  # the tests job below runs them from a GCC Debug build. The
+  # distribution's Vulkan package has no DXC, so CMake fetches the pinned
+  # release cmake/dxc.cmake names, as in every Linux job. Nothing runs on
+  # a GPU here: the samples and consumer jobs below run games built on the
+  # engine, so this job proves that the tree compiles, links and passes its
+  # unit tests on both Linux toolchains. Every build job configures with
+  # ALPHAENGINE_WARNINGS_AS_ERRORS, so a compiler warning in first-party
+  # code fails it.
   # ---------------------------------------------------------------------------
   build-linux:
     name: build (linux-${{ matrix.compiler }})
@@ -191,10 +195,12 @@ jobs:
           - compiler: gcc
             cc: gcc
             cxx: g++
+            build_type: Release
             cmake_args: ""
           - compiler: clang
             cc: clang
             cxx: clang++
+            build_type: Debug
             # CMakeLists.txt puts the engine's targets on libc++ but leaves
             # the fetched C++ dependencies (Jolt, ImGui) on the default
             # libstdc++, and a libc++ TU cannot link a libstdc++ library
@@ -239,22 +245,22 @@ jobs:
           key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: fetchcontent-${{ runner.os }}-
 
-      # Keyed on compiler and configuration (this job is always a Debug
-      # build) so the two matrix legs, which compile different object
-      # files from the same sources (GCC vs. Clang + libc++), never share
-      # or overwrite each other's cache entry.
+      # Keyed on compiler and configuration so the two matrix legs, which
+      # compile different object files from the same sources (GCC in
+      # Release vs. Clang + libc++ in Debug), never share or overwrite each
+      # other's cache entry.
       - name: Cache ccache
         uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-linux-${{ matrix.compiler }}-debug-${{ github.sha }}
-          restore-keys: ccache-linux-${{ matrix.compiler }}-debug-
+          key: ccache-linux-${{ matrix.compiler }}-${{ matrix.build_type }}-${{ github.sha }}
+          restore-keys: ccache-linux-${{ matrix.compiler }}-${{ matrix.build_type }}-
 
       - name: Configure
         run: |
           cmake -S . -B build \
             -G Ninja \
-            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DCMAKE_C_COMPILER=${{ matrix.cc }} \
             -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
