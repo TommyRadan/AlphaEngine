@@ -215,6 +215,50 @@ namespace rendering_engine
     }
 
     /**
+     * @brief Runtime-tunable screen-space reflections
+     *        (@ref post_settings::screen_space_reflections).
+     *
+     * A lit material traces each fragment's reflection through the view's
+     * previous frame, against the depth that frame left, and takes the
+     * colour it finds there in place of the reflection probes' and the
+     * environment's specular, blending back to them where the trace misses,
+     * leaves the screen or the surface is too rough
+     * (@ref screen_space_reflection_pass). Off by default, so the passes
+     * stay in the list but dispatch nothing and the image is exactly what
+     * it was without them.
+     */
+    struct screen_space_reflection_settings
+    {
+        bool enabled{false};
+
+        /// The world-space length of the traced reflection.
+        float max_distance{30.0f};
+
+        /// How far behind the depth it meets a ray may pass and still hit
+        /// it, in world units: the thickness every surface is taken to have.
+        float thickness{0.1f};
+
+        /// The perceptual roughness from which a surface keeps the probes'
+        /// reflection alone; screen-space reflections fade out below it.
+        float max_roughness{0.5f};
+
+        /// The most steps of the trace through the depth pyramid.
+        int max_steps{64};
+
+        constexpr bool operator==(const screen_space_reflection_settings& other) const noexcept = default;
+    };
+
+    /**
+     * @brief Whether @p settings make the screen-space reflections run at
+     *        all: enabled, with a positive distance, roughness and step count.
+     */
+    inline bool screen_space_reflection_active(const screen_space_reflection_settings& settings)
+    {
+        return settings.enabled && settings.max_distance > 0.0f && settings.max_roughness > 0.0f &&
+               settings.max_steps > 0;
+    }
+
+    /**
      * @brief Runtime-tunable colour grading (@ref post_settings::grading).
      *
      * @ref tonemap_pass applies a lookup table to the display-referred
@@ -353,6 +397,9 @@ namespace rendering_engine
         /// camera's own (@c camera::set_ambient_occlusion) replaces it for
         /// its view.
         ambient_occlusion_settings ambient_occlusion{};
+
+        /// The screen-space reflections the lit materials trace.
+        screen_space_reflection_settings screen_space_reflections{};
 
         volumetric_fog_settings volumetric{};
         motion_blur_settings motion_blur{};
