@@ -24,7 +24,7 @@
  * @ref importer_for); @c settings are that importer's import settings,
  * starting at its defaults (@ref default_import_settings) and edited by
  * hand: a texture's colour space, mip generation and compression, a
- * model's scale. They are carried as data for the cook step, which turns
+ * model's scale, an audio asset's cooked format. They are carried as data for the cook step, which turns
  * a source asset into its runtime form; loading a source asset directly
  * does not read them. @c source_hash is the 64-bit FNV-1a digest of the
  * asset file's bytes, as 16 lowercase hex digits, which is what tells a
@@ -123,7 +123,7 @@ namespace assets
      * By extension, ignoring case: @c texture (.png .jpg .jpeg .tga .bmp
      * .ktx2), @c model (.gltf .glb), @c scene (.scene.json), @c prefab
      * (.prefab.json), @c ui (.ui.json, a UI document), @c script (.lua),
-     * @c audio (.wav .ogg .mp3 .flac), @c font (.ttf .otf), @c shader
+     * @c audio (.wav .ogg .opus .mp3 .flac), @c font (.ttf .otf), @c shader
      * (.hlsl .hlsli).
      */
     ALPHA_API std::string importer_for(std::string_view file_name);
@@ -131,8 +131,9 @@ namespace assets
     /**
      * @brief The import settings a new meta starts with for @p importer: a
      *        texture's @c color_space (@c "srgb"), @c mipmaps (true) and
-     *        @c compression (@c "none"); a model's @c scale (1); an empty
-     *        object for the rest.
+     *        @c compression (@c "none"); a model's @c scale (1); an audio
+     *        asset's @c format (@c "source", copied as it is; see
+     *        assets/cook.hpp); an empty object for the rest.
      */
     ALPHA_API nlohmann::json default_import_settings(std::string_view importer);
 
