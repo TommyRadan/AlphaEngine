@@ -388,7 +388,9 @@ namespace rendering_engine
          * surface once (see @ref depth_prepass). Seeded in @ref init from
          * @c rendering_engine::graphics_settings::depth_prepass (off by default). The
          * pass itself is always registered, so this never rebuilds the
-         * list.
+         * list. A view whose ambient occlusion is active
+         * (@c post_settings::ambient_occlusion) runs the pre-pass while this
+         * is off as well.
          */
         void set_depth_prepass(bool enabled);
 

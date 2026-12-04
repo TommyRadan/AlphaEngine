@@ -320,6 +320,11 @@ namespace rendering_engine
         // the scene pass then loads that depth instead of clearing it.
         inline constexpr resource_key<gpu::render_target> depth_prepass{"depth_prepass"};
 
+        // The ambient occlusion pass's full-resolution result (visibility in
+        // r, the view depth it was computed at in g), published on a frame
+        // it runs; the scene pass binds it for the lit materials.
+        inline constexpr resource_key<gpu::texture> ambient_occlusion{"ambient_occlusion"};
+
         // The light cluster pass's lists, which the scene pass binds.
         inline constexpr resource_key<light_cluster_data> light_clusters{"light_clusters"};
 
