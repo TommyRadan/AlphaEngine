@@ -50,6 +50,7 @@
 #include <runtime/components/audio_source_component.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
+#include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #endif
 
@@ -245,6 +246,32 @@ namespace
             return component_of<runtime::rigidbody_component>(owner, "rigidbody");
         }
     };
+
+    struct character_controller_ref
+    {
+        node_ref owner;
+
+        runtime::character_controller_component& resolve() const
+        {
+            return component_of<runtime::character_controller_component>(owner, "character controller");
+        }
+    };
+
+    const char* ground_state_name(runtime::physics::ground_state state)
+    {
+        switch (state)
+        {
+        case runtime::physics::ground_state::on_ground:
+            return "on_ground";
+        case runtime::physics::ground_state::on_steep_ground:
+            return "on_steep_ground";
+        case runtime::physics::ground_state::not_supported:
+            return "not_supported";
+        case runtime::physics::ground_state::in_air:
+            break;
+        }
+        return "in_air";
+    }
 #endif
 
 #if ALPHA_WITH_AUDIO
@@ -395,6 +422,57 @@ namespace
             [](const rigidbody_ref& self, const math::vec3& impulse) { self.resolve().add_angular_impulse(impulse); });
         type["wake_up"] = runtime::scripting::function_member(
             type.lua_state(), [](const rigidbody_ref& self) { self.resolve().wake_up(); });
+    }
+
+    // A float setting of the character controller as a read-write property.
+    template<typename Get, typename Set>
+    auto character_setting(Get get, Set set)
+    {
+        return sol::property([get](const character_controller_ref& self) { return (self.resolve().*get)(); },
+                             [set](const character_controller_ref& self, float value)
+                             { (self.resolve().*set)(value); });
+    }
+
+    void bind_character_controller(sol::table& types)
+    {
+        using character = runtime::character_controller_component;
+        sol::usertype<character_controller_ref> type =
+            types.new_usertype<character_controller_ref>("character_controller", sol::no_constructor);
+        type["radius"] = character_setting(&character::radius, &character::set_radius);
+        type["height"] = character_setting(&character::height, &character::set_height);
+        type["max_slope_angle"] = character_setting(&character::max_slope_angle, &character::set_max_slope_angle);
+        type["step_height"] = character_setting(&character::step_height, &character::set_step_height);
+        type["gravity_scale"] = character_setting(&character::gravity_scale, &character::set_gravity_scale);
+        type["move_velocity"] = sol::property(
+            [](const character_controller_ref& self) { return self.resolve().move_velocity(); },
+            [](const character_controller_ref& self, const math::vec3& velocity) { self.resolve().move(velocity); });
+        type["velocity"] = sol::property([](const character_controller_ref& self) { return self.resolve().velocity(); },
+                                         [](const character_controller_ref& self, const math::vec3& velocity)
+                                         { self.resolve().set_velocity(velocity); });
+        type["grounded"] =
+            sol::readonly_property([](const character_controller_ref& self) { return self.resolve().is_grounded(); });
+        type["ground_state"] =
+            sol::readonly_property([](const character_controller_ref& self)
+                                   { return std::string{ground_state_name(self.resolve().ground_state())}; });
+        type["ground_normal"] =
+            sol::readonly_property([](const character_controller_ref& self) { return self.resolve().ground_normal(); });
+        type["ground_velocity"] = sol::readonly_property([](const character_controller_ref& self)
+                                                         { return self.resolve().ground_velocity(); });
+        type["ground_node"] = sol::readonly_property(
+            [](const character_controller_ref& self) -> sol::optional<node_ref>
+            {
+                runtime::node* ground = self.resolve().ground_node();
+                if (ground == nullptr)
+                {
+                    return sol::nullopt;
+                }
+                return make_node_ref(*ground);
+            });
+        type["move"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const character_controller_ref& self, const math::vec3& velocity) { self.resolve().move(velocity); });
+        type["jump"] = runtime::scripting::function_member(
+            type.lua_state(), [](const character_controller_ref& self, float speed) { self.resolve().jump(speed); });
     }
 #endif
 
@@ -593,6 +671,10 @@ namespace
         type["rigidbody"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::rigidbody_component, rigidbody_ref>(self); });
+        type["character_controller"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self)
+            { return component_ref<runtime::character_controller_component, character_controller_ref>(self); });
 #endif
 #if ALPHA_WITH_AUDIO
         type["audio_source"] = runtime::scripting::function_member(
@@ -980,6 +1062,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_camera(types);
 #if ALPHA_WITH_PHYSICS
     bind_rigidbody(types);
+    bind_character_controller(types);
 #endif
 #if ALPHA_WITH_AUDIO
     bind_audio_source(types);

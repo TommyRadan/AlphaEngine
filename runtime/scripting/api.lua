@@ -267,6 +267,8 @@ function node:light() end
 function node:camera() end
 ---@return rigidbody?
 function node:rigidbody() end
+---@return character_controller?
+function node:character_controller() end
 ---@return audio_source?
 function node:audio_source() end
 --- The self of the node's first scripted behaviour, or of the first running the script at path.
@@ -280,7 +282,8 @@ function node:scripts() end
 ---@param properties? table declared properties to set before it starts
 ---@return table
 function node:add_script(path, properties) end
---- Adds a component of a registered type ("light", "camera", "mesh", "rigidbody", "collider", ...).
+--- Adds a component of a registered type ("light", "camera", "mesh", "rigidbody", "collider",
+--- "character_controller", ...).
 ---@param type string
 ---@param fields? table registered fields to set before it attaches
 ---@return component
@@ -402,8 +405,9 @@ local component = {}
 ---@return boolean
 function component:valid() end
 -- A rigidbody component also has add_force(f), add_force_at(f, p), add_torque(t), add_impulse(i),
--- add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); an audio source play(),
--- stop() and is_playing().
+-- add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a character controller
+-- move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); an audio source play(), stop()
+-- and is_playing().
 
 ---@class light
 ---@field kind "ambient"|"directional"|"point"|"spot" read only
@@ -448,6 +452,27 @@ function rigidbody:add_impulse_at(impulse, point) end
 ---@param impulse vec3
 function rigidbody:add_angular_impulse(impulse) end
 function rigidbody:wake_up() end
+
+---@class character_controller
+---@field radius number
+---@field height number
+---@field max_slope_angle number degrees
+---@field step_height number
+---@field gravity_scale number
+---@field move_velocity vec3 the velocity it walks at; assigning it walks
+---@field velocity vec3 as of the last step; assigning it sets it outright for the next step
+---@field grounded boolean read only: on walkable ground
+---@field ground_state "on_ground"|"on_steep_ground"|"not_supported"|"in_air" read only
+---@field ground_normal vec3 read only
+---@field ground_velocity vec3 read only
+---@field ground_node node? read only: nil in the air
+local character_controller = {}
+--- Walks at velocity (its vertical part ignored) from the next step on, until changed.
+---@param velocity vec3
+function character_controller:move(velocity) end
+--- Jumps at speed (m/s, up) at the next step, when it stands on walkable ground.
+---@param speed number
+function character_controller:jump(speed) end
 
 ---@class audio_source
 ---@field playing boolean read only

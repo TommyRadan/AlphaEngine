@@ -100,10 +100,10 @@
  *   parent's frame), @c active_in_hierarchy, @c destroy_pending (read
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
- *   @c camera(), @c rigidbody(), @c audio_source() (@c nil when the node
- *   has none); @c script([path]) (the @c self of the node's first scripted behaviour, or of the first running the
- *   script at @p path; @c nil when there is none), @c scripts() (every
- *   scripted behaviour's @c self, in the order they were added),
+ *   @c camera(), @c rigidbody(), @c character_controller(),
+ *   @c audio_source() (@c nil when the node has none); @c script([path]) (the @c self of the node's first scripted
+ * behaviour, or of the first running the script at @p path; @c nil when there is none), @c scripts() (every scripted
+ * behaviour's @c self, in the order they were added),
  *   @c add_script(path[, properties]) (attaches the script at the VFS path
  *   @p path after the node's other behaviours, with the declared properties
  *   @p properties names set before it starts, and returns its @c self; a
@@ -207,7 +207,8 @@
  * - components by type — @c node:add_component(type[, fields]) adds a
  *   component of the type registered under the name @p type (the name a
  *   scene file uses: @c "light", @c "camera", @c "mesh", @c "rigidbody",
- *   @c "collider", @c "audio_source", ... and any a game module
+ *   @c "collider", @c "character_controller", @c "audio_source", ... and
+ *   any a game module
  *   registers), with the registered fields @p fields names set before it
  *   attaches, and returns a handle to it (an error when the node already
  *   has one); @c get_component(type) (@c nil when it has none),
@@ -225,7 +226,9 @@
  *   @c type, @c node and @c valid(), and, for a rigidbody,
  *   @c add_force(f), @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
- *   @c wake_up() and @c is_sleeping(); for an audio source, @c play(),
+ *   @c wake_up() and @c is_sleeping(); for a character controller,
+ *   @c move(v), @c jump(speed), @c set_velocity(v), @c velocity() and
+ *   @c is_grounded(); for an audio source, @c play(),
  *   @c stop() and @c is_playing(). A value of the wrong kind, a field the
  *   type does not have and a field that does not apply to the component
  *   (a directional light's @c range) are errors.
@@ -239,7 +242,15 @@
  *   @c angular_velocity, @c sleeping, @c add_force(f),
  *   @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
- *   @c wake_up(); an audio source: @c play(), @c stop(), @c playing,
+ *   @c wake_up(); a character controller: @c radius, @c height,
+ *   @c max_slope_angle (degrees), @c step_height, @c gravity_scale,
+ *   @c move_velocity (the velocity it walks at; assigning it walks),
+ *   @c velocity (as of the last step; assigning it sets it outright for
+ *   the next step), @c grounded, @c ground_state (@c "on_ground",
+ *   @c "on_steep_ground", @c "not_supported" or @c "in_air"),
+ *   @c ground_normal, @c ground_velocity, @c ground_node (@c nil in the
+ *   air), @c move(v), @c jump(speed) (at the next step, when on walkable
+ *   ground); an audio source: @c play(), @c stop(), @c playing,
  *   @c gain, @c pitch.
  * - @c input — @c is_action_down(name), @c was_action_pressed(name),
  *   @c was_action_released(name), @c get_axis(name) (player 0), @c mouse_position(),
