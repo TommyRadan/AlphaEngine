@@ -634,6 +634,10 @@ function assets.texture(path_or_guid, options) end
 ---@param path_or_guid string
 ---@return asset
 function assets.font(path_or_guid) end
+--- Every font falls back to these fonts, in order, for a codepoint it has no glyph for (Japanese, Arabic, ...);
+--- text laid out from then on uses them. An empty table removes the chain.
+---@param fonts (string|asset)[] font files by path or GUID, or font assets
+function assets.set_fallback_fonts(fonts) end
 ---@param path_or_guid string
 ---@return asset
 function assets.audio(path_or_guid) end

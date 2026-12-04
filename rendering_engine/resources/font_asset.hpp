@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -96,6 +97,27 @@ namespace rendering_engine
         const font_glyph* glyph(char32_t codepoint);
 
         /**
+         * @brief The glyph at @p index in the face, as shaped text names it
+         *        (assets/text_shaping.hpp), rasterized and packed on its
+         *        first use; @c nullptr as @ref glyph answers it.
+         */
+        const font_glyph* glyph_at(std::uint32_t index);
+
+        /**
+         * @brief The faces text set in this font falls back to, in order,
+         *        for a codepoint this face has no glyph for (see
+         *        assets/text_shaping.hpp); a fallback's own fallbacks are not
+         *        followed. Text laid out from then on uses them.
+         */
+        void set_fallbacks(std::vector<std::shared_ptr<font_asset>> fallbacks);
+
+        /** @brief The fallbacks @ref set_fallbacks set, in order. */
+        const std::vector<std::shared_ptr<font_asset>>& fallbacks() const noexcept
+        {
+            return m_fallbacks;
+        }
+
+        /**
          * @brief The kerning, in pixels at the base size, to add to the pen
          *        between @p left and @p right; looked up once per pair.
          */
@@ -127,10 +149,12 @@ namespace rendering_engine
         assets::sdf_font m_face;
         assets::glyph_cache m_cache;
         std::vector<gpu::texture> m_pages;
-        std::unordered_map<char32_t, font_glyph> m_glyphs;
-        // Codepoints the face lacks or the cache had no room for; asked
+        // By glyph index.
+        std::unordered_map<std::uint32_t, font_glyph> m_glyphs;
+        // Glyph indices the face lacks or the cache had no room for; asked
         // again, they answer null without another rasterization.
-        std::unordered_set<char32_t> m_missing;
+        std::unordered_set<std::uint32_t> m_missing;
+        std::vector<std::shared_ptr<font_asset>> m_fallbacks;
         std::unordered_map<std::uint64_t, float> m_kerning;
         bool m_reported_full{false};
     };
