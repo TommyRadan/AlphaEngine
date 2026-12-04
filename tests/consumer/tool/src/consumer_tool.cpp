@@ -29,6 +29,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <string>
 
 namespace
 {
@@ -51,6 +52,11 @@ namespace
                         project.name.c_str(),
                         runtime::project_source_name(project.source),
                         core::os::path_to_utf8(project.root).c_str());
+            }
+            // The project's game modules this executable lacks, which the application skipped.
+            for (const std::string& name : project.skipped_modules)
+            {
+                LOG_INF("Consumer tool: the application skipped the project's game module '%s'", name.c_str());
             }
 #if defined(ALPHAENGINE_HAS_IMGUI)
             LOG_INF("Consumer tool up, with ImGui %s", ImGui::GetVersion());
