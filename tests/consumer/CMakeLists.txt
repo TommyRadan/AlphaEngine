@@ -10,6 +10,11 @@
 #
 #   lua_game/     scene files and Lua scripts alone, no native code
 #   native_game/  a game module in C++ against the public API (src/)
+#   plugins/      a plugin, consumer_greeter, outside any game's
+#                 directory (cmake/plugins.cmake): a game module, a
+#                 settings section and content, and with the shared
+#                 engine a game module library, which the native game and
+#                 the module library game name in their PLUGINS
 #   module_game/  with the shared engine (ALPHAENGINE_SHARED) alone, the
 #                 native game's module built as a game module library
 #                 (alpha_add_game_module()), run by a runner with no game
@@ -161,6 +166,15 @@ endif()
 if(NOT ALPHAENGINE_WITH_PHYSICS AND TARGET Jolt)
     message(FATAL_ERROR "The engine has no physics and builds Jolt all the same")
 endif()
+
+# The plugins the games name (alpha_add_game(... PLUGINS)) are looked for
+# here, after each game's own plugins/ directory (cmake/plugins.cmake).
+list(APPEND ALPHAENGINE_PLUGIN_PATH "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+foreach(command IN ITEMS alpha_add_plugin alpha_add_plugin_directory)
+    if(NOT COMMAND ${command})
+        message(FATAL_ERROR "The engine defines no ${command}()")
+    endif()
+endforeach()
 
 if("scripting" IN_LIST ALPHAENGINE_FEATURES)
     add_subdirectory(lua_game)

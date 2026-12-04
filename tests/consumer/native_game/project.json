@@ -3,5 +3,6 @@
     "version": 1,
     "name": "Consumer native game",
     "startup_scene": "scenes/main.scene.json",
-    "modules": ["consumer_native"]
+    "modules": ["consumer_native", "consumer_greeter"],
+    "settings": { "consumer_greeter": { "message": "hello from the native game's project" } }
 }

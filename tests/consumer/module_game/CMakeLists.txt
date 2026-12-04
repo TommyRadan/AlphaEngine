@@ -7,7 +7,8 @@
 # the library's entry point (../native_game/src/library.cpp), beside
 # alpha_consumer_runner, a runner with no game code of its own (no
 # SOURCES), whose project names the library in its module_libraries and
-# runs the native game's content and module from it. Its Release build
+# runs the native game's content and module from it, with the consumer
+# greeter plugin's module and the module of its game module library. Its Release build
 # runs on the native game's shader variants (VARIANTS). Like the native game,
 # it uses none of the engine's optional features.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/module_game")
@@ -18,5 +19,6 @@ alpha_add_game(alpha_consumer_runner
     PROJECT project.json
     VARIANTS ../native_game/variants.json
     FEATURES
+    PLUGINS consumer_greeter
     MIN_VERSION 0.1)
 add_dependencies(alpha_consumer_runner ConsumerGameplay)

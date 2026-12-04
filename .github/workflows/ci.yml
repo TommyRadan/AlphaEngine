@@ -1030,6 +1030,17 @@ jobs:
           if [ -f consumer-lua.log ]; then
             grep -q 'Loaded font "engine:/fonts/DejaVuSans-ascii.ttf"' consumer-lua.log
           fi
+          # The native game's plugin (tests/consumer/plugins/): its module
+          # ran, loaded the scene of the plugin's content mounted under its
+          # name, and logged its settings section's message as the game's
+          # project sets it; with the shared engine the game loaded the
+          # plugin's module library as well.
+          grep -q "Loaded 1 nodes into scene 'greeting' from consumer_greeter:/scenes/greeting.scene.json" \
+            consumer-native.log
+          grep -q "Consumer greeter: hello from the native game's project" consumer-native.log
+          if [ "${{ matrix.shared }}" = "true" ]; then
+            grep -q "Module library 'ConsumerGreeterLibrary' loaded" consumer-native.log
+          fi
           if [ -e Binaries ]; then
             echo "The subproject build wrote to the engine's Binaries/" >&2
             exit 1
@@ -1147,6 +1158,10 @@ jobs:
             --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee consumer-module.log
           grep -q "Module library 'ConsumerGameplay' loaded" consumer-module.log
           grep -q 'Installing game module: consumer_native' consumer-module.log
+          # The consumer greeter plugin's module, from the runner, and its
+          # module library's, which the project the build wrote names.
+          grep -q 'Consumer greeter: hello from the plugin' consumer-module.log
+          grep -q "Consumer greeter library: installed from the plugin's module library" consumer-module.log
           if [ "${RUNNER_OS}" = "Windows" ]; then
             dumpbin -nologo -exports "${library}" | grep -w alpha_module_entry
             if dumpbin -nologo -exports "${runner}" | grep -w alpha_module_entry; then
@@ -1239,6 +1254,21 @@ jobs:
             test -f "$(ls -d "${RUNNER_TEMP}"/package-lua/*/ | head -1)content.apak"
           fi
           test -d "$(ls -d "${RUNNER_TEMP}"/package-native/*/ | head -1)content/shaders/consumer"
+          # The plugin's content, cooked into the native game's under the
+          # plugin's name, which its package's project names no directory
+          # of, and, with the shared engine, the plugin's module library
+          # beside the executable.
+          native_package="$(ls -d "${RUNNER_TEMP}"/package-native/*/ | head -1)"
+          test -f "${native_package}content/consumer_greeter/scenes/greeting.scene.json"
+          if grep -q plugin_content "${native_package}project.json"; then
+            echo "The native game's package names the plugin's content directory" >&2
+            exit 1
+          fi
+          grep -q "Consumer greeter: hello from the native game's project" consumer-package-native.log
+          if [ "${{ matrix.shared }}" = "true" ]; then
+            ls "${native_package}" | grep -E '^ConsumerGreeterLibrary\.(so|dylib|dll)$'
+            grep -q "Module library 'ConsumerGreeterLibrary' loaded" consumer-package-native.log
+          fi
 
   # ---------------------------------------------------------------------------
   # package: the engine as an installed package (cmake/install_package.cmake)
@@ -1471,6 +1501,9 @@ jobs:
               grep -q 'Loaded font "engine:/fonts/DejaVuSans-ascii.ttf"' "${RUNNER_TEMP}/package-${game}.log"
             fi
           done
+          # The native game's plugin, found and added through the
+          # package's alpha_add_game() as from the engine's sources.
+          grep -q "Consumer greeter: hello from the native game's project" "${RUNNER_TEMP}/package-native.log"
           # The shared package's games load the engine library from it.
           if [ "${{ matrix.form }}" = shared ]; then
             for game in lua native; do

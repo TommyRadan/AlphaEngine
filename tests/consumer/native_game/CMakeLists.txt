@@ -8,7 +8,8 @@
 # (content/shaders/consumer/glow.hlsl). Its Release build runs on the
 # shader variants the engine's manifest and the game's, variants.json
 # beside project.json, list, which alpha_add_game() compiles into its
-# table. Packaged (alpha_package_game()) as the executable and its cooked
+# table. It names the consumer greeter plugin (../plugins/), whose module
+# its project installs and whose settings section its project sets. Packaged (alpha_package_game()) as the executable and its cooked
 # content, which run with no shader compiler. It uses none of the
 # engine's optional features (FEATURES names none), so it builds and runs
 # on an engine without physics, audio or scripting.
@@ -18,5 +19,6 @@ alpha_add_game(alpha_consumer_native
     CONTENT content
     SOURCES src/game.cpp src/module.cpp
     FEATURES
+    PLUGINS consumer_greeter
     MIN_VERSION 0.1)
 alpha_package_game(alpha_consumer_native)
