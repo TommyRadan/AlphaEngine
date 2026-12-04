@@ -14,6 +14,7 @@ target_sources(alpha_world PRIVATE
     math_bindings.cpp
     render_bindings.cpp
     renderable_bindings.cpp
+    save_bindings.cpp
     scene_bindings.cpp
     script_debugger.cpp
     script_debugger.hpp

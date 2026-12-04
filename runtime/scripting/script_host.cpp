@@ -781,7 +781,8 @@ bool runtime::script_host::state::call(const sol::table& self,
 
 bool runtime::script_host::state::call_function(const sol::object& function,
                                                 std::span<const sol::object> args,
-                                                std::string& error)
+                                                std::string& error,
+                                                sol::object* result)
 {
     PROFILE_SCOPE("lua listener");
     lua_State* raw = lua.lua_state();
@@ -795,7 +796,7 @@ bool runtime::script_host::state::call_function(const sol::object& function,
     int status = LUA_OK;
     {
         const scripting::budget_scope armed{budget};
-        status = lua_pcall(raw, static_cast<int>(args.size()), 0, top + 1);
+        status = lua_pcall(raw, static_cast<int>(args.size()), result != nullptr ? 1 : 0, top + 1);
     }
     if (status == LUA_ERRMEM)
     {
@@ -805,6 +806,10 @@ bool runtime::script_host::state::call_function(const sol::object& function,
     {
         const char* message = lua_tostring(raw, -1);
         error = message != nullptr ? message : "(no message)";
+    }
+    else if (result != nullptr)
+    {
+        *result = sol::object{raw, -1};
     }
     lua_settop(raw, top);
     if (status == LUA_ERRMEM)
@@ -1041,6 +1046,7 @@ void runtime::script_host::init(const engine_services& services)
     scripting::bind_materials(*m_state);
     scripting::bind_render(*m_state);
     scripting::bind_renderables(*m_state);
+    scripting::bind_saves(*m_state);
 
     // Runs while paused too: a pause menu may load a level.
     m_scene_loads = systems.add(

@@ -10,6 +10,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -37,6 +38,7 @@
 #include <runtime/frame_capture.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/render_extraction.hpp>
+#include <runtime/save_game.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/tool.hpp>
@@ -194,6 +196,27 @@ namespace runtime
                 LOG_DBG("Type registry %s: %s", category_names[category], names[category].c_str());
             }
         }
+
+        // The directory of the save game slots of the project @p project.
+        std::filesystem::path save_directory(const std::filesystem::path& preferences, std::string_view project)
+        {
+            // One directory per game, since every game shares the engine's
+            // preference directory; named after the project, kept to the
+            // characters every file system takes.
+            std::string name;
+            for (const char c : project)
+            {
+                const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                                   c == '_' || c == '-' || c == '.';
+                name += plain ? c : '_';
+            }
+            if (name.empty() || name.find_first_not_of('.') == std::string::npos)
+            {
+                name = "game";
+            }
+            const std::filesystem::path root = preferences.empty() ? platform::base_path() : preferences;
+            return root / "saves" / core::os::utf8_path(name);
+        }
     } // namespace
 
     engine::engine(engine_settings values)
@@ -316,6 +339,8 @@ namespace runtime
 #endif
         scenes = std::make_unique<runtime::scene_manager>(renderer->world(), &m_services);
         m_services.scenes = scenes.get();
+        saves = std::make_unique<runtime::save_games>();
+        m_services.saves = saves.get();
     }
 
     engine::~engine()
@@ -325,6 +350,7 @@ namespace runtime
         // go first.
         m_tools.reset();
         m_tool_context.reset();
+        saves.reset();
         scenes.reset();
 #if ALPHA_WITH_SCRIPTING
         scripts.reset();
@@ -517,6 +543,7 @@ namespace runtime
         scripts->init(m_services);
 #endif
         scenes->init();
+        saves->init(m_services, save_directory(platform::pref_path("AlphaEngine", "AlphaEngine"), project().name));
 
         // Every subsystem the frame runs is up: schedule it.
         add_engine_systems();
@@ -547,6 +574,9 @@ namespace runtime
         // Nothing runs a frame from here on; the systems go before the
         // subsystems they call into.
         m_engine_systems.clear();
+        // The saves in flight finish first: a write reaches its slot, and a
+        // read is applied to the scenes, which are still up.
+        saves->quit();
         // Scenes first: freeing their nodes unwinds every component's
         // renderer, light and camera registration and releases its GPU
         // buffers, which needs the renderer and the asset cache still up.

@@ -227,6 +227,13 @@ bool runtime::lua_behavior::ensure_started()
         // again after a hot reload brings the behaviour back.
         call("on_start");
         state.started = !state.failed;
+        // A save game's state, handed over once the start cannot reset it.
+        if (state.started && state.pending_state.has_value())
+        {
+            std::string saved = std::move(*state.pending_state);
+            state.pending_state.reset();
+            restore_state(std::move(saved), state.pending_game_version);
+        }
     }
     return !state.failed;
 }
@@ -433,5 +440,6 @@ void runtime::register_lua_behavior(type_registry& registry)
                     return {};
                 }
                 return "script '" + behavior.script() + "' did not load, so its properties are not saved";
-            });
+            })
+        .saved();
 }
