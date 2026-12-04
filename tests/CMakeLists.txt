@@ -134,6 +134,9 @@ if(ALPHAENGINE_WITH_PHYSICS)
         assets/physics_material_tests.cpp
         runtime/character_controller_tests.cpp
         runtime/navigation_tests.cpp
+        runtime/physics_fixture.hpp
+        runtime/physics_layers_tests.cpp
+        runtime/physics_material_world_tests.cpp
         runtime/physics_world_tests.cpp
     )
 endif()

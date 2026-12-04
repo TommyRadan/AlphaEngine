@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -24,6 +25,7 @@
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/physics/physics_events.hpp>
+#include <runtime/physics/physics_material.hpp>
 
 namespace runtime
 {
@@ -104,9 +106,13 @@ namespace runtime::physics
          *        volume at 1000 kg/m^3 (water). Ignored for static bodies.
          */
         float mass{1.0f};
-        /** @brief Coulomb friction coefficient, typically 0..1. */
+        /**
+         * @brief Coulomb friction coefficient, typically 0..1. A material the
+         *        body's collider names (@ref collider_settings::material)
+         *        takes its place.
+         */
         float friction{0.5f};
-        /** @brief Bounciness, 0 (none) .. 1 (fully elastic). */
+        /** @brief Bounciness, 0 (none) .. 1 (fully elastic); a collider's material takes its place. */
         float restitution{0.0f};
         /** @brief Fraction of linear velocity lost per second, 0 .. 1. */
         float linear_damping{0.05f};
@@ -149,13 +155,24 @@ namespace runtime::physics
          */
         bool is_trigger{false};
         /**
-         * @brief The query layer, 0 to 31: a raycast or overlap query with a
-         *        layer mask sees the body only when the mask has bit
-         *        @c 1 << layer set (a layer outside that range is in no mask).
-         *        It does not change what the body collides with. A body with
-         *        a rigidbody and no collider is on layer 0.
+         * @brief The collision layer, 0 to 31 (runtime/physics/physics_layers.hpp):
+         *        the body collides with, and the trigger reports, only the
+         *        bodies and characters on layers the world's collision
+         *        matrix lets meet this one, and a query with a layer mask
+         *        sees it only when the mask has bit @c 1 << layer set. A
+         *        layer outside that range meets every layer and is in no
+         *        mask but @ref world::all_layers. A body with a rigidbody
+         *        and no collider is on layer 0.
          */
         std::uint32_t layer{0};
+        /**
+         * @brief The surface's physics material, or @c nullptr for the
+         *        friction and restitution of the node's rigidbody (a static
+         *        body's defaults without one), combined by the other body's
+         *        modes (runtime/physics/physics_material.hpp). A trigger's
+         *        material changes nothing.
+         */
+        std::shared_ptr<const physics_material> material;
     };
 
     /** @brief A force or impulse applied at a world-space point. */
@@ -254,8 +271,11 @@ namespace runtime::physics
         /** @brief Multiplier on the world gravity (0 floats, 1 falls normally). */
         float gravity_scale{1.0f};
         /**
-         * @brief The query layer, 0 to 31, a raycast or overlap query sees the
-         *        character on (see @ref collider_settings::layer).
+         * @brief The collision layer, 0 to 31 (see @ref collider_settings::layer):
+         *        the character walks into and pushes only the bodies on
+         *        layers the world's collision matrix lets meet it, only
+         *        those bodies collide with it, and a query sees it on this
+         *        layer.
          */
         std::uint32_t layer{0};
     };

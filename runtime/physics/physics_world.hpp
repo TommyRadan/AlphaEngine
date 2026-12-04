@@ -25,6 +25,7 @@
 #include <core/math/ray.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/physics/physics_body.hpp>
+#include <runtime/physics/physics_layers.hpp>
 
 namespace core
 {
@@ -123,7 +124,16 @@ namespace runtime::physics
      * stands on, if any: game code places such a body's node once per step,
      * so a character riding it is drawn steady on it. A kinematic inner body gives the
      * character presence: bodies collide with it and the queries see it as
-     * its node, on its own query layer. It reports no contact events.
+     * its node, on its own collision layer. It reports no contact events.
+     *
+     * **Materials and layers.** A body's friction and restitution are
+     * its collider's physics material's, else its rigidbody's, and two
+     * touching bodies combine theirs as their materials ask
+     * (runtime/physics/physics_material.hpp). Every body, trigger and
+     * character is on a collision layer, and only the pairs of layers
+     * @ref layers lets meet collide, trigger or stop a character
+     * (runtime/physics/physics_layers.hpp); the queries' layer masks
+     * select by the same layers.
      *
      * **Debug draw.** @ref debug_lines describes every collider — green
      * dynamic (dim when asleep), blue kinematic, grey static, yellow
@@ -183,12 +193,27 @@ namespace runtime::physics
          */
         void interpolate(float alpha);
 
-        /** @brief A layer mask that names every query layer (see @c collider_settings::layer). */
+        /**
+         * @brief A layer mask that names every layer, one outside 0 to 31
+         *        included (see @c collider_settings::layer).
+         */
         static constexpr std::uint32_t all_layers = 0xffffffffu;
 
         /**
+         * @brief Names the collision layers and sets which pairs of them
+         *        meet (runtime/physics/physics_layers.hpp). Takes effect at
+         *        the next step: a pair that no longer meets ends its
+         *        contacts with @c exit there. The engine sets them from the
+         *        @c physics settings (runtime/physics/physics_settings.hpp)
+         *        as it comes up.
+         */
+        void set_layers(const collision_layers& layers);
+        /** @brief The collision layers' names and which pairs of them meet; every pair by default. */
+        const collision_layers& layers() const noexcept;
+
+        /**
          * @brief The closest body along @p ray within @p max_distance whose
-         *        query layer is in @p layer_mask.
+         *        layer is in @p layer_mask.
          *
          * The ray direction need not be normalised. Triggers are skipped
          * unless @p include_triggers is set. Sees the bodies as of the last
@@ -201,7 +226,7 @@ namespace runtime::physics
 
         /**
          * @brief The nodes whose bodies overlap the sphere of @p radius around
-         *        @p center and whose query layer is in @p layer_mask, each once,
+         *        @p center and whose layer is in @p layer_mask, each once,
          *        in the order their bodies were first registered.
          *
          * Triggers are skipped unless @p include_triggers is set. Sees the
