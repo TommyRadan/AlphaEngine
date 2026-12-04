@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -52,6 +53,7 @@
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -2757,7 +2759,155 @@ namespace runtime::physics
             }
             return nodes;
         }
+
+        // Whether every one of @p values is positive and finite.
+        bool positive(std::initializer_list<float> values)
+        {
+            return std::all_of(
+                values.begin(), values.end(), [](float value) { return value > 0.0f && std::isfinite(value); });
+        }
+
+        // The rotation a Jolt capsule, which runs along its Y axis, takes to
+        // run along the local Z axis of @p rotation, as the engine's do.
+        JPH::Quat capsule_rotation(const math::quat& rotation)
+        {
+            return (to_jolt(rotation) * JPH::Quat::sRotation(JPH::Vec3::sAxisX(), math::half_pi)).Normalized();
+        }
+
+        // The closest body in the world @p self that @p shape, placed at
+        // @p center and turned by @p rotation, meets moving @p max_distance
+        // along @p direction.
+        template<typename Impl>
+        std::optional<raycast_hit> cast(const Impl& self,
+                                        const JPH::Shape& shape,
+                                        const math::vec3& center,
+                                        const JPH::Quat& rotation,
+                                        const math::vec3& direction,
+                                        float max_distance,
+                                        bool include_triggers,
+                                        std::uint32_t layer_mask)
+        {
+            const float length = math::length(direction);
+            if (!self.initialized || !positive({max_distance, length}))
+            {
+                return std::nullopt;
+            }
+            const math::vec3 unit = direction / length;
+            // Relative to the shape's centre, which is the base offset, so
+            // the cast keeps full precision far from the origin.
+            const JPH::RShapeCast shape_cast{&shape,
+                                             JPH::Vec3::sReplicate(1.0f),
+                                             JPH::RMat44::sRotationTranslation(rotation, to_jolt_position(center)),
+                                             to_jolt(unit * max_distance)};
+            JPH::ShapeCastSettings settings;
+            // A shape that starts out touching a body reports it at
+            // distance 0 with the deepest point of the overlap.
+            settings.mReturnDeepestPoint = true;
+            JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+            const layer_mask_filter layer_filter{layer_mask};
+            const trigger_body_filter body_filter{include_triggers};
+            self.system->GetNarrowPhaseQuery().CastShape(shape_cast,
+                                                         settings,
+                                                         to_jolt_position(center),
+                                                         collector,
+                                                         JPH::BroadPhaseLayerFilter{},
+                                                         layer_filter,
+                                                         body_filter);
+            if (!collector.HadHit())
+            {
+                return std::nullopt;
+            }
+            const JPH::ShapeCastResult& result = collector.mHit;
+            raycast_hit hit;
+            hit.node = self.owner_of(raw_id(result.mBodyID2));
+            if (hit.node == nullptr)
+            {
+                return std::nullopt;
+            }
+            hit.distance = result.mFraction * max_distance;
+            hit.point = center + from_jolt(result.mContactPointOn2);
+            // The penetration axis points from the cast shape into the body
+            // it hit; the surface normal faces back along it.
+            const JPH::Vec3 axis = result.mPenetrationAxis;
+            hit.normal = axis.IsNearZero() ? -unit : -from_jolt(axis.Normalized());
+            const JPH::BodyLockRead lock{self.system->GetBodyLockInterface(), result.mBodyID2};
+            hit.trigger = lock.Succeeded() && lock.GetBody().IsSensor();
+            return hit;
+        }
     } // namespace
+
+    std::vector<runtime::node*> world::overlap_capsule(const math::vec3& center,
+                                                       float radius,
+                                                       float half_height,
+                                                       const math::quat& rotation,
+                                                       bool include_triggers,
+                                                       std::uint32_t layer_mask) const
+    {
+        if (!positive({radius}) || !(half_height >= 0.0f) || !std::isfinite(half_height))
+        {
+            return {};
+        }
+        if (half_height == 0.0f)
+        {
+            return overlap_sphere(center, radius, include_triggers, layer_mask);
+        }
+        const JPH::CapsuleShape shape{half_height, radius};
+        return overlapping(*m_impl, shape, center, from_jolt(capsule_rotation(rotation)), include_triggers, layer_mask);
+    }
+
+    std::optional<raycast_hit> world::sphere_cast(const math::vec3& center,
+                                                  float radius,
+                                                  const math::vec3& direction,
+                                                  float max_distance,
+                                                  bool include_triggers,
+                                                  std::uint32_t layer_mask) const
+    {
+        if (!positive({radius}))
+        {
+            return std::nullopt;
+        }
+        const JPH::SphereShape shape{radius};
+        return cast(
+            *m_impl, shape, center, JPH::Quat::sIdentity(), direction, max_distance, include_triggers, layer_mask);
+    }
+
+    std::optional<raycast_hit> world::box_cast(const math::vec3& center,
+                                               const math::vec3& half_extents,
+                                               const math::quat& rotation,
+                                               const math::vec3& direction,
+                                               float max_distance,
+                                               bool include_triggers,
+                                               std::uint32_t layer_mask) const
+    {
+        if (!positive({half_extents.x, half_extents.y, half_extents.z}))
+        {
+            return std::nullopt;
+        }
+        const JPH::BoxShape shape{to_jolt(half_extents), 0.0f};
+        return cast(*m_impl, shape, center, to_jolt(rotation), direction, max_distance, include_triggers, layer_mask);
+    }
+
+    std::optional<raycast_hit> world::capsule_cast(const math::vec3& center,
+                                                   float radius,
+                                                   float half_height,
+                                                   const math::quat& rotation,
+                                                   const math::vec3& direction,
+                                                   float max_distance,
+                                                   bool include_triggers,
+                                                   std::uint32_t layer_mask) const
+    {
+        if (!positive({radius}) || !(half_height >= 0.0f) || !std::isfinite(half_height))
+        {
+            return std::nullopt;
+        }
+        if (half_height == 0.0f)
+        {
+            return sphere_cast(center, radius, direction, max_distance, include_triggers, layer_mask);
+        }
+        const JPH::CapsuleShape shape{half_height, radius};
+        return cast(
+            *m_impl, shape, center, capsule_rotation(rotation), direction, max_distance, include_triggers, layer_mask);
+    }
 
     void world::set_layers(const collision_layers& layers)
     {

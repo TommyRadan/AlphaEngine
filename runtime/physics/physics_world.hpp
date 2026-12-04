@@ -40,16 +40,23 @@ namespace runtime
 
 namespace runtime::physics
 {
-    /** @brief The closest body a @ref world::raycast hit. */
+    /**
+     * @brief The closest body a @ref world::raycast or a shape cast
+     *        (@ref world::sphere_cast, @ref world::box_cast,
+     *        @ref world::capsule_cast) hit.
+     */
     struct raycast_hit
     {
-        /** @brief The node whose rigidbody / collider was hit. */
+        /** @brief The node whose rigidbody / collider / character was hit. */
         runtime::node* node{nullptr};
-        /** @brief World-space hit point. */
+        /** @brief World-space hit point: where the ray, or the cast shape, touches the body's surface. */
         core::math::vec3 point{};
-        /** @brief World-space surface normal at @ref point. */
+        /** @brief World-space surface normal at @ref point, facing back towards the ray or the shape. */
         core::math::vec3 normal{};
-        /** @brief Distance from the ray origin to @ref point. */
+        /**
+         * @brief How far the ray, or the shape's centre, travelled to
+         *        @ref point: 0 for a shape that started out touching the body.
+         */
         float distance{0.0f};
         /** @brief True when the hit body is a trigger. */
         bool trigger{false};
@@ -247,6 +254,68 @@ namespace runtime::physics
         std::vector<runtime::node*> overlap_box(const core::math::vec3& center,
                                                 const core::math::vec3& half_extents,
                                                 const core::math::quat& rotation,
+                                                bool include_triggers = false,
+                                                std::uint32_t layer_mask = all_layers) const;
+
+        /**
+         * @brief The nodes whose bodies overlap the capsule centred on
+         *        @p center along the local +Z of @p rotation — a cylinder
+         *        reaching @p half_height either side, capped by hemispheres
+         *        of @p radius — as @ref overlap_sphere reports them. Empty for
+         *        a radius that is not positive and finite or a half height
+         *        that is negative or not finite.
+         */
+        std::vector<runtime::node*> overlap_capsule(const core::math::vec3& center,
+                                                    float radius,
+                                                    float half_height,
+                                                    const core::math::quat& rotation,
+                                                    bool include_triggers = false,
+                                                    std::uint32_t layer_mask = all_layers) const;
+
+        /**
+         * @brief The first body a sphere of @p radius, starting centred on
+         *        @p center, meets moving @p max_distance along @p direction,
+         *        whose layer is in @p layer_mask.
+         *
+         * The direction need not be normalised. A body the sphere touches
+         * where it starts is hit at distance 0. Triggers are skipped unless
+         * @p include_triggers is set. Sees the bodies as of the last step,
+         * as @ref raycast does. Nothing for a radius or distance that is not
+         * positive and finite, or a zero direction.
+         */
+        std::optional<raycast_hit> sphere_cast(const core::math::vec3& center,
+                                               float radius,
+                                               const core::math::vec3& direction,
+                                               float max_distance,
+                                               bool include_triggers = false,
+                                               std::uint32_t layer_mask = all_layers) const;
+
+        /**
+         * @brief The first body a box of @p half_extents, starting centred on
+         *        @p center and turned by @p rotation, meets moving
+         *        @p max_distance along @p direction, as @ref sphere_cast
+         *        reports it. Nothing for a box with a half extent that is not
+         *        positive and finite.
+         */
+        std::optional<raycast_hit> box_cast(const core::math::vec3& center,
+                                            const core::math::vec3& half_extents,
+                                            const core::math::quat& rotation,
+                                            const core::math::vec3& direction,
+                                            float max_distance,
+                                            bool include_triggers = false,
+                                            std::uint32_t layer_mask = all_layers) const;
+
+        /**
+         * @brief The first body the capsule of @ref overlap_capsule, starting
+         *        centred on @p center, meets moving @p max_distance along
+         *        @p direction, as @ref sphere_cast reports it.
+         */
+        std::optional<raycast_hit> capsule_cast(const core::math::vec3& center,
+                                                float radius,
+                                                float half_height,
+                                                const core::math::quat& rotation,
+                                                const core::math::vec3& direction,
+                                                float max_distance,
                                                 bool include_triggers = false,
                                                 std::uint32_t layer_mask = all_layers) const;
 
