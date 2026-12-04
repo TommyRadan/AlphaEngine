@@ -50,6 +50,7 @@ void runtime::ui_element_component::extract(const node& owner)
     {
         return;
     }
+    m_element->refresh();
     const uint64_t revision = m_element->revision();
     if (revision != m_captured_revision)
     {

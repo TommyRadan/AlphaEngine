@@ -377,9 +377,10 @@ namespace rendering_engine
          *        codepoint it has no glyph for (@c font_asset::set_fallbacks):
          *        the fallback chain that draws, say, Japanese and Arabic
          *        text in a Latin font's labels. A font that does not load is
-         *        logged and left out; the fallbacks themselves fall back to
-         *        nothing. Text laid out from then on uses the chain; an empty
-         *        list removes it.
+         *        logged and left out; a font of the list falls back to the
+         *        ones after it. Every label set in one of these fonts lays its
+         *        text out again with the new chain before it is next drawn;
+         *        an empty list removes it.
          */
         void set_fallback_fonts(const std::vector<std::filesystem::path>& paths);
 

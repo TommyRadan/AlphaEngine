@@ -147,9 +147,12 @@ void rendering_engine::ui::label::layout()
         return;
     }
 
-    // The font, then its fallbacks: the chain the text is shaped with.
+    // The font, then its fallbacks: the chain the text is shaped with,
+    // held while the quads use its glyphs.
+    m_fallbacks = m_font->fallbacks();
+    m_fallback_revision = m_font->fallback_revision();
     std::vector<font_asset*> chain{m_font.get()};
-    for (const std::shared_ptr<font_asset>& fallback : m_font->fallbacks())
+    for (const std::shared_ptr<font_asset>& fallback : m_fallbacks)
     {
         chain.push_back(fallback.get());
     }
@@ -227,6 +230,14 @@ void rendering_engine::ui::label::layout()
     const float height =
         shaped.lines.empty() ? 0.0f : static_cast<float>(shaped.lines.size() - 1) * line_height + ascent - descent;
     m_rect.size = core::math::vec2{std::ceil(widest), std::ceil(height)};
+}
+
+void rendering_engine::ui::label::refresh()
+{
+    if (m_font != nullptr && m_font->fallback_revision() != m_fallback_revision)
+    {
+        layout();
+    }
 }
 
 rendering_engine::ui_element_data rendering_engine::ui::label::capture_quads()
