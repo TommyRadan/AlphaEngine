@@ -22,6 +22,7 @@
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/profiler.hpp>
+#include <core/settings.hpp>
 #include <core/time.hpp>
 #include <core/vfs/archive.hpp>
 #include <core/vfs/async_io.hpp>
@@ -46,6 +47,7 @@
 
 #if ALPHA_WITH_AUDIO
 #include <core/audio/audio.hpp>
+#include <core/audio/audio_settings.hpp>
 #include <platform/audio_device.hpp>
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
@@ -402,6 +404,8 @@ namespace runtime
         // sound immediately.
 #if ALPHA_WITH_AUDIO
         audio->init();
+        // The bus volumes the settings hold (audio.<bus>_volume).
+        core::apply_settings(*audio, settings->audio);
 #endif
         // Subscribes to the raw input events the window will start emitting once it is up, and picks up any
         // `input.bindings` rebind from settings ahead of the game modules' bind_action / bind_axis calls, which run
@@ -929,6 +933,28 @@ namespace runtime
     const project_info& engine::project() const noexcept
     {
         return m_tools->project();
+    }
+
+    bool engine::save_audio_settings()
+    {
+#if ALPHA_WITH_AUDIO
+        if (audio == nullptr)
+        {
+            return false;
+        }
+        settings->audio = core::capture_settings(*audio);
+        std::string error;
+        if (!core::write_settings_section(settings->settings_file, "audio", core::to_json(settings->audio), &error))
+        {
+            LOG_WRN("engine: could not save the audio settings: %s", error.c_str());
+            return false;
+        }
+        LOG_INF("engine: saved the audio settings to %s", core::os::path_to_utf8(settings->settings_file).c_str());
+        return true;
+#else
+        LOG_WRN("engine: this build has no audio; no audio settings to save");
+        return false;
+#endif
     }
 
     void engine::set_settings_sources(core::settings_sources value)

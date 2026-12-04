@@ -20,7 +20,11 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 
+#include <nlohmann/json.hpp>
+
+#include <core/export.hpp>
 #include <core/settings_sources.hpp>
 
 namespace core
@@ -42,6 +46,13 @@ namespace core
          *        (see @ref settings_sources). Empty when @ref help_requested.
          */
         settings_sources sources;
+
+        /**
+         * @brief The settings file the user's layer comes from: the one @c --settings names, or
+         *        `<pref path>/settings.json`, whether or not it exists yet. Empty when there is none (no
+         *        preference directory) or when @ref help_requested. @ref write_settings_section writes to it.
+         */
+        std::filesystem::path settings_file;
     };
 
     /**
@@ -65,6 +76,20 @@ namespace core
                                        char* const argv[],
                                        const std::function<std::filesystem::path()>& pref_directory,
                                        std::span<const std::string> base_layers = {});
+
+    /**
+     * @brief Writes @p values as the section @p section of the settings file @p file: the file is read (a
+     *        missing one is a new, empty document), the section's object gets @p values' keys, every other
+     *        key and section is kept as it was, and the file is written back, its directory created if need
+     *        be. The next start reads them as the user's settings layer.
+     * @param values A JSON object of the section's keys and values, as `settings.json` holds them.
+     * @param error  Receives a one-line reason on failure, when not null.
+     * @return false when @p file is empty, holds something other than a JSON object, or cannot be written.
+     */
+    ALPHA_API bool write_settings_section(const std::filesystem::path& file,
+                                          std::string_view section,
+                                          const nlohmann::json& values,
+                                          std::string* error = nullptr);
 
     /** @brief The literal opening of `--help`'s text: the usage line and the "Options:" header. */
     const char* settings_help_preamble() noexcept;
