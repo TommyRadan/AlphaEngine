@@ -172,6 +172,8 @@ namespace rendering_engine
             // The lit materials darken their ambient light by it, on a
             // frame the ambient occlusion pass ran.
             io.read_optional(frame_resources::ambient_occlusion, gpu::resource_state::shader_read);
+            // The lit materials blend the probes the light clusters list.
+            io.read_optional(frame_resources::reflection_probes);
             // Loaded rather than cleared on frames the depth pre-pass ran.
             io.read_optional(frame_resources::depth_prepass);
             io.read_optional(frame_resources::scene_depth);
@@ -239,14 +241,15 @@ namespace rendering_engine
         // (Re)builds @p state's per-frame group when it does not exist yet
         // or a shadow map, a light cluster buffer or the ambient occlusion
         // differs from the one it was built with; a null shadow binds
-        // nothing for that kind, and an invalid @p ambient_occlusion the
-        // pass's texel of no occlusion.
+        // nothing for that kind, an invalid @p ambient_occlusion the pass's
+        // texel of no occlusion, and null @p reflection_probes no probes.
         // Called by @ref prepare.
         void update_frame_bind_groups(view_state& state,
                                       const light_cluster_data& clusters,
                                       const directional_shadow_data* shadow,
                                       const local_shadow_data* local_shadows,
-                                      gpu::texture ambient_occlusion);
+                                      gpu::texture ambient_occlusion,
+                                      const reflection_probe_data* reflection_probes);
 
         // Uploads this frame's view_globals (and its unjittered overlay
         // twin), lights and shadow blocks into the device's upload buffer,
@@ -333,6 +336,10 @@ namespace rendering_engine
         // frame no ambient occlusion pass publishes it: full visibility at a
         // view depth no surface has, so the lit materials darken nothing.
         gpu::texture m_no_ambient_occlusion{};
+
+        // The probe records the per-frame group binds on a view no
+        // renderer publishes probes to.
+        gpu::buffer m_no_reflection_probes{};
 
         // The group of the view being drawn, picked by prepare().
         gpu::bind_group m_frame_bind_group{};

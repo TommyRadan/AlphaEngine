@@ -48,6 +48,7 @@
 #include "include/fog.hlsli"
 #include "include/brdf.hlsli"
 #include "include/ambient_occlusion.hlsli"
+#include "include/local_reflections.hlsli"
 #ifdef AE_MATERIAL_BY_INDEX
 #include "include/bindless.hlsli"
 #endif
@@ -314,7 +315,7 @@ float specular_aa_roughness(float3 N, float roughness)
 // Image-based ambient: diffuse irradiance plus prefiltered specular
 // weighted by the split-sum environment BRDF. The prefiltered cube
 // is the skybox mip chain, so perceptual roughness selects the LOD.
-float3 ibl_ambient(float3 N, float3 V, float3 albedo, float metalness, float roughness, float3 F0)
+float3 ibl_ambient(float3 worldPosition, float3 N, float3 V, float3 albedo, float metalness, float roughness, float3 F0)
 {
     float nDotV = max(dot(N, V), 0.0);
     float3 F = fresnel_schlick_roughness(nDotV, F0, roughness);
@@ -330,6 +331,9 @@ float3 ibl_ambient(float3 N, float3 V, float3 albedo, float metalness, float rou
     prefilteredMap.GetDimensions(0, width, height, levels);
     float maxLod = float(levels - 1);
     float3 prefiltered = prefilteredMap.SampleLevel(prefilteredMap_sampler, R, roughness * maxLod).rgb;
+    // The local reflection probes around the surface take over from the
+    // environment where their boxes reach.
+    prefiltered = local_reflections(worldPosition, R, roughness, prefiltered);
     float2 envBrdf = brdfLut.Sample(brdfLut_sampler, float2(nDotV, roughness)).rg;
     float3 specular = prefiltered * (F * envBrdf.x + envBrdf.y);
 
@@ -460,7 +464,7 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     float3 ambient;
     if (u_material.iblParams.x > 0.5)
     {
-        ambient = ibl_ambient(N, V, albedo, metalness, roughness, F0);
+        ambient = ibl_ambient(input.worldPosition, N, V, albedo, metalness, roughness, F0);
     }
     else
     {

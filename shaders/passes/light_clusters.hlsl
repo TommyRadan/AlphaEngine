@@ -16,6 +16,10 @@
 #define LIGHT_CLUSTERS_WRITE
 #include "include/bindings.hlsli"
 #include "include/light_clusters.hlsli"
+#include "include/reflection_probes.hlsli"
+
+// Mirrors rendering_engine::max_reflection_probes_per_cluster.
+static const uint MAX_REFLECTION_PROBES_PER_CLUSTER = 8u;
 
 // xyz world centre, w radius (< 0: unbounded), in packed light order.
 [[vk::binding(BINDING_LIGHT_CLUSTER_BOUNDS, 0)]] StructuredBuffer<float4> light_bounds;
@@ -24,6 +28,22 @@
 [[vk::binding(BINDING_LIGHT_CLUSTERS, 0)]] RWStructuredBuffer<uint2> light_clusters;
 
 [[vk::binding(BINDING_LIGHT_CLUSTER_INDICES, 0)]] RWStructuredBuffer<uint> light_cluster_indices;
+
+// The view's ready reflection probes, in blend order, and each cluster's
+// list of them: x offset into probe_cluster_indices, y count.
+[[vk::binding(BINDING_REFLECTION_PROBES, 0)]] StructuredBuffer<ReflectionProbe> reflection_probes;
+[[vk::binding(BINDING_REFLECTION_PROBE_CLUSTERS, 0)]] RWStructuredBuffer<uint2> probe_clusters;
+[[vk::binding(BINDING_REFLECTION_PROBE_INDICES, 0)]] RWStructuredBuffer<uint> probe_cluster_indices;
+
+// Whether the sphere around `bounds` (world centre xyz, radius w) meets the
+// view-space box boxMin..boxMax.
+bool sphere_meets_box(float4 bounds, float3 boxMin, float3 boxMax)
+{
+    float3 centre = mul(u_light_clusters.view, float4(bounds.xyz, 1.0)).xyz;
+    float3 nearest = clamp(centre, boxMin, boxMax);
+    float3 offsetToBox = centre - nearest;
+    return dot(offsetToBox, offsetToBox) <= bounds.w * bounds.w;
+}
 
 // The view-space point at view depth viewDepth on the ray through NDC
 // point ndc: the ray is unprojected at NDC depth 0 and 1, which works for
@@ -105,10 +125,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
         bool reaches = bounds.w < 0.0;
         if (!reaches)
         {
-            float3 centre = mul(u_light_clusters.view, float4(bounds.xyz, 1.0)).xyz;
-            float3 nearest = clamp(centre, boxMin, boxMax);
-            float3 offsetToBox = centre - nearest;
-            reaches = dot(offsetToBox, offsetToBox) <= bounds.w * bounds.w;
+            reaches = sphere_meets_box(bounds, boxMin, boxMax);
         }
         if (reaches)
         {
@@ -117,4 +134,17 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
         }
     }
     light_clusters[cluster] = uint2(offset, count);
+
+    uint probeOffset = cluster * MAX_REFLECTION_PROBES_PER_CLUSTER;
+    uint probeCount = 0u;
+    uint probes = u_light_clusters.info.z;
+    for (uint p = 0u; p < probes && probeCount < MAX_REFLECTION_PROBES_PER_CLUSTER; ++p)
+    {
+        if (sphere_meets_box(reflection_probes[p].bounds, boxMin, boxMax))
+        {
+            probe_cluster_indices[probeOffset + probeCount] = p;
+            ++probeCount;
+        }
+    }
+    probe_clusters[cluster] = uint2(probeOffset, probeCount);
 }
