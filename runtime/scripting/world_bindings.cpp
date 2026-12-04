@@ -18,6 +18,7 @@
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -51,6 +52,7 @@
 #endif
 #if ALPHA_WITH_PHYSICS
 #include <runtime/components/character_controller_component.hpp>
+#include <runtime/components/joint_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #endif
 
@@ -257,6 +259,16 @@ namespace
         }
     };
 
+    struct joint_ref
+    {
+        node_ref owner;
+
+        runtime::joint_component& resolve() const
+        {
+            return component_of<runtime::joint_component>(owner, "joint");
+        }
+    };
+
     const char* ground_state_name(runtime::physics::ground_state state)
     {
         switch (state)
@@ -431,6 +443,129 @@ namespace
         return sol::property([get](const character_controller_ref& self) { return (self.resolve().*get)(); },
                              [set](const character_controller_ref& self, float value)
                              { (self.resolve().*set)(value); });
+    }
+
+    constexpr std::array<std::pair<const char*, runtime::physics::joint_type>, 6> k_joint_types{{
+        {"fixed", runtime::physics::joint_type::fixed},
+        {"hinge", runtime::physics::joint_type::hinge},
+        {"slider", runtime::physics::joint_type::slider},
+        {"distance", runtime::physics::joint_type::distance},
+        {"cone", runtime::physics::joint_type::cone},
+        {"six_dof", runtime::physics::joint_type::six_dof},
+    }};
+
+    constexpr std::array<std::pair<const char*, runtime::physics::motor_mode>, 3> k_motor_modes{{
+        {"off", runtime::physics::motor_mode::off},
+        {"velocity", runtime::physics::motor_mode::velocity},
+        {"position", runtime::physics::motor_mode::position},
+    }};
+
+    // The name of @p value in @p names, or of its first entry.
+    template<typename E, std::size_t N>
+    std::string name_of(const std::array<std::pair<const char*, E>, N>& names, E value)
+    {
+        for (const auto& [name, entry] : names)
+        {
+            if (entry == value)
+            {
+                return name;
+            }
+        }
+        return names[0].first;
+    }
+
+    // The value named @p name in @p names; an error naming @p what otherwise.
+    template<typename E, std::size_t N>
+    E value_of(const std::array<std::pair<const char*, E>, N>& names, const std::string& name, const char* what)
+    {
+        for (const auto& [entry_name, entry] : names)
+        {
+            if (name == entry_name)
+            {
+                return entry;
+            }
+        }
+        raise(std::string{"unknown "} + what + " '" + name + "'");
+    }
+
+    // A field of the joint's settings as a read-write property.
+    template<typename V>
+    auto joint_setting(V runtime::physics::joint_settings::*member)
+    {
+        return sol::property([member](const joint_ref& self) { return self.resolve().settings().*member; },
+                             [member](const joint_ref& self, const V& value)
+                             {
+                                 runtime::joint_component& joint = self.resolve();
+                                 runtime::physics::joint_settings settings = joint.settings();
+                                 settings.*member = value;
+                                 joint.set_settings(settings);
+                             });
+    }
+
+    void bind_joint(sol::table& types)
+    {
+        using runtime::physics::joint_settings;
+        sol::usertype<joint_ref> type = types.new_usertype<joint_ref>("joint", sol::no_constructor);
+        type["type"] =
+            sol::property([](const joint_ref& self) { return name_of(k_joint_types, self.resolve().type()); },
+                          [](const joint_ref& self, const std::string& name)
+                          { self.resolve().set_type(value_of(k_joint_types, name, "joint type")); });
+        type["connected"] = sol::property(
+            [](const joint_ref& self) -> sol::optional<node_ref>
+            {
+                runtime::joint_component& joint = self.resolve();
+                if (runtime::node* direct = joint.connected_node())
+                {
+                    return make_node_ref(*direct);
+                }
+                return sol::nullopt;
+            },
+            [](const joint_ref& self, sol::optional<node_ref> target)
+            { self.resolve().set_connected_node(target ? &target->resolve() : nullptr); });
+        type["connected_name"] = sol::property([](const joint_ref& self) { return self.resolve().connected(); },
+                                               [](const joint_ref& self, std::string name)
+                                               { self.resolve().set_connected(std::move(name)); });
+        type["anchor"] = joint_setting(&joint_settings::anchor);
+        type["axis"] = joint_setting(&joint_settings::axis);
+        type["normal"] = joint_setting(&joint_settings::normal);
+        type["connected_anchor"] = joint_setting(&joint_settings::connected_anchor);
+        type["auto_connected_anchor"] = joint_setting(&joint_settings::auto_connected_anchor);
+        type["collide_connected"] = joint_setting(&joint_settings::collide_connected);
+        type["limits_enabled"] = joint_setting(&joint_settings::limits_enabled);
+        type["limit_min"] = joint_setting(&joint_settings::limit_min);
+        type["limit_max"] = joint_setting(&joint_settings::limit_max);
+        type["min_distance"] = joint_setting(&joint_settings::min_distance);
+        type["max_distance"] = joint_setting(&joint_settings::max_distance);
+        type["cone_angle_y"] = joint_setting(&joint_settings::cone_angle_y);
+        type["cone_angle_z"] = joint_setting(&joint_settings::cone_angle_z);
+        type["twist_min"] = joint_setting(&joint_settings::twist_min);
+        type["twist_max"] = joint_setting(&joint_settings::twist_max);
+        type["motor"] =
+            sol::property([](const joint_ref& self) { return name_of(k_motor_modes, self.resolve().motor()); },
+                          [](const joint_ref& self, const std::string& name)
+                          {
+                              runtime::joint_component& joint = self.resolve();
+                              joint.set_motor(value_of(k_motor_modes, name, "motor mode"), joint.motor_target());
+                          });
+        type["motor_target"] = joint_setting(&joint_settings::motor_target);
+        type["motor_target_rotation"] = joint_setting(&joint_settings::motor_target_rotation);
+        type["motor_target_angular_velocity"] = joint_setting(&joint_settings::motor_target_angular_velocity);
+        type["motor_target_position"] = joint_setting(&joint_settings::motor_target_position);
+        type["motor_target_velocity"] = joint_setting(&joint_settings::motor_target_velocity);
+        type["motor_max_force"] = joint_setting(&joint_settings::motor_max_force);
+        type["motor_max_torque"] = joint_setting(&joint_settings::motor_max_torque);
+        type["simulated"] = sol::readonly_property([](const joint_ref& self) { return self.resolve().is_simulated(); });
+        type["position"] = sol::readonly_property([](const joint_ref& self) { return self.resolve().position(); });
+        type["rotation"] = sol::readonly_property([](const joint_ref& self) { return self.resolve().rotation(); });
+        type["set_limits"] = runtime::scripting::function_member(
+            type.lua_state(), [](const joint_ref& self, float min, float max) { self.resolve().set_limits(min, max); });
+        type["set_motor"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const joint_ref& self, const std::string& mode, sol::optional<float> target)
+            {
+                runtime::joint_component& joint = self.resolve();
+                joint.set_motor(value_of(k_motor_modes, mode, "motor mode"), target.value_or(joint.motor_target()));
+            });
     }
 
     void bind_character_controller(sol::table& types)
@@ -678,6 +813,9 @@ namespace
             type.lua_state(),
             [](const node_ref& self)
             { return component_ref<runtime::character_controller_component, character_controller_ref>(self); });
+        type["joint"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::joint_component, joint_ref>(self); });
 #endif
 #if ALPHA_WITH_AUDIO
         type["audio_source"] = runtime::scripting::function_member(
@@ -1066,6 +1204,7 @@ void runtime::scripting::bind_world(sol::state& lua,
 #if ALPHA_WITH_PHYSICS
     bind_rigidbody(types);
     bind_character_controller(types);
+    bind_joint(types);
 #endif
 #if ALPHA_WITH_AUDIO
     bind_audio_source(types);
