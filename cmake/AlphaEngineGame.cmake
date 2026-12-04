@@ -506,6 +506,9 @@ endfunction()
 #   game's executable has it, and on MSVC links the DLL C runtime, as the
 #   engine does: memory crosses between the library and the engine freely
 #   (core/CLAUDE.md).
+# - It is compiled without GNU unique symbols on GCC, so a library that is
+#   closed is unloaded and a tools build can reload its next build
+#   (app/module_libraries.hpp).
 # - It is written to CMAKE_RUNTIME_OUTPUT_DIRECTORY when the calling
 #   directory sets one, beside the executables that load it, where the
 #   application looks for a library a project names by its name alone.
@@ -548,6 +551,12 @@ function(alpha_add_game_module name)
     endif()
     if(MSVC)
         set_target_properties(${name} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+    endif()
+    # GCC marks a template's or an inline function's static data as a GNU
+    # unique symbol, which keeps a library mapped once it is closed, so a
+    # reload would run the old build; without them a closed library goes.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${name} PRIVATE -fno-gnu-unique)
     endif()
     get_property(lto GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED)
     if(lto)
