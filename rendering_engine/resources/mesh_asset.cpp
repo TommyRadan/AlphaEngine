@@ -70,6 +70,15 @@ namespace rendering_engine
         return offsets;
     }
 
+    core::math::aabb morph_cull_bounds(const std::optional<core::math::aabb>& reach, const core::math::aabb& bounds)
+    {
+        if (!reach.has_value())
+        {
+            return bounds;
+        }
+        return core::math::aabb{bounds.min + reach->min, bounds.max + reach->max};
+    }
+
     std::shared_ptr<mesh_asset> upload_mesh(gpu::device& device,
                                             const assets::mesh_data& data,
                                             assets::vertex_format format,
@@ -105,15 +114,16 @@ namespace rendering_engine
         // boxes bound it under any palette.
         asset->joint_bounds = assets::compute_joint_bounds(data);
 
-        // Morph targets move the vertices too: every box grows by their
-        // reach, so neither culling nor a skinned box clips the morphed mesh.
+        // Morph targets move the vertices too: the per-joint boxes, which
+        // only culling reads, grow by their reach, and the reach is kept for
+        // the culling box of a morphed proxy (morph_cull_bounds); the
+        // base box stays the shape at rest.
         const bool morphed = assets::morphable(data);
         if (morphed)
         {
-            if (const std::optional<core::math::aabb> extent = assets::morph_position_extent(data); extent.has_value())
+            asset->morph_reach = assets::morph_position_extent(data);
+            if (const std::optional<core::math::aabb>& extent = asset->morph_reach; extent.has_value())
             {
-                asset->bounds.min += extent->min;
-                asset->bounds.max += extent->max;
                 for (std::optional<core::math::aabb>& joint : asset->joint_bounds)
                 {
                     if (joint.has_value())

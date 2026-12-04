@@ -219,7 +219,10 @@ namespace runtime
          * @brief The object-space box of the geometry drawn, from CPU-side
          *        data: the cached mesh's bounds, or those of the mesh data a
          *        private upload was built from. @c std::nullopt for an empty
-         *        component, or geometry with no vertices.
+         *        component, or geometry with no vertices. It is the shape at
+         *        rest: the morph targets' reach grows only the box the proxy
+         *        is culled by (@c rendering_engine::morph_cull_bounds), not
+         *        this one, which colliders and tools size themselves to.
          */
         std::optional<core::math::aabb> local_bounds() const;
 
