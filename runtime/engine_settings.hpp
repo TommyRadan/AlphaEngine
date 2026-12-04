@@ -203,8 +203,10 @@ namespace runtime
 
         /**
          * @brief The physical key that reloads every module library, by its binding name (@c core::key_name:
-         *        @c "f5", ...); empty for none. Set from @c modules.reload_key, @c ALPHAENGINE_MODULE_RELOAD_KEY
-         *        or @c --module-reload-key.
+         *        @c "f5", ...); empty for none. Neither the engine nor its tools bind a function key, so F5 is free
+         *        unless the game binds it; a game that wants it sets another key, or none, in its project's
+         *        settings. Set from @c modules.reload_key, @c ALPHAENGINE_MODULE_RELOAD_KEY or
+         *        @c --module-reload-key.
          */
         std::string reload_key{"f5"};
     };

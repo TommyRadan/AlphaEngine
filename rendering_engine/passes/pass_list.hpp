@@ -163,6 +163,16 @@ namespace rendering_engine
         /** @brief The pass named @p name, or null when there is none. */
         pass* find(std::string_view name) const;
 
+        /** @brief Calls @p fn with every pass, in the list's order. */
+        template<typename Fn>
+        void for_each(Fn&& fn) const
+        {
+            for (const entry& held : m_entries)
+            {
+                fn(static_cast<const pass&>(*held.instance));
+            }
+        }
+
         /**
          * @brief Enables or disables the pass named @p name; false when
          *        there is none. A disabled pass keeps its place, is still

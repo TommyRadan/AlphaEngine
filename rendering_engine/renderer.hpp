@@ -208,6 +208,12 @@ namespace rendering_engine
             return m_world;
         }
 
+        /** @brief The ordered pass list, to look at (@ref add_pass and its kin change it). */
+        const pass_list& passes() const noexcept
+        {
+            return m_passes;
+        }
+
         /**
          * @brief The built-in materials, built in @ref init; see
          *        @ref material_library.
