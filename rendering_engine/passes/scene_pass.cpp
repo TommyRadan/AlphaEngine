@@ -16,6 +16,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
+#include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/packed_lights.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -77,6 +78,10 @@ namespace rendering_engine
         // its first tile in its packed entry.
         constexpr uint32_t local_shadow_tiles_binding = gpu::shader_bindings::local_shadow_tiles;
         constexpr uint32_t local_shadow_atlas_binding = gpu::shader_bindings::local_shadow_atlas;
+
+        // The ambient occlusion pass's result, which the lit materials
+        // darken their ambient light by.
+        constexpr uint32_t ambient_occlusion_binding = gpu::shader_bindings::ambient_occlusion;
     } // namespace
 
     // What the pass keeps for one view: the view's point and spot lights
@@ -141,6 +146,7 @@ namespace rendering_engine
         gpu::sampler bound_shadow_sampler{};
         gpu::texture bound_shadow_atlas{};
         gpu::buffer bound_shadow_tiles{};
+        gpu::texture bound_ambient_occlusion{};
         light_cluster_data bound_clusters{};
 
         view_globals globals{};
@@ -198,6 +204,7 @@ namespace rendering_engine
         frame_layout_descriptor.entries.push_back(shadow_map_entry);
         frame_layout_descriptor.entries.push_back({local_shadow_tiles_binding, gpu::binding_kind::storage_buffer});
         frame_layout_descriptor.entries.push_back({local_shadow_atlas_binding, gpu::binding_kind::texture});
+        frame_layout_descriptor.entries.push_back({ambient_occlusion_binding, gpu::binding_kind::texture});
         m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor);
 
         // What the tiles binding reads on a frame no local shadow pass
@@ -209,6 +216,19 @@ namespace rendering_engine
         no_tiles_descriptor.initial_data = &no_tile;
         m_no_shadow_tiles = gpu.create_buffer(no_tiles_descriptor);
         gpu.set_debug_name(m_no_shadow_tiles, "scene no shadow tiles");
+
+        // Red 1 is full visibility and green 0 a view depth no fragment
+        // has (include/ambient_occlusion.hlsli).
+        gpu::texture_descriptor no_occlusion_descriptor{};
+        no_occlusion_descriptor.format = gpu::texture_format::rgba8_unorm;
+        no_occlusion_descriptor.width = 1;
+        no_occlusion_descriptor.height = 1;
+        no_occlusion_descriptor.min_filter = gpu::filter_mode::nearest;
+        no_occlusion_descriptor.mag_filter = gpu::filter_mode::nearest;
+        m_no_ambient_occlusion = gpu.create_texture(no_occlusion_descriptor);
+        const std::array<uint8_t, 4> no_occlusion{255, 0, 0, 255};
+        gpu.write_texture(m_no_ambient_occlusion, no_occlusion.data(), no_occlusion.size());
+        gpu.set_debug_name(m_no_ambient_occlusion, "scene no ambient occlusion");
     }
 
     scene_pass::~scene_pass()
@@ -218,6 +238,11 @@ namespace rendering_engine
         {
             gpu.destroy(m_no_shadow_tiles);
             m_no_shadow_tiles = {};
+        }
+        if (m_no_ambient_occlusion.valid())
+        {
+            gpu.destroy(m_no_ambient_occlusion);
+            m_no_ambient_occlusion = {};
         }
         if (m_frame_layout.valid())
         {
@@ -234,7 +259,8 @@ namespace rendering_engine
     void scene_pass::update_frame_bind_groups(view_state& state,
                                               const light_cluster_data& clusters,
                                               const directional_shadow_data* shadow,
-                                              const local_shadow_data* local_shadows)
+                                              const local_shadow_data* local_shadows,
+                                              gpu::texture ambient_occlusion)
     {
         // The shadow maps (and the directional comparison sampler) this
         // pass binds are owned by the shadow passes and reach it through
@@ -246,10 +272,12 @@ namespace rendering_engine
         const gpu::sampler shadow_sampler = shadow != nullptr ? shadow->sampler : gpu::sampler{};
         const gpu::texture shadow_atlas = local_shadows != nullptr ? local_shadows->atlas : gpu::texture{};
         const gpu::buffer shadow_tiles = local_shadows != nullptr ? local_shadows->tiles : m_no_shadow_tiles;
-        if (state.frame_bind_group.valid() && shadow_map == state.bound_shadow_map &&
-            shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
-            shadow_tiles == state.bound_shadow_tiles && clusters.params == state.bound_clusters.params &&
-            clusters.clusters == state.bound_clusters.clusters && clusters.indices == state.bound_clusters.indices)
+        const gpu::texture occlusion = ambient_occlusion.valid() ? ambient_occlusion : m_no_ambient_occlusion;
+        if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
+            shadow_map == state.bound_shadow_map && shadow_sampler == state.bound_shadow_sampler &&
+            shadow_atlas == state.bound_shadow_atlas && shadow_tiles == state.bound_shadow_tiles &&
+            clusters.params == state.bound_clusters.params && clusters.clusters == state.bound_clusters.clusters &&
+            clusters.indices == state.bound_clusters.indices)
         {
             return;
         }
@@ -333,12 +361,19 @@ namespace rendering_engine
         atlas_slot.texture_value = shadow_atlas;
         frame_bind_group_descriptor.entries.push_back(atlas_slot);
 
+        gpu::binding_value occlusion_slot{};
+        occlusion_slot.binding = ambient_occlusion_binding;
+        occlusion_slot.kind = gpu::binding_kind::texture;
+        occlusion_slot.texture_value = occlusion;
+        frame_bind_group_descriptor.entries.push_back(occlusion_slot);
+
         state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
         state.bound_shadow_map = shadow_map;
         state.bound_shadow_sampler = shadow_sampler;
         state.bound_shadow_atlas = shadow_atlas;
         state.bound_shadow_tiles = shadow_tiles;
+        state.bound_ambient_occlusion = occlusion;
         state.bound_clusters = clusters;
     }
 
@@ -464,7 +499,11 @@ namespace rendering_engine
         // not: the depth pre-pass, this pass and the passes that bind it
         // later in the frame all read it.
         view_state& state = ctx.view_state<view_state>(this, *this);
-        update_frame_bind_groups(state, resources.get(frame_resources::light_clusters), shadow, local_shadows);
+        update_frame_bind_groups(state,
+                                 resources.get(frame_resources::light_clusters),
+                                 shadow,
+                                 local_shadows,
+                                 resources.get(frame_resources::ambient_occlusion));
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
         m_pyramid = state.pyramid.get();
