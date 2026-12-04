@@ -270,6 +270,7 @@ namespace rendering_engine
             m_fonts.clear();
             m_meshes.clear();
         }
+        m_fallback_fonts.clear();
         m_renderer = nullptr;
         m_device = nullptr;
     }
@@ -952,9 +953,43 @@ namespace rendering_engine
         }
 
         auto asset = std::make_shared<font_asset>(device(), core::os::path_to_utf8(path));
+        asset->set_fallbacks(m_fallback_fonts);
         std::unique_lock lock{m_mutex};
         m_fonts[key] = asset;
         return asset;
+    }
+
+    void asset_cache::set_fallback_fonts(const std::vector<std::filesystem::path>& paths)
+    {
+        m_fallback_fonts.clear();
+        std::vector<std::shared_ptr<font_asset>> fallbacks;
+        for (const std::filesystem::path& path : paths)
+        {
+            try
+            {
+                fallbacks.push_back(load_font(path));
+            }
+            catch (const std::exception& error)
+            {
+                LOG_WRN("fallback font %s did not load: %s; it is left out of the chain",
+                        core::os::path_to_utf8(path).c_str(),
+                        error.what());
+            }
+        }
+        for (const std::shared_ptr<font_asset>& fallback : fallbacks)
+        {
+            fallback->set_fallbacks({});
+        }
+        std::unique_lock lock{m_mutex};
+        for (const auto& [key, entry] : m_fonts)
+        {
+            const std::shared_ptr<font_asset> font = entry.lock();
+            if (font != nullptr && std::find(fallbacks.begin(), fallbacks.end(), font) == fallbacks.end())
+            {
+                font->set_fallbacks(fallbacks);
+            }
+        }
+        m_fallback_fonts = std::move(fallbacks);
     }
 
     std::shared_ptr<mesh_asset> asset_cache::get_or_create_mesh(const std::string& key,

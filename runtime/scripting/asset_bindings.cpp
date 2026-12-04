@@ -20,6 +20,7 @@
 #include <runtime/scripting/lua_state.hpp>
 
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -196,6 +197,38 @@ void runtime::scripting::bind_assets(script_host::state& host)
                   cache,
                   [&] { return std::shared_ptr<const void>{cache->load_font(core::os::utf8_path(handle.reference))}; });
         return handle;
+    };
+    // assets.set_fallback_fonts(fonts): every font falls back to these fonts (paths, GUIDs or font handles), in
+    // order, for a codepoint it has no glyph for; text laid out from then on uses them.
+    table["set_fallback_fonts"] = [owner](const sol::table& fonts)
+    {
+        std::vector<std::filesystem::path> paths;
+        for (std::size_t index = 1; index <= fonts.size(); ++index)
+        {
+            const sol::object entry = fonts[index];
+            if (entry.is<asset_handle>())
+            {
+                const auto& handle = entry.as<const asset_handle&>();
+                if (handle.kind != "font")
+                {
+                    raise("a fallback font is a font, not a " + handle.kind);
+                }
+                paths.push_back(core::os::utf8_path(handle.reference));
+            }
+            else if (entry.get_type() == sol::type::string)
+            {
+                paths.push_back(
+                    core::os::utf8_path(resolve_file(owner->services, "font", entry.as<std::string>()).reference));
+            }
+            else
+            {
+                raise("a fallback font is a font file's path or GUID, or a font asset");
+            }
+        }
+        if (rendering_engine::asset_cache* cache = renderable_cache(owner->services))
+        {
+            cache->set_fallback_fonts(paths);
+        }
     };
 #if ALPHA_WITH_AUDIO
     table["audio"] = [owner](const std::string& reference)

@@ -28,13 +28,18 @@ namespace rendering_engine::ui
      *        distance-field glyph cache.
      *
      * The text is UTF-8; @c '\n' starts a new line (a @c '\r' is ignored).
-     * Each line sits on its own baseline, a line height below the last, the
-     * first one an ascent below the top of the block; glyphs are placed on
-     * the baseline by their bearings and advanced with the face's kerning,
-     * every metric scaled from the face's base size to @ref get_font_size.
-     * A codepoint the face has no glyph for is skipped (logged once per
-     * label). Glyphs are rasterized into the font's cache the first time
-     * any text needs them, whatever script they belong to.
+     * It is shaped by assets::shape_text with the font and its fallbacks
+     * (@c font_asset::fallbacks): each line read in its own direction,
+     * right-to-left scripts and the numbers in them ordered as they read,
+     * each codepoint drawn from the first face of the chain that has it,
+     * Arabic joined and every face's kerning applied. Each line sits on its
+     * own baseline, a line height below the last (the font's own vertical
+     * metrics), the first one an ascent below the top of the block, and a
+     * right-to-left line is aligned to the block's right edge; every metric
+     * is scaled from its face's base size to @ref get_font_size. A
+     * codepoint no face of the chain has is skipped (logged once per label).
+     * Glyphs are rasterized into their font's cache the first time any text
+     * needs them, whatever script they belong to.
      *
      * Every glyph is a quad on the label's own @ref sprite_batch, sampling
      * the cache page its field was packed into, so a label is one draw per
