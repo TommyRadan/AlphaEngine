@@ -234,6 +234,22 @@ namespace runtime
         std::string reload_key{"f5"};
     };
 
+    /** @brief Which locale's text the game shows (runtime/localization.hpp). */
+    struct localization_settings
+    {
+        /**
+         * @brief The locale shown at start-up, a language tag (@c "de", @c "pt-BR"); empty for the default locale.
+         *        Set from @c localization.locale, @c ALPHAENGINE_LOCALE or @c --locale.
+         */
+        std::string locale;
+
+        /**
+         * @brief The locale whose text stands in for a key the shown locale lacks. Set from
+         *        @c localization.default_locale, @c ALPHAENGINE_DEFAULT_LOCALE or @c --default-locale.
+         */
+        std::string default_locale{"en"};
+    };
+
     /**
      * @brief Every module-owned settings struct the engine is constructed around.
      *
@@ -257,6 +273,7 @@ namespace runtime
         time_settings time;
         scripting_settings scripting;
         module_settings modules;
+        localization_settings localization;
     };
 
     /**

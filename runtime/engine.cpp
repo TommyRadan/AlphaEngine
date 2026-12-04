@@ -36,6 +36,7 @@
 #include <runtime/components/animator_component.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
+#include <runtime/localization.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/render_extraction.hpp>
 #include <runtime/save_game.hpp>
@@ -341,6 +342,10 @@ namespace runtime
         m_services.scenes = scenes.get();
         saves = std::make_unique<runtime::save_games>();
         m_services.saves = saves.get();
+        localization = std::make_unique<runtime::localization>();
+        localization->set_event_bus(events.get());
+        localization->set_scenes(scenes.get());
+        m_services.localization = localization.get();
     }
 
     engine::~engine()
@@ -350,6 +355,7 @@ namespace runtime
         // go first.
         m_tools.reset();
         m_tool_context.reset();
+        localization.reset();
         saves.reset();
         scenes.reset();
 #if ALPHA_WITH_SCRIPTING
@@ -468,6 +474,11 @@ namespace runtime
         }
         asset_database->scan();
         m_services.asset_database = asset_database.get();
+        // The text of every locale, read through the mounts above, and the
+        // locale the settings name; nothing is on screen yet to follow it.
+        localization->load(*asset_database);
+        localization->set_default_locale(settings->localization.default_locale);
+        localization->set_locale(settings->localization.locale);
 
         // The window first, then the gpu device against its surface, then
         // the renderer, which builds its passes and materials on the live

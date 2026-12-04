@@ -182,6 +182,29 @@ namespace runtime
                            "name; tools builds only (empty = none; default f5)\n");
         }
 
+        void register_localization(core::settings_registry& registry, localization_settings& localization)
+        {
+            core::typed_section<localization_settings> section =
+                core::add_typed_section(registry, "localization", localization);
+            section.add_text("locale", &localization_settings::locale)
+                .with_env("ALPHAENGINE_LOCALE")
+                .with_cli("--locale")
+                .with_help("  --locale <tag>           locale whose text the game shows, e.g. de or pt-BR (empty = the "
+                           "default locale)\n");
+            section.add_text("default_locale", &localization_settings::default_locale)
+                .with_env("ALPHAENGINE_DEFAULT_LOCALE")
+                .with_cli("--default-locale")
+                .with_help("  --default-locale <tag>   locale whose text stands in for a key the shown locale lacks "
+                           "(default en)\n");
+            section.set_log_resolved(
+                [](const localization_settings& s)
+                {
+                    LOG_INF("Localization settings: locale='%s' default_locale='%s'",
+                            s.locale.empty() ? "(the default)" : s.locale.c_str(),
+                            s.default_locale.c_str());
+                });
+        }
+
         constexpr const char k_post_processing_header[] =
             "Post-processing options (settings.json \"post\" section; each key is also the\n"
             "ALPHAENGINE_<KEY> variable, e.g. --bloom-threshold, post.bloom_threshold and\n"
@@ -198,6 +221,7 @@ namespace runtime
         register_time(registry, out.time);
         register_scripting(registry, out.scripting);
         register_modules(registry, out.modules);
+        register_localization(registry, out.localization);
         // Registered last: post-processing's many options print as their own trailing --help block, after
         // every other section, matching the historical command-line layout (see register_post_settings).
         rendering_engine::register_post_settings(registry, out.post);
@@ -217,6 +241,7 @@ namespace runtime
         text += registry.help_lines_for("time");
         text += registry.help_lines_for("scripting");
         text += registry.help_lines_for("modules");
+        text += registry.help_lines_for("localization");
         text += core::settings_meta_options_help();
         text += "\n";
         text += k_post_processing_header;
