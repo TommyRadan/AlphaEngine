@@ -19,6 +19,7 @@
 #include "include/light_clusters.hlsli"
 #include "include/shadows.hlsli"
 #include "include/fog.hlsli"
+#include "include/ambient_occlusion.hlsli"
 
 struct vertex_input
 {
@@ -81,7 +82,9 @@ float4 ps_main(vertex_output input) : SV_Target0
     float3 specularColor = u_material.specular.rgb;
     float shininess = max(u_material.specular.a, 1.0);
 
-    float3 result = u_lights.ambient.rgb * diffuseAlbedo;
+    // The screen-space occlusion darkens the ambient term alone.
+    float3 result =
+        u_lights.ambient.rgb * diffuseAlbedo * scene_ambient_occlusion(input.position, input.worldPosition);
 
     for (int i = 0; i < u_lights.counts.x; ++i)
     {

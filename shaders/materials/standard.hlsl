@@ -47,6 +47,7 @@
 #include "include/shadows.hlsli"
 #include "include/fog.hlsli"
 #include "include/brdf.hlsli"
+#include "include/ambient_occlusion.hlsli"
 #ifdef AE_MATERIAL_BY_INDEX
 #include "include/bindless.hlsli"
 #endif
@@ -468,7 +469,10 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
         // diffuse fades out as metalness rises.
         ambient = u_lights.ambient.rgb * albedo * (1.0 - metalness);
     }
-    ambient *= occlusion;
+    // The material's own occlusion and the screen's both stand for what
+    // hides the environment from the surface, so the stronger one applies
+    // rather than their product. Direct light is never occluded here.
+    ambient *= min(occlusion, scene_ambient_occlusion(input.position, input.worldPosition));
 
     float3 emissive = u_material.emissive.rgb * u_material.emissive.a;
 #ifdef USE_EMISSIVE_MAP

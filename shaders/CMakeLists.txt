@@ -13,6 +13,7 @@
 # (cmake/generate_shader_bindings.cmake).
 
 set(ALPHAENGINE_SHADER_SOURCES
+    include/ambient_occlusion.hlsli
     include/bindless.hlsli
     include/brdf.hlsli
     include/constants.hlsli
@@ -21,6 +22,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/fog.hlsli
     include/fullscreen.hlsli
     include/gpu_cull.hlsli
+    include/gtao.hlsli
     include/grid.hlsli
     include/ibl_common.hlsli
     include/light_clusters.hlsli
@@ -53,6 +55,9 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/fxaa.hlsl
     passes/gpu_cull.hlsl
     passes/gpu_cull_compact.hlsl
+    passes/gtao.hlsl
+    passes/gtao_temporal.hlsl
+    passes/gtao_upsample.hlsl
     passes/ibl_brdf_lut.hlsl
     passes/ibl_irradiance.hlsl
     passes/ibl_prefilter.hlsl

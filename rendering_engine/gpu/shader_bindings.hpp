@@ -120,6 +120,12 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t light_cluster_indices = 30;
     constexpr uint32_t light_cluster_bounds = 31;
 
+    // Set 0, owned by the scene pass: the screen-space ambient occlusion
+    // the lit materials darken their ambient light by
+    // (passes/ambient_occlusion_pass.hpp, include/ambient_occlusion.hlsli),
+    // in the run 14 to 20 nothing else of the scene's sets takes.
+    constexpr uint32_t ambient_occlusion = 14;
+
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the
     // views a dispatch tests against, the members and batches of the

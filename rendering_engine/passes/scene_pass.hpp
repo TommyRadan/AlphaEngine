@@ -169,6 +169,9 @@ namespace rendering_engine
             // The lit materials shade each fragment with its cluster's
             // lights, so the clusters must be assigned first.
             io.read(frame_resources::light_clusters);
+            // The lit materials darken their ambient light by it, on a
+            // frame the ambient occlusion pass ran.
+            io.read_optional(frame_resources::ambient_occlusion, gpu::resource_state::shader_read);
             // Loaded rather than cleared on frames the depth pre-pass ran.
             io.read_optional(frame_resources::depth_prepass);
             io.read_optional(frame_resources::scene_depth);
@@ -234,13 +237,16 @@ namespace rendering_engine
         struct view_state;
 
         // (Re)builds @p state's per-frame group when it does not exist yet
-        // or a shadow map or a light cluster buffer differs from the one it
-        // was built with; a null shadow binds nothing for that kind.
+        // or a shadow map, a light cluster buffer or the ambient occlusion
+        // differs from the one it was built with; a null shadow binds
+        // nothing for that kind, and an invalid @p ambient_occlusion the
+        // pass's texel of no occlusion.
         // Called by @ref prepare.
         void update_frame_bind_groups(view_state& state,
                                       const light_cluster_data& clusters,
                                       const directional_shadow_data* shadow,
-                                      const local_shadow_data* local_shadows);
+                                      const local_shadow_data* local_shadows,
+                                      gpu::texture ambient_occlusion);
 
         // Uploads this frame's view_globals (and its unjittered overlay
         // twin), lights and shadow blocks into the device's upload buffer,
@@ -322,6 +328,11 @@ namespace rendering_engine
         // The one-tile buffer the per-frame group binds as the shadow tiles
         // on a frame no local shadow pass publishes its own.
         gpu::buffer m_no_shadow_tiles{};
+
+        // The texel the per-frame group binds as the ambient occlusion on a
+        // frame no ambient occlusion pass publishes it: full visibility at a
+        // view depth no surface has, so the lit materials darken nothing.
+        gpu::texture m_no_ambient_occlusion{};
 
         // The group of the view being drawn, picked by prepare().
         gpu::bind_group m_frame_bind_group{};

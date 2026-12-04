@@ -54,6 +54,7 @@ namespace rendering_engine
         inline constexpr const char* local_shadow = "local_shadow";
         inline constexpr const char* light_clusters = "light_clusters";
         inline constexpr const char* depth_prepass = "depth_prepass";
+        inline constexpr const char* ambient_occlusion = "ambient_occlusion";
         inline constexpr const char* scene = "scene";
         inline constexpr const char* skybox = "skybox";
         inline constexpr const char* velocity = "velocity";
@@ -223,9 +224,11 @@ namespace rendering_engine
         // distance. Defaults to @ref fog_mode::none (no fog).
         fog_settings fog{};
 
-        // Whether the depth pre-pass is enabled, copied from
-        // @ref renderer::set_depth_prepass each frame (seeded at init from
-        // @c rendering_engine::graphics_settings::depth_prepass). @ref depth_prepass
+        // Whether the depth pre-pass runs for the view: enabled through
+        // @ref renderer::set_depth_prepass (seeded at init from
+        // @c rendering_engine::graphics_settings::depth_prepass), or needed
+        // by the view's active ambient occlusion, which the scene pass
+        // shades with. @ref depth_prepass
         // records nothing while it is off or no camera is active, and the
         // scene pass then clears the scene depth itself.
         bool depth_prepass{false};
