@@ -88,7 +88,10 @@ namespace assets
 
     uint32_t generate_lods(mesh_data& mesh, const lod_options& options)
     {
-        if (!optimizable(mesh) || !mesh.lods.empty() || options.max_levels < 2)
+        // Simplification collapses vertices by their rest positions alone, so
+        // a coarser level could not follow a morph target that moves the
+        // vertices it merged; geometry with targets keeps its one level.
+        if (!optimizable(mesh) || !mesh.lods.empty() || options.max_levels < 2 || !mesh.morph_targets.empty())
         {
             return mesh.lods.empty() ? 1u : static_cast<uint32_t>(mesh.lods.size());
         }
