@@ -13,18 +13,26 @@
  * from the level on the nodes a @c save_component marks
  * (runtime/components/save_component.hpp):
  * - a node the level gave: its local pose and its own active flag (as its
- *   @c save_component chooses), and the fields of each component and
- *   behaviour whose type opts in (@c type_builder::saved), each only where
- *   it differs from the level as it was loaded; a saved component the
- *   level did not give the node is written whole and attached on load;
- * - a node the level gave that is gone: its save key, so a load destroys
- *   it again;
+ *   @c save_component chooses), and its **objects** — each component of a
+ *   type that opts in (@c type_builder::saved) and each behaviour — each
+ *   with the fields of a saved type that differ from the level as it was
+ *   loaded, the objects added since written whole, and the objects gone
+ *   since named, so a load adds and removes them again. A level node marked
+ *   only at run time has no baseline: all of it is written, and a load
+ *   marks it again;
+ * - a node the level gave and marked that is gone: its save key, so a load
+ *   destroys it again;
  * - a node the level did not give (spawned at run time, a clone or a
  *   prefab instance): written whole, with everything below it, as a scene
  *   document (runtime/scene_serializer.hpp) under its parent's save key,
  *   and built again on load;
  * - what each script of a marked node hands over from its @c on_save hook
  *   (runtime/scripting/lua_behavior.hpp), given back to its @c on_load.
+ *
+ * An object is named by its type's registered name, a script by
+ * @c "lua_behavior:<script path>", and the n-th (from 1) after the first of
+ * one name on a node by @c "<name>#<n>", so adding or removing one script
+ * does not rename another.
  *
  * Beside the levels it holds the custom data the game's C++ adds as named
  * sections (@ref save_games::set_section), and the game's own data version
@@ -43,43 +51,51 @@
  *             "active": true,
  *             "nodes": [
  *                 {"key": "crate", "position": [1, 0, 3], "rotation": [1, 0, 0, 0],
- *                  "objects": [{"name": "rigidbody", "fields": {"linear_velocity": [0, 0, -1]}},
- *                              {"name": "lua_behavior", "state": {"opened": true}}]},
- *                 {"key": "door", "active": false}
+ *                  "objects": [{"name": "rigidbody", "type": "rigidbody",
+ *                               "fields": {"linear_velocity": [0, 0, -1]}},
+ *                              {"name": "lua_behavior:scripts/crate.lua", "type": "lua_behavior",
+ *                               "state": {"opened": true}}],
+ *                  "removed_objects": ["lua_behavior:scripts/glow.lua"]},
+ *                 {"key": "door", "active": false, "marker": {"id": "", "transform": true, "active": true}}
  *             ],
  *             "removed": ["coins/coin#3"],
  *             "spawned": [{"parent": "crates", "document": {"format": "alphaengine.scene", ...},
- *                          "states": [{"node": 0, "objects": [{"name": "lua_behavior", "state": {...}}]}]}]
+ *                          "states": [{"node": 0, "objects": [{"name": "lua_behavior:scripts/barrel.lua",
+ *                                                              "state": {...}}]}]}]
  *         }
  *     ],
  *     "data": {"inventory": "sword,shield"}
  * }
  * @endcode
- * An object is named by its type's registered name, and the second and
- * later behaviour of one type on a node by @c "<type>#<n>"; a spawned
+ * An object entry with @c "added" was not on the node in the level; a node
+ * entry with @c "marker" is a level node marked at run time. A spawned
  * subtree's script states name their node by its place in the subtree,
  * depth first from 0. @c version is the format's, which this build writes
  * as 1 and reads up to 1: an older save is migrated as it is parsed, a
- * newer one refused.
+ * newer one refused, and so is one whose values are not of the types the
+ * format gives them, before anything is loaded.
  *
  * **Loading** loads the levels again — the first as a single load, which
  * unloads every scene but the persistent one, the rest additively —
  * then destroys the removed nodes, applies the differences, builds the
  * spawned subtrees, makes the saved active scene the active one and hands
- * each section its data. A script's @c on_load runs right after its
- * @c on_start, on the update after the load, so the state it restores is
- * not reset by its start. A node the save names that the level no longer
- * has, and a field the type no longer has, are skipped with a warning.
+ * each section its data. A script's restored properties and its
+ * @c on_load run right after its @c on_start, on the update after the
+ * load, so its start does not reset them. A node the save names that the
+ * level no longer has, and a field the type no longer has, are skipped
+ * with a warning.
  *
  * **Slots** are files, @c "<slot>.save.json", in a directory of their own
  * (@ref save_games::directory): the engine's, @c saves/<project name>
- * under the user's preference directory. A save is written to
- * @c "<slot>.save.json.tmp" on the engine's I/O thread
- * (@c core::async_io::write) and renamed over the slot once written, so a
- * crash mid-write leaves the slot as it was. A slot is read on the I/O
- * thread too and applied once read, between frames. Every finished save
- * and load emits @ref save_finished on the event bus (Lua: the
- * @c "save_written" and @c "save_loaded" events).
+ * under the user's preference directory. A save is written to a temporary
+ * file beside the slot, named for this process and request, on the
+ * engine's I/O thread (@c core::async_io::write) and renamed over the slot
+ * once written, so a crash mid-write leaves the slot as it was. A slot is
+ * read on the I/O thread too and applied once read, between frames. Every
+ * finished save and load emits @ref save_finished on the event bus (Lua:
+ * the @c "save_written" and @c "save_loaded" events). A save whose capture
+ * fails (a script's @c on_save fails, or returns what has no data form)
+ * writes nothing and reports the reason.
  *
  * Main-thread-only, except that the I/O happens on the I/O thread.
  */
@@ -136,10 +152,11 @@ namespace runtime
     ALPHA_API std::string save_key_of(const node& target);
 
     /**
-     * @brief Records what the level gave @p target: the baseline of every
-     *        node a @c save_component marks, and the keys of them all
-     *        (@c scene::level_save_keys), which a save is a difference
-     *        against.
+     * @brief Records what the level gave @p target, which a save is a
+     *        difference against: every node with its save key
+     *        (@c scene::level_nodes; a key two nodes would share is told
+     *        apart, with a warning) and the baseline of every node a
+     *        @c save_component marks.
      *
      * @c runtime::load_scene calls it once the level's nodes are built; a
      * game that builds a level in code may call it when the level is built.
@@ -227,7 +244,7 @@ namespace runtime
         /** @brief The directory the slots are in. */
         const std::filesystem::path& directory() const noexcept;
 
-        /** @brief Puts the slots in @p directory from now on. */
+        /** @brief Puts the slots in @p directory (made absolute against the working directory) from now on. */
         void set_directory(std::filesystem::path directory);
 
         /** @brief The game's data version, written into every save; 1 until set. */
@@ -250,8 +267,10 @@ namespace runtime
         /**
          * @brief The state of the loaded levels and the sections now, as a
          *        save (see the file notes). Synchronous; nothing is written.
+         *        @c std::nullopt, with @p error set when non-null, when a
+         *        script's @c on_save fails or returns what has no data form.
          */
-        save_document capture() const;
+        std::optional<save_document> capture(std::string* error = nullptr) const;
 
         /**
          * @brief Loads @p save's levels and applies it (see the file notes);
@@ -261,7 +280,11 @@ namespace runtime
          */
         bool restore(const save_document& save, std::string* error = nullptr);
 
-        /** @brief Whether @p slot is a valid slot name: 1 to 64 ASCII letters, digits, @c '_' or @c '-'. */
+        /**
+         * @brief Whether @p slot is a valid slot name: 1 to 64 ASCII letters,
+         *        digits, @c '_' or @c '-', and none of the names Windows
+         *        reserves for a device (@c con, @c nul, @c com1, ...).
+         */
         static bool valid_slot(std::string_view slot) noexcept;
 
         /** @brief The file of @p slot. */
@@ -321,6 +344,8 @@ namespace runtime
             std::string error;
             // A save's text until it is handed to the I/O; a load's once read.
             std::string text;
+            // The file a save is written to before it replaces the slot.
+            std::filesystem::path temporary;
         };
 
         void start(request& pending);
@@ -337,6 +362,9 @@ namespace runtime
         std::filesystem::path m_directory;
         std::int64_t m_game_version{1};
         std::map<std::string, section, std::less<>> m_sections;
+        // Names this process's temporary files, apart from another's.
+        std::string m_temporary_tag;
+        std::uint64_t m_temporary_count{0};
         std::vector<request> m_requests;
         system_registration m_system;
     };
