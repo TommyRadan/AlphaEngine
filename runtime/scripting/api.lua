@@ -964,6 +964,10 @@ function navigation.rebuild() end
 function navigation.set_debug_draw(enabled) end
 ---@return boolean
 function navigation.debug_draw() end
+--- Writes the navigation mesh, baked, to a .navmesh file a "navmesh" component's baked field names; its tile count.
+---@param path string
+---@return integer
+function navigation.bake(path) end
 
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
