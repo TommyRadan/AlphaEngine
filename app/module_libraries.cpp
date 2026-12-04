@@ -6,12 +6,14 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <typeinfo>
 #include <system_error>
 #include <utility>
 
 #include <alpha/version.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <runtime/component.hpp>
 #include <runtime/game_module.hpp>
 #include <runtime/reflection.hpp>
 
@@ -266,6 +268,11 @@ namespace app
         loaded.modules.clear();
         unregister_types(loaded.types);
         loaded.types.clear();
+        // The component types the library defines keep their ids, without
+        // the type information that goes with its image; its next build
+        // hands its own.
+        const platform::dynamic_library& handle = loaded.handle;
+        runtime::forget_component_types([&handle](const std::type_info& type) { return handle.contains(&type); });
         loaded.handle.close();
     }
 } // namespace app

@@ -38,6 +38,7 @@
 #include <concepts>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <type_traits>
@@ -64,7 +65,7 @@ namespace runtime
         // The component type id of @p type: the one handed out when any
         // binary first named the type (by its core::type_key), else the
         // next free one; see component_type_id.
-        ALPHA_API uint32_t register_component_type(std::type_index type);
+        ALPHA_API uint32_t register_component_type(const std::type_info& type);
     } // namespace detail
 
     /**
@@ -84,7 +85,7 @@ namespace runtime
     template<typename C>
     uint32_t component_type_id() noexcept
     {
-        static const uint32_t id = detail::register_component_type(std::type_index(typeid(C)));
+        static const uint32_t id = detail::register_component_type(typeid(C));
         return id;
     }
 
@@ -96,10 +97,22 @@ namespace runtime
      * first, so it is valid while that binary is loaded: the engine names
      * its own component types as it registers them
      * (@ref runtime::default_type_registry), and a type a module library
-     * defines is valid only until the library unloads, when no node holds
-     * the type any more.
+     * defines is forgotten before the library unloads
+     * (@ref forget_component_types), then reads as @c typeid(void) until a
+     * binary names it again — the library's next build, after a reload.
      */
     ALPHA_API std::type_index component_type_info(uint32_t id);
+
+    /**
+     * @brief Forgets the type information of every component type @p owned
+     *        says is in an image about to be unloaded (a module library's),
+     *        keeping its id and its @ref core::type_key: the type reads as
+     *        @c typeid(void) from @ref component_type_info until a binary
+     *        names it again, which hands that binary's type information to
+     *        the same id.
+     * @return How many types were forgotten.
+     */
+    ALPHA_API std::size_t forget_component_types(const std::function<bool(const std::type_info&)>& owned);
 
     /**
      * @brief The @ref core::type_key of the type a @ref component_type_id
