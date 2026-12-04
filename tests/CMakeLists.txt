@@ -9,6 +9,7 @@ target_sources(alpha_tests PRIVATE
     main.cpp
     support/test_support.cpp
     support/test_support.hpp
+    support/type_key_probe.cpp
     app/game_settings_tests.cpp
     app/module_libraries_tests.cpp
     app/project_modules_tests.cpp
@@ -41,6 +42,7 @@ target_sources(alpha_tests PRIVATE
     core/tcp_socket_tests.cpp
     core/time_tests.cpp
     core/transform_tests.cpp
+    core/type_key_tests.cpp
     core/vfs_tests.cpp
     platform/crash_handler_tests.cpp
     platform/dynamic_library_tests.cpp
