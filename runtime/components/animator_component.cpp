@@ -64,6 +64,15 @@ namespace runtime
             node_handle mesh_node;
         };
 
+        // A mesh whose morph-target weights follow a joint's weight
+        // curves, and the weights it rests at where no clip drives them.
+        struct morph_binding
+        {
+            std::size_t joint{no_joint};
+            node_handle mesh_node;
+            std::vector<float> rest;
+        };
+
         struct machine_state
         {
             std::string name;
@@ -97,9 +106,14 @@ namespace runtime
         std::vector<std::size_t> animated_joints;
         std::vector<bool> animated;
 
+        // The joints whose morph-target weights some clip drives: the only
+        // ones whose bound meshes are given weights.
+        std::vector<bool> weights_animated;
+
         std::vector<layer> layers;
         std::vector<node_binding> node_bindings;
         std::vector<skin_binding> skin_bindings;
+        std::vector<morph_binding> morph_bindings;
         std::vector<machine_state> states;
         std::vector<transition> transitions;
         std::size_t current_state{no_clip};
@@ -116,6 +130,8 @@ namespace runtime
         std::vector<math::vec3> sum_scale;
         std::vector<math::mat4> model;
         std::vector<math::mat4> palette;
+        std::vector<float> weights;
+        std::vector<float> layer_weights;
 
         impl() = default;
 
@@ -125,6 +141,7 @@ namespace runtime
         {
             const std::size_t count = skeleton ? skeleton->joint_count() : 0;
             animated.assign(count, false);
+            weights_animated.assign(count, false);
             for (const auto& clip : clips)
             {
                 if (!clip)
@@ -133,7 +150,12 @@ namespace runtime
                 }
                 for (const animation::joint_track& track : clip->tracks())
                 {
-                    if (track.joint < count && !animated[track.joint])
+                    const bool posed = !track.translation.empty() || !track.rotation.empty() || !track.scale.empty();
+                    if (!track.weights.empty() && track.joint < count)
+                    {
+                        weights_animated[track.joint] = true;
+                    }
+                    if (posed && track.joint < count && !animated[track.joint])
                     {
                         animated[track.joint] = true;
                         animated_joints.push_back(track.joint);
@@ -354,6 +376,56 @@ namespace runtime
             }
         }
 
+        // Fills `weights` with the morph-target weights of binding @p b,
+        // blended over the layers like the pose, alpha of the way between
+        // the previous and the latest fixed step; a layer whose clip does not
+        // drive the joint's weights contributes the binding's rest weights.
+        void evaluate_weights(const morph_binding& b, std::size_t count, double alpha)
+        {
+            weights.assign(count, 0.0f);
+            std::copy_n(b.rest.begin(), std::min(count, b.rest.size()), weights.begin());
+            if (layers.empty())
+            {
+                return;
+            }
+            const auto sample_layer = [&](const layer& l, std::vector<float>& out)
+            {
+                const animation_clip* c = clip_at(l.clip);
+                if (c == nullptr)
+                {
+                    return;
+                }
+                const double time = l.previous_time + (l.time - l.previous_time) * alpha;
+                c->sample_weights(static_cast<float>(wrapped_time(l, time)), b.joint, out);
+            };
+            float total = 0.0f;
+            for (const layer& l : layers)
+            {
+                total += math::lerp(l.previous_weight, l.weight, static_cast<float>(alpha));
+            }
+            if (layers.size() == 1 || total <= weight_epsilon)
+            {
+                sample_layer(layers.back(), weights);
+                return;
+            }
+            const std::vector<float> rest = weights;
+            std::fill(weights.begin(), weights.end(), 0.0f);
+            for (const layer& l : layers)
+            {
+                const float weight = math::lerp(l.previous_weight, l.weight, static_cast<float>(alpha)) / total;
+                if (weight <= 0.0f)
+                {
+                    continue;
+                }
+                layer_weights = rest;
+                sample_layer(l, layer_weights);
+                for (std::size_t t = 0; t < count; ++t)
+                {
+                    weights[t] += layer_weights[t] * weight;
+                }
+            }
+        }
+
         void apply(double alpha)
         {
             if (!skeleton || !needs_apply)
@@ -393,6 +465,22 @@ namespace runtime
                     skeleton->skin_matrices(binding.skin, model, binding.mesh_joint, palette);
                     mesh->set_joint_matrices(palette);
                 }
+            }
+
+            for (const morph_binding& binding : morph_bindings)
+            {
+                if (binding.joint >= weights_animated.size() || !weights_animated[binding.joint])
+                {
+                    continue;
+                }
+                node* mesh_node = binding.mesh_node.get();
+                mesh_component* mesh = mesh_node != nullptr ? mesh_node->get_component<mesh_component>() : nullptr;
+                if (mesh == nullptr || mesh->is_empty() || mesh->morph_target_count() == 0)
+                {
+                    continue;
+                }
+                evaluate_weights(binding, mesh->morph_target_count(), std::clamp(alpha, 0.0, 1.0));
+                mesh->set_morph_weights(weights);
             }
 
             // While a layer is between two different fixed states the next
@@ -475,6 +563,17 @@ namespace runtime
     void animator_component::bind_skin(std::size_t skin, std::size_t mesh_joint, node& mesh_node)
     {
         m_impl->skin_bindings.push_back(skin_binding{skin, mesh_joint, mesh_node.handle()});
+        m_impl->needs_apply = true;
+    }
+
+    void animator_component::bind_morph(std::size_t joint, node& mesh_node)
+    {
+        morph_binding binding{joint, mesh_node.handle(), {}};
+        if (const mesh_component* mesh = mesh_node.get_component<mesh_component>(); mesh != nullptr)
+        {
+            binding.rest.assign(mesh->morph_weights().begin(), mesh->morph_weights().end());
+        }
+        m_impl->morph_bindings.push_back(std::move(binding));
         m_impl->needs_apply = true;
     }
 

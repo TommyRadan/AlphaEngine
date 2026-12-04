@@ -15,6 +15,10 @@ namespace runtime::animation
         {
             m_duration =
                 std::max({m_duration, track.translation.end_time(), track.rotation.end_time(), track.scale.end_time()});
+            for (const core::math::curve<float>& weights : track.weights)
+            {
+                m_duration = std::max(m_duration, weights.end_time());
+            }
         }
     }
 
@@ -35,8 +39,42 @@ namespace runtime::animation
 
     bool animation_clip::animates(std::size_t joint) const noexcept
     {
-        return std::any_of(
-            m_tracks.begin(), m_tracks.end(), [joint](const joint_track& track) { return track.joint == joint; });
+        return std::any_of(m_tracks.begin(),
+                           m_tracks.end(),
+                           [joint](const joint_track& track) {
+                               return track.joint == joint &&
+                                      (!track.translation.empty() || !track.rotation.empty() || !track.scale.empty());
+                           });
+    }
+
+    bool animation_clip::animates_weights(std::size_t joint) const noexcept
+    {
+        return std::any_of(m_tracks.begin(),
+                           m_tracks.end(),
+                           [joint](const joint_track& track)
+                           { return track.joint == joint && !track.weights.empty(); });
+    }
+
+    bool animation_clip::sample_weights(float time, std::size_t joint, std::span<float> weights) const
+    {
+        bool animated = false;
+        for (const joint_track& track : m_tracks)
+        {
+            if (track.joint != joint || track.weights.empty())
+            {
+                continue;
+            }
+            animated = true;
+            const std::size_t count = std::min(track.weights.size(), weights.size());
+            for (std::size_t t = 0; t < count; ++t)
+            {
+                if (!track.weights[t].empty())
+                {
+                    weights[t] = track.weights[t].sample(time);
+                }
+            }
+        }
+        return animated;
     }
 
     void animation_clip::sample(float time, std::span<core::math::trs> pose) const

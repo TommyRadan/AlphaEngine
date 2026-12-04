@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include <core/export.hpp>
@@ -40,6 +41,9 @@ namespace runtime
 {
     struct node;
 
+    /** @brief "No morph target", from @ref mesh_component::find_morph_target. */
+    inline constexpr std::size_t no_morph_target = static_cast<std::size_t>(-1);
+
     /**
      * @brief Gives a node a visible mesh.
      *
@@ -58,7 +62,18 @@ namespace runtime
      * frame, after every update has moved the nodes: it is placed again only
      * when the node's world matrix changed, and it takes the joint palette a
      * skinning material draws with (@ref set_joint_matrices) only when a new
-     * one was set. What the component draws is fixed at construction.
+     * one was set, and the morph-target weights (@ref set_morph_weights)
+     * only when they changed. What the component draws is fixed at
+     * construction.
+     *
+     * **Morph targets.** A mesh whose geometry has morph targets
+     * (@ref morph_target_count) is drawn with each target blended in by its
+     * weight, on the GPU and before skinning
+     * (rendering_engine/morph_deformer.hpp). The weights start at 0 (the
+     * base shape) unless set: by code (@ref set_morph_weight,
+     * @ref set_morph_weights), by an animator's clips
+     * (@c runtime::animator_component::bind_morph) or, for a mesh
+     * @c runtime::instantiate_gltf spawns, from the file's default weights.
      */
     struct ALPHA_API mesh_component
     {
@@ -118,8 +133,9 @@ namespace runtime
 
         /**
          * @brief Places the proxy when @p owner moved and hands it the joint
-         *        palette when a new one was set. Called once per frame by the
-         *        render extraction; a component without a proxy does nothing.
+         *        palette and the morph-target weights when new ones were set.
+         *        Called once per frame by the render extraction; a component
+         *        without a proxy does nothing.
          */
         void extract(const node& owner);
 
@@ -136,6 +152,46 @@ namespace runtime
          * whose material skins draws nothing until a palette has been set.
          */
         void set_joint_matrices(std::span<const core::math::mat4> matrices);
+
+        /**
+         * @brief The morph targets of the mesh drawn, 0 for geometry without
+         *        any (or an empty component).
+         */
+        std::size_t morph_target_count() const noexcept;
+
+        /**
+         * @brief The index of the first morph target named @p name, or
+         *        @ref no_morph_target.
+         */
+        std::size_t find_morph_target(std::string_view name) const noexcept;
+
+        /**
+         * @brief The weights the morph targets are drawn with, one per target
+         *        in target order; a target past the end has weight 0.
+         */
+        std::span<const float> morph_weights() const noexcept
+        {
+            return m_morph_weights;
+        }
+
+        /** @brief Target @p target's weight; 0 for one past the end of @ref morph_weights. */
+        float morph_weight(std::size_t target) const noexcept;
+
+        /**
+         * @brief Sets the weights of the morph targets, one per target in
+         *        target order (a missing one counts as 0, an extra one is
+         *        ignored), handed to the proxy at the next extraction. A
+         *        weight of 1 adds the whole target; glTF allows any value,
+         *        but a mesh is culled by the box its targets reach at
+         *        weights from 0 to 1.
+         */
+        void set_morph_weights(std::span<const float> weights);
+
+        /**
+         * @brief Sets target @p target's weight, leaving the others. False,
+         *        and nothing changes, when the mesh has no such target.
+         */
+        bool set_morph_weight(std::size_t target, float weight);
 
         /** @brief Joints in the current palette (0 before the first @ref set_joint_matrices). */
         std::size_t joint_count() const noexcept
@@ -221,9 +277,15 @@ namespace runtime
         rendering_engine::render_world* m_world{nullptr};
         rendering_engine::mesh_proxy_handle m_proxy{};
 
-        // The node's world-matrix stamp and the palette stamp the proxy was
-        // last written from.
+        // The morph-target weights, and a stamp that advances with every
+        // write.
+        std::vector<float> m_morph_weights;
+        uint64_t m_morph_revision{0};
+
+        // The node's world-matrix stamp and the palette and weight stamps
+        // the proxy was last written from.
         uint64_t m_placed_version{0};
         uint64_t m_written_joints_revision{0};
+        uint64_t m_written_morph_revision{0};
     };
 } // namespace runtime

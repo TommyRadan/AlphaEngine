@@ -5,7 +5,7 @@
  * @file animator_component.hpp
  * @brief Component that plays animation clips over a skeleton: playback,
  *        cross-fades, a small trigger-driven state machine, and the joint
- *        poses and skinning palettes it writes out.
+ *        poses, skinning palettes and morph-target weights it writes out.
  */
 
 #pragma once
@@ -72,7 +72,10 @@ namespace runtime
      * off), and @ref bind_skin hands a skin's joint palette to the
      * @c mesh_component of a node each frame
      * (@ref runtime::mesh_component::set_joint_matrices), which the render
-     * extraction hands to its proxy. The palette is
+     * extraction hands to its proxy, and @ref bind_morph hands the
+     * morph-target weights the clips give a joint (glTF's weights channels)
+     * to the @c mesh_component of a node, blended over the layers like the
+     * pose. The palette is
      * computed from the skeleton's own pose, not from the nodes' world
      * matrices, so it does not depend on the order the scene updates in.
      * @ref runtime::instantiate_gltf sets all of this up for an imported
@@ -111,11 +114,12 @@ namespace runtime
          *        pose the moment it is made.
          *
          * The skeleton and clips are copied (shared, both being immutable
-         * data) through the @c "rig" field before it. Node and skin bindings
-         * are not part of it: a clone cannot tell a binding into the cloned
-         * subtree (which could be remapped to the copy) from one to a node
-         * outside it (which could not), so the copy drives no nodes or meshes
-         * until @ref bind_node / @ref bind_skin are called again.
+         * data) through the @c "rig" field before it. Node, skin and morph
+         * bindings are not part of it: a clone cannot tell a binding into the
+         * cloned subtree (which could be remapped to the copy) from one to a
+         * node outside it (which could not), so the copy drives no nodes or
+         * meshes until @ref bind_node / @ref bind_skin / @ref bind_morph are
+         * called again.
          */
         struct playback_state;
 
@@ -144,6 +148,19 @@ namespace runtime
          *        @p mesh_node's @c mesh_component every frame.
          */
         void bind_skin(std::size_t skin, std::size_t mesh_joint, node& mesh_node);
+
+        /**
+         * @brief Feeds the morph-target weights the clips give @p joint to the
+         *        @c mesh_component of @p mesh_node every frame (through
+         *        @ref runtime::mesh_component::set_morph_weights).
+         *
+         * The weights the mesh holds when it is bound are its rest weights:
+         * what a layer whose clip does not drive the joint's weights blends
+         * in, and what a target no curve drives keeps. While no clip drives
+         * the joint's weights at all the mesh's weights are left to its
+         * other writers (code, a script).
+         */
+        void bind_morph(std::size_t joint, node& mesh_node);
 
         const std::shared_ptr<const animation::skeleton>& skeleton() const noexcept;
         const std::vector<std::shared_ptr<const animation::animation_clip>>& clips() const noexcept;

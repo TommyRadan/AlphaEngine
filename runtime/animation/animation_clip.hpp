@@ -4,7 +4,7 @@
 /**
  * @file animation_clip.hpp
  * @brief The animation clip asset: per-joint translation / rotation / scale
- *        tracks, each a keyframed curve.
+ *        tracks and morph-target weights, each a keyframed curve.
  */
 
 #pragma once
@@ -33,6 +33,11 @@ namespace runtime::animation
         core::math::curve<core::math::vec3> translation;
         core::math::curve<core::math::quat> rotation;
         core::math::curve<core::math::vec3> scale;
+
+        // The morph-target weights of the meshes the joint's node draws: one
+        // curve per target, in target order, or none when the clip does not
+        // animate them.
+        std::vector<core::math::curve<float>> weights;
     };
 
     /**
@@ -55,8 +60,11 @@ namespace runtime::animation
         /** @brief The time of the latest key on any channel, in seconds. */
         float duration() const noexcept;
 
-        /** @brief Whether some track of this clip drives @p joint. */
+        /** @brief Whether some track of this clip drives @p joint's pose (translation, rotation or scale). */
         bool animates(std::size_t joint) const noexcept;
+
+        /** @brief Whether some track of this clip drives the morph-target weights of @p joint. */
+        bool animates_weights(std::size_t joint) const noexcept;
 
         /**
          * @brief Writes the animated channels' values at @p time into
@@ -68,6 +76,17 @@ namespace runtime::animation
          * track whose joint lies past the end of @p pose is skipped.
          */
         void sample(float time, std::span<core::math::trs> pose) const;
+
+        /**
+         * @brief Writes the morph-target weights the clip gives @p joint at
+         *        @p time into @p weights (index-aligned with the targets),
+         *        and returns whether it animates them.
+         *
+         * Targets the clip has no curve for, or that lie past the end of
+         * @p weights, keep what @p weights held; nothing changes when the
+         * clip does not animate the joint's weights.
+         */
+        bool sample_weights(float time, std::size_t joint, std::span<float> weights) const;
 
     private:
         std::string m_name;
