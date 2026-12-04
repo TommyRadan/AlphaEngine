@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 #include <core/export.hpp>
 #include <core/math/math.hpp>
@@ -118,6 +119,14 @@ namespace rendering_engine
         float render_scale() const noexcept;
 
         /**
+         * @brief The ambient occlusion the camera's view is shaded with, in
+         *        place of the renderer's (@c post_settings::ambient_occlusion),
+         *        or empty (the default) for the renderer's.
+         */
+        void set_ambient_occlusion(const std::optional<ambient_occlusion_settings>& settings) noexcept;
+        const std::optional<ambient_occlusion_settings>& ambient_occlusion() const noexcept;
+
+        /**
          * @brief The aspect ratio of the camera's image: its target's (or,
          *        for the swapchain, @p drawable_aspect) times the shape of
          *        its viewport.
@@ -136,6 +145,7 @@ namespace rendering_engine
         std::shared_ptr<render_texture> m_target;
         camera_viewport m_viewport{};
         float m_render_scale{0.0f};
+        std::optional<ambient_occlusion_settings> m_ambient_occlusion{};
     };
 
     /**
