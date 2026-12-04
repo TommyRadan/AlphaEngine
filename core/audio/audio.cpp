@@ -179,11 +179,16 @@ namespace core
         ogg_audio_decoder decoder;
         decoder.feed(bytes.data(), bytes.size());
         auto clip = std::make_shared<audio_clip>();
-        // The length the last page states, when it can be read, sizes the
-        // samples at once; the decoder trims to it either way.
-        if (info.has_value() && info->frames <= UINT32_MAX)
+        // The length the last page states sizes the samples at once, as far
+        // as the file's bytes could hold it: 64 frames a byte is Opus at its
+        // lowest bitrate, so a length a corrupt page overstates reserves no
+        // more than that, and the samples grow with what really decodes.
+        constexpr std::uint64_t k_max_frames_per_byte = 64;
+        if (info.has_value())
         {
-            clip->samples.reserve(static_cast<std::size_t>(info->frames) * k_mixer_channels);
+            const std::uint64_t frames = std::min<std::uint64_t>(
+                {info->frames, std::uint64_t{bytes.size()} * k_max_frames_per_byte, UINT32_MAX});
+            clip->samples.reserve(static_cast<std::size_t>(frames) * k_mixer_channels);
         }
         constexpr std::size_t k_block_frames = 4096;
         for (;;)
@@ -200,6 +205,11 @@ namespace core
         if (decoder.failed())
         {
             LOG_ERR("core::audio: could not decode '%s': %s", label.c_str(), decoder.error().c_str());
+            return nullptr;
+        }
+        if (clip->samples.size() / k_mixer_channels > UINT32_MAX)
+        {
+            LOG_ERR("core::audio: '%s' is too long to decode whole", label.c_str());
             return nullptr;
         }
         clip->frame_count = static_cast<std::uint32_t>(clip->samples.size() / k_mixer_channels);
@@ -252,6 +262,7 @@ namespace core
         }
         auto clip = std::make_shared<audio_clip>();
         clip->frame_count = static_cast<std::uint32_t>(frames);
+        clip->sample_rate = layout->sample_rate;
         clip->stream = audio_clip::stream_source{path, *layout};
         LOG_DBG("core::audio: '%s' streams (%.1f s @ %u Hz, %u channels)",
                 label.c_str(),

@@ -203,11 +203,25 @@ namespace core
             return;
         }
         // A read of this pass still in flight (the stream ended before the
-        // file did) has nothing more to give.
-        cancel();
-        m_decoder->reset();
-        m_read_offset = 0;
-        m_input_end = false;
+        // file did) has nothing more to give: it is cancelled if it has not
+        // started, else left to finish on its own, unread.
+        if (m_ticket.valid())
+        {
+            m_ticket.cancel();
+            m_ticket = {};
+        }
+        // The decoder keeps the headers it read and goes back to the first
+        // audio page; a stream whose headers it never read starts over.
+        if (m_decoder->restart())
+        {
+            m_read_offset = *m_decoder->audio_offset();
+        }
+        else
+        {
+            m_decoder->reset();
+            m_read_offset = 0;
+        }
+        m_input_end = m_read_offset >= m_file_bytes;
         m_pass_frames = 0;
     }
 

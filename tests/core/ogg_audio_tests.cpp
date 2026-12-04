@@ -3,9 +3,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -84,6 +86,36 @@ namespace
         return crossings;
     }
 
+    // Rewrites the CRC of the Ogg page at @p at in @p bytes: CRC-32 with
+    // polynomial 0x04c11db7, no reflection, over the page with its CRC field
+    // zeroed.
+    void write_page_checksum(std::vector<std::byte>& bytes, std::size_t at)
+    {
+        const auto segments = static_cast<std::size_t>(bytes[at + 26]);
+        std::size_t size = 27 + segments;
+        for (std::size_t i = 0; i < segments; ++i)
+        {
+            size += static_cast<std::size_t>(bytes[at + 27 + i]);
+        }
+        for (std::size_t i = 22; i < 26; ++i)
+        {
+            bytes[at + i] = std::byte{0};
+        }
+        std::uint32_t crc = 0;
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            crc ^= static_cast<std::uint32_t>(bytes[at + i]) << 24;
+            for (int bit = 0; bit < 8; ++bit)
+            {
+                crc = (crc & 0x80000000u) != 0 ? (crc << 1) ^ 0x04c11db7u : crc << 1;
+            }
+        }
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            bytes[at + 22 + i] = static_cast<std::byte>((crc >> (8 * i)) & 0xffu);
+        }
+    }
+
     float rms(const std::vector<float>& samples, std::size_t channel)
     {
         double sum = 0.0;
@@ -153,6 +185,79 @@ TEST_CASE("ogg audio: bytes fed a few at a time decode to the same frames as the
         const std::vector<std::byte> bytes = read_bytes(path);
         CHECK(decode_all(bytes, 7) == decode_all(bytes, bytes.size()));
     }
+}
+
+TEST_CASE("ogg audio: a restart goes back to the first audio page and decodes it again exactly, without the headers")
+{
+    for (const std::filesystem::path& path : {vorbis_fixture(), opus_fixture()})
+    {
+        CAPTURE(path);
+        const std::vector<std::byte> bytes = read_bytes(path);
+        core::ogg_audio_decoder decoder;
+        CHECK_FALSE(decoder.restart());
+        decoder.feed(bytes.data(), bytes.size());
+        std::vector<float> first(static_cast<std::size_t>(30000) * 2);
+        first.resize(decoder.decode(first.data(), 30000) * 2);
+        CHECK(decoder.finished());
+        REQUIRE(decoder.audio_offset().has_value());
+        const std::uint64_t offset = *decoder.audio_offset();
+        CHECK(offset > 0);
+        CHECK(offset < bytes.size());
+        // The audio pages alone, fed in pieces, decode to the same frames.
+        REQUIRE(decoder.restart());
+        CHECK_FALSE(decoder.finished());
+        std::vector<float> again;
+        std::vector<float> block(1000 * 2);
+        for (std::size_t at = static_cast<std::size_t>(offset); at < bytes.size() || !decoder.finished();)
+        {
+            const std::size_t frames = decoder.decode(block.data(), 1000);
+            again.insert(again.end(), block.begin(), block.begin() + static_cast<std::ptrdiff_t>(frames * 2));
+            if (frames == 0 && !decoder.finished())
+            {
+                REQUIRE(at < bytes.size());
+                const std::size_t size = std::min<std::size_t>(997, bytes.size() - at);
+                decoder.feed(bytes.data() + at, size);
+                at += size;
+            }
+        }
+        CHECK(again == first);
+    }
+}
+
+TEST_CASE("ogg audio: a length a corrupt last page overstates loads what really decodes")
+{
+    const tests::temporary_directory directory;
+    std::vector<std::byte> bytes = read_bytes(opus_fixture());
+    // The last page's granule position, claiming about 2^31 frames, with
+    // its checksum made to match, so the decoder takes the page.
+    const std::size_t last = [&]
+    {
+        for (std::size_t at = bytes.size() - 4; at-- > 0;)
+        {
+            if (std::memcmp(bytes.data() + at, "OggS", 4) == 0)
+            {
+                return at;
+            }
+        }
+        return std::size_t{0};
+    }();
+    REQUIRE(last > 0);
+    bytes[last + 6 + 3] = std::byte{0x7f};
+    write_page_checksum(bytes, last);
+    const std::filesystem::path path = directory.path() / "corrupt.opus";
+    REQUIRE(core::os::write_file(path, bytes.data(), bytes.size()));
+    const std::optional<core::ogg_audio_info> info =
+        core::read_ogg_audio_info(bytes.data(), bytes.size(), bytes.data(), bytes.size());
+    REQUIRE(info.has_value());
+    CHECK(info->frames > (std::uint64_t{1} << 30));
+
+    core::audio mixer{nullptr, nullptr};
+    mixer.set_stream_threshold(0.0);
+    const std::shared_ptr<core::audio_clip> clip = mixer.load_clip(path);
+    REQUIRE(clip != nullptr);
+    // The stated end trims nothing: the last packet decodes whole.
+    CHECK(clip->frame_count >= 24000);
+    CHECK(clip->frame_count <= 24000 + 960);
 }
 
 TEST_CASE("ogg audio: a short clip loads whole at its own rate, with no platform decoder")

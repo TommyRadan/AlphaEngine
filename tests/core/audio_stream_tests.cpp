@@ -177,6 +177,7 @@ TEST_CASE("audio stream: a long clip streams through the I/O thread and plays to
     REQUIRE(clip->stream.has_value());
     CHECK(clip->samples.empty());
     CHECK(clip->frame_count == 72000);
+    CHECK(clip->sample_rate == 24000);
     CHECK(mixer.load_clip(path) == clip);
 
     const std::int64_t before = core::memory::stats(core::memory::tag::audio).bytes;
