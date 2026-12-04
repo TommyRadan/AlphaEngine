@@ -51,6 +51,7 @@
 #include <runtime/components/audio_source_component.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
+#include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_world.hpp>
 #endif
 #if ALPHA_WITH_SCRIPTING
@@ -306,6 +307,7 @@ namespace runtime
         renderer = std::make_unique<rendering_engine::renderer>();
 #if ALPHA_WITH_PHYSICS
         physics = std::make_unique<runtime::physics::world>();
+        navigation = std::make_unique<runtime::navigation::world>();
 #endif
 #if ALPHA_WITH_SCRIPTING
         scripts = std::make_unique<runtime::script_host>();
@@ -334,6 +336,7 @@ namespace runtime
 #endif
 #if ALPHA_WITH_PHYSICS
         m_services.physics = physics.get();
+        m_services.navigation = navigation.get();
 #endif
 #if ALPHA_WITH_SCRIPTING
         m_services.scripts = scripts.get();
@@ -362,6 +365,7 @@ namespace runtime
         scripts.reset();
 #endif
 #if ALPHA_WITH_PHYSICS
+        navigation.reset();
         physics.reset();
 #endif
         renderer.reset();
@@ -730,6 +734,21 @@ namespace runtime
             [this](const frame_time& frame) { physics->interpolate(static_cast<float>(frame.alpha)); });
 #endif
         add(stage::update, "scene_update", order::scene_update, game, [this](const frame_time&) { scenes->update(); });
+#if ALPHA_WITH_PHYSICS
+        // The navigation mesh's changed tiles and the crowd, after the
+        // frame's scripts asked their agents where to go, on game time;
+        // the debug drawing of the mesh every frame, paused or not.
+        add(stage::update,
+            "navigation",
+            order::navigation,
+            game,
+            [this](const frame_time& frame) { navigation->update(static_cast<float>(frame.delta)); });
+        add(stage::update,
+            "navigation_debug",
+            order::navigation_debug,
+            always,
+            [this](const frame_time&) { navigation->draw_debug(); });
+#endif
         add(stage::update,
             "deferred_commands",
             order::deferred_commands,

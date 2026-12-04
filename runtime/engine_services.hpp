@@ -56,6 +56,10 @@ namespace runtime::physics
 {
     struct world;
 }
+namespace runtime::navigation
+{
+    struct world;
+}
 
 namespace runtime
 {
@@ -104,6 +108,8 @@ namespace runtime
         rendering_engine::renderer* renderer{nullptr};
         /** @brief The rigid-body simulation. */
         physics::world* physics{nullptr};
+        /** @brief Navigation meshes, path queries and the crowd of agents; with the engine's physics. */
+        navigation::world* navigation{nullptr};
         /** @brief The Lua state scripted behaviours run in. */
         script_host* scripts{nullptr};
         /** @brief Every scene: the persistent one plus whatever is loaded. */
