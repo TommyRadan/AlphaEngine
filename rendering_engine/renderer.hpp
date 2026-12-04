@@ -58,8 +58,9 @@ namespace rendering_engine
 
     namespace gpu
     {
+        struct command_encoder;
         struct overlay_renderer;
-    }
+    } // namespace gpu
 
 #if defined(ALPHAENGINE_TOOLS)
     namespace gpu
@@ -711,6 +712,18 @@ namespace rendering_engine
         // (into its view_resources::lights), read from the graphics
         // settings at init.
         uint32_t m_local_light_budget{1};
+
+        // The decals: the atlas their maps are resampled into, the frame's
+        // drawable decals and the selection of the view being rendered
+        // (see @ref resolve_decals); created at init, released in
+        // @ref quit.
+        struct decal_state;
+        std::unique_ptr<decal_state> m_decals;
+
+        // Resolves every drawn decal of the world to its atlas layer for
+        // the frame and draws the atlas layers that changed on @p encoder,
+        // before any view records.
+        void resolve_decals(gpu::command_encoder& encoder);
 
         // The frame's mesh draws, rebuilt by every @ref render from the
         // world's mesh proxies and published as frame_context::scene_draws

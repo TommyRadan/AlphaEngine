@@ -197,6 +197,29 @@ namespace rendering_engine
          */
         unsigned int reflection_probe_budget{16};
 
+        /** @brief Upper bound of @ref decal_budget (@c rendering_engine::max_decal_budget). */
+        static constexpr unsigned int max_decal_budget = 4096;
+
+        /**
+         * @brief The most decals one view draws, 1 to @ref max_decal_budget.
+         *
+         * Each frame the renderer culls the decals whose box lies outside the camera frustum or past their fade
+         * distance and, when more than this many remain, keeps the ones nearest the eye; the light clusters list
+         * at most 128 of them each. Read once during rendering-engine init.
+         */
+        unsigned int decal_budget{256};
+
+        /** @brief Bounds of @ref decal_atlas_size. */
+        static constexpr unsigned int min_decal_atlas_size = 64;
+        static constexpr unsigned int max_decal_atlas_size = 2048;
+
+        /**
+         * @brief The width and height, in texels, of a layer of the decal atlas, which every decal's maps are
+         *        resampled into (@c rendering_engine::decal_atlas), rounded down to a power of two. Read once during
+         *        rendering-engine init.
+         */
+        unsigned int decal_atlas_size{512};
+
         /** @brief Upper bound of @ref lod_error_pixels. */
         static constexpr float max_lod_error_pixels = 64.0f;
 

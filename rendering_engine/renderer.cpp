@@ -17,6 +17,8 @@
 #include <rendering_engine/debug_draw/grid_pass.hpp>
 #include <rendering_engine/debug_draw/infinite_grid.hpp>
 #include <rendering_engine/debug_draw/line_batches.hpp>
+#include <rendering_engine/decals/decal_atlas.hpp>
+#include <rendering_engine/decals/decal_selection.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
@@ -155,6 +157,28 @@ namespace
     }
 } // namespace
 
+static_assert(rendering_engine::graphics_settings::max_decal_budget == rendering_engine::max_decal_budget,
+              "the decal budget setting is bounded by what the light clusters bin");
+
+// The atlas the decals' maps are resampled into, the frame's drawable
+// decals with their atlas layers, and the selection of the view being
+// rendered, which the light cluster pass packs during the view's prepare.
+struct rendering_engine::renderer::decal_state
+{
+    decal_state(gpu::device& device, uint32_t layer_size) : atlas(device, layer_size) {}
+
+    decal_atlas atlas;
+    uint32_t budget{1};
+
+    // The world's drawn decals, gathered once per frame, and those whose
+    // maps are in the atlas, in creation order.
+    std::vector<const decal_proxy*> drawn;
+    std::vector<frame_decal> frame;
+
+    // The view being rendered's decals, selected in begin_view.
+    view_decals selected;
+};
+
 rendering_engine::renderer::renderer() = default;
 rendering_engine::renderer::~renderer() = default;
 
@@ -261,6 +285,10 @@ void rendering_engine::renderer::init(const render_services& services)
     m_local_light_budget = std::max(graphics.local_light_budget, 1u);
     auto scene = std::make_unique<scene_pass>(
         device, services.jobs, &m_render_stats, parallel_draw_threshold, m_local_light_budget, graphics.gpu_culling);
+    // A view draws at most the budget's decals, whose maps the atlas holds
+    // in layers of the configured size.
+    m_decals = std::make_unique<decal_state>(device, graphics.decal_atlas_size);
+    m_decals->budget = std::clamp(graphics.decal_budget, 1u, max_decal_budget);
     // The optional depth pre-pass lays the opaque depth down over the
     // scene pass's own draw list and per-frame group. It is always
     // registered and records nothing while disabled, so set_depth_prepass
@@ -365,7 +393,7 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::move(local_shadow), pass_placement::in(render_stage::shadow));
     // The light clusters head the scene stage: every lit material the
     // scene pass draws walks its fragment's cluster.
-    add_pass(std::make_unique<light_cluster_pass>(device, m_local_light_budget),
+    add_pass(std::make_unique<light_cluster_pass>(device, m_local_light_budget, m_decals->budget),
              pass_placement::in(render_stage::scene));
     add_pass(std::move(depth_pre), pass_placement::in(render_stage::scene));
     // The ambient occlusion works from the pre-pass's depth and hands the
@@ -413,6 +441,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::output.name);
     m_passes.import_external(frame_resources::grading_lut.name);
     m_passes.import_external(frame_resources::reflection_probes.name);
+    m_passes.import_external(frame_resources::decal_atlas.name);
     rebuild_pass_list();
 
 #if defined(ALPHAENGINE_TOOLS)
@@ -476,6 +505,8 @@ void rendering_engine::renderer::quit()
     m_overlay = nullptr;
     m_frame_lights.clear();
     m_frame_light_keys.clear();
+    // The decal atlas's arrays and pipeline go with the device.
+    m_decals.reset();
 
     // The per-proxy buffers and bind groups the mesh and UI draws bind;
     // the skinned and UI groups were built against layouts the materials
@@ -682,6 +713,8 @@ void rendering_engine::renderer::render()
     // The morphed meshes' vertex streams, written before any view draws
     // them (and skins them, in the passes' vertex stages).
     m_mesh_draws.record_morphs(*encoder);
+    // The decals' maps reach the atlas before any view samples it.
+    resolve_decals(*encoder);
     frame_context presenting{};
     bool has_presenting = false;
     std::vector<gpu::render_target> written_outputs;
@@ -910,6 +943,25 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
                            m_frame_light_keys);
     }
     ctx.selected_lights = &lights;
+
+    // The decals the view draws: the frame's decals culled against its
+    // camera's frustum and their fade distances, held to the budget, in
+    // blend order. Without a camera nothing is culled.
+    view_decals& decals = m_decals->selected;
+    if (ctx.active_camera != nullptr)
+    {
+        const float* eye = ctx.active_camera->world.data() + 12;
+        select_view_decals(m_decals->frame,
+                           &ctx.active_camera->frustum,
+                           core::math::vec3{eye[0], eye[1], eye[2]},
+                           m_decals->budget,
+                           decals);
+    }
+    else
+    {
+        select_view_decals(m_decals->frame, nullptr, core::math::vec3{0.0f, 0.0f, 0.0f}, m_decals->budget, decals);
+    }
+    ctx.selected_decals = &decals;
     ctx.resources = &resources.resources();
     ctx.transients = &resources.transients();
     ctx.viewport_width = resources.render_width();
@@ -955,6 +1007,28 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     {
         store.publish(frame_resources::grading_lut, m_grading_lut->texture);
     }
+    if (m_decals->atlas.capacity() != 0)
+    {
+        store.publish(frame_resources::decal_atlas, m_decals->atlas.texture());
+    }
+}
+
+void rendering_engine::renderer::resolve_decals(gpu::command_encoder& encoder)
+{
+    decal_state& decals = *m_decals;
+    m_world.collect_drawn_decals(decals.drawn);
+    decals.frame.clear();
+    decals.frame.reserve(decals.drawn.size());
+    for (size_t index = 0; index < decals.drawn.size(); ++index)
+    {
+        frame_decal decal{};
+        if (decals.atlas.resolve(*decals.drawn[index], m_frame_index, decal))
+        {
+            decal.order = static_cast<uint32_t>(index);
+            decals.frame.push_back(decal);
+        }
+    }
+    decals.atlas.update(encoder, m_frame_index);
 }
 
 void rendering_engine::renderer::record_passes(std::unique_ptr<gpu::command_encoder>& encoder,

@@ -20,7 +20,8 @@ struct LightClusterParams
     float4x4 inverseProjection; // clip to view, unjittered
     uint4 grid;                 // x tiles across, y tiles down, z slices, w lights per cluster
     float4 depth;               // x near depth, y far depth, z slice scale, w slice bias
-    uint4 info;                 // x local light count, y 1 for linear slices, z reflection probe count
+    uint4 info;                 // x local light count, y 1 for linear slices, z reflection probe count,
+                                // w decal count (low 16 bits) and decals per cluster (high 16)
 };
 
 [[vk::binding(BINDING_LIGHT_CLUSTER_PARAMS, 0)]] ConstantBuffer<LightClusterParams> u_light_clusters;
@@ -62,11 +63,13 @@ uint light_cluster_index(float3 viewPosition)
 // The lists the light cluster pass wrote, read by the lit materials; its
 // kernel defines LIGHT_CLUSTERS_WRITE and declares them writable itself.
 
-// x offset into light_cluster_indices, y count.
-[[vk::binding(BINDING_LIGHT_CLUSTERS, 0)]] StructuredBuffer<uint2> light_clusters;
+// x offset into light_cluster_indices of the cluster's lights, y their
+// count, z offset of its decals (include/decals.hlsli), w their count.
+[[vk::binding(BINDING_LIGHT_CLUSTERS, 0)]] StructuredBuffer<uint4> light_clusters;
 
 // Indices into the local lights (lights.hlsli), ascending within a
-// cluster: its point lights first, then its spot lights.
+// cluster: its point lights first, then its spot lights; past every
+// cluster's lights, indices into the decals, ascending within a cluster.
 [[vk::binding(BINDING_LIGHT_CLUSTER_INDICES, 0)]] StructuredBuffer<uint> light_cluster_indices;
 
 // The cluster of the fragment at worldPosition: x the offset of its
@@ -74,7 +77,7 @@ uint light_cluster_index(float3 viewPosition)
 uint2 light_cluster(float3 worldPosition)
 {
     float3 viewPosition = mul(u_light_clusters.view, float4(worldPosition, 1.0)).xyz;
-    return light_clusters[light_cluster_index(viewPosition)];
+    return light_clusters[light_cluster_index(viewPosition)].xy;
 }
 #endif
 
