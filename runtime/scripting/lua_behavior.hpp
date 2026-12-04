@@ -317,12 +317,16 @@
  *   key names input bindings use — and @c repeat), @c "key_up" (@c key,
  *   @c layout_key), @c "mouse_down" and @c "mouse_up" (@c button,
  *   @c x, @c y in window points), in the frame's input stage, and
- *   @c "scene_loaded" (see @c scenes); a script cannot emit those.
+ *   @c "scene_loaded" (see @c scenes) and @c "locale_changed"
+ *   (@c locale, @c previous; see @c localization); a script cannot emit
+ *   those.
  * - UI widgets — @c node:add_panel([props]) (a flat rectangle; @c size, a
  *   @c vec2 in pixels, 100 by 100 by default) and @c node:add_label(props)
  *   (text; @c font, the VFS path of a TrueType font or a font asset, the
  *   engine's built-in font, @c engine:/fonts/DejaVuSans-ascii.ttf, by
- *   default; @c font_size in pixels, 16 by default, and @c text) give a
+ *   default; @c font_size in pixels, 16 by default, and @c text, or
+ *   @c text_key, the key of its text in the current locale, which the
+ *   label then follows; see @c localization) give a
  *   node the widget it draws over the frame and return a handle to it;
  *   both take @c anchor and
  *   @c pivot (a @c vec2 of fractions, or a name: @c "top_left", @c "top",
@@ -334,7 +338,9 @@
  *   hidden. @c node:ui() is the node's widget, or @c nil. A widget handle has
  *   @c kind (@c "panel" or @c "label"), @c color, @c position, @c anchor,
  *   @c pivot and @c rotation; a panel's @c size; a label's @c text,
- *   @c font_size and @c width (read only); @c node and @c valid();
+ *   @c text_key (setting it shows the key's text and follows the locale;
+ *   @c "" stops following), @c font_size and @c width (read only); @c node
+ *   and @c valid();
  *   @c set_clip(rect) clips the widget to a rect of the drawable placed as
  *   a top-level widget is (@c anchor, @c pivot, @c position and @c size),
  *   the viewport of a scroll view, and @c set_clip(nil) unclips it; and
@@ -351,6 +357,14 @@
  *   @c widget(name), the widget of a panel or label, @c node(name), the
  *   widget's node, both @c nil for an unknown name, and @c names(), every
  *   name in paint order, so a script binds its callbacks by name.
+ * - @c localization — the game's text in every locale its string tables
+ *   hold (runtime/localization.hpp): @c text(key), the key's text in the
+ *   current locale, else the default locale's, else the key itself;
+ *   @c has(key); @c locale() and @c default_locale(), normalised
+ *   (@c "pt-br"); @c locales(), the locales the tables hold; and
+ *   @c set_locale(tag), which shows another locale at once: every label
+ *   with a @c text_key takes its text in it, then @c "locale_changed" is
+ *   emitted. An invalid tag is an error.
  * - @c render — the renderer's scene-wide settings: @c set_fog(settings)
  *   sets the distance fog from a table (@c mode, @c "linear" by default,
  *   @c "exponential" or @c "none"; @c color, a linear @c vec3; @c near and

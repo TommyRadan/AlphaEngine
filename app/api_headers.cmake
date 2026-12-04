@@ -30,6 +30,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/mesh_data.hpp
     assets/mesh_generators.hpp
     assets/sdf_font.hpp
+    assets/string_table.hpp
     assets/tangent.hpp
     assets/texture_decode.hpp
     assets/vertex.hpp
@@ -195,6 +196,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/game_module.hpp
     runtime/game_module_library.hpp
     runtime/gltf_instantiate.hpp
+    runtime/localization.hpp
     runtime/node.hpp
     runtime/node_handle.hpp
     runtime/physics/physics_body.hpp

@@ -17,6 +17,7 @@
 #include <rendering_engine/ui/panel.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/localization.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
@@ -155,7 +156,15 @@ namespace runtime
             {
                 element->set_clip(*entry.clip);
             }
-            created.add_component(ui_element_component{std::move(element)});
+            ui_element_component* component = created.add_component(ui_element_component{std::move(element)});
+            if (component != nullptr && !entry.source->text_key.empty())
+            {
+                component->set_text_key(entry.source->text_key);
+                if (services->localization != nullptr)
+                {
+                    apply_text_key(*component, *services->localization);
+                }
+            }
         }
         return instance;
     }

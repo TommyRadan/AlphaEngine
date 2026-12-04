@@ -14,6 +14,7 @@ target_sources(alpha_app PRIVATE
     include/alpha/debug_draw.hpp
     include/alpha/deprecated.hpp
     include/alpha/input.hpp
+    include/alpha/localization.hpp
     include/alpha/log.hpp
     include/alpha/math.hpp
     include/alpha/module.hpp
