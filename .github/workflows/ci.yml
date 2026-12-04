@@ -737,19 +737,22 @@ jobs:
   # Windows and on Metal on macOS. It also checks that the games'
   # executables are in the game's own output directory and that nothing was
   # written to the engine's Binaries/, which only the top-level build uses.
-  # Then it packages both games (alpha_package_game()), unpacks each zip
+  # Then it packages the games (alpha_package_game()), unpacks each zip
   # elsewhere and runs the game from it: the native game draws with a
   # material whose shader is in its content, on the variants its build
   # precompiled, with no shader compiler in the package.
   # Linux (GCC, Clang + libc++), Windows (MSVC with Ninja and with the
   # Visual Studio generator) and macOS (Apple Clang); on each OS one entry
   # builds the games against the shared engine (ALPHAENGINE_SHARED) and
-  # checks that their executables load it, and runs module_game/: the
-  # native game's module built as a game module library
-  # (alpha_add_game_module()), loaded by a runner with no game code of its
-  # own, which nm (dumpbin on Windows) shows holds none of the module;
-  # the shared tools entries (Linux, Windows, macOS) also swap a second
-  # build of the library in while the runner runs, which it reloads.
+  # checks that their executables load it. Every entry builds, runs and
+  # packages module_game/: the native game's module built as a game module
+  # library (alpha_add_game_module()) from the same sources in both of the
+  # engine's forms, which a runner with no sources of its own loads with
+  # the shared engine (nm, dumpbin on Windows, shows it holds none of the
+  # module) and links in with the static engine, both packages running the
+  # same project; the shared tools entries (Linux, Windows, macOS) also
+  # swap a second build of the library in while the runner runs, which it
+  # reloads.
   # One more Linux entry finds the engine with find_package(AlphaEngine)
   # from the source tree ALPHAENGINE_BASE names, the checkout
   # (CONSUMER_FIND_PACKAGE; the source tree's cmake/AlphaEngineConfig.cmake
@@ -1035,13 +1038,16 @@ jobs:
           # The native game's plugin (tests/consumer/plugins/): its module
           # ran, loaded the scene of the plugin's content mounted under its
           # name, and logged its settings section's message as the game's
-          # project sets it; with the shared engine the game loaded the
-          # plugin's module library as well.
+          # project sets it; the game took the plugin's module library as
+          # well, loaded with the shared engine and linked into the
+          # executable with the static engine.
           grep -q "Loaded 1 nodes into scene 'greeting' from consumer_greeter:/scenes/greeting.scene.json" \
             consumer-native.log
           grep -q "Consumer greeter: hello from the native game's project" consumer-native.log
           if [ "${{ matrix.shared }}" = "true" ]; then
             grep -q "Module library 'ConsumerGreeterLibrary' loaded" consumer-native.log
+          else
+            grep -q "Module library 'ConsumerGreeterLibrary' linked into the executable" consumer-native.log
           fi
           # The plugin's content belongs to the executable, not to the
           # project beside it: run on the game's source project, which
@@ -1148,6 +1154,13 @@ jobs:
           grep -q "Consumer tool: the application skipped the project's game module 'consumer_native'" consumer-tool-native.log
           grep -q "Consumer tool: the application skipped the project's game module 'consumer_greeter'" consumer-tool-native.log
           grep -q 'Consumer tool saw 60 frames in play mode' consumer-tool-native.log
+          # The project beside the native game names its plugin's module
+          # library, which the native game links in with the static engine
+          # and the tool does not: the tool skips it with a warning too.
+          if [ "${{ matrix.shared }}" != "true" ]; then
+            grep -q "\[WRN\].*Module library 'ConsumerGreeterLibrary' not found .*which this executable skips" \
+              consumer-tool-native.log
+          fi
 
       # A game links nothing of a feature its engine leaves out: no such
       # symbol is in its executable (or in the shared engine it loads).
@@ -1190,14 +1203,15 @@ jobs:
             esac
           done
 
-      # The shared entries' module game (tests/consumer/module_game/):
-      # alpha_consumer_runner, a runner with no game code of its own, loads
-      # the game module library ConsumerGameplay its project names and runs
-      # the native game's module from it. The runner holds none of the
-      # module's code and no entry point of a module library; the library
-      # exports its entry point.
+      # The module game (tests/consumer/module_game/): alpha_consumer_runner,
+      # a runner with no sources of its own, runs the native game's module
+      # from the game module library ConsumerGameplay its project names,
+      # built from the same sources and CMakeLists.txt in either form. With
+      # the shared engine it loads the library, which exports its entry
+      # point, and holds none of the module's code and no entry point of a
+      # module library. With the static engine the library is linked into
+      # it, and no library file is beside it.
       - name: Run the game module library
-        if: matrix.shared
         timeout-minutes: 10
         shell: bash
         run: |
@@ -1208,15 +1222,25 @@ jobs:
             macOS) runner="${directory}/alpha_consumer_runner"; library="${directory}/ConsumerGameplay.dylib" ;;
             Windows) runner="${directory}/alpha_consumer_runner.exe"; library="${directory}/ConsumerGameplay.dll" ;;
           esac
-          test -f "${library}"
+          if [ "${{ matrix.shared }}" = "true" ]; then
+            test -f "${library}"
+          elif [ -e "${library}" ]; then
+            echo "The static engine's module game built ${library}" >&2
+            exit 1
+          fi
           ${{ matrix.launcher }} "${runner}" ${{ matrix.run_args }} \
             --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee consumer-module.log
-          grep -q "Module library 'ConsumerGameplay' loaded" consumer-module.log
           grep -q 'Installing game module: consumer_native' consumer-module.log
           # The consumer greeter plugin's module, from the runner, and its
           # module library's, which the project the build wrote names.
           grep -q 'Consumer greeter: hello from the plugin' consumer-module.log
           grep -q "Consumer greeter library: installed from the plugin's module library" consumer-module.log
+          if [ "${{ matrix.shared }}" != "true" ]; then
+            grep -q "Module library 'ConsumerGameplay' linked into the executable" consumer-module.log
+            grep -q "Module library 'ConsumerGreeterLibrary' linked into the executable" consumer-module.log
+            exit 0
+          fi
+          grep -q "Module library 'ConsumerGameplay' loaded" consumer-module.log
           if [ "${RUNNER_OS}" = "Windows" ]; then
             dumpbin -nologo -exports "${library}" | grep -w alpha_module_entry
             if dumpbin -nologo -exports "${runner}" | grep -w alpha_module_entry; then
@@ -1275,8 +1299,12 @@ jobs:
       # The runs use an empty engine content directory: a package
       # carries the engine content its game uses (the Lua game's HUD font),
       # cooked into its own content. A shared entry's package carries the
-      # shared engine beside the executable. The tools entry, a Development
-      # build, packages nothing: a package is a Release build's.
+      # shared engine beside the executable. The module game's package
+      # runs the same project in either form: with the shared engine its
+      # game module libraries are beside the runner, with the static engine
+      # they are linked into it and none is in the package. The tools
+      # entry, a Development build, packages nothing: a package is a
+      # Release build's.
       - name: Package and run the packages
         if: ${{ !matrix.tool }}
         timeout-minutes: 15
@@ -1288,7 +1316,7 @@ jobs:
           if [ "${RUNNER_OS}" = "Windows" ]; then
             suffix=".exe"
           fi
-          for game in ${{ matrix.games }}; do
+          for game in ${{ matrix.games }} runner; do
             name="alpha_consumer_${game}"
             # One zip per game: alpha_consumer-<version>-<system>-<game>.zip,
             # the game's folder in it under alpha_consumer-<version>-<system>/.
@@ -1351,7 +1379,25 @@ jobs:
           if [ "${{ matrix.shared }}" = "true" ]; then
             ls "${native_package}" | grep -E '^ConsumerGreeterLibrary\.(so|dylib|dll)$'
             grep -q "Module library 'ConsumerGreeterLibrary' loaded" consumer-package-native.log
+          else
+            grep -q "Module library 'ConsumerGreeterLibrary' linked into the executable" consumer-package-native.log
           fi
+          # The module game's package, from the same sources in either form.
+          runner_package="$(ls -d "${RUNNER_TEMP}"/package-runner/*/ | head -1)"
+          grep -q 'Installing game module: consumer_native' consumer-package-runner.log
+          grep -q "Consumer greeter library: installed from the plugin's module library" consumer-package-runner.log
+          for library in ConsumerGameplay ConsumerGreeterLibrary; do
+            if [ "${{ matrix.shared }}" = "true" ]; then
+              ls "${runner_package}" | grep -E "^${library}\.(so|dylib|dll)$"
+              grep -q "Module library '${library}' loaded" consumer-package-runner.log
+            else
+              if ls "${runner_package}" | grep -E "^${library}\.(so|dylib|dll)$"; then
+                echo "The static engine's module game package carries ${library}" >&2
+                exit 1
+              fi
+              grep -q "Module library '${library}' linked into the executable" consumer-package-runner.log
+            fi
+          done
 
   # ---------------------------------------------------------------------------
   # package: the engine as an installed package (cmake/install_package.cmake)

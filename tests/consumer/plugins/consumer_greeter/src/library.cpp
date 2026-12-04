@@ -3,9 +3,9 @@
 
 /**
  * @file library.cpp
- * @brief ConsumerGreeterLibrary, the consumer greeter plugin's game module library, with the shared engine (see
- *        ../CMakeLists.txt): its module, consumer_greeter_library, logs that it ran from the library the application
- *        loaded for the plugin.
+ * @brief ConsumerGreeterLibrary, the consumer greeter plugin's game module library (see ../CMakeLists.txt): its
+ *        module, consumer_greeter_library, logs that it ran from the library the application loaded, or found linked
+ *        into the executable, for the plugin.
  */
 
 #include <alpha/alpha.hpp>
