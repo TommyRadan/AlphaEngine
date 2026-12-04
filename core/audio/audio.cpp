@@ -13,6 +13,7 @@
 
 #include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_stream.hpp>
+#include <core/audio/ogg_audio.hpp>
 #include <core/audio/wav.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
@@ -166,6 +167,54 @@ namespace core
         m_io = io;
     }
 
+    void audio::set_path_resolver(std::function<std::filesystem::path(const std::filesystem::path&)> resolver)
+    {
+        m_resolver = std::move(resolver);
+    }
+
+    std::shared_ptr<audio_clip> audio::decode_ogg(const std::vector<std::byte>& bytes, const std::string& label)
+    {
+        const std::optional<ogg_audio_info> info =
+            read_ogg_audio_info(bytes.data(), bytes.size(), bytes.data(), bytes.size());
+        ogg_audio_decoder decoder;
+        decoder.feed(bytes.data(), bytes.size());
+        auto clip = std::make_shared<audio_clip>();
+        // The length the last page states, when it can be read, sizes the
+        // samples at once; the decoder trims to it either way.
+        if (info.has_value() && info->frames <= UINT32_MAX)
+        {
+            clip->samples.reserve(static_cast<std::size_t>(info->frames) * k_mixer_channels);
+        }
+        constexpr std::size_t k_block_frames = 4096;
+        for (;;)
+        {
+            const std::size_t at = clip->samples.size();
+            clip->samples.resize(at + k_block_frames * k_mixer_channels);
+            const std::size_t frames = decoder.decode(clip->samples.data() + at, k_block_frames);
+            clip->samples.resize(at + frames * k_mixer_channels);
+            if (frames == 0)
+            {
+                break;
+            }
+        }
+        if (decoder.failed())
+        {
+            LOG_ERR("core::audio: could not decode '%s': %s", label.c_str(), decoder.error().c_str());
+            return nullptr;
+        }
+        clip->frame_count = static_cast<std::uint32_t>(clip->samples.size() / k_mixer_channels);
+        if (clip->frame_count == 0)
+        {
+            LOG_ERR("core::audio: '%s' decoded to no audio data", label.c_str());
+            return nullptr;
+        }
+        clip->samples.shrink_to_fit();
+        clip->sample_rate = decoder.sample_rate();
+        clip->accounted = memory::tracked_block{memory::tag::audio, clip->samples.size() * sizeof(float)};
+        LOG_DBG("core::audio: loaded '%s' (%u frames @ %u Hz)", label.c_str(), clip->frame_count, clip->sample_rate);
+        return clip;
+    }
+
     std::shared_ptr<audio_clip> audio::open_streamed(const std::filesystem::path& path, const std::string& label)
     {
         if (m_stream_threshold <= 0.0)
@@ -183,6 +232,10 @@ namespace core
         if (!core::default_vfs().read_file_range(path, 0, std::min(*size, k_header_bytes), header))
         {
             return nullptr;
+        }
+        if (is_ogg(header.data(), header.size()))
+        {
+            return open_streamed_ogg(path, label, header, *size);
         }
         std::optional<wav_layout> layout = read_wav_layout(header.data(), header.size());
         if (!layout.has_value() || !wav_streamable(*layout) || layout->data_offset >= *size)
@@ -208,6 +261,46 @@ namespace core
         return clip;
     }
 
+    std::shared_ptr<audio_clip> audio::open_streamed_ogg(const std::filesystem::path& path,
+                                                         const std::string& label,
+                                                         const std::vector<std::byte>& header,
+                                                         std::uint64_t size)
+    {
+        // The last page, which states the length, lies in the last 64 KiB
+        // (a page is at most 65307 bytes).
+        constexpr std::uint64_t k_tail_bytes = 65536 + 27;
+        const std::uint64_t tail_offset = size > k_tail_bytes ? size - k_tail_bytes : 0;
+        std::vector<std::byte> tail;
+        if (!core::default_vfs().read_file_range(path, tail_offset, size - tail_offset, tail))
+        {
+            return nullptr;
+        }
+        std::string error;
+        const std::optional<ogg_audio_info> info =
+            read_ogg_audio_info(header.data(), header.size(), tail.data(), tail.size(), &error);
+        if (!info.has_value())
+        {
+            // Decoding it whole reports why it cannot play.
+            return nullptr;
+        }
+        const double seconds = static_cast<double>(info->frames) / static_cast<double>(info->sample_rate);
+        if (seconds < m_stream_threshold || info->frames > UINT32_MAX)
+        {
+            return nullptr;
+        }
+        auto clip = std::make_shared<audio_clip>();
+        clip->frame_count = static_cast<std::uint32_t>(info->frames);
+        clip->sample_rate = info->sample_rate;
+        clip->stream = audio_clip::stream_source{.path = path, .layout = {}, .ogg = info, .file_bytes = size};
+        LOG_DBG("core::audio: '%s' streams (%s, %.1f s @ %u Hz, %u channels)",
+                label.c_str(),
+                info->codec == ogg_codec::opus ? "Opus" : "Vorbis",
+                seconds,
+                info->sample_rate,
+                info->channels);
+        return clip;
+    }
+
     std::shared_ptr<audio_clip> audio::load_clip(const std::filesystem::path& path)
     {
         const std::string key = core::default_vfs().canonical_key(path);
@@ -219,7 +312,17 @@ namespace core
             }
         }
 
-        if (std::shared_ptr<audio_clip> streamed = open_streamed(path, core::os::path_to_utf8(path)))
+        // The clip is known by the path it is asked for; its bytes may come
+        // from the file the resolver maps it to.
+        std::filesystem::path file = path;
+        if (m_resolver)
+        {
+            if (std::filesystem::path resolved = m_resolver(path); !resolved.empty())
+            {
+                file = std::move(resolved);
+            }
+        }
+        if (std::shared_ptr<audio_clip> streamed = open_streamed(file, core::os::path_to_utf8(path)))
         {
             streamed->key = key;
             m_clips[key] = streamed;
@@ -228,13 +331,15 @@ namespace core
 
         std::vector<std::byte> bytes;
         std::string error;
-        if (!core::default_vfs().read_file(path, bytes, &error))
+        if (!core::default_vfs().read_file(file, bytes, &error))
         {
-            LOG_ERR("core::audio: could not read '%s': %s", core::os::path_to_utf8(path).c_str(), error.c_str());
+            LOG_ERR("core::audio: could not read '%s': %s", core::os::path_to_utf8(file).c_str(), error.c_str());
             return nullptr;
         }
 
-        std::shared_ptr<audio_clip> clip = decode_wav(bytes, core::os::path_to_utf8(path));
+        const std::string label = core::os::path_to_utf8(path);
+        std::shared_ptr<audio_clip> clip =
+            is_ogg(bytes.data(), bytes.size()) ? decode_ogg(bytes, label) : decode_wav(bytes, label);
         if (clip == nullptr)
         {
             return nullptr;
@@ -373,7 +478,11 @@ namespace core
             // now so the voice starts with it.
             const audio_clip::stream_source& source = *params.clip->stream;
             slot.stream =
-                std::make_shared<audio_stream>(source.path, source.layout, params.loop, source.layout.sample_rate * 2);
+                source.ogg.has_value()
+                    ? std::make_shared<audio_stream>(
+                          source.path, *source.ogg, source.file_bytes, params.loop, source.ogg->sample_rate * 2)
+                    : std::make_shared<audio_stream>(
+                          source.path, source.layout, params.loop, source.layout.sample_rate * 2);
             slot.stream->prime();
             slot.stream->pump(m_io);
         }
@@ -864,6 +973,9 @@ namespace core
 
             const std::vector<float>& samples = v.clip->samples;
             const std::size_t clip_frames = v.clip->frame_count;
+            // The clip plays at its own rate, resampled to the mixer's.
+            const double step =
+                rate * static_cast<double>(v.clip->sample_rate) / static_cast<double>(k_mixer_sample_rate);
 
             for (std::size_t i = 0; i < frame_count; ++i)
             {
@@ -881,7 +993,7 @@ namespace core
                 out[i * 2 + 0] += l * left_gain;
                 out[i * 2 + 1] += r * right_gain;
 
-                v.cursor += rate;
+                v.cursor += step;
                 if (v.cursor >= static_cast<double>(clip_frames))
                 {
                     if (v.loop)

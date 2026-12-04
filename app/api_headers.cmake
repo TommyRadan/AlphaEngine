@@ -37,6 +37,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/audio/audio_backend.hpp
     core/audio/audio_clip.hpp
     core/audio/audio_types.hpp
+    core/audio/ogg_audio.hpp
     core/audio/wav.hpp
     core/dense_pool.hpp
     core/deprecated.hpp

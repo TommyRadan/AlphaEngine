@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include <core/audio/ogg_audio.hpp>
 #include <core/audio/wav.hpp>
 #include <core/memory_tracking.hpp>
 
@@ -24,10 +25,12 @@ namespace core
      *        @c mesh_asset.
      *
      * Holds interleaved 32-bit float samples already converted to the
-     * mixer's fixed format (@ref audio::k_mixer_sample_rate stereo,
-     * @ref audio::k_mixer_channels channels): the format conversion runs
-     * once in @ref audio::load_clip, so mixing a voice is a plain
-     * gain-scaled, pitch-resampled read with no per-block conversion. The
+     * mixer's stereo float format (@ref audio::k_mixer_channels channels)
+     * at @ref sample_rate: a WAV file is converted to
+     * @ref audio::k_mixer_sample_rate once in @ref audio::load_clip, an Ogg
+     * Vorbis or Opus file keeps its own rate, which the mix resamples from,
+     * so mixing a voice is a plain gain-scaled, pitch-resampled read with
+     * no per-block conversion. The
      * samples are never written after the clip is built, so the mix reads
      * them on the audio device's thread without a lock.
      *
@@ -40,6 +43,9 @@ namespace core
     {
         std::vector<float> samples;   // interleaved, k_mixer_channels floats per frame
         std::uint32_t frame_count{0}; // samples.size() / k_mixer_channels
+        // The rate of @c samples (or of a streamed clip's file), which the mix
+        // resamples to its own.
+        std::uint32_t sample_rate{48000};
 
         // The VFS canonical identity (@c vfs::canonical_key) of the file
         // @ref audio::load_clip decoded it from, or empty for a clip built
@@ -51,11 +57,17 @@ namespace core
         // in memory is counted only if its builder sets it too.
         memory::tracked_block accounted;
 
-        /** @brief Where a streamed clip's samples lie (see @ref stream). */
+        /**
+         * @brief Where a streamed clip's samples lie (see @ref stream): a WAV
+         *        file's data chunk (@c layout), or an Ogg file (@c ogg, with
+         *        the file's size) its decoder reads from the start.
+         */
         struct stream_source
         {
             std::filesystem::path path;
             wav_layout layout;
+            std::optional<ogg_audio_info> ogg;
+            std::uint64_t file_bytes{0};
         };
 
         /**
