@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <core/export.hpp>
@@ -292,6 +293,17 @@ namespace runtime
 
         /** @brief Every system, in stage order and run order within a stage: its cost in the latest complete frame. */
         const std::vector<system_timing>& system_timings() const noexcept;
+
+        /**
+         * @brief Calls @p visit with the code of every system added and not
+         *        removed: its function's callable, by the address of its
+         *        @c std::type_info (@c std::function::target_type) and, for a
+         *        plain function, by the function's address, with the
+         *        system's name for a log. What a module loader asks before it
+         *        unloads a library, whose code no system may be once it is
+         *        gone.
+         */
+        void visit_code(const std::function<void(const void* code, std::string_view system)>& visit) const;
 
     private:
         friend struct system_registration;
