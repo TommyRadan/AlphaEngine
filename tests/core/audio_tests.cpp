@@ -500,3 +500,102 @@ TEST_CASE("audio settings: the audio section sets the built-in buses' volumes, a
     CHECK(values["effects_volume"].get<float>() == doctest::Approx(0.3f));
     CHECK(values["master_volume"].get<float>() == 1.0f);
 }
+
+TEST_CASE("audio effects on buses: a bus runs its effects on what it sums, and a removed one no more")
+{
+    fixture audio;
+    core::audio_play_params params = params_for(make_clip(48000), true);
+    params.bus = core::audio_buses::music;
+    audio.mixer->play(params);
+
+    core::audio_effect_params high_pass;
+    high_pass.type = core::audio_effect_type::high_pass;
+    high_pass.frequency = 1000.0f;
+    const core::audio_effect_id filter = audio.mixer->add_effect(core::audio_buses::music, high_pass);
+    REQUIRE(filter != 0);
+    CHECK(audio.mixer->effect_bus(filter) == core::audio_buses::music);
+    CHECK(audio.mixer->bus_effects(core::audio_buses::music) == std::vector<core::audio_effect_id>{filter});
+    CHECK(audio.mixer->bus_effects(core::audio_buses::effects).empty());
+
+    // The clip is a constant level, which a high-pass takes out once it settles.
+    audio.pull(4096);
+    std::vector<float> block = audio.pull(8);
+    CHECK(std::abs(block[0]) < 1e-3f);
+    CHECK(audio.mixer->bus_level(core::audio_buses::music) < 1e-3f);
+
+    audio.mixer->remove_effect(filter);
+    CHECK(audio.mixer->effect_bus(filter) == core::audio_buses::none);
+    CHECK(audio.mixer->bus_effects(core::audio_buses::music).empty());
+    audio.pull(8);
+    block = audio.pull(8);
+    CHECK(block[0] == doctest::Approx(k_left));
+    CHECK(block[1] == doctest::Approx(k_right));
+}
+
+TEST_CASE("audio effects on buses: a parameter change reaches the effect from the next block")
+{
+    fixture audio;
+    audio.mixer->play(params_for(make_clip(48000), true));
+    core::audio_effect_params limiter;
+    limiter.type = core::audio_effect_type::limiter;
+    limiter.threshold_db = 0.0f;
+    const core::audio_effect_id effect = audio.mixer->add_effect(core::audio_buses::master, limiter);
+    std::vector<float> block = audio.pull(8);
+    CHECK(block[0] == doctest::Approx(k_left));
+
+    // Down to about a quarter: both channels by the gain that holds the louder one there.
+    limiter.threshold_db = -12.0f;
+    limiter.type = core::audio_effect_type::reverb;
+    CHECK(audio.mixer->set_effect_params(effect, limiter));
+    const core::audio_effect_params* stored = audio.mixer->effect_params(effect);
+    REQUIRE(stored != nullptr);
+    CHECK(stored->type == core::audio_effect_type::limiter);
+    CHECK(stored->threshold_db == -12.0f);
+    block = audio.pull(8);
+    const float ceiling = std::pow(10.0f, -12.0f / 20.0f);
+    CHECK(block[0] == doctest::Approx(ceiling));
+    CHECK(block[1] == doctest::Approx(k_right * ceiling / k_left));
+
+    CHECK_FALSE(audio.mixer->set_effect_params(effect + 100, limiter));
+    CHECK(audio.mixer->effect_params(effect + 100) == nullptr);
+}
+
+TEST_CASE("audio effects on buses: a reverb's tail rings on after its voices stop")
+{
+    fixture audio;
+    core::audio_effect_params reverb;
+    reverb.type = core::audio_effect_type::reverb;
+    reverb.room_size = 0.8f;
+    reverb.mix = 0.5f;
+    audio.mixer->add_effect(core::audio_buses::effects, reverb);
+    core::audio_play_params params = params_for(make_clip(2048));
+    params.bus = core::audio_buses::effects;
+    const core::audio_voice_id voice = audio.mixer->play(params);
+    audio.pull(4096);
+    audio.mixer->update(0.0);
+    CHECK_FALSE(audio.mixer->is_playing(voice));
+    CHECK_FALSE(silent(audio.pull(core::audio::k_block_frames)));
+    CHECK(audio.mixer->bus_level(core::audio_buses::effects) > 0.0f);
+}
+
+TEST_CASE("audio effects on buses: a chain takes a few effects, on a known bus")
+{
+    core::audio mixer{nullptr, nullptr};
+    core::audio_effect_params params;
+    for (std::size_t index = 0; index < core::audio::k_max_bus_effects; ++index)
+    {
+        CHECK(mixer.add_effect(core::audio_buses::ui, params) != 0);
+    }
+    CHECK(mixer.add_effect(core::audio_buses::ui, params) == 0);
+    CHECK(mixer.add_effect(core::audio_buses::none, params) == 0);
+    CHECK(mixer.add_effect(99, params) == 0);
+
+    // The ids are told apart, and each is the effect it was added as.
+    const std::vector<core::audio_effect_id> ids = mixer.bus_effects(core::audio_buses::ui);
+    REQUIRE(ids.size() == core::audio::k_max_bus_effects);
+    CHECK(ids[0] != ids[1]);
+    mixer.remove_effect(ids[1]);
+    const std::vector<core::audio_effect_id> left = mixer.bus_effects(core::audio_buses::ui);
+    CHECK(left == std::vector<core::audio_effect_id>{ids[0], ids[2], ids[3]});
+    CHECK(mixer.add_effect(core::audio_buses::ui, params) != 0);
+}

@@ -56,13 +56,16 @@ namespace core
     audio::audio(std::unique_ptr<audio_output> output, std::unique_ptr<audio_decoder> decoder)
         : m_output{std::move(output)}, m_decoder{std::move(decoder)}, m_commands{k_command_capacity}
     {
-        m_buses = {
-            bus_record{"master", audio_buses::none},
-            bus_record{"music", audio_buses::master},
-            bus_record{"effects", audio_buses::master},
-            bus_record{"voice", audio_buses::master},
-            bus_record{"ui", audio_buses::master},
-        };
+        for (const auto& [name, parent] : {std::pair{"master", audio_buses::none},
+                                           std::pair{"music", audio_buses::master},
+                                           std::pair{"effects", audio_buses::master},
+                                           std::pair{"voice", audio_buses::master},
+                                           std::pair{"ui", audio_buses::master}})
+        {
+            bus_record& bus = m_buses.emplace_back();
+            bus.name = name;
+            bus.parent = parent;
+        }
         reset_mixer_buses();
     }
 
@@ -134,6 +137,7 @@ namespace core
             m_finished[index].store(0, std::memory_order_relaxed);
         }
         m_retired_clips.clear();
+        m_retired_effects.clear();
         m_commands_posted = 0;
         m_commands_applied.store(0, std::memory_order_relaxed);
         m_posted_listener = listener_pose{};
@@ -471,6 +475,7 @@ namespace core
     {
         const std::uint64_t applied = m_commands_applied.load(std::memory_order_acquire);
         std::erase_if(m_retired_clips, [applied](const retired_voice& retired) { return retired.after <= applied; });
+        std::erase_if(m_retired_effects, [applied](const retired_effect& retired) { return retired.after <= applied; });
     }
 
     audio_voice_id audio::play(const audio_play_params& params)
@@ -656,6 +661,17 @@ namespace core
                 bus.muted = m_buses[index].muted;
                 bus.gain = bus.muted ? 0.0f : bus.volume;
             }
+            bus.effects = {};
+            if (bus.active)
+            {
+                // A restarted mix starts every effect from silence.
+                const std::vector<effect_record>& effects = m_buses[index].effects;
+                for (std::size_t slot = 0; slot < effects.size(); ++slot)
+                {
+                    effects[slot].effect->reset();
+                    bus.effects[slot] = effects[slot].effect.get();
+                }
+            }
             bus.level = 0.0f;
             bus.duck_gain = 1.0f;
             m_bus_levels[index].store(0.0f, std::memory_order_relaxed);
@@ -813,6 +829,144 @@ namespace core
     float audio::bus_duck_gain(audio_bus_id bus) const noexcept
     {
         return bus < k_max_buses ? m_bus_duck_gains[bus].load(std::memory_order_relaxed) : 1.0f;
+    }
+
+    // --- Effects -------------------------------------------------------------
+
+    namespace
+    {
+        // The record of effect @p id among @p buses' (a const or mutable
+        // list of bus records), or null.
+        template<typename Buses>
+        auto* find_effect_in(Buses& buses, audio_effect_id id) noexcept
+        {
+            decltype(&buses.front().effects.front()) found = nullptr;
+            for (auto& bus : buses)
+            {
+                for (auto& effect : bus.effects)
+                {
+                    if (effect.id == id)
+                    {
+                        found = &effect;
+                    }
+                }
+            }
+            return found;
+        }
+    } // namespace
+
+    void audio::post_bus_effects(audio_bus_id bus)
+    {
+        command change;
+        change.kind = command_kind::set_bus_effects;
+        change.bus = bus;
+        const std::vector<effect_record>& effects = m_buses[bus].effects;
+        for (std::size_t slot = 0; slot < effects.size(); ++slot)
+        {
+            change.effects[slot] = effects[slot].effect.get();
+        }
+        post(change);
+    }
+
+    audio::effect_record* audio::find_effect(audio_effect_id id) noexcept
+    {
+        return find_effect_in(m_buses, id);
+    }
+
+    const audio::effect_record* audio::find_effect(audio_effect_id id) const noexcept
+    {
+        return find_effect_in(m_buses, id);
+    }
+
+    audio_effect_id audio::add_effect(audio_bus_id bus, const audio_effect_params& params)
+    {
+        if (!valid_bus(bus) || m_buses[bus].effects.size() >= k_max_bus_effects)
+        {
+            LOG_WRN("core::audio: cannot add a %.*s effect (an unknown bus, or its chain is full)",
+                    static_cast<int>(to_string(params.type).size()),
+                    to_string(params.type).data());
+            return 0;
+        }
+        effect_record record;
+        record.id = m_next_effect_id++;
+        record.effect = std::make_unique<audio_effect>(params, k_mixer_sample_rate);
+        record.params = record.effect->params();
+        const audio_effect_id id = record.id;
+        m_buses[bus].effects.push_back(std::move(record));
+        post_bus_effects(bus);
+        return id;
+    }
+
+    void audio::remove_effect(audio_effect_id id)
+    {
+        for (std::size_t bus = 0; bus < m_buses.size(); ++bus)
+        {
+            std::vector<effect_record>& effects = m_buses[bus].effects;
+            const auto found = std::find_if(
+                effects.begin(), effects.end(), [id](const effect_record& effect) { return effect.id == id; });
+            if (found == effects.end())
+            {
+                continue;
+            }
+            std::unique_ptr<audio_effect> effect = std::move(found->effect);
+            effects.erase(found);
+            post_bus_effects(static_cast<audio_bus_id>(bus));
+            // The mix may run the effect until it has applied the chain without it.
+            m_retired_effects.push_back({m_commands_posted, std::move(effect)});
+            return;
+        }
+    }
+
+    bool audio::set_effect_params(audio_effect_id id, const audio_effect_params& params)
+    {
+        effect_record* record = find_effect(id);
+        if (record == nullptr)
+        {
+            return false;
+        }
+        const audio_effect_type type = record->params.type;
+        record->params = sanitize(params, k_mixer_sample_rate);
+        record->params.type = type;
+        command change;
+        change.kind = command_kind::set_effect_params;
+        change.effect = record->effect.get();
+        change.effect_params = record->params;
+        post(change);
+        return true;
+    }
+
+    const audio_effect_params* audio::effect_params(audio_effect_id id) const noexcept
+    {
+        const effect_record* record = find_effect(id);
+        return record != nullptr ? &record->params : nullptr;
+    }
+
+    audio_bus_id audio::effect_bus(audio_effect_id id) const noexcept
+    {
+        for (std::size_t bus = 0; bus < m_buses.size(); ++bus)
+        {
+            for (const effect_record& effect : m_buses[bus].effects)
+            {
+                if (effect.id == id)
+                {
+                    return static_cast<audio_bus_id>(bus);
+                }
+            }
+        }
+        return audio_buses::none;
+    }
+
+    std::vector<audio_effect_id> audio::bus_effects(audio_bus_id bus) const
+    {
+        std::vector<audio_effect_id> ids;
+        if (valid_bus(bus))
+        {
+            for (const effect_record& effect : m_buses[bus].effects)
+            {
+                ids.push_back(effect.id);
+            }
+        }
+        return ids;
     }
 
     audio_snapshot audio::capture_snapshot() const
@@ -1094,6 +1248,22 @@ namespace core
             }
             return;
         }
+        if (change.kind == command_kind::set_effect_params)
+        {
+            if (change.effect != nullptr)
+            {
+                change.effect->set_params(change.effect_params);
+            }
+            return;
+        }
+        if (change.kind == command_kind::set_bus_effects)
+        {
+            if (change.bus < k_max_buses)
+            {
+                m_mixer.buses[change.bus].effects = change.effects;
+            }
+            return;
+        }
         if (change.kind == command_kind::add_bus || change.kind == command_kind::set_bus_volume ||
             change.kind == command_kind::set_bus_muted)
         {
@@ -1186,6 +1356,8 @@ namespace core
         case command_kind::set_bus_volume:
         case command_kind::set_bus_muted:
         case command_kind::set_duck:
+        case command_kind::set_bus_effects:
+        case command_kind::set_effect_params:
             break;
         }
     }
@@ -1420,6 +1592,13 @@ namespace core
             if (!bus.active)
             {
                 continue;
+            }
+            for (audio_effect* effect : bus.effects)
+            {
+                if (effect != nullptr)
+                {
+                    effect->process(bus.buffer.data(), frame_count);
+                }
             }
             float peak = 0.0f;
             for (std::size_t i = 0; i < samples; ++i)

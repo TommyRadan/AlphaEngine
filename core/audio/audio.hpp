@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <core/audio/audio_backend.hpp>
+#include <core/audio/audio_effects.hpp>
 #include <core/audio/audio_types.hpp>
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
@@ -278,6 +279,40 @@ namespace core
         /** @brief The gain ducking applied to bus @p bus in the last block the mix rendered: 1 when not ducked. */
         float bus_duck_gain(audio_bus_id bus) const noexcept;
 
+        // --- Effects -----------------------------------------------------
+        //
+        // Each bus runs a chain of effects (audio_effects.hpp) over what it
+        // sums, in the order they were added, before its level is measured
+        // and its volume applied. The main thread makes and owns each
+        // effect; the mix runs it and takes its parameter changes through
+        // the command queue, so a script can move them every frame.
+
+        /**
+         * @brief Appends an effect of @p params' type to bus @p bus's chain.
+         * @return Its id, or 0 (logged) when the bus is unknown or its chain
+         *         is full (@ref k_max_bus_effects).
+         */
+        audio_effect_id add_effect(audio_bus_id bus, const audio_effect_params& params);
+
+        /** @brief Takes effect @p id out of its bus's chain. No-op for an unknown id. */
+        void remove_effect(audio_effect_id id);
+
+        /**
+         * @brief Gives effect @p id the parameters @p params, clamped by
+         *        @ref sanitize; its type stays the one it was added with.
+         * @return False, and nothing changed, for an unknown id.
+         */
+        bool set_effect_params(audio_effect_id id, const audio_effect_params& params);
+
+        /** @brief Effect @p id's parameters as last set, or null for an unknown id. */
+        const audio_effect_params* effect_params(audio_effect_id id) const noexcept;
+
+        /** @brief The bus effect @p id is on, or @ref audio_buses::none for an unknown id. */
+        audio_bus_id effect_bus(audio_effect_id id) const noexcept;
+
+        /** @brief Bus @p bus's effects, in the order they run; empty for an unknown bus. */
+        std::vector<audio_effect_id> bus_effects(audio_bus_id bus) const;
+
         // --- Snapshots ---------------------------------------------------
 
         /** @brief Every bus's volume and mute as they are now. */
@@ -354,6 +389,8 @@ namespace core
         static constexpr std::size_t k_max_buses = 16;
         /** @brief Maximum number of ducking rules. */
         static constexpr std::size_t k_max_ducks = 8;
+        /** @brief Maximum number of effects on one bus. */
+        static constexpr std::size_t k_max_bus_effects = 4;
         /** @brief The frames the mix renders at a time; a bus's gain ramps across one. */
         static constexpr std::size_t k_block_frames = 256;
 
@@ -377,6 +414,8 @@ namespace core
             set_bus_volume,
             set_bus_muted,
             set_duck,
+            set_bus_effects,
+            set_effect_params,
         };
 
         // One change for the mix to apply. A voice command names the voice
@@ -404,10 +443,14 @@ namespace core
             bool muted{false};               // set_bus_muted
             audio_duck_params duck{};        // set_duck: the rule in slot index, or none when !duck_active
             bool duck_active{false};         // set_duck
-            bool loop{false};                // play
-            bool spatial{false};             // play
-            bool paused{false};              // set_paused
-            bool has_listener{false};        // set_listener
+            // set_bus_effects: bus's chain, in order, null past its end
+            std::array<audio_effect*, k_max_bus_effects> effects{};
+            audio_effect* effect{nullptr};       // set_effect_params
+            audio_effect_params effect_params{}; // set_effect_params
+            bool loop{false};                    // play
+            bool spatial{false};                 // play
+            bool paused{false};                  // set_paused
+            bool has_listener{false};            // set_listener
         };
 
         // The main thread's mirror of one voice slot: whether it is taken,
@@ -422,9 +465,18 @@ namespace core
             std::shared_ptr<audio_stream> stream;
         };
 
-        // The main thread's record of one bus, and the snapshot blend moving
-        // it: from a volume to one, a fraction of the way there so far, and
-        // the mute to take at the end.
+        // One effect on a bus: its id, its parameters as the main thread
+        // last set them, and the effect, which the mix runs.
+        struct effect_record
+        {
+            audio_effect_id id{0};
+            audio_effect_params params{};
+            std::unique_ptr<audio_effect> effect;
+        };
+
+        // The main thread's record of one bus, its effects, and the snapshot
+        // blend moving it: from a volume to one, a fraction of the way there
+        // so far, and the mute to take at the end.
         struct bus_record
         {
             std::string name;
@@ -435,6 +487,7 @@ namespace core
             float blend_from{1.0f};
             float blend_to{1.0f};
             bool blend_mute{false};
+            std::vector<effect_record> effects;
         };
 
         struct listener_record
@@ -489,6 +542,8 @@ namespace core
             // ducking gives this block.
             float level{0.0f};
             float duck_gain{1.0f};
+            // The effects it runs on its sum, in order, null past the last.
+            std::array<audio_effect*, k_max_bus_effects> effects{};
             std::array<float, k_block_frames * k_mixer_channels> buffer{};
         };
 
@@ -574,6 +629,11 @@ namespace core
         // Main thread: posts bus @p bus's volume or mute as its record holds it.
         void post_bus_volume(audio_bus_id bus);
         void post_bus_muted(audio_bus_id bus);
+        // Main thread: posts bus @p bus's effect chain as its record holds it.
+        void post_bus_effects(audio_bus_id bus);
+        // Main thread: the record of effect @p id, or null.
+        effect_record* find_effect(audio_effect_id id) noexcept;
+        const effect_record* find_effect(audio_effect_id id) const noexcept;
         // Main thread: whether @p bus names a bus.
         bool valid_bus(audio_bus_id bus) const noexcept;
         // Mixes @p frame_count frames of streamed voice @p v (slot @p index)
@@ -621,6 +681,15 @@ namespace core
             std::shared_ptr<audio_stream> stream;
         };
         std::vector<retired_voice> m_retired_clips;
+        // Effects taken off a bus, kept until the mix has applied the chain
+        // that no longer holds them.
+        struct retired_effect
+        {
+            std::uint64_t after{0};
+            std::unique_ptr<audio_effect> effect;
+        };
+        std::vector<retired_effect> m_retired_effects;
+        audio_effect_id m_next_effect_id{1};
         double m_stream_threshold{10.0};
         async_io* m_io{nullptr};
 
