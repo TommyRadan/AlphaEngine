@@ -40,6 +40,8 @@ if(ALPHAENGINE_WITH_PHYSICS)
         character_controller_component.hpp
         collider_component.cpp
         collider_component.hpp
+        joint_component.cpp
+        joint_component.hpp
         nav_agent_component.cpp
         nav_agent_component.hpp
         nav_link_component.hpp

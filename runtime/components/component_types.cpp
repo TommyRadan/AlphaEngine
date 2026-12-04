@@ -43,6 +43,11 @@
  *   voxel and tile sizes; @c "nav_agent": an agent's radius, height, speed,
  *   acceleration and whether it avoids the others (its destination is not
  *   saved); @c "nav_link": a link's end, radius and direction.
+ * - @c "joint": its kind, the connected node's name, its frame (anchor,
+ *   axis, normal, the connected side's anchor), whether the joined bodies
+ *   collide, the limits and soft limits that apply to its kind, and its
+ *   motor (mode, targets, force, torque and spring); every angle in
+ *   degrees. A connected node game code set directly is saved as its name.
  * - @c "audio_source": the clip as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
  * - @c "save": marks its node as part of save games, with its save key and
@@ -56,6 +61,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -88,6 +94,7 @@
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
+#include <runtime/components/joint_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/nav_agent_component.hpp>
@@ -1114,6 +1121,127 @@ namespace
             .field("bidirectional", &link::bidirectional);
     }
 
+    using runtime::joint_component;
+
+    template<typename V>
+    runtime::type_builder<joint_component>&
+    add_joint_field(runtime::type_builder<joint_component>& type, std::string name, V physics::joint_settings::*member)
+    {
+        return type.field(
+            std::move(name),
+            [member](const joint_component& joint) { return joint.settings().*member; },
+            [member](joint_component& joint, const V& value)
+            {
+                physics::joint_settings settings = joint.settings();
+                settings.*member = value;
+                joint.set_settings(settings);
+            });
+    }
+
+    // A predicate for .when(): the joint is of one of @p types.
+    auto joint_of(std::initializer_list<physics::joint_type> types)
+    {
+        return [kinds = std::vector<physics::joint_type>(types)](const joint_component& joint)
+        { return std::find(kinds.begin(), kinds.end(), joint.type()) != kinds.end(); };
+    }
+
+    bool set_joint_type(joint_component& joint, physics::joint_type type)
+    {
+        if (type != physics::joint_type::fixed && type != physics::joint_type::hinge &&
+            type != physics::joint_type::slider && type != physics::joint_type::distance &&
+            type != physics::joint_type::cone && type != physics::joint_type::six_dof)
+        {
+            return false;
+        }
+        joint.set_type(type);
+        return true;
+    }
+
+    bool set_joint_motor(joint_component& joint, physics::motor_mode mode)
+    {
+        if (mode != physics::motor_mode::off && mode != physics::motor_mode::velocity &&
+            mode != physics::motor_mode::position)
+        {
+            return false;
+        }
+        joint.set_motor(mode, joint.motor_target());
+        return true;
+    }
+
+    void register_joint(runtime::type_registry& registry)
+    {
+        using physics::joint_settings;
+        using physics::joint_type;
+        using physics::motor_mode;
+        auto joint = registry.register_component<joint_component>("joint");
+        joint.field("type", &joint_component::type, set_joint_type)
+            .enumerators({{"fixed", static_cast<int64_t>(joint_type::fixed)},
+                          {"hinge", static_cast<int64_t>(joint_type::hinge)},
+                          {"slider", static_cast<int64_t>(joint_type::slider)},
+                          {"distance", static_cast<int64_t>(joint_type::distance)},
+                          {"cone", static_cast<int64_t>(joint_type::cone)},
+                          {"six_dof", static_cast<int64_t>(joint_type::six_dof)}});
+        add_joint_field(joint, "connected", &joint_settings::connected);
+        add_joint_field(joint, "anchor", &joint_settings::anchor);
+        add_joint_field(joint, "axis", &joint_settings::axis)
+            .when(joint_of(
+                {joint_type::fixed, joint_type::hinge, joint_type::slider, joint_type::cone, joint_type::six_dof}));
+        add_joint_field(joint, "normal", &joint_settings::normal)
+            .when(joint_of(
+                {joint_type::fixed, joint_type::hinge, joint_type::slider, joint_type::cone, joint_type::six_dof}));
+        add_joint_field(joint, "auto_connected_anchor", &joint_settings::auto_connected_anchor);
+        add_joint_field(joint, "connected_anchor", &joint_settings::connected_anchor)
+            .when([](const joint_component& j) { return !j.settings().auto_connected_anchor; });
+        add_joint_field(joint, "collide_connected", &joint_settings::collide_connected);
+
+        const auto limited = joint_of({joint_type::hinge, joint_type::slider});
+        add_joint_field(joint, "limits_enabled", &joint_settings::limits_enabled).when(limited);
+        add_joint_field(joint, "limit_min", &joint_settings::limit_min).when(limited);
+        add_joint_field(joint, "limit_max", &joint_settings::limit_max).when(limited);
+
+        const auto distance = joint_of({joint_type::distance});
+        add_joint_field(joint, "min_distance", &joint_settings::min_distance).when(distance);
+        add_joint_field(joint, "max_distance", &joint_settings::max_distance).when(distance);
+
+        const auto cone = joint_of({joint_type::cone});
+        add_joint_field(joint, "cone_angle_y", &joint_settings::cone_angle_y).when(cone);
+        add_joint_field(joint, "cone_angle_z", &joint_settings::cone_angle_z).when(cone);
+        add_joint_field(joint, "twist_min", &joint_settings::twist_min).when(cone);
+        add_joint_field(joint, "twist_max", &joint_settings::twist_max).when(cone);
+
+        const auto six_dof = joint_of({joint_type::six_dof});
+        add_joint_field(joint, "linear_min", &joint_settings::linear_min).when(six_dof);
+        add_joint_field(joint, "linear_max", &joint_settings::linear_max).when(six_dof);
+        add_joint_field(joint, "angular_min", &joint_settings::angular_min).when(six_dof);
+        add_joint_field(joint, "angular_max", &joint_settings::angular_max).when(six_dof);
+        add_joint_field(joint, "free_axes", &joint_settings::free_axes).when(six_dof);
+
+        const auto springy =
+            joint_of({joint_type::hinge, joint_type::slider, joint_type::distance, joint_type::six_dof});
+        add_joint_field(joint, "limit_spring_frequency", &joint_settings::limit_spring_frequency).when(springy);
+        add_joint_field(joint, "limit_spring_damping", &joint_settings::limit_spring_damping).when(springy);
+
+        const auto driven = joint_of({joint_type::hinge, joint_type::slider, joint_type::cone, joint_type::six_dof});
+        const auto turning = joint_of({joint_type::cone, joint_type::six_dof});
+        joint.field("motor", &joint_component::motor, set_joint_motor)
+            .enumerators({{"off", static_cast<int64_t>(motor_mode::off)},
+                          {"velocity", static_cast<int64_t>(motor_mode::velocity)},
+                          {"position", static_cast<int64_t>(motor_mode::position)}})
+            .when(driven);
+        add_joint_field(joint, "motor_target", &joint_settings::motor_target).when(limited);
+        add_joint_field(joint, "motor_target_rotation", &joint_settings::motor_target_rotation).when(turning);
+        add_joint_field(joint, "motor_target_angular_velocity", &joint_settings::motor_target_angular_velocity)
+            .when(turning);
+        add_joint_field(joint, "motor_target_position", &joint_settings::motor_target_position).when(six_dof);
+        add_joint_field(joint, "motor_target_velocity", &joint_settings::motor_target_velocity).when(six_dof);
+        add_joint_field(joint, "motor_max_force", &joint_settings::motor_max_force)
+            .when(joint_of({joint_type::slider, joint_type::six_dof}));
+        add_joint_field(joint, "motor_max_torque", &joint_settings::motor_max_torque)
+            .when(joint_of({joint_type::hinge, joint_type::cone, joint_type::six_dof}));
+        add_joint_field(joint, "motor_frequency", &joint_settings::motor_frequency).when(driven);
+        add_joint_field(joint, "motor_damping", &joint_settings::motor_damping).when(driven);
+    }
+
 #endif
 
 #if ALPHA_WITH_AUDIO
@@ -1276,6 +1404,7 @@ void runtime::register_component_types(type_registry& registry)
     register_collider(registry);
     register_character_controller(registry);
     register_navigation(registry);
+    register_joint(registry);
 #endif
 #if ALPHA_WITH_AUDIO
     register_audio(registry);
