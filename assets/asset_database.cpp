@@ -192,6 +192,10 @@ namespace assets
         {
             return "ui";
         }
+        if (ends_with(".strings.json"))
+        {
+            return "strings";
+        }
         struct claim
         {
             std::string_view extension;

@@ -39,6 +39,8 @@ target_sources(alpha_assets PRIVATE
     sdf_font.hpp
     skin_bounds.cpp
     skin_bounds.hpp
+    string_table.cpp
+    string_table.hpp
     tangent.cpp
     tangent.hpp
     texture_decode.cpp

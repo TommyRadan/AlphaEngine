@@ -21,6 +21,7 @@ target_sources(alpha_tests PRIVATE
     assets/gltf_importer_tests.cpp
     assets/asset_database_tests.cpp
     assets/cook_tests.cpp
+    assets/string_table_tests.cpp
     assets/glyph_cache_tests.cpp
     assets/ktx2_layout_tests.cpp
     assets/mesh_generators_tests.cpp

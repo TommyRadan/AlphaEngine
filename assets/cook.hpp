@@ -21,6 +21,8 @@
  *   reordered for the GPU and given its levels of detail
  *   (assets/mesh_optimize.hpp) unless its meta sets @c optimize or @c lods
  *   to false;
+ * - every **string table** (@c .strings.json) in its cooked form,
+ *   @c cooked/<guid>.astr (assets/string_table.hpp), checked as it is read;
  * - every other asset (scenes, prefabs, scripts, audio, fonts, shaders) as
  *   a copy at its own path;
  * - an asset manifest, @c asset_manifest.json, listing every asset by GUID
@@ -81,6 +83,7 @@ namespace assets
     {
         std::size_t textures{0};
         std::size_t models{0};
+        std::size_t string_tables{0};
         std::size_t copied{0};
         /** @brief The engine's assets the cook kept (counted in the three above too), in path order. */
         std::vector<std::string> engine_assets;
