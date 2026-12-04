@@ -53,8 +53,8 @@ namespace runtime
      * @ref ground_normal, @ref ground_velocity, @ref ground_node).
      *
      * The character is created at the start of the next physics step, leaves
-     * the simulation while the node is disabled and comes back where the node
-     * then is; changing its radius or height reshapes it in place, at the
+     * the simulation at once when the node is disabled and comes back at once
+     * where the node then is when it is enabled; changing its radius or height reshapes it in place, at the
      * first step where the new capsule fits. The settings and
      * state live on the heap (a stable address the physics world keeps while
      * the component is relocated in its pool). A node with a character
