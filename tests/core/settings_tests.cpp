@@ -20,6 +20,7 @@
 #include <core/settings.hpp>
 #include <core/settings_parse.hpp>
 #include <core/settings_registry.hpp>
+#include <core/settings_sources.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -513,6 +514,105 @@ TEST_CASE("load_settings: defaults, then settings.json, then the environment, th
     CHECK(values.label == "command line");
     CHECK(values.taste == flavour::strawberry);
     CHECK_FALSE(values.strict);
+}
+
+TEST_CASE("load_settings: the record keeps each layer's value of a field and the layer that gave the effective one")
+{
+    tests::temporary_directory directory;
+    // The flag's value is of the wrong type, so the file gives it nothing.
+    directory.write_file("settings.json", R"({"sample": {"label": "file", "enabled": "yes", "scale": 2.0}})");
+    const tests::scoped_environment_variable label{"ALPHAENGINE_TEST_LABEL", "environment"};
+    const tests::scoped_environment_variable taste{"ALPHAENGINE_TEST_TASTE", "chocolate"};
+    const tests::scoped_environment_variable scale{"ALPHAENGINE_TEST_SCALE", std::nullopt};
+    const tests::scoped_environment_variable count{"ALPHAENGINE_TEST_COUNT", std::nullopt};
+    const tests::scoped_environment_variable enabled{"ALPHAENGINE_TEST_ENABLED", std::nullopt};
+
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    // Two project documents: the later one's value is the project's.
+    const std::vector<std::string> project{R"({"sample": {"label": "project", "count": 5}})",
+                                           R"({"sample": {"count": 6}})"};
+    const char* argv[] = {"alpha_tests", "--test-label", "command line", "--test-strict", nullptr};
+    const core::settings_load_result result =
+        core::load_settings(registry, 4, const_cast<char* const*>(argv), [&] { return directory.path(); }, project);
+    const core::settings_sources& sources = result.sources;
+
+    REQUIRE(sources.values().size() == 6);
+    CHECK(sources.values()[0].key == "enabled");
+    CHECK(sources.values()[5].key == "strict");
+
+    const core::settings_value_source* label_source = sources.find("sample", "label");
+    REQUIRE(label_source != nullptr);
+    CHECK(label_source->layer == core::settings_layer::command_line);
+    CHECK(label_source->value == "command line");
+    REQUIRE(label_source->layers.size() == 5);
+    const core::settings_layer label_order[] = {core::settings_layer::compiled_default,
+                                                core::settings_layer::project,
+                                                core::settings_layer::settings_file,
+                                                core::settings_layer::environment,
+                                                core::settings_layer::command_line};
+    const char* const label_values[] = {"default", "project", "file", "environment", "command line"};
+    for (std::size_t i = 0; i < label_source->layers.size(); ++i)
+    {
+        CHECK(label_source->layers[i].layer == label_order[i]);
+        CHECK(label_source->layers[i].value == label_values[i]);
+    }
+    REQUIRE(label_source->value_from(core::settings_layer::settings_file) != nullptr);
+    CHECK(*label_source->value_from(core::settings_layer::settings_file) == "file");
+
+    const core::settings_value_source* count_source = sources.find("sample", "count");
+    REQUIRE(count_source != nullptr);
+    CHECK(count_source->layer == core::settings_layer::project);
+    CHECK(count_source->value == 6);
+    REQUIRE(count_source->layers.size() == 2);
+    CHECK(count_source->layers[0].value == 2);
+    CHECK(count_source->layers[1].value == 6);
+    CHECK(count_source->value_from(core::settings_layer::environment) == nullptr);
+
+    const core::settings_value_source* scale_source = sources.find("sample", "scale");
+    REQUIRE(scale_source != nullptr);
+    CHECK(scale_source->layer == core::settings_layer::settings_file);
+    CHECK(scale_source->value == 2.0f);
+
+    const core::settings_value_source* taste_source = sources.find("sample", "taste");
+    REQUIRE(taste_source != nullptr);
+    CHECK(taste_source->layer == core::settings_layer::environment);
+    CHECK(taste_source->value == "chocolate");
+
+    const core::settings_value_source* strict_source = sources.find("sample", "strict");
+    REQUIRE(strict_source != nullptr);
+    CHECK(strict_source->layer == core::settings_layer::command_line);
+    CHECK(strict_source->value == true);
+
+    // A refused value gives the field nothing: it keeps its compiled default.
+    const core::settings_value_source* enabled_source = sources.find("sample", "enabled");
+    REQUIRE(enabled_source != nullptr);
+    CHECK(enabled_source->layer == core::settings_layer::compiled_default);
+    CHECK(enabled_source->value == false);
+    CHECK(enabled_source->layers.size() == 1);
+}
+
+TEST_CASE("load_settings: --help leaves the record empty")
+{
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+    const char* argv[] = {"alpha_tests", "--help", nullptr};
+    const core::settings_load_result result =
+        core::load_settings(registry, 2, const_cast<char* const*>(argv), [] { return std::filesystem::path{}; });
+    CHECK(result.help_requested);
+    CHECK(result.sources.values().empty());
+}
+
+TEST_CASE("settings_layer_name: names each layer as load_settings applies it")
+{
+    CHECK(std::string_view{core::settings_layer_name(core::settings_layer::compiled_default)} == "compiled default");
+    CHECK(std::string_view{core::settings_layer_name(core::settings_layer::project)} == "project");
+    CHECK(std::string_view{core::settings_layer_name(core::settings_layer::settings_file)} == "settings file");
+    CHECK(std::string_view{core::settings_layer_name(core::settings_layer::environment)} == "environment");
+    CHECK(std::string_view{core::settings_layer_name(core::settings_layer::command_line)} == "command line");
 }
 
 TEST_CASE("load_settings: --settings names the file to read instead of the preference directory's")

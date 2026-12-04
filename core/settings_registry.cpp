@@ -23,9 +23,41 @@ namespace core
             return section.name + "." + field.key;
         }
 
+        // The field's current value, as settings.json holds it.
+        json field_value_json(const settings_field& field, void* instance)
+        {
+            switch (field.kind)
+            {
+            case settings_value_kind::flag:
+                return field.flag_ref(instance);
+            case settings_value_kind::count:
+                return field.count_ref(instance);
+            case settings_value_kind::number:
+                return field.number_ref(instance);
+            case settings_value_kind::text:
+                return field.text_ref(instance);
+            case settings_value_kind::choice:
+                return field.choice_get(instance);
+            }
+            return nullptr;
+        }
+
+        // Notes in `sources`, when there is one, that `layer` gave `field` its current value.
+        void record_source(settings_sources* sources,
+                           settings_layer layer,
+                           const settings_section& section,
+                           const settings_field& field)
+        {
+            if (sources != nullptr)
+            {
+                sources->record(section.name, field.key, layer, field_value_json(field, section.instance));
+            }
+        }
+
         // -- JSON --------------------------------------------------------------
 
-        void apply_field_json(const settings_section& section, const settings_field& field, const json& value)
+        // Applies `value` to `field`; false, with a warning, when it is refused and the field keeps its value.
+        bool apply_field_json(const settings_section& section, const settings_field& field, const json& value)
         {
             const std::string key = dotted(section, field);
             void* instance = section.instance;
@@ -37,10 +69,10 @@ namespace core
                 if (!value.is_boolean())
                 {
                     LOG_WRN("settings: %s must be true or false; keeping %s", key.c_str(), target ? "true" : "false");
-                    return;
+                    return false;
                 }
                 target = value.get<bool>();
-                return;
+                return true;
             }
             case settings_value_kind::count:
             {
@@ -48,7 +80,7 @@ namespace core
                 if (!value.is_number_unsigned())
                 {
                     LOG_WRN("settings: %s must be an unsigned integer; keeping %u", key.c_str(), target);
-                    return;
+                    return false;
                 }
                 const auto raw = value.get<std::uint64_t>();
                 if (raw < field.count_min || raw > field.count_max)
@@ -59,10 +91,10 @@ namespace core
                             field.count_min,
                             field.count_max,
                             target);
-                    return;
+                    return false;
                 }
                 target = static_cast<unsigned int>(raw);
-                return;
+                return true;
             }
             case settings_value_kind::number:
             {
@@ -70,7 +102,7 @@ namespace core
                 if (!value.is_number())
                 {
                     LOG_WRN("settings: %s must be a number; keeping %g", key.c_str(), static_cast<double>(target));
-                    return;
+                    return false;
                 }
                 const double raw = value.get<double>();
                 if (!std::isfinite(raw) || raw < static_cast<double>(field.number_min) ||
@@ -82,10 +114,10 @@ namespace core
                             static_cast<double>(field.number_min),
                             static_cast<double>(field.number_max),
                             static_cast<double>(target));
-                    return;
+                    return false;
                 }
                 target = static_cast<float>(raw);
-                return;
+                return true;
             }
             case settings_value_kind::text:
             {
@@ -93,10 +125,10 @@ namespace core
                 if (!value.is_string())
                 {
                     LOG_WRN("settings: %s must be a string; keeping '%s'", key.c_str(), target.c_str());
-                    return;
+                    return false;
                 }
                 target = value.get<std::string>();
-                return;
+                return true;
             }
             case settings_value_kind::choice:
             {
@@ -104,7 +136,7 @@ namespace core
                 {
                     LOG_WRN(
                         "settings: %s must be a string; keeping %s", key.c_str(), field.choice_get(instance).c_str());
-                    return;
+                    return false;
                 }
                 const std::string text = value.get<std::string>();
                 if (!field.choice_validate(text))
@@ -114,12 +146,13 @@ namespace core
                             text.c_str(),
                             field.choice_phrase.c_str(),
                             field.choice_get(instance).c_str());
-                    return;
+                    return false;
                 }
                 field.choice_apply(instance, text);
-                return;
+                return true;
             }
             }
+            return false;
         }
 
         // -- Text (environment / command line) ----------------------------------
@@ -331,7 +364,7 @@ namespace core
         return *m_sections.back();
     }
 
-    bool settings_registry::apply_json(std::string_view text) const
+    bool settings_registry::apply_json(std::string_view text, settings_layer layer, settings_sources* sources) const
     {
         // Exceptions off: a bad document comes back as a discarded value.
         const json document = json::parse(text.begin(), text.end(), nullptr, false);
@@ -368,7 +401,10 @@ namespace core
                                                    [&](const settings_field& f) { return f.key == key; });
                 if (field_it != section.fields.end())
                 {
-                    apply_field_json(section, *field_it, value);
+                    if (apply_field_json(section, *field_it, value))
+                    {
+                        record_source(sources, layer, section, *field_it);
+                    }
                 }
                 else if (section.custom_json)
                 {
@@ -383,7 +419,7 @@ namespace core
         return true;
     }
 
-    void settings_registry::apply_environment(const environment_getter& get) const
+    void settings_registry::apply_environment(const environment_getter& get, settings_sources* sources) const
     {
         const auto read = [&get](const char* name) -> std::optional<std::string_view>
         {
@@ -412,6 +448,7 @@ namespace core
                         dotted(*section, field), field, field.env_name->c_str(), *text, section->instance))
                 {
                     assign_field_text(field, section->instance, *validated);
+                    record_source(sources, settings_layer::environment, *section, field);
                 }
             }
         }
@@ -522,13 +559,15 @@ namespace core
         return out;
     }
 
-    void settings_registry::apply_command_line(const settings_command_line_result& result) const
+    void settings_registry::apply_command_line(const settings_command_line_result& result,
+                                               settings_sources* sources) const
     {
         for (const auto& resolved : result.values)
         {
             const settings_section& section = *m_sections[resolved.section_index];
             const settings_field& field = section.fields[resolved.field_index];
             assign_field_text(field, section.instance, resolved.text);
+            record_source(sources, settings_layer::command_line, section, field);
         }
     }
 
@@ -568,26 +607,22 @@ namespace core
             values = nlohmann::json::object();
             for (const settings_field& field : section->fields)
             {
-                switch (field.kind)
-                {
-                case settings_value_kind::flag:
-                    values[field.key] = field.flag_ref(section->instance);
-                    break;
-                case settings_value_kind::count:
-                    values[field.key] = field.count_ref(section->instance);
-                    break;
-                case settings_value_kind::number:
-                    values[field.key] = field.number_ref(section->instance);
-                    break;
-                case settings_value_kind::text:
-                    values[field.key] = field.text_ref(section->instance);
-                    break;
-                case settings_value_kind::choice:
-                    values[field.key] = field.choice_get(section->instance);
-                    break;
-                }
+                values[field.key] = field_value_json(field, section->instance);
             }
         }
         return document;
+    }
+
+    settings_sources settings_registry::default_sources() const
+    {
+        settings_sources sources;
+        for (const auto& section : m_sections)
+        {
+            for (const settings_field& field : section->fields)
+            {
+                sources.add(section->name, field.key, field_value_json(field, section->instance));
+            }
+        }
+        return sources;
     }
 } // namespace core

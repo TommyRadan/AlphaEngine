@@ -21,6 +21,8 @@
 #include <span>
 #include <string>
 
+#include <core/settings_sources.hpp>
+
 namespace core
 {
     class settings_registry;
@@ -34,6 +36,12 @@ namespace core
          *        instead of starting the engine. Every registered field is left at its compiled default.
          */
         bool help_requested{false};
+
+        /**
+         * @brief Which layer gave each registered field its value, and what each layer that named it gave it
+         *        (see @ref settings_sources). Empty when @ref help_requested.
+         */
+        settings_sources sources;
     };
 
     /**

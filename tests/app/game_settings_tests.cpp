@@ -56,15 +56,15 @@ namespace
 
     // Resolves @p registry with @p project as the project's settings layer,
     // the settings file in @p directory and @p arguments on the command line.
-    void resolve(const core::settings_registry& registry,
-                 const tests::temporary_directory& directory,
-                 const std::string& project,
-                 std::vector<const char*> arguments)
+    core::settings_load_result resolve(const core::settings_registry& registry,
+                                       const tests::temporary_directory& directory,
+                                       const std::string& project,
+                                       std::vector<const char*> arguments)
     {
         arguments.insert(arguments.begin(), "alpha_tests");
         arguments.push_back(nullptr);
         const std::vector<std::string> layers{project};
-        core::load_settings(
+        return core::load_settings(
             registry,
             static_cast<int>(arguments.size() - 1),
             const_cast<char* const*>(arguments.data()),
@@ -134,6 +134,74 @@ TEST_CASE("game settings: a game's section resolves through every layer, each ov
         CHECK(values.repeat == 2);
         CHECK(values.volume == 0.25f);
     }
+}
+
+TEST_CASE("game settings: the record names the layer and the value each setting came from, engine's and game's alike")
+{
+    const tests::temporary_directory directory;
+    const tests::scoped_environment_variable message{"ALPHAENGINE_GREETER_MESSAGE", "environment"};
+    const tests::scoped_environment_variable repeat{"ALPHAENGINE_GREETER_REPEAT", std::nullopt};
+    const tests::scoped_environment_variable width{"ALPHAENGINE_WIDTH", std::nullopt};
+    const tests::scoped_environment_variable height{"ALPHAENGINE_HEIGHT", std::nullopt};
+    directory.write_file("settings.json", R"({"greeter": {"volume": 0.75}})");
+
+    runtime::engine_settings engine_values;
+    greeter_values values;
+    core::settings_registry registry;
+    app::game_settings settings{register_engine(registry, engine_values)};
+    add_greeter(settings, values);
+    settings.seal();
+    REQUIRE(settings.register_with(registry));
+    const unsigned int default_height = engine_values.window.height;
+
+    const core::settings_load_result result =
+        resolve(registry, directory, R"({"greeter": {"repeat": 2}})", {"--width", "640"});
+    const core::settings_sources& sources = result.sources;
+
+    // One record per registered field, the engine's sections first.
+    std::size_t field_count = 0;
+    for (const auto& section : registry.sections())
+    {
+        field_count += section->fields.size();
+    }
+    CHECK(sources.values().size() == field_count);
+    REQUIRE_FALSE(sources.values().empty());
+    CHECK(sources.values().front().section == registry.sections().front()->name);
+
+    const core::settings_value_source* from_project = sources.find("greeter", "repeat");
+    REQUIRE(from_project != nullptr);
+    CHECK(from_project->layer == core::settings_layer::project);
+    CHECK(from_project->value == 2);
+
+    const core::settings_value_source* from_file = sources.find("greeter", "volume");
+    REQUIRE(from_file != nullptr);
+    CHECK(from_file->layer == core::settings_layer::settings_file);
+    CHECK(from_file->value == 0.75f);
+
+    const core::settings_value_source* from_environment = sources.find("greeter", "message");
+    REQUIRE(from_environment != nullptr);
+    CHECK(from_environment->layer == core::settings_layer::environment);
+    CHECK(from_environment->value == "environment");
+
+    const core::settings_value_source* from_command_line = sources.find("window", "width");
+    REQUIRE(from_command_line != nullptr);
+    CHECK(from_command_line->layer == core::settings_layer::command_line);
+    CHECK(from_command_line->value == 640);
+
+    const core::settings_value_source* untouched = sources.find("window", "height");
+    REQUIRE(untouched != nullptr);
+    CHECK(untouched->layer == core::settings_layer::compiled_default);
+    CHECK(untouched->value == default_height);
+    REQUIRE(untouched->layers.size() == 1);
+    CHECK(untouched->layers.front().layer == core::settings_layer::compiled_default);
+
+    const core::settings_value_source* game_default = sources.find("greeter", "loud");
+    REQUIRE(game_default != nullptr);
+    CHECK(game_default->layer == core::settings_layer::compiled_default);
+    CHECK(game_default->value == false);
+
+    CHECK(sources.find("greeter", "missing") == nullptr);
+    CHECK(sources.find("missing", "width") == nullptr);
 }
 
 TEST_CASE("game settings: a section shows its flags in --help, laid out as the engine's")
