@@ -322,11 +322,23 @@
  *   @c distance and @c trigger for the closest body hit, or @c nil);
  *   @c overlap_sphere(center, radius[, layer_mask[, include_triggers]]) and
  *   @c overlap_box(center, half_extents[, rotation[, layer_mask[,
- *   include_triggers]]]) (the nodes whose bodies overlap, in the order their
- *   bodies were registered); @c all_layers. A layer mask has bit
- *   @c 1 << layer set for each collider @c layer it sees; triggers are left
- *   out unless asked for. The queries see the bodies as of the last fixed
- *   step.
+ *   include_triggers]]]) and @c overlap_capsule(center, radius,
+ *   half_height[, rotation[, layer_mask[, include_triggers]]]) (the nodes
+ *   whose bodies overlap, in the order their bodies were registered);
+ *   @c sphere_cast(center, radius, direction, max_distance[, layer_mask[,
+ *   include_triggers]]), @c box_cast(center, half_extents, rotation,
+ *   direction, max_distance[, ...]) and @c capsule_cast(center, radius,
+ *   half_height, rotation, direction, max_distance[, ...]) (the first body
+ *   the shape meets moving along @p direction, as @c raycast's table, at
+ *   distance 0 for one it starts out touching; @p rotation may be @c nil;
+ *   a capsule runs along its rotation's local z); @c layer(name) (the
+ *   collision layer of that name in the physics settings, or @c nil),
+ *   @c mask(...) (the layer mask of the layers given by name or number) and
+ *   @c layers_collide(a, b) (whether the collision matrix lets the two
+ *   layers meet); @c all_layers. A layer mask has bit @c 1 << layer set for
+ *   each collider @c layer it sees; triggers are left out unless asked for.
+ *   The queries see the bodies as of the last fixed step. A collider's
+ *   @c material field is its physics material's path, @c "" for none.
  * - @c navigation — the navigation mesh a @c "navmesh" component gives its
  *   scene, built from the scene's colliders
  *   (runtime/navigation/navigation_world.hpp): @c ready();
