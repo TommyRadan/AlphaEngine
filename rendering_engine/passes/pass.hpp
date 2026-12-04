@@ -40,6 +40,7 @@ namespace rendering_engine
     struct render_world;
     struct view;
     struct view_lights;
+    struct view_decals;
     class transient_pool;
 
     /**
@@ -123,6 +124,13 @@ namespace rendering_engine
         // pass packs them, and the shadow passes pick their casters from
         // them. Never null once the renderer is up.
         const view_lights* selected_lights{nullptr};
+
+        // The decals the active camera's view draws, selected once per
+        // frame from the world's drawn decals (see @ref view_decals):
+        // culled against the camera frustum and the distance fade, held to
+        // the decal budget and in blend order. The light cluster pass packs
+        // and bins them. Null when the renderer selects none.
+        const view_decals* selected_decals{nullptr};
 
         // One entry per mesh proxy, in the world's proxy order, built once
         // per frame (see @ref mesh_draw_builder): the draws the scene pass,

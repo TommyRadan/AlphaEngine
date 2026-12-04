@@ -37,7 +37,7 @@ namespace rendering_engine
     inline constexpr uint32_t decal_map_surface = 1u << 2;
 
     /**
-     * @brief A decal the frame can draw: its proxy, the layer of the decal
+     * @brief A decal the frame can draw: its proxy, the layers of the decal
      *        atlas its maps were resampled into, and where it stands among
      *        the world's decals.
      */
@@ -45,8 +45,10 @@ namespace rendering_engine
     {
         const decal_proxy* proxy{nullptr};
 
-        // The atlas layer holding its maps, and which maps it holds
-        // (@ref decal_map_albedo, ...); the rest read as constants.
+        // The layer of the decal atlas its albedo map was resampled into
+        // (its normal and surface maps take the two after it), and which
+        // maps it has (@ref decal_map_albedo, ...); the rest read as
+        // constants.
         uint32_t layer{0};
         uint32_t maps{0};
 

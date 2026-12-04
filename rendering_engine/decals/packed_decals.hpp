@@ -61,11 +61,20 @@ namespace rendering_engine
         // @ref decal_angle_cosines); zw unused.
         float fade[4]{};
 
-        // x the decal atlas layer, y the maps the layer holds
+        // x the decal atlas layer of its albedo map (its normal and surface
+        // maps take the two after it), y the maps it has
         // (@ref decal_map_albedo, ...); zw unused.
         uint32_t info[4]{};
     };
     static_assert(sizeof(gpu_decal) == 176, "gpu_decal mirrors a std430 struct");
+
+    /**
+     * @brief The w of the cluster grid's info (@ref gpu_light_cluster_params):
+     *        @p count decals in its low 16 bits and the most decals a cluster
+     *        lists, @p per_cluster held to @ref max_decals_per_cluster, in its
+     *        high 16 bits.
+     */
+    ALPHA_API uint32_t pack_decal_cluster_info(uint32_t count, uint32_t per_cluster) noexcept;
 
     /** @brief The record of @p selected (see @ref gpu_decal). */
     ALPHA_API gpu_decal pack_decal(const selected_decal& selected) noexcept;

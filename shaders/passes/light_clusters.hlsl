@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// Assigns the view's local lights to the clusters of its grid (see
-// rendering_engine::light_cluster_pass): one invocation per cluster
-// builds the cluster's view-space box and lists, in packed order, every
-// light whose bounding sphere meets it, up to the per-cluster capacity
-// (grid.w). An unbounded light (radius < 0) is listed by every cluster.
+// Assigns the view's local lights, reflection probes and decals to the
+// clusters of its grid (see rendering_engine::light_cluster_pass): one
+// invocation per cluster builds the cluster's view-space box and lists, in
+// packed order, every light whose bounding sphere meets it, up to the
+// per-cluster capacity (grid.w), every probe whose sphere meets it, and
+// every decal whose box, bounded in view space, meets it, up to the
+// decals' capacity (info.w's high 16 bits), past every cluster's lights in
+// the same list. An unbounded light (radius < 0) is listed by every
+// cluster.
 //
 // A cluster's box is grown a little past its tile and slice: the edge
 // tiles by one tile beyond the view and the first and last slices past
@@ -17,6 +21,7 @@
 #include "include/bindings.hlsli"
 #include "include/light_clusters.hlsli"
 #include "include/reflection_probes.hlsli"
+#include "include/decals.hlsli"
 
 // Mirrors rendering_engine::max_reflection_probes_per_cluster.
 static const uint MAX_REFLECTION_PROBES_PER_CLUSTER = 8u;
@@ -24,8 +29,9 @@ static const uint MAX_REFLECTION_PROBES_PER_CLUSTER = 8u;
 // xyz world centre, w radius (< 0: unbounded), in packed light order.
 [[vk::binding(BINDING_LIGHT_CLUSTER_BOUNDS, 0)]] StructuredBuffer<float4> light_bounds;
 
-// x offset into light_cluster_indices, y count.
-[[vk::binding(BINDING_LIGHT_CLUSTERS, 0)]] RWStructuredBuffer<uint2> light_clusters;
+// x offset into light_cluster_indices of the cluster's lights, y their
+// count, z offset of its decals, w their count.
+[[vk::binding(BINDING_LIGHT_CLUSTERS, 0)]] RWStructuredBuffer<uint4> light_clusters;
 
 [[vk::binding(BINDING_LIGHT_CLUSTER_INDICES, 0)]] RWStructuredBuffer<uint> light_cluster_indices;
 
@@ -133,7 +139,28 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
             ++count;
         }
     }
-    light_clusters[cluster] = uint2(offset, count);
+
+    // The decals: each one's view-space bounds, its centre grown by its
+    // half axes' absolute extents (rendering_engine::decal_view_bounds),
+    // listed after every cluster's lights.
+    uint decalTotal = u_light_clusters.info.w & 0xFFFFu;
+    uint decalCapacity = u_light_clusters.info.w >> 16;
+    uint decalOffset = clusterCount * capacity + cluster * decalCapacity;
+    uint decalCount = 0u;
+    for (uint d = 0u; d < decalTotal && decalCount < decalCapacity; ++d)
+    {
+        Decal decal = decals[d];
+        float3 centre = mul(u_light_clusters.view, float4(decal.centre.xyz, 1.0)).xyz;
+        float3 extent = abs(mul(u_light_clusters.view, float4(decal.axes[0].xyz, 0.0)).xyz) +
+                        abs(mul(u_light_clusters.view, float4(decal.axes[1].xyz, 0.0)).xyz) +
+                        abs(mul(u_light_clusters.view, float4(decal.axes[2].xyz, 0.0)).xyz);
+        if (all(centre + extent >= boxMin) && all(centre - extent <= boxMax))
+        {
+            light_cluster_indices[decalOffset + decalCount] = d;
+            ++decalCount;
+        }
+    }
+    light_clusters[cluster] = uint4(offset, count, decalOffset, decalCount);
 
     uint probeOffset = cluster * MAX_REFLECTION_PROBES_PER_CLUSTER;
     uint probeCount = 0u;
