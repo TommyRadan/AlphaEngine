@@ -45,6 +45,7 @@
 
 namespace runtime
 {
+    struct engine_services;
     struct scene_manager;
 
     /** @brief One component or behaviour taken out of a scene, as @ref take_module_objects keeps it. */
@@ -83,6 +84,22 @@ namespace runtime
      */
     held_module_objects take_module_objects(scene_manager& scenes,
                                             const std::function<bool(const void* address)>& in_image);
+
+    /**
+     * @brief What still holds the code of the image @p in_image describes
+     *        once @ref take_module_objects took its objects out: each
+     *        render pass of @p services' renderer, each material a mesh
+     *        component and each mesh source a renderable component in
+     *        @p services' scenes holds, whose dynamic type the image
+     *        defines, named for the log. Empty when nothing does, and the image can go.
+     *
+     * A reload refuses to unload an image something still runs. What it
+     * cannot see, a @c std::function or a plain function pointer the
+     * image's code handed a system, a listener or a callback, is the
+     * module's to give back as its objects are taken out.
+     */
+    std::vector<std::string> code_left_in_image(const engine_services& services,
+                                                const std::function<bool(const void* address)>& in_image);
 
     /**
      * @brief Attaches every object of @p held again, by its type's
