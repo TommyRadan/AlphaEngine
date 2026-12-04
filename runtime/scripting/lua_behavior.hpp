@@ -222,7 +222,12 @@
  *   @c { type = "standard", base_color = vec4(1, 0, 0, 1) }; a field
  *   that applies only before attaching (a light's @c kind, a mesh's
  *   @c mesh) can only be given to @c add_component. It also has
- *   @c type, @c node and @c valid(), and, for a rigidbody,
+ *   @c type, @c node and @c valid(), and, for a mesh,
+ *   @c morph_target_count(), @c morph_target(name) (the 1-based index of
+ *   the first target of that name, or @c nil), @c morph_weight(target)
+ *   and @c set_morph_weight(target, weight), a target named by its
+ *   1-based index or its name (an error for one the mesh lacks); for a
+ *   rigidbody,
  *   @c add_force(f), @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
  *   @c wake_up() and @c is_sleeping(); for an audio source, @c play(),

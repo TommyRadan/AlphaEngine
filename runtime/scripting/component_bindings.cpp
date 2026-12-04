@@ -12,8 +12,8 @@
  * the engine's and a game module's alike, is reachable with no binding of
  * its own. A component handle holds its node's handle and the type, and
  * finds the component again on every use. A few types add methods the
- * reflection data cannot describe (a rigidbody's forces, an audio source's
- * play and stop).
+ * reflection data cannot describe (a mesh's morph-target weights, a
+ * rigidbody's forces, an audio source's play and stop).
  */
 
 #define LOG_CATEGORY "script"
@@ -30,6 +30,7 @@
 #include <vector>
 
 #include <core/math/math.hpp>
+#include <runtime/components/mesh_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -110,10 +111,61 @@ namespace
         return *field;
     }
 
+    // The morph target of @p mesh a script names: a 1-based index or a
+    // target's name; an error for one the mesh does not have.
+    std::size_t morph_target_of(const runtime::mesh_component& mesh, const sol::object& target)
+    {
+        const std::size_t count = mesh.morph_target_count();
+        if (target.is<std::string>())
+        {
+            const std::string name = target.as<std::string>();
+            const std::size_t index = mesh.find_morph_target(name);
+            if (index == runtime::no_morph_target)
+            {
+                raise("the mesh has no morph target named '" + name + "'");
+            }
+            return index;
+        }
+        if (target.get_type() == sol::type::number)
+        {
+            const double index = target.as<double>();
+            if (index >= 1.0 && index <= static_cast<double>(count) && std::floor(index) == index)
+            {
+                return static_cast<std::size_t>(index) - 1;
+            }
+            raise("the mesh has no morph target at that index; its targets run from 1 to " + std::to_string(count));
+        }
+        raise("a morph target is named by its index or its name, not by a " + lua_type_name(target));
+    }
+
     // Methods the reflection data does not describe, by type name.
     void bind_methods(sol::state& lua)
     {
         sol::table methods = lua.create_table();
+
+        sol::table mesh = lua.create_table();
+        mesh["morph_target_count"] = [](const component_ref& self)
+        { return resolve_as<runtime::mesh_component>(self).morph_target_count(); };
+        mesh["morph_target"] = [](const component_ref& self, const std::string& name) -> sol::optional<std::size_t>
+        {
+            const std::size_t index = resolve_as<runtime::mesh_component>(self).find_morph_target(name);
+            if (index == runtime::no_morph_target)
+            {
+                return sol::nullopt;
+            }
+            return index + 1;
+        };
+        mesh["morph_weight"] = [](const component_ref& self, const sol::object& target)
+        {
+            const auto& component = resolve_as<runtime::mesh_component>(self);
+            return component.morph_weight(morph_target_of(component, target));
+        };
+        mesh["set_morph_weight"] = [](const component_ref& self, const sol::object& target, float weight)
+        {
+            auto& component = resolve_as<runtime::mesh_component>(self);
+            component.set_morph_weight(morph_target_of(component, target), weight);
+        };
+        methods["mesh"] = mesh;
 
 #if ALPHA_WITH_PHYSICS
         sol::table rigidbody = lua.create_table();

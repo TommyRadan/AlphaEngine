@@ -1343,3 +1343,31 @@ return painter
     CHECK(text(*painter, "refused").find("materials need a running renderer") != std::string::npos);
     CHECK(flag(*painter, "none"));
 }
+
+TEST_CASE("lua: a mesh handle reports its morph targets and refuses a target the mesh lacks")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* morpher = fixture.attach("morpher", "morpher.lua", R"(
+local morpher = { properties = { count = -1, found = true, weight = -1, refused_index = false,
+                                 refused_name = false, refused_kind = false } }
+function morpher:on_start()
+    local mesh = self.node:add_component("mesh")
+    self.count = mesh:morph_target_count()
+    self.found = mesh:morph_target("smile") ~= nil
+    self.refused_index = not pcall(function() mesh:set_morph_weight(1, 0.5) end)
+    self.refused_name = not pcall(function() return mesh:morph_weight("smile") end)
+    self.refused_kind = not pcall(function() return mesh:morph_weight(true) end)
+end
+return morpher
+)");
+    REQUIRE(morpher != nullptr);
+
+    fixture.frame();
+
+    CHECK_FALSE(morpher->has_failed());
+    CHECK(number(*morpher, "count") == 0.0f);
+    CHECK_FALSE(flag(*morpher, "found"));
+    CHECK(flag(*morpher, "refused_index"));
+    CHECK(flag(*morpher, "refused_name"));
+    CHECK(flag(*morpher, "refused_kind"));
+}
