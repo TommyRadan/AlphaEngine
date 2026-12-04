@@ -7,11 +7,20 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include <assets/asset_database.hpp>
+#include <assets/cook.hpp>
+#include <assets/navmesh_data.hpp>
+#include <core/log.hpp>
 #include <core/math/vec3.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/nav_agent_component.hpp>
@@ -23,6 +32,7 @@
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <tests/support/test_support.hpp>
 
 // A navigation world over a scene of its own: the scene's manager hands its
 // scenes services holding only the navigation, so the colliders attach
@@ -71,10 +81,13 @@ namespace
             add_box(math::vec3{0.0f, 0.0f, -0.5f}, math::vec3{10.0f, 10.0f, 0.5f}, "ground");
         }
 
-        void build()
+        void build(std::shared_ptr<const runtime::baked_navmesh> baked = nullptr,
+                   const assets::navmesh::build_settings& settings = {})
         {
             runtime::node& owner = scene().create_node(core::string_id{"navmesh"});
-            owner.add_component(runtime::navmesh_component{});
+            runtime::navmesh_component mesh{settings};
+            mesh.set_baked(std::move(baked));
+            owner.add_component(std::move(mesh));
             scenes.propagate_transforms();
             navigation.update(0.0f);
             REQUIRE(navigation.ready());
@@ -270,10 +283,166 @@ TEST_CASE("navigation: the components are registered under the names scene files
     const runtime::type_info* navmesh = registry.find(std::string_view{"navmesh"});
     REQUIRE(navmesh != nullptr);
     CHECK(navmesh->find_field("agent_radius") != nullptr);
+    const runtime::field_info* baked = navmesh->find_field("baked");
+    REQUIRE(baked != nullptr);
+    CHECK(baked->kind == runtime::field_kind::asset_ref);
+    CHECK(baked->asset_type == "navmesh");
     const runtime::type_info* agent = registry.find(std::string_view{"nav_agent"});
     REQUIRE(agent != nullptr);
     CHECK(agent->find_field("max_speed") != nullptr);
     const runtime::type_info* link = registry.find(std::string_view{"nav_link"});
     REQUIRE(link != nullptr);
     CHECK(link->find_field("end") != nullptr);
+}
+
+namespace
+{
+    // The ground and the wall with its door, open or shut.
+    void add_level(navigation_fixture& fixture, bool door_shut)
+    {
+        fixture.add_ground();
+        add_wall_with_door(fixture).set_active(door_shut);
+    }
+
+    std::shared_ptr<const runtime::baked_navmesh> bake_level(bool door_shut)
+    {
+        navigation_fixture fixture;
+        add_level(fixture, door_shut);
+        fixture.build();
+        std::optional<assets::navmesh::baked_mesh> baked = fixture.navigation.bake();
+        REQUIRE(baked.has_value());
+        CHECK(baked->tiles.size() == static_cast<std::size_t>(baked->layout.tiles_x * baked->layout.tiles_z));
+        return std::make_shared<const runtime::baked_navmesh>(runtime::baked_navmesh{"level.navmesh", *baked});
+    }
+} // namespace
+
+TEST_CASE("navigation: a mesh baked from a scene loads in place of building it, and finds the same paths")
+{
+    const std::shared_ptr<const runtime::baked_navmesh> baked = bake_level(false);
+    navigation_fixture fixture;
+    add_level(fixture, false);
+    fixture.build(baked);
+    CHECK(fixture.navigation.tiles_built() == 0);
+    CHECK(fixture.navigation.tiles_loaded() == baked->mesh.tiles.size());
+
+    const math::vec3 from{-5.0f, 0.0f, 0.0f};
+    const math::vec3 to{5.0f, 0.0f, 0.0f};
+    const std::vector<math::vec3> path = fixture.navigation.find_path(from, to);
+    REQUIRE_FALSE(path.empty());
+    CHECK(distance_2d(path.back(), to) < 0.1f);
+
+    // The mesh still follows the scene: shutting the door builds its tiles.
+    runtime::node* door = fixture.scene().find(core::string_id{"door"});
+    REQUIRE(door != nullptr);
+    door->set_active(true);
+    fixture.step(1);
+    CHECK(fixture.navigation.tiles_built() > 0);
+    const std::vector<math::vec3> blocked = fixture.navigation.find_path(from, to);
+    CHECK((blocked.empty() || distance_2d(blocked.back(), to) > 4.0f));
+}
+
+TEST_CASE("navigation: a baked mesh out of date builds the tiles whose geometry changed, and only those")
+{
+    const std::shared_ptr<const runtime::baked_navmesh> baked = bake_level(false);
+    navigation_fixture fixture;
+    // Baked with the door open; the scene has it shut.
+    add_level(fixture, true);
+    fixture.build(baked);
+    const std::size_t tiles = baked->mesh.tiles.size();
+    CHECK(fixture.navigation.tiles_built() > 0);
+    CHECK(fixture.navigation.tiles_loaded() > 0);
+    CHECK(fixture.navigation.tiles_built() + fixture.navigation.tiles_loaded() == tiles);
+    const std::vector<math::vec3> path =
+        fixture.navigation.find_path(math::vec3{-5.0f, 0.0f, 0.0f}, math::vec3{5.0f, 0.0f, 0.0f});
+    CHECK((path.empty() || distance_2d(path.back(), math::vec3{5.0f, 0.0f, 0.0f}) > 4.0f));
+}
+
+TEST_CASE("navigation: a mesh baked with other settings is built whole")
+{
+    const std::shared_ptr<const runtime::baked_navmesh> baked = bake_level(false);
+    navigation_fixture fixture;
+    add_level(fixture, false);
+    assets::navmesh::build_settings wider;
+    wider.agent_radius = 0.6f;
+    fixture.build(baked, wider);
+    CHECK(fixture.navigation.tiles_loaded() == 0);
+    CHECK(fixture.navigation.tiles_built() == baked->mesh.tiles.size());
+}
+
+TEST_CASE("navigation: a world with no mesh bakes nothing")
+{
+    navigation_fixture fixture;
+    CHECK_FALSE(fixture.navigation.bake().has_value());
+    // A scene with a navmesh component but nothing to build from.
+    runtime::node& owner = fixture.scene().create_node(core::string_id{"navmesh"});
+    owner.add_component(runtime::navmesh_component{});
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    CHECK_FALSE(fixture.navigation.bake().has_value());
+}
+
+TEST_CASE("navigation: a baked mesh's file loads by path, and a file that is not one does not")
+{
+    const std::shared_ptr<const runtime::baked_navmesh> baked = bake_level(false);
+    tests::temporary_directory directory;
+    const std::vector<std::byte> bytes = assets::navmesh::write_baked_mesh(baked->mesh);
+    const std::filesystem::path file = directory.path() / "level.navmesh";
+    REQUIRE(core::os::write_file(file, bytes.data(), bytes.size()));
+    const std::string path = core::os::path_to_utf8(file);
+
+    std::string error;
+    const std::shared_ptr<const runtime::baked_navmesh> loaded = runtime::load_baked_navmesh(path, nullptr, &error);
+    REQUIRE(loaded != nullptr);
+    CHECK(loaded->path == path);
+    CHECK(loaded->mesh.tiles.size() == baked->mesh.tiles.size());
+
+    const std::filesystem::path garbage = directory.write_file("garbage.navmesh", "not a mesh");
+    CHECK(runtime::load_baked_navmesh(core::os::path_to_utf8(garbage), nullptr, &error) == nullptr);
+    CHECK(error == "not a baked navigation mesh");
+    CHECK(runtime::load_baked_navmesh(path + ".missing", nullptr, &error) == nullptr);
+    CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("navigation: the same scene bakes to the same bytes, and so does a mesh loaded from its bake")
+{
+    const std::shared_ptr<const runtime::baked_navmesh> first = bake_level(true);
+    const std::shared_ptr<const runtime::baked_navmesh> second = bake_level(true);
+    const std::vector<std::byte> bytes = assets::navmesh::write_baked_mesh(first->mesh);
+    CHECK(assets::navmesh::write_baked_mesh(second->mesh) == bytes);
+
+    navigation_fixture fixture;
+    add_level(fixture, true);
+    fixture.build(first);
+    REQUIRE(fixture.navigation.tiles_built() == 0);
+    const std::optional<assets::navmesh::baked_mesh> again = fixture.navigation.bake();
+    REQUIRE(again.has_value());
+    CHECK(assets::navmesh::write_baked_mesh(*again) == bytes);
+}
+
+TEST_CASE("navigation: a baked mesh in cooked content loads from its cooked file")
+{
+    const std::shared_ptr<const runtime::baked_navmesh> baked = bake_level(false);
+    tests::temporary_directory source;
+    const std::vector<std::byte> bytes = assets::navmesh::write_baked_mesh(baked->mesh);
+    REQUIRE(core::os::write_file(source.path() / "level.navmesh", bytes.data(), bytes.size()));
+    tests::temporary_directory output;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        REQUIRE(assets::cook_content(source.path(), output.path()).ok());
+    }
+    assets::asset_database cooked{output.path()};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        cooked.scan();
+    }
+    REQUIRE(cooked.cooked_path_of("level.navmesh").has_value());
+    // The cooked content root mounted as the VFS's, as a shipped build's is.
+    REQUIRE(core::default_vfs().mount_count() == 0);
+    core::default_vfs().mount_directory(output.path());
+    std::string error;
+    const std::shared_ptr<const runtime::baked_navmesh> loaded =
+        runtime::load_baked_navmesh("level.navmesh", &cooked, &error);
+    core::default_vfs().unmount_all();
+    REQUIRE(loaded != nullptr);
+    CHECK(loaded->path == "level.navmesh");
+    CHECK(assets::navmesh::write_baked_mesh(loaded->mesh) == bytes);
 }

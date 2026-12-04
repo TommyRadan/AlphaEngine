@@ -24,6 +24,15 @@
  * at most @ref world::max_tile_rebuilds_per_update an update, and every
  * agent with a destination plans its path again over them.
  *
+ * **Baking.** @ref bake gives the mesh as tiles a game ships
+ * (assets/navmesh_data.hpp), each with the signature of the geometry it
+ * was built from; a @ref navmesh_component that names a baked mesh hands it
+ * to @ref set_source, and the full build takes each baked tile whose
+ * signature still matches in place of building it, so a scene whose
+ * colliders are where they were baked starts with no Recast work. A tile
+ * whose geometry differs, or every tile of a mesh baked with other
+ * settings or over other bounds, is built as without a bake.
+ *
  * **Queries** (@ref world::find_path, @ref world::nearest_point,
  * @ref world::raycast) take and give points in world space, snapped to the
  * mesh within @ref world::query_extents.
@@ -52,6 +61,7 @@
 #include <vector>
 
 #include <assets/navmesh_build.hpp>
+#include <assets/navmesh_data.hpp>
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
@@ -128,9 +138,13 @@ namespace runtime::navigation
         /**
          * @brief Builds the navigation mesh of @p source with @p settings at
          *        the next update, in place of any other; what a
-         *        @ref navmesh_component asks for as it attaches.
+         *        @ref navmesh_component asks for as it attaches. The tiles of
+         *        @p baked whose signatures match the geometry are taken in
+         *        place of building them (see the file notes).
          */
-        void set_source(scene& source, const assets::navmesh::build_settings& settings);
+        void set_source(scene& source,
+                        const assets::navmesh::build_settings& settings,
+                        std::shared_ptr<const assets::navmesh::baked_mesh> baked = nullptr);
 
         /** @brief Drops the navigation mesh when it is @p source's; the agents leave the crowd. */
         void clear_source(const scene& source);
@@ -180,8 +194,21 @@ namespace runtime::navigation
         /** @brief The tiles the mesh holds. */
         std::size_t tile_count() const noexcept;
 
-        /** @brief Tiles built since the mesh was first built (a full build counts every tile). */
+        /** @brief Tiles built since the mesh was first built (a full build counts every tile it builds). */
         std::uint64_t tiles_built() const noexcept;
+
+        /** @brief Tiles taken from a baked mesh in place of building them. */
+        std::uint64_t tiles_loaded() const noexcept;
+
+        /**
+         * @brief The mesh baked as the source's geometry is now: every change
+         *        since the last update built first, and the mesh planned
+         *        again when the geometry's bounds moved, so a load of it
+         *        plans the same tiles. @c std::nullopt without a source or
+         *        when the source has no geometry. Write it with
+         *        @c assets::navmesh::write_baked_mesh.
+         */
+        std::optional<assets::navmesh::baked_mesh> bake();
 
         /** @brief Draws the mesh, its links and the agents' paths in tools builds (see the file notes). */
         void set_debug_draw(bool enabled) noexcept;

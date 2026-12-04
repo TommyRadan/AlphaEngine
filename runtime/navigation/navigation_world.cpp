@@ -21,9 +21,11 @@
 #include <DetourNavMesh.h>
 #include <DetourNavMeshQuery.h>
 
+#include <assets/navmesh_data.hpp>
 #include <core/log.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec4.hpp>
+#include <core/os/os.hpp>
 #include <rendering_engine/debug_draw/debug_draw.hpp>
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
@@ -263,6 +265,9 @@ namespace runtime::navigation
         std::map<source_key, source_record> sources;
         std::set<std::pair<int, int>> dirty_tiles;
         std::uint64_t tiles_built{0};
+        std::uint64_t tiles_loaded{0};
+        // The baked mesh whose tiles a full build takes while they match.
+        std::shared_ptr<const assets::navmesh::baked_mesh> baked;
         std::vector<agent_state*> agents;
         bool debug_draw{false};
         dtQueryFilter filter;
@@ -418,12 +423,46 @@ namespace runtime::navigation
                 mesh.reset();
                 return false;
             }
+            // A baked tile stands in for building it while it was baked with
+            // these settings and layout from the geometry the tile reads now.
+            const bool use_baked = baked != nullptr && assets::navmesh::same_settings(baked->settings, settings) &&
+                                   assets::navmesh::same_tiling(baked->layout, layout);
+
+            std::vector<std::uint64_t> signatures;
+            std::map<std::pair<int, int>, const assets::navmesh::baked_tile*> baked_tiles;
+            if (use_baked)
+            {
+                signatures = assets::navmesh::tile_signatures(geometry, settings, layout);
+                for (const assets::navmesh::baked_tile& tile : baked->tiles)
+                {
+                    baked_tiles[{tile.coordinate.x, tile.coordinate.z}] = &tile;
+                }
+            }
+            std::uint64_t loaded = 0;
             for (int z = 0; z < layout.tiles_z; ++z)
             {
                 for (int x = 0; x < layout.tiles_x; ++x)
                 {
+                    const auto found = baked_tiles.find({x, z});
+                    if (found != baked_tiles.end() &&
+                        found->second->signature == signatures[assets::navmesh::tile_index(layout, x, z)])
+                    {
+                        add_tile(found->second->data);
+                        ++loaded;
+                        continue;
+                    }
                     build_tile(geometry, x, z);
                 }
+            }
+            tiles_loaded += loaded;
+            if (baked != nullptr && loaded != static_cast<std::uint64_t>(layout.tiles_x) * layout.tiles_z)
+            {
+                // A stale bake costs build time; one line shows it in a run.
+                LOG_WRN("navigation: the baked mesh of scene '%s' is out of date (%s): %llu of %d tiles were built",
+                        core::os::generic_path_to_utf8(source->source_path()).c_str(),
+                        use_baked ? "its geometry changed" : "it was baked with other settings or bounds",
+                        static_cast<unsigned long long>(layout.tiles_x * layout.tiles_z) - loaded,
+                        layout.tiles_x * layout.tiles_z);
             }
             query.reset(dtAllocNavMeshQuery());
             crowd.reset(dtAllocCrowd());
@@ -436,9 +475,10 @@ namespace runtime::navigation
                 mesh.reset();
                 return false;
             }
-            LOG_INF("navigation: built a mesh of %d x %d tiles (%zu triangles, %zu links)",
+            LOG_INF("navigation: built a mesh of %d x %d tiles, %llu of them baked (%zu triangles, %zu links)",
                     layout.tiles_x,
                     layout.tiles_z,
+                    static_cast<unsigned long long>(loaded),
                     geometry.indices.size() / 3,
                     geometry.links.size());
             return true;
@@ -501,6 +541,29 @@ namespace runtime::navigation
                 dirty_tiles.erase(dirty_tiles.begin());
                 build_tile(geometry, x, z);
                 built = true;
+            }
+            return built;
+        }
+
+        // The mesh as the source's geometry is now: every change since the
+        // last update built, however many tiles it takes.
+        bool settle()
+        {
+            if (build_requested || !mesh)
+            {
+                return build_all();
+            }
+            std::map<source_key, source_record> now;
+            const assets::navmesh::input_geometry geometry = collect(now);
+            if (!assets::navmesh::same_tiling(assets::navmesh::plan_tiles(geometry.bounds(), settings), layout))
+            {
+                // Planned again, so a load of the bake plans the same tiles.
+                return build_all();
+            }
+            bool built = refresh();
+            while (!dirty_tiles.empty())
+            {
+                built = refresh() || built;
             }
             return built;
         }
@@ -655,7 +718,9 @@ namespace runtime::navigation
         }
     }
 
-    void world::set_source(scene& source, const assets::navmesh::build_settings& settings)
+    void world::set_source(scene& source,
+                           const assets::navmesh::build_settings& settings,
+                           std::shared_ptr<const assets::navmesh::baked_mesh> baked)
     {
         if (m_impl->source != nullptr && m_impl->source != &source)
         {
@@ -663,6 +728,7 @@ namespace runtime::navigation
         }
         m_impl->source = &source;
         m_impl->settings = settings;
+        m_impl->baked = std::move(baked);
         m_impl->build_requested = true;
     }
 
@@ -679,6 +745,7 @@ namespace runtime::navigation
         m_impl->sources.clear();
         m_impl->dirty_tiles.clear();
         m_impl->source = nullptr;
+        m_impl->baked.reset();
         m_impl->build_requested = false;
     }
 
@@ -844,6 +911,56 @@ namespace runtime::navigation
     std::uint64_t world::tiles_built() const noexcept
     {
         return m_impl->tiles_built;
+    }
+
+    std::uint64_t world::tiles_loaded() const noexcept
+    {
+        return m_impl->tiles_loaded;
+    }
+
+    std::optional<assets::navmesh::baked_mesh> world::bake()
+    {
+        impl& self = *m_impl;
+        if (self.source == nullptr)
+        {
+            return std::nullopt;
+        }
+        const bool replan = self.settle();
+        if (!self.mesh)
+        {
+            return std::nullopt;
+        }
+        if (replan)
+        {
+            // The agents take the tiles just built at the next update.
+            self.step_agents(0.0f, true);
+        }
+        std::map<source_key, source_record> records;
+        const assets::navmesh::input_geometry geometry = self.collect(records);
+        const std::vector<std::uint64_t> signatures =
+            assets::navmesh::tile_signatures(geometry, self.settings, self.layout);
+        assets::navmesh::baked_mesh baked;
+        baked.scene = core::os::generic_path_to_utf8(self.source->source_path());
+        baked.settings = self.settings;
+        baked.layout = self.layout;
+        const dtNavMesh& mesh = *self.mesh;
+        for (int z = 0; z < self.layout.tiles_z; ++z)
+        {
+            for (int x = 0; x < self.layout.tiles_x; ++x)
+            {
+                assets::navmesh::baked_tile tile;
+                tile.coordinate = assets::navmesh::tile_coordinate{x, z};
+                tile.signature = signatures[assets::navmesh::tile_index(self.layout, x, z)];
+                const dtMeshTile* built = mesh.getTileAt(x, z, 0);
+                if (built != nullptr && built->header != nullptr && built->data != nullptr && built->dataSize > 0)
+                {
+                    const auto* bytes = reinterpret_cast<const std::byte*>(built->data);
+                    tile.data.assign(bytes, bytes + built->dataSize);
+                }
+                baked.tiles.push_back(std::move(tile));
+            }
+        }
+        return baked;
     }
 
     void world::set_debug_draw(bool enabled) noexcept
