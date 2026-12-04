@@ -94,25 +94,20 @@ namespace rendering_engine
             io.read_unordered(frame_resources::scene_view);
         }
 
-        // Drops the depth-only target: it imports the scene target's
-        // depth attachment, which the renderer has just recreated at the
-        // new size, so the next @ref prepare rebuilds it over the new one.
-        void resize(uint32_t width, uint32_t height) override;
-
     private:
         // The device this pass creates its resources on and releases them
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
 
-        void release_target();
+        struct view_state;
 
-        // Depth-only target over @ref m_target_depth, the scene depth
-        // attachment it was built against. Rebuilt whenever
-        // @ref frame_resources::scene_depth holds another handle; the
-        // attachment itself stays owned by the renderer's scene-colour
-        // target.
+        // The depth-only target of the view being drawn, picked by
+        // @ref prepare from what the view keeps: a target over the view's
+        // scene depth attachment, rebuilt whenever
+        // @ref frame_resources::scene_depth holds another handle (a resize
+        // recreates it); the attachment itself stays owned by the view's
+        // scene-colour target.
         gpu::render_target m_target{};
-        gpu::texture m_target_depth{};
 
         // Whether this frame's @ref prepare decided the pass runs (and
         // published its target for the scene pass), so @ref record draws.

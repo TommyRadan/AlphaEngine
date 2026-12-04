@@ -9,29 +9,41 @@
 
 namespace rendering_engine
 {
+    // What the pass keeps for one view: the depth-only target over the
+    // view's scene depth attachment, and the attachment it was built over.
+    struct depth_prepass::view_state final : pass_view_state
+    {
+        explicit view_state(gpu::device& device) : device(&device) {}
+
+        ~view_state() override
+        {
+            release();
+        }
+
+        view_state(const view_state&) = delete;
+        view_state& operator=(const view_state&) = delete;
+
+        // Only the target goes: the depth attachment it imports belongs to
+        // the view's scene-colour target. The device defers the destroy
+        // until no frame in flight uses it.
+        void release()
+        {
+            if (target.valid())
+            {
+                device->destroy(target);
+            }
+            target = {};
+            target_depth = {};
+        }
+
+        gpu::device* device;
+        gpu::render_target target{};
+        gpu::texture target_depth{};
+    };
+
     depth_prepass::depth_prepass(gpu::device& device) : m_device(&device) {}
 
-    depth_prepass::~depth_prepass()
-    {
-        release_target();
-    }
-
-    void depth_prepass::resize(uint32_t /*width*/, uint32_t /*height*/)
-    {
-        release_target();
-    }
-
-    void depth_prepass::release_target()
-    {
-        // Only the target goes: the depth attachment it imports belongs to
-        // the renderer's scene-colour target.
-        if (m_target.valid())
-        {
-            m_device->destroy(m_target);
-        }
-        m_target = {};
-        m_target_depth = {};
-    }
+    depth_prepass::~depth_prepass() = default;
 
     void depth_prepass::prepare(const frame_context& ctx)
     {
@@ -45,14 +57,16 @@ namespace rendering_engine
             return;
         }
 
-        // Follow the scene depth attachment: a resize recreates it, and
-        // the handle comparison catches any other swap too.
+        // Follow the view's scene depth attachment: a resize recreates it,
+        // and the handle comparison catches any other swap too. Each view
+        // keeps its own target, so a frame of several views builds none.
         const gpu::texture scene_depth = ctx.resources->get(frame_resources::scene_depth);
-        if (m_target.valid() && m_target_depth != scene_depth)
+        view_state& state = ctx.view_state<view_state>(this, *m_device);
+        if (state.target.valid() && state.target_depth != scene_depth)
         {
-            release_target();
+            state.release();
         }
-        if (!m_target.valid())
+        if (!state.target.valid())
         {
             if (!scene_depth.valid())
             {
@@ -61,15 +75,16 @@ namespace rendering_engine
             gpu::render_target_descriptor descriptor = gpu::render_target_descriptor::depth_only(
                 gpu::texture_format::depth24, ctx.viewport_width, ctx.viewport_height);
             descriptor.depth.texture = scene_depth;
-            m_target = m_device->create_render_target(descriptor);
-            if (!m_target.valid())
+            state.target = m_device->create_render_target(descriptor);
+            if (!state.target.valid())
             {
                 LOG_ERR("depth_prepass: could not build a depth-only target over the scene depth; the scene pass "
                         "clears and writes depth itself");
                 return;
             }
-            m_target_depth = scene_depth;
+            state.target_depth = scene_depth;
         }
+        m_target = state.target;
 
         // The culling, sorting and per-frame uploads are the scene pass's,
         // which prepares right after this one: finding the pre-pass's
