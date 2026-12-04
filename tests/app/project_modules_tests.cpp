@@ -165,3 +165,19 @@ TEST_CASE("project modules: a tool sees the modules the application skipped thro
     CHECK(tool.seen.modules == std::vector<std::string>{"gameplay", "editor_only", "ui", "audio_extra"});
     CHECK(tool.seen.skipped_modules == std::vector<std::string>{"editor_only", "audio_extra"});
 }
+
+TEST_CASE("project modules: the skipped modules a late module library brings are picked out in the project's order")
+{
+    // "gameplay" and "ui" came with a library a reload request loaded;
+    // "audio" is still missing.
+    const runtime::game_module_registry modules = offered_modules();
+    const std::vector<std::string> skipped{"ui", "audio", "gameplay"};
+
+    const app::project_modules split = app::split_skipped_modules(skipped, modules);
+    CHECK(split.installed == std::vector<std::string>{"ui", "gameplay"});
+    CHECK(split.skipped == std::vector<std::string>{"audio"});
+
+    const app::project_modules nothing = app::split_skipped_modules({}, modules);
+    CHECK(nothing.installed.empty());
+    CHECK(nothing.skipped.empty());
+}

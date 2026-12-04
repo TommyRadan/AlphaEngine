@@ -432,6 +432,71 @@ TEST_CASE("module libraries: a reload a tool asks for happens at the next update
     CHECK(fixture.turns() == doctest::Approx(3.0));
 }
 
+TEST_CASE("module libraries: a reload request loads a library the project names that was missing at start")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    reload_fixture fixture;
+    // The project's library is not built yet: start-up skips it.
+    std::filesystem::remove(fixture.library_file);
+    app::project value;
+    value.file = fixture.directory.path() / "project.json";
+    value.module_libraries = {"Reloadable"};
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load_project(value, fixture.directory.path() / "bin", error, true), error);
+    CHECK(fixture.libraries.size() == 0);
+    CHECK(fixture.libraries.skipped() == std::vector<std::string>{"Reloadable"});
+    CHECK_FALSE(fixture.registry.has("test_reload"));
+
+    // A request while it is still missing leaves it skipped.
+    fixture.libraries.request_reload();
+    CHECK(fixture.libraries.update(&fixture.services) == 0);
+    CHECK(fixture.libraries.skipped() == std::vector<std::string>{"Reloadable"});
+    CHECK(fixture.libraries.take_loaded_late().empty());
+
+    // Built, it is not loaded until a request asks.
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_1_PATH);
+    CHECK(fixture.libraries.update(&fixture.services) == 0);
+    CHECK(fixture.libraries.size() == 0);
+
+    // The request loads it, from a copy, and its modules are offered.
+    fixture.libraries.request_reload();
+    CHECK(fixture.libraries.update(&fixture.services) == 0);
+    CHECK(fixture.libraries.size() == 1);
+    CHECK(fixture.libraries.skipped().empty());
+    CHECK(fixture.libraries.take_loaded_late() == std::vector<std::string>{"Reloadable"});
+    CHECK(fixture.libraries.take_loaded_late().empty());
+    CHECK(fixture.libraries.loaded_file(0) != fixture.library_file);
+    REQUIRE(fixture.registry.has("test_reload"));
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), fixture.services));
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(1.0));
+
+    // From then on it reloads as a library loaded at start does.
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
+    fixture.libraries.request_reload();
+    CHECK(fixture.libraries.update(&fixture.services) == 1);
+    CHECK(fixture.libraries.take_loaded_late().empty());
+}
+
+TEST_CASE("module libraries: with the files not watched, a reload request still reloads")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    reload_fixture fixture;
+    fixture.libraries.enable_hot_reload(fixture.directory.path() / "copies", false);
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load(fixture.library_file, error), error);
+    const runtime::engine_services services;
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), services));
+    fixture.scenes.update();
+
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
+    CHECK(fixture.libraries.update(&fixture.services) == 0);
+    fixture.libraries.request_reload();
+    CHECK(fixture.libraries.update(&fixture.services) == 1);
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(3.0));
+}
+
 TEST_CASE("module libraries: a build that fails to load leaves the old one running, with its objects")
 {
     const tests::scoped_log_level quiet{core::logging::verbosity::fatal};

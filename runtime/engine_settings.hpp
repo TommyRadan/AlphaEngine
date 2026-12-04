@@ -214,11 +214,12 @@ namespace runtime
     struct module_settings
     {
         /**
-         * @brief Whether a module library is reloaded when its file changes (a rebuild), or when the reload key is
-         *        pressed or a tool asks: its components and behaviours are taken out of the scenes with their
-         *        fields, the library is unloaded, its new build loaded, and they come back. On by default in
-         *        tools builds; with it the library is loaded from a copy, so its file can be rebuilt while it
-         *        runs. Set from @c modules.hot_reload in settings.json, @c ALPHAENGINE_MODULE_HOT_RELOAD or
+         * @brief Whether a module library is reloaded when its file changes (a rebuild) or the reload key is
+         *        pressed: its components and behaviours are taken out of the scenes with their fields, the library
+         *        is unloaded, its new build loaded, and they come back. On by default in tools builds. A tool's
+         *        request (@c runtime::reload_module_libraries) reloads whether or not it is on: a tools build
+         *        loads every library from a copy, so its file can be rebuilt while it runs. Set from
+         *        @c modules.hot_reload in settings.json, @c ALPHAENGINE_MODULE_HOT_RELOAD or
          *        @c --module-hot-reload.
          */
         bool hot_reload{true};

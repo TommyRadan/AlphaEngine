@@ -52,4 +52,15 @@ namespace app
                 has);
         return result;
     }
+
+    project_modules split_skipped_modules(const std::vector<std::string>& skipped,
+                                          const runtime::game_module_registry& modules)
+    {
+        project_modules result;
+        for (const std::string& name : skipped)
+        {
+            (modules.has(name) ? result.installed : result.skipped).push_back(name);
+        }
+        return result;
+    }
 } // namespace app
