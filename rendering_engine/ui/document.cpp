@@ -195,6 +195,7 @@ namespace rendering_engine::ui
                         "style",
                         "color",
                         "text",
+                        "text_key",
                         "font",
                         "font_size",
                         "layout",
@@ -280,6 +281,10 @@ namespace rendering_engine::ui
             if (value.contains("text"))
             {
                 result.text = read_string(value["text"], at + ".text");
+            }
+            if (value.contains("text_key"))
+            {
+                result.text_key = read_string(value["text_key"], at + ".text_key");
             }
             if (value.contains("font"))
             {
@@ -397,6 +402,10 @@ namespace rendering_engine::ui
             if (!entry.text.empty())
             {
                 out["text"] = entry.text;
+            }
+            if (!entry.text_key.empty())
+            {
+                out["text_key"] = entry.text_key;
             }
             if (entry.font)
             {

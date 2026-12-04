@@ -1042,6 +1042,7 @@ void runtime::script_host::init(const engine_services& services)
     scripting::bind_events(*m_state);
     scripting::bind_ui(*m_state);
     scripting::bind_scenes(*m_state);
+    scripting::bind_localization(*m_state);
     scripting::bind_assets(*m_state);
     scripting::bind_materials(*m_state);
     scripting::bind_render(*m_state);

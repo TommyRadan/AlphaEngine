@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include <assets/string_table.hpp>
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
@@ -24,6 +25,7 @@
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
+#include <runtime/localization.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_world.hpp>
 #include <runtime/reflection.hpp>
@@ -1066,13 +1068,15 @@ TEST_CASE("lua: the api.lua stub declares what the host binds, and the host bind
 local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
-local plain_tables = { "input", "physics", "events", "engine", "render", "scenes", "saves", "prefab", "assets", "materials", "log" }
+local plain_tables = { "input", "physics", "events", "engine", "render", "scenes", "saves", "prefab", "assets", "materials", "log",
+                       "localization" }
 
 function checker:on_start()
     local problems = {}
     local globals = { vec2 = vec2, vec3 = vec3, vec4 = vec4, quat = quat, mat4 = mat4, input = input,
                       physics = physics, events = events, scenes = scenes, saves = saves, prefab = prefab, assets = assets,
-                      materials = materials, engine = engine, render = render, log = log }
+                      materials = materials, engine = engine, render = render, log = log,
+                      localization = localization }
     local known = {}
     for _, entry in ipairs(declared_functions) do
         local owner, name = entry[1], entry[2]
@@ -1430,4 +1434,41 @@ return morpher
     CHECK(flag(*morpher, "refused_index"));
     CHECK(flag(*morpher, "refused_name"));
     CHECK(flag(*morpher, "refused_kind"));
+}
+
+TEST_CASE("lua: localization looks text up in the current locale, and a change of locale is an event")
+{
+    engine_fixture fixture;
+    fixture.engine.localization->add_table(assets::string_table{"en", {{"greeting", "Hello"}, {"farewell", "Bye"}}});
+    fixture.engine.localization->add_table(assets::string_table{"de", {{"greeting", "Hallo"}}});
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { before = "", after = "", fallback = "", missing = "", locale = "", seen = "",
+                               locales = "", known = false, refused = false } }
+
+function probe:on_start()
+    events.on("locale_changed", function(event) self.seen = event.previous .. ">" .. event.locale end)
+    self.before = localization.text("greeting")
+    localization.set_locale("DE")
+    self.after = localization.text("greeting")
+    self.fallback = localization.text("farewell")
+    self.missing = localization.text("nowhere")
+    self.locale = localization.locale()
+    self.locales = table.concat(localization.locales(), ",")
+    self.known = localization.has("greeting") and not localization.has("nowhere")
+    self.refused = not pcall(localization.set_locale, "not a locale")
+end
+
+return probe
+)");
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    fixture.frame();
+    CHECK(text(*probe, "before") == "Hello");
+    CHECK(text(*probe, "after") == "Hallo");
+    CHECK(text(*probe, "fallback") == "Bye");
+    CHECK(text(*probe, "missing") == "nowhere");
+    CHECK(text(*probe, "locale") == "de");
+    CHECK(text(*probe, "locales") == "de,en");
+    CHECK(text(*probe, "seen") == "en>de");
+    CHECK(flag(*probe, "known"));
+    CHECK(flag(*probe, "refused"));
 }
