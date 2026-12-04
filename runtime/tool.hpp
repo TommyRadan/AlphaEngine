@@ -175,6 +175,13 @@ namespace runtime
 
         /** @brief The game module libraries the project loads, as its file names them, in order. */
         std::vector<std::string> module_libraries;
+
+        /**
+         * @brief The project's game modules the executable lacks, which the
+         *        application skipped, in the project's order; empty unless
+         *        the executable allowed it (@c app::application::allow_missing_modules).
+         */
+        std::vector<std::string> skipped_modules;
     };
 
     /**

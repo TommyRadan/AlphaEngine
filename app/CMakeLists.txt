@@ -28,6 +28,8 @@ target_sources(alpha_app PRIVATE
     module_libraries.hpp
     project.cpp
     project.hpp
+    project_modules.cpp
+    project_modules.hpp
     project_selection.cpp
     project_selection.hpp
 )
