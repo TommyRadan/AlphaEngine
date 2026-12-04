@@ -103,10 +103,10 @@ namespace runtime
      *   renderable component, the light of each light component, the
      *   camera of each camera component and the element of each UI element
      *   component in the scenes, by their type and by their virtual table:
-     *   an engine type's object a library made may point to the library's
-     *   copy of its virtual table (a light a game module made does on
-     *   MSVC), so a module leaves such objects to the engine to make, from
-     *   a scene file say;
+     *   an engine type's object a library constructed may point to the
+     *   library's copy of its virtual table (a light a game module
+     *   constructed does on MSVC), so a module makes such objects through
+     *   their @c create() factories, which construct them in the engine;
      * - the control block of the shared material each mesh and renderable
      *   component keeps, by the address of its virtual table: a
      *   @c std::shared_ptr made in the image's code (@c std::make_shared,
