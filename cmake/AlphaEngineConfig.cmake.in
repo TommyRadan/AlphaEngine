@@ -96,6 +96,7 @@ if(@ALPHAENGINE_PACKAGE_LTO@)
     set_property(GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED ON)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/AlphaEngineGame.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/plugins.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/packaging.cmake")
 
 check_required_components(AlphaEngine)

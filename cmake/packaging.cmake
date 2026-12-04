@@ -36,6 +36,9 @@
 #   AlphaEngine.dll,    the shared engine, with ALPHAENGINE_SHARED, and
 #   libAlphaEngine.so,  SDL's shared library beside it (SDL3.dll,
 #   libAlphaEngine.dylib  libSDL3.so.0, libSDL3.0.dylib)
+#   <library>.dll,      the game module library of each of the game's
+#   .so, .dylib         plugins that has one (alpha_add_game(... PLUGINS),
+#                       plugins.cmake), with the shared engine
 #   *.dll               on Windows, the shared libraries the executable
 #                       loads that are not part of the OS or the GPU driver,
 #                       and in every configuration but Debug the MSVC runtime
@@ -232,6 +235,25 @@ function(alpha_package_game game)
                 COMPONENT ${game})
         endif()
     endif()
+
+    # The game module libraries of its plugins (alpha_add_game(...
+    # PLUGINS), plugins.cmake), beside the executable, where the
+    # application finds a library the project names by its name alone.
+    get_target_property(plugins ${game} ALPHAENGINE_PLUGINS)
+    if(NOT plugins)
+        set(plugins "")
+    endif()
+    foreach(plugin IN LISTS plugins)
+        get_property(module_library GLOBAL PROPERTY ALPHAENGINE_PLUGIN_${plugin}_MODULE_LIBRARY)
+        if(module_library)
+            if(APPLE)
+                set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "@loader_path")
+            elseif(UNIX)
+                set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "$ORIGIN")
+            endif()
+            install(TARGETS ${module_library} LIBRARY DESTINATION . COMPONENT ${game})
+        endif()
+    endforeach()
 
     # The cooked content and the project.json that names it, which
     # alpha_cook writes into the install folder.

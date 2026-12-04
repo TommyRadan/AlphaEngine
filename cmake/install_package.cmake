@@ -284,6 +284,7 @@ install(DIRECTORY "${PROJECT_SOURCE_DIR}/engine_content/"
 # configuration file.
 install(FILES
         "${PROJECT_SOURCE_DIR}/cmake/AlphaEngineGame.cmake"
+        "${PROJECT_SOURCE_DIR}/cmake/plugins.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/packaging.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/check_module_includes.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/engine_version.cmake"

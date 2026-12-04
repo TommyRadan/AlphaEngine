@@ -351,6 +351,9 @@ endif()
 # (see cmake/AlphaEngineGame.cmake); every game and tool built on the
 # engine uses them, and the engine's own targets below take the settings.
 include(AlphaEngineGame)
+# Plugins, the engine extensions outside its repository a game names in
+# alpha_add_game(... PLUGINS) (see cmake/plugins.cmake).
+include(plugins)
 # The scripts a game's checks run, part of the contract as alpha_add_game()
 # is: record_shader_variants.py, which keeps a game's manifest of shader
 # variants in step with its runs, and compare_capture.py, which compares

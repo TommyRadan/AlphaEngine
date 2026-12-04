@@ -21,6 +21,7 @@
 #       [SOURCES <source>...]
 #       [NO_MAIN]
 #       [FEATURES <feature>...]
+#       [PLUGINS <plugin>...]
 #       [MIN_VERSION <version>])
 #
 # creates the executable <name> of a game, which runs the project PROJECT
@@ -36,16 +37,25 @@
 #   features themselves are chosen when it is configured
 #   (ALPHAENGINE_WITH_<FEATURE>, features.cmake), for every game of the
 #   build.
+# - PLUGINS names the plugins the game uses, engine extensions that live
+#   outside the engine's repository (plugins.cmake): each is found, checked
+#   against the engine's version and added to the build, and the game links
+#   its library, calls its registration function from app::register_plugins
+#   (which alpha_add_game() writes, and the runner calls after
+#   app::register_modules), loads its game module library with the shared
+#   engine and reads its content under the VFS prefix of its name.
 # - MIN_VERSION, a version of one to three numbers (0.3 asks for 0.3.0 or
 #   newer), fails the configure when the engine is older
 #   (alpha_require_engine_version, engine_version.cmake).
 # - It links AlphaEngine::Engine and the runner, the engine's main()
 #   (app/runner/main.cpp), which constructs an app::application, calls
-#   the game's app::register_modules on it and runs it. NO_MAIN leaves it
-#   out, for a game whose SOURCES define main() themselves against
-#   app::application (<alpha/application.hpp>), or a tool's executable,
-#   whose main() also registers the tool (see the contract for tools
-#   below).
+#   the game's app::register_modules and app::register_plugins on it and
+#   runs it. NO_MAIN leaves it out, for a game whose SOURCES define main()
+#   themselves against app::application (<alpha/application.hpp>), or a
+#   tool's executable, whose main() also registers the tool (see the
+#   contract for tools below): such a main() must call
+#   app::register_plugins itself, after app::register_modules, or the
+#   game's plugins offer it nothing.
 # - SOURCES are the game's native code: its game modules and its
 #   app::register_modules, which offers them to the application (see
 #   <alpha/module.hpp>). Without SOURCES the game is its content alone,
@@ -407,7 +417,8 @@ function(_alpha_add_game_include_check name sources excluded)
 endfunction()
 
 function(alpha_add_game name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "NO_MAIN" "PROJECT;CONTENT;VARIANTS;MIN_VERSION" "SOURCES;FEATURES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "NO_MAIN" "PROJECT;CONTENT;VARIANTS;MIN_VERSION"
+        "SOURCES;FEATURES;PLUGINS")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -438,6 +449,34 @@ function(alpha_add_game name)
         alpha_require_engine_version(${arg_MIN_VERSION})
     endif()
 
+    # The game's plugins, each added to the build by the first game that
+    # names it (plugins.cmake), and what the game takes of them.
+    set(plugins "")
+    foreach(plugin IN LISTS arg_PLUGINS)
+        if(plugin IN_LIST plugins)
+            message(FATAL_ERROR "alpha_add_game(${name}): PLUGINS names ${plugin} twice")
+        endif()
+        _alpha_use_plugin(alpha_add_game ${name} ${plugin})
+        list(APPEND plugins ${plugin})
+    endforeach()
+    set(plugin_libraries "")
+    set(plugin_module_libraries "")
+    set(plugin_content "")
+    foreach(plugin IN LISTS plugins)
+        get_property(library GLOBAL PROPERTY ALPHAENGINE_PLUGIN_${plugin}_LIBRARY)
+        get_property(module_library GLOBAL PROPERTY ALPHAENGINE_PLUGIN_${plugin}_MODULE_LIBRARY)
+        get_property(content GLOBAL PROPERTY ALPHAENGINE_PLUGIN_${plugin}_CONTENT)
+        if(library)
+            list(APPEND plugin_libraries ${library})
+        endif()
+        if(module_library)
+            list(APPEND plugin_module_libraries ${module_library})
+        endif()
+        if(content)
+            list(APPEND plugin_content "${plugin}=${content}")
+        endif()
+    endforeach()
+
     # The project file, with its content root made absolute.
     set(content_root "")
     if(arg_PROJECT)
@@ -460,9 +499,42 @@ function(alpha_add_game name)
             cmake_path(ABSOLUTE_PATH content_root BASE_DIRECTORY "${project_directory}" NORMALIZE)
         endif()
         string(JSON project SET "${project}" content_root "\"${content_root}\"")
+        # The plugins' module libraries, after the project's own: by name in
+        # the project the packaging cooks, which installs them beside the
+        # executable, and by the path the build writes each to in the one
+        # beside the built executable.
+        if(plugin_module_libraries)
+            string(JSON libraries_type ERROR_VARIABLE json_error TYPE "${project}" module_libraries)
+            if(json_error)
+                string(JSON project SET "${project}" module_libraries "[]")
+            endif()
+        endif()
+        set(built_project "${project}")
+        foreach(module_library IN LISTS plugin_module_libraries)
+            string(JSON count LENGTH "${project}" module_libraries)
+            string(JSON project SET "${project}" module_libraries ${count} "\"${module_library}\"")
+            string(JSON built_project SET "${built_project}" module_libraries ${count}
+                "\"$<TARGET_FILE:${module_library}>\"")
+        endforeach()
         # What the packaging cooks: the project as it ships, with no path
         # of this machine's engine tree in its settings.
         set(cook_project_text "${project}")
+        set(project "${built_project}")
+        # The plugins' content directories, which the engine mounts under
+        # the prefix of each plugin's name, and which the packaging's cook
+        # cooks into the game's content (assets/cook.hpp), leaving them out
+        # of the project it ships.
+        if(plugin_content)
+            string(JSON project SET "${project}" plugin_content "{}")
+            string(JSON cook_project_text SET "${cook_project_text}" plugin_content "{}")
+            foreach(entry IN LISTS plugin_content)
+                string(REGEX REPLACE "=.*$" "" plugin "${entry}")
+                string(REGEX REPLACE "^[^=]*=" "" directory "${entry}")
+                string(JSON project SET "${project}" plugin_content ${plugin} "\"${directory}\"")
+                string(JSON cook_project_text SET "${cook_project_text}" plugin_content ${plugin}
+                    "\"${directory}\"")
+            endforeach()
+        endif()
         # The engine's built-in content (assets/engine_content.hpp), as a
         # default of the project's settings, unless the project names
         # another: the game reads its engine:/ files from the engine's tree.
@@ -504,6 +576,10 @@ function(alpha_add_game name)
         cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
         list(APPEND sources "${source}")
     endforeach()
+    # The game's app::register_plugins, which calls its plugins'
+    # registration functions.
+    set(register_plugins "${CMAKE_CURRENT_BINARY_DIR}/${name}_register_plugins.cpp")
+    _alpha_write_register_plugins(${name} "${register_plugins}" ${plugins})
     if(NOT sources)
         set(register_modules "${CMAKE_CURRENT_BINARY_DIR}/${name}_register_modules.cpp")
         file(CONFIGURE OUTPUT "${register_modules}" CONTENT
@@ -518,8 +594,13 @@ void app::register_modules(application& /*application*/) {}
         list(APPEND sources "${register_modules}")
     endif()
 
-    add_executable(${name} ${sources})
-    target_link_libraries(${name} PRIVATE AlphaEngine::Engine)
+    add_executable(${name} ${sources} "${register_plugins}")
+    target_link_libraries(${name} PRIVATE AlphaEngine::Engine ${plugin_libraries})
+    if(plugin_module_libraries)
+        add_dependencies(${name} ${plugin_module_libraries})
+    endif()
+    # The game's plugins, for the packaging.
+    set_target_properties(${name} PROPERTIES ALPHAENGINE_PLUGINS "${plugins}")
     _alpha_add_shader_table(${name} "${game_variants}" "${content_root}")
     if(NOT arg_NO_MAIN)
         target_link_libraries(${name} PRIVATE AlphaEngine::runner)
