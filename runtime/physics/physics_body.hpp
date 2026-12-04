@@ -18,10 +18,12 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/physics/physics_events.hpp>
@@ -308,6 +310,247 @@ namespace runtime::physics
         core::math::vec3 ground_velocity{};
         // A handle, so the ground's node may be destroyed between steps.
         runtime::node_handle ground_node{};
+
+        // The owning node's effective-active state, from on_active_changed.
+        bool active{true};
+
+        // Set while registered with a world.
+        runtime::node* owner{nullptr};
+        world* attached{nullptr};
+    };
+
+    /** @brief What a @ref runtime::joint_component lets its two bodies do. */
+    enum class joint_type
+    {
+        /** Welds the bodies together: no relative motion. */
+        fixed,
+        /** Turns about the joint's axis through its anchor, as a door does: one rotation free. */
+        hinge,
+        /** Slides along the joint's axis without turning, as a drawer or a lift does: one translation free. */
+        slider,
+        /**
+         * Keeps the two anchors between @ref joint_settings::min_distance and
+         * @ref joint_settings::max_distance apart, free to turn: a rope, a
+         * chain's link or a spring.
+         */
+        distance,
+        /**
+         * Holds the anchors together and lets the body swing inside a cone
+         * about the joint's axis and twist about it, within limits: a
+         * shoulder, a hip, a pendulum.
+         */
+        cone,
+        /**
+         * Each translation along and rotation about the joint frame's three
+         * axes locked, limited or free on its own (see
+         * @ref joint_settings::linear_min).
+         */
+        six_dof,
+    };
+
+    /** @brief How a joint's motor drives it. */
+    enum class motor_mode
+    {
+        /** No motor: the joint moves only as the bodies push it. */
+        off,
+        /** Drives the joint at a target velocity, as hard as its force / torque allows. */
+        velocity,
+        /** Drives the joint towards a target position, as a spring of the motor's frequency and damping. */
+        position,
+    };
+
+    /**
+     * @brief The bits of @ref joint_settings::free_axes: which of a six-DOF
+     *        joint's translations and rotations are free.
+     */
+    namespace joint_axis
+    {
+        /** @brief Translation along the joint frame's first axis (@ref joint_settings::axis). */
+        inline constexpr std::uint32_t translation_x = 1u << 0u;
+        /** @brief Translation along its second axis (@ref joint_settings::normal). */
+        inline constexpr std::uint32_t translation_y = 1u << 1u;
+        /** @brief Translation along its third axis (the first crossed with the second). */
+        inline constexpr std::uint32_t translation_z = 1u << 2u;
+        /** @brief Rotation about the first axis (twist). */
+        inline constexpr std::uint32_t rotation_x = 1u << 3u;
+        /** @brief Rotation about the second axis. */
+        inline constexpr std::uint32_t rotation_y = 1u << 4u;
+        /** @brief Rotation about the third axis. */
+        inline constexpr std::uint32_t rotation_z = 1u << 5u;
+    } // namespace joint_axis
+
+    /**
+     * @brief Kind, frame, limits and motor of a @ref runtime::joint_component.
+     *
+     * Units are SI (metres, kilograms, newtons, seconds); angles are in
+     * degrees and angular velocities in degrees per second. A joint ties
+     * the body of its node (the second body) to the body of its connected
+     * node, or to the world (the first body).
+     *
+     * **The frame.** The joint's frame is @ref anchor, @ref axis and
+     * @ref normal in the node's local space (scaled with the node): its
+     * first axis is @ref axis (the hinge's, the slider's, the cone's twist
+     * axis), its second @ref normal made perpendicular to it, and its third
+     * the first crossed with the second. The connected side's frame is where
+     * the node's is when the joint is first made, in the connected body's
+     * space (in world space for the world): turned with it, and placed at
+     * the same point, or at @ref connected_anchor when
+     * @ref auto_connected_anchor is off. It is taken again when the joint's
+     * kind, frame or connected node changes, so a joint's rest position
+     * (angle 0, slide 0) is the pose its bodies had when it was made.
+     *
+     * **Limits.** A hinge turns between @ref limit_min and @ref limit_max
+     * degrees, a slider slides between them in metres, when
+     * @ref limits_enabled is set (free otherwise); a distance joint keeps
+     * its anchors between @ref min_distance and @ref max_distance; a cone
+     * swings within @ref cone_angle_y about the frame's second axis and
+     * @ref cone_angle_z about its third and twists between
+     * @ref twist_min and @ref twist_max; a six-DOF joint limits each of its
+     * axes as @ref linear_min says. @ref limit_spring_frequency makes the
+     * limits of a hinge, a slider, a distance joint and a six-DOF joint's
+     * translations soft: a spring of that frequency (Hz) and
+     * @ref limit_spring_damping pulls the joint back into them.
+     *
+     * **Motor.** A hinge, a slider, a cone and a six-DOF joint can be
+     * driven (@ref motor): a hinge towards @ref motor_target degrees or at
+     * @ref motor_target degrees per second, a slider likewise in metres; a
+     * cone and a six-DOF joint towards @ref motor_target_rotation (the
+     * second body's frame relative to the first's) or at
+     * @ref motor_target_angular_velocity, and a six-DOF joint's free and
+     * limited translations towards @ref motor_target_position or at
+     * @ref motor_target_velocity. A position motor is a spring of
+     * @ref motor_frequency and @ref motor_damping; every motor pushes with
+     * at most @ref motor_max_force (N) and turns with at most
+     * @ref motor_max_torque (N m).
+     */
+    struct joint_settings
+    {
+        joint_type type{joint_type::hinge};
+
+        /**
+         * @brief The name of the node whose body the joint ties this node's
+         *        to; empty ties it to the world.
+         *
+         * The nearest node of that name is taken: the first found in the
+         * subtree of the node's parent, then of each ancestor above it in
+         * turn (the node itself left out), so the nodes of a prefab
+         * instanced many times tie to their own instance's.
+         */
+        std::string connected;
+
+        /** @brief The joint's point, in the node's local space. */
+        core::math::vec3 anchor{};
+        /** @brief The joint's first axis, in the node's local space. */
+        core::math::vec3 axis{0.0f, 0.0f, 1.0f};
+        /** @brief Its second axis, made perpendicular to @ref axis. */
+        core::math::vec3 normal{1.0f, 0.0f, 0.0f};
+        /**
+         * @brief Take the connected side's point from where @ref anchor is
+         *        when the joint is made; off takes @ref connected_anchor.
+         */
+        bool auto_connected_anchor{true};
+        /**
+         * @brief The connected side's point, in the connected node's local
+         *        space (in world space for the world), when
+         *        @ref auto_connected_anchor is off.
+         */
+        core::math::vec3 connected_anchor{};
+        /** @brief Let the two bodies collide with each other; off by default, as their shapes meet at the joint. */
+        bool collide_connected{false};
+
+        /** @brief Limit a hinge's angle or a slider's position to @ref limit_min .. @ref limit_max. */
+        bool limits_enabled{false};
+        /** @brief A hinge's lowest angle (degrees) or a slider's lowest position (metres); at most 0. */
+        float limit_min{0.0f};
+        /** @brief A hinge's highest angle (degrees) or a slider's highest position (metres); at least 0. */
+        float limit_max{0.0f};
+
+        /**
+         * @brief A distance joint's shortest and longest distance between its
+         *        anchors; a negative value takes the distance they are apart
+         *        when the joint is made.
+         */
+        float min_distance{-1.0f};
+        float max_distance{-1.0f};
+
+        /** @brief A cone's largest swing, in degrees from 0 to 180, about the frame's second axis. */
+        float cone_angle_y{45.0f};
+        /** @brief A cone's largest swing, in degrees from 0 to 180, about the frame's third axis. */
+        float cone_angle_z{45.0f};
+        /** @brief A cone's twist limits about its first axis, in degrees, from -180 to 180. */
+        float twist_min{-45.0f};
+        float twist_max{45.0f};
+
+        /**
+         * @brief A six-DOF joint's translation limits along the frame's three
+         *        axes, in metres, and rotation limits about them, in degrees.
+         *
+         * An axis whose minimum is not below its maximum (0 and 0 by
+         * default) is locked; one whose bit is set in @ref free_axes is
+         * free; any other is held between its minimum and maximum. The
+         * rotation limits about the second and third axes form a pyramid.
+         */
+        core::math::vec3 linear_min{};
+        core::math::vec3 linear_max{};
+        core::math::vec3 angular_min{};
+        core::math::vec3 angular_max{};
+        /** @brief The six-DOF axes left free, as @ref joint_axis bits. */
+        std::uint32_t free_axes{0};
+
+        /** @brief Frequency (Hz) of the spring that makes the limits soft; 0 keeps them hard. */
+        float limit_spring_frequency{0.0f};
+        /** @brief Damping ratio of that spring: 0 bounces, 1 settles without overshoot. */
+        float limit_spring_damping{0.0f};
+
+        motor_mode motor{motor_mode::off};
+        /**
+         * @brief A hinge's target angle (degrees) or angular velocity
+         *        (degrees per second), a slider's target position (metres)
+         *        or velocity (metres per second).
+         */
+        float motor_target{0.0f};
+        /** @brief A cone's or six-DOF joint's target rotation of the second body's frame relative to the first's. */
+        core::math::quat motor_target_rotation{};
+        /** @brief A cone's or six-DOF joint's target angular velocity, in degrees per second about the frame's axes. */
+        core::math::vec3 motor_target_angular_velocity{};
+        /** @brief A six-DOF joint's target position along the frame's axes, in metres. */
+        core::math::vec3 motor_target_position{};
+        /** @brief A six-DOF joint's target velocity along the frame's axes, in metres per second. */
+        core::math::vec3 motor_target_velocity{};
+        /** @brief Largest force, in newtons, the motor pushes with. */
+        float motor_max_force{1000.0f};
+        /** @brief Largest torque, in newton metres, the motor turns with. */
+        float motor_max_torque{1000.0f};
+        /** @brief Frequency (Hz) of a position motor's spring. */
+        float motor_frequency{2.0f};
+        /** @brief Damping ratio of a position motor's spring. */
+        float motor_damping{1.0f};
+    };
+
+    /**
+     * @brief Heap state owned by a @ref runtime::joint_component.
+     *
+     * The component writes the settings (and the connected node, when game
+     * code names it directly); the world reads them before each step and
+     * writes back where the joint is after it. Main-thread only.
+     */
+    struct joint_state
+    {
+        joint_settings settings;
+
+        /**
+         * @brief The connected node as game code set it directly; when it is
+         *        set (and still alive) it wins over @ref joint_settings::connected.
+         */
+        runtime::node_handle connected_node{};
+
+        // Reported by the world after every step: whether the joint is in
+        // the simulation, a hinge's angle (degrees), a slider's position or a
+        // distance joint's length (metres), and the second body's frame
+        // relative to the first's.
+        bool simulated{false};
+        float position{0.0f};
+        core::math::quat rotation{};
 
         // The owning node's effective-active state, from on_active_changed.
         bool active{true};
