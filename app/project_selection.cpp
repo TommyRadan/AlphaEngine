@@ -3,8 +3,11 @@
 
 #include <app/project_selection.hpp>
 
+#include <algorithm>
+#include <system_error>
 #include <utility>
 
+#include <core/log.hpp>
 #include <core/os/os.hpp>
 
 namespace app
@@ -51,6 +54,33 @@ namespace app
         error = "there is no project to run: name one with --project <path> or " + std::string{k_project_variable} +
                 ", or place " + std::string{k_project_file_name} + " beside the executable";
         return std::nullopt;
+    }
+
+    std::vector<plugin_content_root> plugin_content_to_mount(const project& value,
+                                                             const std::vector<plugin_content_root>& registered)
+    {
+        std::vector<plugin_content_root> mounted;
+        for (const plugin_content_root& plugin : registered)
+        {
+            const bool named =
+                std::any_of(value.plugin_content.begin(),
+                            value.plugin_content.end(),
+                            [&plugin](const plugin_content_root& other) { return other.name == plugin.name; });
+            if (named)
+            {
+                continue;
+            }
+            if (std::error_code ec; !std::filesystem::is_directory(plugin.root, ec))
+            {
+                LOG_DBG("Plugin content: %s has no directory %s here; its content is read from the content root",
+                        plugin.name.c_str(),
+                        core::os::path_to_utf8(plugin.root).c_str());
+                continue;
+            }
+            mounted.push_back(plugin);
+        }
+        mounted.insert(mounted.end(), value.plugin_content.begin(), value.plugin_content.end());
+        return mounted;
     }
 
     runtime::project_info make_project_info(const selected_project& selected)

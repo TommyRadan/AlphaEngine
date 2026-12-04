@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <app/project_selection.hpp>
 #include <core/os/os.hpp>
@@ -192,4 +193,36 @@ TEST_CASE("project selection: an engine handed no project gives its tools none")
     CHECK(context.project().name.empty());
     CHECK(std::string{runtime::project_source_name(runtime::project_source::beside_executable)} ==
           "beside the executable");
+}
+
+TEST_CASE(
+    "project selection: the executable's plugin content is mounted for any project, the project's taking its place")
+{
+    const tests::temporary_directory directory;
+    std::filesystem::create_directories(directory.path() / "greeter");
+    std::filesystem::create_directories(directory.path() / "fmod");
+    std::filesystem::create_directories(directory.path() / "project_fmod");
+    const std::vector<app::plugin_content_root> registered{
+        {"greeter", directory.path() / "greeter"},
+        {"fmod", directory.path() / "fmod"},
+        {"missing", directory.path() / "not_here"},
+    };
+
+    SUBCASE("a project that names none mounts every registered directory that exists")
+    {
+        const std::vector<app::plugin_content_root> mounted = app::plugin_content_to_mount(app::project{}, registered);
+        REQUIRE(mounted.size() == 2);
+        CHECK(mounted[0].name == "greeter");
+        CHECK(mounted[1].name == "fmod");
+    }
+    SUBCASE("a project's own directory for a plugin takes the registered one's place")
+    {
+        app::project value;
+        value.plugin_content.push_back({"fmod", directory.path() / "project_fmod"});
+        const std::vector<app::plugin_content_root> mounted = app::plugin_content_to_mount(value, registered);
+        REQUIRE(mounted.size() == 2);
+        CHECK(mounted[0].name == "greeter");
+        CHECK(mounted[1].name == "fmod");
+        CHECK(mounted[1].root == directory.path() / "project_fmod");
+    }
 }

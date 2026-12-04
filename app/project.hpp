@@ -44,11 +44,14 @@
  *   to its content directory, relative to the project file's directory
  *   (cmake/plugins.cmake): the engine mounts each read-only under the VFS
  *   prefix of the plugin's name, so its files are @c <name>:/<path>
- *   (core/vfs/vfs.hpp), and lists its assets under that prefix. Written by
- *   alpha_add_game() into the project beside the built executable; a cooked
- *   project has none, its plugins' content being cooked under
- *   @c <name>/ in its content root, where the same paths read with no
- *   mount. None when left out.
+ *   (core/vfs/vfs.hpp), and lists its assets under that prefix, in place of
+ *   a directory the executable registered under the same name
+ *   (@c application::add_plugin_content, which an executable built with
+ *   alpha_add_game() calls for each plugin it names, whichever project it
+ *   runs). alpha_add_game() writes it into the project the packaging cooks,
+ *   which cooks each plugin's content under @c <name>/ in the cooked
+ *   content root, where the same paths read with no mount, and leaves it
+ *   out of the cooked project. None when left out.
  * - @c settings holds default settings in the shape of @c settings.json.
  *   They sit between the compiled defaults and the user's settings file, so
  *   the settings file, the environment and the command line still override
