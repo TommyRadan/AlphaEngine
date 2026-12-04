@@ -45,6 +45,7 @@ namespace rendering_engine
 namespace runtime
 {
     struct engine_settings;
+    class localization;
     struct node;
     struct save_games;
     struct scene_manager;
@@ -109,6 +110,8 @@ namespace runtime
         scene_manager* scenes{nullptr};
         /** @brief Save games: slots in the user's preference directory (runtime/save_game.hpp). */
         save_games* saves{nullptr};
+        /** @brief The game's text in every locale, and the locale shown (runtime/localization.hpp). */
+        runtime::localization* localization{nullptr};
     };
 
     /**
