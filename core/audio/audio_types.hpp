@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include <core/math/vec3.hpp>
 
@@ -82,6 +83,22 @@ namespace core
         float threshold_db{-40.0f}; // the trigger's peak level, in decibels of full scale, it ducks above
         float attack{0.05f};        // seconds to duck most of the way
         float release{0.5f};        // seconds to come back most of the way
+    };
+
+    /**
+     * @brief A mixer snapshot: the volume and mute of some buses, which
+     *        @ref audio::apply_snapshot blends the mixer to. A bus it does not
+     *        name keeps what it has.
+     */
+    struct audio_snapshot
+    {
+        struct bus_state
+        {
+            audio_bus_id bus{audio_buses::master};
+            float volume{1.0f};
+            bool muted{false};
+        };
+        std::vector<bus_state> buses;
     };
 
     /** @brief Names a ducking rule @ref audio::add_duck added; 0 names none. */

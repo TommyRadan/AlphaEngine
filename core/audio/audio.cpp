@@ -120,6 +120,10 @@ namespace core
         }
         m_overflow.clear();
         m_mixer = mixer_state{};
+        for (bus_record& bus : m_buses)
+        {
+            bus.blending = false;
+        }
         reset_mixer_buses();
         for (std::size_t index = 0; index < m_slots.size(); ++index)
         {
@@ -715,18 +719,33 @@ namespace core
         return valid_bus(bus) ? m_buses[bus].parent : audio_buses::none;
     }
 
+    void audio::post_bus_volume(audio_bus_id bus)
+    {
+        command change;
+        change.kind = command_kind::set_bus_volume;
+        change.bus = bus;
+        change.volume = m_buses[bus].volume;
+        post(change);
+    }
+
+    void audio::post_bus_muted(audio_bus_id bus)
+    {
+        command change;
+        change.kind = command_kind::set_bus_muted;
+        change.bus = bus;
+        change.muted = m_buses[bus].muted;
+        post(change);
+    }
+
     void audio::set_bus_volume(audio_bus_id bus, float volume)
     {
         if (!valid_bus(bus))
         {
             return;
         }
+        m_buses[bus].blending = false;
         m_buses[bus].volume = std::max(volume, 0.0f);
-        command change;
-        change.kind = command_kind::set_bus_volume;
-        change.bus = bus;
-        change.volume = m_buses[bus].volume;
-        post(change);
+        post_bus_volume(bus);
     }
 
     float audio::bus_volume(audio_bus_id bus) const noexcept
@@ -740,12 +759,9 @@ namespace core
         {
             return;
         }
+        m_buses[bus].blending = false;
         m_buses[bus].muted = muted;
-        command change;
-        change.kind = command_kind::set_bus_muted;
-        change.bus = bus;
-        change.muted = muted;
-        post(change);
+        post_bus_muted(bus);
     }
 
     bool audio::bus_muted(audio_bus_id bus) const noexcept
@@ -797,6 +813,97 @@ namespace core
     float audio::bus_duck_gain(audio_bus_id bus) const noexcept
     {
         return bus < k_max_buses ? m_bus_duck_gains[bus].load(std::memory_order_relaxed) : 1.0f;
+    }
+
+    audio_snapshot audio::capture_snapshot() const
+    {
+        audio_snapshot snapshot;
+        for (std::size_t index = 0; index < m_buses.size(); ++index)
+        {
+            snapshot.buses.push_back({static_cast<audio_bus_id>(index), m_buses[index].volume, m_buses[index].muted});
+        }
+        return snapshot;
+    }
+
+    void audio::apply_snapshot(const audio_snapshot& snapshot, double blend_seconds)
+    {
+        m_blend_seconds = std::max(blend_seconds, 0.0);
+        m_blend_elapsed = 0.0;
+        for (const audio_snapshot::bus_state& state : snapshot.buses)
+        {
+            if (!valid_bus(state.bus))
+            {
+                continue;
+            }
+            bus_record& bus = m_buses[state.bus];
+            bus.blending = true;
+            bus.blend_from = bus.volume;
+            bus.blend_to = std::max(state.volume, 0.0f);
+            bus.blend_mute = state.muted;
+            // Unmuted as the blend starts, so it fades in; muted as it ends.
+            if (!state.muted && bus.muted)
+            {
+                bus.muted = false;
+                post_bus_muted(state.bus);
+            }
+        }
+        step_snapshot_blend(0.0);
+    }
+
+    void audio::define_snapshot(std::string name, audio_snapshot snapshot)
+    {
+        m_snapshots[std::move(name)] = std::move(snapshot);
+    }
+
+    const audio_snapshot* audio::find_snapshot(std::string_view name) const noexcept
+    {
+        const auto it = m_snapshots.find(std::string{name});
+        return it != m_snapshots.end() ? &it->second : nullptr;
+    }
+
+    bool audio::apply_snapshot(std::string_view name, double blend_seconds)
+    {
+        const audio_snapshot* snapshot = find_snapshot(name);
+        if (snapshot == nullptr)
+        {
+            return false;
+        }
+        apply_snapshot(*snapshot, blend_seconds);
+        return true;
+    }
+
+    bool audio::snapshot_blending() const noexcept
+    {
+        return std::any_of(m_buses.begin(), m_buses.end(), [](const bus_record& bus) { return bus.blending; });
+    }
+
+    void audio::step_snapshot_blend(double delta_seconds)
+    {
+        if (!snapshot_blending())
+        {
+            return;
+        }
+        m_blend_elapsed += std::max(delta_seconds, 0.0);
+        const double t = m_blend_seconds > 0.0 ? std::min(m_blend_elapsed / m_blend_seconds, 1.0) : 1.0;
+        for (std::size_t index = 0; index < m_buses.size(); ++index)
+        {
+            bus_record& bus = m_buses[index];
+            if (!bus.blending)
+            {
+                continue;
+            }
+            bus.volume = bus.blend_from + (bus.blend_to - bus.blend_from) * static_cast<float>(t);
+            post_bus_volume(static_cast<audio_bus_id>(index));
+            if (t >= 1.0)
+            {
+                bus.blending = false;
+                if (bus.blend_mute != bus.muted)
+                {
+                    bus.muted = bus.blend_mute;
+                    post_bus_muted(static_cast<audio_bus_id>(index));
+                }
+            }
+        }
     }
 
     void audio::set_bus(audio_voice_id id, audio_bus_id bus)
@@ -928,6 +1035,7 @@ namespace core
 
     void audio::update(double delta_seconds)
     {
+        step_snapshot_blend(delta_seconds);
         pump_overflow();
         post_listener_pose();
         pump_streams();

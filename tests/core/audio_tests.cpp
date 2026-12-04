@@ -423,3 +423,53 @@ TEST_CASE("audio buses: a removed ducking rule lets its target go, and a rule ne
     rule.trigger = 42;
     CHECK(audio.mixer->add_duck(rule) == 0);
 }
+
+TEST_CASE("audio buses: a snapshot blends the buses it names to its volumes over its time")
+{
+    core::audio mixer{nullptr, nullptr};
+    mixer.init();
+    mixer.set_bus_volume(core::audio_buses::music, 1.0f);
+    core::audio_snapshot combat;
+    combat.buses.push_back({core::audio_buses::music, 0.2f, false});
+    combat.buses.push_back({core::audio_buses::ui, 0.0f, true});
+    mixer.define_snapshot("combat", combat);
+    CHECK(mixer.find_snapshot("combat") != nullptr);
+    CHECK_FALSE(mixer.apply_snapshot("calm", 1.0));
+
+    REQUIRE(mixer.apply_snapshot("combat", 1.0));
+    CHECK(mixer.snapshot_blending());
+    mixer.update(0.5);
+    CHECK(mixer.bus_volume(core::audio_buses::music) == doctest::Approx(0.6f));
+    // A bus the snapshot mutes is muted once the blend ends.
+    CHECK_FALSE(mixer.bus_muted(core::audio_buses::ui));
+    mixer.update(0.5);
+    CHECK_FALSE(mixer.snapshot_blending());
+    CHECK(mixer.bus_volume(core::audio_buses::music) == doctest::Approx(0.2f));
+    CHECK(mixer.bus_muted(core::audio_buses::ui));
+    // Buses it does not name keep what they have.
+    CHECK(mixer.bus_volume(core::audio_buses::effects) == 1.0f);
+
+    // Captured and applied at once, the state comes back as it was.
+    const core::audio_snapshot now = mixer.capture_snapshot();
+    CHECK(now.buses.size() == mixer.bus_count());
+    mixer.set_bus_volume(core::audio_buses::music, 1.0f);
+    mixer.set_bus_muted(core::audio_buses::ui, false);
+    mixer.apply_snapshot(now, 0.0);
+    CHECK(mixer.bus_volume(core::audio_buses::music) == doctest::Approx(0.2f));
+    CHECK(mixer.bus_muted(core::audio_buses::ui));
+    mixer.quit();
+}
+
+TEST_CASE("audio buses: setting a bus by hand ends the blend for that bus alone")
+{
+    core::audio mixer{nullptr, nullptr};
+    core::audio_snapshot quiet;
+    quiet.buses.push_back({core::audio_buses::music, 0.0f, false});
+    quiet.buses.push_back({core::audio_buses::effects, 0.0f, false});
+    mixer.apply_snapshot(quiet, 2.0);
+    mixer.update(1.0);
+    mixer.set_bus_volume(core::audio_buses::music, 0.7f);
+    mixer.update(1.0);
+    CHECK(mixer.bus_volume(core::audio_buses::music) == 0.7f);
+    CHECK(mixer.bus_volume(core::audio_buses::effects) == doctest::Approx(0.0f));
+}
