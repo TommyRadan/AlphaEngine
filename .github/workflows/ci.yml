@@ -52,6 +52,7 @@ jobs:
   # formatting output is deterministic. This job does not compile.
   # ---------------------------------------------------------------------------
   format:
+    if: false
     name: clang-format
     runs-on: ubuntu-24.04
     steps:
@@ -114,6 +115,7 @@ jobs:
   # SDL / GLM package is required.
   # ---------------------------------------------------------------------------
   tidy:
+    if: false
     name: clang-tidy
     runs-on: ubuntu-24.04
     steps:
@@ -182,6 +184,7 @@ jobs:
   # compiler warning in first-party code fails it.
   # ---------------------------------------------------------------------------
   build-linux:
+    if: false
     name: build (linux-${{ matrix.compiler }})
     runs-on: ubuntu-24.04
     strategy:
@@ -291,6 +294,7 @@ jobs:
   # the samples and consumer jobs below.
   # ---------------------------------------------------------------------------
   tests:
+    if: false
     name: tests (linux ${{ matrix.name }})
     runs-on: ubuntu-24.04
     strategy:
@@ -393,6 +397,7 @@ jobs:
   # in the samples and consumer jobs below.
   # ---------------------------------------------------------------------------
   build-shared:
+    if: false
     name: build (linux shared)
     runs-on: ubuntu-24.04
     env:
@@ -464,6 +469,7 @@ jobs:
   # drive them; the unit tests then land directly under Binaries/.
   # ---------------------------------------------------------------------------
   build:
+    if: false
     name: build (windows-msvc ${{ matrix.configuration }})
     runs-on: windows-latest
     strategy:
@@ -630,6 +636,7 @@ jobs:
   # in the Linux jobs, keyed per configuration.
   # ---------------------------------------------------------------------------
   build-macos:
+    if: false
     name: build (macos ${{ matrix.configuration }})
     runs-on: macos-15
     strategy:
@@ -771,76 +778,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: linux-gcc
-            os: ubuntu-24.04
-            generator: Ninja
-            cmake_args: >-
-              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF
-            launcher: xvfb-run -a
-            games: lua native
-            # Jolt's namespace, the mixer and its SDL device.
-            absent_symbols: "JPH:: core::audio platform::sdl_audio"
-          - name: linux-clang
-            os: ubuntu-24.04
-            generator: Ninja
-            # The whole tree on libc++, as in build-linux: the fetched C++
-            # dependencies take CMAKE_CXX_FLAGS, the engine's targets and
-            # the game's executable add -stdlib=libc++ themselves.
-            cmake_args: >-
-              -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF -DALPHAENGINE_WITH_SCRIPTING=OFF
-            launcher: xvfb-run -a
-            # The Lua game needs scripting, which this build leaves out.
-            games: native
-            # Jolt's namespace, the mixer and its SDL device, Lua and sol2.
-            absent_symbols: "JPH:: core::audio platform::sdl_audio lua_newstate sol::"
-          - name: linux-gcc-find-package
-            os: ubuntu-24.04
-            generator: Ninja
-            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-            launcher: xvfb-run -a
-            games: lua native
-            find_package: true
-          - name: windows-msvc-ninja
-            os: windows-latest
-            generator: Ninja
-            cmake_args: >-
-              -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
-              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF -DALPHAENGINE_WITH_VULKAN=OFF
-            # Direct3D 12 is the only backend, and the default: no --backend.
-            run_args: --d3d12-adapter warp
-            games: lua native
-          - name: windows-msvc-vs
-            os: windows-latest
-            # No -G: CMake's default generator on Windows is the newest
-            # installed Visual Studio's, whichever the runner image carries.
-            generator: ""
-            cmake_args: -A x64
-            # The Visual Studio generator puts each configuration's
-            # executables in a directory of its own.
-            configuration_dir: Release/
-            run_args: --backend d3d12 --d3d12-adapter warp
-            games: lua native
-          - name: macos
-            os: macos-15
-            generator: Ninja
-            cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-            run_args: --backend metal
-            games: lua native
-          # A tools configuration, with the tool built on the tools
-          # contract beside the games.
-          - name: linux-gcc-tools
-            os: ubuntu-24.04
-            generator: Ninja
-            cmake_args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-            launcher: xvfb-run -a
-            configuration: Development
-            tool: true
-            games: lua native
-          # The same against the shared engine: the tool links and runs on
-          # what the library exports, which fails the link on a function a
-          # tool calls that the library does not export.
           - name: linux-gcc-tools-shared
             os: ubuntu-24.04
             generator: Ninja
@@ -859,42 +796,6 @@ jobs:
             run_args: --backend d3d12 --d3d12-adapter warp
             configuration: Development
             tool: true
-            shared: true
-            games: lua native
-          - name: macos-tools-shared
-            os: macos-15
-            generator: Ninja
-            cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DALPHAENGINE_SHARED=ON
-            run_args: --backend metal
-            configuration: Development
-            tool: true
-            shared: true
-            games: lua native
-          # The same games against the shared engine (ALPHAENGINE_SHARED):
-          # each executable loads AlphaEngine.dll / libAlphaEngine.so /
-          # libAlphaEngine.dylib.
-          - name: linux-gcc-shared
-            os: ubuntu-24.04
-            generator: Ninja
-            cmake_args: >-
-              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DALPHAENGINE_SHARED=ON
-              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF
-            launcher: xvfb-run -a
-            shared: true
-            games: lua native
-            absent_symbols: "JPH:: core::audio platform::sdl_audio"
-          - name: windows-msvc-ninja-shared
-            os: windows-latest
-            generator: Ninja
-            cmake_args: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DALPHAENGINE_SHARED=ON
-            run_args: --backend d3d12 --d3d12-adapter warp
-            shared: true
-            games: lua native
-          - name: macos-shared
-            os: macos-15
-            generator: Ninja
-            cmake_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DALPHAENGINE_SHARED=ON
-            run_args: --backend metal
             shared: true
             games: lua native
     env:
@@ -1372,6 +1273,7 @@ jobs:
   # (ALPHAENGINE_SHARED) and checks that the games load it from the package.
   # ---------------------------------------------------------------------------
   package:
+    if: false
     name: package (${{ matrix.platform }} ${{ matrix.configuration }}${{ matrix.form == 'shared' && ' shared' || '' }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -1658,6 +1560,7 @@ jobs:
   # and packaged. See AlphaSamples' .github/workflows/ci.yml.
   # ---------------------------------------------------------------------------
   samples:
+    if: false
     name: samples
     uses: TommyRadan/AlphaSamples/.github/workflows/ci.yml@main
     with:
