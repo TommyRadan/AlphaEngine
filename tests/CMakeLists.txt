@@ -223,7 +223,7 @@ if(NOT WIN32)
         module/mismatched_library.cpp)
     alpha_add_test_module(alpha_test_module_no_entry ALPHA_TEST_MODULE_NO_ENTRY_PATH
         module/no_entry_library.cpp)
-    foreach(build IN ITEMS 1 2 3 4 5 6)
+    foreach(build IN ITEMS 1 2 3 4 5 6 7)
         alpha_add_test_module(alpha_test_module_reload_${build} ALPHA_TEST_MODULE_RELOAD_${build}_PATH
             module/reload_library.cpp)
         target_compile_definitions(alpha_test_module_reload_${build} PRIVATE RELOAD_BUILD=${build})
