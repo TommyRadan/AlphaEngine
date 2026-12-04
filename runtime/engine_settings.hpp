@@ -77,6 +77,17 @@ namespace runtime
         bool fail_on_error{false};
 
         /**
+         * @brief Whether nobody is at the screen to answer the run: a failure at start-up or in the frame loop is
+         *        then reported through the log and the exit code alone, never in a modal message box, which
+         *        would block the process until dismissed. Off by default; a run with a @ref frame_limit or with
+         *        @ref fail_on_error is unattended as well (@c app::may_show_message_box). For any other run that
+         *        nobody watches: a tool running a project, a script. Set from @c diagnostics.unattended in
+         *        settings.json, @c ALPHAENGINE_UNATTENDED or @c --unattended (a presence-only flag on the command
+         *        line).
+         */
+        bool unattended{false};
+
+        /**
          * @brief Where to write a PNG of one rendered frame's tonemapped image (the renderer's LDR target: the
          *        scene after the post chain, before TAA / FXAA and before the UI and debug overlays). Empty (the
          *        default) writes none. The frame is @ref screenshot_frame, or the last frame of a run limited by
