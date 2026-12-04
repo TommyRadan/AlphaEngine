@@ -15,6 +15,7 @@
 #include <string_view>
 
 #include <core/log.hpp>
+#include <core/type_key.hpp>
 
 namespace tests
 {
@@ -81,4 +82,10 @@ namespace tests
     private:
         core::logging::verbosity m_previous;
     };
+    /**
+     * @brief The type key of a type with internal linkage in another
+     *        translation unit (support/type_key_probe.cpp), whose name a type
+     *        of core/type_key_tests.cpp shares.
+     */
+    core::type_key other_probe_type_key() noexcept;
 } // namespace tests
