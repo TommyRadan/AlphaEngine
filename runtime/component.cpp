@@ -64,6 +64,13 @@ std::type_index runtime::component_type_info(uint32_t id)
     return id < registered.types.size() ? registered.types[id] : std::type_index{typeid(void)};
 }
 
+const std::type_info& runtime::component_type_information(uint32_t id)
+{
+    component_type_table& registered = table();
+    const std::lock_guard<std::mutex> lock{registered.mutex};
+    return id < registered.type_infos.size() ? *registered.type_infos[id] : typeid(void);
+}
+
 std::size_t runtime::forget_component_types(const std::function<bool(const std::type_info&)>& owned)
 {
     component_type_table& registered = table();
