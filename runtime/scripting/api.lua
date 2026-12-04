@@ -409,7 +409,9 @@ local component = {}
 ---@return boolean
 function component:valid() end
 -- A mesh component also has morph_target_count(), morph_target(name), morph_weight(target) and
--- set_morph_weight(target, weight); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
+-- set_morph_weight(target, weight); an animator set_graph(path), has_graph(), set_float(name, v),
+-- set_int(name, v), set_bool(name, v), set_trigger(name), reset_trigger(name), parameter(name),
+-- state(layer), set_state(name, layer, fade), layer_weight(layer) and set_layer_weight(layer, w); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
 -- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
 -- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a joint
 -- position() and is_simulated(); a navigation agent set_destination(v), stop(), destination() (nil
@@ -431,6 +433,53 @@ function mesh:morph_weight(target) end
 ---@param target integer|string
 ---@param weight number
 function mesh:set_morph_weight(target, weight) end
+
+--- An animator's animation graph and its parameters. A layer is named by its 1-based index or its
+--- name, the first when nil; a parameter or layer the graph lacks, or a call with no graph set, is an error.
+---@class animator: component
+local animator = {}
+--- Plays the animation graph asset (a .animgraph.json file, named by its path or its GUID) over the
+--- animator's skeleton and clips, from its entry states; nil goes back to the clips. An error when it
+--- cannot be read or played.
+---@param path string?
+function animator:set_graph(path) end
+---@return boolean
+function animator:has_graph() end
+---@param name string
+---@param value number
+function animator:set_float(name, value) end
+--- Sets an int parameter, rounded.
+---@param name string
+---@param value integer
+function animator:set_int(name, value) end
+---@param name string
+---@param value boolean
+function animator:set_bool(name, value) end
+--- Sets a trigger, which stays set until a transition consumes it.
+---@param name string
+function animator:set_trigger(name) end
+---@param name string
+function animator:reset_trigger(name) end
+--- A parameter's value: a boolean for a bool or trigger, else a number.
+---@param name string
+---@return number|boolean
+function animator:parameter(name) end
+--- The name of the state the layer entered last.
+---@param layer integer|string?
+---@return string
+function animator:state(layer) end
+--- Enters a state of the layer directly, cross-fading over fade seconds (none snaps).
+---@param name string
+---@param layer integer|string?
+---@param fade number?
+function animator:set_state(name, layer, fade) end
+---@param layer integer|string?
+---@return number
+function animator:layer_weight(layer) end
+--- Sets the layer's weight, 0 to 1.
+---@param layer integer|string?
+---@param weight number
+function animator:set_layer_weight(layer, weight) end
 
 ---@class light
 ---@field kind "ambient"|"directional"|"point"|"spot" read only
@@ -1173,5 +1222,6 @@ function log.error(...) end
 ---@field on_collision_exit? fun(self: behaviour, other: node, point: vec3, normal: vec3)
 ---@field on_trigger_enter? fun(self: behaviour, other: node)
 ---@field on_trigger_exit? fun(self: behaviour, other: node)
+---@field on_animation_state? fun(self: behaviour, layer: string, state: string, previous: string) the node's animator graph took a transition
 ---@field on_save? fun(self: behaviour): any state a save game keeps (plain data, math values and tables of them)
 ---@field on_load? fun(self: behaviour, state: any, game_version: integer) after on_start, with what on_save returned
