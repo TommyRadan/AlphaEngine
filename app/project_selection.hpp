@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file project_selection.hpp
+ * @brief How an application picks the project it runs, and the view of it
+ *        it hands the engine's tools.
+ *
+ * @ref select_project is the order @c app::application::run documents:
+ * the @c --project option, then @c ALPHAENGINE_PROJECT, then
+ * @c project.json beside the executable, then the project the executable
+ * set. @ref make_project_info turns the result into the runtime's
+ * @c runtime::project_info, which the application hands to the engine
+ * (@c engine::set_project) before it comes up, so every tool reads the
+ * same project from @c tool_context::project.
+ *
+ * Not part of the public API: game code never picks a project.
+ */
+
+#pragma once
+
+#include <filesystem>
+#include <optional>
+#include <string>
+
+#include <app/project.hpp>
+#include <runtime/tool.hpp>
+
+namespace app
+{
+    /** @brief The environment variable that names the project to run (see @ref select_project). */
+    inline constexpr const char* k_project_variable = "ALPHAENGINE_PROJECT";
+
+    /** @brief A project an application picked, with what named it. */
+    struct selected_project
+    {
+        /** @brief The project. */
+        project value;
+
+        /** @brief What named it. */
+        runtime::project_source source{runtime::project_source::none};
+    };
+
+    /**
+     * @brief Picks the project to run, the first of: @p option (the value of
+     *        @c --project), the @ref k_project_variable environment
+     *        variable when set and not empty, @c project.json in
+     *        @p executable_directory, and @p fallback (the project the
+     *        executable set).
+     *
+     * A source that names a project ends the search, even when the project
+     * cannot be read: a broken @c --project is an error, not a reason to run
+     * another game. An empty @p executable_directory has no project beside
+     * it.
+     *
+     * @return The project and its source, or @c std::nullopt with the reason
+     *         in @p error when no source names one or the one named cannot
+     *         be read.
+     */
+    std::optional<selected_project> select_project(const std::optional<std::string>& option,
+                                                   const std::optional<project>& fallback,
+                                                   const std::filesystem::path& executable_directory,
+                                                   std::string& error);
+
+    /**
+     * @brief The tools' view of @p selected (see @c runtime::project_info):
+     *        its source, name, file, the file's directory as its root, its
+     *        content root, startup scene, modules and module libraries.
+     */
+    runtime::project_info make_project_info(const selected_project& selected);
+} // namespace app

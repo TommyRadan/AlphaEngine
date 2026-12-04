@@ -74,6 +74,7 @@ namespace runtime
     class frame_capture;
     struct scene_manager;
     struct tool;
+    struct project_info;
     class tool_context;
     class tool_host;
 } // namespace runtime
@@ -187,6 +188,17 @@ namespace runtime
          *        owns it from then on.
          */
         void add_tool(std::unique_ptr<tool> value);
+
+        /**
+         * @brief Sets the project the engine runs as its tools see it
+         *        (@c tool_context::project; the application sets the one it
+         *        resolved). Call before @ref init, so the tools see it from
+         *        their @c tool::init.
+         */
+        void set_project(project_info value);
+
+        /** @brief The project set with @ref set_project; a default @c project_info until then. */
+        const project_info& project() const noexcept;
 
         // Subsystems. Owned as unique_ptr so lifetime mirrors the
         // engine's own lifetime, in the order they are declared here.

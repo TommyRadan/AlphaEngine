@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <app/module_libraries.hpp>
+#include <app/project_selection.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/settings.hpp>
@@ -34,38 +35,8 @@ namespace app
 {
     namespace
     {
-        constexpr const char* k_project_variable = "ALPHAENGINE_PROJECT";
         constexpr const char k_project_help[] =
             "  --project <path>         project to run: a project file, or a directory holding project.json\n";
-
-        // The project to run, in the order application documents; std::nullopt
-        // with the reason in @p error when there is none or it cannot be read.
-        std::optional<project> choose_project(const std::optional<std::string>& option,
-                                              const std::optional<project>& fallback,
-                                              std::string& error)
-        {
-            if (option.has_value())
-            {
-                return read_project(core::os::utf8_path(*option), error);
-            }
-            if (const std::optional<std::string> variable = core::os::environment_variable(k_project_variable);
-                variable.has_value() && !variable->empty())
-            {
-                return read_project(core::os::utf8_path(*variable), error);
-            }
-            if (const std::filesystem::path base_path = platform::base_path();
-                !base_path.empty() && core::os::file_exists(base_path / k_project_file_name))
-            {
-                return read_project(base_path / k_project_file_name, error);
-            }
-            if (fallback.has_value())
-            {
-                return fallback;
-            }
-            error = "there is no project to run: name one with --project <path> or ALPHAENGINE_PROJECT, or place " +
-                    std::string{k_project_file_name} + " beside the executable";
-            return std::nullopt;
-        }
 
         // True when this executable has every game module @p value names;
         // otherwise logs the ones it lacks and the ones it has.
@@ -195,12 +166,15 @@ namespace app
     {
         const project_command_line options = split_project_option(m_argc, m_argv);
         std::string project_error;
-        const std::optional<project> selected = choose_project(options.project, m_default_project, project_error);
-        if (selected.has_value())
+        const std::optional<selected_project> chosen =
+            select_project(options.project, m_default_project, platform::base_path(), project_error);
+        const project* selected = chosen.has_value() ? &chosen->value : nullptr;
+        if (selected != nullptr)
         {
-            LOG_INF("Project: '%s' from %s",
+            LOG_INF("Project: '%s' from %s (%s)",
                     selected->name.c_str(),
-                    selected->file.empty() ? "the executable" : core::os::path_to_utf8(selected->file).c_str());
+                    selected->file.empty() ? "the executable" : core::os::path_to_utf8(selected->file).c_str(),
+                    runtime::project_source_name(chosen->source));
         }
 
         // Every module declares its own settings section against one shared registry (a fixed order that
@@ -212,7 +186,7 @@ namespace app
         runtime::register_engine_settings(registry, engine_settings);
 
         const std::vector<std::string> project_layers =
-            selected.has_value() ? project_settings_layers(*selected) : std::vector<std::string>{};
+            selected != nullptr ? project_settings_layers(*selected) : std::vector<std::string>{};
         const core::settings_load_result startup = core::load_settings(
             registry,
             static_cast<int>(options.arguments.size()),
@@ -226,7 +200,7 @@ namespace app
         }
         platform::set_crash_report_details(crash_report_details(m_argc, m_argv, registry));
 
-        if (!selected.has_value())
+        if (selected == nullptr)
         {
             LOG_ERR("Cannot start: %s", project_error.c_str());
             return EXIT_FAILURE;
@@ -266,6 +240,8 @@ namespace app
         // settings; it lives for this scope, and the game reaches it only
         // through the services it is handed (install_project).
         runtime::engine engine{std::move(engine_settings)};
+        // The tools see the project picked above, from their init on.
+        engine.set_project(make_project_info(*chosen));
         for (std::unique_ptr<runtime::tool>& tool : tools)
         {
             engine.add_tool(std::move(tool));

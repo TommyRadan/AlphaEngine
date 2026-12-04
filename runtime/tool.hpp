@@ -33,6 +33,9 @@
  *   makes and @ref tool_context::attach_overlay hands to the renderer's debug
  *   pass to record.
  * - **Play, pause and edit mode.** @ref tool_context::set_play_mode.
+ * - **The project.** @ref tool_context::project, the project the
+ *   application runs, as it resolved it (see @ref project_info), set before
+ *   @ref tool::init.
  * - **The engine.** @ref tool_context::scenes, @ref tool_context::asset_database
  *   and @ref tool_context::renderer (whose world holds the views and their
  *   proxies), and @ref tool_context::engine for every other subsystem.
@@ -42,8 +45,11 @@
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <core/export.hpp>
@@ -112,6 +118,63 @@ namespace runtime
     private:
         core::time* m_clock;
         bool m_editing{false};
+    };
+
+    /**
+     * @brief What named the project an application runs, in the order it
+     *        looks (see @c app::application).
+     */
+    enum class project_source
+    {
+        none,               ///< No project was handed to the engine (an engine run without an application).
+        command_line,       ///< The @c --project command-line option.
+        environment,        ///< The @c ALPHAENGINE_PROJECT environment variable.
+        beside_executable,  ///< The @c project.json beside the executable.
+        executable_default, ///< The project the executable set (@c app::application::set_default_project).
+    };
+
+    /** @brief @p source's name: "none", "command line", "environment", "beside the executable" or "executable default".
+     */
+    ALPHA_API const char* project_source_name(project_source source) noexcept;
+
+    /**
+     * @brief The project an application runs, as a tool sees it: what the
+     *        application resolved before the engine came up, so a tool
+     *        reads it without parsing the command line or the environment
+     *        itself (see @ref tool_context::project).
+     *
+     * The engine's own view of the application's @c app::project (the
+     * runtime does not depend on the application layer): the application
+     * fills it with @c app::make_project_info and hands it over with
+     * @c engine::set_project. Its paths are as the application resolved
+     * them, absolute for a project read from a file.
+     */
+    struct project_info
+    {
+        /** @brief What named the project; @ref project_source::none when the engine was handed none. */
+        project_source source{project_source::none};
+
+        /** @brief The game's name; empty when the engine was handed no project. */
+        std::string name;
+
+        /** @brief The project file; empty for a project the executable built in code. */
+        std::filesystem::path file;
+
+        /** @brief The directory the project file is in, the root of the project's own paths; empty without a file. */
+        std::filesystem::path root;
+
+        /** @brief The content root the project names (the engine mounts @c content.root, which settings may override).
+         */
+        std::filesystem::path content_root;
+
+        /** @brief The scene file loaded at start-up, a GUID or a path under the content root; empty for none. */
+        std::string startup_scene;
+
+        /** @brief The game modules the project installs, by name, in order. */
+        std::vector<std::string> modules;
+
+        /** @brief The game module libraries the project loads, as its file names them, in order. */
+        std::vector<std::string> module_libraries;
     };
 
     /**
@@ -223,8 +286,21 @@ namespace runtime
         /** @brief Destroys every tool, the last added first. */
         void clear() noexcept;
 
+        /** @brief Sets the project the tools see (see @ref tool_context::project). */
+        void set_project(project_info value)
+        {
+            m_project = std::move(value);
+        }
+
+        /** @brief The project the tools see; a default @ref project_info until one is set. */
+        const project_info& project() const noexcept
+        {
+            return m_project;
+        }
+
     private:
         std::vector<std::unique_ptr<tool>> m_tools;
+        project_info m_project;
     };
 
     /**
@@ -251,6 +327,15 @@ namespace runtime
         {
             return *m_engine;
         }
+
+        /**
+         * @brief The project the application runs, as it resolved it before
+         *        the engine came up (@c engine::set_project): whichever of
+         *        its sources named it, and the paths it resolved. A default
+         *        @ref project_info, its source @ref project_source::none,
+         *        for an engine handed no project.
+         */
+        const project_info& project() const noexcept;
 
         /** @brief Every loaded scene, the persistent one among them. */
         scene_manager& scenes() const noexcept;
