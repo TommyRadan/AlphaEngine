@@ -186,6 +186,30 @@ namespace runtime
     };
 
     /**
+     * @brief How the application reloads the game module libraries a project names (app/module_libraries.hpp),
+     *        in tools builds only: a build without the tools loads each once and keeps it.
+     */
+    struct module_settings
+    {
+        /**
+         * @brief Whether a module library is reloaded when its file changes (a rebuild), or when the reload key is
+         *        pressed or a tool asks: its components and behaviours are taken out of the scenes with their
+         *        fields, the library is unloaded, its new build loaded, and they come back. On by default in
+         *        tools builds; with it the library is loaded from a copy, so its file can be rebuilt while it
+         *        runs. Set from @c modules.hot_reload in settings.json, @c ALPHAENGINE_MODULE_HOT_RELOAD or
+         *        @c --module-hot-reload.
+         */
+        bool hot_reload{true};
+
+        /**
+         * @brief The physical key that reloads every module library, by its binding name (@c core::key_name:
+         *        @c "f5", ...); empty for none. Set from @c modules.reload_key, @c ALPHAENGINE_MODULE_RELOAD_KEY
+         *        or @c --module-reload-key.
+         */
+        std::string reload_key{"f5"};
+    };
+
+    /**
      * @brief Every module-owned settings struct the engine is constructed around.
      *
      * Plain data. Each member's own default constructor holds its compiled defaults; @ref register_engine_settings
@@ -207,6 +231,7 @@ namespace runtime
         diagnostics_settings diagnostics;
         time_settings time;
         scripting_settings scripting;
+        module_settings modules;
     };
 
     /**

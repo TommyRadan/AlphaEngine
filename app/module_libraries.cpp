@@ -4,10 +4,14 @@
 #include <app/module_libraries.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <iterator>
-#include <typeinfo>
+#include <random>
 #include <system_error>
+#include <typeinfo>
 #include <utility>
 
 #include <alpha/version.hpp>
@@ -15,6 +19,7 @@
 #include <core/os/os.hpp>
 #include <runtime/component.hpp>
 #include <runtime/game_module.hpp>
+#include <runtime/module_objects.hpp>
 #include <runtime/reflection.hpp>
 
 namespace app
@@ -60,6 +65,26 @@ namespace app
                 }
             }
             return added;
+        }
+
+        // How often a reloadable library's file is looked at, and how long a
+        // change must stay as it is before it counts as a finished build.
+        constexpr std::chrono::milliseconds k_check_interval{250};
+        constexpr std::chrono::milliseconds k_settle_time{500};
+
+        // Deletes @p file, a copy of @p source a library was loaded from, and
+        // the PDB copied beside it; nothing when it is the source itself.
+        void remove_copy(const std::filesystem::path& source, const std::filesystem::path& file) noexcept
+        {
+            if (file.empty() || file == source)
+            {
+                return;
+            }
+            std::error_code ignored;
+            std::filesystem::remove(file, ignored);
+            std::filesystem::path symbols = file;
+            symbols.replace_extension(".pdb");
+            std::filesystem::remove(symbols, ignored);
         }
 
         void unregister_types(const std::vector<std::string>& types)
@@ -134,7 +159,10 @@ namespace app
         unload_all();
     }
 
-    bool module_libraries::load(const std::filesystem::path& file, std::string& error)
+    bool module_libraries::open_library(const std::filesystem::path& source,
+                                        const std::filesystem::path& file,
+                                        library& loaded,
+                                        std::string& error)
     {
         // Static initialisers of the library (its REFLECT_TYPES() blocks) run
         // as it opens, so what the registry holds is noted first. Reading it
@@ -142,7 +170,7 @@ namespace app
         // ids from the engine: a library that names one first would leave
         // the id's std::type_index in its unloaded image.
         const std::vector<std::string> types_before = registered_type_names();
-        library loaded;
+        loaded.source = source;
         loaded.file = file;
         if (!loaded.handle.open(file))
         {
@@ -154,7 +182,7 @@ namespace app
         const auto refuse = [&](std::string reason)
         {
             error = std::move(reason);
-            unload(loaded);
+            unload(loaded, true);
             return false;
         };
 
@@ -175,7 +203,7 @@ namespace app
         {
             return refuse("is refused: " + reason);
         }
-        loaded.name = descriptor->name != nullptr ? descriptor->name : core::os::path_to_utf8(file.stem());
+        loaded.name = descriptor->name != nullptr ? descriptor->name : core::os::path_to_utf8(source.stem());
 
         const std::vector<std::string> modules_before = m_registry->names();
         const std::vector<std::string> types_before_registration = registered_type_names();
@@ -186,6 +214,60 @@ namespace app
             loaded.types.push_back(std::move(type));
         }
 
+        std::error_code ignored;
+        loaded.write_time = std::filesystem::last_write_time(source, ignored);
+        loaded.file_size = std::filesystem::file_size(source, ignored);
+        return true;
+    }
+
+    std::filesystem::path module_libraries::copy_of(const std::filesystem::path& source, std::string& error)
+    {
+        std::error_code failure;
+        std::filesystem::create_directories(m_copy_directory, failure);
+        // A name no earlier copy of this process or another has: the source's,
+        // the copy's number and a random token.
+        std::random_device random;
+        char token[9] = {};
+        std::snprintf(token, sizeof token, "%08x", static_cast<unsigned int>(random()));
+        std::filesystem::path copy = m_copy_directory / source.stem();
+        copy += "-" + std::to_string(++m_copies) + "-" + token;
+        copy += source.extension();
+        if (!std::filesystem::copy_file(source, copy, std::filesystem::copy_options::overwrite_existing, failure))
+        {
+            error = "cannot be copied to " + core::os::path_to_utf8(copy) + ": " + failure.message();
+            return {};
+        }
+        // The debugger finds a DLL's PDB beside it by its name.
+        std::filesystem::path symbols = source;
+        symbols.replace_extension(".pdb");
+        if (std::filesystem::exists(symbols, failure))
+        {
+            std::filesystem::path copied_symbols = copy;
+            copied_symbols.replace_extension(".pdb");
+            std::filesystem::copy_file(
+                symbols, copied_symbols, std::filesystem::copy_options::overwrite_existing, failure);
+        }
+        return copy;
+    }
+
+    bool module_libraries::load(const std::filesystem::path& file, std::string& error)
+    {
+        std::filesystem::path loaded_from = file;
+        if (hot_reload_enabled())
+        {
+            loaded_from = copy_of(file, error);
+            if (loaded_from.empty())
+            {
+                return false;
+            }
+        }
+        library loaded;
+        if (!open_library(file, loaded_from, loaded, error))
+        {
+            remove_copy(file, loaded_from);
+            return false;
+        }
+
         std::string module_names;
         for (const std::string& module : loaded.modules)
         {
@@ -193,7 +275,7 @@ namespace app
         }
         LOG_INF("Module library '%s' loaded from %s: modules [%s], %zu reflected type(s)",
                 loaded.name.c_str(),
-                core::os::path_to_utf8(file).c_str(),
+                core::os::path_to_utf8(loaded_from).c_str(),
                 module_names.c_str(),
                 loaded.types.size());
         m_libraries.push_back(std::move(loaded));
@@ -259,7 +341,7 @@ namespace app
         }
     }
 
-    void module_libraries::unload(library& loaded) noexcept
+    void module_libraries::unload(library& loaded, bool keep_copy) noexcept
     {
         for (const std::string& module : loaded.modules)
         {
@@ -274,5 +356,168 @@ namespace app
         const platform::dynamic_library& handle = loaded.handle;
         runtime::forget_component_types([&handle](const std::type_info& type) { return handle.contains(&type); });
         loaded.handle.close();
+        if (!keep_copy)
+        {
+            remove_copy(loaded.source, loaded.file);
+        }
+    }
+
+    void module_libraries::enable_hot_reload(std::filesystem::path copy_directory)
+    {
+        m_copy_directory = std::move(copy_directory);
+    }
+
+    bool module_libraries::reload(std::size_t index, runtime::scene_manager* scenes, std::string& error)
+    {
+        if (index >= m_libraries.size())
+        {
+            error = "no such library";
+            return false;
+        }
+        library& old = m_libraries[index];
+        const std::string name = old.name;
+        const std::filesystem::path source = old.source;
+        const std::filesystem::path old_file = old.file;
+
+        std::filesystem::path fresh_file = source;
+        if (hot_reload_enabled())
+        {
+            fresh_file = copy_of(source, error);
+            if (fresh_file.empty())
+            {
+                return false;
+            }
+        }
+
+        // What the library's code runs in leaves the scenes while that code
+        // is still loaded.
+        const platform::dynamic_library& handle = old.handle;
+        const runtime::held_module_objects held =
+            scenes != nullptr ? runtime::take_module_objects(
+                                    *scenes, [&handle](const void* address) { return handle.contains(address); })
+                              : runtime::held_module_objects{};
+        unload(old, true);
+
+        library fresh;
+        const bool loaded = open_library(source, fresh_file, fresh, error);
+        if (loaded)
+        {
+            remove_copy(source, old_file);
+            m_libraries[index] = std::move(fresh);
+        }
+        else
+        {
+            remove_copy(source, fresh_file);
+            // The build it had comes back, so the game runs on as it was.
+            library again;
+            std::string again_error;
+            if (!open_library(source, old_file, again, again_error))
+            {
+                LOG_ERR("Module library '%s' cannot be loaded again either (%s); its modules are gone",
+                        name.c_str(),
+                        again_error.c_str());
+                remove_copy(source, old_file);
+                m_libraries.erase(m_libraries.begin() + static_cast<std::ptrdiff_t>(index));
+                return false;
+            }
+            // Its write time stays the rebuild's, so the same build is not
+            // tried again until the file changes once more.
+            std::error_code ignored;
+            again.write_time = std::filesystem::last_write_time(source, ignored);
+            again.file_size = std::filesystem::file_size(source, ignored);
+            m_libraries[index] = std::move(again);
+        }
+
+        const std::size_t restored = runtime::restore_module_objects(held);
+        if (loaded)
+        {
+            LOG_INF("Module library '%s' reloaded from %s: %zu object(s) restored, %zu not",
+                    name.c_str(),
+                    core::os::path_to_utf8(fresh_file).c_str(),
+                    restored,
+                    held.objects.size() - restored + held.dropped);
+        }
+        return loaded;
+    }
+
+    std::size_t module_libraries::update(runtime::scene_manager* scenes)
+    {
+        if (!hot_reload_enabled() || m_libraries.empty())
+        {
+            m_reload_requested = false;
+            return 0;
+        }
+        std::vector<std::size_t> due;
+        if (m_reload_requested)
+        {
+            m_reload_requested = false;
+            for (std::size_t i = 0; i < m_libraries.size(); ++i)
+            {
+                due.push_back(i);
+            }
+        }
+        else
+        {
+            // The files are looked at a few times a second, not every frame.
+            const auto now = std::chrono::steady_clock::now();
+            if (now - m_last_check < k_check_interval)
+            {
+                return 0;
+            }
+            m_last_check = now;
+            for (std::size_t i = 0; i < m_libraries.size(); ++i)
+            {
+                const library& candidate = m_libraries[i];
+                const std::string key = core::os::path_to_utf8(candidate.source);
+                std::error_code failure;
+                const std::filesystem::file_time_type write_time =
+                    std::filesystem::last_write_time(candidate.source, failure);
+                const std::uintmax_t file_size = failure ? 0 : std::filesystem::file_size(candidate.source, failure);
+                const auto pending = std::find_if(
+                    m_pending.begin(), m_pending.end(), [&](const pending_change& seen) { return seen.source == key; });
+                if (failure || (write_time == candidate.write_time && file_size == candidate.file_size))
+                {
+                    // Unchanged, or not there right now (a link may be
+                    // writing it): nothing to do yet.
+                    if (!failure && pending != m_pending.end())
+                    {
+                        m_pending.erase(pending);
+                    }
+                    continue;
+                }
+                if (pending == m_pending.end())
+                {
+                    m_pending.push_back(pending_change{key, write_time, file_size, now});
+                }
+                else if (pending->write_time != write_time || pending->file_size != file_size)
+                {
+                    *pending = pending_change{key, write_time, file_size, now};
+                }
+                else if (now - pending->since >= k_settle_time)
+                {
+                    m_pending.erase(pending);
+                    due.push_back(i);
+                }
+            }
+        }
+
+        std::size_t reloaded = 0;
+        // Last first: a library that cannot come back is erased, which
+        // moves only the ones after it.
+        for (auto it = due.rbegin(); it != due.rend(); ++it)
+        {
+            const std::string name = m_libraries[*it].name;
+            std::string error;
+            if (reload(*it, scenes, error))
+            {
+                ++reloaded;
+            }
+            else
+            {
+                LOG_ERR(
+                    "Module library '%s' was not reloaded: %s; it keeps the build it had", name.c_str(), error.c_str());
+            }
+        }
+        return reloaded;
     }
 } // namespace app

@@ -3,23 +3,28 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <typeindex>
 #include <typeinfo>
+#include <variant>
 #include <vector>
 
 #include <alpha/version.hpp>
 #include <app/module_libraries.hpp>
 #include <app/project.hpp>
 #include <core/string_id.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <runtime/component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/game_module.hpp>
 #include <runtime/game_module_library.hpp>
+#include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -188,6 +193,171 @@ TEST_CASE("module libraries: a shared library without the entry point is not a m
     CHECK(contains(error, "is not a game module library"));
     CHECK(contains(error, runtime::game_module_library_entry_name));
     CHECK(libraries.size() == 0);
+}
+
+#endif
+
+#if defined(ALPHA_TEST_MODULE_RELOAD_1_PATH)
+
+namespace
+{
+    // A game's module library, in a directory of its own, as a rebuild
+    // writes it: test_reload, built RELOAD_BUILD 1, 2 or 3.
+    struct reload_fixture
+    {
+        reload_fixture()
+        {
+            scenes.init();
+            library_file = directory.path() / (std::string{"Reloadable"} + k_suffix);
+            build(ALPHA_TEST_MODULE_RELOAD_1_PATH);
+            libraries.enable_hot_reload(directory.path() / "copies");
+        }
+
+        ~reload_fixture()
+        {
+            scenes.quit();
+        }
+
+        reload_fixture(const reload_fixture&) = delete;
+        reload_fixture& operator=(const reload_fixture&) = delete;
+
+        // Writes @p built over the library's file, as a link does.
+        void build(const char* built) const
+        {
+            std::filesystem::copy_file(built, library_file, std::filesystem::copy_options::overwrite_existing);
+        }
+
+        // The counter behaviour on the module's node.
+        const runtime::behavior* counter()
+        {
+            runtime::node* node = scenes.persistent_scene().find(core::string_id{"test_reload_node"});
+            const runtime::behavior_component* holder =
+                node != nullptr ? node->get_component<runtime::behavior_component>() : nullptr;
+            return holder != nullptr ? holder->get() : nullptr;
+        }
+
+        // The counter's turns, read through its registered field.
+        double turns()
+        {
+            const runtime::behavior* logic = counter();
+            const runtime::type_info* type = runtime::default_type_registry().find("test_reloadable_counter");
+            if (logic == nullptr || type == nullptr || type->find_field("turns") == nullptr)
+            {
+                return -1.0;
+            }
+            const runtime::field_value value = type->find_field("turns")->get(dynamic_cast<const void*>(logic));
+            if (const auto* integer = std::get_if<int64_t>(&value))
+            {
+                return static_cast<double>(*integer);
+            }
+            if (const auto* number = std::get_if<float>(&value))
+            {
+                return static_cast<double>(*number);
+            }
+            return -1.0;
+        }
+
+        // The scenes go before the libraries, as the engine goes before
+        // the application's libraries.
+        tests::temporary_directory directory;
+        std::filesystem::path library_file;
+        runtime::game_module_registry registry;
+        app::module_libraries libraries{registry};
+        rendering_engine::render_world world;
+        runtime::scene_manager scenes{world};
+    };
+} // namespace
+
+TEST_CASE("module libraries: a reload runs the new build's code on the objects the old one made, with their state")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    reload_fixture fixture;
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load(fixture.library_file, error), error);
+    const std::filesystem::path first_copy = fixture.libraries.loaded_file(0);
+    CHECK(first_copy != fixture.library_file);
+    const runtime::engine_services services;
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), services));
+    fixture.scenes.update();
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(2.0));
+
+    // The file is rebuilt while the library runs from its copy.
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
+    REQUIRE_MESSAGE(fixture.libraries.reload(0, &fixture.scenes, error), error);
+    CHECK(fixture.registry.has("test_reload"));
+    CHECK_FALSE(std::filesystem::exists(first_copy));
+    CHECK(fixture.turns() == doctest::Approx(2.0));
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(4.0));
+
+    // The library's component came back with its value, and its type
+    // information is the new build's.
+    runtime::node* node = fixture.scenes.persistent_scene().find(core::string_id{"test_reload_node"});
+    REQUIRE(node != nullptr);
+    const runtime::type_info* marker = runtime::default_type_registry().find("test_reloadable_marker");
+    REQUIRE(marker != nullptr);
+    const void* restored = marker->find(*node);
+    REQUIRE(restored != nullptr);
+    CHECK(std::get<int64_t>(marker->find_field("value")->get(restored)) == 5);
+    CHECK(fixture.libraries.size() == 1);
+}
+
+TEST_CASE("module libraries: a reload a tool asks for happens at the next update")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    reload_fixture fixture;
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load(fixture.library_file, error), error);
+    const runtime::engine_services services;
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), services));
+    fixture.scenes.update();
+
+    CHECK(fixture.libraries.update(&fixture.scenes) == 0);
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
+    fixture.libraries.request_reload();
+    CHECK(fixture.libraries.update(&fixture.scenes) == 1);
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(3.0));
+}
+
+TEST_CASE("module libraries: a build that fails to load leaves the old one running, with its objects")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    reload_fixture fixture;
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load(fixture.library_file, error), error);
+    const runtime::engine_services services;
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), services));
+    fixture.scenes.update();
+
+    // A build of another engine version is refused.
+    std::filesystem::copy_file(
+        ALPHA_TEST_MODULE_MISMATCHED_PATH, fixture.library_file, std::filesystem::copy_options::overwrite_existing);
+    CHECK_FALSE(fixture.libraries.reload(0, &fixture.scenes, error));
+    CHECK(contains(error, "is refused"));
+    CHECK(fixture.libraries.size() == 1);
+    CHECK(fixture.registry.has("test_reload"));
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(2.0));
+}
+
+TEST_CASE("module libraries: a reloaded type whose fields changed starts from its defaults")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    reload_fixture fixture;
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load(fixture.library_file, error), error);
+    const runtime::engine_services services;
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), services));
+    fixture.scenes.update();
+    fixture.scenes.update();
+
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_3_PATH);
+    REQUIRE_MESSAGE(fixture.libraries.reload(0, &fixture.scenes, error), error);
+    CHECK(fixture.turns() == doctest::Approx(0.0));
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(3.0));
 }
 
 #endif
