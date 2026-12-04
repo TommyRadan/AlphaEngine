@@ -18,7 +18,9 @@
 # (default 1500): enough for the reload, a few seconds after the first
 # build starts, on a renderer as slow as the one it runs on. The runner
 # gets RELOAD_TIMEOUT seconds (default 180) to finish them. Each step
-# prints a line, so a run that fails shows where it stopped.
+# prints a line, so a run that fails shows where it stopped. A run that
+# fails prints the runner's log and the crash report it names, and with
+# RELOAD_ARTIFACTS set copies both into that directory.
 
 set -euo pipefail
 
@@ -49,6 +51,25 @@ test -f "${directory}/next/${library}"
 log="$(mktemp)"
 trap 'rm -f "${log}"' EXIT
 
+# Prints the runner's log and the crash report it names, and keeps both in
+# RELOAD_ARTIFACTS when it is set.
+report_failure() {
+    cat "${log}" >&2
+    local crash
+    crash="$(sed -n 's/^AlphaEngine: crash report: //p' "${log}" | tail -1)"
+    if [ -n "${crash}" ] && [ -f "${crash}" ]; then
+        echo "The crash report, ${crash}:" >&2
+        cat "${crash}" >&2
+    fi
+    if [ -n "${RELOAD_ARTIFACTS:-}" ]; then
+        mkdir -p "${RELOAD_ARTIFACTS}"
+        cp "${log}" "${RELOAD_ARTIFACTS}/runner.log"
+        if [ -n "${crash}" ] && [ -f "${crash}" ]; then
+            cp "${crash}" "${RELOAD_ARTIFACTS}/"
+        fi
+    fi
+}
+
 # Waits up to $2 seconds for the log to show the extended regular
 # expression $1, failing if the runner exits first.
 wait_for() {
@@ -65,7 +86,7 @@ wait_for() {
     done
     grep -Eq -- "${pattern}" "${log}" && return 0
     echo "The log never showed '${pattern}':" >&2
-    cat "${log}" >&2
+    report_failure
     kill "${pid}" 2>/dev/null || true
     return 1
 }
@@ -96,7 +117,7 @@ done
 if kill -0 "${pid}" 2>/dev/null; then
     kill "${pid}" 2>/dev/null || true
     echo "The runner did not quit within ${RELOAD_TIMEOUT:-180} seconds:" >&2
-    cat "${log}" >&2
+    report_failure
     exit 1
 fi
 status=0
@@ -104,7 +125,7 @@ wait "${pid}" || status=$?
 grep -E "Module library|consumer turn" "${log}"
 if [ "${status}" -ne 0 ]; then
     echo "The runner exited with ${status}:" >&2
-    cat "${log}" >&2
+    report_failure
     exit 1
 fi
 # The angle the first build reached came through the reload.
