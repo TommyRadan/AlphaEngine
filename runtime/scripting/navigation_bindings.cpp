@@ -14,10 +14,15 @@
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <cstddef>
 #include <optional>
+#include <string>
 #include <vector>
 
+#include <assets/navmesh_data.hpp>
 #include <core/math/vec3.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 
@@ -70,4 +75,19 @@ void runtime::scripting::bind_navigation(script_host::state& host)
     navigation["rebuild"] = [owner]() { return navigation_of(*owner).rebuild(); };
     navigation["set_debug_draw"] = [owner](bool enabled) { navigation_of(*owner).set_debug_draw(enabled); };
     navigation["debug_draw"] = [owner]() { return navigation_of(*owner).debug_draw(); };
+    navigation["bake"] = [owner](const std::string& path)
+    {
+        const std::optional<assets::navmesh::baked_mesh> baked = navigation_of(*owner).bake();
+        if (!baked)
+        {
+            raise("there is no navigation mesh to bake");
+        }
+        const std::vector<std::byte> bytes = assets::navmesh::write_baked_mesh(*baked);
+        std::string error;
+        if (!core::default_vfs().write_file(core::os::utf8_path(path), bytes.data(), bytes.size(), &error))
+        {
+            raise("the baked navigation mesh was not written to '" + path + "': " + error);
+        }
+        return static_cast<int>(baked->tiles.size());
+    };
 }

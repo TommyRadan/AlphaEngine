@@ -366,7 +366,10 @@
  *   @c raycast(from, to) (where a walk over the mesh meets a wall, or
  *   @c nil when it reaches @p to); @c rebuild(); @c set_debug_draw(enabled)
  *   and @c debug_draw() (the mesh, its links and the agents' paths, in
- *   tools builds). An agent is a node with a @c "nav_agent" component,
+ *   tools builds); @c bake(path) (writes the mesh, baked, to the VFS path
+ *   @p path, a @c .navmesh a @c "navmesh" component's @c baked names, and
+ *   returns its tile count; an error when there is no mesh or the file is
+ *   not written). An agent is a node with a @c "nav_agent" component,
  *   driven through its handle's methods (above).
  * - @c events — @c on(name, function) subscribes @p function to the event
  *   @p name and returns the subscription's id; it is called from a hook, and
