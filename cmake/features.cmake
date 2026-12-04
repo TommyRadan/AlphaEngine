@@ -5,7 +5,7 @@
 # Each is an option, on by default wherever the platform has it, so a
 # build that sets none of them builds every subsystem:
 #
-#   ALPHAENGINE_WITH_PHYSICS    rigid bodies and colliders on Jolt Physics
+#   ALPHAENGINE_WITH_PHYSICS    rigid bodies, colliders and characters on Jolt Physics
 #                               (runtime/physics, the rigidbody and collider
 #                               components, Lua's physics table)
 #   ALPHAENGINE_WITH_AUDIO      the mixer and its device (core/audio,

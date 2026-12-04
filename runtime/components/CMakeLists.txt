@@ -35,6 +35,8 @@ if(ALPHAENGINE_WITH_AUDIO)
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_world PRIVATE
+        character_controller_component.cpp
+        character_controller_component.hpp
         collider_component.cpp
         collider_component.hpp
         rigidbody_component.cpp
