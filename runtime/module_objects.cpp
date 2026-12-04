@@ -218,7 +218,11 @@ namespace runtime
         };
         for (std::size_t i = 0; i < scenes.scene_count(); ++i)
         {
-            each_node_below(scenes.scene_at(i).root, take);
+            scene& current = scenes.scene_at(i);
+            each_node_below(current.root, take);
+            // The pools of the library's own types are its code, now empty.
+            current.components.drop_pools([&in_image](uint32_t type)
+                                          { return in_image(&component_type_information(type)); });
         }
         return held;
     }
