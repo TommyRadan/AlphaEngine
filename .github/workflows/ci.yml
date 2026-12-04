@@ -1065,6 +1065,35 @@ jobs:
             done
           fi
 
+      # A run nobody watches reports a failure through the log and its exit
+      # code alone: the native game's project with a startup scene that is
+      # not in its content fails at start-up, once the window is up, and a
+      # run with --frames shows no message box, which would block it under
+      # xvfb-run until the step's time limit, but exits non-zero at once.
+      - name: Run a failing start-up
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          directory="build-consumer/bin/native_game/${{ matrix.configuration_dir }}"
+          failing="${RUNNER_TEMP}/failing_project"
+          mkdir -p "${failing}"
+          python3 -c 'import json, sys; p = json.load(open(sys.argv[1])); p["startup_scene"] = "scenes/missing.scene.json"; json.dump(p, open(sys.argv[2], "w"))' \
+            "${directory}/project.json" "${failing}/project.json"
+          # The run is meant to fail: -e is off for it, so the step reads
+          # its exit status instead of ending on it.
+          set +e
+          ${{ matrix.launcher }} "${directory}/alpha_consumer_native" --project "${failing}" ${{ matrix.run_args }} \
+            --width 640 --height 360 --frames 60 2>&1 | tee consumer-failing.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "${status}" -eq 0 ]; then
+            echo "The run of a project with a missing startup scene exited with success" >&2
+            exit 1
+          fi
+          grep -q 'Start-up failed: the startup scene scenes/missing.scene.json could not be loaded' consumer-failing.log
+
       # The tool's unit tests, linked through the tools API alone, and the
       # tool's executable on the Lua game, whose tool draws an ImGui window
       # through the overlay renderer over every frame, logs the project the
