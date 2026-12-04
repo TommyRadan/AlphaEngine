@@ -4,8 +4,8 @@
 /**
  * @file gltf_importer.hpp
  * @brief glTF 2.0 importer: turns a .gltf / .glb file into a CPU
- *        description — geometry per primitive (static and skinned),
- *        material descriptions, texture and image references with their
+ *        description — geometry per primitive (static and skinned, with
+ *        its morph targets), material descriptions, texture and image references with their
  *        decoded pixels, the node hierarchy, skins and animations.
  */
 
@@ -97,6 +97,11 @@ namespace assets
         // Index into @ref gltf_document::skins deforming this node's skinned
         // primitives, or @ref gltf_npos.
         std::size_t skin{gltf_npos};
+
+        // The morph-target weights this node's primitives are drawn with
+        // when nothing animates them: the node's own @c weights, else its
+        // mesh's; empty when the file gives neither (every weight 0).
+        std::vector<float> weights;
     };
 
     /**
@@ -226,13 +231,18 @@ namespace assets
         core::math::curve<core::math::vec3> translation;
         core::math::curve<core::math::quat> rotation;
         core::math::curve<core::math::vec3> scale;
+
+        // The node's morph-target weights: one curve per target of its
+        // mesh, in target order, or none when the animation does not drive
+        // them.
+        std::vector<core::math::curve<float>> weights;
     };
 
     /**
-     * @brief One glTF animation: translation, rotation and scale channels
-     *        with their step / linear / cubic-spline sampling, grouped into
-     *        one track per node. Morph-target weight channels are not
-     *        imported. Times are in seconds.
+     * @brief One glTF animation: translation, rotation, scale and
+     *        morph-target weight channels with their step / linear /
+     *        cubic-spline sampling, grouped into one track per node. Times
+     *        are in seconds.
      */
     struct gltf_animation
     {
@@ -281,7 +291,9 @@ namespace assets
      * as the spec requires), tangents are taken from the file or derived; a
      * primitive with JOINTS_0 / WEIGHTS_0 becomes
      * @ref vertex_position_uv_normal_tangent_skin geometry, its weights
-     * renormalised to sum to 1. Every image a texture references is decoded;
+     * renormalised to sum to 1. A primitive's morph targets become its
+     * @ref mesh_data::morph_targets, named from the mesh's
+     * @c extras.targetNames when it has them. Every image a texture references is decoded;
      * an undecodable one is warned about and left without pixels. Touches
      * nothing but the file system and the CPU, so it is safe on any thread:
      * the renderer's asynchronous loads run it on the worker pool. Throws

@@ -7,9 +7,11 @@
  *        cook step writes it, read back without parsing glTF.
  *
  * A cooked model holds everything @c assets::import_gltf produces —
- * the node hierarchy and root nodes, every primitive's vertex records,
- * indices, bounds, material and levels of detail (@ref mesh_data::lods), the materials, the textures, the skins and
- * the animation tracks — as little-endian binary after the magic
+ * the node hierarchy and root nodes with their morph-target weights, every
+ * primitive's vertex records, indices, bounds, material, levels of detail
+ * (@ref mesh_data::lods) and morph targets (@ref mesh_data::morph_targets),
+ * the materials, the textures, the skins and the animation tracks with their
+ * weight curves — as little-endian binary after the magic
  * @c "AEMODEL\0" and a format version. Its images come in two kinds: one
  * with a file of its own is written as that file's path relative to the
  * content root, which a reader resolves (to the cooked texture, in a cooked
@@ -39,9 +41,10 @@ namespace assets
 {
     /**
      * @brief The format version @ref write_cooked_model writes; @ref read_cooked_model
-     *        reads it and every earlier one (version 1 has no levels of detail).
+     *        reads it and every earlier one (version 1 has no levels of detail,
+     *        and versions 1 and 2 no morph targets or weights).
      */
-    inline constexpr uint32_t cooked_model_version = 2;
+    inline constexpr uint32_t cooked_model_version = 3;
 
     /**
      * @brief @p document in the cooked model format.

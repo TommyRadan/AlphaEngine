@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <vector>
 
+#include <core/math/vec3.hpp>
+
 #include <meshoptimizer.h>
 
 namespace assets
@@ -28,6 +30,21 @@ namespace assets
         const float* positions_of(const mesh_data& mesh)
         {
             return reinterpret_cast<const float*>(mesh.vertex_bytes.data());
+        }
+
+        // Moves a morph-target channel's offsets to where @p remap moved
+        // their vertices, dropping those of vertices no triangle uses, as
+        // the vertex records were; an empty channel stays empty.
+        void remap_channel(std::vector<core::math::vec3>& channel, const std::vector<uint32_t>& remap, std::size_t used)
+        {
+            if (channel.empty())
+            {
+                return;
+            }
+            std::vector<core::math::vec3> reordered(used);
+            meshopt_remapVertexBuffer(
+                reordered.data(), channel.data(), channel.size(), sizeof(core::math::vec3), remap.data());
+            channel = std::move(reordered);
         }
     } // namespace
 
@@ -58,6 +75,14 @@ namespace assets
             reordered.data(), mesh.vertex_bytes.data(), vertex_count, mesh.vertex_stride, remap.data());
         meshopt_remapIndexBuffer(indices.data(), indices.data(), indices.size(), remap.data());
         mesh.vertex_bytes = std::move(reordered);
+        // The morph targets offset the vertices by index, so they move with
+        // them.
+        for (morph_target& target : mesh.morph_targets)
+        {
+            remap_channel(target.positions, remap, used);
+            remap_channel(target.normals, remap, used);
+            remap_channel(target.tangents, remap, used);
+        }
         return true;
     }
 
