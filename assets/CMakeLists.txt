@@ -45,6 +45,8 @@ target_sources(alpha_assets PRIVATE
     string_table.hpp
     tangent.cpp
     tangent.hpp
+    text_shaping.cpp
+    text_shaping.hpp
     texture_decode.cpp
     texture_decode.hpp
     vertex.hpp
