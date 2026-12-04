@@ -5,6 +5,8 @@
 
 #include <cstdlib>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #include <core/log.hpp>
@@ -56,6 +58,53 @@ namespace core
             "\nEvery option also accepts the --key=value form. Command-line values override\n"
             "the ALPHAENGINE_* environment variables, which override the settings file.\n";
     } // namespace
+
+    bool write_settings_section(const std::filesystem::path& file,
+                                std::string_view section,
+                                const nlohmann::json& values,
+                                std::string* error)
+    {
+        const auto failed = [&](std::string reason)
+        {
+            if (error != nullptr)
+            {
+                *error = std::move(reason);
+            }
+            return false;
+        };
+        if (file.empty() || section.empty() || !values.is_object())
+        {
+            return failed("no settings file, no section or no values to write");
+        }
+        nlohmann::json document = nlohmann::json::object();
+        std::string text;
+        if (os::read_text_file(file, text))
+        {
+            document = nlohmann::json::parse(text, nullptr, false);
+            if (!document.is_object())
+            {
+                return failed(os::path_to_utf8(file) + " is not a JSON object; it is left as it is");
+            }
+        }
+        nlohmann::json& target = document[std::string{section}];
+        if (!target.is_object())
+        {
+            target = nlohmann::json::object();
+        }
+        for (const auto& [key, value] : values.items())
+        {
+            target[key] = value;
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(file.parent_path(), ec);
+        const std::string written = document.dump(4) + "\n";
+        std::string write_error;
+        if (!os::write_file(file, written.data(), written.size(), &write_error))
+        {
+            return failed(write_error);
+        }
+        return true;
+    }
 
     const char* settings_help_preamble() noexcept
     {
@@ -114,6 +163,7 @@ namespace core
                 : default_settings_path(pref_directory ? pref_directory() : std::filesystem::path{});
         if (!path.empty())
         {
+            result.settings_file = os::utf8_path(path);
             apply_settings_file(registry, path, result.sources);
         }
         registry.apply_environment([](const char* name) { return std::getenv(name); }, &result.sources);

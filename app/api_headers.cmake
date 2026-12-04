@@ -37,6 +37,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/vertex.hpp
     core/audio/audio.hpp
     core/audio/audio_backend.hpp
+    core/audio/audio_settings.hpp
     core/audio/audio_clip.hpp
     core/audio/audio_types.hpp
     core/audio/ogg_audio.hpp

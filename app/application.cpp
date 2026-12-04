@@ -271,6 +271,7 @@ namespace app
         // reload request (runtime::reload_module_libraries) reloads them, and
         // loads the ones skipped here once they exist; modules.hot_reload
         // adds reloading a library whose file was rebuilt.
+        engine_settings.settings_file = startup.settings_file;
         const runtime::module_settings module_options = engine_settings.modules;
         if (!selected->module_libraries.empty())
         {

@@ -222,6 +222,16 @@ namespace runtime
          */
         void set_settings_sources(core::settings_sources value);
 
+        /**
+         * @brief Writes the volumes the mixer's built-in buses have now to
+         *        the `audio` section of the user's settings file
+         *        (@c engine_settings::settings_file), keeping the rest of the
+         *        file, so the next start resolves them as the user's own.
+         * @return false (logged) when there is no settings file, it cannot be
+         *         written, or the build has no audio.
+         */
+        bool save_audio_settings();
+
         /** @brief The record set with @ref set_settings_sources; empty until then. */
         const core::settings_sources& settings_sources() const noexcept;
 

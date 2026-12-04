@@ -15,8 +15,10 @@
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_backend.hpp>
 #include <core/audio/audio_clip.hpp>
+#include <core/audio/audio_settings.hpp>
 #include <core/audio/audio_types.hpp>
 #include <core/log.hpp>
+#include <core/settings_registry.hpp>
 #include <tests/support/test_support.hpp>
 
 // core::audio is driven here through a stand-in playback device: the test pulls the mix itself, as the device's
@@ -472,4 +474,29 @@ TEST_CASE("audio buses: setting a bus by hand ends the blend for that bus alone"
     mixer.update(1.0);
     CHECK(mixer.bus_volume(core::audio_buses::music) == 0.7f);
     CHECK(mixer.bus_volume(core::audio_buses::effects) == doctest::Approx(0.0f));
+}
+
+TEST_CASE("audio settings: the audio section sets the built-in buses' volumes, and reads them back")
+{
+    core::audio_settings settings;
+    core::settings_registry registry;
+    core::register_settings(registry, settings);
+    registry.apply_json(R"({"audio": {"music_volume": 0.4, "ui_volume": 0.0, "voice_volume": 9}})");
+    CHECK(settings.music_volume == doctest::Approx(0.4f));
+    CHECK(settings.ui_volume == 0.0f);
+    // Out of range: skipped, keeping the default.
+    CHECK(settings.voice_volume == 1.0f);
+    CHECK_FALSE(registry.help_lines_for("audio").empty());
+
+    core::audio mixer{nullptr, nullptr};
+    core::apply_settings(mixer, settings);
+    CHECK(mixer.bus_volume(core::audio_buses::music) == doctest::Approx(0.4f));
+    CHECK(mixer.bus_volume(core::audio_buses::ui) == 0.0f);
+
+    mixer.set_bus_volume(core::audio_buses::effects, 0.3f);
+    const core::audio_settings captured = core::capture_settings(mixer);
+    CHECK(captured.effects_volume == doctest::Approx(0.3f));
+    const nlohmann::json values = core::to_json(captured);
+    CHECK(values["effects_volume"].get<float>() == doctest::Approx(0.3f));
+    CHECK(values["master_volume"].get<float>() == 1.0f);
 }
