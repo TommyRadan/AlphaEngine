@@ -8,7 +8,7 @@
 // The lights and the shadow data stay in their own blocks of the same set
 // (lights.hlsli, shadows.hlsli).
 //
-// A constant buffer, 560 bytes, mirroring rendering_engine::view_globals
+// A constant buffer, 608 bytes, mirroring rendering_engine::view_globals
 // (rendering_engine/passes/view_globals.hpp) byte-for-byte:
 //     0   float4x4 viewMatrix
 //    64   float4x4 projectionMatrix            carries the temporal-AA jitter
@@ -32,6 +32,10 @@
 //                                              height fog starts at (the
 //                                              volumetric fog's max distance
 //                                              while it runs, else 0; w unused)
+//   560   float4 reflectionTrace               the screen-space reflections'
+//   576   float4 reflectionHistory             settings (ScreenSpaceReflectionParams,
+//   592   float4 reflectionLens                include/screen_space_reflection_trace.hlsli),
+//                                              0 while there is no history
 #ifndef AE_PER_FRAME_HLSLI
 #define AE_PER_FRAME_HLSLI
 
@@ -53,6 +57,9 @@ struct ViewGlobals
     float4 fogColor;
     float4 fogParams;
     float4 heightFogParams;
+    float4 reflectionTrace;
+    float4 reflectionHistory;
+    float4 reflectionLens;
 };
 
 [[vk::binding(BINDING_PER_FRAME, 0)]] ConstantBuffer<ViewGlobals> u_frame;

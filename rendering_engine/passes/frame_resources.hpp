@@ -23,6 +23,7 @@
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
+#include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/lighting/packed_lights.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
@@ -261,6 +262,64 @@ namespace rendering_engine
     };
 
     /**
+     * @brief Records this frame's scene colour and depth into the view's
+     *        reflection history, for the next frame's screen-space
+     *        reflections to trace.
+     *
+     * The screen-space reflection pass implements it and publishes it for
+     * the reflection history pass, which calls it once the scene stage has
+     * drawn (see @ref screen_space_reflection_pass).
+     */
+    struct ALPHA_API screen_space_reflection_history_source
+    {
+        /**
+         * @brief Takes this frame's scene colour and depth, @p color and
+         *        @p depth, as the textures the history copies; called while
+         *        the passes prepare, after the scene stage's passes that
+         *        draw into them.
+         */
+        virtual void prepare_history(gpu::texture color, gpu::texture depth) = 0;
+
+        /** @brief Records the history's copy and its mip chain into @p encoder. */
+        virtual void record_history(gpu::command_encoder& encoder) = 0;
+
+    protected:
+        ~screen_space_reflection_history_source() = default;
+    };
+
+    /**
+     * @brief The view's reflection history, which the lit materials trace
+     *        their screen-space reflections through (see
+     *        @c passes/screen_space_reflections.hpp).
+     */
+    struct ALPHA_API screen_space_reflection_data
+    {
+        // The previous frame's scene colour in rgb and its view depth in a,
+        // rgba16f, at the view's render size with its full chain: the
+        // colour averaged and the depth the nearest beneath, level by level.
+        gpu::texture history{};
+
+        // The traces' settings, the rows of a
+        // gpu_screen_space_reflection_params, which the scene pass writes
+        // into its view_globals block.
+        core::math::vec4 trace{0.0f, 0.0f, 0.0f, 0.0f};
+        core::math::vec4 history_info{0.0f, 0.0f, 0.0f, 0.0f};
+        core::math::vec4 lens{0.0f, 0.0f, 0.0f, 0.0f};
+
+        // What records this frame into @ref history.
+        screen_space_reflection_history_source* source{nullptr};
+    };
+
+    template<>
+    struct graph_textures<screen_space_reflection_data>
+    {
+        static void append(const screen_space_reflection_data& value, std::vector<gpu::texture>& out)
+        {
+            graph_textures<gpu::texture>::append(value.history, out);
+        }
+    };
+
+    /**
      * @brief The keys of the renderer's and the built-in passes' resources.
      *
      * A custom pass looks these up and declares them like the built-in
@@ -370,6 +429,13 @@ namespace rendering_engine
         // view; the light cluster pass assigns them and the scene pass binds
         // them.
         inline constexpr resource_key<reflection_probe_data> reflection_probes{"reflection_probes"};
+
+        // The view's reflection history, published by the screen-space
+        // reflection pass on a frame its settings are active: the scene
+        // pass binds it for the lit materials, and the reflection history
+        // pass records this frame into it after the scene stage.
+        inline constexpr resource_key<screen_space_reflection_data> screen_space_reflections{
+            "screen_space_reflections"};
 
         // The light cluster pass's lists, which the scene pass binds.
         inline constexpr resource_key<light_cluster_data> light_clusters{"light_clusters"};

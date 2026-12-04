@@ -67,9 +67,17 @@ namespace rendering_engine
         // the analytic height fog starts at (the volumetric fog's max
         // distance while it runs, else 0); w unused.
         core::math::vec4 height_fog_params;
+        // The screen-space reflections' settings for the view
+        // (gpu_screen_space_reflection_params, passes/screen_space_reflections.hpp):
+        // the trace, the reflection history and the lens its depths were
+        // linearised with; all 0, tracing nothing, on a frame the
+        // screen-space reflection pass publishes no history.
+        core::math::vec4 reflection_trace;
+        core::math::vec4 reflection_history;
+        core::math::vec4 reflection_lens;
     };
 
-    static_assert(sizeof(view_globals) == 560, "ViewGlobals is seven std140 mat4s and seven vec4s");
+    static_assert(sizeof(view_globals) == 608, "ViewGlobals is seven std140 mat4s and ten vec4s");
     static_assert(offsetof(view_globals, view) == 0);
     static_assert(offsetof(view_globals, projection) == 64);
     static_assert(offsetof(view_globals, view_projection) == 128);
@@ -84,6 +92,9 @@ namespace rendering_engine
     static_assert(offsetof(view_globals, fog_color) == 512);
     static_assert(offsetof(view_globals, fog_params) == 528);
     static_assert(offsetof(view_globals, height_fog_params) == 544);
+    static_assert(offsetof(view_globals, reflection_trace) == 560);
+    static_assert(offsetof(view_globals, reflection_history) == 576);
+    static_assert(offsetof(view_globals, reflection_lens) == 592);
 
     // The block for @p ctx's active camera, which must be non-null. With
     // @p apply_jitter the projection (and everything derived from it)

@@ -84,6 +84,21 @@ namespace rendering_engine
         /** @brief Directions and steps the ambient occlusion searches per pixel. */
         ambient_occlusion_level ambient_occlusion_quality{ambient_occlusion_level::medium};
 
+        /** @brief Whether the lit materials trace screen-space reflections through the previous frame. */
+        bool screen_space_reflections{false};
+
+        /** @brief World-space length of a traced screen-space reflection. */
+        float screen_space_reflection_max_distance{30.0f};
+
+        /** @brief World-space thickness a screen-space reflection takes every surface to have. */
+        float screen_space_reflection_thickness{0.1f};
+
+        /** @brief Perceptual roughness from which surfaces keep the probes' reflection alone. */
+        float screen_space_reflection_max_roughness{0.5f};
+
+        /** @brief Most steps of a screen-space reflection's trace. */
+        unsigned int screen_space_reflection_steps{64};
+
         /** @brief Whether the volumetric fog pass raymarches the scene's height fog. */
         bool volumetric_fog{false};
 

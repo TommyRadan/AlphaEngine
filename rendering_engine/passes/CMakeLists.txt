@@ -36,6 +36,8 @@ target_sources(alpha_render PRIVATE
     resource_store.hpp
     scene_pass.cpp
     scene_pass.hpp
+    screen_space_reflection_pass.cpp
+    screen_space_reflection_pass.hpp
     screen_space_reflections.cpp
     screen_space_reflections.hpp
     shadow_atlas.cpp

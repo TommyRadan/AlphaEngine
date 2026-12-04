@@ -63,6 +63,8 @@
     {"path": "passes/reflection_probe_downsample.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/reflection_probe_prefilter.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/reflection_probe_store.hlsl", "stage": "compute", "defines": []},
+    {"path": "passes/screen_space_reflection_downsample.hlsl", "stage": "compute", "defines": []},
+    {"path": "passes/screen_space_reflection_history.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/shadow.hlsl", "stage": "vertex", "defines": []},
     {"path": "passes/shadow_alpha.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/shadow_alpha.hlsl", "stage": "vertex", "defines": []},

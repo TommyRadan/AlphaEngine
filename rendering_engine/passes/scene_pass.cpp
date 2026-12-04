@@ -96,6 +96,10 @@ namespace rendering_engine
         // decal atlas they sample.
         constexpr uint32_t decals_binding = gpu::shader_bindings::decals;
         constexpr uint32_t decal_atlas_binding = gpu::shader_bindings::decal_atlas;
+
+        // The screen-space reflection pass's history; its settings ride in
+        // the view_globals block.
+        constexpr uint32_t reflection_history_binding = gpu::shader_bindings::screen_space_reflection_history;
     } // namespace
 
     // What the pass keeps for one view: the view's point and spot lights
@@ -164,6 +168,7 @@ namespace rendering_engine
         reflection_probe_data bound_probes{};
         gpu::texture bound_decal_atlas{};
         light_cluster_data bound_clusters{};
+        gpu::texture bound_reflection_history{};
 
         view_globals globals{};
         view_globals overlay_globals{};
@@ -233,6 +238,7 @@ namespace rendering_engine
         gpu::bind_group_layout_entry decal_atlas_entry{decal_atlas_binding, gpu::binding_kind::texture};
         decal_atlas_entry.dimension = gpu::texture_dimension::d2_array;
         frame_layout_descriptor.entries.push_back(decal_atlas_entry);
+        frame_layout_descriptor.entries.push_back({reflection_history_binding, gpu::binding_kind::texture});
         m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor);
 
         // What the tiles binding reads on a frame no local shadow pass
@@ -280,6 +286,17 @@ namespace rendering_engine
         const std::array<uint8_t, 4> no_decal{0, 0, 0, 0};
         gpu.write_texture(m_no_decal_atlas, no_decal.data(), no_decal.size());
         gpu.set_debug_name(m_no_decal_atlas, "scene no decal atlas");
+
+        // A texel of no colour, bound while the view_globals block's
+        // reflection settings trace nothing.
+        gpu::texture_descriptor no_history_descriptor{};
+        no_history_descriptor.format = gpu::texture_format::rgba8_unorm;
+        no_history_descriptor.width = 1;
+        no_history_descriptor.height = 1;
+        m_no_reflection_history = gpu.create_texture(no_history_descriptor);
+        const std::array<uint8_t, 4> no_history{0, 0, 0, 0};
+        gpu.write_texture(m_no_reflection_history, no_history.data(), no_history.size());
+        gpu.set_debug_name(m_no_reflection_history, "scene no reflection history");
     }
 
     scene_pass::~scene_pass()
@@ -305,6 +322,11 @@ namespace rendering_engine
             gpu.destroy(m_no_decal_atlas);
             m_no_decal_atlas = {};
         }
+        if (m_no_reflection_history.valid())
+        {
+            gpu.destroy(m_no_reflection_history);
+            m_no_reflection_history = {};
+        }
         if (m_frame_layout.valid())
         {
             gpu.destroy(m_frame_layout);
@@ -323,7 +345,8 @@ namespace rendering_engine
                                               const local_shadow_data* local_shadows,
                                               gpu::texture ambient_occlusion,
                                               const reflection_probe_data* reflection_probes,
-                                              gpu::texture decal_atlas)
+                                              gpu::texture decal_atlas,
+                                              const screen_space_reflection_data* reflections)
     {
         // The shadow maps (and the directional comparison sampler) this
         // pass binds are owned by the shadow passes and reach it through
@@ -342,9 +365,12 @@ namespace rendering_engine
             probes.probes = m_no_reflection_probes;
         }
         const gpu::texture decal_array = decal_atlas.valid() ? decal_atlas : m_no_decal_atlas;
+        const gpu::texture reflection_history =
+            reflections != nullptr && reflections->history.valid() ? reflections->history : m_no_reflection_history;
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
             decal_array == state.bound_decal_atlas && clusters.decals == state.bound_clusters.decals &&
-            probes.probes == state.bound_probes.probes && probes.atlas == state.bound_probes.atlas &&
+            reflection_history == state.bound_reflection_history && probes.probes == state.bound_probes.probes &&
+            probes.atlas == state.bound_probes.atlas &&
             clusters.probe_clusters == state.bound_clusters.probe_clusters &&
             clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
             shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
@@ -464,6 +490,12 @@ namespace rendering_engine
         decal_atlas_slot.texture_value = decal_array;
         frame_bind_group_descriptor.entries.push_back(decal_atlas_slot);
 
+        gpu::binding_value history_slot{};
+        history_slot.binding = reflection_history_binding;
+        history_slot.kind = gpu::binding_kind::texture;
+        history_slot.texture_value = reflection_history;
+        frame_bind_group_descriptor.entries.push_back(history_slot);
+
         state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
         state.bound_shadow_map = shadow_map;
@@ -474,6 +506,7 @@ namespace rendering_engine
         state.bound_probes = probes;
         state.bound_decal_atlas = decal_array;
         state.bound_clusters = clusters;
+        state.bound_reflection_history = reflection_history;
     }
 
     void scene_pass::upload_frame_blocks(view_state& state,
@@ -506,6 +539,15 @@ namespace rendering_engine
         if (ctx.active_camera != nullptr)
         {
             state.globals = make_view_globals(ctx, jittered);
+            // The screen-space reflections' settings, or zeros that trace
+            // nothing on a frame their pass published no history.
+            if (const screen_space_reflection_data* reflections =
+                    ctx.resources->find(frame_resources::screen_space_reflections))
+            {
+                state.globals.reflection_trace = reflections->trace;
+                state.globals.reflection_history = reflections->history_info;
+                state.globals.reflection_lens = reflections->lens;
+            }
             state.overlay_globals = jittered ? make_view_globals(ctx, false) : state.globals;
         }
         m_frame_offsets[0] = gpu::upload(gpu, &state.globals, sizeof(view_globals)).dynamic_offset();
@@ -604,7 +646,8 @@ namespace rendering_engine
                                  local_shadows,
                                  resources.get(frame_resources::ambient_occlusion),
                                  resources.find(frame_resources::reflection_probes),
-                                 resources.get(frame_resources::decal_atlas));
+                                 resources.get(frame_resources::decal_atlas),
+                                 resources.find(frame_resources::screen_space_reflections));
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
         m_pyramid = state.pyramid.get();
