@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file navigation_world.hpp
+ * @brief Navigation: a tiled navigation mesh built from a scene's
+ *        colliders, path queries over it, and a crowd of agents steered
+ *        along it (Recast, Detour and DetourCrowd).
+ *
+ * **The mesh.** A scene gets a navigation mesh from a @ref
+ * navmesh_component on one of its nodes, which names the agent the mesh is
+ * built for (@c assets::navmesh::build_settings). The mesh is built from
+ * the scene's colliders (@c collider_component) — every one that is not a
+ * trigger, on an effectively active node, and not on a node that a dynamic
+ * rigidbody, a character controller or a navigation agent moves — and from
+ * its links (@ref nav_link_component), at the first update after the
+ * component attaches, so a scene file is whole by then. A box is the box, a
+ * sphere or a capsule an eight-sided prism around it and a convex hull the
+ * box around its points, each in its node's world pose and scale; a
+ * collider fitted to what its node draws takes those bounds, as physics
+ * does. The mesh is tiled (@c assets::navmesh::plan_tiles): when a collider
+ * or a link moves, appears or goes (a door that closes is a collider whose
+ * node is enabled), only the tiles it touched and touches are built again,
+ * at most @ref world::max_tile_rebuilds_per_update an update, and every
+ * agent with a destination plans its path again over them.
+ *
+ * **Queries** (@ref world::find_path, @ref world::nearest_point,
+ * @ref world::raycast) take and give points in world space, snapped to the
+ * mesh within @ref world::query_extents.
+ *
+ * **Agents.** A @ref nav_agent_component makes its node an agent of the
+ * crowd once the mesh is built: given a destination, it walks the path
+ * there at up to its speed, steering around the other agents, and its node
+ * is placed where the crowd puts it every update. It stops within its
+ * radius of the destination.
+ *
+ * **Debug drawing.** In tools builds, @ref world::set_debug_draw draws the
+ * mesh's polygon edges, its links and each agent's path to its
+ * destination through the debug-draw functions.
+ *
+ * Owned by the engine (@c engine::navigation, @c engine_services::navigation)
+ * with the engine's physics, and updated by a system of the scheduler's
+ * @c update stage after the scenes' updates. Main-thread-only.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include <assets/navmesh_build.hpp>
+#include <core/export.hpp>
+#include <core/math/vec3.hpp>
+#include <runtime/node_handle.hpp>
+
+namespace runtime
+{
+    struct node;
+    struct scene;
+} // namespace runtime
+
+namespace runtime::navigation
+{
+    /** @brief How an agent of the crowd moves. */
+    struct agent_settings
+    {
+        /** @brief Radius of the agent, for avoiding the others. */
+        float radius{0.4f};
+        /** @brief Height of the agent. */
+        float height{1.8f};
+        /** @brief Fastest it walks, in metres a second. */
+        float max_speed{3.5f};
+        /** @brief Fastest it speeds up or slows down, in metres a second per second. */
+        float max_acceleration{8.0f};
+        /** @brief Whether it steers around the other agents and keeps apart from them. */
+        bool avoid_others{true};
+    };
+
+    struct world;
+
+    /**
+     * @brief Heap state owned by a @ref nav_agent_component, at a stable
+     *        address the world keeps while the component moves in its pool.
+     */
+    struct agent_state
+    {
+        agent_settings settings;
+        /** @brief Where the agent is asked to go; valid with @ref has_destination. */
+        core::math::vec3 destination{};
+        bool has_destination{false};
+        /** @brief A destination asked for since the world last read it. */
+        bool destination_dirty{false};
+        /** @brief The settings changed since the world last read them. */
+        bool settings_dirty{false};
+        /** @brief Whether the agent reached its destination (within its radius). */
+        bool arrived{false};
+        /** @brief The velocity the crowd gave it at the last update. */
+        core::math::vec3 velocity{};
+        /** @brief The node's effective-active state. */
+        bool active{true};
+        /** @brief The agent's node; set while registered with a world. */
+        node_handle owner;
+        world* attached{nullptr};
+        /** @brief The agent's index in the crowd; -1 while not in it. */
+        int crowd_index{-1};
+    };
+
+    /** @brief See the file notes. */
+    struct ALPHA_API world
+    {
+        /** @brief Tiles built again at most per update after the geometry changes. */
+        static constexpr int max_tile_rebuilds_per_update = 16;
+
+        /** @brief The most agents the crowd holds. */
+        static constexpr int max_agents = 256;
+
+        world();
+        ~world();
+
+        world(const world&) = delete;
+        world& operator=(const world&) = delete;
+        world(world&&) = delete;
+        world& operator=(world&&) = delete;
+
+        /**
+         * @brief Builds the navigation mesh of @p source with @p settings at
+         *        the next update, in place of any other; what a
+         *        @ref navmesh_component asks for as it attaches.
+         */
+        void set_source(scene& source, const assets::navmesh::build_settings& settings);
+
+        /** @brief Drops the navigation mesh when it is @p source's; the agents leave the crowd. */
+        void clear_source(const scene& source);
+
+        /** @brief The scene the mesh is built from, or @c nullptr. */
+        scene* source() const noexcept;
+
+        /** @brief The settings the mesh is built with. */
+        const assets::navmesh::build_settings& settings() const noexcept;
+
+        /** @brief Whether a navigation mesh is built. */
+        bool ready() const noexcept;
+
+        /** @brief Builds the whole mesh again now, from the source's geometry as it is. */
+        bool rebuild();
+
+        /**
+         * @brief Builds the mesh when one was asked for, the tiles the
+         *        geometry's changes touched, then steps the crowd by
+         *        @p delta_seconds and places the agents' nodes.
+         */
+        void update(float delta_seconds);
+
+        /**
+         * @brief The path from @p from to @p to over the mesh, as the points
+         *        an agent walks through (the first near @p from, the last
+         *        near @p to), or empty when either is off the mesh or no path
+         *        joins them. A path that cannot reach @p to ends as close to
+         *        it as the mesh gets.
+         */
+        std::vector<core::math::vec3> find_path(const core::math::vec3& from, const core::math::vec3& to) const;
+
+        /** @brief The point of the mesh nearest @p point within @ref query_extents, or @c std::nullopt. */
+        std::optional<core::math::vec3> nearest_point(const core::math::vec3& point) const;
+
+        /**
+         * @brief Walks the mesh's surface from @p from towards @p to: the
+         *        point where it meets the mesh's edge (a wall), or
+         *        @c std::nullopt when it reaches @p to unblocked (or @p from
+         *        is off the mesh).
+         */
+        std::optional<core::math::vec3> raycast(const core::math::vec3& from, const core::math::vec3& to) const;
+
+        /** @brief How far around a point, in world space, a query looks for the mesh. */
+        core::math::vec3 query_extents() const noexcept;
+
+        /** @brief The tiles the mesh holds. */
+        std::size_t tile_count() const noexcept;
+
+        /** @brief Tiles built since the mesh was first built (a full build counts every tile). */
+        std::uint64_t tiles_built() const noexcept;
+
+        /** @brief Draws the mesh, its links and the agents' paths in tools builds (see the file notes). */
+        void set_debug_draw(bool enabled) noexcept;
+
+        bool debug_draw() const noexcept;
+
+        /** @brief Records the debug drawing of this frame; nothing outside tools builds or when it is off. */
+        void draw_debug() const;
+
+        /** @brief Adds the agent @p agent of @p owner; it joins the crowd once the mesh is built. */
+        void add_agent(node& owner, agent_state& agent);
+
+        /** @brief Removes the agent @p agent from the crowd and the world. */
+        void remove_agent(agent_state& agent);
+
+    private:
+        // The drawing of draw_debug, in builds with the debug drawing.
+        void draw_mesh() const;
+
+        struct impl;
+        std::unique_ptr<impl> m_impl;
+    };
+} // namespace runtime::navigation
