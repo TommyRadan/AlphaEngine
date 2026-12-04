@@ -28,11 +28,16 @@
  *   they come from an imported model and have no data form yet, so a
  *   populated animator is saved as a placeholder.
  * - @c "rigidbody": body type, mass, friction, restitution, damping,
- *   gravity scale and, for a dynamic body, its current velocities.
+ *   gravity scale and, for a dynamic body, its current velocities; saved
+ *   (@c type_builder::saved), so a save game carries a marked body's
+ *   velocities.
  * - @c "collider": shape, fitting, dimensions, a convex hull's points, the
  *   offset and the trigger flag.
  * - @c "audio_source": the clip as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
+ * - @c "save": marks its node as part of save games, with its save key and
+ *   whether the pose and the active flag are saved
+ *   (runtime/components/save_component.hpp).
  */
 
 #include <runtime/components/component_types.hpp>
@@ -78,6 +83,7 @@
 #include <runtime/components/prefab_instance_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
+#include <runtime/components/save_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
@@ -946,7 +952,8 @@ namespace
             .when(is_dynamic)
             .field(
                 "angular_velocity", &rigidbody_component::angular_velocity, &rigidbody_component::set_angular_velocity)
-            .when(is_dynamic);
+            .when(is_dynamic)
+            .saved();
     }
 
     // A member of the collider's settings, read and written through them.
@@ -1179,4 +1186,9 @@ void runtime::register_component_types(type_registry& registry)
                            { return c.get() != nullptr ? "a UI element built in code cannot be copied" : ""; });
 
     register_animator(registry);
+
+    registry.register_component<runtime::save_component>("save")
+        .field("id", &runtime::save_component::id)
+        .field("transform", &runtime::save_component::transform)
+        .field("active", &runtime::save_component::active);
 }

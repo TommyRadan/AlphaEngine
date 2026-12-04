@@ -128,6 +128,22 @@
  *   a hook), @c active(), @c set_active(scene), @c persistent(),
  *   @c find(name) (@c nil when none is loaded) and @c loaded() (every
  *   loaded scene, the persistent one first).
+ * - @c saves — save games (runtime/save_game.hpp): @c save(slot) captures
+ *   the loaded levels now and writes them to the slot in the background,
+ *   @c load(slot) reads the slot in the background and loads it between
+ *   frames (both return false for a slot name that is not 1 to 64 ASCII
+ *   letters, digits, @c '_' or @c '-', which is an error); @c exists(slot),
+ *   @c remove(slot), @c list() (the slots holding a save), @c busy();
+ *   @c game_version() and @c set_game_version(v), the game's data version a
+ *   save is written with. Each save and load ends in an engine event,
+ *   @c "save_written" or @c "save_loaded" (@c slot, @c ok and, on a
+ *   failure, @c error). A script takes part through two hooks of its own:
+ *   @c on_save(self), called as a save is made on a node a @c "save"
+ *   component marks, returns the script's state (@c nil, booleans,
+ *   numbers, strings, the math values and tables of them); after a load,
+ *   @c on_load(self, state, game_version) is handed it back right after the
+ *   script's @c on_start, with the game version the save was made with, so
+ *   the script migrates the state of an older version itself.
  * - @c prefab — @c instantiate(path_or_guid[, parent]) builds the prefab
  *   file under @p parent (by default the root of the calling script's
  *   scene, or of the active scene outside a hook) as a linked instance and
@@ -371,6 +387,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -460,6 +477,24 @@ namespace runtime
          *        kind.
          */
         bool set_property(std::string_view name, const field_value& value);
+
+        /**
+         * @brief What the script hands a save game: the value its
+         *        @c on_save(self) hook returns, as JSON text, or
+         *        @c std::nullopt when it defines no @c on_save, returns
+         *        @c nil, or fails (which stops the behaviour, as any hook's
+         *        error does) or returns what has no data form (logged).
+         */
+        std::optional<std::string> save_state();
+
+        /**
+         * @brief Hands the script the state @ref save_state gave, @p state
+         *        (JSON text), through its @c on_load(self, state,
+         *        game_version) hook: at once when its @c on_start has run,
+         *        otherwise right after it, so the state is not reset by the
+         *        start.
+         */
+        void restore_state(std::string state, std::int64_t game_version);
 
         void on_enable() override;
         void on_start() override;

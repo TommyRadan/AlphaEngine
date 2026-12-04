@@ -33,6 +33,7 @@
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
+#include <runtime/save_game.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_assets.hpp>
 #include <runtime/scene_manager.hpp>
@@ -1851,6 +1852,9 @@ namespace runtime
         runtime::scene& scene = scenes.load(name, additive ? load_mode::additive : load_mode::single);
         scene.set_source_path(path);
         instantiate(*document, scene.root);
+        // What the level gave the nodes marked for save games, which a save
+        // is a difference against.
+        mark_save_baseline(scene);
         LOG_INF("Loaded %zu nodes into scene '%s' from %s", document->node_count(), name.c_str(), label.c_str());
         return &scene;
     }

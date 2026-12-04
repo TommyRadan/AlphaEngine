@@ -1009,12 +1009,12 @@ TEST_CASE("lua: the api.lua stub declares what the host binds, and the host bind
 local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
-local plain_tables = { "input", "physics", "events", "engine", "render", "scenes", "prefab", "assets", "materials", "log" }
+local plain_tables = { "input", "physics", "events", "engine", "render", "scenes", "saves", "prefab", "assets", "materials", "log" }
 
 function checker:on_start()
     local problems = {}
     local globals = { vec2 = vec2, vec3 = vec3, vec4 = vec4, quat = quat, mat4 = mat4, input = input,
-                      physics = physics, events = events, scenes = scenes, prefab = prefab, assets = assets,
+                      physics = physics, events = events, scenes = scenes, saves = saves, prefab = prefab, assets = assets,
                       materials = materials, engine = engine, render = render, log = log }
     local known = {}
     for _, entry in ipairs(declared_functions) do
