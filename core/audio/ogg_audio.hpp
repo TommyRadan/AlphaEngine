@@ -109,6 +109,21 @@ namespace core
         /** @brief The output rate, once the stream's identification header is decoded; 0 before. */
         std::uint32_t sample_rate() const noexcept;
 
+        /**
+         * @brief Where the stream's first audio page starts, from its first
+         *        byte, once its headers are decoded; @c std::nullopt before.
+         */
+        std::optional<std::uint64_t> audio_offset() const noexcept;
+
+        /**
+         * @brief Goes back to the stream's first audio page, keeping its
+         *        headers: forgets the bytes fed and the frames decoded, so the
+         *        next byte fed is the one at @ref audio_offset, and decodes
+         *        from there exactly as the first time. False, changing
+         *        nothing, before the headers are decoded or after a failure.
+         */
+        bool restart();
+
         /** @brief Forgets everything fed and decoded: the next byte fed starts a stream again. */
         void reset();
 

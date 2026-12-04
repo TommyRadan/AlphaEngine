@@ -44,9 +44,11 @@ namespace core
      * chunk's worth of audio, one read ahead of the decoder, and the main
      * thread decodes them straight into the ring (@ref ogg_audio_decoder),
      * at most a chunk per @ref pump, so a frame's decoding is about the
-     * audio it played; at the file's end a looping stream starts the
-     * decoder again from the file's first byte. Its memory is the ring, the
-     * decoder's state and at most two reads' bytes.
+     * audio it played; at the file's end a looping stream takes the decoder
+     * back to the file's first audio page, keeping the headers it read, so
+     * however large the headers are (a cover picture, say) the loop reads
+     * only audio. Its memory is the ring, the decoder's state and at most
+     * two reads' bytes.
      */
     class audio_stream
     {
@@ -158,8 +160,8 @@ namespace core
         // Writes @p frames frames to the ring from m_queued on (silence when
         // @p silence) and publishes them; for a decode, the frames written.
         std::uint64_t fill_ogg(std::uint64_t frames, bool silence);
-        // The file's frames are all queued: a looping stream starts the
-        // decoder again, any other ends.
+        // The file's frames are all queued: a looping stream takes the
+        // decoder back to the first audio page, any other ends.
         void end_ogg_pass();
 
         std::filesystem::path m_path;
