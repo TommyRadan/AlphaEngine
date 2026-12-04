@@ -12,7 +12,10 @@
 #                               platform/audio_device, the audio source and
 #                               listener components; SDL is configured
 #                               without its audio subsystem, which leaves
-#                               out its platform audio drivers)
+#                               out its platform audio drivers), and the
+#                               Ogg Vorbis and Opus codecs the mixer
+#                               decodes and the cook encodes with
+#                               (cmake/audio_codecs.cmake)
 #   ALPHAENGINE_WITH_SCRIPTING  Lua scripting on Lua 5.4 and sol2
 #                               (runtime/scripting, lua_behavior)
 #   ALPHAENGINE_WITH_VULKAN     the Vulkan backend (and VMA)
