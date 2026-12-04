@@ -102,6 +102,7 @@
 #include <runtime/components/navmesh_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
 #include <runtime/components/prefab_instance_component.hpp>
+#include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/save_component.hpp>
@@ -862,6 +863,20 @@ namespace
                 });
     }
 
+    void register_reflection_probe(runtime::type_registry& registry)
+    {
+        using runtime::reflection_probe_component;
+        using probe = reflection_probe_component;
+        registry.register_component<probe>("reflection_probe")
+            .field(
+                "size",
+                [](const probe& c) { return c.size(); },
+                [](probe& c, const math::vec3& value) { c.set_size(value); })
+            .field("blend_distance", &probe::blend_distance, &probe::set_blend_distance)
+            .field("intensity", &probe::intensity, &probe::set_intensity)
+            .field("priority", &probe::priority, &probe::set_priority);
+    }
+
     void register_light(runtime::type_registry& registry)
     {
         auto light = registry.register_component<light_component>("light");
@@ -1423,6 +1438,7 @@ void runtime::register_component_types(type_registry& registry)
     register_material_types(registry);
     register_camera(registry);
     register_light(registry);
+    register_reflection_probe(registry);
     register_mesh(registry);
     // The components of the optional features the build has; a scene
     // file's component of one it lacks loads as a placeholder.
