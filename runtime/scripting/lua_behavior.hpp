@@ -100,7 +100,7 @@
  *   parent's frame), @c active_in_hierarchy, @c destroy_pending (read
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
- *   @c camera(), @c rigidbody(), @c character_controller(), @c joint(),
+ *   @c camera(), @c decal(), @c rigidbody(), @c character_controller(), @c joint(),
  *   @c audio_source() (@c nil when the node has none); @c script([path]) (the @c self of the node's first scripted
  * behaviour, or of the first running the script at @p path; @c nil when there is none), @c scripts() (every scripted
  * behaviour's @c self, in the order they were added),
@@ -243,7 +243,8 @@
  *   each needs a node of a running engine's scene.
  * - components by type — @c node:add_component(type[, fields]) adds a
  *   component of the type registered under the name @p type (the name a
- *   scene file uses: @c "light", @c "camera", @c "mesh", @c "rigidbody",
+ *   scene file uses: @c "light", @c "camera", @c "decal", @c "mesh",
+ *   @c "rigidbody",
  *   @c "collider", @c "character_controller", @c "joint",
  *   @c "audio_source", ... and
  *   any a game module
@@ -285,7 +286,14 @@
  *   @c viewport (a @c vec4: x, y, width and height as fractions of its
  *   target), @c target (a render texture, or @c nil for the window), and
  *   for a perspective camera @c field_of_view (vertical, in radians),
- *   @c near_clip, @c far_clip; a rigidbody: @c mass, @c linear_velocity,
+ *   @c near_clip, @c far_clip; a decal (@c node:decal()): @c size,
+ *   @c color, @c albedo_strength, @c normal_strength,
+ *   @c surface_strength, @c roughness, @c metalness, @c sort_order,
+ *   @c angle_fade_start and @c angle_fade_end (degrees),
+ *   @c fade_distance_start, @c fade_distance_end, @c enabled, and
+ *   @c albedo_map, @c normal_map and @c surface_map (the paths they were
+ *   loaded from; assigning one loads it through the scene's asset cache,
+ *   an error when it does not load, and @c "" clears it); a rigidbody: @c mass, @c linear_velocity,
  *   @c angular_velocity, @c sleeping, @c add_force(f),
  *   @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
