@@ -375,6 +375,31 @@ const rendering_engine::mesh_proxy* rendering_engine::render_world::mesh(mesh_pr
     return m_meshes.get(mesh);
 }
 
+rendering_engine::reflection_probe_proxy_handle
+rendering_engine::render_world::create_reflection_probe(const reflection_probe_proxy& proxy)
+{
+    assert(!m_in_frame && "reflection probe proxies are created between frames");
+    return m_reflection_probes.insert(proxy);
+}
+
+void rendering_engine::render_world::destroy_reflection_probe(reflection_probe_proxy_handle probe)
+{
+    assert(!m_in_frame && "reflection probe proxies are destroyed between frames");
+    m_reflection_probes.erase(probe);
+}
+
+rendering_engine::reflection_probe_proxy*
+rendering_engine::render_world::reflection_probe(reflection_probe_proxy_handle probe) noexcept
+{
+    return m_reflection_probes.get(probe);
+}
+
+const rendering_engine::reflection_probe_proxy*
+rendering_engine::render_world::reflection_probe(reflection_probe_proxy_handle probe) const noexcept
+{
+    return m_reflection_probes.get(probe);
+}
+
 rendering_engine::light_proxy_handle rendering_engine::render_world::create_light(const light_proxy& proxy,
                                                                                   bool enabled)
 {
