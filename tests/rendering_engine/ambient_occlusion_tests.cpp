@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <span>
@@ -52,6 +53,48 @@ TEST_CASE("ambient occlusion: an unoccluded pixel sees its whole hemisphere, wha
         CAPTURE(tilt);
         const vec3 normal = core::math::normalize(vec3{std::sin(tilt), 0.2f * std::sin(tilt), std::cos(tilt)});
         CHECK(average_visibility(normal, 512, unoccluded) == doctest::Approx(1.0f).epsilon(0.01));
+    }
+}
+
+TEST_CASE("ambient occlusion: an open surface seen at an angle keeps full visibility through the shaders' order")
+{
+    // The search stores each pixel's slices averaged, unclamped; the
+    // temporal stage averages the frames' rotations; the upsample clamps and
+    // shades last. One pixel's few slices exceed 1 for a tilted normal, so
+    // clamping them first would bias the open surface dark.
+    using rendering_engine::ambient_occlusion_quality;
+    constexpr int rotations = 256;
+    for (const ambient_occlusion_quality quality : {ambient_occlusion_quality::low, ambient_occlusion_quality::medium})
+    {
+        const auto slices = static_cast<int>(rendering_engine::ambient_occlusion_sampling_for(quality).slices);
+        for (const float degrees : {45.0f, 60.0f, 75.0f})
+        {
+            CAPTURE(slices);
+            CAPTURE(degrees);
+            const float tilt = degrees * core::math::pi / 180.0f;
+            const vec3 normal{std::sin(tilt), 0.0f, std::cos(tilt)};
+            float accumulated = 0.0f;
+            float clamped_first = 0.0f;
+            for (int rotation = 0; rotation < rotations; ++rotation)
+            {
+                const float offset = (static_cast<float>(rotation) + 0.5f) / static_cast<float>(rotations);
+                float pixel = 0.0f;
+                for (int slice = 0; slice < slices; ++slice)
+                {
+                    const float angle =
+                        (static_cast<float>(slice) + offset) * core::math::pi / static_cast<float>(slices);
+                    const vec3 direction{std::cos(angle), std::sin(angle), 0.0f};
+                    pixel += gtao_slice_visibility(normal, view_vector, direction, -1.0f, -1.0f);
+                }
+                pixel /= static_cast<float>(slices);
+                accumulated += pixel;
+                clamped_first += std::min(pixel, 1.0f);
+            }
+            accumulated /= static_cast<float>(rotations);
+            clamped_first /= static_cast<float>(rotations);
+            CHECK(rendering_engine::ambient_occlusion_shade(accumulated, 1.0f) == doctest::Approx(1.0f).epsilon(0.01));
+            CHECK(clamped_first < accumulated);
+        }
     }
 }
 
