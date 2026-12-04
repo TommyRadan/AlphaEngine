@@ -131,7 +131,7 @@ namespace runtime
         std::vector<math::mat4> model;
         std::vector<math::mat4> palette;
         std::vector<float> weights;
-        std::vector<float> layer_weights;
+        std::vector<animation::weighted_clip_sample> weight_samples;
 
         impl() = default;
 
@@ -378,52 +378,19 @@ namespace runtime
 
         // Fills `weights` with the morph-target weights of binding @p b,
         // blended over the layers like the pose, alpha of the way between
-        // the previous and the latest fixed step; a layer whose clip does not
-        // drive the joint's weights contributes the binding's rest weights.
+        // the previous and the latest fixed step (animation::blend_clip_weights).
         void evaluate_weights(const morph_binding& b, std::size_t count, double alpha)
         {
-            weights.assign(count, 0.0f);
-            std::copy_n(b.rest.begin(), std::min(count, b.rest.size()), weights.begin());
-            if (layers.empty())
+            weight_samples.clear();
+            for (const layer& l : layers)
             {
-                return;
-            }
-            const auto sample_layer = [&](const layer& l, std::vector<float>& out)
-            {
-                const animation_clip* c = clip_at(l.clip);
-                if (c == nullptr)
-                {
-                    return;
-                }
                 const double time = l.previous_time + (l.time - l.previous_time) * alpha;
-                c->sample_weights(static_cast<float>(wrapped_time(l, time)), b.joint, out);
-            };
-            float total = 0.0f;
-            for (const layer& l : layers)
-            {
-                total += math::lerp(l.previous_weight, l.weight, static_cast<float>(alpha));
+                weight_samples.push_back(animation::weighted_clip_sample{
+                    clip_at(l.clip),
+                    static_cast<float>(wrapped_time(l, time)),
+                    math::lerp(l.previous_weight, l.weight, static_cast<float>(alpha))});
             }
-            if (layers.size() == 1 || total <= weight_epsilon)
-            {
-                sample_layer(layers.back(), weights);
-                return;
-            }
-            const std::vector<float> rest = weights;
-            std::fill(weights.begin(), weights.end(), 0.0f);
-            for (const layer& l : layers)
-            {
-                const float weight = math::lerp(l.previous_weight, l.weight, static_cast<float>(alpha)) / total;
-                if (weight <= 0.0f)
-                {
-                    continue;
-                }
-                layer_weights = rest;
-                sample_layer(l, layer_weights);
-                for (std::size_t t = 0; t < count; ++t)
-                {
-                    weights[t] += layer_weights[t] * weight;
-                }
-            }
+            animation::blend_clip_weights(weight_samples, b.joint, b.rest, count, weights);
         }
 
         void apply(double alpha)
