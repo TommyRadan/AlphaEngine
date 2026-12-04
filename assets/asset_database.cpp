@@ -200,6 +200,10 @@ namespace assets
         {
             return "physics_material";
         }
+        if (ends_with(".navmesh"))
+        {
+            return "navmesh";
+        }
         struct claim
         {
             std::string_view extension;

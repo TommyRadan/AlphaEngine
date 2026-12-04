@@ -130,6 +130,27 @@ namespace runtime
          *        @c ALPHAENGINE_TRACE_OUT or @c --trace-out.
          */
         std::string trace_path;
+
+        /**
+         * @brief Where to write, as the run ends, the navigation mesh baked
+         *        (@c runtime::navigation::world::bake, assets/navmesh_data.hpp): a @c .navmesh file a
+         *        @c "navmesh" component's @c baked field names. With @ref frame_limit, the run ends after that many
+         *        frames, so a mesh built from colliders that come with assets still loading is baked whole. A run
+         *        with no navigation mesh to bake logs an error. Empty (the default) bakes none. Set from
+         *        @c diagnostics.bake_navmesh in settings.json, @c ALPHAENGINE_BAKE_NAVMESH or @c --bake-navmesh;
+         *        with the engine's physics only.
+         */
+        std::string bake_navmesh_path;
+
+        /**
+         * @brief Whether @ref bake_navmesh_path is checked instead of written: the run logs an error when the file
+         *        there is missing or differs from what the bake would write (a bake writes the same bytes for the
+         *        same scene and settings), so a check run with @c --fail-on-error fails on a baked mesh that is out
+         *        of date. Off by default. Set from @c diagnostics.bake_navmesh_check in settings.json,
+         *        @c ALPHAENGINE_BAKE_NAVMESH_CHECK or @c --bake-navmesh-check (a presence-only flag on the command
+         *        line).
+         */
+        bool bake_navmesh_check{false};
     };
 
     /**

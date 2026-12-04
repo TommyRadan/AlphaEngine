@@ -139,6 +139,12 @@ namespace assets::navmesh
         bool operator==(const tile_coordinate&) const = default;
     };
 
+    /** @brief The index of the tile @p x, @p z in a list of @p layout's tiles, row by row. */
+    inline std::size_t tile_index(const tiling& layout, int x, int z) noexcept
+    {
+        return static_cast<std::size_t>(z) * static_cast<std::size_t>(layout.tiles_x) + static_cast<std::size_t>(x);
+    }
+
     /** @brief @p point in Recast's coordinates: (x, z, -y). */
     inline std::array<float, 3> to_recast(const core::math::vec3& point) noexcept
     {
@@ -173,4 +179,17 @@ namespace assets::navmesh
                                                 const tiling& layout,
                                                 tile_coordinate tile,
                                                 std::string* error = nullptr);
+
+    /**
+     * @brief The signature of what @ref build_tile reads for each tile of
+     *        @p layout: a hash of the triangles that reach into the tile's
+     *        bounds grown by its border, and of the links that start there,
+     *        indexed by @ref tile_index. Two geometries with the same
+     *        signature for a tile build the same tile from the same
+     *        settings and layout, whatever order their triangles are in, so
+     *        a baked tile (assets/navmesh_data.hpp) is reused while its
+     *        signature holds.
+     */
+    ALPHA_API std::vector<std::uint64_t>
+    tile_signatures(const input_geometry& geometry, const build_settings& settings, const tiling& layout);
 } // namespace assets::navmesh

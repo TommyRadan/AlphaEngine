@@ -58,6 +58,8 @@ if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_assets PRIVATE
         navmesh_build.cpp
         navmesh_build.hpp
+        navmesh_data.cpp
+        navmesh_data.hpp
     )
 endif()
 

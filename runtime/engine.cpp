@@ -54,6 +54,7 @@
 #include <runtime/components/audio_source_component.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
+#include <assets/navmesh_data.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_settings.hpp>
 #include <runtime/physics/physics_world.hpp>
@@ -603,6 +604,8 @@ namespace runtime
         // Nothing runs a frame from here on; the systems go before the
         // subsystems they call into.
         m_engine_systems.clear();
+        // The navigation mesh is baked while its scene is still up.
+        bake_navmesh();
         // The saves in flight finish first: a write reaches its slot, and a
         // read is applied to the scenes, which are still up.
         saves->quit();
@@ -656,6 +659,52 @@ namespace runtime
 #endif
         m_quit_subscription.reset();
         events->quit();
+    }
+
+    void engine::bake_navmesh()
+    {
+        const std::string& path = settings->diagnostics.bake_navmesh_path;
+        if (path.empty())
+        {
+            return;
+        }
+#if ALPHA_WITH_PHYSICS
+        const std::optional<assets::navmesh::baked_mesh> baked = navigation->bake();
+        if (!baked)
+        {
+            LOG_ERR("--bake-navmesh: there is no navigation mesh to bake (no scene with a \"navmesh\" component)");
+            return;
+        }
+        const std::vector<std::byte> bytes = assets::navmesh::write_baked_mesh(*baked);
+        std::string error;
+        if (settings->diagnostics.bake_navmesh_check)
+        {
+            std::vector<std::byte> on_disk;
+            if (!core::os::read_file(core::os::utf8_path(path), on_disk, &error))
+            {
+                LOG_ERR("--bake-navmesh-check: %s is missing (%s); bake it with --bake-navmesh",
+                        path.c_str(),
+                        error.c_str());
+            }
+            else if (on_disk != bytes)
+            {
+                LOG_ERR("--bake-navmesh-check: %s is out of date; bake it again with --bake-navmesh", path.c_str());
+            }
+            else
+            {
+                LOG_INF("--bake-navmesh-check: %s is up to date (%zu tiles)", path.c_str(), baked->tiles.size());
+            }
+            return;
+        }
+        if (!core::os::write_file(core::os::utf8_path(path), bytes.data(), bytes.size(), &error))
+        {
+            LOG_ERR("--bake-navmesh: could not write %s: %s", path.c_str(), error.c_str());
+            return;
+        }
+        LOG_INF("--bake-navmesh: wrote %s (%zu tiles, %zu bytes)", path.c_str(), baked->tiles.size(), bytes.size());
+#else
+        LOG_ERR("--bake-navmesh: this build has no navigation (the engine's physics is off)");
+#endif
     }
 
     void engine::add_engine_systems()

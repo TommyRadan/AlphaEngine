@@ -31,6 +31,7 @@
 #include <assets/string_table.hpp>
 #include <assets/texture_decode.hpp>
 #if ALPHA_WITH_PHYSICS
+#include <assets/navmesh_data.hpp>
 #include <assets/physics_material.hpp>
 #endif
 #if ALPHA_WITH_AUDIO
@@ -263,6 +264,36 @@ namespace assets
             return true;
         }
 
+#if ALPHA_WITH_PHYSICS
+        // The baked navigation mesh at @p source, checked as it is read and
+        // shipped as it is; empty on failure. A mesh baked from a scene that
+        // is not among @p scenes is warned about.
+        std::vector<std::byte>
+        cook_navmesh(const std::filesystem::path& source, const std::string& label, const std::set<std::string>& scenes)
+        {
+            std::vector<std::byte> bytes;
+            std::string error;
+            if (!core::os::read_file(source, bytes, &error))
+            {
+                LOG_ERR("cook: could not read %s: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            const std::optional<navmesh::baked_mesh> baked = navmesh::read_baked_mesh(bytes, error);
+            if (!baked)
+            {
+                LOG_ERR("cook: %s is not a baked navigation mesh: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            if (!scenes.contains(baked->scene))
+            {
+                LOG_WRN("cook: %s was baked from the scene '%s', which the content does not have",
+                        label.c_str(),
+                        baked->scene.c_str());
+            }
+            return bytes;
+        }
+#endif
+
         // Whether assets of @p importer can name other assets in their bytes.
         bool can_reference(const std::string& importer)
         {
@@ -453,6 +484,14 @@ namespace assets
             }
             records.push_back(record);
         }
+        [[maybe_unused]] std::set<std::string> scenes;
+        for (const asset_record& record : records)
+        {
+            if (record.importer == "scene")
+            {
+                scenes.insert(record.path);
+            }
+        }
         // An engine or plugin asset the game overrides with its own
         // <prefix>/<path> is not cooked: the manifest gives it the
         // override's cooked file, and the VFS reads the override's source
@@ -493,7 +532,8 @@ namespace assets
             const std::string& label = record.path;
             try
             {
-                if (record.importer == "texture" || record.importer == "model" || record.importer == "strings")
+                if (record.importer == "texture" || record.importer == "model" || record.importer == "strings" ||
+                    (alpha::config::physics && record.importer == "navmesh"))
                 {
                     std::vector<std::byte> bytes;
                     std::string_view extension;
@@ -514,11 +554,19 @@ namespace assets
                         extension = ".amodel";
                         count = &report.models;
                     }
-                    else
+                    else if (record.importer == "strings")
                     {
                         bytes = cook_string_table(file, label);
                         extension = ".astr";
                         count = &report.string_tables;
+                    }
+                    else
+                    {
+#if ALPHA_WITH_PHYSICS
+                        bytes = cook_navmesh(file, label, scenes);
+#endif
+                        extension = ".anav";
+                        count = &report.navmeshes;
                     }
                     if (bytes.empty())
                     {
@@ -598,12 +646,14 @@ namespace assets
         {
             report.failed.emplace_back(asset_manifest_name);
         }
-        LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables and %zu other assets "
+        LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes "
+                "and %zu other assets "
                 "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
                 report.models,
                 report.audio,
                 report.string_tables,
+                report.navmeshes,
                 report.copied,
                 report.engine_assets.size(),
                 report.plugin_assets.size(),

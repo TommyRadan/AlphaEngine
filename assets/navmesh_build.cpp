@@ -86,6 +86,57 @@ namespace assets::navmesh
                 *error = reason;
             }
         }
+        // A tile's bounds on Recast's ground plane, grown by its border.
+        struct tile_rect
+        {
+            float min_x{0.0f};
+            float min_z{0.0f};
+            float max_x{0.0f};
+            float max_z{0.0f};
+        };
+
+        int border_cells(const build_settings& settings)
+        {
+            return static_cast<int>(std::ceil(settings.agent_radius / settings.cell_size)) + 3;
+        }
+
+        tile_rect grown_rect(const build_settings& settings, const tiling& layout, tile_coordinate tile)
+        {
+            const float border = static_cast<float>(border_cells(settings)) * settings.cell_size;
+            const float tile_min_x = layout.origin[0] + static_cast<float>(tile.x) * layout.tile_width;
+            const float tile_min_z = layout.origin[2] + static_cast<float>(tile.z) * layout.tile_width;
+            return tile_rect{tile_min_x - border,
+                             tile_min_z - border,
+                             tile_min_x + layout.tile_width + border,
+                             tile_min_z + layout.tile_width + border};
+        }
+
+        // Whether the box low..high on the ground plane reaches into @p rect,
+        // as build_tile decides which triangles it reads.
+        bool reaches(const tile_rect& rect, float low_x, float high_x, float low_z, float high_z)
+        {
+            return !(high_x < rect.min_x || low_x > rect.max_x || high_z < rect.min_z || low_z > rect.max_z);
+        }
+
+        std::uint64_t mix(std::uint64_t value)
+        {
+            value += 0x9e3779b97f4a7c15ull;
+            value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ull;
+            value = (value ^ (value >> 27)) * 0x94d049bb133111ebull;
+            return value ^ (value >> 31);
+        }
+
+        std::uint64_t hash_floats(const float* values, std::size_t count, std::uint64_t seed)
+        {
+            std::uint64_t hash = seed;
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                std::uint32_t bits = 0;
+                std::memcpy(&bits, &values[i], sizeof(bits));
+                hash = (hash ^ bits) * 1099511628211ull;
+            }
+            return mix(hash);
+        }
     } // namespace
 
     void input_geometry::add_triangle(const core::math::vec3& a, const core::math::vec3& b, const core::math::vec3& c)
@@ -195,7 +246,7 @@ namespace assets::navmesh
         config.mergeRegionArea = static_cast<int>(settings.region_merge_size * settings.region_merge_size);
         config.maxVertsPerPoly = DT_VERTS_PER_POLYGON;
         config.tileSize = std::max(settings.tile_size, 8);
-        config.borderSize = config.walkableRadius + 3;
+        config.borderSize = border_cells(settings);
         config.width = config.tileSize + config.borderSize * 2;
         config.height = config.tileSize + config.borderSize * 2;
         config.detailSampleDist =
@@ -204,16 +255,15 @@ namespace assets::navmesh
 
         // The tile's own bounds, then grown by the border, whose voxels let
         // the tile's edges match its neighbours'.
-        const float tile_min_x = layout.origin[0] + static_cast<float>(tile.x) * layout.tile_width;
-        const float tile_min_z = layout.origin[2] + static_cast<float>(tile.z) * layout.tile_width;
+        const tile_rect rect = grown_rect(settings, layout, tile);
         const std::array<float, 3> geometry_low = to_recast(layout.bounds.min);
         const std::array<float, 3> geometry_high = to_recast(layout.bounds.max);
-        config.bmin[0] = tile_min_x - static_cast<float>(config.borderSize) * config.cs;
+        config.bmin[0] = rect.min_x;
         config.bmin[1] = std::min(geometry_low[1], geometry_high[1]);
-        config.bmin[2] = tile_min_z - static_cast<float>(config.borderSize) * config.cs;
-        config.bmax[0] = tile_min_x + layout.tile_width + static_cast<float>(config.borderSize) * config.cs;
+        config.bmin[2] = rect.min_z;
+        config.bmax[0] = rect.max_x;
         config.bmax[1] = std::max(geometry_low[1], geometry_high[1]);
-        config.bmax[2] = tile_min_z + layout.tile_width + static_cast<float>(config.borderSize) * config.cs;
+        config.bmax[2] = rect.max_z;
 
         // The triangles that reach into the tile's bounds, in Recast's
         // coordinates.
@@ -236,7 +286,7 @@ namespace assets::navmesh
                 low_z = corner == 0 ? z : std::min(low_z, z);
                 high_z = corner == 0 ? z : std::max(high_z, z);
             }
-            if (high_x < config.bmin[0] || low_x > config.bmax[0] || high_z < config.bmin[2] || low_z > config.bmax[2])
+            if (!reaches(rect, low_x, high_x, low_z, high_z))
             {
                 continue;
             }
@@ -415,5 +465,62 @@ namespace assets::navmesh
         std::memcpy(tile_data.data(), data, tile_data.size());
         dtFree(data);
         return tile_data;
+    }
+
+    std::vector<std::uint64_t>
+    tile_signatures(const input_geometry& geometry, const build_settings& settings, const tiling& layout)
+    {
+        std::vector<std::uint64_t> signatures(
+            static_cast<std::size_t>(std::max(layout.tiles_x, 0) * std::max(layout.tiles_z, 0)), 0);
+        if (signatures.empty() || layout.tile_width <= 0.0f)
+        {
+            return signatures;
+        }
+        // Each item adds its hash to every tile whose grown bounds it reaches;
+        // a sum does not depend on the order of the items.
+        const auto add = [&](std::uint64_t hash, float low_x, float high_x, float low_z, float high_z)
+        {
+            const float border = static_cast<float>(border_cells(settings)) * settings.cell_size;
+            const auto column = [&](float value, float origin)
+            { return static_cast<int>(std::floor((value - origin) / layout.tile_width)); };
+            // One tile wider than the grown bounds reach, then the exact test.
+            const int first_x = std::max(column(low_x - border, layout.origin[0]) - 1, 0);
+            const int last_x = std::min(column(high_x + border, layout.origin[0]) + 1, layout.tiles_x - 1);
+            const int first_z = std::max(column(low_z - border, layout.origin[2]) - 1, 0);
+            const int last_z = std::min(column(high_z + border, layout.origin[2]) + 1, layout.tiles_z - 1);
+            for (int z = first_z; z <= last_z; ++z)
+            {
+                for (int x = first_x; x <= last_x; ++x)
+                {
+                    if (reaches(grown_rect(settings, layout, tile_coordinate{x, z}), low_x, high_x, low_z, high_z))
+                    {
+                        signatures[tile_index(layout, x, z)] += hash;
+                    }
+                }
+            }
+        };
+        for (std::size_t i = 0; i + 2 < geometry.indices.size(); i += 3)
+        {
+            std::array<float, 9> corners{};
+            for (std::size_t corner = 0; corner < 3; ++corner)
+            {
+                const std::array<float, 3> point = to_recast(geometry.vertices[geometry.indices[i + corner]]);
+                std::copy(point.begin(), point.end(), corners.begin() + static_cast<std::ptrdiff_t>(corner * 3));
+            }
+            add(hash_floats(corners.data(), corners.size(), 14695981039346656037ull),
+                std::min({corners[0], corners[3], corners[6]}),
+                std::max({corners[0], corners[3], corners[6]}),
+                std::min({corners[2], corners[5], corners[8]}),
+                std::max({corners[2], corners[5], corners[8]}));
+        }
+        for (const off_mesh_link& link : geometry.links)
+        {
+            const std::array<float, 3> start = to_recast(link.start);
+            const std::array<float, 3> end = to_recast(link.end);
+            const std::array<float, 8> values = {
+                start[0], start[1], start[2], end[0], end[1], end[2], link.radius, link.bidirectional ? 1.0f : 0.0f};
+            add(hash_floats(values.data(), values.size(), 1099511628211ull), start[0], start[0], start[2], start[2]);
+        }
+        return signatures;
     }
 } // namespace assets::navmesh

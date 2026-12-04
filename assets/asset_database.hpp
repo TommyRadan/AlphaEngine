@@ -127,7 +127,8 @@ namespace assets
      * @c physics_material (.physmat.json, assets/physics_material.hpp),
      * @c script (.lua),
      * @c audio (.wav .ogg .opus .mp3 .flac), @c font (.ttf .otf), @c shader
-     * (.hlsl .hlsli).
+     * (.hlsl .hlsli), @c navmesh (.navmesh, a baked navigation mesh,
+     * assets/navmesh_data.hpp).
      */
     ALPHA_API std::string importer_for(std::string_view file_name);
 

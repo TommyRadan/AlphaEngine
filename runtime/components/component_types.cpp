@@ -1105,6 +1105,33 @@ namespace
         add_navmesh_field(navmesh, "cell_size", &build_settings::cell_size);
         add_navmesh_field(navmesh, "cell_height", &build_settings::cell_height);
         add_navmesh_field(navmesh, "tile_size", &build_settings::tile_size);
+        navmesh
+            .field(
+                "baked",
+                &runtime::navmesh_component::baked,
+                &runtime::navmesh_component::set_baked,
+                [](const std::shared_ptr<const runtime::baked_navmesh>& baked)
+                { return baked != nullptr ? baked->path : std::string{}; },
+                [](const std::string& reference, const runtime::engine_services* services)
+                    -> std::optional<std::shared_ptr<const runtime::baked_navmesh>>
+                {
+                    if (reference.empty())
+                    {
+                        return std::shared_ptr<const runtime::baked_navmesh>{};
+                    }
+                    std::string error;
+                    std::shared_ptr<const runtime::baked_navmesh> baked = runtime::load_baked_navmesh(
+                        reference, services != nullptr ? services->asset_database : nullptr, &error);
+                    if (baked == nullptr)
+                    {
+                        LOG_WRN("runtime::navmesh_component: baked mesh '%s' was not read (%s); the mesh is built",
+                                reference.c_str(),
+                                error.c_str());
+                        return std::nullopt;
+                    }
+                    return baked;
+                })
+            .asset("navmesh");
 
         using agent = runtime::nav_agent_component;
         registry.register_component<agent>("nav_agent")
