@@ -1065,6 +1065,16 @@ jobs:
           # ImGui hides a new window on its first frame, so the frames drawn
           # are one fewer than the frames seen.
           grep -qE 'Consumer tool drew [1-9][0-9]* ImGui frames through the overlay' consumer-tool.log
+          # The tool opts in to projects whose game modules its executable
+          # lacks, as an editor does: on the native game's project it skips
+          # consumer_native with a warning, not an error, and starts.
+          ${{ matrix.launcher }} "${directory}/alpha_consumer_tool${suffix}" ${{ matrix.run_args }} \
+            --project build-consumer/bin/native_game \
+            --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee consumer-tool-native.log
+          grep -q "\[WRN\].*Project 'Consumer native game' names game modules this executable does not have, which it skips: consumer_native" consumer-tool-native.log
+          grep -q "Consumer tool on project 'Consumer native game' (command line" consumer-tool-native.log
+          grep -q "Consumer tool: the application skipped the project's game module 'consumer_native'" consumer-tool-native.log
+          grep -q 'Consumer tool saw 60 frames in play mode' consumer-tool-native.log
 
       # A game links nothing of a feature its engine leaves out: no such
       # symbol is in its executable (or in the shared engine it loads).
