@@ -1596,6 +1596,45 @@ namespace runtime
         }
     } // namespace
 
+    std::string save_object_fields(const type_info& type, const void* object, const engine_services* services)
+    {
+        const type_registry& registry = default_type_registry();
+        const assets::asset_database* database = database_of(services);
+        json fields = json::object();
+        auto save_one = [&](const field_info& field)
+        {
+            if (field.has_value() && field.applies_to(object))
+            {
+                fields[field.name] = encode_value(registry, field.get(object), &field, database);
+            }
+        };
+        for (const field_info& field : type.fields)
+        {
+            save_one(field);
+        }
+        for (const field_info& field : type.extra_fields(object))
+        {
+            save_one(field);
+        }
+        return fields.dump(-1, ' ', false, json::error_handler_t::replace);
+    }
+
+    bool load_object_fields(const type_info& type,
+                            void* object,
+                            std::string_view fields,
+                            const engine_services* services,
+                            std::string_view where)
+    {
+        const json parsed = json::parse(fields, nullptr, false);
+        if (parsed.is_discarded() || !parsed.is_object())
+        {
+            LOG_WRN("%.*s: the fields are no JSON object; not applied", static_cast<int>(where.size()), where.data());
+            return false;
+        }
+        load_state state{default_type_registry(), services};
+        return apply_fields(state, std::string{where}, type, object, parsed);
+    }
+
     scene_document::scene_document()
     {
         json document = json::object();

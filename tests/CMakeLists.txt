@@ -90,6 +90,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/view_history_tests.cpp
     rendering_engine/view_list_tests.cpp
     runtime/game_module_tests.cpp
+    runtime/module_objects_tests.cpp
     runtime/module_state_tests.cpp
     runtime/node_handle_tests.cpp
     runtime/prefab_tests.cpp

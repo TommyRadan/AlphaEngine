@@ -103,6 +103,29 @@ namespace runtime
         behavior* add(node& owner, std::unique_ptr<behavior> logic);
 
         /**
+         * @brief Puts @p logic, which is not attached anywhere yet, at
+         *        @p index among the behaviours this component holds (at the
+         *        end past it), attaches it to @p owner and enables it on an
+         *        effectively active node, as @ref add does. With @p started
+         *        it counts as started already, so its @c on_start does not
+         *        run: a behaviour that replaces one which ran it (a game
+         *        module library's, rebuilt and reloaded). Returns it, or
+         *        @c nullptr for a null @p logic.
+         *
+         * Not from inside a hook: the behaviours after @p index shift.
+         */
+        behavior* insert(node& owner, std::size_t index, std::unique_ptr<behavior> logic, bool started = false);
+
+        /**
+         * @brief Disables and destroys the behaviour at @p index, as
+         *        @ref on_destroy does each one, and drops it; the later ones
+         *        move up. No-op past the end.
+         *
+         * Not from inside a hook: the behaviours after @p index shift.
+         */
+        void remove(std::size_t index);
+
+        /**
          * @brief A component carrying a copy of each of this one's
          *        behaviours, for @c scene::clone.
          *
