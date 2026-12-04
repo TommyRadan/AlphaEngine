@@ -11,6 +11,7 @@
 #include <concepts>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include <core/export.hpp>
@@ -94,6 +95,23 @@ namespace runtime
             return m_proxy;
         }
 
+        /**
+         * @brief The key of the text a label shows in the current locale
+         *        (runtime/localization.hpp), which the label follows when the
+         *        locale changes; empty for a label whose text is set as it
+         *        is. Setting it does not set the text: the code that sets it
+         *        calls @c runtime::apply_text_key.
+         */
+        void set_text_key(std::string key)
+        {
+            m_text_key = std::move(key);
+        }
+
+        const std::string& text_key() const noexcept
+        {
+            return m_text_key;
+        }
+
     private:
         void create_proxy();
         void destroy_proxy();
@@ -106,5 +124,8 @@ namespace runtime
 
         // The element's revision the proxy was last written from.
         uint64_t m_captured_revision{0};
+
+        // The localised text a label shows; empty for none.
+        std::string m_text_key;
     };
 } // namespace runtime

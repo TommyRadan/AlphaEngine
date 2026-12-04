@@ -86,6 +86,7 @@ namespace runtime
 {
     struct save_games;
     struct script_host;
+    class localization;
 } // namespace runtime
 namespace runtime::physics
 {
@@ -279,6 +280,9 @@ namespace runtime
         // Save games over the scenes, written and read on the I/O thread;
         // their slots are under the user's preference directory.
         std::unique_ptr<runtime::save_games> saves;
+        // The game's string tables and the locale shown; its labels with a
+        // text key follow a change of locale in every scene above.
+        std::unique_ptr<runtime::localization> localization;
 
     private:
         // Adds the engine's own systems (see tick) to the scheduler.
