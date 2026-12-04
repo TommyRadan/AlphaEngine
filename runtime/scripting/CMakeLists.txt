@@ -7,6 +7,7 @@ target_sources(alpha_world PRIVATE
     debug_protocol.cpp
     debug_protocol.hpp
     event_bindings.cpp
+    localization_bindings.cpp
     lua_behavior.cpp
     lua_behavior.hpp
     lua_state.hpp

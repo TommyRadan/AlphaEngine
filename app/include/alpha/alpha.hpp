@@ -22,6 +22,7 @@
  * - alpha/assets.hpp — mesh data and generators, images, the asset cache
  * - alpha/rendering.hpp — the renderer, materials, lights, cameras, fog, renderables
  * - alpha/ui.hpp — panels, labels and the window
+ * - alpha/localization.hpp — string tables, the locale and text looked up by key
  * - alpha/render_passes.hpp — render passes of a game's own
  * - alpha/debug_draw.hpp — immediate-mode debug geometry
  * - alpha/scripting.hpp — Lua behaviours (with @c ALPHA_WITH_SCRIPTING)
@@ -65,6 +66,7 @@
 #include <alpha/debug_draw.hpp>
 #include <alpha/deprecated.hpp>
 #include <alpha/input.hpp>
+#include <alpha/localization.hpp>
 #include <alpha/log.hpp>
 #include <alpha/math.hpp>
 #include <alpha/module.hpp>
