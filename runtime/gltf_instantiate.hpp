@@ -30,7 +30,8 @@ namespace runtime
      * Each node takes the glTF node's name and local TRS. A node with one
      * primitive carries the @ref mesh_component itself; a node with several
      * gets one child node per primitive (named @c "<node>/primitive<k>"),
-     * since a node holds at most one component of a type. Primitives draw
+     * since a node holds at most one component of a type. A primitive with
+     * morph targets starts at its glTF node's default weights. Primitives draw
      * their uploaded mesh (@c gltf_model::meshes) with
      * @c gltf_model::materials of their material, or the model's
      * @c gltf_model::default_material when they name none.
@@ -56,7 +57,8 @@ namespace runtime
      * joint per glTF node (its bind pose the node's TRS) carrying one skin
      * per glTF skin, with one clip per glTF animation. Every spawned node
      * is bound to its joint (a root through the same +90 degree turn),
-     * every skinned mesh node to its skin, and the first clip, if any, is
+     * every skinned mesh node to its skin, every mesh with morph targets to
+     * its node's joint for the clips' weights, and the first clip, if any, is
      * started looping — call @c stop() or @c play() on the component to
      * change that. The animator is disabled along with that root node.
      *

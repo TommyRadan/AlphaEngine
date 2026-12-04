@@ -100,6 +100,7 @@ target_sources(alpha_tests PRIVATE
     runtime/game_module_tests.cpp
     runtime/module_objects_tests.cpp
     runtime/module_state_tests.cpp
+    runtime/morph_weights_tests.cpp
     runtime/node_handle_tests.cpp
     runtime/prefab_tests.cpp
     runtime/scene_guid_reference_tests.cpp
