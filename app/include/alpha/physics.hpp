@@ -3,7 +3,8 @@
 
 /**
  * @file physics.hpp
- * @brief Rigid bodies: the rigid-body and collider components and the physics world's queries.
+ * @brief Rigid bodies and characters: the rigid-body, collider and character controller components and the
+ *        physics world's queries.
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -19,6 +20,7 @@
 #error "<alpha/physics.hpp>: this build of the engine has no physics (ALPHAENGINE_WITH_PHYSICS is off)"
 #endif
 
+#include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/physics/physics_events.hpp>
@@ -26,6 +28,7 @@
 
 namespace alpha
 {
+    using runtime::character_controller_component;
     using runtime::collider_component;
     using runtime::rigidbody_component;
     /// The physics world, its queries and events, and the body and collider settings.

@@ -31,6 +31,7 @@
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
+#include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -299,6 +300,7 @@ TEST_CASE("reflection: every built-in component type is registered under its sce
         {"animator", typeid(runtime::animator_component)},
         {"rigidbody", typeid(runtime::rigidbody_component)},
         {"collider", typeid(runtime::collider_component)},
+        {"character_controller", typeid(runtime::character_controller_component)},
         {"audio_source", typeid(runtime::audio_source_component)},
         {"audio_listener", typeid(runtime::audio_listener_component)},
         {"lua_behavior", typeid(runtime::lua_behavior)},
@@ -426,6 +428,21 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
          {
              n.add_component(runtime::collider_component::convex_hull(
                  {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f / 3.0f}}));
+         }},
+        {"character controller",
+         [](runtime::node& n)
+         {
+             runtime::physics::character_settings settings;
+             settings.radius = 0.4f;
+             settings.height = 2.0f;
+             settings.max_slope_angle = 30.0f;
+             settings.step_height = 0.25f;
+             settings.stick_to_floor = 0.75f;
+             settings.mass = 90.0f;
+             settings.push_strength = 250.0f;
+             settings.gravity_scale = 1.5f;
+             settings.layer = 4;
+             n.add_component(runtime::character_controller_component{settings});
          }},
         {"stereo audio source",
          [](runtime::node& n)
