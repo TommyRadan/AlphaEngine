@@ -29,7 +29,9 @@
  * its @c on_enable does run, as the library's code may register what its
  * old instance let go of. A restored component joins the end of its node's
  * component order; a restored behaviour takes its old place among the
- * node's behaviours.
+ * node's behaviours. Each scene's pools of the library's own types, which
+ * the library's code made (@c component_store::drop_pools), go with the
+ * objects.
  */
 
 #pragma once
