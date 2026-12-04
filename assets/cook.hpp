@@ -32,6 +32,8 @@
  *   build without the engine's audio, it is copied as it is. The engine's
  *   mixer reads the cooked file for the source's path and streams a long
  *   one (core/audio/audio.hpp);
+ * - every **string table** (@c .strings.json) in its cooked form,
+ *   @c cooked/<guid>.astr (assets/string_table.hpp), checked as it is read;
  * - every other asset (scenes, prefabs, scripts, fonts, shaders, audio
  *   left in its source format) as a copy at its own path;
  * - an asset manifest, @c asset_manifest.json, listing every asset by GUID
@@ -93,10 +95,11 @@ namespace assets
         std::size_t models{0};
         /** @brief Audio assets encoded to the format their meta names. */
         std::size_t audio{0};
+        std::size_t string_tables{0};
         std::size_t copied{0};
-        /** @brief The engine's assets the cook kept (counted in the four above too), in path order. */
+        /** @brief The engine's assets the cook kept (counted in the five above too), in path order. */
         std::vector<std::string> engine_assets;
-        /** @brief The plugins' assets the cook kept (counted in the four above too), in path order. */
+        /** @brief The plugins' assets the cook kept (counted in the five above too), in path order. */
         std::vector<std::string> plugin_assets;
         /** @brief Source paths that could not be cooked, each with its reason logged. */
         std::vector<std::string> failed;

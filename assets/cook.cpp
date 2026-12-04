@@ -28,6 +28,7 @@
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
 #include <assets/mesh_optimize.hpp>
+#include <assets/string_table.hpp>
 #include <assets/texture_decode.hpp>
 #if ALPHA_WITH_AUDIO
 #include <assets/audio_encode.hpp>
@@ -209,6 +210,25 @@ namespace assets
                     format.c_str());
             return std::nullopt;
 #endif
+        }
+
+        // The string table at @p source in its cooked form; empty on failure.
+        std::vector<std::byte> cook_string_table(const std::filesystem::path& source, const std::string& label)
+        {
+            std::vector<std::byte> bytes;
+            std::string error;
+            if (!core::os::read_file(source, bytes, &error))
+            {
+                LOG_ERR("cook: could not read %s: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            const std::optional<string_table> table = read_string_table(bytes, error);
+            if (!table)
+            {
+                LOG_ERR("cook: %s is not a string table: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            return write_cooked_string_table(*table);
         }
 
         // Whether assets of @p importer can name other assets in their bytes.
@@ -441,30 +461,47 @@ namespace assets
             const std::string& label = record.path;
             try
             {
-                if (record.importer == "texture" || record.importer == "model")
+                if (record.importer == "texture" || record.importer == "model" || record.importer == "strings")
                 {
-                    const bool texture = record.importer == "texture";
-                    const std::vector<std::byte> bytes =
-                        texture ? cook_texture(file, label, record.settings)
-                                : cook_model(file,
-                                             from != nullptr ? from->root : source_root,
-                                             from != nullptr ? std::string_view{from->prefix} : std::string_view{},
-                                             label,
-                                             record.settings);
+                    std::vector<std::byte> bytes;
+                    std::string_view extension;
+                    std::size_t* count = nullptr;
+                    if (record.importer == "texture")
+                    {
+                        bytes = cook_texture(file, label, record.settings);
+                        extension = ".ktx2";
+                        count = &report.textures;
+                    }
+                    else if (record.importer == "model")
+                    {
+                        bytes = cook_model(file,
+                                           from != nullptr ? from->root : source_root,
+                                           from != nullptr ? std::string_view{from->prefix} : std::string_view{},
+                                           label,
+                                           record.settings);
+                        extension = ".amodel";
+                        count = &report.models;
+                    }
+                    else
+                    {
+                        bytes = cook_string_table(file, label);
+                        extension = ".astr";
+                        count = &report.string_tables;
+                    }
                     if (bytes.empty())
                     {
                         report.failed.push_back(record.path);
                         continue;
                     }
-                    const std::string cooked = std::string{k_cooked_directory} + "/" + record.guid.to_string() +
-                                               (texture ? ".ktx2" : ".amodel");
+                    const std::string cooked =
+                        std::string{k_cooked_directory} + "/" + record.guid.to_string() + std::string{extension};
                     if (!write_bytes(output_root / core::os::utf8_path(cooked), bytes.data(), bytes.size()))
                     {
                         report.failed.push_back(record.path);
                         continue;
                     }
                     record.cooked = cooked;
-                    ++(texture ? report.textures : report.models);
+                    ++*count;
                 }
                 else if (std::optional<cooked_audio> audio =
                              record.importer == "audio" ? cook_audio(file, label, record.settings) : std::nullopt;
@@ -524,11 +561,12 @@ namespace assets
         {
             report.failed.emplace_back(asset_manifest_name);
         }
-        LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips and %zu other assets (%zu of them the "
-                "engine's, %zu the plugins') from %s into %s%s",
+        LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables and %zu other assets "
+                "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
                 report.models,
                 report.audio,
+                report.string_tables,
                 report.copied,
                 report.engine_assets.size(),
                 report.plugin_assets.size(),
