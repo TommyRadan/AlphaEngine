@@ -43,14 +43,16 @@
  * taken out (their @c on_disable and @c on_destroy: a system's
  * registration, a listener's subscription, a render pass they added) and
  * take it again as they come back (@c on_enable). Before the old build is
- * unloaded, the reload looks for what still holds its code (a render pass,
- * a material or a mesh source of its types; @c runtime::code_left_in_image)
- * and, finding any, keeps the old build loaded and running and logs what
- * was left: a bootstrap that registers a render pass directly makes its
- * library one that is not reloaded. A @c std::function or a plain callback
- * cannot be looked into, so one the library's code hands out must go with
- * the objects that hold it. A build that cannot be loaded or is refused
- * leaves the old one running too.
+ * unloaded, the reload looks for what still holds its code (an event
+ * listener, a system, a render pass, a material or a mesh source of its
+ * code; @c runtime::code_left_in_image lists what is looked into) and,
+ * finding any, refuses the reload: the objects go back into the build that
+ * is still loaded, which keeps running, and the reload says what held it.
+ * A bootstrap that subscribes, adds a system or a render pass directly
+ * makes its library one whose reloads are refused. A callback handed where
+ * nothing can be looked into (an asset or I/O completion, a job) must go
+ * with the objects that hold it. A build that cannot be loaded or is
+ * refused leaves the old one running too.
  */
 
 #pragma once
@@ -191,8 +193,7 @@ namespace app
          * @return false, with the reason in @p error, and the game running
          *         on as it was:
          *         - when something still holds the old build's code once its
-         *           objects are out (@c runtime::code_left_in_image: a render
-         *           pass, a material or a mesh source of its types): the old
+         *           objects are out (@c runtime::code_left_in_image): the old
          *           build is not unloaded, and its objects are put back;
          *         - when the new build cannot be loaded or is refused: the old
          *           build is loaded again and its objects put back.
