@@ -65,6 +65,7 @@ namespace rendering_engine
             {
                 // The slot's previous proxy is gone; its resources go with it.
                 release(device, resources);
+                m_morphs.release_slot(device, handle.index);
                 resources = proxy_resources{};
                 resources.generation = handle.generation;
             }
@@ -161,6 +162,17 @@ namespace rendering_engine
                 // A mirroring placement draws with the clockwise-front-face
                 // variant.
                 item.mirrored = proxy.mirrored;
+                // Geometry with morph targets draws its morphed stream while
+                // a weight moves one; that stream starts at its first vertex.
+                if (geometry->morph_target_count > 0)
+                {
+                    if (const gpu::buffer morphed = m_morphs.prepare(device, slot, handle.generation, proxy);
+                        morphed.valid())
+                    {
+                        item.vertex_buffer = morphed;
+                        item.vertex_offset = 0;
+                    }
+                }
                 if (skinned)
                 {
                     // Its placement, and where its palettes land in this
@@ -190,6 +202,13 @@ namespace rendering_engine
             advance_history(*world.mesh(world.mesh_at(position)));
         }
 
+        // The morphed streams' weights and dispatches; a failure leaves the
+        // streams to be written next frame.
+        if (!m_morphs.upload(device))
+        {
+            LOG_WRN("morph targets: the morph pass could not be set up this frame");
+        }
+
         // Every mesh draw reads its record through the one draw-data group;
         // without it nothing can be drawn this frame.
         const bool uploaded = upload_draw_data(device);
@@ -216,6 +235,7 @@ namespace rendering_engine
             {
                 release(device, resources);
                 resources = proxy_resources{};
+                m_morphs.release_slot(device, static_cast<uint32_t>(index));
             }
         }
     }
@@ -437,8 +457,14 @@ namespace rendering_engine
         return m_draw_group.valid();
     }
 
+    void mesh_draw_builder::record_morphs(gpu::command_encoder& encoder)
+    {
+        m_morphs.record(encoder);
+    }
+
     void mesh_draw_builder::release(gpu::device& device)
     {
+        m_morphs.release(device);
         for (proxy_resources& resources : m_resources)
         {
             release(device, resources);

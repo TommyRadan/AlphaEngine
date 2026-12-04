@@ -632,6 +632,9 @@ void rendering_engine::renderer::render()
     }
     auto encoder = gpu.create_command_encoder();
     m_gpu_profiler.begin_frame(*encoder);
+    // The morphed meshes' vertex streams, written before any view draws
+    // them (and skins them, in the passes' vertex stages).
+    m_mesh_draws.record_morphs(*encoder);
     frame_context presenting{};
     bool has_presenting = false;
     std::vector<gpu::render_target> written_outputs;

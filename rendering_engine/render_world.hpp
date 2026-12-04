@@ -127,6 +127,12 @@ namespace rendering_engine
         void set_mesh_joints(mesh_proxy_handle mesh, std::span<const core::math::mat4> joints);
 
         /**
+         * @brief Replaces the weights @p mesh's morph targets are blended
+         *        with (see @ref mesh_proxy::morph_weights).
+         */
+        void set_mesh_morph_weights(mesh_proxy_handle mesh, std::span<const float> weights);
+
+        /**
          * @brief Captures an instance source's records and draw arguments
          *        into @p mesh's instance snapshot.
          *

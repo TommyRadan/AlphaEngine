@@ -3,10 +3,12 @@
 
 #include <rendering_engine/resources/mesh_asset.hpp>
 
+#include <array>
 #include <optional>
 #include <utility>
 
 #include <assets/mesh_data.hpp>
+#include <assets/morph_targets.hpp>
 #include <assets/skin_bounds.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -33,6 +35,39 @@ namespace rendering_engine
         {
             m_device->destroy(vertex_buffer);
         }
+        if (morph_offsets.valid())
+        {
+            m_device->destroy(morph_offsets);
+        }
+    }
+
+    std::vector<float> pack_morph_offsets(const assets::mesh_data& data)
+    {
+        std::vector<float> offsets;
+        if (!assets::morphable(data))
+        {
+            return offsets;
+        }
+        const std::size_t vertex_count = data.vertex_bytes.size() / data.vertex_stride;
+        offsets.assign(data.morph_targets.size() * vertex_count * mesh_asset::morph_offset_floats, 0.0f);
+        for (std::size_t t = 0; t < data.morph_targets.size(); ++t)
+        {
+            const assets::morph_target& target = data.morph_targets[t];
+            const std::array<const std::vector<core::math::vec3>*, 3> channels{
+                &target.positions, &target.normals, &target.tangents};
+            for (std::size_t c = 0; c < channels.size(); ++c)
+            {
+                const std::vector<core::math::vec3>& channel = *channels[c];
+                for (std::size_t v = 0; v < channel.size(); ++v)
+                {
+                    float* out = offsets.data() + (t * vertex_count + v) * mesh_asset::morph_offset_floats + c * 3;
+                    out[0] = channel[v].x;
+                    out[1] = channel[v].y;
+                    out[2] = channel[v].z;
+                }
+            }
+        }
+        return offsets;
     }
 
     std::shared_ptr<mesh_asset> upload_mesh(gpu::device& device,
@@ -70,9 +105,44 @@ namespace rendering_engine
         // boxes bound it under any palette.
         asset->joint_bounds = assets::compute_joint_bounds(data);
 
+        // Morph targets move the vertices too: every box grows by their
+        // reach, so neither culling nor a skinned box clips the morphed mesh.
+        const bool morphed = assets::morphable(data);
+        if (morphed)
+        {
+            if (const std::optional<core::math::aabb> extent = assets::morph_position_extent(data); extent.has_value())
+            {
+                asset->bounds.min += extent->min;
+                asset->bounds.max += extent->max;
+                for (std::optional<core::math::aabb>& joint : asset->joint_bounds)
+                {
+                    if (joint.has_value())
+                    {
+                        joint->min += extent->min;
+                        joint->max += extent->max;
+                    }
+                }
+            }
+            const std::vector<float> offsets = pack_morph_offsets(data);
+            gpu::buffer_descriptor offsets_descriptor{};
+            offsets_descriptor.size = offsets.size() * sizeof(float);
+            offsets_descriptor.usage = gpu::buffer_usage_storage;
+            offsets_descriptor.initial_data = offsets.data();
+            asset->morph_offsets = device.create_buffer(offsets_descriptor);
+            if (asset->morph_offsets.valid())
+            {
+                asset->morph_target_count = static_cast<uint32_t>(data.morph_targets.size());
+                for (const assets::morph_target& target : data.morph_targets)
+                {
+                    asset->morph_target_names.push_back(target.name);
+                }
+            }
+        }
+
         // Indexed geometry goes into the arena when there is one: its draw
-        // addresses it by base vertex and first index.
-        if (arena != nullptr && !data.indices.empty())
+        // addresses it by base vertex and first index. Morphed geometry keeps
+        // buffers of its own, which the morph pass reads as storage.
+        if (arena != nullptr && !data.indices.empty() && !morphed)
         {
             const std::optional<mesh_arena_allocation> placed = arena->place(data.vertex_bytes.data(),
                                                                              data.vertex_bytes.size(),
@@ -99,7 +169,8 @@ namespace rendering_engine
 
         gpu::buffer_descriptor vertex_descriptor{};
         vertex_descriptor.size = data.vertex_bytes.size();
-        vertex_descriptor.usage = gpu::buffer_usage_vertex;
+        vertex_descriptor.usage =
+            morphed ? gpu::buffer_usage_vertex | gpu::buffer_usage_storage : gpu::buffer_usage_vertex;
         vertex_descriptor.initial_data = data.vertex_bytes.data();
         asset->vertex_buffer = device.create_buffer(vertex_descriptor);
 
