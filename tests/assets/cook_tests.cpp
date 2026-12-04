@@ -433,6 +433,7 @@ TEST_CASE("cook: an asset that does not cook is reported, and the rest still coo
     tests::temporary_directory source;
     source.write_file("broken.png", "not a png");
     source.write_file("scripts/ok.lua", "return {}");
+    source.write_file("anims/hero.animgraph.json", "{}");
     tests::temporary_directory output;
     assets::cook_report report;
     {
@@ -441,8 +442,9 @@ TEST_CASE("cook: an asset that does not cook is reported, and the rest still coo
     }
     CHECK_FALSE(report.ok());
     CHECK(report.failed == std::vector<std::string>{"broken.png"});
-    CHECK(report.copied == 1);
+    CHECK(report.copied == 2);
     CHECK(std::filesystem::exists(output.path() / "scripts/ok.lua"));
+    CHECK(std::filesystem::exists(output.path() / "anims/hero.animgraph.json"));
     CHECK(std::filesystem::exists(output.path() / assets::asset_manifest_name));
 
     assets::cook_report missing;
