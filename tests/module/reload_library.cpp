@@ -1,27 +1,29 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// A game module library built four times, as a game's module rebuilt
+// A game module library built five times, as a game's module rebuilt
 // between runs of a reload (tests/app/module_libraries_tests.cpp):
 // RELOAD_BUILD 1 and 2 differ in what the behaviour's update does, and 3
 // in the kind of its field. Its module spawns a node with the behaviour and
 // a component, both registered by name; build 4 also gives a node a mesh
 // source of its own type in an engine component, which nothing takes out,
-// so a reload of it is refused.
+// so a reload of it is refused, and build 5 subscribes a listener of its
+// own straight on the engine's event bus, which refuses a reload too.
 
 #include <memory>
 
 #include <alpha/components.hpp>
+#include <alpha/input.hpp>
 #include <alpha/module.hpp>
 #include <alpha/rendering.hpp>
 #include <runtime/reflection.hpp>
 
 #ifndef RELOAD_BUILD
-#error "RELOAD_BUILD names the build: 1, 2, 3 or 4"
+#error "RELOAD_BUILD names the build: 1 to 5"
 #endif
 
-// What the counter adds per update: build 4 counts as build 1 does.
-#if RELOAD_BUILD == 4
+// What the counter adds per update: builds 4 and 5 count as build 1 does.
+#if RELOAD_BUILD >= 4
 #define RELOAD_STEP 1
 #else
 #define RELOAD_STEP RELOAD_BUILD
@@ -73,6 +75,13 @@ GAME_MODULE(test_reload)
     alpha::node& node = scene.create_node(alpha::string_id{"test_reload_node"});
     alpha::add_behavior<reloadable_counter>(node);
     node.add_component(reloadable_marker{5});
+#if RELOAD_BUILD == 5
+    // Subscribed for the rest of the run: nothing of the module's holds it.
+    if (services.events != nullptr)
+    {
+        services.events->subscribe<alpha::key_down>([](const alpha::key_down& event) { (void)event; }).release();
+    }
+#endif
 #if RELOAD_BUILD == 4
     alpha::node& leftover = scene.create_node(alpha::string_id{"test_reload_leftover"});
     leftover.add_component(alpha::renderable_component{std::make_unique<reloadable_source>()});
