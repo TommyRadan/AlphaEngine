@@ -112,6 +112,23 @@ namespace rendering_engine
         // proxy's box under its current palette is derived; empty otherwise.
         std::vector<std::optional<core::math::aabb>> joint_bounds;
 
+        // For geometry with morph targets (@c assets::morphable), the
+        // targets' offsets the morph pass blends (morph_deformer.hpp): per
+        // target, per vertex, the position, normal and tangent offsets as
+        // nine floats (@ref morph_offset_floats), target after target. The
+        // vertex buffer is then a buffer of the asset's own, readable as
+        // storage, and @ref bounds and @ref joint_bounds hold the geometry
+        // for any weights from 0 to 1 (@c assets::morph_position_extent).
+        // Invalid, with no targets, for any other geometry.
+        gpu::buffer morph_offsets{};
+        uint32_t morph_target_count{0};
+
+        // The targets' names, in target order (empty for an unnamed one).
+        std::vector<std::string> morph_target_names;
+
+        // Floats per vertex per target in @ref morph_offsets.
+        static constexpr uint32_t morph_offset_floats = 9;
+
         // The structural key @ref asset_cache::get_or_create_mesh cached the
         // asset under, or empty for one made outside the cache. It names the
         // geometry beyond this process: a scene file stores it as the
@@ -121,6 +138,16 @@ namespace rendering_engine
     private:
         gpu::device* m_device;
     };
+
+    /**
+     * @brief The offsets of @p data's morph targets as
+     *        @ref mesh_asset::morph_offsets holds them: for target @c t and
+     *        vertex @c v, the position, normal and tangent offsets at float
+     *        @c (t * vertex_count + v) * mesh_asset::morph_offset_floats, a
+     *        channel the target does not move as zeros. Empty when @p data is
+     *        not @c assets::morphable.
+     */
+    ALPHA_API std::vector<float> pack_morph_offsets(const assets::mesh_data& data);
 
     /**
      * @brief Uploads @p data to @p device as a new mesh asset.
@@ -133,7 +160,9 @@ namespace rendering_engine
      * component's own mesh data). With @p arena, indexed geometry is placed
      * in the arena's shared buffers (@ref mesh_asset::base_vertex and
      * @ref mesh_asset::first_index say where) instead of buffers of its own;
-     * geometry without indices, or that the arena cannot take, gets its own.
+     * geometry without indices, or that the arena cannot take, gets its own,
+     * and so does geometry with morph targets, whose vertices the morph pass
+     * reads as storage (@ref mesh_asset::morph_offsets).
      * Returns null, uploading nothing, when @p data holds no whole vertex
      * record.
      */

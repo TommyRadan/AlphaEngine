@@ -157,6 +157,16 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t instance_cull_kept = 2;
     constexpr uint32_t instance_cull_args = 3;
 
+    // Set 0 of the morph kernel (morph_deformer.hpp,
+    // shaders/passes/morph.hlsl): one mesh's dispatch parameters, its base
+    // vertex records, its targets' offsets, the frame's (target, weight)
+    // pairs and the morphed records it writes.
+    constexpr uint32_t morph_params = 0;
+    constexpr uint32_t morph_base = 1;
+    constexpr uint32_t morph_offsets = 2;
+    constexpr uint32_t morph_weights = 3;
+    constexpr uint32_t morph_output = 4;
+
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to
     // gpu::bindless_group, bindless_texture_binding and

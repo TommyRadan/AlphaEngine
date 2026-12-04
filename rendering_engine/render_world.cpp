@@ -182,6 +182,16 @@ void rendering_engine::render_world::set_mesh_joints(mesh_proxy_handle mesh, std
     }
 }
 
+void rendering_engine::render_world::set_mesh_morph_weights(mesh_proxy_handle mesh, std::span<const float> weights)
+{
+    if (mesh_proxy* proxy = m_meshes.get(mesh))
+    {
+        proxy->morph_weights.assign(weights.begin(), weights.end());
+        ++proxy->morph_revision;
+        mark_mesh_dirty(mesh);
+    }
+}
+
 void rendering_engine::render_world::write_mesh_instances(mesh_proxy_handle mesh,
                                                           std::span<const mesh_instance> records,
                                                           uint32_t changed_begin,
