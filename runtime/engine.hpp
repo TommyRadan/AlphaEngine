@@ -84,8 +84,9 @@ namespace runtime
 } // namespace runtime
 namespace runtime
 {
+    struct save_games;
     struct script_host;
-}
+} // namespace runtime
 namespace runtime::physics
 {
     struct world;
@@ -275,6 +276,9 @@ namespace runtime
         // Every scene: the persistent one plus whatever is loaded. New
         // content goes to scenes->active_scene().
         std::unique_ptr<runtime::scene_manager> scenes;
+        // Save games over the scenes, written and read on the I/O thread;
+        // their slots are under the user's preference directory.
+        std::unique_ptr<runtime::save_games> saves;
 
     private:
         // Adds the engine's own systems (see tick) to the scheduler.

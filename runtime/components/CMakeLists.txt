@@ -20,6 +20,7 @@ target_sources(alpha_world PRIVATE
     prefab_instance_component.hpp
     renderable_component.cpp
     renderable_component.hpp
+    save_component.hpp
     ui_element_component.cpp
     ui_element_component.hpp
 )
