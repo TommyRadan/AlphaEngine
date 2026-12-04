@@ -10,6 +10,10 @@
  * - @c "camera": projection (none / perspective / orthographic), its
  *   parameters, priority, the main flag and the camera's local offset under
  *   the node. The aspect ratio follows the drawable and is not saved.
+ * - @c "decal": the box's size, the albedo, normal and surface maps as asset
+ *   references, the tint, the strengths it blends each channel with, the
+ *   roughness and metalness it writes, the sort order, the angle and
+ *   distance fades and the enabled flag. The decal is placed by its node.
  * - @c "light": kind (none / ambient / directional / point / spot), colour,
  *   intensity, shadow casting, range, attenuation and cone angles. The light
  *   is placed by its node, so it has no position or direction of its own.
@@ -94,6 +98,7 @@
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
+#include <runtime/components/decal_component.hpp>
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -116,6 +121,7 @@ namespace
 {
     namespace math = core::math;
     using runtime::camera_component;
+    using runtime::decal_component;
     using runtime::light_component;
     using runtime::mesh_component;
     using runtime::standard_material_description;
@@ -929,6 +935,65 @@ namespace
             .when(is_spot);
     }
 
+    // A decal map's field: the path it was loaded from, which setting
+    // loads through the scene's asset cache.
+    template<decal_component::map Which>
+    void add_decal_map_field(runtime::type_builder<decal_component>& type, const char* name)
+    {
+        type.field(
+                name,
+                [](const decal_component& c) { return c.map_path(Which); },
+                [](decal_component& c, const std::string& path, const runtime::engine_services* services)
+                { c.set_map(Which, path, services != nullptr ? services->assets : nullptr); })
+            .asset("texture");
+    }
+
+    // A float of the decal's settings, by member.
+    void add_decal_float_field(runtime::type_builder<decal_component>& type,
+                               const char* name,
+                               float rendering_engine::decal_settings::*member)
+    {
+        type.field(
+            name,
+            [member](const decal_component& c) { return c.settings().*member; },
+            [member](decal_component& c, float value) { c.settings().*member = value; });
+    }
+
+    void register_decal(runtime::type_registry& registry)
+    {
+        auto decal = registry.register_component<decal_component>("decal");
+        decal.field(
+            "size",
+            [](const decal_component& c) { return c.settings().size; },
+            [](decal_component& c, const math::vec3& value) { c.settings().size = value; });
+        add_decal_map_field<decal_component::map::albedo>(decal, "albedo_map");
+        add_decal_map_field<decal_component::map::normal>(decal, "normal_map");
+        add_decal_map_field<decal_component::map::surface>(decal, "surface_map");
+        decal
+            .field(
+                "color",
+                [](const decal_component& c) { return c.settings().color; },
+                [](decal_component& c, const math::vec4& value) { c.settings().color = value; })
+            .color();
+        add_decal_float_field(decal, "albedo_strength", &rendering_engine::decal_settings::albedo_strength);
+        add_decal_float_field(decal, "normal_strength", &rendering_engine::decal_settings::normal_strength);
+        add_decal_float_field(decal, "surface_strength", &rendering_engine::decal_settings::surface_strength);
+        add_decal_float_field(decal, "roughness", &rendering_engine::decal_settings::roughness);
+        add_decal_float_field(decal, "metalness", &rendering_engine::decal_settings::metalness);
+        decal.field(
+            "sort_order",
+            [](const decal_component& c) { return c.settings().sort_order; },
+            [](decal_component& c, int32_t value) { c.settings().sort_order = value; });
+        add_decal_float_field(decal, "angle_fade_start", &rendering_engine::decal_settings::angle_fade_start);
+        add_decal_float_field(decal, "angle_fade_end", &rendering_engine::decal_settings::angle_fade_end);
+        add_decal_float_field(decal, "fade_distance_start", &rendering_engine::decal_settings::fade_distance_start);
+        add_decal_float_field(decal, "fade_distance_end", &rendering_engine::decal_settings::fade_distance_end);
+        decal.field(
+            "enabled",
+            [](const decal_component& c) { return c.settings().enabled; },
+            [](decal_component& c, bool value) { c.settings().enabled = value; });
+    }
+
     void register_mesh(runtime::type_registry& registry)
     {
         registry.register_component<mesh_component>("mesh")
@@ -1439,6 +1504,7 @@ void runtime::register_component_types(type_registry& registry)
     register_camera(registry);
     register_light(registry);
     register_reflection_probe(registry);
+    register_decal(registry);
     register_mesh(registry);
     // The components of the optional features the build has; a scene
     // file's component of one it lacks loads as a placeholder.
