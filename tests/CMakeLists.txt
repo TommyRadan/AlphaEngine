@@ -155,10 +155,13 @@ target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${PROJECT
 # module library with its entry point, alpha_test_module_mismatched, one
 # built against another engine version, and alpha_test_module_no_entry, a
 # shared library without the entry point, are what the module library
-# loader is tested on (app/module_libraries_tests.cpp). Each test loads a
-# library no other test loads: a library a test closes may stay mapped
-# (GNU unique symbols keep it), so its static initialisers would not run
-# again for the next test that opens it. Each is compiled as
+# loader is tested on (app/module_libraries_tests.cpp), and
+# alpha_test_module_reload_<1|2|3>, three builds of one game module
+# library, what it reloads. Each is compiled without GNU unique symbols, as
+# a game module library is, so a library a test closes is unmapped and
+# runs its static initialisers again when the next test opens it; the
+# tests that keep state of one in the engine still load a library no
+# other test loads. Each is compiled as
 # game code is, against the engine's headers with the engine's usage
 # requirements, and links no engine library: its references to the engine
 # resolve, as it loads, to the engine in alpha_tests, which exports its
@@ -194,6 +197,11 @@ if(NOT WIN32)
         if(APPLE)
             target_link_options(${target} PRIVATE -undefined dynamic_lookup)
         endif()
+        # As a game module library is (alpha_add_game_module): a library a
+        # test closes is unmapped, and opened again it starts afresh.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            target_compile_options(${target} PRIVATE -fno-gnu-unique)
+        endif()
         set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL ON)
         add_dependencies(alpha_tests ${target})
         target_compile_definitions(alpha_tests PRIVATE ${definition}="$<TARGET_FILE:${target}>")
@@ -207,4 +215,9 @@ if(NOT WIN32)
         module/mismatched_library.cpp)
     alpha_add_test_module(alpha_test_module_no_entry ALPHA_TEST_MODULE_NO_ENTRY_PATH
         module/no_entry_library.cpp)
+    foreach(build IN ITEMS 1 2 3)
+        alpha_add_test_module(alpha_test_module_reload_${build} ALPHA_TEST_MODULE_RELOAD_${build}_PATH
+            module/reload_library.cpp)
+        target_compile_definitions(alpha_test_module_reload_${build} PRIVATE RELOAD_BUILD=${build})
+    endforeach()
 endif()

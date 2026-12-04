@@ -166,6 +166,22 @@ namespace runtime
                 });
         }
 
+        void register_modules(core::settings_registry& registry, module_settings& modules)
+        {
+            core::typed_section<module_settings> section = core::add_typed_section(registry, "modules", modules);
+            section.add_flag("hot_reload", &module_settings::hot_reload)
+                .with_env("ALPHAENGINE_MODULE_HOT_RELOAD")
+                .with_cli("--module-hot-reload")
+                .with_help("  --module-hot-reload <on|off>\n"
+                           "                           reload a game module library when it is rebuilt; tools builds "
+                           "only (default on)\n");
+            section.add_text("reload_key", &module_settings::reload_key)
+                .with_env("ALPHAENGINE_MODULE_RELOAD_KEY")
+                .with_cli("--module-reload-key")
+                .with_help("  --module-reload-key <key>  key that reloads every game module library, by its binding "
+                           "name; tools builds only (empty = none; default f5)\n");
+        }
+
         constexpr const char k_post_processing_header[] =
             "Post-processing options (settings.json \"post\" section; each key is also the\n"
             "ALPHAENGINE_<KEY> variable, e.g. --bloom-threshold, post.bloom_threshold and\n"
@@ -181,6 +197,7 @@ namespace runtime
         register_content_and_diagnostics(registry, out.content, out.diagnostics);
         register_time(registry, out.time);
         register_scripting(registry, out.scripting);
+        register_modules(registry, out.modules);
         // Registered last: post-processing's many options print as their own trailing --help block, after
         // every other section, matching the historical command-line layout (see register_post_settings).
         rendering_engine::register_post_settings(registry, out.post);
@@ -199,6 +216,7 @@ namespace runtime
         text += registry.help_lines_for("diagnostics");
         text += registry.help_lines_for("time");
         text += registry.help_lines_for("scripting");
+        text += registry.help_lines_for("modules");
         text += core::settings_meta_options_help();
         text += "\n";
         text += k_post_processing_header;
