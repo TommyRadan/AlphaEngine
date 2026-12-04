@@ -196,6 +196,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/nav_agent_component.hpp
     runtime/components/nav_link_component.hpp
     runtime/components/navmesh_component.hpp
+    runtime/components/reflection_probe_component.hpp
     runtime/components/renderable_component.hpp
     runtime/components/rigidbody_component.hpp
     runtime/components/save_component.hpp

@@ -18,6 +18,7 @@
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 
@@ -28,6 +29,7 @@ namespace alpha
     using runtime::light_component;
     using runtime::mesh_component;
     using runtime::playback;
+    using runtime::reflection_probe_component;
     using runtime::renderable_component;
     using runtime::ui_element_component;
 } // namespace alpha

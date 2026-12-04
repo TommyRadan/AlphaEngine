@@ -8,6 +8,7 @@
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/node.hpp>
@@ -24,6 +25,8 @@ void runtime::extract_render_proxies(scene_manager& scenes)
             continue;
         }
         target.each<light_component>([](node& owner, light_component& light) { light.extract(owner); });
+        target.each<reflection_probe_component>([](node& owner, reflection_probe_component& probe)
+                                                { probe.extract(owner); });
         target.each<camera_component>([](node& owner, camera_component& camera) { camera.extract(owner); });
         target.each<mesh_component>([](node& owner, mesh_component& mesh) { mesh.extract(owner); });
         target.each<renderable_component>([](node& owner, renderable_component& drawn) { drawn.extract(owner); });
