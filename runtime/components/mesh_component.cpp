@@ -3,6 +3,8 @@
 
 #include <runtime/components/mesh_component.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <utility>
 
 #include <assets/mesh_data.hpp>
@@ -64,6 +66,65 @@ void runtime::mesh_component::set_joint_matrices(std::span<const core::math::mat
     ++m_joints_revision;
 }
 
+std::size_t runtime::mesh_component::morph_target_count() const noexcept
+{
+    const rendering_engine::mesh_asset* drawn = m_private ? m_private_mesh.get() : m_mesh.get();
+    return drawn != nullptr ? drawn->morph_target_count : 0;
+}
+
+std::size_t runtime::mesh_component::find_morph_target(std::string_view name) const noexcept
+{
+    const rendering_engine::mesh_asset* drawn = m_private ? m_private_mesh.get() : m_mesh.get();
+    if (drawn == nullptr)
+    {
+        return no_morph_target;
+    }
+    for (std::size_t t = 0; t < drawn->morph_target_names.size(); ++t)
+    {
+        if (drawn->morph_target_names[t] == name)
+        {
+            return t;
+        }
+    }
+    return no_morph_target;
+}
+
+float runtime::mesh_component::morph_weight(std::size_t target) const noexcept
+{
+    return target < m_morph_weights.size() ? m_morph_weights[target] : 0.0f;
+}
+
+void runtime::mesh_component::set_morph_weights(std::span<const float> weights)
+{
+    const std::size_t count = std::min(weights.size(), morph_target_count());
+    if (m_morph_weights.size() == count &&
+        std::equal(weights.begin(), weights.begin() + static_cast<std::ptrdiff_t>(count), m_morph_weights.begin()))
+    {
+        return;
+    }
+    m_morph_weights.assign(weights.begin(), weights.begin() + static_cast<std::ptrdiff_t>(count));
+    ++m_morph_revision;
+}
+
+bool runtime::mesh_component::set_morph_weight(std::size_t target, float weight)
+{
+    if (target >= morph_target_count())
+    {
+        return false;
+    }
+    if (m_morph_weights.size() <= target)
+    {
+        m_morph_weights.resize(target + 1, 0.0f);
+    }
+    else if (m_morph_weights[target] == weight)
+    {
+        return true;
+    }
+    m_morph_weights[target] = weight;
+    ++m_morph_revision;
+    return true;
+}
+
 void runtime::mesh_component::on_attach(node& owner)
 {
     if (!m_drawn)
@@ -111,6 +172,12 @@ void runtime::mesh_component::extract(const node& owner)
         m_written_joints_revision = m_joints_revision;
     }
 
+    if (m_morph_revision != m_written_morph_revision)
+    {
+        m_world->set_mesh_morph_weights(m_proxy, m_morph_weights);
+        m_written_morph_revision = m_morph_revision;
+    }
+
     const uint64_t version = owner.world_version();
     if (version != m_placed_version)
     {
@@ -137,8 +204,10 @@ void runtime::mesh_component::create_proxy(const node& owner)
 
     m_proxy = m_world->create_mesh(description, owner.world_matrix());
     m_placed_version = owner.world_version();
-    // The first extraction hands a new proxy the current palette.
+    // The first extraction hands a new proxy the current palette and
+    // weights.
     m_written_joints_revision = 0;
+    m_written_morph_revision = 0;
 }
 
 void runtime::mesh_component::destroy_proxy()
