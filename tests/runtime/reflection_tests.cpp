@@ -452,6 +452,7 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              settings.pitch = 1.25f;
              settings.loop = true;
              settings.pan = -0.25f;
+             settings.bus = "music";
              n.add_component(runtime::audio_source_component{settings});
          }},
         {"spatial audio source",
