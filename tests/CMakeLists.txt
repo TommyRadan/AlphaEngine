@@ -116,6 +116,7 @@ if(ALPHAENGINE_WITH_AUDIO)
         core/audio_stream_tests.cpp
         core/audio_tests.cpp
         core/ogg_audio_tests.cpp
+        assets/audio_encode_tests.cpp
     )
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)

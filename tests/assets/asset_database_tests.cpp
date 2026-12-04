@@ -56,6 +56,7 @@ TEST_CASE("asset database: importers are chosen by extension, and only asset fil
     CHECK(assets::importer_for("hud.ui.json") == "ui");
     CHECK(assets::importer_for("scripts/bob.lua") == "script");
     CHECK(assets::importer_for("sfx/hit.wav") == "audio");
+    CHECK(assets::importer_for("music/theme.opus") == "audio");
     CHECK(assets::importer_for("fonts/inter.ttf") == "font");
     CHECK(assets::importer_for("shaders/blur.hlsl") == "shader");
     CHECK(assets::importer_for("shaders/include/blur_common.hlsli") == "shader");
@@ -67,6 +68,7 @@ TEST_CASE("asset database: importers are chosen by extension, and only asset fil
     CHECK(assets::default_import_settings("texture") ==
           nlohmann::json{{"color_space", "srgb"}, {"mipmaps", true}, {"compression", "none"}});
     CHECK(assets::default_import_settings("model") == nlohmann::json{{"scale", 1.0}});
+    CHECK(assets::default_import_settings("audio") == nlohmann::json{{"format", "source"}});
     CHECK(assets::default_import_settings("script") == nlohmann::json::object());
 }
 
