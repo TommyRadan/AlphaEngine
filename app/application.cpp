@@ -156,6 +156,11 @@ namespace app
         m_allow_missing_modules = allow;
     }
 
+    void application::add_plugin_content(std::string name, std::filesystem::path root)
+    {
+        m_plugin_content.push_back(plugin_content_root{std::move(name), std::move(root)});
+    }
+
     void application::set_default_project(project value)
     {
         m_default_project = std::move(value);
@@ -258,7 +263,7 @@ namespace app
         runtime::project_info project_info = make_project_info(*chosen);
         project_info.skipped_modules = resolved->skipped;
         engine.set_project(std::move(project_info));
-        for (const plugin_content_root& plugin : selected->plugin_content)
+        for (const plugin_content_root& plugin : plugin_content_to_mount(*selected, m_plugin_content))
         {
             engine.add_plugin_content(plugin.name, plugin.root);
         }

@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <app/project.hpp>
 #include <runtime/tool.hpp>
@@ -68,4 +69,17 @@ namespace app
      *        content root, startup scene, modules and module libraries.
      */
     runtime::project_info make_project_info(const selected_project& selected);
+
+    /**
+     * @brief The plugin content directories the engine mounts for @p value:
+     *        those the executable registered (@c application::add_plugin_content,
+     *        which alpha_add_game() writes for each plugin the game names)
+     *        whose directory exists, then those @p value names in its
+     *        @c plugin_content, which take the place of a registered one of
+     *        the same name. A registered directory that does not exist (the
+     *        build machine's, in a package that runs elsewhere, where the
+     *        plugin's content is cooked into the game's) is left out.
+     */
+    std::vector<plugin_content_root> plugin_content_to_mount(const project& value,
+                                                             const std::vector<plugin_content_root>& registered);
 } // namespace app
