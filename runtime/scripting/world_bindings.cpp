@@ -41,6 +41,7 @@
 #include <rendering_engine/render_texture.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
+#include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -213,6 +214,34 @@ namespace
         return static_cast<rendering_engine::spot_light&>(light);
     }
 
+    struct decal_ref
+    {
+        node_ref owner;
+
+        runtime::decal_component& resolve() const
+        {
+            return component_of<runtime::decal_component>(owner, "decal");
+        }
+
+        rendering_engine::decal_settings& settings() const
+        {
+            return resolve().settings();
+        }
+
+        // Loads @p path as the decal's @p which map through the node's
+        // scene's asset cache; an error when it does not load.
+        void set_map(runtime::decal_component::map which, const std::string& path) const
+        {
+            runtime::node& target = owner.resolve();
+            const runtime::engine_services* services = runtime::services_of(target);
+            if (!resolve().set_map(which, path, services != nullptr ? services->assets : nullptr))
+            {
+                raise("the decal of node '" + label(target) + "' could not load the map '" + path +
+                      "' (the log has the reason)");
+            }
+        }
+    };
+
     struct camera_ref
     {
         node_ref owner;
@@ -332,6 +361,61 @@ namespace
         type["outer_angle"] = sol::property(
             [](const light_ref& self) { return spot_of(self.resolve(), "outer_angle").outer_angle; },
             [](const light_ref& self, float angle) { spot_of(self.resolve(), "outer_angle").outer_angle = angle; });
+    }
+
+    void bind_decal(sol::table& types)
+    {
+        using map = runtime::decal_component::map;
+        sol::usertype<decal_ref> type = types.new_usertype<decal_ref>("decal", sol::no_constructor);
+        type["size"] =
+            sol::property([](const decal_ref& self) { return self.settings().size; },
+                          [](const decal_ref& self, const math::vec3& size) { self.settings().size = size; });
+        type["color"] =
+            sol::property([](const decal_ref& self) { return self.settings().color; },
+                          [](const decal_ref& self, const math::vec4& color) { self.settings().color = color; });
+        type["albedo_strength"] =
+            sol::property([](const decal_ref& self) { return self.settings().albedo_strength; },
+                          [](const decal_ref& self, float value) { self.settings().albedo_strength = value; });
+        type["normal_strength"] =
+            sol::property([](const decal_ref& self) { return self.settings().normal_strength; },
+                          [](const decal_ref& self, float value) { self.settings().normal_strength = value; });
+        type["surface_strength"] =
+            sol::property([](const decal_ref& self) { return self.settings().surface_strength; },
+                          [](const decal_ref& self, float value) { self.settings().surface_strength = value; });
+        type["roughness"] =
+            sol::property([](const decal_ref& self) { return self.settings().roughness; },
+                          [](const decal_ref& self, float value) { self.settings().roughness = value; });
+        type["metalness"] =
+            sol::property([](const decal_ref& self) { return self.settings().metalness; },
+                          [](const decal_ref& self, float value) { self.settings().metalness = value; });
+        type["sort_order"] =
+            sol::property([](const decal_ref& self) { return self.settings().sort_order; },
+                          [](const decal_ref& self, int32_t value) { self.settings().sort_order = value; });
+        type["angle_fade_start"] =
+            sol::property([](const decal_ref& self) { return self.settings().angle_fade_start; },
+                          [](const decal_ref& self, float value) { self.settings().angle_fade_start = value; });
+        type["angle_fade_end"] =
+            sol::property([](const decal_ref& self) { return self.settings().angle_fade_end; },
+                          [](const decal_ref& self, float value) { self.settings().angle_fade_end = value; });
+        type["fade_distance_start"] =
+            sol::property([](const decal_ref& self) { return self.settings().fade_distance_start; },
+                          [](const decal_ref& self, float value) { self.settings().fade_distance_start = value; });
+        type["fade_distance_end"] =
+            sol::property([](const decal_ref& self) { return self.settings().fade_distance_end; },
+                          [](const decal_ref& self, float value) { self.settings().fade_distance_end = value; });
+        type["enabled"] = sol::property([](const decal_ref& self) { return self.settings().enabled; },
+                                        [](const decal_ref& self, bool value) { self.settings().enabled = value; });
+        // The maps, by the path they were loaded from; assigning one loads it
+        // through the scene's asset cache, and "" clears it.
+        type["albedo_map"] =
+            sol::property([](const decal_ref& self) { return self.resolve().map_path(map::albedo); },
+                          [](const decal_ref& self, const std::string& path) { self.set_map(map::albedo, path); });
+        type["normal_map"] =
+            sol::property([](const decal_ref& self) { return self.resolve().map_path(map::normal); },
+                          [](const decal_ref& self, const std::string& path) { self.set_map(map::normal, path); });
+        type["surface_map"] =
+            sol::property([](const decal_ref& self) { return self.resolve().map_path(map::surface); },
+                          [](const decal_ref& self, const std::string& path) { self.set_map(map::surface, path); });
     }
 
     void bind_camera(sol::table& types)
@@ -805,6 +889,9 @@ namespace
         type["camera"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::camera_component, camera_ref>(self); });
+        type["decal"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::decal_component, decal_ref>(self); });
 #if ALPHA_WITH_PHYSICS
         type["rigidbody"] = runtime::scripting::function_member(
             type.lua_state(),
@@ -1201,6 +1288,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_scene(types);
     bind_light(types);
     bind_camera(types);
+    bind_decal(types);
 #if ALPHA_WITH_PHYSICS
     bind_rigidbody(types);
     bind_character_controller(types);

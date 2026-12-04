@@ -24,6 +24,7 @@
 #include <rendering_engine/renderables/instanced_mesh.hpp>
 #include <rendering_engine/ui/label.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
 #include <runtime/components/renderable_component.hpp>
@@ -394,6 +395,52 @@ return builder
     runtime::node* spare = fixture.scene().find(core::string_id{"spare"});
     REQUIRE(spare != nullptr);
     CHECK_FALSE(spare->has_component<runtime::light_component>());
+}
+
+TEST_CASE("lua: a script adds a decal and drives it through its handle")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* painter = fixture.attach("painter", "painter.lua", R"(
+local painter = { properties = { order = 0, depth = 0, none = false, bad_map = false, map = "x" } }
+function painter:on_start()
+    local mark = self.node:scene():create_node("mark")
+    self.none = mark:decal() == nil
+    mark:add_component("decal", { size = vec3(0.25, 2, 1), sort_order = 4, roughness = 0.2 })
+    local decal = mark:decal()
+    self.order = decal.sort_order
+    self.depth = decal.size.x
+    decal.color = vec4(1, 0, 0, 0.5)
+    decal.metalness = 1
+    decal.angle_fade_end = 85
+    decal.fade_distance_end = 30
+    decal.sort_order = decal.sort_order + 1
+    self.bad_map = not pcall(function() decal.albedo_map = "no/such/texture.png" end)
+    self.map = decal.albedo_map
+end
+return painter
+)");
+    REQUIRE(painter != nullptr);
+
+    fixture.frame();
+
+    CHECK_FALSE(painter->has_failed());
+    CHECK(flag(*painter, "none"));
+    CHECK(number(*painter, "order") == doctest::Approx(4.0f));
+    CHECK(number(*painter, "depth") == doctest::Approx(0.25f));
+    CHECK(flag(*painter, "bad_map"));
+    CHECK(text(*painter, "map").empty());
+
+    runtime::node* mark = fixture.scene().find(core::string_id{"mark"});
+    REQUIRE(mark != nullptr);
+    const auto* decal = mark->get_component<runtime::decal_component>();
+    REQUIRE(decal != nullptr);
+    const rendering_engine::decal_settings& settings = decal->settings();
+    CHECK(settings.sort_order == 5);
+    CHECK(settings.roughness == doctest::Approx(0.2f));
+    CHECK(settings.metalness == doctest::Approx(1.0f));
+    CHECK(settings.color.w == doctest::Approx(0.5f));
+    CHECK(settings.angle_fade_end == doctest::Approx(85.0f));
+    CHECK(settings.fade_distance_end == doctest::Approx(30.0f));
 }
 
 TEST_CASE("lua: a component handle reports the end of its component, and using it then is an error")
