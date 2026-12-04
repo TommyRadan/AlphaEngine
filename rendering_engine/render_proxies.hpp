@@ -13,12 +13,14 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include <core/math/frustum.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <core/pool.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/post_settings.hpp>
 
 namespace rendering_engine
 {
@@ -196,6 +198,10 @@ namespace rendering_engine
         // The scene's size against the camera's output size, or 0 for the
         // renderer's (graphics_settings::render_scale).
         float render_scale{0.0f};
+
+        // The ambient occlusion the camera's view is shaded with, or empty
+        // for the renderer's (post_settings::ambient_occlusion).
+        std::optional<ambient_occlusion_settings> ambient_occlusion{};
 
         /** @brief Whether the camera renders a view of its own rather than competing for the main view. */
         bool own_view() const noexcept

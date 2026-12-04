@@ -18,4 +18,18 @@ namespace rendering_engine
         }
         return "unknown";
     }
+
+    const char* ambient_occlusion_level_name(ambient_occlusion_level level) noexcept
+    {
+        switch (level)
+        {
+        case ambient_occlusion_level::low:
+            return "low";
+        case ambient_occlusion_level::medium:
+            return "medium";
+        case ambient_occlusion_level::high:
+            return "high";
+        }
+        return "unknown";
+    }
 } // namespace rendering_engine
