@@ -1077,6 +1077,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         ${PROJECT_SOURCE_DIR}/runtime/scripting/asset_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/component_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/event_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/localization_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/lua_behavior.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/material_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/math_bindings.cpp

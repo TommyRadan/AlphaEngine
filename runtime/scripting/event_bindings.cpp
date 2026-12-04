@@ -28,19 +28,21 @@
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
 #include <core/os/os.hpp>
+#include <runtime/localization.hpp>
 
 namespace
 {
     using runtime::scripting::raise;
 
     // The events the engine emits; a script listens to them but cannot emit them.
-    constexpr std::array<std::string_view, 6> k_engine_events = {
+    constexpr std::array<std::string_view, 7> k_engine_events = {
         "quit",
         "key_down",
         "key_up",
         "mouse_down",
         "mouse_up",
         "scene_loaded",
+        "locale_changed",
     };
 
     bool is_engine_event(std::string_view name)
@@ -145,6 +147,15 @@ void runtime::scripting::bind_events(script_host::state& host)
                                   "quit",
                                   [](sol::state_view& view, const core::quit_requested&)
                                   { return sol::make_object(view, sol::lua_nil); });
+    forward<runtime::locale_changed>(host,
+                                     "locale_changed",
+                                     [](sol::state_view& view, const runtime::locale_changed& event)
+                                     {
+                                         sol::table payload = view.create_table(0, 2);
+                                         payload["locale"] = event.locale;
+                                         payload["previous"] = event.previous;
+                                         return sol::object{payload};
+                                     });
     forward<core::key_down>(host,
                             "key_down",
                             [](sol::state_view& view, const core::key_down& event)

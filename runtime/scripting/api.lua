@@ -477,6 +477,7 @@ function audio_source:stop() end
 ---@field font? string|asset a TrueType font's VFS path or a font asset; the engine's built-in font (engine:/fonts/DejaVuSans-ascii.ttf) by default
 ---@field font_size? number pixels, 16 by default
 ---@field text? string
+---@field text_key? string the key of its text in the current locale, which the label follows (see localization)
 
 ---@class widget
 ---@field kind "panel"|"label" read only
@@ -488,6 +489,7 @@ function audio_source:stop() end
 ---@field rotation number
 ---@field size vec2 a panel's
 ---@field text string a label's
+---@field text_key string a label's key of its text in the current locale; "" for none
 ---@field font_size number a label's
 ---@field width number a label's, read only
 local widget = {}
@@ -663,9 +665,35 @@ function physics.overlap_sphere(center, radius, layer_mask, include_triggers) en
 ---@return node[]
 function physics.overlap_box(center, half_extents, rotation, layer_mask, include_triggers) end
 
+-------------------------------------------------------------------------------
+-- Localisation.
+-------------------------------------------------------------------------------
+
+localization = {}
+--- The key's text in the current locale, else in the default locale; the key itself when neither has it.
+---@param key string
+---@return string
+function localization.text(key) end
+--- Whether the current locale, or the default locale, has the key's text.
+---@param key string
+---@return boolean
+function localization.has(key) end
+--- The locale shown, normalised ("pt-br").
+---@return string
+function localization.locale() end
+--- The locale whose text stands in for a key the shown one lacks.
+---@return string
+function localization.default_locale() end
+--- The locales the game's string tables hold, in order.
+---@return string[]
+function localization.locales() end
+--- Shows another locale: every label with a text_key follows, then "locale_changed" is emitted.
+---@param locale string
+function localization.set_locale(locale) end
+
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
---- "key_up", "mouse_down", "mouse_up", "scene_loaded".
+--- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed".
 ---@param name string
 ---@param listener fun(payload: any)
 ---@return integer id

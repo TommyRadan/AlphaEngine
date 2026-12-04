@@ -59,7 +59,10 @@
  * Colours are @c "#rrggbb" or @c "#rrggbbaa". A @c style names an entry of
  * @c styles, whose @c color, @c font and @c font_size a widget takes where
  * it sets none of its own; a label's @c font is a font file's path (a font
- * asset's), empty for the font the instantiation is handed.
+ * asset's), empty for the font the instantiation is handed. A label's
+ * @c text_key names its text in the game's string tables
+ * (runtime/localization.hpp), shown in the current locale in place of
+ * @c text, which stays what the designer shows.
  */
 
 #pragma once
@@ -137,6 +140,12 @@ namespace rendering_engine::ui
         std::optional<assets::color> color;
         /** @brief A label's text. */
         std::string text;
+        /**
+         * @brief The key of a label's text in the game's string tables; the
+         *        instantiation shows that key's text in the current locale,
+         *        in place of @ref text, and follows the locale. Empty for none.
+         */
+        std::string text_key;
         /** @brief A label's font file; unset takes the style's. */
         std::optional<std::string> font;
         /** @brief A label's pixel height; unset takes the style's, else 16. */
