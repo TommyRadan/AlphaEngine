@@ -306,6 +306,10 @@ namespace runtime
         // Adds the engine's own systems (see tick) to the scheduler.
         void add_engine_systems();
 
+        // Writes the navigation mesh baked, at quit, when the diagnostics
+        // settings ask for it (diagnostics_settings::bake_navmesh_path).
+        void bake_navmesh();
+
         // The services view of the subsystems above (see services); filled
         // in the constructor, before the scene manager that hands it out.
         engine_services m_services;
