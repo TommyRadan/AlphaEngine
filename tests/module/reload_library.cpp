@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// A game module library built five times, as a game's module rebuilt
+// A game module library built six times, as a game's module rebuilt
 // between runs of a reload (tests/app/module_libraries_tests.cpp):
 // RELOAD_BUILD 1 and 2 differ in what the behaviour's update does, and 3
 // in the kind of its field. Its module spawns a node with the behaviour and
 // a component, both registered by name; build 4 also gives a node a mesh
 // source of its own type in an engine component, which nothing takes out,
-// so a reload of it is refused, and build 5 subscribes a listener of its
-// own straight on the engine's event bus, which refuses a reload too.
+// so a reload of it is refused, build 5 subscribes a listener of its own
+// straight on the engine's event bus, which refuses a reload too, and
+// build 6 hands an engine component a shared material whose
+// std::shared_ptr its own code made, which does as well.
 
 #include <memory>
 
@@ -19,10 +21,10 @@
 #include <runtime/reflection.hpp>
 
 #ifndef RELOAD_BUILD
-#error "RELOAD_BUILD names the build: 1 to 5"
+#error "RELOAD_BUILD names the build: 1 to 6"
 #endif
 
-// What the counter adds per update: builds 4 and 5 count as build 1 does.
+// What the counter adds per update: builds 4 to 6 count as build 1 does.
 #if RELOAD_BUILD >= 4
 #define RELOAD_STEP 1
 #else
@@ -85,6 +87,15 @@ GAME_MODULE(test_reload)
 #if RELOAD_BUILD == 4
     alpha::node& leftover = scene.create_node(alpha::string_id{"test_reload_leftover"});
     leftover.add_component(alpha::renderable_component{std::make_unique<reloadable_source>()});
+#endif
+#if RELOAD_BUILD == 6
+    // No material behind it, but a control block of this library's code,
+    // which the engine component releases.
+    alpha::node& shared = scene.create_node(alpha::string_id{"test_reload_shared"});
+    shared.add_component(
+        alpha::renderable_component{std::unique_ptr<alpha::mesh_source>{},
+                                    std::shared_ptr<alpha::material>{static_cast<alpha::material*>(nullptr),
+                                                                     [](alpha::material* held) { (void)held; }}});
 #endif
 }
 

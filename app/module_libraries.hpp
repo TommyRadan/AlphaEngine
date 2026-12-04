@@ -49,7 +49,11 @@
  * finding any, refuses the reload: the objects go back into the build that
  * is still loaded, which keeps running, and the reload says what held it.
  * A bootstrap that subscribes, adds a system or a render pass directly
- * makes its library one whose reloads are refused. A callback handed where
+ * makes its library one whose reloads are refused, as does a shared
+ * material its own code made (@c std::make_shared, or from a
+ * @c std::unique_ptr), whose control block is the library's code: a module
+ * takes shared materials from the engine
+ * (@c material_library::create_shared_material). A callback handed where
  * nothing can be looked into (an asset or I/O completion, a job) must go
  * with the objects that hold it. A build that cannot be loaded or is
  * refused leaves the old one running too.
