@@ -372,6 +372,24 @@ namespace rendering_engine
         std::shared_ptr<font_asset> load_font(const std::filesystem::path& path);
 
         /**
+         * @brief Has every font the cache holds, and every one it loads
+         *        later, fall back to the fonts at @p paths, in order, for a
+         *        codepoint it has no glyph for (@c font_asset::set_fallbacks):
+         *        the fallback chain that draws, say, Japanese and Arabic
+         *        text in a Latin font's labels. A font that does not load is
+         *        logged and left out; the fallbacks themselves fall back to
+         *        nothing. Text laid out from then on uses the chain; an empty
+         *        list removes it.
+         */
+        void set_fallback_fonts(const std::vector<std::filesystem::path>& paths);
+
+        /** @brief The fonts @ref set_fallback_fonts set, in order. */
+        const std::vector<std::shared_ptr<font_asset>>& fallback_fonts() const noexcept
+        {
+            return m_fallback_fonts;
+        }
+
+        /**
          * @brief Returns the mesh named by @p key, building it on a miss.
          *
          * @p key is a caller-chosen structural identity (e.g. @c "sphere:32x16"
@@ -587,6 +605,8 @@ namespace rendering_engine
         std::unordered_map<std::string, std::weak_ptr<texture_asset>> m_textures;
         std::unordered_map<std::string, std::weak_ptr<font_asset>> m_fonts;
         std::unordered_map<std::string, std::weak_ptr<mesh_asset>> m_meshes;
+        // Every font's fallbacks, held for as long as they are set (main thread only).
+        std::vector<std::shared_ptr<font_asset>> m_fallback_fonts;
 
         // Asynchronous loading.
         core::job_pool* m_jobs{nullptr};

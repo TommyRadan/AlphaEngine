@@ -8,79 +8,11 @@
 #include <cstddef>
 #include <memory>
 #include <utility>
+#include <vector>
 
+#include <assets/text_shaping.hpp>
 #include <core/log.hpp>
 #include <rendering_engine/resources/font_asset.hpp>
-
-namespace
-{
-    constexpr char32_t replacement_character = 0xFFFD;
-
-    // Decodes the UTF-8 sequence starting at text[index] and advances
-    // @p index past it. A malformed, truncated, overlong or surrogate
-    // sequence decodes to U+FFFD, the replacement character (drawn when the
-    // face has it, skipped otherwise), and consumes only its lead byte, so decoding resynchronises on the
-    // next one.
-    char32_t next_codepoint(const std::string& text, std::size_t& index)
-    {
-        const auto lead = static_cast<unsigned char>(text[index]);
-        if (lead < 0x80)
-        {
-            ++index;
-            return lead;
-        }
-
-        std::size_t length = 0;
-        char32_t codepoint = 0;
-        char32_t smallest = 0;
-        if ((lead & 0xE0) == 0xC0)
-        {
-            length = 2;
-            codepoint = lead & 0x1Fu;
-            smallest = 0x80;
-        }
-        else if ((lead & 0xF0) == 0xE0)
-        {
-            length = 3;
-            codepoint = lead & 0x0Fu;
-            smallest = 0x800;
-        }
-        else if ((lead & 0xF8) == 0xF0)
-        {
-            length = 4;
-            codepoint = lead & 0x07u;
-            smallest = 0x10000;
-        }
-        else
-        {
-            ++index;
-            return replacement_character;
-        }
-
-        if (text.size() - index < length)
-        {
-            ++index;
-            return replacement_character;
-        }
-        for (std::size_t k = 1; k < length; ++k)
-        {
-            const auto continuation = static_cast<unsigned char>(text[index + k]);
-            if ((continuation & 0xC0) != 0x80)
-            {
-                ++index;
-                return replacement_character;
-            }
-            codepoint = (codepoint << 6) | (continuation & 0x3Fu);
-        }
-        if (codepoint < smallest || codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF))
-        {
-            ++index;
-            return replacement_character;
-        }
-        index += length;
-        return codepoint;
-    }
-} // namespace
 
 rendering_engine::ui::label::label(std::shared_ptr<font_asset> font,
                                    ui_material* mat,
@@ -215,8 +147,29 @@ void rendering_engine::ui::label::layout()
         return;
     }
 
-    // The face's metrics are at its base size; everything is scaled to
-    // the label's.
+    // The font, then its fallbacks: the chain the text is shaped with.
+    std::vector<font_asset*> chain{m_font.get()};
+    for (const std::shared_ptr<font_asset>& fallback : m_font->fallbacks())
+    {
+        chain.push_back(fallback.get());
+    }
+    std::vector<const assets::sdf_font*> faces;
+    faces.reserve(chain.size());
+    for (const font_asset* font : chain)
+    {
+        faces.push_back(&font->face());
+    }
+    const assets::shaped_text shaped = assets::shape_text(m_text, faces);
+    if (shaped.first_missing && !m_warned_missing_glyph)
+    {
+        LOG_WRN("label: no font of its chain has a glyph for U+%04X in \"%s\"; skipping it",
+                static_cast<unsigned>(*shaped.first_missing),
+                m_text.c_str());
+        m_warned_missing_glyph = true;
+    }
+
+    // The primary face's vertical metrics place the lines; a face's own
+    // metrics are at its base size, and everything is scaled to the label's.
     const assets::sdf_font& face = m_font->face();
     const float scale = m_font_size / face.base_size();
     const float ascent = face.ascent() * scale;
@@ -224,67 +177,55 @@ void rendering_engine::ui::label::layout()
     const float line_height = face.line_height() * scale;
 
     float widest = 0.0f;
-    float pen = 0.0f;
-    std::size_t line = 0;
-    char32_t previous = 0;
-    for (std::size_t index = 0; index < m_text.size();)
+    for (const assets::shaped_line& line : shaped.lines)
     {
-        const char32_t codepoint = next_codepoint(m_text, index);
-        if (codepoint == U'\n')
+        widest = std::max(widest, line.width * m_font_size);
+    }
+    for (std::size_t line = 0; line < shaped.lines.size(); ++line)
+    {
+        const assets::shaped_line& shaped_line = shaped.lines[line];
+        // A right-to-left line is aligned to the right of the block.
+        const float start = shaped_line.direction == assets::text_direction::right_to_left
+                                ? widest - shaped_line.width * m_font_size
+                                : 0.0f;
+        // The baseline sits on a whole pixel, so every line's text lands
+        // the same way on the pixel grid.
+        const float baseline = std::round(ascent + static_cast<float>(line) * line_height);
+        for (const assets::shaped_glyph& shaped_glyph : shaped_line.glyphs)
         {
-            widest = std::max(widest, pen);
-            pen = 0.0f;
-            ++line;
-            previous = 0;
-            continue;
-        }
-        if (codepoint == U'\r')
-        {
-            continue;
-        }
-
-        const font_glyph* glyph = m_font->glyph(codepoint);
-        if (glyph == nullptr)
-        {
-            if (!m_warned_missing_glyph)
+            font_asset& font = *chain[shaped_glyph.face];
+            const font_glyph* glyph = font.glyph_at(shaped_glyph.glyph);
+            if (glyph == nullptr)
             {
-                LOG_WRN("label: font has no glyph for U+%04X in \"%s\"; skipping it",
-                        static_cast<unsigned>(codepoint),
-                        m_text.c_str());
-                m_warned_missing_glyph = true;
+                continue;
             }
-            previous = 0;
-            continue;
-        }
-
-        if (previous != 0)
-        {
-            pen += m_font->kerning(previous, codepoint) * scale;
-        }
-        const assets::sdf_glyph_metrics& metrics = glyph->metrics;
-        if (metrics.size.x > 0.0f && metrics.size.y > 0.0f)
-        {
-            // The baseline sits on a whole pixel, so every line's text
-            // lands the same way on the pixel grid.
-            const float baseline = std::round(ascent + static_cast<float>(line) * line_height);
+            const assets::sdf_glyph_metrics& metrics = glyph->metrics;
+            if (metrics.size.x <= 0.0f || metrics.size.y <= 0.0f)
+            {
+                continue;
+            }
+            const float glyph_scale = m_font_size * shaped_glyph.scale;
+            const core::math::vec2 pen{start + (shaped_glyph.pen + shaped_glyph.offset.x) * m_font_size,
+                                       baseline + shaped_glyph.offset.y * m_font_size};
             glyph_quad quad{};
             quad.glyph = glyph;
-            quad.min = core::math::vec2{pen + metrics.bearing.x * scale, baseline + metrics.bearing.y * scale};
-            quad.max = quad.min + metrics.size * scale;
+            quad.min = pen + metrics.bearing * glyph_scale;
+            quad.max = quad.min + metrics.size * glyph_scale;
             m_glyphs.push_back(quad);
         }
-        pen += metrics.advance * scale;
-        previous = codepoint;
     }
-    widest = std::max(widest, pen);
 
     // Glyphs rasterized for this text reach their page textures before
     // the quads are captured.
-    m_font->upload();
+    for (font_asset* font : chain)
+    {
+        font->upload();
+    }
 
     // Every line is one line height below the last; the block spans the
     // first line's ascent to the last line's descent.
-    const float height = m_text.empty() ? 0.0f : static_cast<float>(line) * line_height + ascent - descent;
+    const float height =
+        shaped.lines.empty() ? 0.0f : static_cast<float>(shaped.lines.size() - 1) * line_height + ascent - descent;
     m_rect.size = core::math::vec2{std::ceil(widest), std::ceil(height)};
 }
 
