@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include <assets/color.hpp>
@@ -43,6 +44,16 @@ namespace rendering_engine::ui
         // @p mat is the ui material (not owned); a texture @ref set_image
         // uploads lives on @p device.
         panel(gpu::device& device, ui_material* mat, const core::math::vec2& size);
+
+        /**
+         * @brief A new panel on the constructor's terms, made in the engine's
+         *        code. Game code makes one this way: one a game module library
+         *        made itself may carry the library's copy of its virtual table
+         *        (MSVC builds one there), which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<panel> create(gpu::device& device, ui_material* mat, const core::math::vec2& size);
+
         ~panel() override;
 
         panel(const panel&) = delete;

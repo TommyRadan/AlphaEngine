@@ -60,6 +60,17 @@ namespace rendering_engine
         // warning. What runs without a GPU (the unit tests) builds one so.
         instanced_mesh(material* mat, uint32_t instance_count);
 
+        /**
+         * @brief A new instanced mesh on the constructor's terms, made in the engine's
+         *        code. Game code makes one this way: one a game module library
+         *        made itself may carry the library's copy of its virtual table
+         *        (MSVC builds one there), which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<instanced_mesh> create(gpu::device& device, material* mat, uint32_t instance_count);
+
+        static std::unique_ptr<instanced_mesh> create(material* mat, uint32_t instance_count);
+
         // Upload the shared geometry drawn once per instance, as a private
         // mesh this instanced mesh alone draws. Vertices use the
         // position+uv+normal record (the instanced material reads only the

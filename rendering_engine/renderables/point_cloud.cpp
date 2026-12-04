@@ -3,6 +3,8 @@
 
 #include <rendering_engine/renderables/point_cloud.hpp>
 
+#include <memory>
+
 #include <assets/mesh_data.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
@@ -73,4 +75,9 @@ rendering_engine::mesh_description rendering_engine::point_cloud::describe() con
 std::optional<core::math::aabb> rendering_engine::point_cloud::local_bounds() const
 {
     return std::nullopt;
+}
+
+std::unique_ptr<rendering_engine::point_cloud> rendering_engine::point_cloud::create(gpu::device& device, material* mat)
+{
+    return std::make_unique<point_cloud>(device, mat);
 }

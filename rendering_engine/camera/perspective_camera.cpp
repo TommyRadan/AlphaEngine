@@ -4,6 +4,8 @@
 #include <core/math/math.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 
+#include <memory>
+
 rendering_engine::perspective_camera::perspective_camera(float field_of_view,
                                                          float aspect_ratio,
                                                          float near_clip,
@@ -82,4 +84,10 @@ void rendering_engine::perspective_camera::set_far_clip(float value)
 float rendering_engine::perspective_camera::get_far_clip() const noexcept
 {
     return m_far_clip;
+}
+
+std::unique_ptr<rendering_engine::perspective_camera>
+rendering_engine::perspective_camera::create(float field_of_view, float aspect_ratio, float near_clip, float far_clip)
+{
+    return std::make_unique<perspective_camera>(field_of_view, aspect_ratio, near_clip, far_clip);
 }

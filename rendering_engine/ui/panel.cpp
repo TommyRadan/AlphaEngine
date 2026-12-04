@@ -4,6 +4,7 @@
 #include <rendering_engine/ui/panel.hpp>
 
 #include <cstddef>
+#include <memory>
 
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/resources/texture_formats.hpp>
@@ -147,4 +148,10 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
         m_dirty = false;
     }
     return m_batch.capture();
+}
+
+std::unique_ptr<rendering_engine::ui::panel>
+rendering_engine::ui::panel::create(gpu::device& device, ui_material* mat, const core::math::vec2& size)
+{
+    return std::make_unique<panel>(device, mat, size);
 }

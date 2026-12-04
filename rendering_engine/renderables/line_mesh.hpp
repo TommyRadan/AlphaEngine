@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -52,6 +53,15 @@ namespace rendering_engine
         // created by @ref rendering_engine::renderer and shared by every
         // line that draws under it. The geometry is uploaded to @p device.
         line_mesh(gpu::device& device, material* mat);
+
+        /**
+         * @brief A new line mesh on the constructor's terms, made in the engine's
+         *        code. Game code makes one this way: one a game module library
+         *        made itself may carry the library's copy of its virtual table
+         *        (MSVC builds one there), which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<line_mesh> create(gpu::device& device, material* mat);
 
         // Select how vertices are joined; defaults to @c line_mode::strip.
         // Uploads the vertices again when there are any.

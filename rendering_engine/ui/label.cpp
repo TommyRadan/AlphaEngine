@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <memory>
 #include <utility>
 
 #include <core/log.hpp>
@@ -316,4 +317,12 @@ rendering_engine::ui_element_data rendering_engine::ui::label::capture_quads()
         m_dirty = false;
     }
     return m_batch.capture();
+}
+
+std::unique_ptr<rendering_engine::ui::label> rendering_engine::ui::label::create(std::shared_ptr<font_asset> font,
+                                                                                 ui_material* mat,
+                                                                                 float font_size,
+                                                                                 const std::string& text)
+{
+    return std::make_unique<label>(std::move(font), mat, font_size, text);
 }
