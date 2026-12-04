@@ -384,10 +384,8 @@ namespace runtime
         bool enabled{false};
         /** @brief An error stopped the behaviour. */
         bool failed{false};
-        /** @brief A save game's state for the script's @c on_load, held until its @c on_start has run. */
-        std::optional<std::string> pending_state;
-        /** @brief The game version @ref pending_state was saved with. */
-        std::int64_t pending_game_version{0};
+        /** @brief What waits for the script's @c on_start to have run (@c lua_behavior::after_start). */
+        std::vector<std::function<void()>> after_start;
     };
 
     namespace scripting
