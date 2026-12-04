@@ -223,6 +223,12 @@ rendering_engine::material_library::create_material(std::string_view template_na
     return instance;
 }
 
+std::shared_ptr<rendering_engine::material>
+rendering_engine::material_library::create_shared_material(std::string_view template_name)
+{
+    return create_material(template_name);
+}
+
 rendering_engine::basic_material& rendering_engine::material_library::get_basic_material()
 {
     return *m_basic_material;
