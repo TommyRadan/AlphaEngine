@@ -296,6 +296,9 @@ namespace runtime
          */
         void bind_physics(script_host::state& host);
 
+        /** @brief Registers the @c navigation table over @p host's navigation (with the engine's physics). */
+        void bind_navigation(script_host::state& host);
+
         /** @brief Registers the @c events table over @p host's listeners, and the @c engine table (@c quit). */
         void bind_events(script_host::state& host);
 
