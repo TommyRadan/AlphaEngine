@@ -253,4 +253,14 @@ TEST_CASE("module objects: a channel the image made goes once nothing listens on
     // reported, and nothing else holds code.
     CHECK(runtime::code_left_in_image(services, [](const void*) { return true; }).empty());
     CHECK(events.drop_idle_channels([](const void*) { return true; }) == 0);
+
+    // The next build's first subscribe makes the type a channel afresh, and
+    // its events reach it, emitted and enqueued.
+    int received = 0;
+    const core::subscription again =
+        events.subscribe<reload_test_event>([&received](const reload_test_event& event) { received += event.value; });
+    events.emit<reload_test_event>(reload_test_event{2});
+    events.enqueue<reload_test_event>(reload_test_event{3});
+    events.flush();
+    CHECK(received == 5);
 }
