@@ -72,6 +72,69 @@ namespace
                   {"bufferView": 7, "componentType": 5126, "count": 4, "type": "SCALAR"}]
 })";
 
+    // A quad of two triangles with no NORMAL, so the importer shades it flat
+    // and splits it into six vertices, one per corner, with one target that
+    // lifts each file vertex by its index plus one and offsets every normal,
+    // which flat shading drops. The buffer: positions (0), uint16 indices
+    // (48), target positions (60) and normals (108).
+    constexpr const char* k_flat_morph_gltf = R"({
+    "asset": {"version": "2.0"},
+    "scene": 0,
+    "scenes": [{"nodes": [0]}],
+    "nodes": [{"name": "quad", "mesh": 0}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1,
+                                "targets": [{"POSITION": 2, "NORMAL": 3}]}]}],
+    "buffers": [{"byteLength": 156, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPwAAgD8AAAAAAAABAAIAAgABAAMAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAABAAAAAAAAAAAAAAEBAAAAAAAAAAAAAAIBAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAA"}],
+    "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 48},
+                    {"buffer": 0, "byteOffset": 48, "byteLength": 12},
+                    {"buffer": 0, "byteOffset": 60, "byteLength": 48},
+                    {"buffer": 0, "byteOffset": 108, "byteLength": 48}],
+    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3",
+                   "min": [0, 0, 0], "max": [1, 1, 0]},
+                  {"bufferView": 1, "componentType": 5123, "count": 6, "type": "SCALAR"},
+                  {"bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC3",
+                   "min": [0, 0, 1], "max": [0, 0, 4]},
+                  {"bufferView": 3, "componentType": 5126, "count": 4, "type": "VEC3"}]
+})";
+
+    // A triangle with two targets whose node's weights (0.75, 0.125)
+    // override its mesh's (0.5, 0.5), and a CUBICSPLINE weights channel over
+    // two keys at 0 s and 2 s. glTF lays each key out as the in-tangents of
+    // every target, then their values, then their out-tangents: key 0 is
+    // (0.1, 0.2), (0, 0.5), (0.3, 0.4) and key 1 (0.5, 0.6), (1, 0.25),
+    // (0.7, 0.8). The buffer: positions (0), normals (36), uint16 indices
+    // (72), target positions (80, 116), the key times (152) and the output
+    // (160).
+    constexpr const char* k_cubic_weights_gltf = R"({
+    "asset": {"version": "2.0"},
+    "scene": 0,
+    "scenes": [{"nodes": [0]}],
+    "nodes": [{"name": "shape", "mesh": 0, "weights": [0.75, 0.125]}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2,
+                                "targets": [{"POSITION": 3}, {"POSITION": 4}]}],
+                "weights": [0.5, 0.5]}],
+    "animations": [{"channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}],
+                    "samplers": [{"input": 5, "output": 6, "interpolation": "CUBICSPLINE"}]}],
+    "buffers": [{"byteLength": 208, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAABAAIAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQM3MzD3NzEw+AAAAAAAAAD+amZk+zczMPgAAAD+amRk/AACAPwAAgD4zMzM/zcxMPw=="}],
+    "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                    {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+                    {"buffer": 0, "byteOffset": 72, "byteLength": 6},
+                    {"buffer": 0, "byteOffset": 80, "byteLength": 36},
+                    {"buffer": 0, "byteOffset": 116, "byteLength": 36},
+                    {"buffer": 0, "byteOffset": 152, "byteLength": 8},
+                    {"buffer": 0, "byteOffset": 160, "byteLength": 48}],
+    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                   "min": [0, 0, 0], "max": [1, 1, 0]},
+                  {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+                  {"bufferView": 2, "componentType": 5123, "count": 3, "type": "SCALAR"},
+                  {"bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC3",
+                   "min": [0, 0, 0], "max": [0, 0, 1]},
+                  {"bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC3",
+                   "min": [0, 0, 0], "max": [1, 0, 0]},
+                  {"bufferView": 5, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [2]},
+                  {"bufferView": 6, "componentType": 5126, "count": 12, "type": "SCALAR"}]
+})";
+
     std::string_view as_text(const std::vector<std::byte>& bytes)
     {
         return std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
@@ -305,4 +368,63 @@ TEST_CASE("morph targets: a cooked model reads back with its targets, default we
         CHECK(curves[0].sample(time) == doctest::Approx(source.animations[0].tracks[0].weights[0].sample(time)));
         CHECK(curves[1].sample(time) == doctest::Approx(source.animations[0].tracks[0].weights[1].sample(time)));
     }
+}
+
+TEST_CASE("morph targets: a flat-shaded primitive's targets follow its split vertices and drop their normals")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.write_file("flat.gltf", k_flat_morph_gltf);
+    const assets::mesh_data mesh = assets::import_gltf(file).primitives.front().geometry;
+
+    // Six vertices, one per corner of triangles (0, 1, 2) and (2, 1, 3).
+    REQUIRE(mesh.vertex_bytes.size() == 6 * mesh.vertex_stride);
+    REQUIRE(mesh.morph_targets.size() == 1);
+    const assets::morph_target& target = mesh.morph_targets.front();
+    REQUIRE(target.positions.size() == 6);
+    const float lifts[] = {1.0f, 2.0f, 3.0f, 3.0f, 2.0f, 4.0f};
+    for (std::size_t v = 0; v < 6; ++v)
+    {
+        check_vec3(target.positions[v], math::vec3{0.0f, 0.0f, lifts[v]});
+    }
+    // The normals are the faces', not the file's, so the file's normal
+    // offsets do not apply to them.
+    CHECK(target.normals.empty());
+    CHECK(target.tangents.empty());
+    CHECK(assets::morphable(mesh));
+}
+
+TEST_CASE("morph targets: a node's weights override its mesh's, and a cubic-spline weights channel reads in order")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.write_file("cubic.gltf", k_cubic_weights_gltf);
+    const assets::gltf_document document = assets::import_gltf(file);
+
+    REQUIRE(document.nodes.size() == 1);
+    CHECK(document.nodes[0].weights == std::vector<float>{0.75f, 0.125f});
+
+    REQUIRE(document.animations.size() == 1);
+    REQUIRE(document.animations[0].tracks.size() == 1);
+    const auto& curves = document.animations[0].tracks[0].weights;
+    REQUIRE(curves.size() == 2);
+    for (const auto& curve : curves)
+    {
+        CHECK(curve.mode == math::interpolation::cubic_spline);
+        REQUIRE(curve.keys.size() == 2);
+        CHECK(curve.keys[1].time == doctest::Approx(2.0f));
+    }
+    CHECK(curves[0].keys[0].in_tangent == doctest::Approx(0.1f));
+    CHECK(curves[0].keys[0].value == doctest::Approx(0.0f));
+    CHECK(curves[0].keys[0].out_tangent == doctest::Approx(0.3f));
+    CHECK(curves[1].keys[0].in_tangent == doctest::Approx(0.2f));
+    CHECK(curves[1].keys[0].value == doctest::Approx(0.5f));
+    CHECK(curves[1].keys[0].out_tangent == doctest::Approx(0.4f));
+    CHECK(curves[0].keys[1].in_tangent == doctest::Approx(0.5f));
+    CHECK(curves[0].keys[1].value == doctest::Approx(1.0f));
+    CHECK(curves[0].keys[1].out_tangent == doctest::Approx(0.7f));
+    CHECK(curves[1].keys[1].in_tangent == doctest::Approx(0.6f));
+    CHECK(curves[1].keys[1].value == doctest::Approx(0.25f));
+    CHECK(curves[1].keys[1].out_tangent == doctest::Approx(0.8f));
+    // The ends of the spline are its key values.
+    CHECK(curves[1].sample(0.0f) == doctest::Approx(0.5f));
+    CHECK(curves[1].sample(2.0f) == doctest::Approx(0.25f));
 }
