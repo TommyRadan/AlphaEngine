@@ -85,7 +85,8 @@ namespace runtime
 namespace runtime
 {
     struct script_host;
-}
+    class localization;
+} // namespace runtime
 namespace runtime::physics
 {
     struct world;
@@ -275,6 +276,9 @@ namespace runtime
         // Every scene: the persistent one plus whatever is loaded. New
         // content goes to scenes->active_scene().
         std::unique_ptr<runtime::scene_manager> scenes;
+        // The game's string tables and the locale shown; its labels with a
+        // text key follow a change of locale in every scene above.
+        std::unique_ptr<runtime::localization> localization;
 
     private:
         // Adds the engine's own systems (see tick) to the scheduler.

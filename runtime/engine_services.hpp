@@ -45,6 +45,7 @@ namespace rendering_engine
 namespace runtime
 {
     struct engine_settings;
+    class localization;
     struct node;
     struct scene_manager;
     struct scheduler;
@@ -106,6 +107,8 @@ namespace runtime
         script_host* scripts{nullptr};
         /** @brief Every scene: the persistent one plus whatever is loaded. */
         scene_manager* scenes{nullptr};
+        /** @brief The game's text in every locale, and the locale shown (runtime/localization.hpp). */
+        runtime::localization* localization{nullptr};
     };
 
     /**
