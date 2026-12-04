@@ -57,12 +57,13 @@
  * @c std::unique_ptr), whose control block is the library's code: a module
  * takes shared materials from the engine
  * (@c material_library::create_shared_material). An engine object with
- * virtual functions the library's code made (a light, a camera, a UI
- * element) may point to the library's copy of its virtual table, as a
- * light does on MSVC, and refuses the reload as well: a module leaves
- * such objects to the engine to make, from a scene file say. A module
- * must not hand a mesh component a plain @c material* that its own
- * objects own: the reload takes those objects out and the material goes
+ * virtual functions the library's code constructed (a light, a camera, a
+ * UI element, a mesh source) may point to the library's copy of its
+ * virtual table, as a light does on MSVC, and refuses the reload as well:
+ * a module makes such objects through their @c create() factories
+ * (@c ambient_light::create(), ...), which construct them in the engine.
+ * A module must not hand a mesh component a plain @c material* that its
+ * own objects own: the reload takes those objects out and the material goes
  * with them, leaving the mesh a dangling pointer, which the reload cannot
  * see; it hands mesh components shared materials instead. A callback
  * handed where nothing can be looked into (an asset or I/O completion, a
