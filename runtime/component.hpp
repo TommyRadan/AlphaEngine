@@ -104,6 +104,13 @@ namespace runtime
     ALPHA_API std::type_index component_type_info(uint32_t id);
 
     /**
+     * @brief The @c std::type_info behind @ref component_type_info, whose
+     *        address says which binary's image holds it: @c typeid(void)
+     *        for an id no type has been given, or one forgotten.
+     */
+    ALPHA_API const std::type_info& component_type_information(uint32_t id);
+
+    /**
      * @brief Forgets the type information of every component type @p owned
      *        says is in an image about to be unloaded (a module library's),
      *        keeping its id and its @ref core::type_key: the type reads as
