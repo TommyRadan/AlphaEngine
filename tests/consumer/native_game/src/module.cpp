@@ -6,9 +6,9 @@
  * @brief The native consumer game's game module (see ../CMakeLists.txt), @c consumer_native, which builds a
  *        turning sphere in front of the startup scene's camera, lit by the startup scene's lights, and, beside it, a
  *        cube drawn with a material type of the game's own whose shader is in the game's content
- *        (content/shaders/consumer/glow.hlsl). The game's executable offers it from game.cpp; with the shared engine
- *        the module is also built into the game module library ConsumerGameplay, which offers it from library.cpp
- *        (../../module_game/), and which a tools build reloads when it is rebuilt: the turning behaviour is
+ *        (content/shaders/consumer/glow.hlsl). The game's executable offers it from game.cpp; the module is also
+ *        built into the game module library ConsumerGameplay, which offers it from library.cpp (../../module_game/),
+ *        and which a tools build on the shared engine reloads when it is rebuilt: the turning behaviour is
  *        registered by name with its angle, so a reload keeps it. It includes the whole public API, which compiles
  *        against the API's include directory alone.
  */
