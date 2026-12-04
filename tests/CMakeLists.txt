@@ -137,6 +137,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         runtime/physics_fixture.hpp
         runtime/physics_layers_tests.cpp
         runtime/physics_material_world_tests.cpp
+        runtime/physics_query_tests.cpp
         runtime/physics_world_tests.cpp
     )
 endif()
