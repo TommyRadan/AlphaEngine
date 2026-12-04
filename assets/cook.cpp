@@ -143,7 +143,7 @@ namespace assets
 
         // The audio asset @p source encoded to the format its meta's
         // @c format names (@c "vorbis", at @c quality, or @c "opus", at
-        // @c bitrate kbit/s), or nullopt to copy it as it is (@c "source",
+        // @c bitrate kbit/s, resampled as a loop with @c loop), or nullopt to copy it as it is (@c "source",
         // the default, or a build without the engine's audio). Throws when
         // it cannot be decoded or encoded.
         std::optional<cooked_audio>
@@ -184,7 +184,10 @@ namespace assets
                 const nlohmann::json bitrate = settings.value("bitrate", nlohmann::json(96));
                 const std::uint32_t kbps =
                     bitrate.is_number() ? static_cast<std::uint32_t>(std::max(bitrate.get<double>(), 6.0)) : 96;
-                cooked.bytes = encode_ogg_opus(*audio, kbps * 1000, error);
+                // A clip that plays as a loop is resampled as one.
+                const nlohmann::json loop_setting = settings.value("loop", nlohmann::json(false));
+                const bool loop = loop_setting.is_boolean() && loop_setting.get<bool>();
+                cooked.bytes = encode_ogg_opus(*audio, kbps * 1000, loop, error);
                 cooked.extension = ".opus";
             }
             if (cooked.bytes.empty())
