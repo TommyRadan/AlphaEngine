@@ -110,8 +110,9 @@ namespace runtime::physics
      * capsule moved by the library's character controller instead of the
      * rigid-body solver, standing on the engine's up axis (+Z). Like a body
      * it is created at the start of the next step at its node's position,
-     * leaves the simulation while its node is disabled, and goes there anew
-     * when game code moves the node. Each step, after the bodies are synced
+     * leaves the simulation at once when its node is disabled (and comes
+     * back at once when it is enabled), and goes there anew when game code
+     * moves the node. Each step, after the bodies are synced
      * and before they are simulated, it walks at the velocity its component
      * asks for, falls under the world gravity, jumps, walks up steps, keeps
      * to the ground going down slopes and steps, stops at slopes too steep
@@ -267,6 +268,12 @@ namespace runtime::physics
         void attach(runtime::node& owner, character_state& state);
         /** @brief Unregisters @p state; its character goes at once. */
         void detach(character_state& state);
+        /**
+         * @brief Takes @p state's character out of the simulation at once
+         *        after its active flag went off, or puts it back where its
+         *        node is after it went on.
+         */
+        void refresh_active(character_state& state);
         /** @brief Adds or removes @p owner's body after a component's active flag changed. */
         void refresh_active(runtime::node& owner);
 

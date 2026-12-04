@@ -318,12 +318,22 @@ TEST_CASE("character controller: moving the node teleports the character, and a 
     CHECK(feet.x == doctest::Approx(5.0f));
     CHECK(feet.y == doctest::Approx(-3.0f));
 
+    // As the component does from on_active_changed: out of the world and its queries at once, with no step.
+    const math::ray down{math::vec3{5.0f, -3.0f, 5.0f}, math::vec3{0.0f, 0.0f, -1.0f}};
+    REQUIRE(fixture.world.raycast(down, 10.0f)->node == character.owner);
     character.active = false;
-    fixture.step(k_step_seconds);
+    fixture.world.refresh_active(character);
     CHECK(fixture.world.character_count() == 0);
+    CHECK(fixture.world.raycast(down, 10.0f)->node != character.owner);
+    character.owner->transform.set_position(math::vec3{-5.0f, 3.0f, 0.0f});
+    fixture.world.interpolate(0.5f);
+    CHECK(character_fixture::feet(character).x == doctest::Approx(-5.0f));
+
     character.active = true;
-    fixture.step(k_step_seconds);
+    fixture.world.refresh_active(character);
     CHECK(fixture.world.character_count() == 1);
+    const math::ray down_again{math::vec3{-5.0f, 3.0f, 5.0f}, math::vec3{0.0f, 0.0f, -1.0f}};
+    CHECK(fixture.world.raycast(down_again, 10.0f)->node == character.owner);
 
     fixture.world.detach(character);
     CHECK(character.attached == nullptr);
