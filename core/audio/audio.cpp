@@ -652,8 +652,16 @@ namespace core
                 bus.muted = m_buses[index].muted;
                 bus.gain = bus.muted ? 0.0f : bus.volume;
             }
+            bus.level = 0.0f;
+            bus.duck_gain = 1.0f;
             m_bus_levels[index].store(0.0f, std::memory_order_relaxed);
+            m_bus_duck_gains[index].store(1.0f, std::memory_order_relaxed);
         }
+        for (std::size_t index = 0; index < k_max_ducks; ++index)
+        {
+            m_mixer.ducks[index] = duck_mix{};
+        }
+        m_ducks.fill(false);
     }
 
     bool audio::valid_bus(audio_bus_id bus) const noexcept
@@ -748,6 +756,47 @@ namespace core
     float audio::bus_level(audio_bus_id bus) const noexcept
     {
         return bus < k_max_buses ? m_bus_levels[bus].load(std::memory_order_relaxed) : 0.0f;
+    }
+
+    audio_duck_id audio::add_duck(const audio_duck_params& params)
+    {
+        const auto slot = static_cast<std::size_t>(std::find(m_ducks.begin(), m_ducks.end(), false) - m_ducks.begin());
+        if (!valid_bus(params.target) || !valid_bus(params.trigger) || params.target == params.trigger ||
+            slot >= k_max_ducks)
+        {
+            LOG_WRN("core::audio: cannot add a ducking rule (an unknown or the same bus, or no rule left)");
+            return 0;
+        }
+        m_ducks[slot] = true;
+        command change;
+        change.kind = command_kind::set_duck;
+        change.index = static_cast<std::uint32_t>(slot);
+        change.duck = params;
+        change.duck.amount_db = std::min(params.amount_db, 0.0f);
+        change.duck.attack = std::max(params.attack, 0.0f);
+        change.duck.release = std::max(params.release, 0.0f);
+        change.duck_active = true;
+        post(change);
+        return static_cast<audio_duck_id>(slot + 1);
+    }
+
+    void audio::remove_duck(audio_duck_id id)
+    {
+        if (id == 0 || id > k_max_ducks || !m_ducks[id - 1])
+        {
+            return;
+        }
+        m_ducks[id - 1] = false;
+        command change;
+        change.kind = command_kind::set_duck;
+        change.index = id - 1;
+        change.duck_active = false;
+        post(change);
+    }
+
+    float audio::bus_duck_gain(audio_bus_id bus) const noexcept
+    {
+        return bus < k_max_buses ? m_bus_duck_gains[bus].load(std::memory_order_relaxed) : 1.0f;
     }
 
     void audio::set_bus(audio_voice_id id, audio_bus_id bus)
@@ -926,6 +975,17 @@ namespace core
             m_mixer.listener.right = change.right;
             return;
         }
+        if (change.kind == command_kind::set_duck)
+        {
+            if (change.index < k_max_ducks)
+            {
+                duck_mix& duck = m_mixer.ducks[change.index];
+                duck.active = change.duck_active;
+                duck.params = change.duck;
+                duck.envelope = 0.0f;
+            }
+            return;
+        }
         if (change.kind == command_kind::add_bus || change.kind == command_kind::set_bus_volume ||
             change.kind == command_kind::set_bus_muted)
         {
@@ -1017,6 +1077,7 @@ namespace core
         case command_kind::add_bus:
         case command_kind::set_bus_volume:
         case command_kind::set_bus_muted:
+        case command_kind::set_duck:
             break;
         }
     }
@@ -1193,6 +1254,36 @@ namespace core
         }
     }
 
+    void audio::update_ducks(std::size_t frame_count) noexcept
+    {
+        for (bus_mix& bus : m_mixer.buses)
+        {
+            bus.duck_gain = 1.0f;
+        }
+        const float block_seconds = static_cast<float>(frame_count) / static_cast<float>(k_mixer_sample_rate);
+        for (duck_mix& duck : m_mixer.ducks)
+        {
+            const audio_duck_params& rule = duck.params;
+            if (!duck.active || rule.target >= k_max_buses || rule.trigger >= k_max_buses)
+            {
+                continue;
+            }
+            // Ducks towards 1 while the trigger is above the threshold, comes
+            // back towards 0 when it is not, each by a one-pole step whose
+            // time constant is the attack or the release.
+            const float threshold = std::pow(10.0f, rule.threshold_db / 20.0f);
+            const bool loud = m_mixer.buses[rule.trigger].level > threshold;
+            const float time = loud ? rule.attack : rule.release;
+            const float step = time > 0.0f ? 1.0f - std::exp(-block_seconds / time) : 1.0f;
+            duck.envelope += ((loud ? 1.0f : 0.0f) - duck.envelope) * step;
+            m_mixer.buses[rule.target].duck_gain *= std::pow(10.0f, rule.amount_db * duck.envelope / 20.0f);
+        }
+        for (std::size_t index = 0; index < k_max_buses; ++index)
+        {
+            m_bus_duck_gains[index].store(m_mixer.buses[index].duck_gain, std::memory_order_relaxed);
+        }
+    }
+
     void audio::mix_block(float* out, std::size_t frame_count) noexcept
     {
         const std::size_t samples = frame_count * k_mixer_channels;
@@ -1203,6 +1294,8 @@ namespace core
                 std::fill(bus.buffer.begin(), bus.buffer.begin() + static_cast<std::ptrdiff_t>(samples), 0.0f);
             }
         }
+
+        update_ducks(frame_count);
 
         for (std::size_t index = 0; index < m_mixer.voices.size(); ++index)
         {
@@ -1225,10 +1318,11 @@ namespace core
             {
                 peak = std::max(peak, std::abs(bus.buffer[i]));
             }
+            bus.level = peak;
             m_bus_levels[index].store(peak, std::memory_order_relaxed);
 
             // The gain ramps from the last block's to this one's across the block.
-            const float target = bus.muted ? 0.0f : bus.volume;
+            const float target = bus.muted ? 0.0f : bus.volume * bus.duck_gain;
             const float start = bus.gain;
             const float step = (target - start) / static_cast<float>(frame_count);
             float* destination = index == 0 || bus.parent >= k_max_buses || !m_mixer.buses[bus.parent].active
