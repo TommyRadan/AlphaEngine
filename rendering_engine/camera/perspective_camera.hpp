@@ -40,6 +40,7 @@ namespace rendering_engine
     struct ALPHA_API perspective_camera : public camera
     {
         perspective_camera(float field_of_view, float aspect_ratio, float near_clip = 0.1f, float far_clip = 10000.0f);
+        ~perspective_camera() override;
 
         const core::math::mat4 get_projection_matrix() const final;
 

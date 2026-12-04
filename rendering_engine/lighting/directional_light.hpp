@@ -15,6 +15,7 @@ namespace rendering_engine
     struct ALPHA_API directional_light : light
     {
         directional_light();
+        ~directional_light() override;
 
         // When true this light renders a shadow map from its point of
         // view and the lit materials sample it to occlude its

@@ -74,3 +74,5 @@ std::optional<core::math::aabb> rendering_engine::point_cloud::local_bounds() co
 {
     return std::nullopt;
 }
+
+rendering_engine::point_cloud::~point_cloud() = default;

@@ -42,7 +42,7 @@ namespace rendering_engine
      */
     struct ALPHA_API mesh_source
     {
-        virtual ~mesh_source() = default;
+        virtual ~mesh_source();
 
         mesh_source(const mesh_source&) = delete;
         mesh_source& operator=(const mesh_source&) = delete;

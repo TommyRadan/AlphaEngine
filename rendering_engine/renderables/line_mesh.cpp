@@ -109,3 +109,5 @@ std::optional<core::math::aabb> rendering_engine::line_mesh::local_bounds() cons
 {
     return std::nullopt;
 }
+
+rendering_engine::line_mesh::~line_mesh() = default;

@@ -90,3 +90,5 @@ void rendering_engine::place_light(const core::math::mat4& world, light_proxy& o
         }
     }
 }
+
+rendering_engine::light::~light() = default;

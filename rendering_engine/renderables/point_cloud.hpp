@@ -36,6 +36,7 @@ namespace rendering_engine
         // point cloud that draws under it. The points are uploaded to
         // @p device.
         point_cloud(gpu::device& device, material* mat);
+        ~point_cloud() override;
 
         // Set the cloud positions and upload them; every point defaults to
         // white and is tinted by the material colour. Replaces any previous

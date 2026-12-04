@@ -131,3 +131,5 @@ float rendering_engine::camera::output_aspect(float drawable_aspect) const noexc
     }
     return target_aspect * m_viewport.width / m_viewport.height;
 }
+
+rendering_engine::camera::~camera() = default;

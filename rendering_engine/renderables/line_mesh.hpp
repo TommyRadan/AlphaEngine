@@ -52,6 +52,7 @@ namespace rendering_engine
         // created by @ref rendering_engine::renderer and shared by every
         // line that draws under it. The geometry is uploaded to @p device.
         line_mesh(gpu::device& device, material* mat);
+        ~line_mesh() override;
 
         // Select how vertices are joined; defaults to @c line_mode::strip.
         // Uploads the vertices again when there are any.

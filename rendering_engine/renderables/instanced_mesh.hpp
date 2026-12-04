@@ -54,6 +54,7 @@ namespace rendering_engine
         // @ref set_instance_count. Geometry given to @ref upload_geometry is
         // uploaded to @p device.
         instanced_mesh(gpu::device& device, material* mat, uint32_t instance_count);
+        ~instanced_mesh() override;
 
         // An instanced mesh with no device, which draws only the geometry
         // given to @ref set_geometry: @ref upload_geometry refuses, with a

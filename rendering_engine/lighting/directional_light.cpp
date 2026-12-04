@@ -6,4 +6,6 @@
 namespace rendering_engine
 {
     directional_light::directional_light() : light(light_type::directional) {}
+
+    directional_light::~directional_light() = default;
 } // namespace rendering_engine

@@ -59,4 +59,6 @@ namespace rendering_engine
     {
         ++m_revision;
     }
+
+    mesh_source::~mesh_source() = default;
 } // namespace rendering_engine

@@ -6,4 +6,6 @@
 namespace rendering_engine
 {
     ambient_light::ambient_light() : light(light_type::ambient) {}
+
+    ambient_light::~ambient_light() = default;
 } // namespace rendering_engine

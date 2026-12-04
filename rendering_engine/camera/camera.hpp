@@ -37,7 +37,7 @@ namespace rendering_engine
     struct ALPHA_API camera
     {
         camera();
-        virtual ~camera() = default;
+        virtual ~camera();
 
         camera(const camera&) = delete;
         camera& operator=(const camera&) = delete;

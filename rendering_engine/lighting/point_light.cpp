@@ -6,4 +6,6 @@
 namespace rendering_engine
 {
     point_light::point_light() : light(light_type::point) {}
+
+    point_light::~point_light() = default;
 } // namespace rendering_engine

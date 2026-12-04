@@ -81,3 +81,5 @@ float rendering_engine::orthographic_camera::get_far_clip() const noexcept
 {
     return m_far_clip;
 }
+
+rendering_engine::orthographic_camera::~orthographic_camera() = default;

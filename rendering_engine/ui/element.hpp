@@ -35,7 +35,7 @@ namespace rendering_engine::ui
      */
     struct ALPHA_API element
     {
-        virtual ~element() = default;
+        virtual ~element();
 
         element(const element&) = delete;
         element& operator=(const element&) = delete;

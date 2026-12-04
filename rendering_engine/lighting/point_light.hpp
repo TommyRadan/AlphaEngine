@@ -15,6 +15,7 @@ namespace rendering_engine
     struct ALPHA_API point_light : light
     {
         point_light();
+        ~point_light() override;
 
         // Distance at which the light fades to nothing: its falloff is
         // multiplied by a window, (1 - (d / range)^4)^2, that eases it to

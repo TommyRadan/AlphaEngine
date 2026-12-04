@@ -45,4 +45,6 @@ namespace rendering_engine::ui
         upright.rotation = 0.0f;
         return upright.contains(drawable, point);
     }
+
+    element::~element() = default;
 } // namespace rendering_engine::ui

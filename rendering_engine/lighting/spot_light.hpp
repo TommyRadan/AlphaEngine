@@ -16,6 +16,7 @@ namespace rendering_engine
     struct ALPHA_API spot_light : light
     {
         spot_light();
+        ~spot_light() override;
 
         // Distance at which the light fades to nothing, through the same
         // window as point_light::range. 0 means no range.

@@ -20,7 +20,7 @@ namespace rendering_engine
     struct ALPHA_API light
     {
         explicit light(light_type type);
-        virtual ~light() = default;
+        virtual ~light();
 
         light(const light&) = delete;
         light& operator=(const light&) = delete;

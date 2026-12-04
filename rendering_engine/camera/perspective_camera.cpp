@@ -83,3 +83,5 @@ float rendering_engine::perspective_camera::get_far_clip() const noexcept
 {
     return m_far_clip;
 }
+
+rendering_engine::perspective_camera::~perspective_camera() = default;

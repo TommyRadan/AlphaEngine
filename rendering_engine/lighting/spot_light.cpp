@@ -6,4 +6,6 @@
 namespace rendering_engine
 {
     spot_light::spot_light() : light(light_type::spot) {}
+
+    spot_light::~spot_light() = default;
 } // namespace rendering_engine

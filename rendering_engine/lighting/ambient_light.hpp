@@ -15,5 +15,6 @@ namespace rendering_engine
     struct ALPHA_API ambient_light : light
     {
         ambient_light();
+        ~ambient_light() override;
     };
 } // namespace rendering_engine

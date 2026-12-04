@@ -213,3 +213,5 @@ void rendering_engine::instanced_mesh::write_instances(render_world& world, mesh
     m_dirty_begin = 0;
     m_dirty_end = 0;
 }
+
+rendering_engine::instanced_mesh::~instanced_mesh() = default;

@@ -66,6 +66,7 @@ namespace rendering_engine::ui
         // @p mat is the ui material the quads draw with (not owned; the
         // renderer's lives until renderer::quit).
         explicit sprite_batch(ui_material* mat);
+        ~sprite_batch() override;
 
         /** @brief Drops every queued quad. */
         void clear();

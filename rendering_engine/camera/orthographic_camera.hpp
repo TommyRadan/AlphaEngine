@@ -18,6 +18,7 @@ namespace rendering_engine
     struct ALPHA_API orthographic_camera : public camera
     {
         orthographic_camera();
+        ~orthographic_camera() override;
 
         const core::math::mat4 get_projection_matrix() const final;
 

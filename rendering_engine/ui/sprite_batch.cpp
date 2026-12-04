@@ -110,4 +110,6 @@ namespace rendering_engine::ui
         data.groups = m_groups;
         return data;
     }
+
+    sprite_batch::~sprite_batch() = default;
 } // namespace rendering_engine::ui
