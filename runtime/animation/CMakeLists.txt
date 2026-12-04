@@ -4,6 +4,10 @@
 target_sources(alpha_world PRIVATE
     animation_clip.cpp
     animation_clip.hpp
+    animation_graph.cpp
+    animation_graph.hpp
+    graph_instance.cpp
+    graph_instance.hpp
     skeleton.cpp
     skeleton.hpp
 )
