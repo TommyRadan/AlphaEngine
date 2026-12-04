@@ -274,7 +274,7 @@
  *   @c ground_normal, @c ground_velocity, @c ground_node (@c nil in the
  *   air), @c move(v), @c jump(speed) (at the next step, when on walkable
  *   ground); an audio source: @c play(), @c stop(), @c playing,
- *   @c gain, @c pitch.
+ *   @c gain, @c pitch, @c bus (the mixer bus it plays into, by name).
  * - @c input — @c is_action_down(name), @c was_action_pressed(name),
  *   @c was_action_released(name), @c get_axis(name) (player 0), @c mouse_position(),
  *   @c mouse_delta(), @c mouse_wheel_delta(), over the actions and axes

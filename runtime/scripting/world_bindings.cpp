@@ -487,6 +487,9 @@ namespace
                                                            [](const audio_source_ref& self) { self.resolve().stop(); });
         type["playing"] =
             sol::readonly_property([](const audio_source_ref& self) { return self.resolve().is_playing(); });
+        type["bus"] =
+            sol::property([](const audio_source_ref& self) { return self.resolve().bus(); },
+                          [](const audio_source_ref& self, const std::string& bus) { self.resolve().set_bus(bus); });
         type["gain"] = sol::property([](const audio_source_ref& self) { return self.resolve().gain(); },
                                      [](const audio_source_ref& self, float gain) { self.resolve().set_gain(gain); });
         type["pitch"] =

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 #include <core/audio/audio_types.hpp>
 #include <core/export.hpp>
@@ -59,6 +60,8 @@ namespace runtime
             float min_distance{1.0f};  // full volume at or inside this distance
             float max_distance{50.0f}; // silent at or beyond this distance
             float rolloff{1.0f};       // shapes the falloff curve between the two distances; 1 is linear
+
+            std::string bus{"master"}; // the mixer bus the source plays into, by name (core::audio::find_bus)
         };
 
         /** @brief Empty component — plays nothing until @ref set_clip / a new @ref config is applied. */
@@ -133,6 +136,17 @@ namespace runtime
         bool loop() const noexcept
         {
             return m_config.loop;
+        }
+
+        /**
+         * @brief Sets the mixer bus the source plays into, by name; moves a
+         *        playing voice there. An unknown name plays into the master
+         *        bus (logged once the source plays).
+         */
+        void set_bus(std::string bus);
+        const std::string& bus() const noexcept
+        {
+            return m_config.bus;
         }
 
         bool is_spatial() const noexcept

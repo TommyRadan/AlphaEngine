@@ -1,14 +1,33 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
+#define LOG_CATEGORY "audio"
+
 #include <runtime/components/audio_source_component.hpp>
 
+#include <string>
 #include <utility>
 
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
+#include <core/log.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+
+namespace
+{
+    // The bus @p name names in @p audio, or the master bus (logged).
+    core::audio_bus_id bus_of(const core::audio& audio, const std::string& name)
+    {
+        const core::audio_bus_id bus = audio.find_bus(name);
+        if (bus == core::audio_buses::none)
+        {
+            LOG_WRN("runtime::audio_source_component: no mixer bus '%s'; it plays into the master bus", name.c_str());
+            return core::audio_buses::master;
+        }
+        return bus;
+    }
+} // namespace
 
 runtime::audio_source_component::audio_source_component(config cfg) : m_config{std::move(cfg)} {}
 
@@ -83,7 +102,20 @@ void runtime::audio_source_component::play()
     params.min_distance = m_config.min_distance;
     params.max_distance = m_config.max_distance;
     params.rolloff = m_config.rolloff;
+    params.bus = bus_of(*audio, m_config.bus);
     m_voice = audio->play(params);
+}
+
+void runtime::audio_source_component::set_bus(std::string bus)
+{
+    m_config.bus = std::move(bus);
+    if (m_voice.valid())
+    {
+        if (core::audio* audio = m_audio)
+        {
+            audio->set_bus(m_voice, bus_of(*audio, m_config.bus));
+        }
+    }
 }
 
 void runtime::audio_source_component::stop()
