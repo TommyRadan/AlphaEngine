@@ -189,6 +189,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/camera_component.hpp
     runtime/components/character_controller_component.hpp
     runtime/components/collider_component.hpp
+    runtime/components/joint_component.hpp
     runtime/components/light_component.hpp
     runtime/components/mesh_component.hpp
     runtime/components/nav_agent_component.hpp

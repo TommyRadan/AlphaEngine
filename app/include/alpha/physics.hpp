@@ -3,8 +3,9 @@
 
 /**
  * @file physics.hpp
- * @brief Rigid bodies, characters and navigation: the rigid-body, collider and character controller components,
- *        the physics world's queries, and the navigation mesh, its path queries and its agents and links.
+ * @brief Rigid bodies, characters, joints and navigation: the rigid-body, collider, character controller and
+ *        joint components, the physics world's queries, and the navigation mesh, its path queries and its agents
+ *        and links.
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -22,6 +23,7 @@
 
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
+#include <runtime/components/joint_component.hpp>
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
@@ -34,11 +36,12 @@ namespace alpha
 {
     using runtime::character_controller_component;
     using runtime::collider_component;
+    using runtime::joint_component;
     using runtime::nav_agent_component;
     using runtime::nav_link_component;
     using runtime::navmesh_component;
     using runtime::rigidbody_component;
-    /// The physics world, its queries and events, and the body and collider settings.
+    /// The physics world, its queries and events, and the body, collider, character and joint settings.
     namespace physics = runtime::physics;
     /// The navigation world (its path queries and crowd) and the agents' settings.
     namespace navigation = runtime::navigation;
