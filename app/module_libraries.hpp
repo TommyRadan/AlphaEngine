@@ -22,8 +22,9 @@
  * listener a module made: each library's modules are withdrawn from the
  * registry and the types it registered (its @c REFLECT_TYPES() blocks, which
  * run as the library loads, and its registration function) are
- * unregistered from @c runtime::default_type_registry, and then the library
- * is closed. A library's static initialisers run as it loads, before its
+ * unregistered from @c runtime::default_type_registry, the component types
+ * it defines lose the type information its image holds
+ * (@c runtime::forget_component_types), and then the library is closed. A library's static initialisers run as it loads, before its
  * descriptor can be read, so a library built against an incompatible engine
  * may misbehave there; the check stops everything after.
  */
