@@ -269,6 +269,8 @@ function node:camera() end
 function node:rigidbody() end
 ---@return character_controller?
 function node:character_controller() end
+---@return joint?
+function node:joint() end
 ---@return audio_source?
 function node:audio_source() end
 --- The self of the node's first scripted behaviour, or of the first running the script at path.
@@ -283,7 +285,7 @@ function node:scripts() end
 ---@return table
 function node:add_script(path, properties) end
 --- Adds a component of a registered type ("light", "camera", "mesh", "rigidbody", "collider",
---- "character_controller", ...).
+--- "character_controller", "joint", ...).
 ---@param type string
 ---@param fields? table registered fields to set before it attaches
 ---@return component
@@ -407,9 +409,9 @@ function component:valid() end
 -- A mesh component also has morph_target_count(), morph_target(name), morph_weight(target) and
 -- set_morph_weight(target, weight); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
 -- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
--- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a navigation
--- agent set_destination(v), stop(), destination() (nil without one), arrived(), velocity() and
--- on_mesh(); an audio source play(), stop() and is_playing().
+-- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a joint
+-- position() and is_simulated(); a navigation agent set_destination(v), stop(), destination() (nil
+-- without one), arrived(), velocity() and on_mesh(); an audio source play(), stop() and is_playing().
 
 --- A mesh component's morph targets (blend shapes), each named by its 1-based index or its name.
 ---@class mesh: component
@@ -492,6 +494,46 @@ function character_controller:move(velocity) end
 --- Jumps at speed (m/s, up) at the next step, when it stands on walkable ground.
 ---@param speed number
 function character_controller:jump(speed) end
+
+---@class joint
+---@field type "fixed"|"hinge"|"slider"|"distance"|"cone"|"six_dof"
+---@field connected node? the node it is tied to directly; assigning nil ties it to the world
+---@field connected_name string the name of the node it ties to (the nearest above it); "" for the world
+---@field anchor vec3 in the node's local space
+---@field axis vec3 in the node's local space
+---@field normal vec3 the frame's second axis
+---@field auto_connected_anchor boolean
+---@field connected_anchor vec3 in the connected node's local space
+---@field collide_connected boolean
+---@field limits_enabled boolean a hinge's or slider's limits
+---@field limit_min number degrees for a hinge, metres for a slider
+---@field limit_max number degrees for a hinge, metres for a slider
+---@field min_distance number a distance joint's; negative: as made
+---@field max_distance number a distance joint's; negative: as made
+---@field cone_angle_y number degrees
+---@field cone_angle_z number degrees
+---@field twist_min number degrees
+---@field twist_max number degrees
+---@field motor "off"|"velocity"|"position"
+---@field motor_target number a hinge's degrees (per second), a slider's metres (per second)
+---@field motor_target_rotation quat a cone's or six-DOF joint's
+---@field motor_target_angular_velocity vec3 degrees per second, a cone's or six-DOF joint's
+---@field motor_target_position vec3 a six-DOF joint's
+---@field motor_target_velocity vec3 a six-DOF joint's
+---@field motor_max_force number newtons
+---@field motor_max_torque number newton metres
+---@field simulated boolean read only: in the simulation
+---@field position number read only: a hinge's angle, a slider's position, a distance joint's length
+---@field rotation quat read only: the node's frame relative to the connected side's
+local joint = {}
+--- Limits a hinge to min..max degrees, or a slider to min..max metres.
+---@param min number
+---@param max number
+function joint:set_limits(min, max) end
+--- Drives the joint (mode "off", "velocity" or "position"), towards or at target when given.
+---@param mode "off"|"velocity"|"position"
+---@param target? number
+function joint:set_motor(mode, target) end
 
 ---@class audio_source
 ---@field playing boolean read only
