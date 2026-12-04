@@ -14,6 +14,8 @@
 
 #include <alpha/alpha.hpp>
 
+#include <array>
+#include <cstddef>
 #include <memory>
 #include <utility>
 
@@ -34,6 +36,14 @@ namespace
         void on_enable() override
         {
             LOG_INF("consumer turn: speed %d, angle %.2f", CONSUMER_TURN_SPEED, static_cast<double>(angle));
+#if CONSUMER_TURN_SPEED != 1
+            // The second build lays its image out unlike the first, so code
+            // the reload leaves behind in the first is not found at the same
+            // addresses in the second by chance.
+            static const std::array<char, std::size_t{1} << 20> layout_shift{1};
+            const char* volatile shifted = layout_shift.data();
+            (void)shifted;
+#endif
         }
 
         void on_update(double delta_time) override
@@ -66,7 +76,7 @@ REFLECT_TYPES()
 GAME_MODULE(consumer_native)
 {
     std::shared_ptr<rendering_engine::phong_material> material =
-        services.renderer->materials().create_material_as<rendering_engine::phong_material>("phong");
+        services.renderer->materials().create_shared_material_as<rendering_engine::phong_material>("phong");
     material->set_diffuse(assets::color{230, 126, 34, 255});
     material->set_specular(assets::color{255, 255, 255, 255});
     material->set_shininess(48.0f);
@@ -79,7 +89,7 @@ GAME_MODULE(consumer_native)
     rendering_engine::material_library& materials = services.renderer->materials();
     if (materials.register_template(glow_descriptor()) != nullptr)
     {
-        std::shared_ptr<rendering_engine::material> glow = materials.create_material("consumer_glow");
+        std::shared_ptr<rendering_engine::material> glow = materials.create_shared_material("consumer_glow");
         (void)glow->set_color("color", assets::color{60, 170, 255, 255});
         runtime::node& cube = scene.create_node("glow_cube");
         cube.transform.set_position(core::math::vec3{0.0f, 2.5f, 0.0f});
