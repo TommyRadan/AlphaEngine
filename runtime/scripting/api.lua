@@ -460,7 +460,7 @@ function rigidbody:wake_up() end
 ---@field step_height number
 ---@field gravity_scale number
 ---@field move_velocity vec3 the velocity it walks at; assigning it walks
----@field velocity vec3 as of the last step; assigning it sets it outright for the next step
+---@field velocity vec3 what it moved at over the last step; assigning it sets it outright for the next step
 ---@field grounded boolean read only: on walkable ground
 ---@field ground_state "on_ground"|"on_steep_ground"|"not_supported"|"in_air" read only
 ---@field ground_normal vec3 read only
