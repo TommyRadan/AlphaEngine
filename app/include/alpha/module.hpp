@@ -100,12 +100,22 @@
  * and when it shuts down it unloads every library after the engine, having
  * withdrawn the library's modules and the types its @c REFLECT_TYPES()
  * blocks registered.
+ *
+ * The same sources build with the static engine too: there
+ * @c alpha_add_game_module() makes the library a set of objects that a game
+ * links into its executable (@c alpha_add_game(... MODULE_LIBRARIES)), its
+ * block defines an entry point of a name of its own, and the executable
+ * links it under the library's name as it starts
+ * (app/linked_module_libraries.hpp). The project names the library in
+ * @c module_libraries as before; the application finds it linked in and
+ * has it offer its modules as a loaded library does.
  */
 
 #pragma once
 
 #include <alpha/scene.hpp>
 #include <alpha/version.hpp>
+#include <app/linked_module_libraries.hpp>
 #include <runtime/game_module.hpp>
 #include <runtime/game_module_library.hpp>
 
@@ -135,25 +145,38 @@ namespace alpha
                                       [[maybe_unused]] const alpha::engine_services& services)
 
 /// @cond ALPHA_GAME_MODULE_LIBRARY_PARTS
+// A library linked into the executable (the static engine) is compiled with
+// ALPHA_GAME_MODULE_LIBRARY_ENTRY, the name of its entry point, which
+// alpha_add_game_module() makes unique to it; a shared library exports
+// alpha_module_entry, which the application looks up as it loads it.
 #if defined(_WIN32)
 #define ALPHA_GAME_MODULE_LIBRARY_EXPORT extern "C" __declspec(dllexport)
 #else
 #define ALPHA_GAME_MODULE_LIBRARY_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
+#if defined(ALPHA_GAME_MODULE_LIBRARY_ENTRY)
+#define ALPHA_GAME_MODULE_LIBRARY_ENTRY_DECLARATION                                                                    \
+    extern "C" const alpha_game_module_library* ALPHA_GAME_MODULE_LIBRARY_ENTRY()
+#else
+#define ALPHA_GAME_MODULE_LIBRARY_ENTRY_DECLARATION                                                                    \
+    ALPHA_GAME_MODULE_LIBRARY_EXPORT const alpha_game_module_library* alpha_module_entry()
+#endif
 /// @endcond
 
 /**
- * @brief Defines a module library's entry point, @c alpha_module_entry,
- *        whose descriptor names the library @p name and carries the engine
- *        version and build ID it is compiled against, and opens the body of
- *        its registration function — a function of
- *        @c alpha::game_module_registry& @c registry that calls the
- *        registration function of every module the library offers. Use it
- *        once per library.
+ * @brief Defines a module library's entry point, whose descriptor names the
+ *        library @p name and carries the engine version and build ID it is
+ *        compiled against, and opens the body of its registration function —
+ *        a function of @c alpha::game_module_registry& @c registry that calls
+ *        the registration function of every module the library offers. Use it
+ *        once per library. In a shared library the entry point is the
+ *        exported @c alpha_module_entry; in a library linked into the
+ *        executable it is the function @c ALPHA_GAME_MODULE_LIBRARY_ENTRY
+ *        names (alpha_add_game_module(), cmake/AlphaEngineGame.cmake).
  */
 #define ALPHA_GAME_MODULE_LIBRARY(name)                                                                                \
     static void alpha_game_module_library_register(alpha::game_module_registry& registry);                             \
-    ALPHA_GAME_MODULE_LIBRARY_EXPORT const alpha_game_module_library* alpha_module_entry()                             \
+    ALPHA_GAME_MODULE_LIBRARY_ENTRY_DECLARATION                                                                        \
     {                                                                                                                  \
         static const alpha_game_module_library descriptor{runtime::game_module_library_layout,                         \
                                                           ALPHA_VERSION_MAJOR,                                         \
