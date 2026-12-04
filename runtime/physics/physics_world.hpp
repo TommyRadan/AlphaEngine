@@ -119,7 +119,9 @@ namespace runtime::physics
      * for it and rides what it stands on, a moving platform say; it pushes
      * dynamic bodies it walks into and is pushed by moving bodies that walk
      * into it. Its node is moved, never turned, blended between the last
-     * two steps like a dynamic body's. A kinematic inner body gives the
+     * two steps like a dynamic body's, in the frame of the kinematic body it
+     * stands on, if any: game code places such a body's node once per step,
+     * so a character riding it is drawn steady on it. A kinematic inner body gives the
      * character presence: bodies collide with it and the queries see it as
      * its node, on its own query layer. It reports no contact events.
      *

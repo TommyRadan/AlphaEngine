@@ -270,6 +270,37 @@ TEST_CASE("character controller: a character rides a moving platform")
     CHECK(character.ground == physics::ground_state::on_ground);
     CHECK(character.ground_node.get() == &platform);
     CHECK(character.ground_velocity.x == doctest::Approx(1.5f).epsilon(0.05));
+
+    // Drawn at any point between the last two steps, it stands where it does on the platform, whose node game code
+    // placed at the latest step: no sliding to and fro between steps.
+    const float offset = character_fixture::feet(character).x - platform.transform.get_position().x;
+    for (const float alpha : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f})
+    {
+        CAPTURE(alpha);
+        fixture.world.interpolate(alpha);
+        CHECK(character_fixture::feet(character).x - platform.transform.get_position().x ==
+              doctest::Approx(offset).epsilon(0.0001));
+    }
+}
+
+TEST_CASE("character controller: a character walking on a moving platform is drawn moving smoothly on it")
+{
+    character_fixture fixture;
+    runtime::node& platform = fixture.add_body(
+        math::vec3{0.0f, 0.0f, 0.25f}, math::vec3{4.0f, 4.0f, 0.25f}, physics::body_type::kinematic_body);
+    physics::character_state& character = fixture.add_character(math::vec3{-2.0f, 0.0f, 0.5f});
+    fixture.step(0.25);
+    character.move_velocity = math::vec3{0.0f, 1.0f, 0.0f};
+    fixture.step_moving(0.5, platform, math::vec3{3.0f, 0.0f, 0.0f});
+
+    // Across the platform it walks a step's worth from the previous step's position to the latest one, while along
+    // it, the way the platform moves, it keeps its place on the platform.
+    fixture.world.interpolate(0.0f);
+    const math::vec3 start = character_fixture::feet(character) - platform.transform.get_position();
+    fixture.world.interpolate(1.0f);
+    const math::vec3 end = character_fixture::feet(character) - platform.transform.get_position();
+    CHECK(end.x == doctest::Approx(start.x).epsilon(0.0001));
+    CHECK(end.y - start.y == doctest::Approx(1.0f * static_cast<float>(k_step_seconds)).epsilon(0.05));
 }
 
 TEST_CASE("character controller: a character pushes dynamic bodies and is pushed by moving bodies")
