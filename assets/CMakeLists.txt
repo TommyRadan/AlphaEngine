@@ -54,6 +54,14 @@ if(ALPHAENGINE_WITH_AUDIO)
     )
 endif()
 
+# The physics material assets, with the engine's physics (cmake/features.cmake).
+if(ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_assets PRIVATE
+        physics_material.cpp
+        physics_material.hpp
+    )
+endif()
+
 # Where the source tree keeps the engine's built-in content, the directory
 # assets::find_engine_content falls back to when none is beside the
 # executable (see assets/engine_content.hpp).

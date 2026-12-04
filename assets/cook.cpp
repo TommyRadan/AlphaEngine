@@ -29,6 +29,9 @@
 #include <assets/ktx2_writer.hpp>
 #include <assets/mesh_optimize.hpp>
 #include <assets/texture_decode.hpp>
+#if ALPHA_WITH_PHYSICS
+#include <assets/physics_material.hpp>
+#endif
 #if ALPHA_WITH_AUDIO
 #include <assets/audio_encode.hpp>
 #endif
@@ -209,6 +212,35 @@ namespace assets
                     format.c_str());
             return std::nullopt;
 #endif
+        }
+
+        // Whether @p file, an asset of @p importer copied as it is, reads as
+        // one; logs the reason when it does not. A physics material is
+        // parsed (with the engine's physics); every other asset passes.
+        bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
+        {
+#if ALPHA_WITH_PHYSICS
+            if (importer == "physics_material")
+            {
+                std::string text;
+                std::string error;
+                if (!core::os::read_text_file(file, text))
+                {
+                    LOG_ERR("cook: %s cannot be read", label.c_str());
+                    return false;
+                }
+                if (!parse_physics_material(text, label, &error).has_value())
+                {
+                    LOG_ERR("cook: %s is not a physics material: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+            }
+#else
+            (void)file;
+            (void)label;
+            (void)importer;
+#endif
+            return true;
         }
 
         // Whether assets of @p importer can name other assets in their bytes.
@@ -483,6 +515,11 @@ namespace assets
                 }
                 else
                 {
+                    if (!check_asset(file, label, record.importer))
+                    {
+                        report.failed.push_back(record.path);
+                        continue;
+                    }
                     // An engine or plugin asset is copied to
                     // <prefix>/<path>, where the VFS reads <prefix>:/<path>
                     // from the game's content root.

@@ -192,6 +192,10 @@ namespace assets
         {
             return "ui";
         }
+        if (ends_with(".physmat.json"))
+        {
+            return "physics_material";
+        }
         struct claim
         {
             std::string_view extension;

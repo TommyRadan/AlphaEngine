@@ -123,6 +123,7 @@ if(ALPHAENGINE_WITH_AUDIO)
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_tests PRIVATE
+        assets/physics_material_tests.cpp
         runtime/character_controller_tests.cpp
         runtime/physics_world_tests.cpp
     )

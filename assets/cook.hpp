@@ -32,8 +32,10 @@
  *   build without the engine's audio, it is copied as it is. The engine's
  *   mixer reads the cooked file for the source's path and streams a long
  *   one (core/audio/audio.hpp);
- * - every other asset (scenes, prefabs, scripts, fonts, shaders, audio
- *   left in its source format) as a copy at its own path;
+ * - every other asset (scenes, prefabs, scripts, fonts, shaders, physics
+ *   materials, audio left in its source format) as a copy at its own path,
+ *   a physics material only once it reads as one
+ *   (assets/physics_material.hpp; with the engine's physics);
  * - an asset manifest, @c asset_manifest.json, listing every asset by GUID
  *   with its source path, importer, settings and cooked file
  *   (assets/asset_database.hpp), which the engine's asset database reads in
