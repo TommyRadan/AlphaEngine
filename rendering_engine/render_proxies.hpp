@@ -59,6 +59,7 @@ namespace rendering_engine
     struct camera_proxy_tag;
     struct mesh_proxy_tag;
     struct ui_proxy_tag;
+    struct reflection_probe_proxy_tag;
 
     /** @brief Names a @ref light_proxy in the @ref render_world that created it. */
     using light_proxy_handle = core::pool_handle<light_proxy_tag>;
@@ -71,6 +72,9 @@ namespace rendering_engine
 
     /** @brief Names a @ref ui_proxy in the @ref render_world that created it. */
     using ui_proxy_handle = core::pool_handle<ui_proxy_tag>;
+
+    /** @brief Names a @ref reflection_probe_proxy in the @ref render_world that created it. */
+    using reflection_probe_proxy_handle = core::pool_handle<reflection_probe_proxy_tag>;
 
     /**
      * @brief Everything the renderer reads about one light: its kind, its
@@ -208,5 +212,50 @@ namespace rendering_engine
         {
             return target.valid() || !viewport.whole();
         }
+    };
+
+    /**
+     * @brief Everything the renderer reads about one local reflection probe:
+     *        where it captures the scene from and the box it reflects and
+     *        influences.
+     *
+     * A probe captures the scene around its centre, the translation of
+     * @ref world, into the reflection probe atlas (see
+     * @c lighting/reflection_probes.hpp) and lends that capture to every
+     * surface inside its box: the box centred on the probe, oriented by
+     * @ref world's rotation, @ref half_extents across, which the lit
+     * materials both blend the probe in by and project its reflections onto,
+     * so a room's walls reflect where they stand rather than at infinity.
+     * A plain copy owned by the @ref render_world, written by its owner (a
+     * @c runtime::reflection_probe_component) before the frame.
+     */
+    struct reflection_probe_proxy
+    {
+        // The probe's pose: its translation is the capture point and the
+        // box's centre, its rotation the box's orientation. Scale is ignored;
+        // the box's size is @ref half_extents.
+        core::math::mat4 world{1.0f};
+
+        // Half the box's size along each of its axes, in world units.
+        core::math::vec3 half_extents{5.0f, 5.0f, 5.0f};
+
+        // How far inside the box, from each face, the probe fades from full
+        // weight to none, so neighbouring probes and the environment blend
+        // across the band instead of meeting at a seam.
+        float blend_distance{0.5f};
+
+        // Scale on the captured radiance.
+        float intensity{1.0f};
+
+        // Where boxes overlap, the probe of the higher priority is blended
+        // in first; of two equal ones, the smaller box.
+        int priority{0};
+
+        // Whether the probe contributes and is captured.
+        bool enabled{true};
+
+        // Moved by the owner to have the probe captured again: a change to
+        // its pose or box, or a request to follow a changed scene.
+        uint64_t revision{0};
     };
 } // namespace rendering_engine
