@@ -930,6 +930,61 @@ if(ALPHAENGINE_WITH_PHYSICS)
             COMPILE_OPTIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_OPTIONS>;${ALPHAENGINE_JOLT_INCLUDE_OPTIONS}")
 endif()
 
+# Recast & Detour (recastnavigation) — navigation meshes and pathfinding,
+# fetched and built as one small static library from an explicit file
+# list, as D3D12MA is: Recast builds a navigation mesh's tiles from
+# triangles (assets/navmesh_build), Detour holds the mesh and answers path
+# queries and DetourCrowd steers agents (runtime/navigation). Its own CMake
+# project is not used (SOURCE_SUBDIR names a directory with no
+# CMakeLists.txt): it would add install rules of its own to every game's
+# install. The FetchContent name is `recastnavigation`, so an offline build
+# points FETCHCONTENT_SOURCE_DIR_RECASTNAVIGATION at a checkout. A
+# navigation mesh is built from the scene's colliders, so it is fetched only
+# for the engine's physics (ALPHAENGINE_WITH_PHYSICS).
+if(ALPHAENGINE_WITH_PHYSICS)
+    FetchContent_Declare(
+        recastnavigation
+        GIT_REPOSITORY https://github.com/recastnavigation/recastnavigation.git
+        GIT_TAG v1.6.0
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR no-cmake
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(recastnavigation)
+    set(alpha_recast_dir ${recastnavigation_SOURCE_DIR})
+    add_library(recastnavigation STATIC
+        ${alpha_recast_dir}/Recast/Source/Recast.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastAlloc.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastArea.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastAssert.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastContour.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastFilter.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastLayers.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastMesh.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastMeshDetail.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastRasterization.cpp
+        ${alpha_recast_dir}/Recast/Source/RecastRegion.cpp
+        ${alpha_recast_dir}/Detour/Source/DetourAlloc.cpp
+        ${alpha_recast_dir}/Detour/Source/DetourAssert.cpp
+        ${alpha_recast_dir}/Detour/Source/DetourCommon.cpp
+        ${alpha_recast_dir}/Detour/Source/DetourNavMesh.cpp
+        ${alpha_recast_dir}/Detour/Source/DetourNavMeshBuilder.cpp
+        ${alpha_recast_dir}/Detour/Source/DetourNavMeshQuery.cpp
+        ${alpha_recast_dir}/Detour/Source/DetourNode.cpp
+        ${alpha_recast_dir}/DetourCrowd/Source/DetourCrowd.cpp
+        ${alpha_recast_dir}/DetourCrowd/Source/DetourLocalBoundary.cpp
+        ${alpha_recast_dir}/DetourCrowd/Source/DetourObstacleAvoidance.cpp
+        ${alpha_recast_dir}/DetourCrowd/Source/DetourPathCorridor.cpp
+        ${alpha_recast_dir}/DetourCrowd/Source/DetourPathQueue.cpp
+        ${alpha_recast_dir}/DetourCrowd/Source/DetourProximityGrid.cpp)
+    target_include_directories(recastnavigation SYSTEM PUBLIC
+        $<BUILD_INTERFACE:${alpha_recast_dir}/Recast/Include>
+        $<BUILD_INTERFACE:${alpha_recast_dir}/Detour/Include>
+        $<BUILD_INTERFACE:${alpha_recast_dir}/DetourCrowd/Include>)
+    target_link_libraries(alpha_assets PRIVATE recastnavigation)
+    target_link_libraries(alpha_world PRIVATE recastnavigation)
+endif()
+
 # KTX-Software — libktx's read-only library (ktx_read), fetched and built
 # statically behind the KTX2 decoder of the CPU asset module
 # (assets/texture_decode): the KTX2 container, its zstd /
