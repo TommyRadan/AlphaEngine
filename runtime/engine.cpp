@@ -774,11 +774,7 @@ namespace runtime
             "animation_step",
             order::animation_step,
             game,
-            [this](const frame_time& frame)
-            {
-                each_visited<animator_component>(
-                    *scenes, [&frame](node&, animator_component& animator) { animator.advance(frame.delta); });
-            });
+            [this](const frame_time& frame) { advance_animators(*scenes, jobs.get(), events.get(), frame.delta); });
         add(stage::post_physics,
             "deferred_commands",
             order::deferred_commands,

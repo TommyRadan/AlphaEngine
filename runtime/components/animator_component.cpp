@@ -7,9 +7,13 @@
 #include <cmath>
 #include <utility>
 
+#include <core/event_engine.hpp>
+#include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
 
 namespace runtime
 {
@@ -71,6 +75,12 @@ namespace runtime
             std::size_t joint{no_joint};
             node_handle mesh_node;
             std::vector<float> rest;
+
+            // The graph's weights for the mesh at the latest fixed step and
+            // the one before it, and whether any clip it plays drives them.
+            std::vector<float> graph_weights;
+            std::vector<float> graph_previous_weights;
+            bool graph_driven{false};
         };
 
         struct machine_state
@@ -117,6 +127,13 @@ namespace runtime
         std::vector<machine_state> states;
         std::vector<transition> transitions;
         std::size_t current_state{no_clip};
+
+        // The graph playing in place of the layers, when one is set, and
+        // the local poses it evaluated to at the latest fixed step and the
+        // one before it.
+        animation::graph_instance graph;
+        std::vector<math::trs> graph_pose;
+        std::vector<math::trs> graph_previous_pose;
 
         // Set whenever the sampled pose may differ from the one last
         // written; apply() is a no-op otherwise.
@@ -243,6 +260,39 @@ namespace runtime
                                      layers.end() - 1,
                                      [](const layer& a, const layer& b) { return a.weight < b.weight; });
                 layers.erase(faintest);
+            }
+            needs_apply = true;
+        }
+
+        // Plays the graph on by a step and evaluates it, keeping the
+        // previous evaluation for apply() to blend from.
+        void advance_graph(double delta_seconds)
+        {
+            graph.advance(static_cast<float>(delta_seconds));
+            std::swap(graph_previous_pose, graph_pose);
+            graph.evaluate(graph_pose);
+            for (morph_binding& binding : morph_bindings)
+            {
+                std::swap(binding.graph_previous_weights, binding.graph_weights);
+                binding.graph_driven = graph.evaluate_weights(binding.joint, binding.rest, binding.graph_weights);
+                if (binding.graph_previous_weights.size() != binding.graph_weights.size())
+                {
+                    binding.graph_previous_weights = binding.graph_weights;
+                }
+            }
+            needs_apply = true;
+        }
+
+        // Evaluates the graph where it stands as both the latest and the
+        // previous step, so the next apply() writes it without a blend.
+        void settle_graph()
+        {
+            graph.evaluate(graph_pose);
+            graph_previous_pose = graph_pose;
+            for (morph_binding& binding : morph_bindings)
+            {
+                binding.graph_driven = graph.evaluate_weights(binding.joint, binding.rest, binding.graph_weights);
+                binding.graph_previous_weights = binding.graph_weights;
             }
             needs_apply = true;
         }
@@ -399,7 +449,21 @@ namespace runtime
             {
                 return;
             }
-            evaluate(std::clamp(alpha, 0.0, 1.0));
+            const bool graph_playing = graph.is_valid();
+            if (graph_playing)
+            {
+                const float t = static_cast<float>(std::clamp(alpha, 0.0, 1.0));
+                pose.resize(graph_pose.size());
+                for (std::size_t j = 0; j < graph_pose.size(); ++j)
+                {
+                    pose[j] = j < graph_previous_pose.size() ? math::lerp(graph_previous_pose[j], graph_pose[j], t)
+                                                             : graph_pose[j];
+                }
+            }
+            else
+            {
+                evaluate(std::clamp(alpha, 0.0, 1.0));
+            }
 
             for (const node_binding& binding : node_bindings)
             {
@@ -434,7 +498,7 @@ namespace runtime
                 }
             }
 
-            for (const morph_binding& binding : morph_bindings)
+            for (morph_binding& binding : morph_bindings)
             {
                 if (binding.joint >= weights_animated.size() || !weights_animated[binding.joint])
                 {
@@ -446,13 +510,38 @@ namespace runtime
                 {
                     continue;
                 }
-                evaluate_weights(binding, mesh->morph_target_count(), std::clamp(alpha, 0.0, 1.0));
+                if (!graph_playing)
+                {
+                    evaluate_weights(binding, mesh->morph_target_count(), std::clamp(alpha, 0.0, 1.0));
+                    mesh->set_morph_weights(weights);
+                    continue;
+                }
+                if (binding.rest.size() != mesh->morph_target_count())
+                {
+                    // A mesh that had no targets when it was bound: its rest
+                    // weights are what it holds now, which the graph's next
+                    // step evaluates against.
+                    binding.rest.assign(mesh->morph_weights().begin(), mesh->morph_weights().end());
+                    binding.rest.resize(mesh->morph_target_count(), 0.0f);
+                    continue;
+                }
+                if (!binding.graph_driven || binding.graph_weights.size() != binding.rest.size())
+                {
+                    continue;
+                }
+                const float t = static_cast<float>(std::clamp(alpha, 0.0, 1.0));
+                weights.resize(binding.graph_weights.size());
+                for (std::size_t w = 0; w < weights.size(); ++w)
+                {
+                    weights[w] = math::lerp(binding.graph_previous_weights[w], binding.graph_weights[w], t);
+                }
                 mesh->set_morph_weights(weights);
             }
 
             // While a layer is between two different fixed states the next
-            // render frame samples at another alpha, so keep applying.
-            needs_apply = std::any_of(layers.begin(), layers.end(), interpolating);
+            // render frame samples at another alpha, so keep applying; a
+            // graph is evaluated anew at every step.
+            needs_apply = graph_playing || std::any_of(layers.begin(), layers.end(), interpolating);
         }
 
         std::size_t find_state(std::string_view name) const
@@ -493,6 +582,7 @@ namespace runtime
         std::vector<machine_state> states;
         std::vector<transition> transitions;
         std::size_t current_state{no_clip};
+        animation::graph_instance graph;
     };
 
     std::shared_ptr<const animator_component::playback_state> animator_component::playback_snapshot() const
@@ -502,7 +592,7 @@ namespace runtime
             return nullptr;
         }
         return std::make_shared<const playback_state>(
-            playback_state{m_impl->layers, m_impl->states, m_impl->transitions, m_impl->current_state});
+            playback_state{m_impl->layers, m_impl->states, m_impl->transitions, m_impl->current_state, m_impl->graph});
     }
 
     void animator_component::restore_playback(const std::shared_ptr<const playback_state>& state)
@@ -518,6 +608,11 @@ namespace runtime
         // state was taken from does; apply() re-runs once a skin or node is
         // bound to it.
         m_impl->layers = state->layers;
+        m_impl->graph = state->graph;
+        if (m_impl->graph.is_valid())
+        {
+            m_impl->settle_graph();
+        }
         m_impl->needs_apply = true;
     }
 
@@ -542,6 +637,48 @@ namespace runtime
         }
         m_impl->morph_bindings.push_back(std::move(binding));
         m_impl->needs_apply = true;
+    }
+
+    bool animator_component::set_graph(std::shared_ptr<const animation::animation_graph> graph)
+    {
+        if (graph == nullptr)
+        {
+            m_impl->graph = animation::graph_instance{};
+            m_impl->graph_pose.clear();
+            m_impl->graph_previous_pose.clear();
+            m_impl->needs_apply = true;
+            return true;
+        }
+        if (!m_impl->skeleton || !graph->validate())
+        {
+            return false;
+        }
+        m_impl->graph = animation::graph_instance{std::move(graph), m_impl->skeleton, m_impl->clips};
+        if (!m_impl->graph.is_valid())
+        {
+            return false;
+        }
+        m_impl->settle_graph();
+        return true;
+    }
+
+    animation::graph_instance* animator_component::graph() noexcept
+    {
+        return m_impl && m_impl->graph.is_valid() ? &m_impl->graph : nullptr;
+    }
+
+    const animation::graph_instance* animator_component::graph() const noexcept
+    {
+        return m_impl && m_impl->graph.is_valid() ? &m_impl->graph : nullptr;
+    }
+
+    std::span<const animation::graph_transition_event> animator_component::graph_transitions() const noexcept
+    {
+        if (!m_impl || !m_impl->graph.is_valid())
+        {
+            return {};
+        }
+        return m_impl->graph.transitions_taken();
     }
 
     const std::shared_ptr<const animation::skeleton>& animator_component::skeleton() const noexcept
@@ -692,6 +829,10 @@ namespace runtime
         if (m_impl)
         {
             m_impl->advance(std::max(delta_seconds, 0.0));
+            if (m_impl->graph.is_valid())
+            {
+                m_impl->advance_graph(std::max(delta_seconds, 0.0));
+            }
         }
     }
 
@@ -713,5 +854,53 @@ namespace runtime
         // Bound skins get a palette before their first draw.
         m_impl->needs_apply = true;
         m_impl->apply(0.0);
+    }
+    void advance_animators(scene_manager& scenes, core::job_pool* jobs, core::event_bus* events, double delta_seconds)
+    {
+        struct entry
+        {
+            node* owner;
+            animator_component* animator;
+        };
+        std::vector<entry> animators;
+        for (std::size_t index = 0; index < scenes.scene_count(); ++index)
+        {
+            scenes.scene_at(index).each_visited<animator_component>(
+                [&animators](node& owner, animator_component& animator)
+                { animators.push_back(entry{&owner, &animator}); });
+        }
+
+        // An animator's step touches its own state alone (its layers, or its
+        // graph's evaluation), so every character steps at once.
+        const auto step = [&animators, delta_seconds](std::size_t i) { animators[i].animator->advance(delta_seconds); };
+        if (jobs != nullptr)
+        {
+            jobs->parallel_for(animators.size(), step, 1);
+        }
+        else
+        {
+            for (std::size_t i = 0; i < animators.size(); ++i)
+            {
+                step(i);
+            }
+        }
+
+        if (events == nullptr)
+        {
+            return;
+        }
+        for (const entry& stepped : animators)
+        {
+            const animation::graph_instance* graph = stepped.animator->graph();
+            if (graph == nullptr)
+            {
+                continue;
+            }
+            for (const animation::graph_transition_event& taken : stepped.animator->graph_transitions())
+            {
+                events->emit<animation_transition_event>(
+                    animation_transition_event{stepped.owner, graph->graph().get(), taken});
+            }
+        }
     }
 } // namespace runtime
