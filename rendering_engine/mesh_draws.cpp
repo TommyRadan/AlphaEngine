@@ -202,11 +202,32 @@ namespace rendering_engine
             advance_history(*world.mesh(world.mesh_at(position)));
         }
 
-        // The morphed streams' weights and dispatches; a failure leaves the
-        // streams to be written next frame.
+        // The morphed streams' weights and dispatches. A stream that could
+        // not be written is not drawn: its draws bind the geometry's buffer
+        // this frame, and the proxy reports a change, so a shadow tile
+        // cached over the base shape is drawn again once the stream is.
         if (!m_morphs.upload(device))
         {
             LOG_WRN("morph targets: the morph pass could not be set up this frame");
+            for (const morph_deformer::fallback& failed : m_morphs.fallbacks())
+            {
+                for (std::vector<mesh_draw>* list : {&m_scene_draws, &m_overlay_draws})
+                {
+                    for (mesh_draw& draw : *list)
+                    {
+                        if (draw.item.vertex_buffer == failed.stream)
+                        {
+                            draw.item.vertex_buffer = failed.source;
+                            draw.item.vertex_offset = 0;
+                            draw.changed = true;
+                        }
+                    }
+                }
+                if (failed.slot < m_resources.size())
+                {
+                    m_resources[failed.slot].record_stale = true;
+                }
+            }
         }
 
         // Every mesh draw reads its record through the one draw-data group;
@@ -455,6 +476,11 @@ namespace rendering_engine
                 m_joints_buffer, m_joint_matrices.data(), m_joint_matrices.size() * joint_matrix_size, 0);
         }
         return m_draw_group.valid();
+    }
+
+    void mesh_draw_builder::init(gpu::device& device)
+    {
+        m_morphs.init(device);
     }
 
     void mesh_draw_builder::record_morphs(gpu::command_encoder& encoder)
