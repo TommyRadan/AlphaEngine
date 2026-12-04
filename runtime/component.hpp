@@ -62,10 +62,26 @@ namespace runtime
 
     namespace detail
     {
+        // Makes an empty pool for one component type, as a new
+        // component_store::pool_base (see new_component_pool).
+        using component_pool_factory = void* (*)();
+
         // The component type id of @p type: the one handed out when any
         // binary first named the type (by its core::type_key), else the
-        // next free one; see component_type_id.
-        ALPHA_API uint32_t register_component_type(const std::type_info& type);
+        // next free one; see component_type_id. @p make_pool makes the
+        // type's pool; the table keeps the first binary's, so a store's
+        // pool for a type is that binary's code.
+        ALPHA_API uint32_t register_component_type(const std::type_info& type, component_pool_factory make_pool);
+
+        // A new empty pool for the component type @p type, made by the
+        // factory of the binary that named the type first; null for an id
+        // no type has been given, or one forgotten.
+        ALPHA_API void* make_component_pool(uint32_t type);
+
+        // The factory component_type_id<C> hands the table; defined after
+        // component_store.
+        template<typename C>
+        void* new_component_pool();
     } // namespace detail
 
     /**
@@ -85,7 +101,7 @@ namespace runtime
     template<typename C>
     uint32_t component_type_id() noexcept
     {
-        static const uint32_t id = detail::register_component_type(typeid(C));
+        static const uint32_t id = detail::register_component_type(typeid(C), &detail::new_component_pool<C>);
         return id;
     }
 
@@ -471,6 +487,31 @@ namespace runtime
             }
         }
 
+        /**
+         * @brief Drops the pools of the component types @p doomed names that
+         *        hold no component any more, as those of a module library's
+         *        types before the library unloads: a pool is made by the
+         *        code of the binary that named its type first.
+         * @return How many pools were dropped.
+         */
+        std::size_t drop_pools(const std::function<bool(uint32_t type)>& doomed)
+        {
+            std::size_t dropped = 0;
+            for (std::size_t type = 0; type < m_pools.size(); ++type)
+            {
+                pool_base* typed = m_pools[type].get();
+                if (typed == nullptr || typed->size() != 0 || !doomed(static_cast<uint32_t>(type)))
+                {
+                    continue;
+                }
+                std::erase(m_update_pools, typed);
+                std::erase(m_fixed_pools, typed);
+                m_pools[type].reset();
+                ++dropped;
+            }
+            return dropped;
+        }
+
     private:
         // The owning scene installs itself here on construction; nodes insert
         // with an owner and clone through the private entry points below.
@@ -478,6 +519,8 @@ namespace runtime
         friend struct node;
         template<typename C, typename... Rest>
         friend struct component_view;
+        template<typename C>
+        friend void* detail::new_component_pool();
 
         // Who owns a pooled component: the node, and where that node's
         // update-walk mark lives. Both null for a component added straight
@@ -536,6 +579,7 @@ namespace runtime
             virtual void update_visited(uint64_t stamp, uint64_t dispatch) = 0;
             virtual void fixed_update_visited(uint64_t stamp, uint64_t dispatch) = 0;
             virtual void set_active(component_handle handle, node& owner, bool active) noexcept = 0;
+            virtual std::size_t size() const noexcept = 0;
         };
 
         template<typename C>
@@ -575,6 +619,11 @@ namespace runtime
             owner_record owner_at(uint32_t index) const noexcept
             {
                 return index < owners.size() ? owners[index] : owner_record{};
+            }
+
+            std::size_t size() const noexcept override
+            {
+                return data.size();
             }
 
             void set_owner(uint32_t index, owner_record record)
@@ -827,7 +876,14 @@ namespace runtime
             std::unique_ptr<pool_base>& slot = m_pools[type];
             if (slot == nullptr)
             {
-                slot = std::make_unique<typed_pool<C>>();
+                // Made by the binary that named the type first: for an
+                // engine type the engine, whose code outlives any module
+                // library that adds the first such component to this store.
+                slot.reset(static_cast<pool_base*>(detail::make_component_pool(type)));
+                if (slot == nullptr)
+                {
+                    slot = std::make_unique<typed_pool<C>>();
+                }
                 if constexpr (typed_pool<C>::has_update)
                 {
                     insert_ordered(m_update_pools, slot.get());
@@ -896,4 +952,13 @@ namespace runtime
         // The per-type hook dispatch that is running, 0 outside one.
         uint64_t m_dispatch_stamp{0};
     };
+
+    namespace detail
+    {
+        template<typename C>
+        void* new_component_pool()
+        {
+            return static_cast<component_store::pool_base*>(new component_store::typed_pool<C>());
+        }
+    } // namespace detail
 } // namespace runtime
