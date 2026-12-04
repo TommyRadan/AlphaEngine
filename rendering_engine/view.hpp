@@ -33,15 +33,20 @@ namespace rendering_engine
      */
     struct view_key
     {
-        // The camera proxy the view renders; invalid for the main view.
+        // The camera proxy the view renders; invalid for the main view and
+        // the capture view.
         camera_proxy_handle camera{};
+
+        // Whether this is the renderer's reflection probe capture view
+        // (@ref view::capture).
+        bool capture{false};
 
         constexpr bool operator==(const view_key& other) const noexcept = default;
 
         /** @brief Whether this is the main view. */
         constexpr bool main() const noexcept
         {
-            return !camera.valid();
+            return !camera.valid() && !capture;
         }
     };
 
@@ -100,10 +105,16 @@ namespace rendering_engine
         // the viewport's size times this, at least a pixel.
         float render_scale{1.0f};
 
+        // Whether the view captures a face of a local reflection probe (see
+        // reflection_probe_atlas): it renders through the shadow and scene
+        // stages alone, from a camera the renderer owns, and its image goes
+        // to the probe rather than to any output.
+        bool capture{false};
+
         /** @brief Whether the view draws into the swapchain rather than a render target. */
         bool on_swapchain() const noexcept
         {
-            return !output.valid();
+            return !capture && !output.valid();
         }
     };
 

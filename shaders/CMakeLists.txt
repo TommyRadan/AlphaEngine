@@ -30,6 +30,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/per_draw.hlsli
     include/per_frame.hlsli
     include/per_material.hlsli
+    include/reflection_probes.hlsli
     include/reprojection.hlsli
     include/shadows.hlsli
     include/texture_size.hlsli
@@ -67,6 +68,9 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/morph.hlsl
     passes/motion_blur.hlsl
     passes/object_velocity.hlsl
+    passes/reflection_probe_downsample.hlsl
+    passes/reflection_probe_prefilter.hlsl
+    passes/reflection_probe_store.hlsl
     passes/shadow.hlsl
     passes/shadow_alpha.hlsl
     passes/shadow_clear.hlsl

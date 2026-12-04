@@ -223,6 +223,31 @@ namespace rendering_engine
 
         // The local lights the clusters were assigned from.
         uint32_t light_count{0};
+
+        // Each cluster's offset and count in @ref probe_indices (uvec2),
+        // and the list of the reflection probes each cluster blends, in
+        // the order a fragment blends them.
+        gpu::buffer probe_clusters{};
+        gpu::buffer probe_indices{};
+    };
+
+    /**
+     * @brief The frame's local reflection probes: the atlas holding their
+     *        captures and the records the light cluster pass assigns and the
+     *        lit materials blend (see @c lighting/reflection_probes.hpp).
+     */
+    struct ALPHA_API reflection_probe_data
+    {
+        // The atlas: a 2D array, a probe's capture per layer in the
+        // octahedral layout, prefiltered per mip for a roughness.
+        gpu::texture atlas{};
+
+        // The ready probes as gpu_reflection_probe records, in blend order.
+        gpu::buffer probes{};
+
+        // How many records @ref probes holds, and the atlas's mips.
+        uint32_t count{0};
+        uint32_t mips{1};
     };
 
     /**
@@ -324,6 +349,11 @@ namespace rendering_engine
         // r, the view depth it was computed at in g), published on a frame
         // it runs; the scene pass binds it for the lit materials.
         inline constexpr resource_key<gpu::texture> ambient_occlusion{"ambient_occlusion"};
+
+        // The renderer's reflection probes, published at the top of every
+        // view; the light cluster pass assigns them and the scene pass binds
+        // them.
+        inline constexpr resource_key<reflection_probe_data> reflection_probes{"reflection_probes"};
 
         // The light cluster pass's lists, which the scene pass binds.
         inline constexpr resource_key<light_cluster_data> light_clusters{"light_clusters"};

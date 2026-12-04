@@ -253,6 +253,23 @@ namespace rendering_engine
             .with_cli("--local-light-budget")
             .with_help("  --local-light-budget <n>  most point and spot lights a view shades with\n");
         graphics_section
+            .add_count("reflection_probe_resolution",
+                       &graphics_settings::reflection_probe_resolution,
+                       graphics_settings::min_reflection_probe_resolution,
+                       graphics_settings::max_reflection_probe_resolution)
+            .with_env("ALPHAENGINE_REFLECTION_PROBE_RESOLUTION")
+            .with_cli("--reflection-probe-resolution")
+            .with_help("  --reflection-probe-resolution <n>\n"
+                       "                           texels across a reflection probe's capture\n");
+        graphics_section
+            .add_count("reflection_probe_budget",
+                       &graphics_settings::reflection_probe_budget,
+                       1,
+                       graphics_settings::max_reflection_probe_budget)
+            .with_env("ALPHAENGINE_REFLECTION_PROBE_BUDGET")
+            .with_cli("--reflection-probe-budget")
+            .with_help("  --reflection-probe-budget <n>  most reflection probes captured and blended\n");
+        graphics_section
             .add_number(
                 "lod_error_pixels", &graphics_settings::lod_error_pixels, 0.0f, graphics_settings::max_lod_error_pixels)
             .with_env("ALPHAENGINE_LOD_ERROR_PIXELS")
@@ -280,7 +297,8 @@ namespace rendering_engine
                 LOG_INF("Graphics settings resolved: backend=%s d3d12_adapter=%s d3d12_debug_layer=%s temporal_aa=%s "
                         "render_scale=%.3f depth_prepass=%s "
                         "gpu_culling=%s anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u "
-                        "local_light_budget=%u lod_error_pixels=%.2f split_submit=%s async_compute=%s",
+                        "local_light_budget=%u lod_error_pixels=%.2f split_submit=%s async_compute=%s "
+                        "reflection_probe_resolution=%u reflection_probe_budget=%u",
                         graphics_backend_name(s.backend),
                         d3d12_adapter_name(s.adapter),
                         debug_layer_mode_name(s.debug_layer),
@@ -294,7 +312,9 @@ namespace rendering_engine
                         s.local_light_budget,
                         static_cast<double>(s.lod_error_pixels),
                         core::on_off(s.split_submit),
-                        async_compute_mode_name(s.async_compute));
+                        async_compute_mode_name(s.async_compute),
+                        s.reflection_probe_resolution,
+                        s.reflection_probe_budget);
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);
