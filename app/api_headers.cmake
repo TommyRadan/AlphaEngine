@@ -185,6 +185,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/mesh_component.hpp
     runtime/components/renderable_component.hpp
     runtime/components/rigidbody_component.hpp
+    runtime/components/save_component.hpp
     runtime/components/ui_element_component.hpp
     runtime/engine_services.hpp
     runtime/engine_settings.hpp
@@ -197,6 +198,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/physics/physics_events.hpp
     runtime/physics/physics_world.hpp
     runtime/reflection.hpp
+    runtime/save_game.hpp
     runtime/scene.hpp
     runtime/scene_assets.hpp
     runtime/scene_manager.hpp
