@@ -16,7 +16,8 @@
  * - alpha/scene.hpp — scenes, nodes, behaviours, the engine's services, the frame's schedule, scene files
  * - alpha/save.hpp — save games: slots, the nodes and component types they carry, custom data
  * - alpha/components.hpp — meshes, renderables, lights, cameras, UI elements, animators
- * - alpha/physics.hpp — rigid bodies, colliders and physics queries (with @c ALPHA_WITH_PHYSICS)
+ * - alpha/physics.hpp — rigid bodies, colliders, characters, physics queries and navigation (with @c
+ * ALPHA_WITH_PHYSICS)
  * - alpha/audio.hpp — the mixer, clips and the audio components (with @c ALPHA_WITH_AUDIO)
  * - alpha/input.hpp — actions, axes and the event bus
  * - alpha/assets.hpp — mesh data and generators, images, the asset cache
