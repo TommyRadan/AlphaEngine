@@ -18,12 +18,14 @@
 #include <core/audio/audio.hpp>
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
+#include <core/os/os.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/instanced_mesh.hpp>
 #include <rendering_engine/ui/label.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/light_component.hpp>
+#include <runtime/components/navmesh_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine.hpp>
@@ -1823,4 +1825,46 @@ return effects
     // The room is clamped at its largest.
     CHECK(mixer.effect_params(chain[0])->room_size == doctest::Approx(std::min(0.8f + frames * 0.05f, 1.0f)));
     CHECK(mixer.bus_effects(core::audio_buses::ui).empty());
+}
+
+TEST_CASE("lua: a script bakes the navigation mesh to a file a navmesh component reads, and is refused without one")
+{
+    tests::temporary_directory directory;
+    const std::string file = core::os::generic_path_to_utf8(directory.path() / "arena.navmesh");
+    engine_fixture fixture{{}, true};
+    runtime::lua_behavior* baker = fixture.attach("baker", "baker.lua", R"(
+local baker = { properties = { target = "", tiles = 0, refused = false, done = false } }
+
+function baker:on_start()
+    self.refused = not pcall(navigation.bake, self.target)
+    local scene = self.node:scene()
+    local ground = scene:create_node("ground")
+    ground.position = vec3(0, 0, -0.5)
+    ground:add_component("collider", { shape = "box", fit_to_mesh = false, half_extents = vec3(10, 10, 0.5) })
+    scene:create_node("navmesh"):add_component("navmesh", {})
+end
+
+function baker:on_update(dt)
+    if not self.done and navigation.ready() then
+        self.tiles = navigation.bake(self.target)
+        self.done = true
+    end
+end
+
+return baker
+)");
+    REQUIRE(baker != nullptr);
+    REQUIRE(baker->set_property("target", runtime::field_value{file}));
+    for (int frame = 0; frame < 4; ++frame)
+    {
+        fixture.frame();
+        fixture.engine.navigation->update(1.0f / 32.0f);
+    }
+    CHECK_FALSE(baker->has_failed());
+    CHECK(flag(*baker, "refused"));
+    REQUIRE(flag(*baker, "done"));
+    std::string error;
+    const std::shared_ptr<const runtime::baked_navmesh> baked = runtime::load_baked_navmesh(file, nullptr, &error);
+    REQUIRE(baked != nullptr);
+    CHECK(static_cast<float>(baked->mesh.tiles.size()) == number(*baker, "tiles"));
 }
