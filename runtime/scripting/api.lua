@@ -265,6 +265,8 @@ function node:scene() end
 function node:light() end
 ---@return camera?
 function node:camera() end
+---@return decal?
+function node:decal() end
 ---@return rigidbody?
 function node:rigidbody() end
 ---@return character_controller?
@@ -284,7 +286,7 @@ function node:scripts() end
 ---@param properties? table declared properties to set before it starts
 ---@return table
 function node:add_script(path, properties) end
---- Adds a component of a registered type ("light", "camera", "mesh", "rigidbody", "collider",
+--- Adds a component of a registered type ("light", "camera", "decal", "mesh", "rigidbody", "collider",
 --- "character_controller", "joint", ...).
 ---@param type string
 ---@param fields? table registered fields to set before it attaches
@@ -438,6 +440,25 @@ function mesh:set_morph_weight(target, weight) end
 ---@field range number point and spot
 ---@field inner_angle number spot, radians
 ---@field outer_angle number spot, radians
+
+--- A projected box decal: it projects along its node's forward (+X), its image in the node's Y-Z plane.
+---@class decal
+---@field size vec3 the box's depth (x), width (y) and height (z)
+---@field color vec4 tint of the albedo map; alpha is the opacity
+---@field albedo_strength number 0 to 1
+---@field normal_strength number 0 to 1, with a normal map
+---@field surface_strength number 0 to 1, for roughness and metalness
+---@field roughness number
+---@field metalness number
+---@field sort_order integer higher blends over lower
+---@field angle_fade_start number degrees
+---@field angle_fade_end number degrees
+---@field fade_distance_start number
+---@field fade_distance_end number 0 never fades
+---@field enabled boolean
+---@field albedo_map string path; assigning loads it, "" clears it
+---@field normal_map string path; assigning loads it, "" clears it
+---@field surface_map string path (glTF ORM: G roughness, B metalness); assigning loads it
 
 ---@class camera
 ---@field priority integer
