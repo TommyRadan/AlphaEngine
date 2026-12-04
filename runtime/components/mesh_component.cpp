@@ -199,6 +199,13 @@ void runtime::mesh_component::create_proxy(const node& owner)
     if (description.mesh != nullptr)
     {
         description.bounds = m_private ? m_bounds : std::optional<core::math::aabb>{description.mesh->bounds};
+        // A mesh with morph targets is culled by the box its targets reach;
+        // local_bounds() stays the shape at rest.
+        if (description.bounds.has_value())
+        {
+            description.bounds =
+                rendering_engine::morph_cull_bounds(description.mesh->morph_reach, *description.bounds);
+        }
     }
     description.name = "mesh_component";
 
