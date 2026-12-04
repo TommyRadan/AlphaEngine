@@ -56,6 +56,14 @@ namespace core
     audio::audio(std::unique_ptr<audio_output> output, std::unique_ptr<audio_decoder> decoder)
         : m_output{std::move(output)}, m_decoder{std::move(decoder)}, m_commands{k_command_capacity}
     {
+        m_buses = {
+            bus_record{"master", audio_buses::none},
+            bus_record{"music", audio_buses::master},
+            bus_record{"effects", audio_buses::master},
+            bus_record{"voice", audio_buses::master},
+            bus_record{"ui", audio_buses::master},
+        };
+        reset_mixer_buses();
     }
 
     audio::~audio()
@@ -112,6 +120,7 @@ namespace core
         }
         m_overflow.clear();
         m_mixer = mixer_state{};
+        reset_mixer_buses();
         for (std::size_t index = 0; index < m_slots.size(); ++index)
         {
             if (m_slots[index].active)
@@ -513,6 +522,7 @@ namespace core
         change.min_distance = std::max(params.min_distance, 0.0f);
         change.max_distance = std::max(params.max_distance, change.min_distance + 1e-3f);
         change.rolloff = std::max(params.rolloff, 0.0f);
+        change.bus = valid_bus(params.bus) ? params.bus : audio_buses::master;
         post(change);
         return audio_voice_id{change.index, change.generation};
     }
@@ -625,6 +635,133 @@ namespace core
             change.rolloff = std::max(rolloff, 0.0f);
             post(change);
         }
+    }
+
+    // --- Buses ---------------------------------------------------------------
+
+    void audio::reset_mixer_buses() noexcept
+    {
+        for (std::size_t index = 0; index < k_max_buses; ++index)
+        {
+            bus_mix& bus = m_mixer.buses[index];
+            bus.active = index < m_buses.size();
+            if (bus.active)
+            {
+                bus.parent = m_buses[index].parent;
+                bus.volume = m_buses[index].volume;
+                bus.muted = m_buses[index].muted;
+                bus.gain = bus.muted ? 0.0f : bus.volume;
+            }
+            m_bus_levels[index].store(0.0f, std::memory_order_relaxed);
+        }
+    }
+
+    bool audio::valid_bus(audio_bus_id bus) const noexcept
+    {
+        return bus < m_buses.size();
+    }
+
+    audio_bus_id audio::add_bus(std::string_view name, audio_bus_id parent)
+    {
+        if (name.empty() || find_bus(name) != audio_buses::none || !valid_bus(parent) || m_buses.size() >= k_max_buses)
+        {
+            LOG_WRN("core::audio: cannot add the bus '%.*s' (an empty or taken name, an unknown parent or no bus left)",
+                    static_cast<int>(name.size()),
+                    name.data());
+            return audio_buses::none;
+        }
+        const auto id = static_cast<audio_bus_id>(m_buses.size());
+        m_buses.push_back(bus_record{std::string{name}, parent});
+        command change;
+        change.kind = command_kind::add_bus;
+        change.bus = id;
+        change.parent = parent;
+        post(change);
+        return id;
+    }
+
+    audio_bus_id audio::find_bus(std::string_view name) const noexcept
+    {
+        for (std::size_t index = 0; index < m_buses.size(); ++index)
+        {
+            if (m_buses[index].name == name)
+            {
+                return static_cast<audio_bus_id>(index);
+            }
+        }
+        return audio_buses::none;
+    }
+
+    std::size_t audio::bus_count() const noexcept
+    {
+        return m_buses.size();
+    }
+
+    std::string_view audio::bus_name(audio_bus_id bus) const noexcept
+    {
+        return valid_bus(bus) ? std::string_view{m_buses[bus].name} : std::string_view{};
+    }
+
+    audio_bus_id audio::bus_parent(audio_bus_id bus) const noexcept
+    {
+        return valid_bus(bus) ? m_buses[bus].parent : audio_buses::none;
+    }
+
+    void audio::set_bus_volume(audio_bus_id bus, float volume)
+    {
+        if (!valid_bus(bus))
+        {
+            return;
+        }
+        m_buses[bus].volume = std::max(volume, 0.0f);
+        command change;
+        change.kind = command_kind::set_bus_volume;
+        change.bus = bus;
+        change.volume = m_buses[bus].volume;
+        post(change);
+    }
+
+    float audio::bus_volume(audio_bus_id bus) const noexcept
+    {
+        return valid_bus(bus) ? m_buses[bus].volume : 0.0f;
+    }
+
+    void audio::set_bus_muted(audio_bus_id bus, bool muted)
+    {
+        if (!valid_bus(bus))
+        {
+            return;
+        }
+        m_buses[bus].muted = muted;
+        command change;
+        change.kind = command_kind::set_bus_muted;
+        change.bus = bus;
+        change.muted = muted;
+        post(change);
+    }
+
+    bool audio::bus_muted(audio_bus_id bus) const noexcept
+    {
+        return valid_bus(bus) && m_buses[bus].muted;
+    }
+
+    float audio::bus_level(audio_bus_id bus) const noexcept
+    {
+        return bus < k_max_buses ? m_bus_levels[bus].load(std::memory_order_relaxed) : 0.0f;
+    }
+
+    void audio::set_bus(audio_voice_id id, audio_bus_id bus)
+    {
+        if (resolve(id) == nullptr || !valid_bus(bus))
+        {
+            return;
+        }
+        command change;
+        change.kind = command_kind::set_voice_bus;
+        change.index = id.index;
+        change.generation = id.generation;
+        change.bus = bus;
+        post(change);
     }
 
     void audio::set_time_scale(float scale)
@@ -789,6 +926,32 @@ namespace core
             m_mixer.listener.right = change.right;
             return;
         }
+        if (change.kind == command_kind::add_bus || change.kind == command_kind::set_bus_volume ||
+            change.kind == command_kind::set_bus_muted)
+        {
+            if (change.bus >= k_max_buses)
+            {
+                return;
+            }
+            bus_mix& bus = m_mixer.buses[change.bus];
+            if (change.kind == command_kind::add_bus)
+            {
+                bus.active = true;
+                bus.parent = change.parent;
+                bus.volume = 1.0f;
+                bus.muted = false;
+                bus.gain = 1.0f;
+            }
+            else if (change.kind == command_kind::set_bus_volume)
+            {
+                bus.volume = change.volume;
+            }
+            else
+            {
+                bus.muted = change.muted;
+            }
+            return;
+        }
 
         voice& v = m_mixer.voices[change.index];
         if (change.kind == command_kind::play)
@@ -808,6 +971,7 @@ namespace core
             v.min_distance = change.min_distance;
             v.max_distance = change.max_distance;
             v.rolloff = change.rolloff;
+            v.bus = change.bus;
             return;
         }
 
@@ -844,9 +1008,15 @@ namespace core
             v.max_distance = change.max_distance;
             v.rolloff = change.rolloff;
             break;
+        case command_kind::set_voice_bus:
+            v.bus = change.bus;
+            break;
         case command_kind::play:
         case command_kind::set_time_scale:
         case command_kind::set_listener:
+        case command_kind::add_bus:
+        case command_kind::set_bus_volume:
+        case command_kind::set_bus_muted:
             break;
         }
     }
@@ -934,96 +1104,155 @@ namespace core
 
     void audio::mix_frames(float* out, std::size_t frame_count) noexcept
     {
-        std::fill(out, out + frame_count * k_mixer_channels, 0.0f);
+        for (std::size_t done = 0; done < frame_count;)
+        {
+            const std::size_t block = std::min(k_block_frames, frame_count - done);
+            mix_block(out + done * k_mixer_channels, block);
+            done += block;
+        }
+    }
+
+    void audio::mix_voice(voice& v, std::size_t index, float* out, std::size_t frame_count) noexcept
+    {
         const listener_pose& listener = m_mixer.listener;
+        // The voice's playback rate: its pitch at the game's time scale. At 0
+        // it holds its place and contributes nothing.
+        const double rate = static_cast<double>(v.pitch) * static_cast<double>(m_mixer.time_scale);
+        if (!v.active || v.paused || v.clip == nullptr || !(rate > 0.0))
+        {
+            return;
+        }
+        float left_gain = 0.0f;
+        float right_gain = 0.0f;
+        if (v.spatial)
+        {
+            // No listener: keep the voice advancing (see the class docs
+            // on update) but contribute nothing audible.
+            if (listener.present)
+            {
+                const core::math::vec3 offset = v.position - listener.position;
+                const float distance = core::math::length(offset);
+
+                float pan = 0.0f;
+                if (distance > degenerate_length)
+                {
+                    pan = std::clamp(core::math::dot(offset / distance, listener.right), -1.0f, 1.0f);
+                }
+
+                const float span = std::max(v.max_distance - v.min_distance, 1e-4f);
+                const float t = std::clamp((distance - v.min_distance) / span, 0.0f, 1.0f);
+                const float attenuation = std::pow(1.0f - t, v.rolloff);
+                pan_gains(v.gain * attenuation, pan, left_gain, right_gain);
+            }
+        }
+        else
+        {
+            pan_gains(v.gain, v.pan, left_gain, right_gain);
+        }
+
+        if (v.stream != nullptr)
+        {
+            mix_stream(v, index, rate, left_gain, right_gain, out, frame_count);
+            return;
+        }
+
+        const std::vector<float>& samples = v.clip->samples;
+        const std::size_t clip_frames = v.clip->frame_count;
+        // The clip plays at its own rate, resampled to the mixer's.
+        const double step = rate * static_cast<double>(v.clip->sample_rate) / static_cast<double>(k_mixer_sample_rate);
+
+        for (std::size_t i = 0; i < frame_count; ++i)
+        {
+            const auto base = static_cast<std::size_t>(v.cursor);
+            if (base >= clip_frames)
+            {
+                break;
+            }
+            const float frac = static_cast<float>(v.cursor - static_cast<double>(base));
+            const std::size_t next = base + 1 < clip_frames ? base + 1 : (v.loop ? 0 : base);
+
+            const float l = samples[base * 2 + 0] + (samples[next * 2 + 0] - samples[base * 2 + 0]) * frac;
+            const float r = samples[base * 2 + 1] + (samples[next * 2 + 1] - samples[base * 2 + 1]) * frac;
+
+            out[i * 2 + 0] += l * left_gain;
+            out[i * 2 + 1] += r * right_gain;
+
+            v.cursor += step;
+            if (v.cursor >= static_cast<double>(clip_frames))
+            {
+                if (v.loop)
+                {
+                    v.cursor = std::fmod(v.cursor, static_cast<double>(clip_frames));
+                }
+                else
+                {
+                    finish(v, index);
+                    break;
+                }
+            }
+        }
+    }
+
+    void audio::mix_block(float* out, std::size_t frame_count) noexcept
+    {
+        const std::size_t samples = frame_count * k_mixer_channels;
+        for (bus_mix& bus : m_mixer.buses)
+        {
+            if (bus.active)
+            {
+                std::fill(bus.buffer.begin(), bus.buffer.begin() + static_cast<std::ptrdiff_t>(samples), 0.0f);
+            }
+        }
 
         for (std::size_t index = 0; index < m_mixer.voices.size(); ++index)
         {
             voice& v = m_mixer.voices[index];
-            // The voice's playback rate: its pitch at the game's time scale.
-            // At 0 it holds its place and contributes nothing.
-            const double rate = static_cast<double>(v.pitch) * static_cast<double>(m_mixer.time_scale);
-            if (!v.active || v.paused || v.clip == nullptr || !(rate > 0.0))
+            const audio_bus_id target = v.bus < k_max_buses && m_mixer.buses[v.bus].active ? v.bus : 0;
+            mix_voice(v, index, m_mixer.buses[target].buffer.data(), frame_count);
+        }
+
+        // A bus's id is above its parent's, so walking the ids down sums
+        // every child into its parent before the parent is passed on.
+        for (std::size_t index = k_max_buses; index-- > 0;)
+        {
+            bus_mix& bus = m_mixer.buses[index];
+            if (!bus.active)
             {
                 continue;
             }
-
-            float left_gain = 0.0f;
-            float right_gain = 0.0f;
-            if (v.spatial)
+            float peak = 0.0f;
+            for (std::size_t i = 0; i < samples; ++i)
             {
-                // No listener: keep the voice advancing (see the class docs
-                // on update) but contribute nothing audible.
-                if (listener.present)
-                {
-                    const core::math::vec3 offset = v.position - listener.position;
-                    const float distance = core::math::length(offset);
+                peak = std::max(peak, std::abs(bus.buffer[i]));
+            }
+            m_bus_levels[index].store(peak, std::memory_order_relaxed);
 
-                    float pan = 0.0f;
-                    if (distance > degenerate_length)
+            // The gain ramps from the last block's to this one's across the block.
+            const float target = bus.muted ? 0.0f : bus.volume;
+            const float start = bus.gain;
+            const float step = (target - start) / static_cast<float>(frame_count);
+            float* destination = index == 0 || bus.parent >= k_max_buses || !m_mixer.buses[bus.parent].active
+                                     ? nullptr
+                                     : m_mixer.buses[bus.parent].buffer.data();
+            for (std::size_t frame = 0; frame < frame_count; ++frame)
+            {
+                const float gain = start + step * static_cast<float>(frame + 1);
+                for (std::size_t channel = 0; channel < k_mixer_channels; ++channel)
+                {
+                    const float sample = bus.buffer[frame * k_mixer_channels + channel] * gain;
+                    if (destination != nullptr)
                     {
-                        pan = std::clamp(core::math::dot(offset / distance, listener.right), -1.0f, 1.0f);
-                    }
-
-                    const float span = std::max(v.max_distance - v.min_distance, 1e-4f);
-                    const float t = std::clamp((distance - v.min_distance) / span, 0.0f, 1.0f);
-                    const float attenuation = std::pow(1.0f - t, v.rolloff);
-                    pan_gains(v.gain * attenuation, pan, left_gain, right_gain);
-                }
-            }
-            else
-            {
-                pan_gains(v.gain, v.pan, left_gain, right_gain);
-            }
-
-            if (v.stream != nullptr)
-            {
-                mix_stream(v, index, rate, left_gain, right_gain, out, frame_count);
-                continue;
-            }
-
-            const std::vector<float>& samples = v.clip->samples;
-            const std::size_t clip_frames = v.clip->frame_count;
-            // The clip plays at its own rate, resampled to the mixer's.
-            const double step =
-                rate * static_cast<double>(v.clip->sample_rate) / static_cast<double>(k_mixer_sample_rate);
-
-            for (std::size_t i = 0; i < frame_count; ++i)
-            {
-                const auto base = static_cast<std::size_t>(v.cursor);
-                if (base >= clip_frames)
-                {
-                    break;
-                }
-                const float frac = static_cast<float>(v.cursor - static_cast<double>(base));
-                const std::size_t next = base + 1 < clip_frames ? base + 1 : (v.loop ? 0 : base);
-
-                const float l = samples[base * 2 + 0] + (samples[next * 2 + 0] - samples[base * 2 + 0]) * frac;
-                const float r = samples[base * 2 + 1] + (samples[next * 2 + 1] - samples[base * 2 + 1]) * frac;
-
-                out[i * 2 + 0] += l * left_gain;
-                out[i * 2 + 1] += r * right_gain;
-
-                v.cursor += step;
-                if (v.cursor >= static_cast<double>(clip_frames))
-                {
-                    if (v.loop)
-                    {
-                        v.cursor = std::fmod(v.cursor, static_cast<double>(clip_frames));
+                        destination[frame * k_mixer_channels + channel] += sample;
                     }
                     else
                     {
-                        finish(v, index);
-                        break;
+                        // A hard clip guards against many overlapping voices
+                        // summing past full scale.
+                        out[frame * k_mixer_channels + channel] = std::clamp(sample, -1.0f, 1.0f);
                     }
                 }
             }
-        }
-
-        // A hard clip guards against many overlapping voices summing past full scale.
-        for (std::size_t i = 0; i < frame_count * k_mixer_channels; ++i)
-        {
-            out[i] = std::clamp(out[i], -1.0f, 1.0f);
+            bus.gain = target;
         }
     }
 } // namespace core
