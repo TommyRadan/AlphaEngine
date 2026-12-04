@@ -621,3 +621,137 @@ TEST_CASE("cook: a project cooked with the engine's own content carries the defa
     CHECK(std::filesystem::exists(output.path() / "content/engine/fonts/DejaVuSans-ascii.ttf"));
     CHECK_FALSE(std::filesystem::exists(output.path() / "content/engine/fonts/LICENSE.txt"));
 }
+
+namespace
+{
+    // A plugin's content (cmake/plugins.cmake): a text file, a script and the crate's texture, with the meta files a
+    // plugin ships, written by a scan; the GUID of each asset by its path in @p guids.
+    void write_plugin_content(const tests::temporary_directory& plugin,
+                              std::vector<std::string>& paths,
+                              std::vector<core::guid>& guids)
+    {
+        plugin.write_file("greeting.lua", "return 'hello from the plugin'");
+        plugin.write_file("scripts/wave.lua", "return {}");
+        std::filesystem::create_directories(plugin.path() / "textures");
+        std::filesystem::copy_file(std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures" /
+                                       "sample_content" / "textures" / "crate.png",
+                                   plugin.path() / "textures" / "crate.png");
+        assets::asset_database database{plugin.path(), true};
+        {
+            const tests::scoped_log_level quiet{core::logging::verbosity::error};
+            database.scan();
+        }
+        paths.clear();
+        guids.clear();
+        for (const assets::asset_record& record : database.records())
+        {
+            paths.push_back(record.path);
+            guids.push_back(record.guid);
+        }
+    }
+} // namespace
+
+TEST_CASE("cook: a plugin's content is cooked whole under its name, keeping the GUIDs of its meta files")
+{
+    tests::temporary_directory plugin;
+    std::vector<std::string> plugin_paths;
+    std::vector<core::guid> plugin_guids;
+    write_plugin_content(plugin, plugin_paths, plugin_guids);
+    REQUIRE(plugin_paths.size() == 3);
+    tests::temporary_directory game;
+    game.write_file("scenes/main.scene.json", "{}");
+
+    assets::cook_options options;
+    options.plugin_roots.push_back(assets::cook_plugin_root{"greeter", plugin.path()});
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(game.path(), output.path(), options);
+    }
+    CHECK(report.ok());
+    // Every asset of the plugin's, though the game names none of them.
+    CHECK(report.plugin_assets == std::vector<std::string>{"greeter:/greeting.lua",
+                                                           "greeter:/scripts/wave.lua",
+                                                           "greeter:/textures/crate.png"});
+    CHECK(report.engine_assets.empty());
+    CHECK(report.textures == 1);
+    CHECK(tests::read_file(output.path() / "greeter/greeting.lua") == "return 'hello from the plugin'");
+    CHECK(std::filesystem::exists(output.path() / "greeter/scripts/wave.lua"));
+    CHECK_FALSE(std::filesystem::exists(output.path() / "greeter/textures/crate.png"));
+
+    // Read through greeter:/ from the cooked content alone, with the GUIDs the plugin's meta files give.
+    core::vfs files;
+    files.mount_directory(output.path());
+    std::string text;
+    CHECK(files.read_text_file("greeter:/greeting.lua", text));
+    CHECK(text == "return 'hello from the plugin'");
+    assets::asset_database cooked{output.path()};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        cooked.scan();
+    }
+    for (std::size_t index = 0; index < plugin_paths.size(); ++index)
+    {
+        CAPTURE(plugin_paths[index]);
+        CHECK(cooked.guid_of("greeter:/" + plugin_paths[index]) == plugin_guids[index]);
+    }
+    const assets::asset_record* texture = cooked.find("greeter:/textures/crate.png");
+    REQUIRE(texture != nullptr);
+    CHECK(std::filesystem::exists(output.path() / core::os::utf8_path(texture->cooked)));
+    CHECK(texture->cooked.ends_with(".ktx2"));
+}
+
+TEST_CASE("cook: a game's own <plugin>/<path> overrides the plugin's asset in the cooked content")
+{
+    tests::temporary_directory plugin;
+    std::vector<std::string> plugin_paths;
+    std::vector<core::guid> plugin_guids;
+    write_plugin_content(plugin, plugin_paths, plugin_guids);
+    tests::temporary_directory game;
+    game.write_file("greeter/greeting.lua", "return 'the game's greeting'");
+
+    assets::cook_options options;
+    options.plugin_roots.push_back(assets::cook_plugin_root{"greeter", plugin.path()});
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(game.path(), output.path(), options);
+    }
+    CHECK(report.ok());
+    CHECK(tests::read_file(output.path() / "greeter/greeting.lua") == "return 'the game's greeting'");
+    core::vfs files;
+    files.mount_directory(output.path());
+    std::string text;
+    CHECK(files.read_text_file("greeter:/greeting.lua", text));
+    CHECK(text == "return 'the game's greeting'");
+}
+
+TEST_CASE("cook: a project's plugin_content is cooked with its content and left out of the cooked project")
+{
+    tests::temporary_directory plugin;
+    std::vector<std::string> plugin_paths;
+    std::vector<core::guid> plugin_guids;
+    write_plugin_content(plugin, plugin_paths, plugin_guids);
+    tests::temporary_directory source;
+    source.write_file("content/scenes/main.scene.json", "{}");
+    // Written as JSON, so a Windows path's backslashes are escaped.
+    nlohmann::json project = {{"format", "alphaengine.project"},
+                              {"version", 1},
+                              {"name", "Greeted"},
+                              {"startup_scene", "scenes/main.scene.json"}};
+    project["plugin_content"] = {{"greeter", core::os::path_to_utf8(plugin.path())}};
+    source.write_file("project.json", project.dump());
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), output.path(), &report, {}));
+    }
+    CHECK(report.plugin_assets.size() == 3);
+    CHECK(tests::read_file(output.path() / "content/greeter/greeting.lua") == "return 'hello from the plugin'");
+    const nlohmann::json written = nlohmann::json::parse(tests::read_file(output.path() / "project.json"));
+    CHECK_FALSE(written.contains("plugin_content"));
+    CHECK(written.at("content_root") == "content");
+}

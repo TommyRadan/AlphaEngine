@@ -31,6 +31,23 @@ namespace assets
     /** @brief The VFS and asset-database prefix of the engine's content: @c engine:/<path>. */
     inline constexpr std::string_view engine_content_prefix = "engine";
 
+    /**
+     * @brief The directory under a cooked content root that holds the cooked
+     *        textures and models (assets/cook.hpp).
+     */
+    inline constexpr std::string_view cooked_content_directory = "cooked";
+
+    /**
+     * @brief Whether @p name is a content prefix the engine keeps for itself
+     *        (@ref engine_content_prefix, and @ref cooked_content_directory,
+     *        which a cooked root holds), which no plugin may take as its
+     *        name (cmake/plugins.cmake lists the same names).
+     */
+    constexpr bool reserved_content_prefix(std::string_view name) noexcept
+    {
+        return name == engine_content_prefix || name == cooked_content_directory;
+    }
+
     /** @brief The name of the engine's content directory, beside an installed executable. */
     inline constexpr std::string_view engine_content_directory = "engine_content";
 

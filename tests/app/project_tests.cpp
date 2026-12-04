@@ -117,6 +117,7 @@ TEST_CASE("project: the optional fields default to content beside the file, no s
     CHECK(project.startup_scene.empty());
     CHECK(project.modules.empty());
     CHECK(project.module_libraries.empty());
+    CHECK(project.plugin_content.empty());
     CHECK(project.settings.empty());
 }
 
@@ -130,6 +131,33 @@ TEST_CASE("project: an absolute content root is kept as it is")
     directory.write_file("project.json", document.dump());
 
     CHECK(read_valid(directory.path()).content_root == root.lexically_normal());
+}
+
+TEST_CASE("project: plugin_content names each plugin's content directory, relative to the project file")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path elsewhere = directory.path() / "elsewhere";
+    nlohmann::json document = {{"format", "alphaengine.project"}, {"version", 1}, {"name", "Plugged"}};
+    document["plugin_content"] = {{"greeter", "plugins/greeter/content"}, {"fmod", core::os::path_to_utf8(elsewhere)}};
+    directory.write_file("project.json", document.dump());
+
+    const app::project project = read_valid(directory.path());
+    REQUIRE(project.plugin_content.size() == 2);
+    CHECK(project.plugin_content[0].name == "fmod");
+    CHECK(project.plugin_content[0].root == elsewhere.lexically_normal());
+    CHECK(project.plugin_content[1].name == "greeter");
+    CHECK(project.plugin_content[1].root == (directory.path() / "plugins/greeter/content").lexically_normal());
+}
+
+TEST_CASE("project: plugin_content that is not an object, or names a plugin the engine's prefixes keep, is refused")
+{
+    tests::temporary_directory directory;
+    const std::string head = R"({"format": "alphaengine.project", "version": 1, "name": "Bad", "plugin_content": )";
+    CHECK(rejection(directory, (head + R"(["greeter"]})").c_str()).find("not an object") != std::string::npos);
+    CHECK(rejection(directory, (head + R"({"engine": "x"}})").c_str()).find("engine, cooked") != std::string::npos);
+    CHECK(rejection(directory, (head + R"({"cooked": "x"}})").c_str()).find("engine, cooked") != std::string::npos);
+    CHECK(rejection(directory, (head + R"({"Greeter": "x"}})").c_str()).find("not a plugin name") != std::string::npos);
+    CHECK(rejection(directory, (head + R"({"greeter": 3}})").c_str()).find("no directory") != std::string::npos);
 }
 
 TEST_CASE("project: a module listed twice is installed once, in the place of its first mention")

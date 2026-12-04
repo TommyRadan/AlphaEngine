@@ -382,6 +382,12 @@ namespace runtime
             LOG_INF("Engine content: %s", core::os::path_to_utf8(engine_content_root).c_str());
             core::default_vfs().mount_directory(engine_content_root, assets::engine_content_prefix, false);
         }
+        // The plugins' content the same way, each under its plugin's name.
+        for (const auto& [name, root] : m_plugin_content)
+        {
+            LOG_INF("Plugin content: %s:/ from %s", name.c_str(), core::os::path_to_utf8(root).c_str());
+            core::default_vfs().mount_directory(root, name, false);
+        }
 
         // Mount the content root before anything loads a file: the configured
         // directory (the project's, unless the user's settings name another),
@@ -415,6 +421,10 @@ namespace runtime
         if (!engine_content_root.empty())
         {
             asset_database->add_root(std::string{assets::engine_content_prefix}, engine_content_root, false);
+        }
+        for (const auto& [name, root] : m_plugin_content)
+        {
+            asset_database->add_root(name, root, false);
         }
         asset_database->scan();
         m_services.asset_database = asset_database.get();
@@ -825,6 +835,11 @@ namespace runtime
     bool engine::is_quit_requested() const noexcept
     {
         return m_quit_requested;
+    }
+
+    void engine::add_plugin_content(std::string name, std::filesystem::path root)
+    {
+        m_plugin_content.emplace_back(std::move(name), std::move(root));
     }
 
     void engine::add_tool(std::unique_ptr<tool> value)
