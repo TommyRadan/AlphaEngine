@@ -144,7 +144,8 @@ TEST_CASE("character controller: a character falls onto the ground and stands on
     CHECK(character.ground_node.get() == &floor);
     CHECK(character.ground_normal.z == doctest::Approx(1.0f).epsilon(0.01));
     CHECK(character_fixture::feet(character).z == doctest::Approx(0.0f).epsilon(0.05));
-    CHECK(std::fabs(character.velocity.z) < 0.5f);
+    // Held on the ground, it reads no speed into it.
+    CHECK(math::length(character.velocity) < 0.001f);
 }
 
 TEST_CASE("character controller: a character jumps only from the ground")

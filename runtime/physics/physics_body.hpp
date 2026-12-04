@@ -280,7 +280,8 @@ namespace runtime::physics
         core::math::vec3 set_velocity{};
         bool velocity_set{false};
 
-        // Reported by the world after every step.
+        // Reported by the world after every step; the velocity is what the
+        // character moved at over the step, not what it was asked for.
         core::math::vec3 velocity{};
         ground_state ground{ground_state::in_air};
         core::math::vec3 ground_normal{};

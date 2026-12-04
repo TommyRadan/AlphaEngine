@@ -263,8 +263,8 @@
  *   @c wake_up(); a character controller: @c radius, @c height,
  *   @c max_slope_angle (degrees), @c step_height, @c gravity_scale,
  *   @c move_velocity (the velocity it walks at; assigning it walks),
- *   @c velocity (as of the last step; assigning it sets it outright for
- *   the next step), @c grounded, @c ground_state (@c "on_ground",
+ *   @c velocity (the velocity it moved at over the last step; assigning
+ *   it sets it outright for the next step), @c grounded, @c ground_state (@c "on_ground",
  *   @c "on_steep_ground", @c "not_supported" or @c "in_air"),
  *   @c ground_normal, @c ground_velocity, @c ground_node (@c nil in the
  *   air), @c move(v), @c jump(speed) (at the next step, when on walkable

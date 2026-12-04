@@ -133,7 +133,12 @@ namespace runtime
          */
         void set_velocity(const core::math::vec3& velocity);
 
-        /** @brief The character's velocity in m/s, as of the last step. */
+        /**
+         * @brief The velocity in m/s the character moved at over the last
+         *        step (how far it moved over the step's length): zero
+         *        standing still or held against a wall, the platform's while
+         *        it rides one.
+         */
         core::math::vec3 velocity() const;
 
         /** @brief Where the character stood at the end of the last step. */
