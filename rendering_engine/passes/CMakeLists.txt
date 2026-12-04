@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_render PRIVATE
+    ambient_occlusion.cpp
+    ambient_occlusion.hpp
     depth_prepass.cpp
     depth_prepass.hpp
     depth_pyramid.cpp

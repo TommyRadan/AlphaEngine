@@ -102,6 +102,22 @@ namespace
             break;
         }
 
+        settings.ambient_occlusion.enabled = source.ambient_occlusion;
+        settings.ambient_occlusion.radius = source.ambient_occlusion_radius;
+        settings.ambient_occlusion.intensity = source.ambient_occlusion_intensity;
+        switch (source.ambient_occlusion_quality)
+        {
+        case rendering_engine::ambient_occlusion_level::low:
+            settings.ambient_occlusion.quality = rendering_engine::ambient_occlusion_quality::low;
+            break;
+        case rendering_engine::ambient_occlusion_level::medium:
+            settings.ambient_occlusion.quality = rendering_engine::ambient_occlusion_quality::medium;
+            break;
+        case rendering_engine::ambient_occlusion_level::high:
+            settings.ambient_occlusion.quality = rendering_engine::ambient_occlusion_quality::high;
+            break;
+        }
+
         settings.volumetric.enabled = source.volumetric_fog;
         settings.volumetric.density_scale = source.volumetric_fog_density_scale;
         settings.volumetric.anisotropy = source.volumetric_fog_anisotropy;

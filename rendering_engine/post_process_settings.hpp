@@ -26,6 +26,17 @@ namespace rendering_engine
     /** @brief The lowercase name of @p curve (`none`, `reinhard`, `aces`). */
     ALPHA_API const char* tonemap_curve_name(tonemap_curve curve) noexcept;
 
+    /** @brief Sampling quality selected by @ref post_process_settings::ambient_occlusion_quality. */
+    enum class ambient_occlusion_level
+    {
+        low,    /**< One direction of four steps each way per pixel. */
+        medium, /**< Two directions of six steps each way. */
+        high,   /**< Four directions of eight steps each way. */
+    };
+
+    /** @brief The lowercase name of @p level (`low`, `medium`, `high`). */
+    ALPHA_API const char* ambient_occlusion_level_name(ambient_occlusion_level level) noexcept;
+
     /**
      * @brief Startup values of the post-processing chain, read once during rendering-engine init.
      *
@@ -60,6 +71,18 @@ namespace rendering_engine
 
         /** @brief Whether FXAA smooths the final image (off degrades the pass to a straight copy). */
         bool fxaa{true};
+
+        /** @brief Whether ground-truth ambient occlusion darkens the ambient and image-based light. */
+        bool ambient_occlusion{false};
+
+        /** @brief World-space radius around a pixel that occludes it. */
+        float ambient_occlusion_radius{1.0f};
+
+        /** @brief Exponent on the ambient occlusion's visibility (1 is physical, 0 removes it). */
+        float ambient_occlusion_intensity{1.0f};
+
+        /** @brief Directions and steps the ambient occlusion searches per pixel. */
+        ambient_occlusion_level ambient_occlusion_quality{ambient_occlusion_level::medium};
 
         /** @brief Whether the volumetric fog pass raymarches the scene's height fog. */
         bool volumetric_fog{false};
