@@ -85,8 +85,12 @@ namespace runtime
 
     void character_controller_component::on_active_changed(node& /*owner*/, bool active)
     {
-        // The world reads the flag at the start of every step.
-        state().active = active;
+        physics::character_state& current = state();
+        current.active = active;
+        if (current.attached != nullptr)
+        {
+            current.attached->refresh_active(current);
+        }
     }
 
     physics::character_settings character_controller_component::settings() const

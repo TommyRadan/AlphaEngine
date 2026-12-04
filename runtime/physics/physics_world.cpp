@@ -2901,6 +2901,27 @@ namespace runtime::physics
         self.by_character.erase(it);
     }
 
+    void world::refresh_active(character_state& state)
+    {
+        impl& self = *m_impl;
+        const auto it = self.by_character.find(&state);
+        if (!self.initialized || state.attached != this || it == self.by_character.end())
+        {
+            return;
+        }
+        character_record& record = *it->second;
+        if (!state.active)
+        {
+            self.destroy_character(record);
+            state.jump_requested = false;
+            state.velocity_set = false;
+        }
+        else if (record.character == nullptr)
+        {
+            self.create_character(record, decompose(record.owner->world_matrix()).position);
+        }
+    }
+
     void world::refresh_active(runtime::node& owner)
     {
         impl& self = *m_impl;
