@@ -71,7 +71,10 @@ namespace app
      * @c core::load_settings) — and answers @c --help. It loads the project's
      * game module libraries, whose modules join the ones the executable
      * offers (app/module_libraries.hpp), and unloads them once the engine is
-     * gone. It makes the tools
+     * gone. It refuses a project that names a game module the executable
+     * does not offer, unless the executable allowed it
+     * (@ref allow_missing_modules), which skips the module with a warning
+     * (app/project_modules.hpp). It makes the tools
      * registered with @ref add_tool, constructs the engine with them in that
      * order, brings it up, loads the project's startup scene and installs its
      * game modules in the project's order into the persistent scene, then
@@ -104,6 +107,21 @@ namespace app
          *        engine, after the tools registered before it.
          */
         void add_tool(tool_factory factory);
+
+        /**
+         * @brief With @p allow, @ref run skips a game module the project
+         *        names that this executable lacks, with a warning naming it
+         *        and the modules the executable has, and starts the project
+         *        with its other modules; the tools see what it skipped
+         *        (@c runtime::project_info::skipped_modules). Without it, the
+         *        default, @ref run refuses such a project.
+         *
+         * For an executable that registers tools: an editor opens a game's
+         * project to edit its scenes, content and settings whether or not it
+         * holds the game's code. A game's own executable leaves it off, so a
+         * missing module stays a broken build.
+         */
+        void allow_missing_modules(bool allow = true) noexcept;
 
         /** @brief The project @ref run falls back to when nothing names one (see the class notes). */
         void set_default_project(project value);
@@ -139,6 +157,7 @@ namespace app
         char** m_argv;
         std::vector<tool_factory> m_tools;
         std::optional<project> m_default_project;
+        bool m_allow_missing_modules{false};
         runtime::game_module_registry m_modules;
     };
 

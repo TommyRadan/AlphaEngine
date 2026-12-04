@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include <app/module_libraries.hpp>
+#include <app/project_modules.hpp>
 #include <app/project_selection.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -38,39 +40,14 @@ namespace app
         constexpr const char k_project_help[] =
             "  --project <path>         project to run: a project file, or a directory holding project.json\n";
 
-        // True when this executable has every game module @p value names;
-        // otherwise logs the ones it lacks and the ones it has.
-        bool has_every_module(const project& value, const runtime::game_module_registry& modules)
-        {
-            std::string missing;
-            for (const std::string& name : value.modules)
-            {
-                if (!modules.has(name))
-                {
-                    missing += missing.empty() ? name : ", " + name;
-                }
-            }
-            if (missing.empty())
-            {
-                return true;
-            }
-            std::string available;
-            for (const std::string& name : modules.names())
-            {
-                available += available.empty() ? name : ", " + name;
-            }
-            LOG_ERR("Project '%s' names game modules this executable does not have: %s (it has: %s)",
-                    value.name.c_str(),
-                    missing.c_str(),
-                    available.empty() ? "none" : available.c_str());
-            return false;
-        }
-
         // Puts the project into the engine, which is up: its startup scene,
-        // then its game modules' bootstraps, in the project's order, into the
-        // persistent scene, which outlives any scene loaded later.
-        void
-        install_project(runtime::engine& engine, const project& value, const runtime::game_module_registry& modules)
+        // then the bootstraps of @p installed, its game modules the
+        // executable offers, in the project's order, into the persistent
+        // scene, which outlives any scene loaded later.
+        void install_project(runtime::engine& engine,
+                             const project& value,
+                             const std::vector<std::string>& installed,
+                             const runtime::game_module_registry& modules)
         {
             if (!value.startup_scene.empty() &&
                 runtime::load_scene_reference(*engine.scenes, value.startup_scene) == nullptr)
@@ -78,7 +55,7 @@ namespace app
                 throw std::runtime_error{"the startup scene " + value.startup_scene + " could not be loaded"};
             }
             runtime::scene& persistent = engine.scenes->persistent_scene();
-            for (const std::string& name : value.modules)
+            for (const std::string& name : installed)
             {
                 modules.install(name, persistent, engine.services());
             }
@@ -157,6 +134,11 @@ namespace app
         m_tools.push_back(std::move(factory));
     }
 
+    void application::allow_missing_modules(bool allow) noexcept
+    {
+        m_allow_missing_modules = allow;
+    }
+
     void application::set_default_project(project value)
     {
         m_default_project = std::move(value);
@@ -214,7 +196,9 @@ namespace app
             LOG_ERR("Cannot start: %s", library_error.c_str());
             return EXIT_FAILURE;
         }
-        if (!has_every_module(*selected, m_modules))
+        const std::optional<project_modules> resolved =
+            resolve_project_modules(*selected, m_modules, m_allow_missing_modules);
+        if (!resolved.has_value())
         {
             return EXIT_FAILURE;
         }
@@ -241,7 +225,9 @@ namespace app
         // through the services it is handed (install_project).
         runtime::engine engine{std::move(engine_settings)};
         // The tools see the project picked above, from their init on.
-        engine.set_project(make_project_info(*chosen));
+        runtime::project_info project_info = make_project_info(*chosen);
+        project_info.skipped_modules = resolved->skipped;
+        engine.set_project(std::move(project_info));
         for (std::unique_ptr<runtime::tool>& tool : tools)
         {
             engine.add_tool(std::move(tool));
@@ -250,7 +236,7 @@ namespace app
         try
         {
             engine.init();
-            install_project(engine, *selected, m_modules);
+            install_project(engine, *selected, resolved->installed, m_modules);
         }
         catch (const std::exception& e)
         {
