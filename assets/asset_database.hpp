@@ -122,7 +122,8 @@ namespace assets
      *
      * By extension, ignoring case: @c texture (.png .jpg .jpeg .tga .bmp
      * .ktx2), @c model (.gltf .glb), @c scene (.scene.json), @c prefab
-     * (.prefab.json), @c ui (.ui.json, a UI document), @c script (.lua),
+     * (.prefab.json), @c ui (.ui.json, a UI document), @c strings
+     * (.strings.json, a string table, assets/string_table.hpp), @c script (.lua),
      * @c audio (.wav .ogg .opus .mp3 .flac), @c font (.ttf .otf), @c shader
      * (.hlsl .hlsli).
      */
