@@ -36,13 +36,21 @@
  * two frames (@ref module_libraries::update). The components and behaviours
  * of the library's types leave the scenes with their fields, the library
  * unloads, its new build loads and offers its modules, and they come back
- * as objects of the new build's types (runtime/module_objects.hpp). What the
- * library's code runs in must be among them: a module's systems and
- * listeners belong in its components and behaviours, which let go of them
- * as they are taken out and take them again as they come back; a render
- * pass or a listener a bootstrap registered directly holds the old build's
- * code, and its library cannot be reloaded. A build that cannot be loaded
- * or is refused leaves the old one running.
+ * as objects of the new build's types (runtime/module_objects.hpp).
+ *
+ * That is the contract of a reloadable library: whatever its code runs in
+ * belongs to its components and behaviours, which let go of it as they are
+ * taken out (their @c on_disable and @c on_destroy: a system's
+ * registration, a listener's subscription, a render pass they added) and
+ * take it again as they come back (@c on_enable). Before the old build is
+ * unloaded, the reload looks for what still holds its code (a render pass,
+ * a material or a mesh source of its types; @c runtime::code_left_in_image)
+ * and, finding any, keeps the old build loaded and running and logs what
+ * was left: a bootstrap that registers a render pass directly makes its
+ * library one that is not reloaded. A @c std::function or a plain callback
+ * cannot be looked into, so one the library's code hands out must go with
+ * the objects that hold it. A build that cannot be loaded or is refused
+ * leaves the old one running too.
  */
 
 #pragma once
@@ -61,8 +69,8 @@
 
 namespace runtime
 {
+    struct engine_services;
     struct game_module_registry;
-    struct scene_manager;
 } // namespace runtime
 
 namespace app
@@ -165,26 +173,31 @@ namespace app
          *        application calls it between two ticks): reloads every
          *        library when @ref request_reload asked, and each whose file
          *        changed and has stayed the same for a moment (a link
-         *        finished writing it), into @p scenes (see @ref reload).
+         *        finished writing it), in @p services' scenes (see
+         *        @ref reload).
          *        Nothing without @ref enable_hot_reload.
          * @return How many libraries were reloaded.
          */
-        std::size_t update(runtime::scene_manager* scenes);
+        std::size_t update(const runtime::engine_services* services);
 
         /**
          * @brief Reloads the library at @p index, its file's current build:
          *        takes every component and behaviour of its types out of
-         *        @p scenes (none for null) with their fields
+         *        @p services' scenes (none for null) with their fields
          *        (@c runtime::take_module_objects), unloads it, loads the new
          *        build, which offers its modules again, and puts them back
          *        (@c runtime::restore_module_objects). The modules' bootstraps
          *        do not run again: what they made is still there.
-         * @return false, with the reason in @p error, when the new build
-         *         cannot be loaded or is refused; the build the library had is
-         *         loaded again then and its objects put back, so the game
-         *         runs on as it was.
+         * @return false, with the reason in @p error, and the game running
+         *         on as it was:
+         *         - when something still holds the old build's code once its
+         *           objects are out (@c runtime::code_left_in_image: a render
+         *           pass, a material or a mesh source of its types): the old
+         *           build is not unloaded, and its objects are put back;
+         *         - when the new build cannot be loaded or is refused: the old
+         *           build is loaded again and its objects put back.
          */
-        bool reload(std::size_t index, runtime::scene_manager* scenes, std::string& error);
+        bool reload(std::size_t index, const runtime::engine_services* services, std::string& error);
 
         /** @brief The file the library at @p index was loaded from (a copy, with hot reload). */
         const std::filesystem::path& loaded_file(std::size_t index) const
