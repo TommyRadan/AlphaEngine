@@ -33,7 +33,7 @@ namespace core
         // A missing file is the normal first run and is only noted; the
         // warnings for a malformed one come from settings_registry::apply_json,
         // right after the INFO line that names the file.
-        void apply_settings_file(const settings_registry& registry, const std::string& path)
+        void apply_settings_file(const settings_registry& registry, const std::string& path, settings_sources& sources)
         {
             std::string text;
             if (!os::read_text_file(os::utf8_path(path), text))
@@ -42,7 +42,7 @@ namespace core
                 return;
             }
             LOG_INF("Settings: reading %s", path.c_str());
-            registry.apply_json(text);
+            registry.apply_json(text, settings_layer::settings_file, &sources);
         }
 
         constexpr const char k_help_preamble[] = "Usage: AlphaEngine [options]\n\nOptions:\n";
@@ -102,9 +102,10 @@ namespace core
             return result;
         }
 
+        result.sources = registry.default_sources();
         for (const std::string& layer : base_layers)
         {
-            registry.apply_json(layer);
+            registry.apply_json(layer, settings_layer::project, &result.sources);
         }
 
         const std::string path =
@@ -113,10 +114,10 @@ namespace core
                 : default_settings_path(pref_directory ? pref_directory() : std::filesystem::path{});
         if (!path.empty())
         {
-            apply_settings_file(registry, path);
+            apply_settings_file(registry, path, result.sources);
         }
-        registry.apply_environment([](const char* name) { return std::getenv(name); });
-        registry.apply_command_line(options);
+        registry.apply_environment([](const char* name) { return std::getenv(name); }, &result.sources);
+        registry.apply_command_line(options, &result.sources);
 
         if (options.log_level.has_value())
         {

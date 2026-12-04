@@ -29,6 +29,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <core/settings_sources.hpp>
+
 namespace core
 {
     /** @brief The lowercase word for @p value ("on" / "off"), for a resolved-settings log line. */
@@ -229,16 +231,20 @@ namespace core
          * @brief Applies a `settings.json` document on top of every registered section's instance. Only the
          *        keys present are applied; an unknown section, an unknown key, a value of the wrong JSON type
          *        or one outside its range is warned about (`LOG_WRN`) and skipped.
+         *        Each field it gives a value is noted in @p sources, when given, as coming from @p layer.
          * @return false when @p text is not a JSON object at all (nothing was applied), true otherwise.
          */
-        bool apply_json(std::string_view text) const;
+        bool apply_json(std::string_view text,
+                        settings_layer layer = settings_layer::settings_file,
+                        settings_sources* sources = nullptr) const;
 
         /**
          * @brief Applies every registered field's environment variable (@ref settings_field::env_name) on top
          *        of its section's instance. An unset or blank variable leaves its field unchanged; an
          *        unparsable or out-of-range one is warned about and skipped, keeping the field's earlier value.
+         *        Each field it gives a value is noted in @p sources, when given.
          */
-        void apply_environment(const environment_getter& get) const;
+        void apply_environment(const environment_getter& get, settings_sources* sources = nullptr) const;
 
         /**
          * @brief Parses @p args (without the program name) into a @ref settings_command_line_result: `--help` /
@@ -250,8 +256,9 @@ namespace core
          */
         settings_command_line_result parse_command_line(std::span<const char* const> args) const;
 
-        /** @brief Applies every value @ref parse_command_line recorded on top of its section's instance. */
-        void apply_command_line(const settings_command_line_result& result) const;
+        /** @brief Applies every value @ref parse_command_line recorded on top of its section's instance, noting
+         *         each field in @p sources, when given. */
+        void apply_command_line(const settings_command_line_result& result, settings_sources* sources = nullptr) const;
 
         /** @brief The `--help` lines of every field in the section named @p section_name, in registration
          *         order, concatenated verbatim; empty when no such section is registered. */
@@ -267,6 +274,12 @@ namespace core
          *        not included.
          */
         nlohmann::json resolved_json() const;
+
+        /**
+         * @brief A @ref settings_sources with every registered field at its current value, as its compiled
+         *        default: the record @ref core::load_settings starts from before it applies any layer.
+         */
+        settings_sources default_sources() const;
 
     private:
         std::vector<std::unique_ptr<settings_section>> m_sections;
