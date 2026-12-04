@@ -174,6 +174,9 @@ namespace rendering_engine
             io.read_optional(frame_resources::ambient_occlusion, gpu::resource_state::shader_read);
             // The lit materials blend the probes the light clusters list.
             io.read_optional(frame_resources::reflection_probes);
+            // The lit materials blend the decals of their fragment's cluster
+            // from it, while a decal needs it.
+            io.read_optional(frame_resources::decal_atlas, gpu::resource_state::shader_read);
             // Loaded rather than cleared on frames the depth pre-pass ran.
             io.read_optional(frame_resources::depth_prepass);
             io.read_optional(frame_resources::scene_depth);
@@ -239,17 +242,20 @@ namespace rendering_engine
         struct view_state;
 
         // (Re)builds @p state's per-frame group when it does not exist yet
-        // or a shadow map, a light cluster buffer or the ambient occlusion
-        // differs from the one it was built with; a null shadow binds
-        // nothing for that kind, an invalid @p ambient_occlusion the pass's
-        // texel of no occlusion, and null @p reflection_probes no probes.
+        // or a shadow map, a light cluster or decal buffer, the ambient
+        // occlusion, the probes or the decal atlas differs from the one it
+        // was built with; a null shadow binds nothing for that kind, an
+        // invalid @p ambient_occlusion the pass's texel of no occlusion, null
+        // @p reflection_probes no probes, and an invalid @p decal_atlas the
+        // pass's empty array.
         // Called by @ref prepare.
         void update_frame_bind_groups(view_state& state,
                                       const light_cluster_data& clusters,
                                       const directional_shadow_data* shadow,
                                       const local_shadow_data* local_shadows,
                                       gpu::texture ambient_occlusion,
-                                      const reflection_probe_data* reflection_probes);
+                                      const reflection_probe_data* reflection_probes,
+                                      gpu::texture decal_atlas);
 
         // Uploads this frame's view_globals (and its unjittered overlay
         // twin), lights and shadow blocks into the device's upload buffer,
@@ -340,6 +346,10 @@ namespace rendering_engine
         // The probe records the per-frame group binds on a view no
         // renderer publishes probes to.
         gpu::buffer m_no_reflection_probes{};
+
+        // What the per-frame group binds as the decal atlas before any
+        // decal needed one: a one-layer array no cluster's decal names.
+        gpu::texture m_no_decal_atlas{};
 
         // The group of the view being drawn, picked by prepare().
         gpu::bind_group m_frame_bind_group{};

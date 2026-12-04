@@ -137,6 +137,15 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t reflection_probe_clusters = 17;
     constexpr uint32_t reflection_probe_indices = 18;
 
+    // Set 0, published by the light cluster pass and the renderer and bound
+    // by the scene pass: the view's decal records, which the cluster pass's
+    // kernel reads at this number too and lists in the light clusters
+    // beside the lights, and the decal atlas, the texture array every
+    // decal's maps are resampled into (decals/decal_atlas.hpp,
+    // include/decals.hlsli), the end of the run 14 to 20.
+    constexpr uint32_t decals = 19;
+    constexpr uint32_t decal_atlas = 20;
+
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the
     // views a dispatch tests against, the members and batches of the

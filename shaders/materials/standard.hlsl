@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// PBR metal/roughness surface: Cook-Torrance direct lighting for the
+// PBR metal/roughness surface: the decals of the fragment's light cluster
+// blended into its albedo, normal, roughness and metalness
+// (include/decals.hlsli), then Cook-Torrance direct lighting for the
 // packed directional lights and the point and spot lights of the
 // fragment's light cluster (with the directional shadow and the point and
 // spot lights' atlas shadows), image-based ambient from the environment
@@ -44,6 +46,7 @@
 #include "include/per_draw.hlsli"
 #include "include/lights.hlsli"
 #include "include/light_clusters.hlsli"
+#include "include/decals.hlsli"
 #include "include/shadows.hlsli"
 #include "include/fog.hlsli"
 #include "include/brdf.hlsli"
@@ -402,11 +405,26 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     // the map, 1 applies it fully. Only the ambient term is occluded.
     occlusion = lerp(1.0, occlusion, u_material.params.w);
 
+    float3 N = shading_normal(input, front_facing);
+
+    // The decals of the fragment's cluster paint over the surface before
+    // it is lit, so they light and shadow as the surface does. Their angle
+    // fade reads the interpolated normal, on the side being shaded.
+    DecalSurface decalSurface;
+    decalSurface.albedo = albedo;
+    decalSurface.normal = N;
+    decalSurface.roughness = roughness;
+    decalSurface.metalness = metalness;
+    float3 geometricNormal = normalize(input.worldNormal);
+    apply_decals(input.worldPosition, front_facing ? geometricNormal : -geometricNormal, decalSurface);
+    albedo = decalSurface.albedo;
+    N = decalSurface.normal;
+    roughness = decalSurface.roughness;
+    metalness = decalSurface.metalness;
+
     // Clamp roughness away from zero so the GGX denominator and
     // the specular highlight stay finite.
     roughness = clamp(roughness, 0.04, 1.0);
-
-    float3 N = shading_normal(input, front_facing);
     // Widen roughness by the sub-pixel normal variance so sharp
     // metals stop shimmering as the camera moves. Runs after the
     // clamp so it can only ever roughen further.

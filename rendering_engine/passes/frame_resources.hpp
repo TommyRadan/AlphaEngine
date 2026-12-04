@@ -215,10 +215,13 @@ namespace rendering_engine
         // The grid's parameters (the LightClusterParams uniform block).
         gpu::buffer params{};
 
-        // Each cluster's offset and count in @ref indices (uvec2).
+        // Each cluster's lights and decals in @ref indices (uvec4): x the
+        // offset of its lights, y their count, z the offset of its decals,
+        // w their count.
         gpu::buffer clusters{};
 
-        // The light-index list: each cluster's local light indices.
+        // The index list: each cluster's local light indices, then, past
+        // every cluster's lights, each cluster's decal indices.
         gpu::buffer indices{};
 
         // The local lights the clusters were assigned from.
@@ -229,6 +232,13 @@ namespace rendering_engine
         // the order a fragment blends them.
         gpu::buffer probe_clusters{};
         gpu::buffer probe_indices{};
+
+        // The view's decals (gpu_decal records, decals/packed_decals.hpp),
+        // in blend order; each cluster lists them in @ref indices after
+        // every cluster's lights (see @ref clusters).
+        gpu::buffer decals{};
+        // The decals the clusters were assigned from.
+        uint32_t decal_count{0};
     };
 
     /**
@@ -334,6 +344,12 @@ namespace rendering_engine
         // The colour-grading strip LUT (see @c color_grading_settings),
         // published by the renderer while one is loaded; tonemap applies it.
         inline constexpr resource_key<gpu::texture> grading_lut{"grading_lut"};
+
+        // The decal atlas (decals/decal_atlas.hpp): the 2D array each set
+        // of decal maps was resampled into, three layers a set (albedo,
+        // normal, surface), published by the renderer while a decal needs
+        // it, drawn before any pass records; the scene pass binds it.
+        inline constexpr resource_key<gpu::texture> decal_atlas{"decal_atlas"};
 
         // The shadow passes' maps and fits, which the scene pass binds and
         // uploads for the lit materials.

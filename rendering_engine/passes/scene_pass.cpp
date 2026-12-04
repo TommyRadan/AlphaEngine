@@ -90,6 +90,12 @@ namespace rendering_engine
         constexpr uint32_t reflection_probe_atlas_binding = gpu::shader_bindings::reflection_probe_atlas;
         constexpr uint32_t reflection_probe_clusters_binding = gpu::shader_bindings::reflection_probe_clusters;
         constexpr uint32_t reflection_probe_indices_binding = gpu::shader_bindings::reflection_probe_indices;
+
+        // The light cluster pass's decal records, which the lit materials
+        // blend their fragment's cluster's decals from, and the renderer's
+        // decal atlas they sample.
+        constexpr uint32_t decals_binding = gpu::shader_bindings::decals;
+        constexpr uint32_t decal_atlas_binding = gpu::shader_bindings::decal_atlas;
     } // namespace
 
     // What the pass keeps for one view: the view's point and spot lights
@@ -156,6 +162,7 @@ namespace rendering_engine
         gpu::buffer bound_shadow_tiles{};
         gpu::texture bound_ambient_occlusion{};
         reflection_probe_data bound_probes{};
+        gpu::texture bound_decal_atlas{};
         light_cluster_data bound_clusters{};
 
         view_globals globals{};
@@ -222,6 +229,10 @@ namespace rendering_engine
             {reflection_probe_clusters_binding, gpu::binding_kind::storage_buffer});
         frame_layout_descriptor.entries.push_back(
             {reflection_probe_indices_binding, gpu::binding_kind::storage_buffer});
+        frame_layout_descriptor.entries.push_back({decals_binding, gpu::binding_kind::storage_buffer});
+        gpu::bind_group_layout_entry decal_atlas_entry{decal_atlas_binding, gpu::binding_kind::texture};
+        decal_atlas_entry.dimension = gpu::texture_dimension::d2_array;
+        frame_layout_descriptor.entries.push_back(decal_atlas_entry);
         m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor);
 
         // What the tiles binding reads on a frame no local shadow pass
@@ -256,6 +267,19 @@ namespace rendering_engine
         no_probes_descriptor.initial_data = &no_probe;
         m_no_reflection_probes = gpu.create_buffer(no_probes_descriptor);
         gpu.set_debug_name(m_no_reflection_probes, "scene no reflection probes");
+
+        // The decal atlas's stand-in, never sampled: no cluster lists a
+        // decal before a decal needs the atlas.
+        gpu::texture_descriptor no_decal_atlas_descriptor{};
+        no_decal_atlas_descriptor.dimension = gpu::texture_dimension::d2_array;
+        no_decal_atlas_descriptor.format = gpu::texture_format::rgba8_srgb;
+        no_decal_atlas_descriptor.width = 1;
+        no_decal_atlas_descriptor.height = 1;
+        no_decal_atlas_descriptor.array_layers = 1;
+        m_no_decal_atlas = gpu.create_texture(no_decal_atlas_descriptor);
+        const std::array<uint8_t, 4> no_decal{0, 0, 0, 0};
+        gpu.write_texture(m_no_decal_atlas, no_decal.data(), no_decal.size());
+        gpu.set_debug_name(m_no_decal_atlas, "scene no decal atlas");
     }
 
     scene_pass::~scene_pass()
@@ -276,6 +300,11 @@ namespace rendering_engine
             gpu.destroy(m_no_reflection_probes);
             m_no_reflection_probes = {};
         }
+        if (m_no_decal_atlas.valid())
+        {
+            gpu.destroy(m_no_decal_atlas);
+            m_no_decal_atlas = {};
+        }
         if (m_frame_layout.valid())
         {
             gpu.destroy(m_frame_layout);
@@ -293,7 +322,8 @@ namespace rendering_engine
                                               const directional_shadow_data* shadow,
                                               const local_shadow_data* local_shadows,
                                               gpu::texture ambient_occlusion,
-                                              const reflection_probe_data* reflection_probes)
+                                              const reflection_probe_data* reflection_probes,
+                                              gpu::texture decal_atlas)
     {
         // The shadow maps (and the directional comparison sampler) this
         // pass binds are owned by the shadow passes and reach it through
@@ -311,7 +341,9 @@ namespace rendering_engine
         {
             probes.probes = m_no_reflection_probes;
         }
+        const gpu::texture decal_array = decal_atlas.valid() ? decal_atlas : m_no_decal_atlas;
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
+            decal_array == state.bound_decal_atlas && clusters.decals == state.bound_clusters.decals &&
             probes.probes == state.bound_probes.probes && probes.atlas == state.bound_probes.atlas &&
             clusters.probe_clusters == state.bound_clusters.probe_clusters &&
             clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
@@ -421,6 +453,17 @@ namespace rendering_engine
         frame_bind_group_descriptor.entries.push_back(
             cluster_slot(reflection_probe_indices_binding, gpu::binding_kind::storage_buffer, clusters.probe_indices));
 
+        // The decal atlas is the renderer's, published while a decal needs
+        // it; before that the pass's empty array stands in, which no
+        // cluster lists a decal to read.
+        frame_bind_group_descriptor.entries.push_back(
+            cluster_slot(decals_binding, gpu::binding_kind::storage_buffer, clusters.decals));
+        gpu::binding_value decal_atlas_slot{};
+        decal_atlas_slot.binding = decal_atlas_binding;
+        decal_atlas_slot.kind = gpu::binding_kind::texture;
+        decal_atlas_slot.texture_value = decal_array;
+        frame_bind_group_descriptor.entries.push_back(decal_atlas_slot);
+
         state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
         state.bound_shadow_map = shadow_map;
@@ -429,6 +472,7 @@ namespace rendering_engine
         state.bound_shadow_tiles = shadow_tiles;
         state.bound_ambient_occlusion = occlusion;
         state.bound_probes = probes;
+        state.bound_decal_atlas = decal_array;
         state.bound_clusters = clusters;
     }
 
@@ -559,7 +603,8 @@ namespace rendering_engine
                                  shadow,
                                  local_shadows,
                                  resources.get(frame_resources::ambient_occlusion),
-                                 resources.find(frame_resources::reflection_probes));
+                                 resources.find(frame_resources::reflection_probes),
+                                 resources.get(frame_resources::decal_atlas));
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
         m_pyramid = state.pyramid.get();
