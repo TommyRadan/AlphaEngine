@@ -10,9 +10,11 @@
 
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 
+#include <alpha/config.hpp>
 #include <core/export.hpp>
 #include <core/input.hpp>
 #include <core/time.hpp>
@@ -22,6 +24,9 @@
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/streaming_settings.hpp>
+#if ALPHA_WITH_AUDIO
+#include <core/audio/audio_settings.hpp>
+#endif
 
 namespace core
 {
@@ -252,17 +257,27 @@ namespace runtime
         rendering_engine::streaming_settings streaming;
         rendering_engine::post_process_settings post;
         core::input_settings input;
+#if ALPHA_WITH_AUDIO
+        core::audio_settings audio;
+#endif
         content_settings content;
         diagnostics_settings diagnostics;
         time_settings time;
         scripting_settings scripting;
         module_settings modules;
+
+        /**
+         * @brief The user's settings file (@c core::settings_load_result::settings_file), which
+         *        @ref engine::save_audio_settings writes to; empty when there is none. Not a setting: the
+         *        application sets it once the settings resolve.
+         */
+        std::filesystem::path settings_file;
     };
 
     /**
      * @brief Registers every module's settings section against @p registry, in the order that fixes the
      *        `--help` layout and the "resolved" log lines: window, graphics / camera / shadows, streaming, input,
-     *        content, diagnostics, time, scripting, and finally post-processing (registered last so its many
+     *        audio, content, diagnostics, time, scripting, and finally post-processing (registered last so its many
      *        options print as their own trailing `--help` block, matching the historical command-line layout).
      */
     ALPHA_API void register_engine_settings(core::settings_registry& registry, engine_settings& out);

@@ -194,6 +194,9 @@ namespace runtime
         rendering_engine::register_settings(registry, out.graphics, out.camera, out.shadows);
         rendering_engine::register_streaming_settings(registry, out.streaming);
         core::register_settings(registry, out.input);
+#if ALPHA_WITH_AUDIO
+        core::register_settings(registry, out.audio);
+#endif
         register_content_and_diagnostics(registry, out.content, out.diagnostics);
         register_time(registry, out.time);
         register_scripting(registry, out.scripting);
@@ -212,6 +215,7 @@ namespace runtime
         text += registry.help_lines_for("shadows");
         text += registry.help_lines_for("streaming");
         text += registry.help_lines_for("input");
+        text += registry.help_lines_for("audio");
         text += registry.help_lines_for("content");
         text += registry.help_lines_for("diagnostics");
         text += registry.help_lines_for("time");
