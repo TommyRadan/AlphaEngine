@@ -19,5 +19,8 @@ int main(int argc, char* argv[])
     app::application application{argc, argv};
     consumer::add_tool(application);
     app::register_modules(application);
+    // A main of its own (alpha_add_game(... NO_MAIN)) offers its plugins' modules and settings itself, as the runner
+    // does; the tool names none, so this registers nothing.
+    app::register_plugins(application);
     return application.run();
 }

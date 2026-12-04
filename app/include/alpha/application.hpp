@@ -25,4 +25,7 @@ namespace alpha
     using app::read_project;
     /// The game's entry point: the game defines it as @c app::register_modules, and calls it as either name.
     using app::register_modules;
+    /// The plugins' entry point: @c alpha_add_game() defines it as @c app::register_plugins from the game's
+    /// @c PLUGINS; the runner calls it, and a game with a @c main of its own calls it after @c register_modules.
+    using app::register_plugins;
 } // namespace alpha

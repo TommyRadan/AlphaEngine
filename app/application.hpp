@@ -171,4 +171,16 @@ namespace app
      * library a project names.
      */
     void register_modules(application& application);
+
+    /**
+     * @brief The plugins' entry point: calls the registration function of
+     *        every plugin the game names, in order, each offering its game
+     *        modules and settings sections to @p application.
+     *
+     * Declared by the engine, defined for each game by alpha_add_game()
+     * from its @c PLUGINS (cmake/plugins.cmake; one that does nothing for a
+     * game with none). An executable's @c main calls it right after
+     * @ref register_modules, before @ref application::run.
+     */
+    void register_plugins(application& application);
 } // namespace app

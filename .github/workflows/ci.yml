@@ -283,7 +283,9 @@ jobs:
   # then cooks the minimal game fixture (tests/fixtures/minimal_game, a
   # startup scene and a script making a label that names no font) and
   # checks that its cooked build carries the engine's default font and
-  # nothing else of the engine's content. The sanitizer entry's leak check
+  # nothing else of the engine's content, and checks the rules of a
+  # plugin's manifest (tests/cmake/plugin_manifest_tests.cmake, in CMake's
+  # script mode). The sanitizer entry's leak check
   # reads .github/lsan-suppressions.txt, which covers the state libX11
   # keeps in its own globals. Games built on the engine run on a GPU in
   # the samples and consumer jobs below.
@@ -377,6 +379,10 @@ jobs:
             echo "::error::the cooked minimal game carries '${engine_files}' of the engine's content"
             exit 1
           fi
+
+      - name: Plugin manifest rules
+        if: matrix.name == 'plain'
+        run: cmake -DWORK_DIR="${RUNNER_TEMP}/plugin-manifests" -P tests/cmake/plugin_manifest_tests.cmake
 
   # ---------------------------------------------------------------------------
   # build-shared: builds the engine as one shared library

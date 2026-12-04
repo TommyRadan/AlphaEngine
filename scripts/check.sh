@@ -5,7 +5,8 @@
 # Runs, on Linux, the checks CI runs on a pull request and prints a
 # pass / fail summary: the SPDX lines, clang-format, the build (with
 # compiler warnings as errors), clang-tidy, the unit tests when the tree
-# has them, and the cook of the minimal game fixture. The engine defines
+# has them, the cook of the minimal game fixture and the rules of a
+# plugin's manifest (tests/cmake/). The engine defines
 # no game of its own: --samples builds and smoke-runs the sample games of
 # an AlphaSamples checkout against this tree, as CI's samples jobs do.
 #
@@ -358,6 +359,21 @@ if [ "$built" = 1 ]; then
         fi
     else
         record "cook minimal game" FAIL "see ${log_dir#"$repo_root"/}/cook-minimal-game.log"
+    fi
+fi
+
+# ---- plugin manifests ---------------------------------------------------
+# The rules of a plugin's manifest and of the engine versions it supports (cmake/plugins.cmake), in CMake's script
+# mode.
+if [ -z "$game_dir" ]; then
+    section "plugin manifests"
+    manifest_dir="$repo_root/$build_dir/plugin-manifests"
+    mkdir -p "$manifest_dir"
+    if cmake -DWORK_DIR="$manifest_dir" -P tests/cmake/plugin_manifest_tests.cmake \
+        > "$log_dir/plugin-manifests.log" 2>&1; then
+        record "plugin manifests" pass
+    else
+        record "plugin manifests" FAIL "see ${log_dir#"$repo_root"/}/plugin-manifests.log"
     fi
 fi
 
