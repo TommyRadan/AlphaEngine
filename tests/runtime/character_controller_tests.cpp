@@ -65,13 +65,14 @@ namespace
             return add_box(math::vec3{0.0f, 0.0f, -0.5f}, math::vec3{30.0f, 30.0f, 0.5f});
         }
 
-        // A box of @p half_extents at @p center that a rigidbody of @p type moves.
-        runtime::node& add_body(const math::vec3& center, const math::vec3& half_extents, physics::body_type type)
+        // A box of @p half_extents at @p center that a rigidbody of @p type and @p mass moves.
+        runtime::node&
+        add_body(const math::vec3& center, const math::vec3& half_extents, physics::body_type type, float mass = 10.0f)
         {
             runtime::node& box = add_box(center, half_extents);
             physics::rigidbody_state& body = rigidbodies.emplace_back();
             body.settings.type = type;
-            body.settings.mass = 10.0f;
+            body.settings.mass = mass;
             world.attach(box, body);
             return box;
         }
@@ -308,18 +309,31 @@ TEST_CASE("character controller: a character pushes dynamic bodies and is pushed
 {
     SUBCASE("it pushes a box it walks into")
     {
+        // A 2 kg box, which the floor's friction holds with about 10 N, and a character that pushes with up to
+        // 200 N: a margin wide enough that the push does not hang on how the contact falls between steps.
         character_fixture fixture;
         fixture.add_floor();
         runtime::node& box = fixture.add_body(
-            math::vec3{1.5f, 0.0f, 0.3f}, math::vec3{0.3f, 0.3f, 0.3f}, physics::body_type::dynamic_body);
-        physics::character_state& character = fixture.add_character(math::vec3{0.0f, 0.0f, 0.0f});
+            math::vec3{1.5f, 0.0f, 0.3f}, math::vec3{0.3f, 0.3f, 0.3f}, physics::body_type::dynamic_body, 2.0f);
+        physics::character_settings settings;
+        settings.push_strength = 200.0f;
+        physics::character_state& character = fixture.add_character(math::vec3{0.0f, 0.0f, 0.0f}, settings);
         fixture.step(0.25);
         const float box_start = box.transform.get_position().x;
 
+        // Walk until the box starts to move, then on for a second: the box goes on ahead of the character.
         character.move_velocity = math::vec3{2.0f, 0.0f, 0.0f};
-        fixture.step(2.0);
-        CHECK(box.transform.get_position().x > box_start + 0.5f);
-        CHECK(character_fixture::feet(character).x > 1.0f);
+        int steps = 0;
+        while (box.transform.get_position().x < box_start + 0.01f && steps < 120)
+        {
+            fixture.step(k_step_seconds);
+            ++steps;
+        }
+        REQUIRE(steps < 120);
+        const float box_moving = box.transform.get_position().x;
+        fixture.step(1.0);
+        CHECK(box.transform.get_position().x > box_moving + 1.0f);
+        CHECK(box.transform.get_position().x > character_fixture::feet(character).x);
     }
 
     SUBCASE("a moving wall pushes it")
