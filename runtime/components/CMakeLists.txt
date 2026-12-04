@@ -10,6 +10,8 @@ target_sources(alpha_world PRIVATE
     camera_component.hpp
     component_types.cpp
     component_types.hpp
+    decal_component.cpp
+    decal_component.hpp
     drawn_bounds.cpp
     drawn_bounds.hpp
     light_component.cpp
@@ -52,4 +54,10 @@ if(ALPHAENGINE_WITH_PHYSICS)
         rigidbody_component.cpp
         rigidbody_component.hpp
     )
+endif()
+
+# Every component type's registration lives in one unit, whose template
+# instantiations pass the section count MSVC's default object format holds.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    set_source_files_properties(component_types.cpp TARGET_DIRECTORY alpha_world PROPERTIES COMPILE_OPTIONS /bigobj)
 endif()
