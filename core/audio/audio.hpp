@@ -262,6 +262,22 @@ namespace core
         /** @brief Moves the voice named by @p id to bus @p bus. No-op for an invalid voice or bus. */
         void set_bus(audio_voice_id id, audio_bus_id bus);
 
+        /**
+         * @brief Adds a ducking rule (@ref audio_duck_params): the mix turns
+         *        the target bus down while the trigger bus is loud, block by
+         *        block, from the trigger's level in the block before. Rules on
+         *        one target multiply.
+         * @return Its id, or 0 (logged) when either bus is unknown, they are
+         *         the same bus, or every rule is used (@ref k_max_ducks).
+         */
+        audio_duck_id add_duck(const audio_duck_params& params);
+
+        /** @brief Removes the ducking rule @p id; its target comes back at once. No-op for an unknown id. */
+        void remove_duck(audio_duck_id id);
+
+        /** @brief The gain ducking applied to bus @p bus in the last block the mix rendered: 1 when not ducked. */
+        float bus_duck_gain(audio_bus_id bus) const noexcept;
+
         // --- Listener arbitration --------------------------------------
         //
         // Mirrors camera arbitration in spirit (rendering_engine/camera/
@@ -309,6 +325,8 @@ namespace core
         static constexpr std::size_t k_max_voices = 32;
         /** @brief Maximum number of buses, the built-in ones included. */
         static constexpr std::size_t k_max_buses = 16;
+        /** @brief Maximum number of ducking rules. */
+        static constexpr std::size_t k_max_ducks = 8;
         /** @brief The frames the mix renders at a time; a bus's gain ramps across one. */
         static constexpr std::size_t k_block_frames = 256;
 
@@ -331,6 +349,7 @@ namespace core
             add_bus,
             set_bus_volume,
             set_bus_muted,
+            set_duck,
         };
 
         // One change for the mix to apply. A voice command names the voice
@@ -356,6 +375,8 @@ namespace core
             audio_bus_id parent{0};          // add_bus
             float volume{1.0f};              // set_bus_volume
             bool muted{false};               // set_bus_muted
+            audio_duck_params duck{};        // set_duck: the rule in slot index, or none when !duck_active
+            bool duck_active{false};         // set_duck
             bool loop{false};                // play
             bool spatial{false};             // play
             bool paused{false};              // set_paused
@@ -431,7 +452,20 @@ namespace core
             float volume{1.0f};
             bool muted{false};
             float gain{1.0f};
+            // The peak of the last block, which ducking reads, and the gain
+            // ducking gives this block.
+            float level{0.0f};
+            float duck_gain{1.0f};
             std::array<float, k_block_frames * k_mixer_channels> buffer{};
+        };
+
+        // One ducking rule as the mix sees it, with how far it is ducked now
+        // (0 to 1).
+        struct duck_mix
+        {
+            bool active{false};
+            audio_duck_params params{};
+            float envelope{0.0f};
         };
 
         // Everything the mix reads and writes: the device's thread while a
@@ -440,6 +474,7 @@ namespace core
         {
             std::array<voice, k_max_voices> voices;
             std::array<bus_mix, k_max_buses> buses;
+            std::array<duck_mix, k_max_ducks> ducks;
             listener_pose listener;
             float time_scale{1.0f};
             std::vector<float> scratch; // the device-less advance's mix buffer
@@ -495,6 +530,9 @@ namespace core
         void mix_block(float* out, std::size_t frame_count) noexcept;
         // Mixes @p frame_count frames of voice @p v (slot @p index) into @p out.
         void mix_voice(voice& v, std::size_t index, float* out, std::size_t frame_count) noexcept;
+        // Moves every ducking rule's envelope by a block of @p frame_count
+        // frames and sets each bus's duck_gain from them.
+        void update_ducks(std::size_t frame_count) noexcept;
         // The mix's buses as the main thread's records describe them; the
         // mix is the main thread's when this runs.
         void reset_mixer_buses() noexcept;
@@ -521,6 +559,8 @@ namespace core
         // Main thread.
         std::array<voice_slot, k_max_voices> m_slots;
         std::vector<bus_record> m_buses;
+        // The ducking rules by slot; a slot's id is its index plus 1.
+        std::array<bool, k_max_ducks> m_ducks{};
         bool m_available{false};
         bool m_voice_cap_warned{false};
         bool m_overflow_warned{false};
@@ -550,6 +590,8 @@ namespace core
         std::array<std::atomic<std::uint32_t>, k_max_voices> m_finished{};
         // Per bus, the peak level of the last block the mix rendered.
         std::array<std::atomic<float>, k_max_buses> m_bus_levels{};
+        // Per bus, the gain ducking gave the last block.
+        std::array<std::atomic<float>, k_max_buses> m_bus_duck_gains{};
 
         mixer_state m_mixer;
     };

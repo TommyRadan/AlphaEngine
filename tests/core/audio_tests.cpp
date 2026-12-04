@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -366,4 +367,59 @@ TEST_CASE("audio buses: a playing voice moves to another bus")
     audio.mixer->set_bus(voice, core::audio_buses::ui);
     const std::vector<float> block = audio.pull(8);
     CHECK(block[0] == doctest::Approx(k_left));
+}
+
+TEST_CASE("audio buses: music ducks under dialogue and comes back once it stops")
+{
+    fixture audio;
+    core::audio_play_params music = params_for(make_clip(48000), true);
+    music.bus = core::audio_buses::music;
+    audio.mixer->play(music);
+    core::audio_duck_params rule;
+    rule.target = core::audio_buses::music;
+    rule.trigger = core::audio_buses::voice;
+    rule.amount_db = -12.0f;
+    rule.attack = 0.05f;
+    rule.release = 0.2f;
+    REQUIRE(audio.mixer->add_duck(rule) != 0);
+
+    audio.pull(4800);
+    CHECK(audio.mixer->bus_duck_gain(core::audio_buses::music) == 1.0f);
+    CHECK(audio.pull(8)[0] == doctest::Approx(k_left));
+
+    // Dialogue starts: within a few attack times the music is 12 dB down.
+    core::audio_play_params line = params_for(make_clip(48000 / 2));
+    line.bus = core::audio_buses::voice;
+    const core::audio_voice_id dialogue = audio.mixer->play(line);
+    audio.pull(9600);
+    const float ducked = std::pow(10.0f, -12.0f / 20.0f);
+    CHECK(audio.mixer->bus_duck_gain(core::audio_buses::music) == doctest::Approx(ducked).epsilon(0.02));
+    CHECK(audio.mixer->bus_level(core::audio_buses::music) == doctest::Approx(k_left));
+
+    // Dialogue ends: the music comes back over the release.
+    audio.mixer->stop(dialogue);
+    audio.pull(48000);
+    CHECK(audio.mixer->bus_duck_gain(core::audio_buses::music) == doctest::Approx(1.0f).epsilon(0.01));
+}
+
+TEST_CASE("audio buses: a removed ducking rule lets its target go, and a rule needs two known buses")
+{
+    fixture audio;
+    core::audio_play_params line = params_for(make_clip(48000), true);
+    line.bus = core::audio_buses::voice;
+    audio.mixer->play(line);
+    core::audio_duck_params rule;
+    rule.attack = 0.0f;
+    const core::audio_duck_id id = audio.mixer->add_duck(rule);
+    audio.pull(1024);
+    CHECK(audio.mixer->bus_duck_gain(core::audio_buses::music) < 0.5f);
+    audio.mixer->remove_duck(id);
+    audio.pull(1024);
+    CHECK(audio.mixer->bus_duck_gain(core::audio_buses::music) == 1.0f);
+
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    rule.trigger = rule.target;
+    CHECK(audio.mixer->add_duck(rule) == 0);
+    rule.trigger = 42;
+    CHECK(audio.mixer->add_duck(rule) == 0);
 }
