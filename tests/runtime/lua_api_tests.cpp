@@ -88,6 +88,19 @@ namespace
             }
         }
 
+        // @p count whole fixed steps, as the scheduler's fixed stage runs them (the scripts' fixed hooks, the
+        // physics step, the deferred commands), then the simulated nodes moved to where the last one left them.
+        void fixed_steps(int count)
+        {
+            for (int index = 0; index < count; ++index)
+            {
+                engine.scenes->fixed_update();
+                engine.physics->step(1.0 / 64.0);
+                engine.scenes->apply_deferred();
+            }
+            engine.physics->interpolate(1.0f);
+        }
+
         // A node named @p name running the script @p text, written to the fixture's directory as @p file.
         runtime::lua_behavior* attach(const std::string& name, const std::string& file, const std::string& text)
         {
@@ -578,6 +591,50 @@ return builder
     CHECK(text(*zone, "other") == "box");
 }
 
+TEST_CASE("lua: a script walks a character controller and reads the ground it stands on")
+{
+    engine_fixture fixture{{}, true};
+    runtime::lua_behavior* walker = fixture.attach("walker", "walker.lua", R"(
+local walker = { properties = { grounded = false, state = "", ground = "", x = 0, z = 0, speed = 0,
+                                 handle_grounded = false } }
+function walker:on_start()
+    local ground = self.node:scene():create_node("ground")
+    ground.position = vec3(0, 0, -0.5)
+    ground:add_component("collider", { fit_to_mesh = false, half_extents = vec3(20, 20, 0.5) })
+    self.node.position = vec3(0, 0, 0.5)
+    self.node:add_component("character_controller", { radius = 0.25, height = 1.5, step_height = 0.3 })
+end
+function walker:on_fixed_update(dt)
+    local character = self.node:character_controller()
+    character:move(vec3(2, 0, 5))
+    self.grounded = character.grounded
+    self.state = character.ground_state
+    self.ground = character.ground_node and character.ground_node.name or ""
+    self.speed = character.velocity.x
+    self.handle_grounded = self.node:get_component("character_controller"):is_grounded()
+end
+function walker:on_update(dt)
+    self.x = self.node.world_position.x
+    self.z = self.node.world_position.z
+end
+return walker
+)");
+    REQUIRE(walker != nullptr);
+
+    fixture.frame();
+    fixture.fixed_steps(120);
+    fixture.frame();
+
+    CHECK_FALSE(walker->has_failed());
+    CHECK(flag(*walker, "grounded"));
+    CHECK(flag(*walker, "handle_grounded"));
+    CHECK(text(*walker, "state") == "on_ground");
+    CHECK(text(*walker, "ground") == "ground");
+    CHECK(number(*walker, "speed") == doctest::Approx(2.0f).epsilon(0.05));
+    CHECK(number(*walker, "x") > 2.0f);
+    CHECK(number(*walker, "z") == doctest::Approx(0.0f).epsilon(0.05));
+}
+
 TEST_CASE("lua: scripts emit and hear custom events, and a script's subscriptions go with it")
 {
     engine_fixture fixture;
@@ -1037,8 +1094,11 @@ function checker:on_start()
     local holder = self.node:scene():create_node("holder")
     holder:add_component("rigidbody", { type = "dynamic" })
     holder:add_component("audio_source", {})
+    local walker = self.node:scene():create_node("walker")
+    walker:add_component("character_controller", {})
     local instances = { node = self.node, scene = self.node:scene(),
                         component = holder:get_component("rigidbody"), rigidbody = holder:rigidbody(),
+                        character_controller = walker:character_controller(),
                         audio_source = holder:audio_source() }
     for _, entry in ipairs(declared_methods) do
         local class, name = entry[1], entry[2]
