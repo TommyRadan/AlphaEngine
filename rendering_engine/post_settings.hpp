@@ -157,8 +157,8 @@ namespace rendering_engine
      *        searches per pixel for its horizons (see
      *        @ref ambient_occlusion_sampling_for).
      *
-     * The enumerator values are what the settings and the statistics name
-     * by position, so they must not be reordered.
+     * The startup settings name it as @c ambient_occlusion_level (low,
+     * medium, high), which the renderer maps onto these.
      */
     enum class ambient_occlusion_quality : int
     {
