@@ -4,6 +4,8 @@
 #include <core/math/math.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
 
+#include <memory>
+
 rendering_engine::orthographic_camera::orthographic_camera()
     : m_x_magnification{1.0f}, m_y_magnification{1.0f}, m_near_clip{0.1f}, m_far_clip{10000.0f}
 {
@@ -80,4 +82,9 @@ void rendering_engine::orthographic_camera::set_far_clip(float value)
 float rendering_engine::orthographic_camera::get_far_clip() const noexcept
 {
     return m_far_clip;
+}
+
+std::unique_ptr<rendering_engine::orthographic_camera> rendering_engine::orthographic_camera::create()
+{
+    return std::make_unique<orthographic_camera>();
 }

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -36,6 +37,15 @@ namespace rendering_engine
         // point cloud that draws under it. The points are uploaded to
         // @p device.
         point_cloud(gpu::device& device, material* mat);
+
+        /**
+         * @brief A new point cloud on the constructor's terms, made in the engine's
+         *        code. Game code makes one this way: one a game module library
+         *        made itself may carry the library's copy of its virtual table
+         *        (MSVC builds one there), which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<point_cloud> create(gpu::device& device, material* mat);
 
         // Set the cloud positions and upload them; every point defaults to
         // white and is tinted by the material colour. Replaces any previous

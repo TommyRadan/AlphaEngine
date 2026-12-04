@@ -3,7 +3,14 @@
 
 #include <rendering_engine/lighting/point_light.hpp>
 
+#include <memory>
+
 namespace rendering_engine
 {
     point_light::point_light() : light(light_type::point) {}
 } // namespace rendering_engine
+
+std::unique_ptr<rendering_engine::point_light> rendering_engine::point_light::create()
+{
+    return std::make_unique<point_light>();
+}

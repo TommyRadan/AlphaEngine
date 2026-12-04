@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 
 #include <core/export.hpp>
 #include <core/math/math.hpp>
@@ -40,6 +41,16 @@ namespace rendering_engine
     struct ALPHA_API perspective_camera : public camera
     {
         perspective_camera(float field_of_view, float aspect_ratio, float near_clip = 0.1f, float far_clip = 10000.0f);
+
+        /**
+         * @brief A new perspective camera on the constructor's terms, made in the engine's
+         *        code. Game code makes one this way: one a game module library
+         *        made itself may carry the library's copy of its virtual table
+         *        (MSVC builds one there), which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<perspective_camera>
+        create(float field_of_view, float aspect_ratio, float near_clip = 0.1f, float far_clip = 10000.0f);
 
         const core::math::mat4 get_projection_matrix() const final;
 

@@ -4,6 +4,7 @@
 #include <rendering_engine/renderables/line_mesh.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <assets/mesh_data.hpp>
@@ -108,4 +109,9 @@ rendering_engine::mesh_description rendering_engine::line_mesh::describe() const
 std::optional<core::math::aabb> rendering_engine::line_mesh::local_bounds() const
 {
     return std::nullopt;
+}
+
+std::unique_ptr<rendering_engine::line_mesh> rendering_engine::line_mesh::create(gpu::device& device, material* mat)
+{
+    return std::make_unique<line_mesh>(device, mat);
 }

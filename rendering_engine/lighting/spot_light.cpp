@@ -3,7 +3,14 @@
 
 #include <rendering_engine/lighting/spot_light.hpp>
 
+#include <memory>
+
 namespace rendering_engine
 {
     spot_light::spot_light() : light(light_type::spot) {}
 } // namespace rendering_engine
+
+std::unique_ptr<rendering_engine::spot_light> rendering_engine::spot_light::create()
+{
+    return std::make_unique<spot_light>();
+}

@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <assets/color.hpp>
@@ -66,6 +67,15 @@ namespace rendering_engine::ui
         // @p mat is the ui material the quads draw with (not owned; the
         // renderer's lives until renderer::quit).
         explicit sprite_batch(ui_material* mat);
+
+        /**
+         * @brief A new sprite batch on the constructor's terms, made in the engine's
+         *        code. Game code makes one this way: one a game module library
+         *        made itself may carry the library's copy of its virtual table
+         *        (MSVC builds one there), which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<sprite_batch> create(ui_material* mat);
 
         /** @brief Drops every queued quad. */
         void clear();

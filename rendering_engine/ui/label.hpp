@@ -58,6 +58,17 @@ namespace rendering_engine::ui
         // owned); @p font_size is the text's pixel height (ascent minus
         // descent).
         label(std::shared_ptr<font_asset> font, ui_material* mat, float font_size, const std::string& text = {});
+
+        /**
+         * @brief A new label on the constructor's terms, made in the engine's
+         *        code. Game code makes one this way: one a game module library
+         *        made itself may carry the library's copy of its virtual table
+         *        (MSVC builds one there), which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<label>
+        create(std::shared_ptr<font_asset> font, ui_material* mat, float font_size, const std::string& text = {});
+
         ~label() override;
 
         label(const label&) = delete;

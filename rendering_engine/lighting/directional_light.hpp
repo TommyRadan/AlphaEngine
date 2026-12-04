@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/lighting/light.hpp>
@@ -15,6 +17,15 @@ namespace rendering_engine
     struct ALPHA_API directional_light : light
     {
         directional_light();
+
+        /**
+         * @brief A new directional light on the constructor's terms, made in the engine's
+         *        code. Game code makes one this way: one a game module library
+         *        made itself may carry the library's copy of its virtual table
+         *        (MSVC builds one there), which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<directional_light> create();
 
         // When true this light renders a shadow map from its point of
         // view and the lit materials sample it to occlude its
