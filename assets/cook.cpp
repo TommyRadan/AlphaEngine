@@ -6,9 +6,12 @@
 #include <assets/cook.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <optional>
 #include <set>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
@@ -16,6 +19,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <alpha/config.hpp>
 #include <assets/asset_database.hpp>
 #include <assets/color.hpp>
 #include <assets/cooked_model.hpp>
@@ -25,6 +29,9 @@
 #include <assets/ktx2_writer.hpp>
 #include <assets/mesh_optimize.hpp>
 #include <assets/texture_decode.hpp>
+#if ALPHA_WITH_AUDIO
+#include <assets/audio_encode.hpp>
+#endif
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/archive.hpp>
@@ -125,6 +132,80 @@ namespace assets
                 }
             }
             return write_cooked_model(document, source_root, path_prefix);
+        }
+
+        /** @brief An audio asset encoded to the format its meta names, and that format's extension. */
+        struct cooked_audio
+        {
+            std::vector<std::byte> bytes;
+            std::string_view extension;
+        };
+
+        // The audio asset @p source encoded to the format its meta's
+        // @c format names (@c "vorbis", at @c quality, or @c "opus", at
+        // @c bitrate kbit/s), or nullopt to copy it as it is (@c "source",
+        // the default, or a build without the engine's audio). Throws when
+        // it cannot be decoded or encoded.
+        std::optional<cooked_audio>
+        cook_audio(const std::filesystem::path& source, const std::string& label, const nlohmann::json& settings)
+        {
+            const nlohmann::json format_setting = settings.value("format", nlohmann::json("source"));
+            const std::string format = format_setting.is_string() ? format_setting.get<std::string>() : std::string{};
+            if (format == "source")
+            {
+                return std::nullopt;
+            }
+            if (format != "vorbis" && format != "opus")
+            {
+                LOG_WRN("cook: %s: unknown audio format '%s'; copied as it is", label.c_str(), format.c_str());
+                return std::nullopt;
+            }
+#if ALPHA_WITH_AUDIO
+            std::vector<std::byte> bytes;
+            std::string error;
+            if (!core::os::read_file(source, bytes, &error))
+            {
+                throw std::runtime_error{"could not be read: " + error};
+            }
+            const std::optional<pcm_audio> audio = decode_audio(bytes, error);
+            if (!audio.has_value())
+            {
+                throw std::runtime_error{"could not be decoded: " + error};
+            }
+            cooked_audio cooked;
+            if (format == "vorbis")
+            {
+                const nlohmann::json quality = settings.value("quality", nlohmann::json(0.4));
+                cooked.bytes = encode_ogg_vorbis(*audio, quality.is_number() ? quality.get<float>() : 0.4f, error);
+                cooked.extension = ".ogg";
+            }
+            else
+            {
+                const nlohmann::json bitrate = settings.value("bitrate", nlohmann::json(96));
+                const std::uint32_t kbps =
+                    bitrate.is_number() ? static_cast<std::uint32_t>(std::max(bitrate.get<double>(), 6.0)) : 96;
+                cooked.bytes = encode_ogg_opus(*audio, kbps * 1000, error);
+                cooked.extension = ".opus";
+            }
+            if (cooked.bytes.empty())
+            {
+                throw std::runtime_error{"could not be encoded: " + error};
+            }
+            LOG_INF("cook: %s: %zu bytes of %s from %zu (%u Hz, %u channels)",
+                    label.c_str(),
+                    cooked.bytes.size(),
+                    format.c_str(),
+                    bytes.size(),
+                    audio->sample_rate,
+                    audio->channels);
+            return cooked;
+#else
+            (void)source;
+            LOG_WRN("cook: %s: the engine is built without audio, so it is not encoded as %s; copied as it is",
+                    label.c_str(),
+                    format.c_str());
+            return std::nullopt;
+#endif
         }
 
         // Whether assets of @p importer can name other assets in their bytes.
@@ -382,6 +463,21 @@ namespace assets
                     record.cooked = cooked;
                     ++(texture ? report.textures : report.models);
                 }
+                else if (std::optional<cooked_audio> audio =
+                             record.importer == "audio" ? cook_audio(file, label, record.settings) : std::nullopt;
+                         audio.has_value())
+                {
+                    const std::string cooked =
+                        std::string{k_cooked_directory} + "/" + record.guid.to_string() + std::string{audio->extension};
+                    if (!write_bytes(
+                            output_root / core::os::utf8_path(cooked), audio->bytes.data(), audio->bytes.size()))
+                    {
+                        report.failed.push_back(record.path);
+                        continue;
+                    }
+                    record.cooked = cooked;
+                    ++report.audio;
+                }
                 else
                 {
                     // An engine or plugin asset is copied to
@@ -425,10 +521,11 @@ namespace assets
         {
             report.failed.emplace_back(asset_manifest_name);
         }
-        LOG_INF("cook: %zu textures, %zu models and %zu other assets (%zu of them the engine's, %zu the plugins') "
-                "from %s into %s%s",
+        LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips and %zu other assets (%zu of them the "
+                "engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
                 report.models,
+                report.audio,
                 report.copied,
                 report.engine_assets.size(),
                 report.plugin_assets.size(),

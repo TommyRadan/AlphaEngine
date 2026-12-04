@@ -197,7 +197,7 @@ namespace assets
             std::string_view extension;
             std::string_view importer;
         };
-        static constexpr std::array<claim, 17> claims = {{
+        static constexpr std::array<claim, 18> claims = {{
             {".png", "texture"},
             {".jpg", "texture"},
             {".jpeg", "texture"},
@@ -209,6 +209,7 @@ namespace assets
             {".lua", "script"},
             {".wav", "audio"},
             {".ogg", "audio"},
+            {".opus", "audio"},
             {".mp3", "audio"},
             {".flac", "audio"},
             {".ttf", "font"},
@@ -238,6 +239,11 @@ namespace assets
         else if (importer == "model")
         {
             settings["scale"] = 1.0;
+        }
+        else if (importer == "audio")
+        {
+            // Copied as it is; "vorbis" or "opus" has the cook encode it.
+            settings["format"] = "source";
         }
         return settings;
     }

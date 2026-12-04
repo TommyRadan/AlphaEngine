@@ -21,8 +21,17 @@
  *   reordered for the GPU and given its levels of detail
  *   (assets/mesh_optimize.hpp) unless its meta sets @c optimize or @c lods
  *   to false;
- * - every other asset (scenes, prefabs, scripts, audio, fonts, shaders) as
- *   a copy at its own path;
+ * - every **audio** asset whose meta's @c format is @c "vorbis" or
+ *   @c "opus" encoded to that format (assets/audio_encode.hpp):
+ *   @c cooked/<guid>.ogg, Ogg Vorbis at the meta's @c quality (-0.1 to 1,
+ *   0.4 by default) and the source's rate, or @c cooked/<guid>.opus, Ogg
+ *   Opus at the meta's @c bitrate (kbit/s, 96 by default), from a WAV or
+ *   Ogg source, mono or stereo; with @c "source", the default, or in a
+ *   build without the engine's audio, it is copied as it is. The engine's
+ *   mixer reads the cooked file for the source's path and streams a long
+ *   one (core/audio/audio.hpp);
+ * - every other asset (scenes, prefabs, scripts, fonts, shaders, audio
+ *   left in its source format) as a copy at its own path;
  * - an asset manifest, @c asset_manifest.json, listing every asset by GUID
  *   with its source path, importer, settings and cooked file
  *   (assets/asset_database.hpp), which the engine's asset database reads in
@@ -59,9 +68,8 @@
  * Settings the cook does not apply yet are warned about and the asset is
  * cooked without them: a texture @c compression other than @c "none"
  * (Basis Universal / ASTC / BC encoding is a later step), and a model
- * @c scale other than 1. Shader variants, quantised vertex formats, font
- * atlases and audio encoding are later steps too; their assets are copied
- * as they are.
+ * @c scale other than 1. Shader variants, quantised vertex formats and font
+ * atlases are later steps too; their assets are copied as they are.
  *
  * @ref cook_project can pack the cooked content root into one archive
  * (core/vfs/archive.hpp), which the engine mounts in place of a directory.
@@ -81,10 +89,12 @@ namespace assets
     {
         std::size_t textures{0};
         std::size_t models{0};
+        /** @brief Audio assets encoded to the format their meta names. */
+        std::size_t audio{0};
         std::size_t copied{0};
-        /** @brief The engine's assets the cook kept (counted in the three above too), in path order. */
+        /** @brief The engine's assets the cook kept (counted in the four above too), in path order. */
         std::vector<std::string> engine_assets;
-        /** @brief The plugins' assets the cook kept (counted in the three above too), in path order. */
+        /** @brief The plugins' assets the cook kept (counted in the four above too), in path order. */
         std::vector<std::string> plugin_assets;
         /** @brief Source paths that could not be cooked, each with its reason logged. */
         std::vector<std::string> failed;
