@@ -9,7 +9,10 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
+#include <core/string_id.hpp>
+#include <core/time.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/engine.hpp>
@@ -28,7 +31,7 @@ namespace
     // behaviours' hooks, one scene update a frame, followed by the script host's own systems (the collector's step).
     struct engine_fixture
     {
-        engine_fixture()
+        explicit engine_fixture(const runtime::engine_settings& settings = {}) : engine{settings}
         {
             engine.scripts->init(engine.services());
             engine.scenes->init();
@@ -43,12 +46,14 @@ namespace
         engine_fixture(const engine_fixture&) = delete;
         engine_fixture& operator=(const engine_fixture&) = delete;
 
-        // A node running the script @p source, written to a file of its own.
-        runtime::lua_behavior& attach(const std::string& source)
+        // A node of @p scene (the persistent scene by default) running the script @p source, written to a file of
+        // its own.
+        runtime::lua_behavior& attach(const std::string& source, runtime::scene* scene = nullptr)
         {
             const std::string path =
                 directory.write_file("script" + std::to_string(++scripts) + ".lua", source).string();
-            runtime::node& holder = engine.scenes->persistent_scene().create_node("holder");
+            runtime::scene& owner = scene != nullptr ? *scene : engine.scenes->persistent_scene();
+            runtime::node& holder = owner.create_node("holder");
             return *runtime::add_behavior<runtime::lua_behavior>(holder, *engine.scripts, path);
         }
 
@@ -64,7 +69,7 @@ namespace
             return *engine.scripts;
         }
 
-        runtime::engine engine{runtime::engine_settings{}};
+        runtime::engine engine;
         tests::temporary_directory directory;
         int scripts{0};
     };
@@ -273,4 +278,90 @@ return s
     // The start's garbage long gone, and the frames' kept to a cycle's worth: about a quarter of what the
     // scripts hold here (8 MiB on 6), where a collector paced by the allocations alone stands at 17 MiB.
     CHECK(peak < floor + floor / 2);
+}
+
+namespace
+{
+    // Like the stress demo's field: an on_start that keeps a little and drops several MiB, most of it the
+    // engine's values (userdata with a finalizer) and the rest tables and strings.
+    constexpr const char* k_burst_script = R"(
+local s = {}
+function s:on_start()
+    self.kept = {}
+    local dropped = {}
+    for i = 1, 40000 do
+        local made = mat4.translate(vec3(i, i, i)) * mat4.scale(vec3(1, 1, 1))
+        dropped[i] = { a = vec3(i, 0, 0), b = made, name = "cell" .. i }
+        if i % 100 == 0 then
+            self.kept[#self.kept + 1] = vec3(i, 0, 0)
+        end
+    end
+end
+function s:on_update(dt)
+    local v = vec3(1, 2, 3) * dt
+end
+return s
+)";
+
+    // The bytes the Lua state holds over the first @p frames frames after loading a scene whose script makes the
+    // burst above, then what it holds live.
+    struct load_run
+    {
+        std::vector<std::size_t> bytes;
+        std::size_t floor{0};
+    };
+
+    load_run run_load(bool collect_after_load, int frames)
+    {
+        runtime::engine_settings settings;
+        settings.scripting.collect_after_load = collect_after_load;
+        engine_fixture fixture{settings};
+        runtime::scene& level = fixture.engine.scenes->load(core::string_id{"level"});
+        const runtime::lua_behavior& behavior = fixture.attach(k_burst_script, &level);
+        load_run run;
+        for (int i = 0; i < frames; ++i)
+        {
+            fixture.frame();
+            run.bytes.push_back(fixture.host().memory().bytes);
+        }
+        REQUIRE_FALSE(behavior.has_failed());
+        run.floor = collected_bytes(fixture.host());
+        return run;
+    }
+} // namespace
+
+TEST_CASE("scripting: the garbage a loaded scene's on_start makes is collected on the frame after it")
+{
+    const load_run run = run_load(true, 3);
+    // The first frame starts the script, whose burst stays until the frame's end; the next is back at the floor,
+    // but for the bookkeeping the floor's further collections shrink (the string table halves once a collection).
+    constexpr std::size_t k_margin = 128 * 1024;
+    CHECK(run.bytes[0] > run.floor + 8 * 1024 * 1024);
+    CHECK(run.bytes[1] <= run.floor + k_margin);
+    CHECK(run.bytes[2] <= run.floor + k_margin);
+}
+
+TEST_CASE("scripting: with collect_after_load off, a load's garbage is left to the collector's step")
+{
+    const load_run run = run_load(false, 3);
+    CHECK(run.bytes[2] > run.floor + 4 * 1024 * 1024);
+}
+
+TEST_CASE("scripting: the collection after a load waits while the game is paused")
+{
+    engine_fixture fixture;
+    runtime::scene& level = fixture.engine.scenes->load(core::string_id{"level"});
+    fixture.engine.time->set_paused(true);
+    for (int i = 0; i < 3; ++i)
+    {
+        fixture.frame();
+    }
+    // The load's collection is still pending after the paused frames: the script attached now starts on the first
+    // running frame, which collects what it leaves.
+    const runtime::lua_behavior& behavior = fixture.attach(k_burst_script, &level);
+    fixture.engine.time->set_paused(false);
+    fixture.frame();
+    REQUIRE_FALSE(behavior.has_failed());
+    const std::size_t after_load = fixture.host().memory().bytes;
+    CHECK(after_load <= collected_bytes(fixture.host()) + 128 * 1024);
 }

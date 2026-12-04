@@ -139,17 +139,24 @@ namespace runtime
                 .with_cli("--script-debugger-wait", core::settings_cli_style::presence)
                 .with_help("  --script-debugger-wait     wait at start-up until an editor attaches to the script "
                            "debugger\n");
+            section.add_flag("collect_after_load", &scripting_settings::collect_after_load)
+                .with_env("ALPHAENGINE_SCRIPT_COLLECT_AFTER_LOAD")
+                .with_cli("--script-collect-after-load")
+                .with_help("  --script-collect-after-load <on|off>\n"
+                           "                           collect the Lua state in full on the first frame after a "
+                           "scene load (default on)\n");
             section.set_log_resolved(
                 [](const scripting_settings& s)
                 {
                     LOG_INF("Scripting settings resolved: instruction_budget=%u%s memory_limit=%u MiB%s "
-                            "debugger_port=%u%s",
+                            "debugger_port=%u%s collect_after_load=%s",
                             s.instruction_budget,
                             s.instruction_budget == 0 ? " (no limit)" : "",
                             s.memory_limit_mb,
                             s.memory_limit_mb == 0 ? " (no limit)" : "",
                             s.debugger_port,
-                            s.debugger_port == 0 ? " (off)" : (s.debugger_wait ? " (waits for an editor)" : ""));
+                            s.debugger_port == 0 ? " (off)" : (s.debugger_wait ? " (waits for an editor)" : ""),
+                            s.collect_after_load ? "on" : "off");
                 });
         }
 

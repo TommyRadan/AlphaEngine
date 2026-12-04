@@ -107,6 +107,15 @@ namespace runtime
          * memory limit refuses only allocations made while a script runs; the
          * engine's own work on the state outside a call always gets its
          * memory, and counts towards the limit the next call sees.
+         *
+         * **The collector.** A system of the @c update stage, after the
+         * frame's scripts (@c engine_order::script_garbage, also while
+         * paused), takes a step of the collector each frame
+         * (@ref garbage_step_kib); on the first frame of a running game
+         * after a scene load (@c scene_manager::load_count), whose update has
+         * run the loaded scripts' @c on_start hooks, it collects the state in
+         * full instead (@ref k_collections_after_load), with
+         * @c scripting_settings::collect_after_load on.
          */
         void init(const engine_services& services);
 
@@ -161,6 +170,22 @@ namespace runtime
                                                                                : k_garbage_step_min_kib;
         }
 
+        /**
+         * @brief The full collections the host runs on the first frame after a scene load
+         *        (@c scripting_settings::collect_after_load).
+         *
+         * A scene load, and the @c on_start hooks of the scripts it brings, is where a game makes most of its
+         * one-off garbage: the stress demo's field leaves the state at 34 MiB, of which 1.1 MiB stays live. Left
+         * to the per-frame step, that garbage lingers for thousands of frames, since a cycle that ran during the
+         * hooks found much of it still alive and Lua waits for the state to double before the next. Two
+         * collections, since the engine's values (@c vec3, @c mat4, ...) are userdata with a finalizer, which a
+         * collection only runs: their memory goes in the collection after it. The second one ends with the state
+         * at what it holds live, which the next cycle's pause is measured from; a third would free only a few
+         * dozen KiB of bookkeeping (Lua halves its string table at most once a collection), not worth a pass over
+         * a large state.
+         */
+        static constexpr int k_collections_after_load = 2;
+
         /** @brief The port the script debugger listens on; 0 when there is none. */
         std::uint16_t debugger_port() const noexcept;
 
@@ -168,7 +193,15 @@ namespace runtime
         bool debugger_attached() const noexcept;
 
     private:
+        /** @brief The collector's work for one frame: a step, or the collections after a load. */
+        void collect_frame(const frame_time& frame);
+
         std::unique_ptr<state> m_state;
+        bool m_collect_after_load{true};
+        /** @brief The scene manager's load count at the end of the previous frame. */
+        std::uint64_t m_loads_seen{0};
+        /** @brief The load count the state was last collected after. */
+        std::uint64_t m_loads_collected{0};
         system_registration m_reload_poll;
         system_registration m_scene_loads;
         system_registration m_debugger_poll;

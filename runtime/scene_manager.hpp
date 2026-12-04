@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -151,6 +152,16 @@ namespace runtime
         scene& load(core::string_id name, load_mode mode = load_mode::single);
 
         /**
+         * @brief How many times @ref load has been called, a name already loaded included: a stamp that moves
+         *        with every scene load, which the script host collects its state after
+         *        (@c scripting_settings::collect_after_load).
+         */
+        std::uint64_t load_count() const noexcept
+        {
+            return m_load_count;
+        }
+
+        /**
          * @brief Unloads the scene named @p name. Returns false (with a
          *        warning) when no such scene is loaded or it is the persistent
          *        scene.
@@ -236,6 +247,7 @@ namespace runtime
         std::vector<entry> m_scenes;
         scene* m_active{nullptr};
         bool m_updating{false};
+        std::uint64_t m_load_count{0};
 
         // The render_world every scene this manager creates is wired to feed.
         rendering_engine::render_world* m_world;
