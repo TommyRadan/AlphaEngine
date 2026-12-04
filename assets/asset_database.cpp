@@ -200,6 +200,10 @@ namespace assets
         {
             return "physics_material";
         }
+        if (ends_with(".animgraph.json"))
+        {
+            return "animation_graph";
+        }
         struct claim
         {
             std::string_view extension;

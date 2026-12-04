@@ -100,6 +100,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/upload_ring_tests.cpp
     rendering_engine/view_history_tests.cpp
     rendering_engine/view_list_tests.cpp
+    runtime/animation_graph_tests.cpp
     runtime/localization_tests.cpp
     runtime/game_module_tests.cpp
     runtime/module_objects_tests.cpp
