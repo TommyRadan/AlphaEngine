@@ -20,6 +20,8 @@ target_sources(alpha_render PRIVATE
     point_light.hpp
     procedural_sky.cpp
     procedural_sky.hpp
+    reflection_probe_atlas.cpp
+    reflection_probe_atlas.hpp
     reflection_probes.cpp
     reflection_probes.hpp
     spot_light.cpp
