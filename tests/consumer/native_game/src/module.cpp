@@ -7,8 +7,9 @@
  *        turning sphere in front of the startup scene's camera and, beside it, a cube drawn with a material type of
  *        the game's own whose shader is in the game's content (content/shaders/consumer/glow.hlsl). The game's
  *        executable offers it from game.cpp; with the shared engine the module is also built into the game module
- *        library ConsumerGameplay, which offers it from library.cpp (../../module_game/). It includes the whole
- *        public API, which compiles against the API's include directory alone.
+ *        library ConsumerGameplay, which offers it from library.cpp (../../module_game/), and which a tools build
+ *        reloads when it is rebuilt: the turning behaviour is registered by name with its angle, so a reload keeps
+ *        it. It includes the whole public API, which compiles against the API's include directory alone.
  */
 
 #include <alpha/alpha.hpp>
@@ -16,19 +17,30 @@
 #include <memory>
 #include <utility>
 
+#ifndef CONSUMER_TURN_SPEED
+/// How fast @c turn turns, in radians a second: a second build of the module library is compiled with another
+/// speed, which CI's consumer job swaps in while the game runs to show a reload (../../module_game/).
+#define CONSUMER_TURN_SPEED 1
+#endif
+
 namespace
 {
-    /** @brief Turns its node about the world up axis at one radian a second. */
+    /** @brief Turns its node about the world up axis at @c CONSUMER_TURN_SPEED radians a second. */
     struct turn final : runtime::behavior
     {
-        void on_update(double delta_time) override
+        /** @brief How far it has turned, in radians: registered, so a reload of the module library keeps it. */
+        float angle{0.0f};
+
+        void on_enable() override
         {
-            m_angle += static_cast<float>(delta_time);
-            owner().transform.set_rotation(core::math::vec3{0.0f, 0.0f, m_angle});
+            LOG_INF("consumer turn: speed %d, angle %.2f", CONSUMER_TURN_SPEED, static_cast<double>(angle));
         }
 
-    private:
-        float m_angle{0.0f};
+        void on_update(double delta_time) override
+        {
+            angle += static_cast<float>(delta_time) * static_cast<float>(CONSUMER_TURN_SPEED);
+            owner().transform.set_rotation(core::math::vec3{0.0f, 0.0f, angle});
+        }
     };
 
     /** @brief The "consumer_glow" material type: one colour parameter, its shader in the game's content. */
@@ -45,6 +57,11 @@ namespace
         return descriptor;
     }
 } // namespace
+
+REFLECT_TYPES()
+{
+    registry.register_behavior<turn>("consumer_turn").field("angle", &turn::angle);
+}
 
 GAME_MODULE(consumer_native)
 {
