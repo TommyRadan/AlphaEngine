@@ -743,7 +743,9 @@ TEST_CASE("save games: scripts added and removed at run time are added and remov
     fixture.frame();
     const std::vector<runtime::lua_behavior*> on_multi = scripts_of(child(fixture.level().root, "multi"));
     REQUIRE(on_multi.size() == 1);
-    CHECK(on_multi[0]->script() == core::os::path_to_utf8(other));
+    // A script's path is kept in the VFS's generic form, '/'-separated on every platform.
+    const std::u8string generic = other.lexically_normal().generic_u8string();
+    CHECK(on_multi[0]->script() == std::string(generic.begin(), generic.end()));
     CHECK(number_property(*on_multi[0], "restored") == 1.0f);
     const std::vector<runtime::lua_behavior*> on_crate = scripts_of(child(fixture.level().root, "crate"));
     REQUIRE(on_crate.size() == 1);
