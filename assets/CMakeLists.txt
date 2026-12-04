@@ -52,6 +52,15 @@ target_sources(alpha_assets PRIVATE
     vertex.hpp
 )
 
+# The navigation mesh builder, with the engine's physics, whose colliders a
+# navigation mesh is built from (cmake/features.cmake).
+if(ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_assets PRIVATE
+        navmesh_build.cpp
+        navmesh_build.hpp
+    )
+endif()
+
 # The cook step's audio encoders, with the engine's audio (cmake/features.cmake).
 if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_assets PRIVATE
