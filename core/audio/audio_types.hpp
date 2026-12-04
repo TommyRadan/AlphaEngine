@@ -104,6 +104,9 @@ namespace core
     /** @brief Names a ducking rule @ref audio::add_duck added; 0 names none. */
     using audio_duck_id = std::uint32_t;
 
+    /** @brief Names an effect @ref audio::add_effect put on a bus; 0 names none. */
+    using audio_effect_id = std::uint32_t;
+
     /**
      * @brief Parameters for one @ref audio::play call.
      *
