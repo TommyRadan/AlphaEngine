@@ -221,6 +221,10 @@ namespace core
         std::size_t pending_at{0};
         // Frames output so far, after the pre-skip.
         std::uint64_t produced{0};
+        // The bytes of the pages taken from the sync buffer, from the
+        // stream's first byte, and where its first audio page starts.
+        std::uint64_t consumed{0};
+        std::optional<std::uint64_t> audio_offset;
 
         state()
         {
@@ -292,8 +296,11 @@ namespace core
                 }
                 if (result < 0)
                 {
+                    // Bytes skipped to find the next page.
+                    consumed += static_cast<std::uint64_t>(-static_cast<std::int64_t>(result));
                     continue;
                 }
+                consumed += static_cast<std::uint64_t>(page.header_len) + static_cast<std::uint64_t>(page.body_len);
                 if (!stream_open)
                 {
                     if (ogg_page_bos(&page) == 0)
@@ -397,6 +404,8 @@ namespace core
                         return;
                     }
                     vorbis_ready = true;
+                    // The headers end their page: the audio starts on the next.
+                    audio_offset = consumed;
                 }
                 return;
             }
@@ -447,6 +456,8 @@ namespace core
             {
                 // The comment header, "OpusTags", carries nothing the decoder needs.
                 headers = 2;
+                // The headers end their page: the audio starts on the next.
+                audio_offset = consumed;
                 return;
             }
             const int frames = opus_decode_float(
@@ -560,6 +571,42 @@ namespace core
     std::uint32_t ogg_audio_decoder::sample_rate() const noexcept
     {
         return m_state->sample_rate;
+    }
+
+    std::optional<std::uint64_t> ogg_audio_decoder::audio_offset() const noexcept
+    {
+        return m_state->audio_offset;
+    }
+
+    bool ogg_audio_decoder::restart()
+    {
+        state& s = *m_state;
+        if (!s.audio_offset.has_value() || s.failed)
+        {
+            return false;
+        }
+        ogg_sync_reset(&s.sync);
+        if (s.stream_open)
+        {
+            ogg_stream_reset(&s.stream);
+        }
+        s.eos_page = false;
+        s.end_granule = -1;
+        s.done = false;
+        s.pending.clear();
+        s.pending_at = 0;
+        s.produced = 0;
+        s.consumed = *s.audio_offset;
+        if (s.vorbis_ready)
+        {
+            vorbis_synthesis_restart(&s.dsp);
+        }
+        if (s.opus != nullptr)
+        {
+            opus_decoder_ctl(s.opus, OPUS_RESET_STATE);
+            s.skip_left = s.pre_skip;
+        }
+        return true;
     }
 
     void ogg_audio_decoder::reset()
