@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -213,6 +214,54 @@ namespace core
         /** @brief The time scale set through @ref set_time_scale. */
         float time_scale() const noexcept;
 
+        // --- Buses -------------------------------------------------------
+        //
+        // Every voice mixes into a bus (audio_play_params::bus), every bus
+        // into its parent, and the master bus into the device: a bus sums
+        // what reaches it, scales it by its volume (0 while muted) and hands
+        // it on. The mixer starts with master and its children music,
+        // effects, voice and ui (audio_buses); add_bus adds more, up to
+        // k_max_buses. A bus's volume and mute are main-thread state the mix
+        // follows from its next block, ramping the gain over one block so a
+        // change does not click.
+
+        /**
+         * @brief Adds a bus named @p name under @p parent.
+         * @return Its id, or @c audio_buses::none (logged) when @p name is
+         *         empty or taken, @p parent names no bus, or every bus is used.
+         */
+        audio_bus_id add_bus(std::string_view name, audio_bus_id parent = audio_buses::master);
+
+        /** @brief The bus named @p name, or @c audio_buses::none. */
+        audio_bus_id find_bus(std::string_view name) const noexcept;
+
+        /** @brief How many buses there are; their ids run from 0 to one less. */
+        std::size_t bus_count() const noexcept;
+
+        /** @brief The name of bus @p bus; empty for an id that names none. */
+        std::string_view bus_name(audio_bus_id bus) const noexcept;
+
+        /** @brief The parent of bus @p bus; @c audio_buses::none for the master bus or an unknown id. */
+        audio_bus_id bus_parent(audio_bus_id bus) const noexcept;
+
+        /** @brief Sets bus @p bus's volume, a linear gain (1 leaves it as it is); a negative one is taken as 0. */
+        void set_bus_volume(audio_bus_id bus, float volume);
+        float bus_volume(audio_bus_id bus) const noexcept;
+
+        /** @brief Mutes or unmutes bus @p bus, and so everything mixed into it. Its volume is kept. */
+        void set_bus_muted(audio_bus_id bus, bool muted);
+        bool bus_muted(audio_bus_id bus) const noexcept;
+
+        /**
+         * @brief The peak level of bus @p bus in the last block the mix
+         *        rendered, before its volume: what reached it from its voices
+         *        and child buses. 0 for an unknown id.
+         */
+        float bus_level(audio_bus_id bus) const noexcept;
+
+        /** @brief Moves the voice named by @p id to bus @p bus. No-op for an invalid voice or bus. */
+        void set_bus(audio_voice_id id, audio_bus_id bus);
+
         // --- Listener arbitration --------------------------------------
         //
         // Mirrors camera arbitration in spirit (rendering_engine/camera/
@@ -258,6 +307,10 @@ namespace core
         static constexpr std::uint32_t k_mixer_channels = 2;
         /** @brief Maximum number of voices mixed at once; a @ref play beyond this is dropped. */
         static constexpr std::size_t k_max_voices = 32;
+        /** @brief Maximum number of buses, the built-in ones included. */
+        static constexpr std::size_t k_max_buses = 16;
+        /** @brief The frames the mix renders at a time; a bus's gain ramps across one. */
+        static constexpr std::size_t k_block_frames = 256;
 
     private:
         // --- Commands: the main thread's side of the hand-over ---------
@@ -274,6 +327,10 @@ namespace core
             set_attenuation,
             set_time_scale,
             set_listener,
+            set_voice_bus,
+            add_bus,
+            set_bus_volume,
+            set_bus_muted,
         };
 
         // One change for the mix to apply. A voice command names the voice
@@ -295,6 +352,10 @@ namespace core
             float max_distance{50.0f};       // play, set_attenuation
             float rolloff{1.0f};             // play, set_attenuation
             float time_scale{1.0f};          // set_time_scale
+            audio_bus_id bus{0};             // play, set_voice_bus, add_bus, set_bus_volume, set_bus_muted
+            audio_bus_id parent{0};          // add_bus
+            float volume{1.0f};              // set_bus_volume
+            bool muted{false};               // set_bus_muted
             bool loop{false};                // play
             bool spatial{false};             // play
             bool paused{false};              // set_paused
@@ -311,6 +372,15 @@ namespace core
             std::shared_ptr<audio_clip> clip;
             // The voice's stream, for a streamed clip; the main thread fills it.
             std::shared_ptr<audio_stream> stream;
+        };
+
+        // The main thread's record of one bus.
+        struct bus_record
+        {
+            std::string name;
+            audio_bus_id parent{audio_buses::none};
+            float volume{1.0f};
+            bool muted{false};
         };
 
         struct listener_record
@@ -348,6 +418,20 @@ namespace core
             float min_distance{1.0f};
             float max_distance{50.0f};
             float rolloff{1.0f};
+            audio_bus_id bus{0};
+        };
+
+        // One bus as the mix sees it: where it goes, its volume, the gain it
+        // applied to the last block (the next one ramps from it) and the
+        // block it sums its voices and children into.
+        struct bus_mix
+        {
+            bool active{false};
+            audio_bus_id parent{audio_buses::none};
+            float volume{1.0f};
+            bool muted{false};
+            float gain{1.0f};
+            std::array<float, k_block_frames * k_mixer_channels> buffer{};
         };
 
         // Everything the mix reads and writes: the device's thread while a
@@ -355,6 +439,7 @@ namespace core
         struct mixer_state
         {
             std::array<voice, k_max_voices> voices;
+            std::array<bus_mix, k_max_buses> buses;
             listener_pose listener;
             float time_scale{1.0f};
             std::vector<float> scratch; // the device-less advance's mix buffer
@@ -403,8 +488,18 @@ namespace core
 
         // Writes exactly frame_count mixed frames (k_mixer_channels floats
         // each) to out, advancing/looping/finishing every active voice by
-        // that many frames.
+        // that many frames, a block (k_block_frames) at a time.
         void mix_frames(float* out, std::size_t frame_count) noexcept;
+        // Mixes one block of @p frame_count frames (at most k_block_frames)
+        // through the buses into @p out.
+        void mix_block(float* out, std::size_t frame_count) noexcept;
+        // Mixes @p frame_count frames of voice @p v (slot @p index) into @p out.
+        void mix_voice(voice& v, std::size_t index, float* out, std::size_t frame_count) noexcept;
+        // The mix's buses as the main thread's records describe them; the
+        // mix is the main thread's when this runs.
+        void reset_mixer_buses() noexcept;
+        // Main thread: whether @p bus names a bus.
+        bool valid_bus(audio_bus_id bus) const noexcept;
         // Mixes @p frame_count frames of streamed voice @p v (slot @p index)
         // at @p rate into @p out with the given gains.
         void mix_stream(voice& v,
@@ -425,6 +520,7 @@ namespace core
 
         // Main thread.
         std::array<voice_slot, k_max_voices> m_slots;
+        std::vector<bus_record> m_buses;
         bool m_available{false};
         bool m_voice_cap_warned{false};
         bool m_overflow_warned{false};
@@ -452,6 +548,8 @@ namespace core
         // Per slot, the generation of the last voice that reached its end in
         // the mix (0 for none yet).
         std::array<std::atomic<std::uint32_t>, k_max_voices> m_finished{};
+        // Per bus, the peak level of the last block the mix rendered.
+        std::array<std::atomic<float>, k_max_buses> m_bus_levels{};
 
         mixer_state m_mixer;
     };
