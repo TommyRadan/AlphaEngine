@@ -741,7 +741,9 @@ jobs:
   # checks that their executables load it, and runs module_game/: the
   # native game's module built as a game module library
   # (alpha_add_game_module()), loaded by a runner with no game code of its
-  # own, which nm (dumpbin on Windows) shows holds none of the module.
+  # own, which nm (dumpbin on Windows) shows holds none of the module;
+  # the shared tools entries (Linux, Windows, macOS) also swap a second
+  # build of the library in while the runner runs, which it reloads.
   # One more Linux entry finds the engine with find_package(AlphaEngine)
   # from the source tree ALPHAENGINE_BASE names, the checkout
   # (CONSUMER_FIND_PACKAGE; the source tree's cmake/AlphaEngineConfig.cmake
@@ -1159,6 +1161,21 @@ jobs:
               exit 1
             fi
           fi
+
+      # A tools build reloads a game module library while the game runs:
+      # the runner runs ConsumerGameplay, its second build (next/, whose
+      # turning behaviour turns twice as fast) is copied over it as a
+      # rebuild would write it, and the log must show the reload, the
+      # second build's code running on the behaviours the first one made,
+      # with the angle they had reached, and a clean exit
+      # (scripts/check_module_reload.sh).
+      - name: Reload the game module library
+        if: matrix.shared && matrix.tool
+        timeout-minutes: 15
+        shell: bash
+        run: >-
+          scripts/check_module_reload.sh "build-consumer/bin/module_game/${{ matrix.configuration_dir }}"
+          ${{ matrix.launcher }} -- ${{ matrix.run_args }}
 
       # Each game's package (alpha_package_game(), cmake/packaging.cmake):
       # the zip is unpacked outside the checkout and the build, and the

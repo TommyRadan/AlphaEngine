@@ -20,3 +20,16 @@ alpha_add_game(alpha_consumer_runner
     FEATURES
     MIN_VERSION 0.1)
 add_dependencies(alpha_consumer_runner ConsumerGameplay)
+
+# A second build of the same library, whose turning behaviour turns twice
+# as fast and says so as it is enabled, written to next/ where the runner
+# does not look: CI's consumer job copies it over ConsumerGameplay while the
+# runner of a tools build runs, which reloads it, as a rebuild would.
+alpha_add_game_module(ConsumerGameplayNext
+    SOURCES ../native_game/src/library.cpp ../native_game/src/module.cpp
+    FEATURES)
+target_compile_definitions(ConsumerGameplayNext PRIVATE CONSUMER_TURN_SPEED=2)
+set_target_properties(ConsumerGameplayNext PROPERTIES
+    OUTPUT_NAME ConsumerGameplay
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/next")
+add_dependencies(alpha_consumer_runner ConsumerGameplayNext)
