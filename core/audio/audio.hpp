@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -78,7 +79,13 @@ namespace core
      * needs no "is audio available" branch of its own. With no device there
      * is no device thread either: @ref update applies the queued commands
      * and advances the voices itself, by the frame's real time, so nothing
-     * is ever heard and nothing hangs or throws. Only WAV is decoded.
+     * is ever heard and nothing hangs or throws.
+     *
+     * **Formats.** WAV is decoded through the platform's decoder; Ogg Vorbis
+     * and Ogg Opus, mono or stereo, through core's own
+     * (@ref ogg_audio_decoder), told apart by their bytes rather than the
+     * file's name, so a cooked file that stands in for a source
+     * (@ref set_path_resolver) may be either.
      */
     struct ALPHA_API audio
     {
@@ -116,8 +123,10 @@ namespace core
         /**
          * @brief Returns the clip decoded from @p path, decoding it on a miss.
          *
-         * Reads @p path through @c core::default_vfs, decodes it as WAV
-         * (@ref audio_decoder::decode_wav) and converts it to the mixer format once; the
+         * Reads @p path (or the file @ref set_path_resolver maps it to)
+         * through @c core::default_vfs and decodes it, a WAV file
+         * (@ref audio_decoder::decode_wav) converted to the mixer format, an
+         * Ogg Vorbis or Opus file to stereo float at its own rate, once; the
          * result is cached (weak-ref, like @c texture_asset) by the VFS's
          * canonical identity, so a clip requested twice is decoded once and
          * freed as soon as its last handle drops. Unlike
@@ -130,7 +139,8 @@ namespace core
          * device.
          *
          * A clip longer than the stream threshold (@ref set_stream_threshold)
-         * in a format a stream converts (@ref wav_streamable) is not decoded:
+         * in a format a stream plays (@ref wav_streamable, or Ogg Vorbis or
+         * Opus) is not decoded:
          * the clip only says where its samples lie (@ref audio_clip::stream),
          * and every voice that plays it streams them from the file through a
          * ring of a couple of seconds (@ref audio_stream), read a chunk at a
@@ -145,6 +155,15 @@ namespace core
          *        streams. 10 seconds until set.
          */
         void set_stream_threshold(double seconds) noexcept;
+
+        /**
+         * @brief Maps the path @ref load_clip is given to the file it reads:
+         *        the engine maps a source asset to the file the cook wrote for
+         *        it (asset_record::cooked), which may be in another format.
+         *        The clip keeps the given path's identity (@c audio_clip::key).
+         *        Unset, or empty, reads the path as given.
+         */
+        void set_path_resolver(std::function<std::filesystem::path(const std::filesystem::path&)> resolver);
 
         /**
          * @brief The I/O thread streamed clips read on; null (the default)
@@ -344,11 +363,19 @@ namespace core
         // A streamed clip of @p path when it is long enough and in a format a
         // stream converts; null otherwise.
         std::shared_ptr<audio_clip> open_streamed(const std::filesystem::path& path, const std::string& label);
+        // The same for an Ogg file of @p size bytes whose first bytes are @p header.
+        std::shared_ptr<audio_clip> open_streamed_ogg(const std::filesystem::path& path,
+                                                      const std::string& label,
+                                                      const std::vector<std::byte>& header,
+                                                      std::uint64_t size);
         // Main thread: tops up the stream of every voice playing a streamed clip.
         void pump_streams();
         // Decodes @p bytes (a whole WAV file already read into memory) and
         // converts it to the mixer format, or returns nullptr and logs why.
         std::shared_ptr<audio_clip> decode_wav(const std::vector<std::byte>& bytes, const std::string& label);
+        // Decodes @p bytes (a whole Ogg Vorbis or Opus file) to stereo float
+        // at its own rate, or returns nullptr and logs why.
+        std::shared_ptr<audio_clip> decode_ogg(const std::vector<std::byte>& bytes, const std::string& label);
 
         // Main thread: the mirror slot @p id names, if its voice is still
         // live — not stopped, and not reported finished by the mix.
@@ -394,18 +421,19 @@ namespace core
 
         std::unique_ptr<audio_output> m_output;
         std::unique_ptr<audio_decoder> m_decoder;
-        bool m_available{false};
+        std::function<std::filesystem::path(const std::filesystem::path&)> m_resolver;
 
         // Main thread.
         std::array<voice_slot, k_max_voices> m_slots;
+        bool m_available{false};
         bool m_voice_cap_warned{false};
+        bool m_overflow_warned{false};
         std::vector<listener_record> m_listeners;
         listener_token m_next_listener_token{1};
         listener_pose m_posted_listener;
         float m_time_scale{1.0f};
         std::uint64_t m_commands_posted{0};
         std::vector<command> m_overflow; // posted while the queue was full, oldest first
-        bool m_overflow_warned{false};
         // Clips (and streams) of stopped voices, each with the number of
         // commands the mix must have applied before it no longer reads them.
         struct retired_voice

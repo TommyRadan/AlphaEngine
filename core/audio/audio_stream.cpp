@@ -16,10 +16,31 @@
 namespace core
 {
     audio_stream::audio_stream(std::filesystem::path path, const wav_layout& layout, bool loop, std::uint32_t capacity)
-        : m_path{std::move(path)}, m_layout{layout}, m_file_frames{layout.frame_count()}, m_loop{loop},
-          m_capacity{std::max(capacity, chunk_frames * 2)}, m_ring(static_cast<std::size_t>(m_capacity) * 2, 0.0f),
+        : m_path{std::move(path)}, m_layout{layout}, m_sample_rate{layout.sample_rate},
+          m_file_frames{layout.frame_count()}, m_loop{loop}, m_capacity{std::max(capacity, chunk_frames * 2)},
+          m_ring(static_cast<std::size_t>(m_capacity) * 2, 0.0f),
           m_accounted{memory::tag::audio, m_ring.size() * sizeof(float)}
     {
+    }
+
+    audio_stream::audio_stream(std::filesystem::path path,
+                               const ogg_audio_info& info,
+                               std::uint64_t file_bytes,
+                               bool loop,
+                               std::uint32_t capacity)
+        : m_path{std::move(path)}, m_sample_rate{info.sample_rate}, m_file_frames{info.frames}, m_loop{loop},
+          m_capacity{std::max(capacity, chunk_frames * 2)}, m_ring(static_cast<std::size_t>(m_capacity) * 2, 0.0f),
+          m_accounted{memory::tag::audio, m_ring.size() * sizeof(float)},
+          m_decoder{std::make_unique<ogg_audio_decoder>()}, m_file_bytes{file_bytes}
+    {
+        // A read of about a chunk's worth of audio at the file's average
+        // bitrate, within sensible bounds.
+        constexpr std::uint64_t k_min_read = 4096;
+        constexpr std::uint64_t k_max_read = 256 * 1024;
+        const std::uint64_t per_chunk =
+            m_file_frames == 0 ? file_bytes : file_bytes * chunk_frames / std::max<std::uint64_t>(m_file_frames, 1);
+        m_read_bytes = std::clamp(per_chunk, k_min_read, k_max_read);
+        m_ended = m_file_frames == 0;
     }
 
     audio_stream::~audio_stream()
@@ -94,11 +115,166 @@ namespace core
 
     void audio_stream::prime()
     {
+        if (m_decoder != nullptr)
+        {
+            pump_ogg(nullptr, chunk_frames);
+            return;
+        }
         queue_chunk(nullptr);
+    }
+
+    void audio_stream::feed_ogg(const std::vector<std::byte>& bytes)
+    {
+        m_decoder->feed(bytes.data(), bytes.size());
+        m_read_offset += bytes.size();
+        if (bytes.empty() || m_read_offset >= m_file_bytes)
+        {
+            m_input_end = true;
+        }
+    }
+
+    void audio_stream::land_ogg_read()
+    {
+        if (!m_ticket.valid() || !m_ticket.ready())
+        {
+            return;
+        }
+        if (m_ticket.status() == io_status::done)
+        {
+            feed_ogg(m_ticket.take_bytes());
+        }
+        else if (m_ticket.status() == io_status::failed)
+        {
+            fail(m_ticket.error());
+        }
+        m_ticket = {};
+    }
+
+    bool audio_stream::read_ogg(async_io* io)
+    {
+        if (m_ticket.valid() || m_input_end || m_ended || failed())
+        {
+            return false;
+        }
+        const std::uint64_t size = std::min(m_read_bytes, m_file_bytes - m_read_offset);
+        if (io != nullptr)
+        {
+            // Audio is heard at once, so its reads go ahead of streaming textures.
+            m_ticket = io->read({.path = m_path, .offset = m_read_offset, .size = size, .priority = 1 << 24});
+            return true;
+        }
+        std::vector<std::byte> bytes;
+        std::string error;
+        if (!default_vfs().read_file_range(m_path, m_read_offset, size, bytes, &error))
+        {
+            fail(error);
+            return false;
+        }
+        feed_ogg(bytes);
+        return true;
+    }
+
+    std::uint64_t audio_stream::fill_ogg(std::uint64_t frames, bool silence)
+    {
+        // The run up to the ring's end; the caller comes back for the rest.
+        const auto at = static_cast<std::size_t>(m_queued % m_capacity);
+        const std::size_t run = std::min(static_cast<std::size_t>(frames), static_cast<std::size_t>(m_capacity) - at);
+        float* out = m_ring.data() + at * 2;
+        std::size_t written = run;
+        if (silence)
+        {
+            std::fill(out, out + run * 2, 0.0f);
+        }
+        else
+        {
+            written = m_decoder->decode(out, run);
+        }
+        m_queued += written;
+        m_pass_frames += written;
+        m_published.store(m_queued, std::memory_order_release);
+        return written;
+    }
+
+    void audio_stream::end_ogg_pass()
+    {
+        if (!m_loop)
+        {
+            m_ended = true;
+            return;
+        }
+        // A read of this pass still in flight (the stream ended before the
+        // file did) has nothing more to give.
+        cancel();
+        m_decoder->reset();
+        m_read_offset = 0;
+        m_input_end = false;
+        m_pass_frames = 0;
+    }
+
+    void audio_stream::pump_ogg(async_io* io, std::uint64_t budget)
+    {
+        land_ogg_read();
+        std::uint64_t done = 0;
+        while (!m_ended && !failed() && done < budget)
+        {
+            if (m_pass_frames >= m_file_frames)
+            {
+                end_ogg_pass();
+                continue;
+            }
+            const std::uint64_t released = m_released.load(std::memory_order_acquire);
+            const std::uint64_t room = m_capacity - (m_queued - released);
+            const std::uint64_t want = std::min({room, budget - done, m_file_frames - m_pass_frames});
+            if (want == 0)
+            {
+                break;
+            }
+            // Past the stream's last frame the rest of the pass is silent.
+            const std::uint64_t written = fill_ogg(want, m_decoder->finished());
+            if (m_decoder->failed())
+            {
+                fail(m_decoder->error());
+                break;
+            }
+            done += written;
+            if (written > 0)
+            {
+                continue;
+            }
+            if (m_input_end && !m_ticket.valid())
+            {
+                // Bytes the decoder cannot make into frames: the file is cut short.
+                fill_ogg(want, true);
+                continue;
+            }
+            // The decoder needs bytes: read them at once without the I/O
+            // thread, else wait for the read in flight or queue one.
+            if (io == nullptr)
+            {
+                if (!read_ogg(nullptr))
+                {
+                    break;
+                }
+                continue;
+            }
+            read_ogg(io);
+            break;
+        }
+        // One read ahead of the decoder.
+        if (io != nullptr && m_decoder->buffered_bytes() < m_read_bytes)
+        {
+            read_ogg(io);
+        }
     }
 
     void audio_stream::pump(async_io* io)
     {
+        if (m_decoder != nullptr)
+        {
+            // On the I/O thread a chunk per call; without it, fill the ring.
+            pump_ogg(io, io != nullptr ? chunk_frames : m_capacity);
+            return;
+        }
         if (m_ticket.valid())
         {
             if (!m_ticket.ready())

@@ -115,6 +115,7 @@ if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_tests PRIVATE
         core/audio_stream_tests.cpp
         core/audio_tests.cpp
+        core/ogg_audio_tests.cpp
     )
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)
