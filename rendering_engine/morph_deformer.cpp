@@ -4,6 +4,7 @@
 #include <rendering_engine/morph_deformer.hpp>
 
 #include <algorithm>
+#include <exception>
 
 #include <core/log.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
@@ -85,6 +86,54 @@ namespace rendering_engine
         return m_pipeline.valid();
     }
 
+    void morph_deformer::init(gpu::device& device)
+    {
+        ensure_pipeline(device);
+    }
+
+    bool morph_deformer::fits_limits(const gpu::device& device, const mesh_asset& geometry)
+    {
+        const gpu::device_limits& limits = device.limits();
+        const uint64_t offsets_size = uint64_t{geometry.morph_target_count} * geometry.vertex_count *
+                                      mesh_asset::morph_offset_floats * sizeof(float);
+        const uint64_t stream_size = uint64_t{geometry.vertex_count} * geometry.vertex_stride;
+        const uint64_t groups = (uint64_t{geometry.vertex_count} + workgroup_size - 1) / workgroup_size;
+        const bool fits =
+            (limits.max_storage_buffer_range == 0 ||
+             (offsets_size <= limits.max_storage_buffer_range && stream_size <= limits.max_storage_buffer_range)) &&
+            (limits.max_compute_workgroup_count[0] == 0 || groups <= limits.max_compute_workgroup_count[0]);
+        if (!fits && std::find(m_oversized.begin(), m_oversized.end(), geometry.morph_offsets) == m_oversized.end())
+        {
+            m_oversized.push_back(geometry.morph_offsets);
+            LOG_WRN("morph targets: a mesh of %u vertices and %u targets is beyond the device's limits (%llu bytes of "
+                    "offsets, %llu of stream, %llu workgroups); it draws its base shape",
+                    geometry.vertex_count,
+                    geometry.morph_target_count,
+                    static_cast<unsigned long long>(offsets_size),
+                    static_cast<unsigned long long>(stream_size),
+                    static_cast<unsigned long long>(groups));
+        }
+        return fits;
+    }
+
+    morph_stream_plan plan_morph_stream(const morph_stream_state& state, const morph_stream_request& request)
+    {
+        morph_stream_plan plan{};
+        if (!request.supported || !request.weighted || request.size == 0)
+        {
+            return plan;
+        }
+        plan.draw_base = false;
+        plan.reset = state.generation != request.generation || state.source != request.source ||
+                     state.offsets != request.offsets;
+        plan.release_stream = state.allocated && state.size != request.size;
+        plan.allocate = !state.allocated || plan.release_stream;
+        const bool current =
+            !plan.reset && !plan.allocate && state.written && state.written_revision == request.revision;
+        plan.dispatch = !current;
+        return plan;
+    }
+
     gpu::buffer
     morph_deformer::prepare(gpu::device& device, uint32_t slot, uint32_t generation, const mesh_proxy& proxy)
     {
@@ -106,48 +155,49 @@ namespace rendering_engine
             }
         }
         const std::size_t weight_count = m_weights.size() - first_weight;
-        if (weight_count == 0 || !ensure_pipeline(device))
-        {
-            m_weights.resize(first_weight);
-            return {};
-        }
+
+        morph_stream_request request{};
+        request.generation = generation;
+        request.source = geometry->vertex_buffer;
+        request.offsets = geometry->morph_offsets;
+        request.size = static_cast<std::size_t>(geometry->vertex_count) * geometry->vertex_stride;
+        request.revision = proxy.morph_revision;
+        request.weighted = weight_count > 0;
+        request.supported = request.weighted && ensure_pipeline(device) && fits_limits(device, *geometry);
 
         if (slot >= m_entries.size())
         {
             m_entries.resize(static_cast<std::size_t>(slot) + 1);
         }
         entry& target = m_entries[slot];
-        if (target.generation != generation)
+        const morph_stream_plan plan = plan_morph_stream(target.state, request);
+        if (plan.draw_base)
         {
-            release(device, target);
-            target = entry{};
-            target.generation = generation;
+            m_weights.resize(first_weight);
+            return {};
         }
-
-        // The stream holds a copy of the geometry's records; a new geometry
-        // needs one of its size, and to be written whatever its weights.
-        const std::size_t size = static_cast<std::size_t>(geometry->vertex_count) * geometry->vertex_stride;
-        if (target.source != geometry->vertex_buffer || target.offsets != geometry->morph_offsets ||
-            target.output_size != size)
+        if (plan.reset)
         {
-            if (target.output.valid() && target.output_size != size)
-            {
-                release(device, target);
-                target.generation = generation;
-            }
-            target.source = geometry->vertex_buffer;
-            target.offsets = geometry->morph_offsets;
-            target.written = false;
+            // Another proxy or another geometry: the group names other
+            // buffers, and the stream holds nothing of this one's.
             if (target.group.valid())
             {
                 device.destroy(target.group);
                 target.group = {};
             }
+            target.state.generation = generation;
+            target.state.source = request.source;
+            target.state.offsets = request.offsets;
+            target.state.written = false;
         }
-        if (!target.output.valid())
+        if (plan.release_stream)
+        {
+            release(device, target);
+        }
+        if (plan.allocate)
         {
             gpu::buffer_descriptor descriptor{};
-            descriptor.size = size;
+            descriptor.size = request.size;
             descriptor.usage = gpu::buffer_usage_storage | gpu::buffer_usage_vertex;
             descriptor.hint = gpu::buffer_usage_hint::static_data;
             target.output = device.create_buffer(descriptor);
@@ -157,11 +207,11 @@ namespace rendering_engine
                 return {};
             }
             device.set_debug_name(target.output, "morphed vertices");
-            target.output_size = size;
-            target.written = false;
+            target.state.allocated = true;
+            target.state.size = request.size;
+            target.state.written = false;
         }
-
-        if (target.written && target.written_revision == proxy.morph_revision)
+        if (!plan.dispatch)
         {
             // Unchanged since the stream was written: it already holds this
             // frame's shape.
@@ -175,23 +225,29 @@ namespace rendering_engine
         queued.params.first_weight = static_cast<uint32_t>(first_weight);
         queued.params.weight_count = static_cast<uint32_t>(weight_count);
         m_dispatches.push_back(queued);
-        target.written = true;
-        target.written_revision = proxy.morph_revision;
+        target.state.written = true;
+        target.state.written_revision = proxy.morph_revision;
         return target.output;
     }
 
     bool morph_deformer::upload(gpu::device& device)
     {
+        m_fallbacks.clear();
         if (m_dispatches.empty())
         {
             m_weights.clear();
             return true;
         }
+        // Nothing is recorded: every stream this frame was to write holds
+        // stale or no records, so its draws fall back to the geometry's
+        // buffer, and it is written again next frame.
         const auto fail = [this]()
         {
             for (const dispatch& queued : m_dispatches)
             {
-                m_entries[queued.slot].written = false;
+                entry& target = m_entries[queued.slot];
+                target.state.written = false;
+                m_fallbacks.push_back(fallback{queued.slot, target.output, target.state.source});
             }
             m_dispatches.clear();
             m_weights.clear();
@@ -245,10 +301,10 @@ namespace rendering_engine
                                                          gpu::binding_kind::uniform_buffer,
                                                          device.upload_buffer(),
                                                          sizeof(gpu_morph_params)));
-                descriptor.entries.push_back(
-                    buffer_slot(gpu::shader_bindings::morph_base, gpu::binding_kind::storage_buffer, target.source));
                 descriptor.entries.push_back(buffer_slot(
-                    gpu::shader_bindings::morph_offsets, gpu::binding_kind::storage_buffer, target.offsets));
+                    gpu::shader_bindings::morph_base, gpu::binding_kind::storage_buffer, target.state.source));
+                descriptor.entries.push_back(buffer_slot(
+                    gpu::shader_bindings::morph_offsets, gpu::binding_kind::storage_buffer, target.state.offsets));
                 descriptor.entries.push_back(buffer_slot(
                     gpu::shader_bindings::morph_weights, gpu::binding_kind::storage_buffer, m_weights_buffer));
                 descriptor.entries.push_back(
@@ -305,6 +361,8 @@ namespace rendering_engine
         m_entries.clear();
         m_dispatches.clear();
         m_weights.clear();
+        m_fallbacks.clear();
+        m_oversized.clear();
         if (m_weights_buffer.valid())
         {
             device.destroy(m_weights_buffer);
@@ -341,7 +399,8 @@ namespace rendering_engine
             device.destroy(slot.output);
             slot.output = {};
         }
-        slot.output_size = 0;
-        slot.written = false;
+        slot.state.allocated = false;
+        slot.state.size = 0;
+        slot.state.written = false;
     }
 } // namespace rendering_engine

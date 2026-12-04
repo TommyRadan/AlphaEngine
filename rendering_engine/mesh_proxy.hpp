@@ -190,7 +190,8 @@ namespace rendering_engine
         // The weights the geometry's morph targets are blended with before
         // it is drawn (morph_deformer.hpp), one per target in target order,
         // a missing one counting as 0, and a stamp that advances with every
-        // write. Ignored for geometry without targets.
+        // write. Ignored for geometry without targets, and for an instanced
+        // proxy, which draws its geometry's buffer for every instance.
         std::vector<float> morph_weights;
         uint64_t morph_revision{0};
 
