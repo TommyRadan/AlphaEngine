@@ -98,11 +98,11 @@ GAME_MODULE(consumer_native)
         runtime::add_behavior<turn>(cube);
     }
 
-    auto ambient = std::make_unique<rendering_engine::ambient_light>();
+    auto ambient = rendering_engine::ambient_light::create();
     ambient->intensity = 0.2f;
     scene.create_node("ambient").add_component(runtime::light_component{std::move(ambient)});
 
-    auto sun_light = std::make_unique<rendering_engine::directional_light>();
+    auto sun_light = rendering_engine::directional_light::create();
     runtime::node& sun = scene.create_node("sun");
     sun.look_at(sun.world_position() + core::math::vec3{1.0f, -0.4f, -0.6f});
     sun.add_component(runtime::light_component{std::move(sun_light)});

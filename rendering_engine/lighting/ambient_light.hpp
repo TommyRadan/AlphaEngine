@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include <core/export.hpp>
 #include <rendering_engine/lighting/light.hpp>
 
@@ -16,5 +18,13 @@ namespace rendering_engine
     {
         ambient_light();
         ~ambient_light() override;
+
+        /**
+         * @brief A new ambient light, made in the engine's code: one a game
+         *        module library makes itself has the library's copy of its
+         *        virtual table on MSVC, which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<ambient_light> create();
     };
 } // namespace rendering_engine

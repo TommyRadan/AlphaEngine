@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/lighting/light.hpp>
@@ -16,6 +18,14 @@ namespace rendering_engine
     {
         directional_light();
         ~directional_light() override;
+
+        /**
+         * @brief A new directional light, made in the engine's code: one a game
+         *        module library makes itself has the library's copy of its
+         *        virtual table on MSVC, which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<directional_light> create();
 
         // When true this light renders a shadow map from its point of
         // view and the lit materials sample it to occlude its

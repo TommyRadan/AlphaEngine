@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/lighting/light.hpp>
@@ -17,6 +19,14 @@ namespace rendering_engine
     {
         spot_light();
         ~spot_light() override;
+
+        /**
+         * @brief A new spot light, made in the engine's code: one a game
+         *        module library makes itself has the library's copy of its
+         *        virtual table on MSVC, which a reload of the library
+         *        refuses to leave behind.
+         */
+        static std::unique_ptr<spot_light> create();
 
         // Distance at which the light fades to nothing, through the same
         // window as point_light::range. 0 means no range.
