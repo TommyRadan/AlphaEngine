@@ -4,10 +4,10 @@
 /**
  * @file consumer_tool.cpp
  * @brief The consumer tool: a @c runtime::tool built against the tools API (@c AlphaEngine::tools) that logs the
- * project the application runs, counts the frames it sees, keeps the game in play and logs what it saw at shutdown. In
- * a build with ImGui it draws an ImGui window over every frame as an editor does: its own ImGui context, the SDL3
- * platform backend on the engine's window and the GPU device's overlay renderer, handed the tool's context, so it draws
- * against the shared engine as against the static one.
+ * project the application runs and the settings layer that gave the window its width, counts the frames it sees, keeps
+ * the game in play and logs what it saw at shutdown. In a build with ImGui it draws an ImGui window over every frame as
+ * an editor does: its own ImGui context, the SDL3 platform backend on the engine's window and the GPU device's overlay
+ * renderer, handed the tool's context, so it draws against the shared engine as against the static one.
  */
 
 #include "consumer_tool.hpp"
@@ -15,6 +15,7 @@
 #include <app/application.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/settings_sources.hpp>
 #include <core/time.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
@@ -57,6 +58,17 @@ namespace
             for (const std::string& name : project.skipped_modules)
             {
                 LOG_INF("Consumer tool: the application skipped the project's game module '%s'", name.c_str());
+            }
+            // The layer that gave a setting its value, as the application resolved the settings.
+            if (const core::settings_value_source* width = context.settings_sources().find("window", "width"))
+            {
+                LOG_INF("Consumer tool sees window.width = %s from the %s",
+                        width->value.dump().c_str(),
+                        core::settings_layer_name(width->layer));
+            }
+            else
+            {
+                LOG_ERR("Consumer tool was handed no source for window.width");
             }
 #if defined(ALPHAENGINE_HAS_IMGUI)
             LOG_INF("Consumer tool up, with ImGui %s", ImGui::GetVersion());
