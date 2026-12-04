@@ -161,6 +161,7 @@ namespace rendering_engine::gpu::backend::metal
         m_limits.max_compute_workgroup_count[1] = 65535;
         m_limits.max_compute_workgroup_count[2] = 65535;
         m_limits.max_compute_workgroup_invocations = static_cast<uint32_t>(m_device->maxThreadsPerThreadgroup().width);
+        m_limits.max_storage_buffer_range = static_cast<uint64_t>(m_device->maxBufferLength());
         // setVertexBytes / setFragmentBytes take up to 4 KiB.
         m_limits.max_push_constants_size = 4096;
 

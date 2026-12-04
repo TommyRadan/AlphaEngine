@@ -244,6 +244,7 @@ namespace rendering_engine::gpu::backend::vulkan
             m_limits.max_compute_workgroup_count[axis] = limits.maxComputeWorkGroupCount[axis];
         }
         m_limits.max_compute_workgroup_invocations = limits.maxComputeWorkGroupInvocations;
+        m_limits.max_storage_buffer_range = limits.maxStorageBufferRange;
         m_limits.max_push_constants_size = limits.maxPushConstantsSize;
 
         // The bindless tables are sized from the descriptor-indexing
