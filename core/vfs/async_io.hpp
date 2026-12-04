@@ -3,16 +3,19 @@
 
 /**
  * @file async_io.hpp
- * @brief Asynchronous file reads through the VFS on a dedicated I/O thread.
+ * @brief Asynchronous file reads and writes through the VFS on a dedicated
+ *        I/O thread.
  *
- * File reads block on the disk, not the CPU, so they run on a thread of
- * their own rather than on the job pool's workers, which would sit idle
+ * File I/O blocks on the disk, not the CPU, so it runs on a thread of
+ * its own rather than on the job pool's workers, which would sit idle
  * waiting for the disk while CPU work queues behind them. A read is a
- * request for a whole file or a range of it, with a priority; the thread
- * serves the highest priority first (the oldest first among equals), and
- * a request's priority can change, or the request be cancelled, until the
- * thread starts it. The bytes of a finished read are charged to the
- * @c io tag of core::memory until they are taken.
+ * request for a whole file or a range of it, a write a request to create
+ * or replace a whole file with bytes the request owns, each with a
+ * priority; the thread serves the highest priority first (the oldest
+ * first among equals), and a request's priority can change, or the
+ * request be cancelled, until the thread starts it. The bytes of a
+ * finished read are charged to the @c io tag of core::memory until they
+ * are taken, and those of a write until it finishes.
  */
 
 #pragma once
@@ -50,16 +53,31 @@ namespace core
         int priority{0};
     };
 
+    /** @brief One write for @ref async_io: the whole file, created or replaced. */
+    struct io_write_request
+    {
+        /**
+         * @brief The file, as the VFS names it; written where
+         *        @c vfs::write_file writes it (an absolute path is that native
+         *        file), with any missing parent directory created.
+         */
+        std::filesystem::path path;
+        /** @brief What the file holds once written; the request owns it until the write finishes. */
+        std::vector<std::byte> bytes;
+        /** @brief Higher is served first, among reads and writes alike. */
+        int priority{0};
+    };
+
     /** @brief Where a request stands. */
     enum class io_status : std::uint8_t
     {
         /** @brief Queued, not started: its priority can change and it can be cancelled. */
         pending,
-        /** @brief Being read. */
+        /** @brief Being read or written. */
         reading,
-        /** @brief Read; the bytes are ready. */
+        /** @brief Finished: a read's bytes are ready, a write's file is on disk. */
         done,
-        /** @brief The read failed; the error says why. */
+        /** @brief The read or write failed; the error says why. */
         failed,
         /** @brief Cancelled before it started. */
         cancelled,
@@ -72,11 +90,15 @@ namespace core
         struct io_state
         {
             io_request request;
+            // Whether the request writes request.path rather than reading it.
+            bool write{false};
             std::uint64_t sequence{0};
             std::atomic<int> priority{0};
             std::atomic<io_status> status{io_status::pending};
-            // Written by the I/O thread before status leaves reading;
-            // read by the owner once ready() is true.
+            // A read's bytes, written by the I/O thread before status
+            // leaves reading and read by the owner once ready() is true; a
+            // write's bytes, handed in by the owner and released by the I/O
+            // thread once written.
             std::vector<std::byte> bytes;
             memory::tracked_block accounted;
             std::string error;
@@ -121,8 +143,11 @@ namespace core
         /** @brief Why a failed request failed; empty otherwise. */
         std::string error() const;
 
-        /** @brief The request as it was made. */
+        /** @brief The request as it was made; for a write, its path and priority. */
         const io_request& request() const;
+
+        /** @brief Whether the request is a write (@ref async_io::write). */
+        bool is_write() const noexcept;
 
         /** @brief Changes the priority of a request the thread has not started; no effect after. */
         void set_priority(int priority) noexcept;
@@ -135,8 +160,8 @@ namespace core
     };
 
     /**
-     * @brief The I/O thread: reads requested files and ranges through a
-     *        @ref vfs, one at a time, by priority.
+     * @brief The I/O thread: reads requested files and ranges, and writes
+     *        requested files, through a @ref vfs, one at a time, by priority.
      *
      * Thread-safe: any thread may submit, re-prioritise, cancel and wait.
      * The destructor cancels every request not yet started and joins the
@@ -162,6 +187,15 @@ namespace core
          */
         io_ticket read(io_request request, completion done = {});
 
+        /**
+         * @brief Queues @p request, which writes its bytes to its file. The
+         *        ticket is done once the file is written and failed (with the
+         *        reason) when it could not be; it carries no bytes. @p done,
+         *        when set, runs on the I/O thread once the write finishes (not
+         *        when it is cancelled), as a read's does.
+         */
+        io_ticket write(io_write_request request, completion done = {});
+
         /** @brief Requests queued and not yet started, cancelled ones excluded. */
         std::size_t pending() const;
 
@@ -171,11 +205,21 @@ namespace core
             return m_bytes_read.load(std::memory_order_relaxed);
         }
 
-        /** @brief Blocks until no request is queued or being read. */
+        /** @brief Bytes written since the thread started. */
+        std::uint64_t bytes_written() const noexcept
+        {
+            return m_bytes_written.load(std::memory_order_relaxed);
+        }
+
+        /** @brief Blocks until no request is queued or being served. */
         void wait_idle();
 
     private:
         void run();
+        // Queues @p state; the caller made it.
+        io_ticket submit(std::shared_ptr<detail::io_state> state);
+        // Serves one read or write; fills the state's bytes or error.
+        bool serve(detail::io_state& state, std::vector<std::byte>& bytes, std::string& error);
         // The queued request to serve next, removed from the queue; null
         // when the thread should stop. Called with m_mutex held.
         std::shared_ptr<detail::io_state> next(std::unique_lock<std::mutex>& lock);
@@ -189,6 +233,7 @@ namespace core
         bool m_busy{false};
         bool m_stopping{false};
         std::atomic<std::uint64_t> m_bytes_read{0};
+        std::atomic<std::uint64_t> m_bytes_written{0};
         std::thread m_thread;
     };
 } // namespace core

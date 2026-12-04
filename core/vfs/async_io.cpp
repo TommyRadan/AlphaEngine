@@ -66,6 +66,11 @@ namespace core
         return m_state->request;
     }
 
+    bool io_ticket::is_write() const noexcept
+    {
+        return m_state != nullptr && m_state->write;
+    }
+
     void io_ticket::set_priority(int priority) noexcept
     {
         if (m_state != nullptr)
@@ -116,6 +121,23 @@ namespace core
         state->priority.store(request.priority, std::memory_order_relaxed);
         state->request = std::move(request);
         state->completion = std::move(done);
+        return submit(std::move(state));
+    }
+
+    io_ticket async_io::write(io_write_request request, completion done)
+    {
+        auto state = std::make_shared<detail::io_state>();
+        state->priority.store(request.priority, std::memory_order_relaxed);
+        state->request = io_request{.path = std::move(request.path), .priority = request.priority};
+        state->write = true;
+        state->accounted = memory::tracked_block{memory::tag::io, request.bytes.size()};
+        state->bytes = std::move(request.bytes);
+        state->completion = std::move(done);
+        return submit(std::move(state));
+    }
+
+    io_ticket async_io::submit(std::shared_ptr<detail::io_state> state)
+    {
         {
             std::lock_guard lock{m_mutex};
             state->sequence = m_sequence++;
@@ -182,6 +204,44 @@ namespace core
         }
     }
 
+    bool async_io::serve(detail::io_state& state, std::vector<std::byte>& bytes, std::string& error)
+    {
+        const io_request& request = state.request;
+        if (state.write)
+        {
+            PROFILE_SCOPE("io write");
+            // The owner handed the bytes over before queueing, and nothing
+            // touches them until the status leaves reading.
+            const bool written = m_files.write_file(request.path, state.bytes.data(), state.bytes.size(), &error);
+            if (written)
+            {
+                m_bytes_written.fetch_add(state.bytes.size(), std::memory_order_relaxed);
+            }
+            return written;
+        }
+        PROFILE_SCOPE("io read");
+        bool ok = false;
+        if (request.size.has_value())
+        {
+            ok = m_files.read_file_range(request.path, request.offset, *request.size, bytes, &error);
+        }
+        else if (request.offset == 0)
+        {
+            ok = m_files.read_file(request.path, bytes, &error);
+        }
+        else if (const std::optional<std::uint64_t> size = m_files.file_size(request.path);
+                 size.has_value() && *size >= request.offset)
+        {
+            ok = m_files.read_file_range(request.path, request.offset, *size - request.offset, bytes, &error);
+        }
+        else
+        {
+            error = "no such file, or the offset is past its end";
+        }
+        m_bytes_read.fetch_add(bytes.size(), std::memory_order_relaxed);
+        return ok;
+    }
+
     void async_io::run()
     {
         PROFILE_THREAD("io");
@@ -196,40 +256,26 @@ namespace core
             m_busy = true;
             lock.unlock();
             {
-                PROFILE_SCOPE("io read");
-                const io_request& request = state->request;
                 std::vector<std::byte> bytes;
                 std::string error;
-                bool ok = false;
-                if (request.size.has_value())
-                {
-                    ok = m_files.read_file_range(request.path, request.offset, *request.size, bytes, &error);
-                }
-                else if (request.offset == 0)
-                {
-                    ok = m_files.read_file(request.path, bytes, &error);
-                }
-                else if (const std::optional<std::uint64_t> size = m_files.file_size(request.path);
-                         size.has_value() && *size >= request.offset)
-                {
-                    ok = m_files.read_file_range(request.path, request.offset, *size - request.offset, bytes, &error);
-                }
-                else
-                {
-                    error = "no such file, or the offset is past its end";
-                }
-                m_bytes_read.fetch_add(bytes.size(), std::memory_order_relaxed);
+                const bool ok = serve(*state, bytes, error);
                 std::function<void(io_ticket&)> completion;
                 {
                     std::lock_guard state_lock{state->mutex};
-                    if (ok)
+                    if (state->write)
+                    {
+                        // The bytes were the write's; they go once written.
+                        state->accounted.release();
+                        state->bytes = {};
+                    }
+                    else if (ok)
                     {
                         state->accounted = memory::tracked_block{memory::tag::io, bytes.size()};
                         state->bytes = std::move(bytes);
                     }
-                    else
+                    if (!ok)
                     {
-                        state->error = error.empty() ? "read failed" : error;
+                        state->error = error.empty() ? (state->write ? "write failed" : "read failed") : error;
                     }
                     completion = std::move(state->completion);
                     state->status.store(ok ? io_status::done : io_status::failed, std::memory_order_release);
