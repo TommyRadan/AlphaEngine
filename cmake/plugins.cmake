@@ -74,9 +74,11 @@
 #   its game modules and settings sections without the game's own code
 #   naming them, and the game's project names the modules to install, as
 #   it does its own;
-# - with the shared engine, the plugin's game module library (MODULE_LIBRARY
-#   below) built before the game and added to the module_libraries of the
-#   project.json beside the executable, which the application then loads;
+# - the plugin's game module library (MODULE_LIBRARY below), added to the
+#   module_libraries of the project.json beside the executable: with the
+#   shared engine built before the game and loaded by the application, with
+#   the static engine linked into the game's executable, where the
+#   application finds it (alpha_add_game(... MODULE_LIBRARIES));
 # - the plugin's content directory, which app::register_plugins hands the
 #   application (application::add_plugin_content) and the engine mounts
 #   read-only under the VFS prefix of the plugin's name whichever project
@@ -86,8 +88,8 @@
 #   the executable runs is skipped;
 # - in its package (alpha_package_game(), packaging.cmake), the plugin's
 #   content cooked with the game's under <name>/, where the VFS reads
-#   <name>:/<path> from the game's content with no mount, and the plugin's
-#   module library beside the executable.
+#   <name>:/<path> from the game's content with no mount, and with the
+#   shared engine the plugin's module library beside the executable.
 
 include_guard(GLOBAL)
 
@@ -331,8 +333,9 @@ endfunction()
 #   (application.settings(), <alpha/settings.hpp>). Every game that names
 #   the plugin calls it from its app::register_plugins.
 # - MODULE_LIBRARY names a game module library the plugin builds with
-#   alpha_add_game_module() (the shared engine only), whose modules the
-#   application loads for every game that names the plugin.
+#   alpha_add_game_module(), whose modules the application offers for every
+#   game that names the plugin: loaded with the shared engine, linked into
+#   the game's executable with the static engine.
 function(alpha_add_plugin name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "REGISTER;MODULE_LIBRARY" "SOURCES;FEATURES")
     if(arg_UNPARSED_ARGUMENTS)
