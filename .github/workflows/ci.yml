@@ -1041,6 +1041,14 @@ jobs:
           if [ "${{ matrix.shared }}" = "true" ]; then
             grep -q "Module library 'ConsumerGreeterLibrary' loaded" consumer-native.log
           fi
+          # The plugin's content belongs to the executable, not to the
+          # project beside it: run on the game's source project, which
+          # names no plugin directory, it is mounted all the same.
+          directory="build-consumer/bin/native_game/${{ matrix.configuration_dir }}"
+          ${{ matrix.launcher }} "${directory}/alpha_consumer_native${suffix}" --project tests/consumer/native_game \
+            ${{ matrix.run_args }} --width 640 --height 360 --frames 30 --fail-on-error 2>&1 \
+            | tee consumer-native-source-project.log
+          grep -q "Consumer greeter: hello from the native game's project" consumer-native-source-project.log
           if [ -e Binaries ]; then
             echo "The subproject build wrote to the engine's Binaries/" >&2
             exit 1

@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -119,6 +120,17 @@ namespace app
          */
         settings_section& add_settings(std::string section);
 
+        /**
+         * @brief Has @ref run mount the content directory @p root of the
+         *        plugin @p name under the VFS prefix of its name, whichever
+         *        project it runs, when the directory exists (see
+         *        @c app::plugin_content_to_mount, app/project_selection.hpp).
+         *        The game's @c app::register_plugins, which alpha_add_game()
+         *        writes, calls it for each plugin with content the game
+         *        names; call it before @ref run.
+         */
+        void add_plugin_content(std::string name, std::filesystem::path root);
+
         /** @brief The project @ref run falls back to when nothing names one (see the class notes). */
         void set_default_project(project value);
 
@@ -154,6 +166,7 @@ namespace app
         std::vector<tool_factory> m_tools;
         std::optional<project> m_default_project;
         std::unique_ptr<game_settings> m_settings;
+        std::vector<plugin_content_root> m_plugin_content;
         runtime::game_module_registry m_modules;
     };
 

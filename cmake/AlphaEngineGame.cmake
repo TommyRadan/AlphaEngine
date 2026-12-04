@@ -43,7 +43,8 @@
 #   its library, calls its registration function from app::register_plugins
 #   (which alpha_add_game() writes, and the runner calls after
 #   app::register_modules), loads its game module library with the shared
-#   engine and reads its content under the VFS prefix of its name.
+#   engine and reads its content under the VFS prefix of its name,
+#   whichever project the executable runs.
 # - MIN_VERSION, a version of one to three numbers (0.3 asks for 0.3.0 or
 #   newer), fails the configure when the engine is older
 #   (alpha_require_engine_version, engine_version.cmake).
@@ -520,17 +521,16 @@ function(alpha_add_game name)
         # of this machine's engine tree in its settings.
         set(cook_project_text "${project}")
         set(project "${built_project}")
-        # The plugins' content directories, which the engine mounts under
-        # the prefix of each plugin's name, and which the packaging's cook
-        # cooks into the game's content (assets/cook.hpp), leaving them out
-        # of the project it ships.
+        # The plugins' content directories, which the packaging's cook cooks
+        # into the game's content (assets/cook.hpp), leaving them out of the
+        # project it ships. The built executable mounts them whichever
+        # project it runs: its app::register_plugins hands them to the
+        # application (below).
         if(plugin_content)
-            string(JSON project SET "${project}" plugin_content "{}")
             string(JSON cook_project_text SET "${cook_project_text}" plugin_content "{}")
             foreach(entry IN LISTS plugin_content)
                 string(REGEX REPLACE "=.*$" "" plugin "${entry}")
                 string(REGEX REPLACE "^[^=]*=" "" directory "${entry}")
-                string(JSON project SET "${project}" plugin_content ${plugin} "\"${directory}\"")
                 string(JSON cook_project_text SET "${cook_project_text}" plugin_content ${plugin}
                     "\"${directory}\"")
             endforeach()

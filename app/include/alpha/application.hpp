@@ -8,7 +8,8 @@
  *
  * @par Stability
  * Stable: changes only through deprecation (@c ALPHA_DEPRECATED), within a major version (app/CLAUDE.md); but for
- * @c application::add_settings and the section it returns, which are unstable, as alpha/settings.hpp is.
+ * @c application::add_settings and the section it returns, and @c application::add_plugin_content, which are unstable,
+ * as alpha/settings.hpp is.
  *
  * Part of the public API game code includes (alpha/alpha.hpp lists it all).
  */

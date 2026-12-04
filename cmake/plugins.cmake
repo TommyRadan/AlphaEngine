@@ -77,11 +77,13 @@
 # - with the shared engine, the plugin's game module library (MODULE_LIBRARY
 #   below) built before the game and added to the module_libraries of the
 #   project.json beside the executable, which the application then loads;
-# - the plugin's content directory in the project.json beside the
-#   executable (plugin_content, app/project.hpp), which the engine mounts
-#   read-only under the VFS prefix of the plugin's name, so the plugin's
-#   files are <name>:/<path>, and a game overrides one with a file at
-#   <name>/<path> in its own content (see core/vfs/vfs.hpp);
+# - the plugin's content directory, which app::register_plugins hands the
+#   application (application::add_plugin_content) and the engine mounts
+#   read-only under the VFS prefix of the plugin's name whichever project
+#   the executable runs, so the plugin's files are <name>:/<path>, and a
+#   game overrides one with a file at <name>/<path> in its own content (see
+#   core/vfs/vfs.hpp); a build-machine directory that does not exist where
+#   the executable runs is skipped;
 # - in its package (alpha_package_game(), packaging.cmake), the plugin's
 #   content cooked with the game's under <name>/, where the VFS reads
 #   <name>:/<path> from the game's content with no mount, and the plugin's
@@ -408,12 +410,19 @@ function(_alpha_plugin_register_call function declarations_var calls_var)
     set(${calls_var} "${calls}" PARENT_SCOPE)
 endfunction()
 
-# The game <game>'s app::register_plugins, written to <file>: a call of the
-# registration function of each of <plugins> that has one, in order.
+# The game <game>'s app::register_plugins, written to <file>: for each of
+# <plugins>, in order, the plugin's content directory handed to the
+# application, when it has one, and a call of its registration function,
+# when it has one.
 function(_alpha_write_register_plugins game file)
     set(declarations "")
     set(calls "")
     foreach(plugin IN LISTS ARGN)
+        get_property(content GLOBAL PROPERTY ALPHAENGINE_PLUGIN_${plugin}_CONTENT)
+        if(content)
+            string(APPEND calls "    application.add_plugin_content(\"${plugin}\", "
+                "R\"alpha_plugin(${content})alpha_plugin\");\n")
+        endif()
         get_property(register GLOBAL PROPERTY ALPHAENGINE_PLUGIN_${plugin}_REGISTER)
         if(register)
             _alpha_plugin_register_call("${register}" declarations calls)
@@ -426,9 +435,10 @@ function(_alpha_write_register_plugins game file)
     endif()
     file(CONFIGURE OUTPUT "${file}" CONTENT
 "// The plugins' entry point of ${game}, which alpha_add_game()
-// (cmake/AlphaEngineGame.cmake) writes from the game's PLUGINS: it calls
-// each plugin's registration function (cmake/plugins.cmake), in the order
-// the game names them.
+// (cmake/AlphaEngineGame.cmake) writes from the game's PLUGINS: it hands
+// the application each plugin's content directory and calls each plugin's
+// registration function (cmake/plugins.cmake), in the order the game names
+// them.
 
 #include <alpha/application.hpp>
 

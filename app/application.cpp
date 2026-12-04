@@ -174,6 +174,11 @@ namespace app
         return m_settings->add(std::move(section));
     }
 
+    void application::add_plugin_content(std::string name, std::filesystem::path root)
+    {
+        m_plugin_content.push_back(plugin_content_root{std::move(name), std::move(root)});
+    }
+
     void application::set_default_project(project value)
     {
         m_default_project = std::move(value);
@@ -272,7 +277,7 @@ namespace app
         runtime::engine engine{std::move(engine_settings)};
         // The tools see the project picked above, from their init on.
         engine.set_project(make_project_info(*chosen));
-        for (const plugin_content_root& plugin : selected->plugin_content)
+        for (const plugin_content_root& plugin : plugin_content_to_mount(*selected, m_plugin_content))
         {
             engine.add_plugin_content(plugin.name, plugin.root);
         }
