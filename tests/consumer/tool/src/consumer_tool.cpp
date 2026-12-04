@@ -3,17 +3,18 @@
 
 /**
  * @file consumer_tool.cpp
- * @brief The consumer tool: a @c runtime::tool built against the tools API (@c AlphaEngine::tools) that counts the
- *        frames it sees, keeps the game in play and logs what it saw at shutdown. In a build with ImGui it draws an
- *        ImGui window over every frame as an editor does: its own ImGui context, the SDL3 platform backend on the
- *        engine's window and the GPU device's overlay renderer, handed the tool's context, so it draws against the
- *        shared engine as against the static one.
+ * @brief The consumer tool: a @c runtime::tool built against the tools API (@c AlphaEngine::tools) that logs the
+ * project the application runs, counts the frames it sees, keeps the game in play and logs what it saw at shutdown. In
+ * a build with ImGui it draws an ImGui window over every frame as an editor does: its own ImGui context, the SDL3
+ * platform backend on the engine's window and the GPU device's overlay renderer, handed the tool's context, so it draws
+ * against the shared engine as against the static one.
  */
 
 #include "consumer_tool.hpp"
 
 #include <app/application.hpp>
 #include <core/log.hpp>
+#include <core/os/os.hpp>
 #include <core/time.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
@@ -38,6 +39,19 @@ namespace
         {
             m_context = &context;
             context.set_play_mode(runtime::play_mode::play);
+            // The project the application resolved, which a tool reads instead of resolving it again.
+            const runtime::project_info& project = context.project();
+            if (project.name.empty() || project.source == runtime::project_source::none)
+            {
+                LOG_ERR("Consumer tool was handed no project");
+            }
+            else
+            {
+                LOG_INF("Consumer tool on project '%s' (%s, %s)",
+                        project.name.c_str(),
+                        runtime::project_source_name(project.source),
+                        core::os::path_to_utf8(project.root).c_str());
+            }
 #if defined(ALPHAENGINE_HAS_IMGUI)
             LOG_INF("Consumer tool up, with ImGui %s", ImGui::GetVersion());
             init_imgui(context);

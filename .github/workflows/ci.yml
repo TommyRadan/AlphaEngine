@@ -1031,9 +1031,10 @@ jobs:
 
       # The tool's unit tests, linked through the tools API alone, and the
       # tool's executable on the Lua game, whose tool draws an ImGui window
-      # through the overlay renderer over every frame and logs the frames
-      # it saw and drew at shutdown: with the shared engine, through the
-      # engine's ImGui handed the tool's context, and the one shared SDL.
+      # through the overlay renderer over every frame, logs the project the
+      # application handed it and the frames it saw and drew at shutdown:
+      # with the shared engine, through the engine's ImGui handed the
+      # tool's context, and the one shared SDL.
       - name: Run the tool
         if: matrix.tool
         timeout-minutes: 10
@@ -1058,6 +1059,9 @@ jobs:
           ${{ matrix.launcher }} "${directory}/alpha_consumer_tool${suffix}" ${{ matrix.run_args }} \
             --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee consumer-tool.log
           grep -q 'Consumer tool saw 60 frames in play mode' consumer-tool.log
+          # The tool reads the project the application resolved: the one
+          # beside its executable.
+          grep -q "Consumer tool on project 'Consumer Lua game' (beside the executable" consumer-tool.log
           # ImGui hides a new window on its first frame, so the frames drawn
           # are one fewer than the frames seen.
           grep -qE 'Consumer tool drew [1-9][0-9]* ImGui frames through the overlay' consumer-tool.log
