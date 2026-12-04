@@ -4,6 +4,8 @@
 target_sources(alpha_render PRIVATE
     ambient_occlusion.cpp
     ambient_occlusion.hpp
+    ambient_occlusion_pass.cpp
+    ambient_occlusion_pass.hpp
     depth_prepass.cpp
     depth_prepass.hpp
     depth_pyramid.cpp

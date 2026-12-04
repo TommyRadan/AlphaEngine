@@ -26,6 +26,7 @@
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
+#include <rendering_engine/passes/ambient_occlusion_pass.hpp>
 #include <rendering_engine/passes/depth_prepass.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/light_cluster_pass.hpp>
@@ -356,6 +357,10 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::make_unique<light_cluster_pass>(device, m_local_light_budget),
              pass_placement::in(render_stage::scene));
     add_pass(std::move(depth_pre), pass_placement::in(render_stage::scene));
+    // The ambient occlusion works from the pre-pass's depth and hands the
+    // scene pass what it shades the ambient light with; it dispatches
+    // nothing until post_settings::ambient_occlusion enables it.
+    add_pass(std::make_unique<ambient_occlusion_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::move(scene), pass_placement::in(render_stage::scene));
     add_pass(std::move(skybox), pass_placement::in(render_stage::scene));
     // Motion vectors are computed from the finalised scene depth, before
@@ -806,6 +811,16 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     ctx.view_states = &resources.pass_states();
     ctx.active_camera_handle = v.camera;
     ctx.active_camera = v.proxy;
+
+    // A camera's own ambient occlusion replaces the renderer's for its
+    // view. While it is active the view's depth is laid down ahead of the
+    // scene pass, which shades with the occlusion computed from it.
+    if (v.proxy != nullptr && v.proxy->ambient_occlusion.has_value())
+    {
+        ctx.post.ambient_occlusion = *v.proxy->ambient_occlusion;
+    }
+    ctx.depth_prepass =
+        m_depth_prepass_enabled || (ambient_occlusion_active(ctx.post.ambient_occlusion) && gpu.features().compute);
 
     // The lights the view's camera shades with: the local lights out of
     // its frustum culled, the rest held to the budget by relevance from
