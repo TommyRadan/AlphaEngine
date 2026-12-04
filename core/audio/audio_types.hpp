@@ -68,6 +68,26 @@ namespace core
     };
 
     /**
+     * @brief A ducking rule (@ref audio::add_duck): while the level of the
+     *        @ref trigger bus is above @ref threshold_db, the @ref target bus
+     *        is turned down by @ref amount_db, easing in over @ref attack
+     *        seconds and back out over @ref release seconds once the trigger
+     *        falls quiet, as music dips under dialogue.
+     */
+    struct audio_duck_params
+    {
+        audio_bus_id target{audio_buses::music};
+        audio_bus_id trigger{audio_buses::voice};
+        float amount_db{-12.0f};    // the target's gain while fully ducked, in decibels (0 or less)
+        float threshold_db{-40.0f}; // the trigger's peak level, in decibels of full scale, it ducks above
+        float attack{0.05f};        // seconds to duck most of the way
+        float release{0.5f};        // seconds to come back most of the way
+    };
+
+    /** @brief Names a ducking rule @ref audio::add_duck added; 0 names none. */
+    using audio_duck_id = std::uint32_t;
+
+    /**
      * @brief Parameters for one @ref audio::play call.
      *
      * A non-spatial voice (@ref spatial false) uses @ref gain and @ref pan
