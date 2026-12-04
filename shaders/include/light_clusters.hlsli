@@ -20,7 +20,7 @@ struct LightClusterParams
     float4x4 inverseProjection; // clip to view, unjittered
     uint4 grid;                 // x tiles across, y tiles down, z slices, w lights per cluster
     float4 depth;               // x near depth, y far depth, z slice scale, w slice bias
-    uint4 info;                 // x local light count, y 1 for linear slices
+    uint4 info;                 // x local light count, y 1 for linear slices, z reflection probe count
 };
 
 [[vk::binding(BINDING_LIGHT_CLUSTER_PARAMS, 0)]] ConstantBuffer<LightClusterParams> u_light_clusters;
