@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -33,8 +34,10 @@ namespace runtime
      * dimension reshapes the body at the next step.
      *
      * A trigger reports overlaps as @ref physics::trigger_event instead of
-     * colliding. Contact listeners registered here receive the events of the
-     * node's body, as those on its rigidbody do.
+     * colliding. The collider names the surface's physics material and the
+     * body's collision layer (@ref material, @ref layer). Contact listeners
+     * registered here receive the events of the node's body, as those on its
+     * rigidbody do.
      *
      * The settings and listeners live on the heap, like the rigidbody's; the
      * body goes when the node has neither component left, and leaves the
@@ -87,6 +90,16 @@ namespace runtime
         bool is_trigger() const;
         /** @brief Turning a collider into a trigger (or back) rebuilds the body. */
         void set_trigger(bool trigger);
+
+        /** @brief The surface's physics material, or @c nullptr for the rigidbody's friction and restitution. */
+        std::shared_ptr<const physics::physics_material> material() const;
+        /** @brief Gives the surface @p material (@c nullptr for none); applied at the next step. */
+        void set_material(std::shared_ptr<const physics::physics_material> material);
+
+        /** @brief The collision layer, 0 to 31 (see @ref physics::collider_settings::layer). */
+        std::uint32_t layer() const;
+        /** @brief Puts the body on @p layer; applied at the next step. */
+        void set_layer(std::uint32_t layer);
 
         /**
          * @brief Calls @p listener for every collision this node's body is in,
