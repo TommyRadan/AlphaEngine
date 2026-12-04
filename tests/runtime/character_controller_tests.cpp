@@ -355,3 +355,75 @@ TEST_CASE("character controller: the queries see a character as its node, on its
     REQUIRE(around.size() == 1);
     CHECK(around.front() == character.owner);
 }
+
+TEST_CASE("character controller: a new radius or height reshapes the character where it is, as it moves")
+{
+    SUBCASE("a falling character keeps falling")
+    {
+        character_fixture fixture;
+        fixture.add_floor();
+        physics::character_state& character = fixture.add_character(math::vec3{0.0f, 0.0f, 20.0f});
+        fixture.step(1.0);
+        REQUIRE(character.ground == physics::ground_state::in_air);
+        const float falling = character.velocity.z;
+        REQUIRE(falling < -9.0f);
+
+        character.settings.height = 1.2f;
+        fixture.step(k_step_seconds);
+        CHECK(character.velocity.z < falling);
+        CHECK(character.ground == physics::ground_state::in_air);
+    }
+
+    SUBCASE("a walking character carries on from where it is")
+    {
+        // The same walk twice, the second with the radius changed on a frame drawn at the start of a step.
+        float ends[2]{};
+        for (int changed = 0; changed < 2; ++changed)
+        {
+            character_fixture fixture;
+            fixture.add_floor();
+            physics::character_state& character = fixture.add_character(math::vec3{0.0f, 0.0f, 0.0f});
+            fixture.step(0.25);
+            character.move_velocity = math::vec3{6.0f, 0.0f, 0.0f};
+            fixture.step(0.25);
+            fixture.world.interpolate(0.0f);
+            if (changed == 1)
+            {
+                character.settings.radius = 0.35f;
+            }
+            fixture.step(0.25);
+            ends[changed] = character_fixture::feet(character).x;
+        }
+        CHECK(ends[1] == doctest::Approx(ends[0]).epsilon(0.001));
+    }
+
+    SUBCASE("a capsule that does not fit waits for room")
+    {
+        character_fixture fixture;
+        fixture.add_floor();
+        // A ceiling whose underside is 1.5 m up.
+        runtime::node& ceiling = fixture.add_box(math::vec3{0.0f, 0.0f, 1.75f}, math::vec3{3.0f, 3.0f, 0.25f});
+        physics::character_settings settings;
+        settings.height = 1.2f;
+        physics::character_state& character = fixture.add_character(math::vec3{0.0f, 0.0f, 0.0f}, settings);
+        fixture.step(0.25);
+
+        // A ray beside the ceiling's underside, through where a 1.8 m capsule's head would be.
+        const math::ray across{math::vec3{-2.0f, 0.0f, 1.35f}, math::vec3{1.0f, 0.0f, 0.0f}};
+        const auto head_hit = [&]()
+        {
+            const std::optional<physics::raycast_hit> hit = fixture.world.raycast(across, 4.0f);
+            return hit.has_value() && hit->node == character.owner;
+        };
+        REQUIRE_FALSE(head_hit());
+
+        character.settings.height = 1.8f;
+        fixture.step(0.25);
+        CHECK_FALSE(head_hit());
+        CHECK(character_fixture::feet(character).z == doctest::Approx(0.0f).epsilon(0.05));
+
+        ceiling.transform.set_position(math::vec3{0.0f, 0.0f, 3.0f});
+        fixture.step(k_step_seconds * 2);
+        CHECK(head_hit());
+    }
+}
