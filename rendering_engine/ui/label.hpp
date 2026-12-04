@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -110,6 +111,12 @@ namespace rendering_engine::ui
          */
         bool contains(const rect& drawable, const core::math::vec2& point) const;
 
+        /**
+         * @brief Lays the text out again when the font's fallback chain
+         *        changed since it was laid out (@c font_asset::set_fallbacks).
+         */
+        void refresh() override;
+
         /** @brief The glyph quads, rebuilt first if the text, colour or placement changed. */
         ui_element_data capture_quads() override;
 
@@ -128,6 +135,11 @@ namespace rendering_engine::ui
         void layout();
 
         std::shared_ptr<font_asset> m_font;
+        // The fallbacks the text was laid out with, held as long as the
+        // glyphs and page textures of theirs it draws are, and the font's
+        // fallback revision then.
+        std::vector<std::shared_ptr<font_asset>> m_fallbacks;
+        std::uint64_t m_fallback_revision{0};
         sprite_batch m_batch;
         std::string m_text;
         float m_font_size{16.0f};
