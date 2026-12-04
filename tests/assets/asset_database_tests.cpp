@@ -54,6 +54,7 @@ TEST_CASE("asset database: importers are chosen by extension, and only asset fil
     CHECK(assets::importer_for("scenes/start.scene.json") == "scene");
     CHECK(assets::importer_for("crate.prefab.json") == "prefab");
     CHECK(assets::importer_for("hud.ui.json") == "ui");
+    CHECK(assets::importer_for("anims/hero.animgraph.json") == "animation_graph");
     CHECK(assets::importer_for("scripts/bob.lua") == "script");
     CHECK(assets::importer_for("sfx/hit.wav") == "audio");
     CHECK(assets::importer_for("music/theme.opus") == "audio");

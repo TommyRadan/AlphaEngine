@@ -125,7 +125,8 @@ namespace assets
      * (.prefab.json), @c ui (.ui.json, a UI document), @c strings
      * (.strings.json, a string table, assets/string_table.hpp),
      * @c physics_material (.physmat.json, assets/physics_material.hpp),
-     * @c script (.lua),
+     * @c animation_graph (.animgraph.json,
+     * runtime/animation/animation_graph.hpp), @c script (.lua),
      * @c audio (.wav .ogg .opus .mp3 .flac), @c font (.ttf .otf), @c shader
      * (.hlsl .hlsli), @c navmesh (.navmesh, a baked navigation mesh,
      * assets/navmesh_data.hpp).
