@@ -4,8 +4,9 @@
 /**
  * @file animator_component.hpp
  * @brief Component that plays animation clips over a skeleton: playback,
- *        cross-fades, a small trigger-driven state machine, and the joint
- *        poses, skinning palettes and morph-target weights it writes out.
+ *        cross-fades, a small trigger-driven state machine or an animation
+ *        graph, and the joint poses, skinning palettes and morph-target
+ *        weights it writes out.
  */
 
 #pragma once
@@ -13,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,11 +22,20 @@
 #include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <runtime/animation/animation_clip.hpp>
+#include <runtime/animation/animation_graph.hpp>
+#include <runtime/animation/graph_instance.hpp>
 #include <runtime/animation/skeleton.hpp>
+
+namespace core
+{
+    struct event_bus;
+    struct job_pool;
+} // namespace core
 
 namespace runtime
 {
     struct node;
+    struct scene_manager;
 
     /** @brief "No clip" / "no state" for the lookups below. */
     inline constexpr std::size_t no_clip = static_cast<std::size_t>(-1);
@@ -52,13 +63,27 @@ namespace runtime
      * speed) and transitions from one state — or from any — to another,
      * fired by name through @ref trigger.
      *
+     * **Animation graph.** @ref set_graph hands the animator an
+     * @ref animation::animation_graph, played by an
+     * @ref animation::graph_instance of its own (@ref graph: its parameters,
+     * layer weights and where each layer stands). While a graph is set it
+     * alone poses the skeleton and drives the bound meshes' morph-target
+     * weights; @ref play, @ref stop and the state machine above go on
+     * changing the clip layers, which pose it again once the graph is
+     * cleared. The graph is evaluated at the fixed step, in @ref advance,
+     * into a local pose and morph-target weights, and @ref apply blends the
+     * last two evaluations by the interpolation alpha, so a character's
+     * graph costs one evaluation per fixed step however fast it renders.
+     *
      * **Timing.** The engine's animation systems drive every animator on an
-     * effectively active node under its scene's root, in hierarchy order
-     * (runtime/scheduler.hpp): once per fixed step, in the
-     * @c post_physics stage, @ref advance moves playback on by the fixed
-     * step, so it is deterministic, independent of the render rate and
-     * frozen while the game is paused; once per rendered frame, in the
-     * @c animation stage, @ref apply samples the clips
+     * effectively active node under its scene's root (runtime/scheduler.hpp):
+     * once per fixed step, in the @c post_physics stage, @ref advance moves
+     * playback on by the fixed step, so it is deterministic, independent of
+     * the render rate and frozen while the game is paused (the animators
+     * advance on the engine's job pool, one per job, since an animator
+     * touches nothing but its own state there); once per rendered frame, in
+     * the @c animation stage and in hierarchy order, @ref apply samples the
+     * clips
      * @c core::time::interpolation_alpha of the way between the previous
      * step's clip times and fade weights and the latest ones, so motion
      * stays smooth when the render rate runs ahead of the fixed rate. A
@@ -85,7 +110,8 @@ namespace runtime
      * before the animator is skipped from then on, even when a later node
      * takes its slot or its address. The
      * playback state lives on the heap behind a stable address, so the
-     * component may be relocated within its pool. Main-thread only.
+     * component may be relocated within its pool. Main-thread only, but for
+     * @ref advance, which runs on any one thread at a time.
      */
     struct ALPHA_API animator_component
     {
@@ -161,6 +187,27 @@ namespace runtime
          * other writers (code, a script).
          */
         void bind_morph(std::size_t joint, node& mesh_node);
+
+        /**
+         * @brief Plays @p graph over this animator's skeleton and clips, from
+         *        its entry states with its parameters at their defaults, in
+         *        place of the clip layers; null goes back to them. False, and
+         *        no change, for a graph that is not valid
+         *        (@ref animation::animation_graph::validate) or an animator
+         *        with no skeleton.
+         */
+        bool set_graph(std::shared_ptr<const animation::animation_graph> graph);
+
+        /**
+         * @brief The graph playing, with its parameters (set them here:
+         *        @c graph()->set_float("speed", 2.0f)) and its layers'
+         *        status; null while none is set.
+         */
+        animation::graph_instance* graph() noexcept;
+        const animation::graph_instance* graph() const noexcept;
+
+        /** @brief The transitions the graph took in the latest @ref advance; empty without a graph. */
+        std::span<const animation::graph_transition_event> graph_transitions() const noexcept;
 
         const std::shared_ptr<const animation::skeleton>& skeleton() const noexcept;
         const std::vector<std::shared_ptr<const animation::animation_clip>>& clips() const noexcept;
@@ -247,4 +294,33 @@ namespace runtime
         // Heap state, so the component moves cheaply within its pool.
         std::unique_ptr<impl> m_impl;
     };
+    /**
+     * @brief A transition an animator's graph took, emitted on the engine's
+     *        event bus by @ref advance_animators on the main thread, after
+     *        every animator has advanced and outside the scene walks; a
+     *        script on the animator's node hears it as its
+     *        @c on_animation_state(layer, state, previous) hook.
+     *
+     * @ref graph names the layer and states the indices refer to, and stays
+     * alive for as long as the listener runs.
+     */
+    struct animation_transition_event
+    {
+        /** @brief The node the animator sits on. */
+        node* owner{nullptr};
+        const animation::animation_graph* graph{nullptr};
+        animation::graph_transition_event transition{};
+    };
+
+    /**
+     * @brief Advances every animator the latest walk of each of @p scenes'
+     *        scenes reached by @p delta_seconds, on @p jobs, one animator
+     *        per job (inline without a pool), then, back on the calling
+     *        thread and in walk order, emits each transition their graphs
+     *        took as an @ref animation_transition_event on @p events (none
+     *        without a bus). The engine runs it once per fixed step, in the
+     *        @c post_physics stage.
+     */
+    ALPHA_API void
+    advance_animators(scene_manager& scenes, core::job_pool* jobs, core::event_bus* events, double delta_seconds);
 } // namespace runtime
