@@ -6,17 +6,22 @@
 #include <cstddef>
 #include <string>
 #include <typeinfo>
+#include <vector>
 
+#include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/string_id.hpp>
+#include <core/time.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/module_objects.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/scheduler.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -163,4 +168,89 @@ TEST_CASE("module objects: an object whose node or type is gone does not come ba
     held.objects[0].type = "test_reload_missing";
     CHECK(runtime::restore_module_objects(held) == 0);
     CHECK_FALSE(kept.has_component<reload_counter>());
+}
+
+namespace
+{
+    struct reload_test_event
+    {
+        int value{0};
+    };
+
+    void plain_listener(const reload_test_event& event)
+    {
+        (void)event;
+    }
+
+    bool contains_text(const std::vector<std::string>& found, const std::string& part)
+    {
+        for (const std::string& entry : found)
+        {
+            if (entry.find(part) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+} // namespace
+
+TEST_CASE("module objects: a listener or a system whose code is in the image is found, and nothing else")
+{
+    core::event_bus events;
+    core::time clock;
+    runtime::scheduler systems{clock};
+    runtime::engine_services services;
+    services.events = &events;
+    services.systems = &systems;
+
+    auto listener = [](const reload_test_event& event) { (void)event; };
+    const core::subscription subscribed = events.subscribe<reload_test_event>(listener);
+    auto system = [](const runtime::frame_time& time) { (void)time; };
+    const runtime::system_registration added = systems.add(runtime::stage::update, "reload_test_system", system);
+
+    // Nothing is in the image: the image can go.
+    CHECK(runtime::code_left_in_image(services, [](const void*) { return false; }).empty());
+
+    // The listener's callable is: it is reported, by its event.
+    const std::type_info& listener_type = typeid(listener);
+    const std::vector<std::string> listeners =
+        runtime::code_left_in_image(services, [&](const void* code) { return code == &listener_type; });
+    REQUIRE(listeners.size() == 1);
+    CHECK(contains_text(listeners, "a listener of event"));
+
+    // The system's callable is: it is reported, by its name.
+    const std::type_info& system_type = typeid(system);
+    const std::vector<std::string> found =
+        runtime::code_left_in_image(services, [&](const void* code) { return code == &system_type; });
+    REQUIRE(found.size() == 1);
+    CHECK(contains_text(found, "system 'reload_test_system'"));
+}
+
+TEST_CASE("module objects: a plain function listener is found by its address")
+{
+    core::event_bus events;
+    runtime::engine_services services;
+    services.events = &events;
+    const core::subscription subscribed = events.subscribe<reload_test_event>(&plain_listener);
+
+    const void* function = reinterpret_cast<const void*>(&plain_listener); // NOLINT(*-reinterpret-cast)
+    const std::vector<std::string> found =
+        runtime::code_left_in_image(services, [&](const void* code) { return code == function; });
+    CHECK(contains_text(found, "a listener of event"));
+}
+
+TEST_CASE("module objects: a channel the image made goes once nothing listens on it")
+{
+    core::event_bus events;
+    runtime::engine_services services;
+    services.events = &events;
+    {
+        const core::subscription subscribed =
+            events.subscribe<reload_test_event>([](const reload_test_event& event) { (void)event; });
+    }
+    // Everything is "in the image": the idle channel is dropped rather than
+    // reported, and nothing else holds code.
+    CHECK(runtime::code_left_in_image(services, [](const void*) { return true; }).empty());
+    CHECK(events.drop_idle_channels([](const void*) { return true; }) == 0);
 }

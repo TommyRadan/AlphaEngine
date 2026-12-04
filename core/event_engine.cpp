@@ -201,3 +201,43 @@ void core::event_bus::flush()
         m_channels[event.type]->dispatch_drained(event.position);
     }
 }
+
+void core::event_bus::visit_code(const std::function<void(const void* code, std::string_view holder)>& visit) const
+{
+    if (!visit)
+    {
+        return;
+    }
+    for (const std::unique_ptr<channel_base>& held : m_channels)
+    {
+        if (held != nullptr)
+        {
+            held->visit_code(visit);
+        }
+    }
+}
+
+std::size_t core::event_bus::drop_idle_channels(const std::function<bool(const void* code)>& owned)
+{
+    if (!owned || m_dispatch_depth > 0 || m_flushing)
+    {
+        return 0;
+    }
+    std::size_t dropped = 0;
+    for (std::unique_ptr<channel_base>& held : m_channels)
+    {
+        if (held == nullptr || !held->idle())
+        {
+            continue;
+        }
+        const channel_base& channel = *held;
+        if (!owned(&typeid(channel)))
+        {
+            continue;
+        }
+        std::erase(m_unsettled, held.get());
+        held.reset();
+        ++dropped;
+    }
+    return dropped;
+}

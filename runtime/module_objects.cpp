@@ -3,6 +3,7 @@
 
 #include <runtime/module_objects.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string_view>
@@ -10,6 +11,7 @@
 #include <typeinfo>
 #include <utility>
 
+#include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/passes/pass.hpp>
@@ -25,6 +27,7 @@
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
+#include <runtime/scheduler.hpp>
 
 namespace runtime
 {
@@ -241,6 +244,28 @@ namespace runtime
         {
             return left;
         }
+        const auto report = [&left, &in_image](const void* code, std::string_view holder)
+        {
+            if (in_image(code))
+            {
+                std::string named{holder};
+                if (std::find(left.begin(), left.end(), named) == left.end())
+                {
+                    left.push_back(std::move(named));
+                }
+            }
+        };
+        if (services.events != nullptr)
+        {
+            // The channels the image's code made for event types nothing
+            // subscribes to any more go; any other of its code there stays.
+            services.events->drop_idle_channels(in_image);
+            services.events->visit_code(report);
+        }
+        if (services.systems != nullptr)
+        {
+            services.systems->visit_code(report);
+        }
         if (services.renderer != nullptr)
         {
             services.renderer->passes().for_each(
@@ -248,7 +273,7 @@ namespace runtime
                 {
                     if (in_image(&typeid(held)))
                     {
-                        left.push_back(std::string{"render pass '"} + held.name() + "'");
+                        left.push_back(std::string{"render pass '"} + held.name() + "' (" + typeid(held).name() + ")");
                     }
                 });
         }
@@ -265,7 +290,8 @@ namespace runtime
                     const rendering_engine::material* material = mesh.material();
                     if (material != nullptr && in_image(&typeid(*material)))
                     {
-                        left.push_back("the material of node '" + label_of(owner) + "'");
+                        left.push_back("the material of node '" + label_of(owner) + "' (" + typeid(*material).name() +
+                                       ")");
                     }
                 });
             current.each<renderable_component>(
@@ -274,7 +300,8 @@ namespace runtime
                     const rendering_engine::mesh_source* source = renderable.get();
                     if (source != nullptr && in_image(&typeid(*source)))
                     {
-                        left.push_back("the mesh source of node '" + label_of(owner) + "'");
+                        left.push_back("the mesh source of node '" + label_of(owner) + "' (" + typeid(*source).name() +
+                                       ")");
                     }
                 });
         }
