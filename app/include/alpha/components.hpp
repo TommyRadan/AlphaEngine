@@ -3,8 +3,8 @@
 
 /**
  * @file components.hpp
- * @brief The engine's components that make a node visible or animated: meshes, renderables, lights, cameras, UI
- * elements and animators (audio and physics have headers of their own).
+ * @brief The engine's components that make a node visible or animated: meshes, renderables, lights, cameras,
+ * decals, UI elements and animators (audio and physics have headers of their own).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -16,6 +16,7 @@
 
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/camera_component.hpp>
+#include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
@@ -26,6 +27,7 @@ namespace alpha
 {
     using runtime::animator_component;
     using runtime::camera_component;
+    using runtime::decal_component;
     using runtime::light_component;
     using runtime::mesh_component;
     using runtime::playback;

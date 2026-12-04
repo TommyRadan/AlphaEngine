@@ -10,6 +10,8 @@ target_sources(alpha_world PRIVATE
     camera_component.hpp
     component_types.cpp
     component_types.hpp
+    decal_component.cpp
+    decal_component.hpp
     drawn_bounds.cpp
     drawn_bounds.hpp
     light_component.cpp
