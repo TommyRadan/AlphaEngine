@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <alpha/version.hpp>
+#include <app/linked_module_libraries.hpp>
 #include <app/module_libraries.hpp>
 #include <app/project.hpp>
 #include <core/event.hpp>
@@ -28,6 +29,9 @@
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <tests/support/test_support.hpp>
+
+// Defined by tests/module/linked_module_library.cpp's ALPHA_GAME_MODULE_LIBRARY(test_linked).
+extern "C" const alpha_game_module_library* alpha_module_entry_test_linked();
 
 namespace
 {
@@ -128,6 +132,108 @@ TEST_CASE("module libraries: a library that cannot be found or opened is reporte
     CHECK(contains(error, "'Missing' not found"));
     CHECK(contains(error, std::string{"Missing"} + k_suffix));
     CHECK(libraries.size() == 0);
+
+    // An executable that allows missing modules skips it.
+    error.clear();
+    CHECK(libraries.load_project(value, directory.path() / "bin", error, true));
+    CHECK(error.empty());
+    CHECK(libraries.size() == 0);
+}
+
+namespace
+{
+    // An entry point of a library linked in that was built against another engine version.
+    const alpha_game_module_library* mismatched_linked_entry()
+    {
+        static const alpha_game_module_library descriptor{runtime::game_module_library_layout,
+                                                          ALPHA_VERSION_MAJOR + 1,
+                                                          ALPHA_VERSION_MINOR,
+                                                          ALPHA_VERSION_PATCH,
+                                                          ALPHA_GAME_MODULE_BUILD_ID,
+                                                          "mismatched_linked",
+                                                          &register_nothing};
+        return &descriptor;
+    }
+} // namespace
+
+TEST_CASE("module libraries: a library linked into the executable is found by its name, not loaded")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    tests::temporary_directory directory;
+    runtime::game_module_registry registry;
+    app::module_libraries libraries{registry};
+
+    // Nothing is linked as TestLinked yet: the project's entry is a file,
+    // and there is none.
+    app::project value;
+    value.file = directory.path() / "project.json";
+    value.module_libraries = {"TestLinked"};
+    std::string error;
+    CHECK(app::linked_module_library("TestLinked") == nullptr);
+    CHECK_FALSE(libraries.load_project(value, directory.path(), error));
+    CHECK(contains(error, "'TestLinked' not found"));
+
+    // Linked, as the code alpha_add_game() writes links it, the same
+    // project finds it with no file beside it, and its modules install as
+    // a loaded library's do.
+    app::link_module_library("TestLinked", &alpha_module_entry_test_linked);
+    CHECK(app::linked_module_library("TestLinked") == &alpha_module_entry_test_linked);
+    error.clear();
+    REQUIRE_MESSAGE(libraries.load_project(value, directory.path(), error), error);
+    CHECK(libraries.size() == 1);
+    CHECK(registry.has("test_linked"));
+    {
+        runtime::scene scene;
+        const runtime::engine_services services;
+        CHECK(registry.install("test_linked", scene, services));
+        CHECK(scene.find(core::string_id{"test_linked_node"}) != nullptr);
+    }
+
+    // It has no file to load again: a reload of it is refused, and with
+    // hot reload a reload of every library passes it by.
+    error.clear();
+    CHECK_FALSE(libraries.reload(0, nullptr, error));
+    CHECK(contains(error, "linked into the executable"));
+    libraries.enable_hot_reload(directory.path() / "copies");
+    libraries.request_reload();
+    CHECK(libraries.update(nullptr) == 0);
+    CHECK(libraries.size() == 1);
+    CHECK(registry.has("test_linked"));
+
+    // Unloading withdraws its modules; the code stays linked, so another
+    // application finds it again.
+    libraries.unload_all();
+    CHECK(libraries.size() == 0);
+    CHECK_FALSE(registry.has("test_linked"));
+    CHECK(app::linked_module_library("TestLinked") != nullptr);
+
+    // A name with a directory or an extension names a file, never a
+    // library linked in.
+    value.module_libraries = {std::string{"TestLinked"} + k_suffix};
+    error.clear();
+    CHECK_FALSE(libraries.load_project(value, directory.path(), error));
+    CHECK(contains(error, "not found"));
+
+    app::unlink_module_library("TestLinked");
+    CHECK(app::linked_module_library("TestLinked") == nullptr);
+}
+
+TEST_CASE("module libraries: a library linked into the executable is checked as a loaded one is")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    runtime::game_module_registry registry;
+    app::module_libraries libraries{registry};
+
+    app::link_module_library("TestLinkedMismatched", &mismatched_linked_entry);
+    app::project value;
+    value.module_libraries = {"TestLinkedMismatched"};
+    std::string error;
+    CHECK_FALSE(libraries.load_project(value, {}, error));
+    CHECK(contains(error, "'TestLinkedMismatched' (linked into the executable) is refused"));
+    CHECK(contains(error, "built against AlphaEngine " + std::to_string(ALPHA_VERSION_MAJOR + 1)));
+    CHECK(libraries.size() == 0);
+    CHECK(registry.names().empty());
+    app::unlink_module_library("TestLinkedMismatched");
 }
 
 #if defined(ALPHA_TEST_MODULE_LIBRARY_PATH)

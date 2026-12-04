@@ -17,6 +17,7 @@ target_sources(alpha_tests PRIVATE
     app/project_selection_tests.cpp
     app/project_tests.cpp
     app/public_api_tests.cpp
+    module/linked_module_library.cpp
     assets/gltf_importer_tests.cpp
     assets/asset_database_tests.cpp
     assets/cook_tests.cpp
@@ -144,6 +145,13 @@ endif()
 if(ALPHAENGINE_WITH_METAL)
     target_sources(alpha_tests PRIVATE rendering_engine/metal_shader_translate_tests.cpp)
 endif()
+
+# The game module library the loader tests find linked into the executable,
+# compiled as alpha_add_game_module() compiles one with the static engine
+# (cmake/AlphaEngineGame.cmake): its entry point named by
+# ALPHA_GAME_MODULE_LIBRARY_ENTRY.
+set_source_files_properties(module/linked_module_library.cpp TARGET_DIRECTORY alpha_tests PROPERTIES
+    COMPILE_DEFINITIONS ALPHA_GAME_MODULE_LIBRARY_ENTRY=alpha_module_entry_test_linked)
 
 # The repository root, where a test finds the projects and test data under tests/.
 target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

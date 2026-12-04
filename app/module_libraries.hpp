@@ -15,7 +15,10 @@
  * configuration, or for another descriptor layout is refused with the
  * reason, before any of its modules is offered. A library that passes
  * offers its modules to the application's registry, where the project's
- * @c modules find them as they find the executable's own.
+ * @c modules find them as they find the executable's own. A library linked
+ * into the executable, as the static engine builds one
+ * (app/linked_module_libraries.hpp), is found by its name instead of
+ * loaded, and checked and offered the same way.
  *
  * Unloading runs in the reverse of the loading order, after the engine is
  * gone — every scene with them, so every component, behaviour, system and
@@ -139,13 +142,32 @@ namespace app
         bool load(const std::filesystem::path& file, std::string& error);
 
         /**
-         * @brief Loads every library @p value names, in order, each from the
-         *        first of its @ref module_library_candidates that exists.
+         * @brief Takes the library linked into the executable as @p name,
+         *        whose entry point is @p entry (app/linked_module_libraries.hpp):
+         *        checks its descriptor as @ref load does and offers its
+         *        modules; unloading it withdraws them and the types it
+         *        registered, and closes nothing.
+         * @return false, with the reason in @p error, when it is refused.
+         */
+        bool link(std::string_view name, alpha_game_module_library_entry entry, std::string& error);
+
+        /**
+         * @brief Loads every library @p value names, in order: one linked
+         *        into the executable under that name (@ref link), else from
+         *        the first of its @ref module_library_candidates that exists.
+         *        With @p skip_missing, a library that is neither linked in
+         *        nor found is skipped with a warning (an executable that
+         *        allows missing game modules, an editor, opens a project whose
+         *        libraries another executable links in); one that is found and
+         *        cannot be loaded still fails.
          * @return false, with the library and the reason in @p error, at the
          *         first that cannot be found or loaded; the ones loaded
          *         before it stay loaded.
          */
-        bool load_project(const project& value, const std::filesystem::path& executable_directory, std::string& error);
+        bool load_project(const project& value,
+                          const std::filesystem::path& executable_directory,
+                          std::string& error,
+                          bool skip_missing = false);
 
         /**
          * @brief Withdraws every library's modules and types and closes it,
@@ -185,7 +207,8 @@ namespace app
         /**
          * @brief What a frame boundary does with reloadable libraries (the
          *        application calls it between two ticks): reloads every
-         *        library when @ref request_reload asked, and each whose file
+         *        loaded library (none linked into the executable) when
+         *        @ref request_reload asked, and each whose file
          *        changed and has stayed the same for a moment (a link
          *        finished writing it), in @p services' scenes (see
          *        @ref reload).
@@ -208,7 +231,9 @@ namespace app
          *           objects are out (@c runtime::code_left_in_image): the old
          *           build is not unloaded, and its objects are put back;
          *         - when the new build cannot be loaded or is refused: the old
-         *           build is loaded again and its objects put back.
+         *           build is loaded again and its objects put back;
+         *         - for a library linked into the executable, which has no
+         *           file to load again.
          */
         bool reload(std::size_t index, const runtime::engine_services* services, std::string& error);
 
@@ -238,6 +263,8 @@ namespace app
                           const std::filesystem::path& file,
                           library& loaded,
                           std::string& error);
+        bool adopt(library& loaded, alpha_game_module_library_entry entry, std::string& error);
+        static void log_offered(const library& offered, const std::string& origin);
         std::filesystem::path copy_of(const std::filesystem::path& source, std::string& error);
         void unload(library& loaded, bool keep_copy = false) noexcept;
 

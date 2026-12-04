@@ -242,7 +242,8 @@ namespace app
                                         "module_libraries");
         }
 #endif
-        if (std::string library_error; !libraries.load_project(*selected, platform::base_path(), library_error))
+        if (std::string library_error;
+            !libraries.load_project(*selected, platform::base_path(), library_error, m_allow_missing_modules))
         {
             LOG_ERR("Cannot start: %s", library_error.c_str());
             return EXIT_FAILURE;
