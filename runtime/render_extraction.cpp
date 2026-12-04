@@ -6,6 +6,7 @@
 #include <cstddef>
 
 #include <runtime/components/camera_component.hpp>
+#include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
@@ -28,6 +29,7 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         target.each<reflection_probe_component>([](node& owner, reflection_probe_component& probe)
                                                 { probe.extract(owner); });
         target.each<camera_component>([](node& owner, camera_component& camera) { camera.extract(owner); });
+        target.each<decal_component>([](node& owner, decal_component& decal) { decal.extract(owner); });
         target.each<mesh_component>([](node& owner, mesh_component& mesh) { mesh.extract(owner); });
         target.each<renderable_component>([](node& owner, renderable_component& drawn) { drawn.extract(owner); });
         target.each<ui_element_component>([](node& owner, ui_element_component& ui) { ui.extract(owner); });
