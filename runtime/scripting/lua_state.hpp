@@ -296,6 +296,13 @@ namespace runtime
          */
         void bind_physics(script_host::state& host);
 
+        /**
+         * @brief Registers the @c audio table: the mixer's buses (volume,
+         *        mute, level), ducking rules, snapshots and saving the bus
+         *        volumes to the user's settings, over @p host's services.
+         */
+        void bind_audio(script_host::state& host);
+
         /** @brief Registers the @c events table over @p host's listeners, and the @c engine table (@c quit). */
         void bind_events(script_host::state& host);
 

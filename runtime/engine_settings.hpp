@@ -30,8 +30,9 @@
 
 namespace core
 {
+    struct audio;
     class settings_registry;
-}
+} // namespace core
 
 namespace runtime
 {
@@ -281,6 +282,16 @@ namespace runtime
      *        options print as their own trailing `--help` block, matching the historical command-line layout).
      */
     ALPHA_API void register_engine_settings(core::settings_registry& registry, engine_settings& out);
+
+#if ALPHA_WITH_AUDIO
+    /**
+     * @brief Takes the volumes @p mixer's built-in buses have now into @p settings and writes them to the `audio`
+     *        section of the user's settings file (@ref engine_settings::settings_file), keeping the rest of the
+     *        file, so the next start resolves them as the user's own.
+     * @return false (logged) when there is no settings file or it cannot be written.
+     */
+    ALPHA_API bool save_audio_settings(engine_settings& settings, const core::audio& mixer);
+#endif
 
     /**
      * @brief Assembles the full `--help` text: the registered sections' own lines (see
