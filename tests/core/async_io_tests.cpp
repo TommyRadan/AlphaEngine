@@ -7,9 +7,12 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <core/memory_tracking.hpp>
@@ -170,4 +173,36 @@ TEST_CASE("async io: destroying the I/O thread cancels what it has not started")
     }
     CHECK(started.status() == core::io_status::done);
     CHECK((queued.status() == core::io_status::cancelled || queued.status() == core::io_status::done));
+}
+
+TEST_CASE("async io: a write creates or replaces the file on the I/O thread, and a read queued after it sees it")
+{
+    const tests::temporary_directory directory;
+    core::vfs files;
+    core::async_io io{files};
+    const std::filesystem::path target = directory.path() / "nested" / "out.txt";
+    const auto bytes_of = [](std::string_view text)
+    {
+        std::vector<std::byte> bytes(text.size());
+        std::memcpy(bytes.data(), text.data(), text.size());
+        return bytes;
+    };
+
+    core::io_ticket first = io.write({.path = target, .bytes = bytes_of("first")});
+    core::io_ticket second = io.write({.path = target, .bytes = bytes_of("second")});
+    core::io_ticket read_back = io.read({.path = target});
+    read_back.wait();
+    CHECK(first.status() == core::io_status::done);
+    CHECK(first.is_write());
+    CHECK(first.take_bytes().empty());
+    CHECK(second.status() == core::io_status::done);
+    CHECK_FALSE(read_back.is_write());
+    CHECK(text_of(read_back.take_bytes()) == "second");
+    CHECK(io.bytes_written() == 11);
+
+    // A path under a regular file cannot be created.
+    core::io_ticket blocked = io.write({.path = target / "child.txt", .bytes = bytes_of("x")});
+    blocked.wait();
+    CHECK(blocked.status() == core::io_status::failed);
+    CHECK_FALSE(blocked.error().empty());
 }
