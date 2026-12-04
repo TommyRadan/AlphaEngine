@@ -100,4 +100,54 @@ namespace runtime::animation
             }
         }
     }
+
+    void blend_clip_weights(std::span<const weighted_clip_sample> layers,
+                            std::size_t joint,
+                            std::span<const float> rest,
+                            std::size_t count,
+                            std::vector<float>& out)
+    {
+        // Below this total the layers' weights carry no usable share.
+        constexpr float weight_epsilon = 1e-6f;
+
+        out.assign(count, 0.0f);
+        std::copy_n(rest.begin(), std::min(count, rest.size()), out.begin());
+        if (layers.empty())
+        {
+            return;
+        }
+        float total = 0.0f;
+        for (const weighted_clip_sample& layer : layers)
+        {
+            total += layer.weight;
+        }
+        if (layers.size() == 1 || total <= weight_epsilon)
+        {
+            if (layers.back().clip != nullptr)
+            {
+                layers.back().clip->sample_weights(layers.back().time, joint, out);
+            }
+            return;
+        }
+        const std::vector<float> start = out;
+        std::vector<float> sampled;
+        std::fill(out.begin(), out.end(), 0.0f);
+        for (const weighted_clip_sample& layer : layers)
+        {
+            const float share = layer.weight / total;
+            if (share <= 0.0f)
+            {
+                continue;
+            }
+            sampled = start;
+            if (layer.clip != nullptr)
+            {
+                layer.clip->sample_weights(layer.time, joint, sampled);
+            }
+            for (std::size_t t = 0; t < count; ++t)
+            {
+                out[t] += sampled[t] * share;
+            }
+        }
+    }
 } // namespace runtime::animation
