@@ -25,9 +25,13 @@
  * pointing towards @p other) and @c on_trigger_enter(other) and
  * @c on_trigger_exit(other) (the trigger's node or the node overlapping
  * it) are called on an enabled behaviour after each fixed step whose
- * simulation started, kept or ended a contact of its node's body; a
- * structural change asked for from one waits for the scene's next drain,
- * as from an update. It may declare a @c properties table of defaults:
+ * simulation started, kept or ended a contact of its node's body; the
+ * animation hook @c on_animation_state(layer, state, previous) (the names
+ * of the graph's layer, the state it entered and the one it left) is
+ * called on an enabled behaviour after each fixed step in which the graph
+ * of its node's animator took a transition, once the step's animators have
+ * all advanced; a structural change asked for from one of these waits for
+ * the scene's next drain, as from an update. It may declare a @c properties table of defaults:
  * @code
  * local bob = {
  *     properties = { height = 0.5, speed = 1.0 },
@@ -266,8 +270,19 @@
  *   @c morph_target_count(), @c morph_target(name) (the 1-based index of
  *   the first target of that name, or @c nil), @c morph_weight(target)
  *   and @c set_morph_weight(target, weight), a target named by its
- *   1-based index or its name (an error for one the mesh lacks); for a
- *   rigidbody,
+ *   1-based index or its name (an error for one the mesh lacks); for an
+ *   animator, @c set_graph(reference) (plays the animation graph asset,
+ *   a @c .animgraph.json file named by its path or its GUID, over the
+ *   animator's skeleton and clips, @c nil goes back to the clips; an error
+ *   when it cannot be read or played),
+ *   @c has_graph(), @c set_float(name, v), @c set_int(name, v),
+ *   @c set_bool(name, v), @c set_trigger(name), @c reset_trigger(name),
+ *   @c parameter(name) (a boolean for a bool or trigger, else a number),
+ *   @c state(layer), @c set_state(name, layer, fade),
+ *   @c layer_weight(layer) and @c set_layer_weight(layer, w), a layer
+ *   named by its 1-based index or its name, the first when @c nil (an
+ *   error for a parameter or layer the graph lacks, or with no graph
+ *   set); for a rigidbody,
  *   @c add_force(f), @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
  *   @c wake_up() and @c is_sleeping(); for a character controller,

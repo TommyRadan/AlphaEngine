@@ -12,9 +12,10 @@
  * the engine's and a game module's alike, is reachable with no binding of
  * its own. A component handle holds its node's handle and the type, and
  * finds the component again on every use. A few types add methods the
- * reflection data cannot describe (a mesh's morph-target weights, a
- * rigidbody's forces, a character controller's walking and jumping, where
- * a joint is, an audio source's play and stop).
+ * reflection data cannot describe (a mesh's morph-target weights, an
+ * animator's animation graph and its parameters, a rigidbody's forces, a
+ * character controller's walking and jumping, where a joint is, an audio
+ * source's play and stop).
  */
 
 #define LOG_CATEGORY "script"
@@ -31,6 +32,9 @@
 #include <vector>
 
 #include <core/math/math.hpp>
+#include <runtime/animation/animation_graph.hpp>
+#include <runtime/animation/graph_instance.hpp>
+#include <runtime/components/animator_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -142,6 +146,150 @@ namespace
         raise("a morph target is named by its index or its name, not by a " + lua_type_name(target));
     }
 
+    // The graph @p self's animator plays; an error when it plays none.
+    runtime::animation::graph_instance& graph_of(const component_ref& self)
+    {
+        runtime::animation::graph_instance* graph = resolve_as<runtime::animator_component>(self).graph();
+        if (graph == nullptr)
+        {
+            raise("the animator plays no animation graph; set one with set_graph(path)");
+        }
+        return *graph;
+    }
+
+    // The parameter of @p graph a script names; an error for one the graph lacks.
+    std::size_t graph_parameter_of(const runtime::animation::graph_instance& graph, const std::string& name)
+    {
+        const std::size_t parameter = graph.find_parameter(name);
+        if (parameter == runtime::animation::no_graph_index)
+        {
+            raise("the animation graph has no parameter named '" + name + "'");
+        }
+        return parameter;
+    }
+
+    // The layer of @p graph a script names: a 1-based index or a name, the first layer when nil.
+    std::size_t graph_layer_of(const runtime::animation::graph_instance& graph, const sol::object& layer)
+    {
+        if (layer.get_type() == sol::type::lua_nil || layer.get_type() == sol::type::none)
+        {
+            return 0;
+        }
+        if (layer.get_type() == sol::type::string)
+        {
+            const std::string name = layer.as<std::string>();
+            const std::size_t index = graph.graph()->find_layer(name);
+            if (index == runtime::animation::no_graph_index)
+            {
+                raise("the animation graph has no layer named '" + name + "'");
+            }
+            return index;
+        }
+        if (layer.get_type() == sol::type::number)
+        {
+            const double index = layer.as<double>();
+            if (index >= 1.0 && index <= static_cast<double>(graph.layer_count()) && std::floor(index) == index)
+            {
+                return static_cast<std::size_t>(index) - 1;
+            }
+            raise("the animation graph has no layer at that index; its layers run from 1 to " +
+                  std::to_string(graph.layer_count()));
+        }
+        raise("a layer is named by its index or its name, not by a " + lua_type_name(layer));
+    }
+
+    // Sets parameter @p name of @p self's graph; an error for one the graph lacks.
+    void set_graph_parameter(const component_ref& self, const std::string& name, float value)
+    {
+        runtime::animation::graph_instance& graph = graph_of(self);
+        graph.set_parameter(graph_parameter_of(graph, name), value);
+    }
+
+    void bind_animator_methods(sol::table& methods, sol::state& lua)
+    {
+        using runtime::animation::parameter_type;
+
+        sol::table animator = lua.create_table();
+        animator["set_graph"] = [](const component_ref& self, const sol::optional<std::string>& path)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            if (!path)
+            {
+                component.set_graph(nullptr);
+                return;
+            }
+            const runtime::engine_services* services = runtime::services_of(self.owner.resolve());
+            std::string error;
+            auto graph = runtime::animation::load_animation_graph_reference(
+                *path, services != nullptr ? services->asset_database : nullptr, &error);
+            if (graph == nullptr)
+            {
+                raise("cannot load the animation graph " + error);
+            }
+            if (component.skeleton() == nullptr)
+            {
+                raise("the animator has no skeleton for the animation graph '" + *path + "' to pose");
+            }
+            if (!component.set_graph(std::move(graph)))
+            {
+                raise("the animator cannot play the animation graph '" + *path + "'");
+            }
+        };
+        animator["has_graph"] = [](const component_ref& self)
+        { return resolve_as<runtime::animator_component>(self).graph() != nullptr; };
+        animator["set_float"] = [](const component_ref& self, const std::string& name, float value)
+        { set_graph_parameter(self, name, value); };
+        animator["set_int"] = [](const component_ref& self, const std::string& name, double value)
+        { set_graph_parameter(self, name, static_cast<float>(value)); };
+        animator["set_bool"] = [](const component_ref& self, const std::string& name, bool value)
+        { set_graph_parameter(self, name, value ? 1.0f : 0.0f); };
+        animator["set_trigger"] = [](const component_ref& self, const std::string& name)
+        { set_graph_parameter(self, name, 1.0f); };
+        animator["reset_trigger"] = [](const component_ref& self, const std::string& name)
+        { set_graph_parameter(self, name, 0.0f); };
+        animator["parameter"] = [](const component_ref& self, const std::string& name, sol::this_state state)
+        {
+            const runtime::animation::graph_instance& graph = graph_of(self);
+            const std::size_t parameter = graph_parameter_of(graph, name);
+            const float value = graph.parameter(parameter);
+            const parameter_type type = graph.graph()->parameters[parameter].type;
+            sol::state_view lua{state};
+            if (type == parameter_type::bool_value || type == parameter_type::trigger)
+            {
+                return sol::make_object(lua, value != 0.0f);
+            }
+            return sol::make_object(lua, value);
+        };
+        animator["state"] = [](const component_ref& self, const sol::object& layer)
+        {
+            const runtime::animation::graph_instance& graph = graph_of(self);
+            return std::string{graph.state_name(graph_layer_of(graph, layer))};
+        };
+        animator["set_state"] =
+            [](const component_ref& self, const std::string& name, const sol::object& layer, sol::optional<float> fade)
+        {
+            runtime::animation::graph_instance& graph = graph_of(self);
+            const std::size_t index = graph_layer_of(graph, layer);
+            const std::size_t state = graph.graph()->find_state(index, name);
+            if (state == runtime::animation::no_graph_index)
+            {
+                raise("the animation graph's layer has no state named '" + name + "'");
+            }
+            graph.set_state(index, state, fade.value_or(0.0f));
+        };
+        animator["layer_weight"] = [](const component_ref& self, const sol::object& layer)
+        {
+            const runtime::animation::graph_instance& graph = graph_of(self);
+            return graph.status(graph_layer_of(graph, layer)).weight;
+        };
+        animator["set_layer_weight"] = [](const component_ref& self, const sol::object& layer, float weight)
+        {
+            runtime::animation::graph_instance& graph = graph_of(self);
+            graph.set_layer_weight(graph_layer_of(graph, layer), weight);
+        };
+        methods["animator"] = animator;
+    }
+
     // Methods the reflection data does not describe, by type name.
     void bind_methods(sol::state& lua)
     {
@@ -170,6 +318,8 @@ namespace
             component.set_morph_weight(morph_target_of(component, target), weight);
         };
         methods["mesh"] = mesh;
+
+        bind_animator_methods(methods, lua);
 
 #if ALPHA_WITH_PHYSICS
         sol::table rigidbody = lua.create_table();
