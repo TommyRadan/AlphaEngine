@@ -16,7 +16,7 @@ namespace assets
     {
     }
 
-    const glyph_cache_entry* glyph_cache::find(char32_t key) const
+    const glyph_cache_entry* glyph_cache::find(std::uint32_t key) const
     {
         const auto it = m_entries.find(key);
         return it == m_entries.end() ? nullptr : &it->second;
@@ -61,7 +61,7 @@ namespace assets
     }
 
     const glyph_cache_entry*
-    glyph_cache::insert(char32_t key, std::uint32_t width, std::uint32_t height, const std::uint8_t* pixels)
+    glyph_cache::insert(std::uint32_t key, std::uint32_t width, std::uint32_t height, const std::uint8_t* pixels)
     {
         if (const glyph_cache_entry* existing = find(key))
         {
