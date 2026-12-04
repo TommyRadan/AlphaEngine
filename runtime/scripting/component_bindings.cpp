@@ -13,8 +13,8 @@
  * its own. A component handle holds its node's handle and the type, and
  * finds the component again on every use. A few types add methods the
  * reflection data cannot describe (a mesh's morph-target weights, a
- * rigidbody's forces, a character controller's walking and jumping, an
- * audio source's play and stop).
+ * rigidbody's forces, a character controller's walking and jumping, where
+ * a joint is, an audio source's play and stop).
  */
 
 #define LOG_CATEGORY "script"
@@ -42,6 +42,7 @@
 #endif
 #if ALPHA_WITH_PHYSICS
 #include <runtime/components/character_controller_component.hpp>
+#include <runtime/components/joint_component.hpp>
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #endif
@@ -220,6 +221,12 @@ namespace
         agent["on_mesh"] = [](const component_ref& self)
         { return resolve_as<runtime::nav_agent_component>(self).on_mesh(); };
         methods["nav_agent"] = agent;
+        sol::table joint = lua.create_table();
+        joint["position"] = [](const component_ref& self)
+        { return resolve_as<runtime::joint_component>(self).position(); };
+        joint["is_simulated"] = [](const component_ref& self)
+        { return resolve_as<runtime::joint_component>(self).is_simulated(); };
+        methods["joint"] = joint;
 #endif
 
 #if ALPHA_WITH_AUDIO
