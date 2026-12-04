@@ -404,10 +404,28 @@ function scene:find(name) end
 local component = {}
 ---@return boolean
 function component:valid() end
--- A rigidbody component also has add_force(f), add_force_at(f, p), add_torque(t), add_impulse(i),
--- add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a character controller
--- move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); an audio source play(), stop()
--- and is_playing().
+-- A mesh component also has morph_target_count(), morph_target(name), morph_weight(target) and
+-- set_morph_weight(target, weight); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
+-- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
+-- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); an audio
+-- source play(), stop() and is_playing().
+
+--- A mesh component's morph targets (blend shapes), each named by its 1-based index or its name.
+---@class mesh: component
+local mesh = {}
+---@return integer
+function mesh:morph_target_count() end
+--- The index of the first target named name, or nil.
+---@param name string
+---@return integer?
+function mesh:morph_target(name) end
+---@param target integer|string
+---@return number
+function mesh:morph_weight(target) end
+--- Sets one target's weight (1 adds the whole target); an error for a target the mesh lacks.
+---@param target integer|string
+---@param weight number
+function mesh:set_morph_weight(target, weight) end
 
 ---@class light
 ---@field kind "ambient"|"directional"|"point"|"spot" read only
