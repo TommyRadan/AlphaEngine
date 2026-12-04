@@ -544,7 +544,8 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 # FetchContent and pinned, under the FetchContent name its declaration
 # below gives (SDL3, glm, json, vma, d3d12ma, imgui, imguizmo,
 # JoltPhysics, ktx, meshoptimizer, lua, sol2, doctest; dxc in
-# cmake/dxc.cmake, metal_cpp and spirv_cross in cmake/metal.cmake), and
+# cmake/dxc.cmake, metal_cpp and spirv_cross in cmake/metal.cmake, ogg,
+# vorbis and opus in cmake/audio_codecs.cmake), and
 # declared SYSTEM, so its headers are system headers to the engine and to
 # a game. A game that adds the engine supplies its own copy of one through
 # FetchContent itself, which keeps the first declaration of a name:
@@ -556,8 +557,9 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 #     (SDL3::SDL3-static, or SDL3::SDL3-shared with ALPHAENGINE_SHARED,
 #     glm::glm-header-only,
 #     nlohmann_json::nlohmann_json, GPUOpen::VulkanMemoryAllocator,
-#     doctest::doctest; Jolt, ktx_read and meshoptimizer as the
-#     libraries' own builds name them);
+#     doctest::doctest, Ogg::ogg, Vorbis::vorbis, Vorbis::vorbisenc,
+#     Opus::opus; Jolt, ktx_read and meshoptimizer as the libraries' own
+#     builds name them);
 #   - FETCHCONTENT_SOURCE_DIR_<NAME> (the name upper-cased) points the
 #     engine's own declaration at a local checkout, for an offline build.
 #
@@ -981,6 +983,12 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(meshoptimizer)
 set_property(DIRECTORY ${meshoptimizer_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
 target_link_libraries(alpha_assets PRIVATE meshoptimizer)
+
+# Ogg Vorbis and Opus — the audio codecs core/audio decodes and the cook
+# step encodes (see cmake/audio_codecs.cmake), only for the engine's audio.
+if(ALPHAENGINE_WITH_AUDIO)
+    include(audio_codecs)
+endif()
 
 # Lua 5.4 and sol2 — the embedded scripting behind runtime/scripting (the
 # script host and lua_behavior).
