@@ -40,6 +40,15 @@
  *   @c Gameplay.dylib, looked for beside the executable, then in the
  *   project file's directory; a name with a directory or an extension is a
  *   path, relative to the project file's directory.
+ * - @c plugin_content maps the name of each plugin the game is built with
+ *   to its content directory, relative to the project file's directory
+ *   (cmake/plugins.cmake): the engine mounts each read-only under the VFS
+ *   prefix of the plugin's name, so its files are @c <name>:/<path>
+ *   (core/vfs/vfs.hpp), and lists its assets under that prefix. Written by
+ *   alpha_add_game() into the project beside the built executable; a cooked
+ *   project has none, its plugins' content being cooked under
+ *   @c <name>/ in its content root, where the same paths read with no
+ *   mount. None when left out.
  * - @c settings holds default settings in the shape of @c settings.json.
  *   They sit between the compiled defaults and the user's settings file, so
  *   the settings file, the environment and the command line still override
@@ -62,6 +71,16 @@ namespace app
     /** @brief The file name a project directory holds its project file under. */
     inline constexpr const char* k_project_file_name = "project.json";
 
+    /** @brief The content directory of a plugin a game is built with (see the file notes). */
+    struct plugin_content_root
+    {
+        /** @brief The plugin's name, the VFS prefix its content is read under. */
+        std::string name;
+
+        /** @brief Its content directory, absolute for a project read from a file. */
+        std::filesystem::path root;
+    };
+
     /** @brief A project as read from its file, with its paths resolved. See the file notes for the fields. */
     struct project
     {
@@ -82,6 +101,9 @@ namespace app
 
         /** @brief The game module libraries to load, as the file names them, in order. */
         std::vector<std::string> module_libraries;
+
+        /** @brief The content directories of the plugins the game is built with, by name. */
+        std::vector<plugin_content_root> plugin_content;
 
         /** @brief The project's default settings as a @c settings.json document; empty for none. */
         std::string settings;

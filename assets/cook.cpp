@@ -33,7 +33,7 @@ namespace assets
 {
     namespace
     {
-        constexpr std::string_view k_cooked_directory = "cooked";
+        constexpr std::string_view k_cooked_directory = cooked_content_directory;
 
         bool write_bytes(const std::filesystem::path& path, const void* data, std::size_t size)
         {
@@ -248,10 +248,28 @@ namespace assets
         {
             engine_root = std::filesystem::absolute(options.engine_root, absolute_ec).lexically_normal();
         }
+        // The roots added beside the game's: the engine's content, of which
+        // the cook keeps what the game uses, and the plugins', kept whole.
+        struct added_root
+        {
+            std::string prefix;
+            std::filesystem::path root;
+            std::string lead;
+            bool engine{false};
+        };
+        std::vector<added_root> added_roots;
         asset_database database{source_root};
         if (!engine_root.empty())
         {
             database.add_root(std::string{engine_content_prefix}, engine_root, true);
+            added_roots.push_back(added_root{
+                std::string{engine_content_prefix}, engine_root, std::string{engine_content_prefix} + ":/", true});
+        }
+        for (const cook_plugin_root& plugin : options.plugin_roots)
+        {
+            const std::filesystem::path root = std::filesystem::absolute(plugin.root, absolute_ec).lexically_normal();
+            database.add_root(plugin.name, root, false);
+            added_roots.push_back(added_root{plugin.name, root, plugin.name + ":/", false});
         }
         database.scan();
         if (database.cooked())
@@ -271,30 +289,50 @@ namespace assets
             LOG_WRN("cook: engine assets asked for by name are not added to content that is cooked already");
         }
 
+        // The added root @p path is under, or null for the game's own (and
+        // for every asset of content cooked already).
+        const auto added_of = [&](const std::string& path) -> const added_root*
+        {
+            if (database.cooked())
+            {
+                return nullptr;
+            }
+            for (const added_root& added : added_roots)
+            {
+                if (path.starts_with(added.lead))
+                {
+                    return &added;
+                }
+            }
+            return nullptr;
+        };
+
         std::vector<asset_record> records;
         for (const asset_record& record : database.records())
         {
-            const bool engine = !database.cooked() && record.path.starts_with(lead);
-            if (engine && !engine_used.contains(record.path))
+            const added_root* from = added_of(record.path);
+            if (from != nullptr && from->engine && !engine_used.contains(record.path))
             {
                 continue;
             }
             records.push_back(record);
         }
-        // An engine asset the game overrides with its own engine/<path> is
-        // not cooked: the manifest gives it the override's cooked file, and
-        // the VFS reads the override's source by its engine:/<path>.
+        // An engine or plugin asset the game overrides with its own
+        // <prefix>/<path> is not cooked: the manifest gives it the
+        // override's cooked file, and the VFS reads the override's source
+        // by its <prefix>:/<path>.
         const auto override_of = [&](const asset_record& record) -> std::string
         {
-            if (database.cooked() || !record.path.starts_with(lead))
+            const added_root* from = added_of(record.path);
+            if (from == nullptr)
             {
                 return {};
             }
-            std::string path = std::string{engine_content_prefix} + "/" + record.path.substr(lead.size());
+            std::string path = from->prefix + "/" + record.path.substr(from->lead.size());
             return database.find(path) != nullptr ? path : std::string{};
         };
-        // An engine asset the game overrides, by its index in records and
-        // the path of the game's override.
+        // An engine or plugin asset the game overrides, by its index in
+        // records and the path of the game's override.
         struct overridden_asset
         {
             std::size_t index;
@@ -304,12 +342,14 @@ namespace assets
         for (std::size_t index = 0; index < records.size(); ++index)
         {
             asset_record& record = records[index];
-            const bool engine = !database.cooked() && record.path.starts_with(lead);
+            const added_root* from = added_of(record.path);
+            const bool engine = from != nullptr && from->engine;
+            std::vector<std::string>& kept = engine ? report.engine_assets : report.plugin_assets;
             if (std::string game_path = override_of(record); !game_path.empty())
             {
                 LOG_INF("cook: %s is overridden by the game's %s", record.path.c_str(), game_path.c_str());
                 overridden.push_back(overridden_asset{index, std::move(game_path)});
-                report.engine_assets.push_back(record.path);
+                kept.push_back(record.path);
                 continue;
             }
             const std::optional<std::filesystem::path> source_file = database.source_path(record.path);
@@ -323,8 +363,8 @@ namespace assets
                     const std::vector<std::byte> bytes =
                         texture ? cook_texture(file, label, record.settings)
                                 : cook_model(file,
-                                             engine ? engine_root : source_root,
-                                             engine ? engine_content_prefix : std::string_view{},
+                                             from != nullptr ? from->root : source_root,
+                                             from != nullptr ? std::string_view{from->prefix} : std::string_view{},
                                              label,
                                              record.settings);
                     if (bytes.empty())
@@ -344,11 +384,11 @@ namespace assets
                 }
                 else
                 {
-                    // An engine asset is copied to engine/<path>, where the
-                    // VFS reads engine:/<path> from the game's content root.
+                    // An engine or plugin asset is copied to
+                    // <prefix>/<path>, where the VFS reads <prefix>:/<path>
+                    // from the game's content root.
                     const std::string copied =
-                        engine ? std::string{engine_content_prefix} + "/" + record.path.substr(lead.size())
-                               : record.path;
+                        from != nullptr ? from->prefix + "/" + record.path.substr(from->lead.size()) : record.path;
                     if (!copy_asset(file, output_root / core::os::utf8_path(copied)))
                     {
                         report.failed.push_back(record.path);
@@ -356,9 +396,9 @@ namespace assets
                     }
                     ++report.copied;
                 }
-                if (engine)
+                if (from != nullptr)
                 {
-                    report.engine_assets.push_back(record.path);
+                    kept.push_back(record.path);
                 }
             }
             catch (const std::exception& error)
@@ -385,11 +425,13 @@ namespace assets
         {
             report.failed.emplace_back(asset_manifest_name);
         }
-        LOG_INF("cook: %zu textures, %zu models and %zu other assets (%zu of them the engine's) from %s into %s%s",
+        LOG_INF("cook: %zu textures, %zu models and %zu other assets (%zu of them the engine's, %zu the plugins') "
+                "from %s into %s%s",
                 report.textures,
                 report.models,
                 report.copied,
                 report.engine_assets.size(),
+                report.plugin_assets.size(),
                 core::os::path_to_utf8(source_root).c_str(),
                 core::os::path_to_utf8(output_root).c_str(),
                 report.ok() ? "" : " (some failed)");
@@ -429,14 +471,43 @@ namespace assets
         }
         const std::filesystem::path source_root = file.parent_path() / core::os::utf8_path(content);
 
-        const cook_report cooked = cook_content(source_root, output_directory / "content", options);
+        // The plugins' content the project names, cooked with the game's;
+        // the cooked project names none, its plugins' files being in its
+        // content root.
+        cook_options project_options = options;
+        if (const auto plugins = document.find("plugin_content"); plugins != document.end())
+        {
+            if (!plugins->is_object())
+            {
+                LOG_ERR("cook: %s: \"plugin_content\" is not an object", label.c_str());
+                return false;
+            }
+            for (const auto& [name, directory] : plugins->items())
+            {
+                if (!directory.is_string())
+                {
+                    LOG_ERR(
+                        "cook: %s: \"plugin_content\" gives the plugin %s no directory", label.c_str(), name.c_str());
+                    return false;
+                }
+                std::filesystem::path root = core::os::utf8_path(directory.get<std::string>());
+                if (root.is_relative())
+                {
+                    root = file.parent_path() / root;
+                }
+                project_options.plugin_roots.push_back(cook_plugin_root{name, root});
+            }
+            document.erase("plugin_content");
+        }
+
+        const cook_report cooked = cook_content(source_root, output_directory / "content", project_options);
         if (report != nullptr)
         {
             *report = cooked;
         }
         bool packed = true;
         document["content_root"] = "content";
-        if (options.archive)
+        if (project_options.archive)
         {
             const std::filesystem::path directory = output_directory / "content";
             const std::filesystem::path archive = output_directory / "content.apak";

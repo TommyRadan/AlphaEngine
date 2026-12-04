@@ -46,6 +46,16 @@
  * deleted from the output, so cook into a fresh directory to drop what an
  * earlier cook wrote.
  *
+ * **A plugin's content** (cmake/plugins.cmake, @ref cook_options::plugin_roots)
+ * is cooked with the game's, all of it, since a plugin's native code loads
+ * what it needs by path: its textures and models cooked as the game's are,
+ * any other asset copied to @c <name>/<path> under the output, where the VFS
+ * reads @c <name>:/<path> from the game's content root. A game asset at
+ * @c <name>/<path> overrides the plugin's, as one at @c engine/<path> does
+ * the engine's. The manifest lists the plugin's assets under their
+ * @c <name>:/ paths and GUIDs; the plugin's meta files ship with it and are
+ * never written.
+ *
  * Settings the cook does not apply yet are warned about and the asset is
  * cooked without them: a texture @c compression other than @c "none"
  * (Basis Universal / ASTC / BC encoding is a later step), and a model
@@ -74,6 +84,8 @@ namespace assets
         std::size_t copied{0};
         /** @brief The engine's assets the cook kept (counted in the three above too), in path order. */
         std::vector<std::string> engine_assets;
+        /** @brief The plugins' assets the cook kept (counted in the three above too), in path order. */
+        std::vector<std::string> plugin_assets;
         /** @brief Source paths that could not be cooked, each with its reason logged. */
         std::vector<std::string> failed;
 
@@ -82,6 +94,16 @@ namespace assets
         {
             return failed.empty();
         }
+    };
+
+    /** @brief The content directory of a plugin, cooked with the game's (see the file comment). */
+    struct cook_plugin_root
+    {
+        /** @brief The plugin's name, the prefix its assets are read under. */
+        std::string name;
+
+        /** @brief The plugin's content directory. */
+        std::filesystem::path root;
     };
 
     /** @brief How @ref cook_content and @ref cook_project cook. */
@@ -111,6 +133,13 @@ namespace assets
          *        cook.
          */
         std::vector<std::string> engine_assets;
+
+        /**
+         * @brief The plugins whose content is cooked with the game's, each
+         *        whole. @ref cook_project adds those the project's
+         *        @c plugin_content names (app/project.hpp).
+         */
+        std::vector<cook_plugin_root> plugin_roots;
     };
 
     /**
@@ -137,8 +166,11 @@ namespace assets
      *        packed into @c <output>/content.apak and the directory removed,
      *        and @c content_root names the archive.
      *
-     * Reads only the project's @c content_root (relative to the project
-     * file, @c "content" by default); every other key is copied as it is.
+     * Reads the project's @c content_root (relative to the project file,
+     * @c "content" by default) and @c plugin_content (app/project.hpp),
+     * whose plugins' content it cooks with the game's (relative paths taken
+     * from the project file's directory, too) and which the written project
+     * leaves out; every other key is copied as it is.
      * False, with the reason logged, when the project cannot be read or an
      * asset failed to cook; @p report, when given, receives what the cook
      * did.

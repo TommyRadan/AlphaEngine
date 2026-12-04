@@ -11,8 +11,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <assets/engine_content.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
 
 namespace app
 {
@@ -25,8 +27,15 @@ namespace app
         constexpr std::int64_t k_version = 1;
 
         // The keys a version 1 project file may hold.
-        constexpr const char* k_known_keys[] = {
-            "format", "version", "name", "content_root", "startup_scene", "modules", "module_libraries", "settings"};
+        constexpr const char* k_known_keys[] = {"format",
+                                                "version",
+                                                "name",
+                                                "content_root",
+                                                "startup_scene",
+                                                "modules",
+                                                "module_libraries",
+                                                "plugin_content",
+                                                "settings"};
 
         // The project file @p path names: the path itself, or the project file
         // inside it when it is a directory.
@@ -179,6 +188,33 @@ namespace app
                     continue;
                 }
                 result.module_libraries.push_back(std::move(name));
+            }
+        }
+
+        if (const auto plugins = document.find("plugin_content"); plugins != document.end())
+        {
+            if (!plugins->is_object())
+            {
+                return fail("\"plugin_content\" is not an object");
+            }
+            for (const auto& [plugin, directory] : plugins->items())
+            {
+                if (!core::vfs::valid_prefix(plugin) || assets::reserved_content_prefix(plugin))
+                {
+                    return fail("\"plugin_content\" names the plugin \"" + plugin +
+                                "\", which is not a plugin name (a lowercase identifier of two or more characters, "
+                                "and not a prefix the engine keeps: engine, cooked)");
+                }
+                if (!directory.is_string() || directory.get<std::string>().empty())
+                {
+                    return fail("\"plugin_content\" gives the plugin \"" + plugin + "\" no directory");
+                }
+                std::filesystem::path plugin_root = core::os::utf8_path(directory.get<std::string>());
+                if (plugin_root.is_relative())
+                {
+                    plugin_root = file.parent_path() / plugin_root;
+                }
+                result.plugin_content.push_back(plugin_content_root{plugin, plugin_root.lexically_normal()});
             }
         }
 

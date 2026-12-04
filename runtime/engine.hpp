@@ -14,8 +14,11 @@
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <alpha/config.hpp>
@@ -200,6 +203,19 @@ namespace runtime
         /** @brief The project set with @ref set_project; a default @c project_info until then. */
         const project_info& project() const noexcept;
 
+        /**
+         * @brief Has @ref init mount the content directory @p root of the
+         *        plugin @p name read-only under the VFS prefix @p name (its
+         *        files read as @c <name>:/<path>, and a file at
+         *        @c <name>/<path> in the content root overrides one) and
+         *        list its assets in the asset database under that prefix,
+         *        as it does the engine's own content. Call before
+         *        @ref init; the application adds the project's
+         *        (@c app::project::plugin_content). Its meta files ship with
+         *        the plugin and are never written.
+         */
+        void add_plugin_content(std::string name, std::filesystem::path root);
+
         // Subsystems. Owned as unique_ptr so lifetime mirrors the
         // engine's own lifetime, in the order they are declared here.
         std::unique_ptr<engine_settings> settings;
@@ -266,6 +282,9 @@ namespace runtime
         // Writes the screenshot and the per-frame statistics the diagnostics
         // settings ask for (see frame_capture).
         std::unique_ptr<runtime::frame_capture> m_capture;
+        // The plugins' content directories, by plugin name, which init
+        // mounts (see add_plugin_content).
+        std::vector<std::pair<std::string, std::filesystem::path>> m_plugin_content;
         // The tools the executable added (see add_tool), and what the
         // engine offers them; the context is made by init, when there are
         // tools.
