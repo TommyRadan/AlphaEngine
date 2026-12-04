@@ -54,6 +54,7 @@ add_subdirectory(components)
 # The optional features (cmake/features.cmake).
 if(ALPHAENGINE_WITH_PHYSICS)
     add_subdirectory(physics)
+    add_subdirectory(navigation)
 endif()
 if(ALPHAENGINE_WITH_SCRIPTING)
     add_subdirectory(scripting)

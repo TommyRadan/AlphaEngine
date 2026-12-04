@@ -1,0 +1,945 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#define LOG_CATEGORY "navigation"
+
+#include <runtime/navigation/navigation_world.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cfloat>
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+
+#include <DetourAlloc.h>
+#include <DetourCommon.h>
+#include <DetourCrowd.h>
+#include <DetourNavMesh.h>
+#include <DetourNavMeshQuery.h>
+
+#include <core/log.hpp>
+#include <core/math/mat4.hpp>
+#include <core/math/vec4.hpp>
+#include <rendering_engine/debug_draw/debug_draw.hpp>
+#include <runtime/components/character_controller_component.hpp>
+#include <runtime/components/collider_component.hpp>
+#include <runtime/components/drawn_bounds.hpp>
+#include <runtime/components/nav_agent_component.hpp>
+#include <runtime/components/nav_link_component.hpp>
+#include <runtime/components/rigidbody_component.hpp>
+#include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+
+namespace runtime::navigation
+{
+    namespace
+    {
+        namespace math = core::math;
+        using assets::navmesh::from_recast;
+        using assets::navmesh::to_recast;
+
+        // The polygons every query walks: all of them.
+        constexpr unsigned short k_all_flags = 0xffff;
+        // The most polygons of a path, and the most points of its straight
+        // version.
+        constexpr int k_max_path_polys = 512;
+        constexpr int k_max_query_nodes = 4096;
+        // Sides of the prism a sphere or a capsule is built as.
+        constexpr int k_round_sides = 8;
+
+        struct navmesh_deleter
+        {
+            void operator()(dtNavMesh* mesh) const noexcept
+            {
+                dtFreeNavMesh(mesh);
+            }
+        };
+        struct query_deleter
+        {
+            void operator()(dtNavMeshQuery* query) const noexcept
+            {
+                dtFreeNavMeshQuery(query);
+            }
+        };
+        struct crowd_deleter
+        {
+            void operator()(dtCrowd* crowd) const noexcept
+            {
+                dtFreeCrowd(crowd);
+            }
+        };
+
+        math::vec3 transform_point(const math::mat4& matrix, const math::vec3& point)
+        {
+            const math::vec4 moved = matrix * math::vec4{point, 1.0f};
+            return math::vec3{moved.x, moved.y, moved.z};
+        }
+
+        // The box of @p half_extents around @p center, in @p matrix's space,
+        // as twelve triangles facing out.
+        void add_box(assets::navmesh::input_geometry& geometry,
+                     const math::mat4& matrix,
+                     const math::vec3& center,
+                     const math::vec3& half_extents)
+        {
+            std::array<math::vec3, 8> corners{};
+            for (int i = 0; i < 8; ++i)
+            {
+                const math::vec3 sign{
+                    (i & 1) != 0 ? 1.0f : -1.0f, (i & 2) != 0 ? 1.0f : -1.0f, (i & 4) != 0 ? 1.0f : -1.0f};
+                corners[static_cast<std::size_t>(i)] = transform_point(
+                    matrix,
+                    center + math::vec3{sign.x * half_extents.x, sign.y * half_extents.y, sign.z * half_extents.z});
+            }
+            // Each face as four corners, counter-clockwise seen from outside.
+            static constexpr std::array<std::array<int, 4>, 6> faces = {{
+                {0, 2, 3, 1}, // -Z
+                {4, 5, 7, 6}, // +Z
+                {0, 1, 5, 4}, // -Y
+                {2, 6, 7, 3}, // +Y
+                {0, 4, 6, 2}, // -X
+                {1, 3, 7, 5}, // +X
+            }};
+            for (const std::array<int, 4>& face : faces)
+            {
+                const auto at = [&](int index)
+                { return corners[static_cast<std::size_t>(face[static_cast<std::size_t>(index)])]; };
+                geometry.add_triangle(at(0), at(1), at(2));
+                geometry.add_triangle(at(0), at(2), at(3));
+            }
+        }
+
+        // A prism of @p radius about @p center's vertical axis, from
+        // @p half_height below it to as far above, in @p matrix's space.
+        void add_prism(assets::navmesh::input_geometry& geometry,
+                       const math::mat4& matrix,
+                       const math::vec3& center,
+                       float radius,
+                       float half_height)
+        {
+            std::array<math::vec3, k_round_sides> bottom{};
+            std::array<math::vec3, k_round_sides> top{};
+            for (int i = 0; i < k_round_sides; ++i)
+            {
+                const float angle = 6.28318530718f * static_cast<float>(i) / static_cast<float>(k_round_sides);
+                const math::vec3 offset{radius * std::cos(angle), radius * std::sin(angle), 0.0f};
+                bottom[static_cast<std::size_t>(i)] =
+                    transform_point(matrix, center + offset - math::vec3{0.0f, 0.0f, half_height});
+                top[static_cast<std::size_t>(i)] =
+                    transform_point(matrix, center + offset + math::vec3{0.0f, 0.0f, half_height});
+            }
+            const math::vec3 top_center = transform_point(matrix, center + math::vec3{0.0f, 0.0f, half_height});
+            const math::vec3 bottom_center = transform_point(matrix, center - math::vec3{0.0f, 0.0f, half_height});
+            for (std::size_t i = 0; i < k_round_sides; ++i)
+            {
+                const std::size_t next = (i + 1) % k_round_sides;
+                geometry.add_triangle(top_center, top[i], top[next]);
+                geometry.add_triangle(bottom_center, bottom[next], bottom[i]);
+                geometry.add_triangle(bottom[i], bottom[next], top[next]);
+                geometry.add_triangle(bottom[i], top[next], top[i]);
+            }
+        }
+
+        // Whether @p owner's collider counts for the mesh: not a trigger, on
+        // an effectively active node that nothing moves on its own.
+        bool counts(node& owner, const collider_component& collider)
+        {
+            if (!owner.is_effective_active() || owner.is_destroy_pending() || collider.is_trigger())
+            {
+                return false;
+            }
+            if (const rigidbody_component* body = owner.get_component<rigidbody_component>();
+                body != nullptr && body->type() == physics::body_type::dynamic_body)
+            {
+                return false;
+            }
+            return !owner.has_component<character_controller_component>() &&
+                   !owner.has_component<nav_agent_component>();
+        }
+
+        // Adds @p owner's collider to @p geometry as triangles (see the file notes).
+        void add_collider(assets::navmesh::input_geometry& geometry, node& owner, const collider_component& collider)
+        {
+            const physics::collider_settings settings = collider.settings();
+            math::vec3 center = settings.center;
+            math::vec3 half_extents = settings.half_extents;
+            float radius = settings.radius;
+            float half_height = settings.half_height;
+            physics::collider_shape shape = settings.shape;
+            const std::optional<math::aabb> bounds =
+                settings.fit_to_mesh ? runtime::drawn_bounds(owner) : std::optional<math::aabb>{};
+            if (bounds.has_value())
+            {
+                const math::vec3 extents = bounds->extents();
+                center = bounds->center();
+                half_extents = extents;
+                radius = std::max(extents.x, extents.y);
+                half_height = std::max(extents.z - radius, 0.0f);
+                if (shape == physics::collider_shape::sphere)
+                {
+                    radius = std::max({extents.x, extents.y, extents.z});
+                }
+                if (shape == physics::collider_shape::convex_hull)
+                {
+                    shape = physics::collider_shape::box;
+                }
+            }
+            else if (shape == physics::collider_shape::convex_hull && !settings.points.empty())
+            {
+                math::vec3 low = settings.points.front();
+                math::vec3 high = low;
+                for (const math::vec3& point : settings.points)
+                {
+                    low = math::vec3{std::min(low.x, point.x), std::min(low.y, point.y), std::min(low.z, point.z)};
+                    high = math::vec3{std::max(high.x, point.x), std::max(high.y, point.y), std::max(high.z, point.z)};
+                }
+                center = (low + high) * 0.5f;
+                half_extents = (high - low) * 0.5f;
+            }
+            const math::mat4 matrix = owner.world_matrix();
+            switch (shape)
+            {
+            case physics::collider_shape::box:
+            case physics::collider_shape::convex_hull:
+                add_box(geometry, matrix, center, half_extents);
+                break;
+            case physics::collider_shape::sphere:
+                add_prism(geometry, matrix, center, radius, radius);
+                break;
+            case physics::collider_shape::capsule:
+                add_prism(geometry, matrix, center, radius, half_height + radius);
+                break;
+            }
+        }
+
+        // A hash of the floats in @p values.
+        std::uint64_t hash_floats(const float* values, std::size_t count, std::uint64_t seed)
+        {
+            std::uint64_t hash = seed;
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                std::uint32_t bits = 0;
+                std::memcpy(&bits, &values[i], sizeof(bits));
+                hash = (hash ^ bits) * 1099511628211ull;
+            }
+            return hash;
+        }
+
+        // One thing the mesh is built from, as an update found it.
+        struct source_record
+        {
+            math::aabb bounds{};
+            std::uint64_t hash{0};
+        };
+
+        using source_key = std::pair<std::uint32_t, std::uint32_t>;
+
+        math::aabb grow(const math::aabb& box, float by)
+        {
+            const math::vec3 margin{by, by, by};
+            return math::aabb{box.min - margin, box.max + margin};
+        }
+
+        bool inside(const math::aabb& outer, const math::aabb& inner)
+        {
+            return inner.min.x >= outer.min.x && inner.min.y >= outer.min.y && inner.min.z >= outer.min.z &&
+                   inner.max.x <= outer.max.x && inner.max.y <= outer.max.y && inner.max.z <= outer.max.z;
+        }
+    } // namespace
+
+    struct world::impl
+    {
+        scene* source{nullptr};
+        assets::navmesh::build_settings settings;
+        bool build_requested{false};
+        std::unique_ptr<dtNavMesh, navmesh_deleter> mesh;
+        std::unique_ptr<dtNavMeshQuery, query_deleter> query;
+        std::unique_ptr<dtCrowd, crowd_deleter> crowd;
+        assets::navmesh::tiling layout;
+        std::map<source_key, source_record> sources;
+        std::set<std::pair<int, int>> dirty_tiles;
+        std::uint64_t tiles_built{0};
+        std::vector<agent_state*> agents;
+        bool debug_draw{false};
+        dtQueryFilter filter;
+
+        impl()
+        {
+            filter.setIncludeFlags(k_all_flags);
+            filter.setExcludeFlags(0);
+        }
+
+        std::array<float, 3> extents() const
+        {
+            const float horizontal = std::max(2.0f, settings.agent_radius * 4.0f);
+            return {horizontal, std::max(2.0f, settings.agent_height * 2.0f), horizontal};
+        }
+
+        // The source's triangles and links now, and a record of each
+        // collider and link, by node.
+        assets::navmesh::input_geometry collect(std::map<source_key, source_record>& records)
+        {
+            assets::navmesh::input_geometry geometry;
+            if (source == nullptr)
+            {
+                return geometry;
+            }
+            source->each<collider_component>(
+                [&](node& owner, collider_component& collider)
+                {
+                    if (!counts(owner, collider))
+                    {
+                        return;
+                    }
+                    const std::size_t first = geometry.vertices.size();
+                    add_collider(geometry, owner, collider);
+                    source_record record;
+                    record.bounds = math::aabb{geometry.vertices[first], geometry.vertices[first]};
+                    for (std::size_t i = first; i < geometry.vertices.size(); ++i)
+                    {
+                        record.bounds = math::merge(record.bounds, geometry.vertices[i]);
+                    }
+                    record.hash = hash_floats(
+                        &geometry.vertices[first].x, (geometry.vertices.size() - first) * 3, 14695981039346656037ull);
+                    const node_handle handle = owner.handle();
+                    records[{handle.slot, handle.generation}] = record;
+                });
+            source->each<nav_link_component>(
+                [&](node& owner, nav_link_component& link)
+                {
+                    if (!owner.is_effective_active() || owner.is_destroy_pending())
+                    {
+                        return;
+                    }
+                    assets::navmesh::off_mesh_link made;
+                    made.start = owner.world_position();
+                    made.end = transform_point(owner.world_matrix(), link.end);
+                    made.radius = link.radius;
+                    made.bidirectional = link.bidirectional;
+                    geometry.links.push_back(made);
+                    source_record record;
+                    record.bounds = math::merge(math::aabb{made.start, made.start}, made.end);
+                    const std::array<float, 8> values = {made.start.x,
+                                                         made.start.y,
+                                                         made.start.z,
+                                                         made.end.x,
+                                                         made.end.y,
+                                                         made.end.z,
+                                                         made.radius,
+                                                         made.bidirectional ? 1.0f : 0.0f};
+                    record.hash = hash_floats(values.data(), values.size(), 1469598103934665603ull);
+                    const node_handle handle = owner.handle();
+                    // A link's key is apart from a collider's on the same node.
+                    records[{handle.slot, handle.generation | 0x80000000u}] = record;
+                });
+            return geometry;
+        }
+
+        bool add_tile(const std::vector<std::byte>& data)
+        {
+            if (data.empty())
+            {
+                return false;
+            }
+            auto* copy = static_cast<unsigned char*>(dtAlloc(static_cast<int>(data.size()), DT_ALLOC_PERM));
+            if (copy == nullptr)
+            {
+                return false;
+            }
+            std::memcpy(copy, data.data(), data.size());
+            if (dtStatusFailed(mesh->addTile(copy, static_cast<int>(data.size()), DT_TILE_FREE_DATA, 0, nullptr)))
+            {
+                dtFree(copy);
+                return false;
+            }
+            return true;
+        }
+
+        void build_tile(const assets::navmesh::input_geometry& geometry, int x, int z)
+        {
+            const dtTileRef existing = mesh->getTileRefAt(x, z, 0);
+            if (existing != 0)
+            {
+                mesh->removeTile(existing, nullptr, nullptr);
+            }
+            std::string error;
+            const std::vector<std::byte> data =
+                assets::navmesh::build_tile(geometry, settings, layout, assets::navmesh::tile_coordinate{x, z}, &error);
+            if (!error.empty())
+            {
+                LOG_WRN("navigation: tile (%d, %d) was not built: %s", x, z, error.c_str());
+            }
+            add_tile(data);
+            ++tiles_built;
+        }
+
+        void leave_crowd()
+        {
+            for (agent_state* agent : agents)
+            {
+                agent->crowd_index = -1;
+            }
+        }
+
+        bool build_all()
+        {
+            build_requested = false;
+            dirty_tiles.clear();
+            leave_crowd();
+            crowd.reset();
+            query.reset();
+            mesh.reset();
+            sources.clear();
+            if (source == nullptr)
+            {
+                return false;
+            }
+            const assets::navmesh::input_geometry geometry = collect(sources);
+            if (geometry.empty())
+            {
+                LOG_WRN("navigation: the scene has no colliders to build a navigation mesh from");
+                return false;
+            }
+            layout = assets::navmesh::plan_tiles(geometry.bounds(), settings);
+            dtNavMeshParams params{};
+            std::memcpy(params.orig, layout.origin.data(), sizeof(params.orig));
+            params.tileWidth = layout.tile_width;
+            params.tileHeight = layout.tile_width;
+            params.maxTiles = layout.max_tiles;
+            params.maxPolys = layout.max_polys_per_tile;
+            mesh.reset(dtAllocNavMesh());
+            if (!mesh || dtStatusFailed(mesh->init(&params)))
+            {
+                LOG_ERR("navigation: could not make a navigation mesh of %d tiles", layout.max_tiles);
+                mesh.reset();
+                return false;
+            }
+            for (int z = 0; z < layout.tiles_z; ++z)
+            {
+                for (int x = 0; x < layout.tiles_x; ++x)
+                {
+                    build_tile(geometry, x, z);
+                }
+            }
+            query.reset(dtAllocNavMeshQuery());
+            crowd.reset(dtAllocCrowd());
+            if (!query || dtStatusFailed(query->init(mesh.get(), k_max_query_nodes)) || !crowd ||
+                !crowd->init(max_agents, std::max(settings.agent_radius * 3.0f, 2.0f), mesh.get()))
+            {
+                LOG_ERR("navigation: could not make the mesh's query or crowd");
+                crowd.reset();
+                query.reset();
+                mesh.reset();
+                return false;
+            }
+            LOG_INF("navigation: built a mesh of %d x %d tiles (%zu triangles, %zu links)",
+                    layout.tiles_x,
+                    layout.tiles_z,
+                    geometry.indices.size() / 3,
+                    geometry.links.size());
+            return true;
+        }
+
+        // Marks the tiles that @p box touches, grown by what reaches past a
+        // tile's edge into it, for building again.
+        void mark(const math::aabb& box)
+        {
+            const float reach = settings.agent_radius + settings.cell_size * 4.0f;
+            for (const assets::navmesh::tile_coordinate& tile :
+                 assets::navmesh::tiles_touching(layout, grow(box, reach)))
+            {
+                dirty_tiles.insert({tile.x, tile.z});
+            }
+        }
+
+        // Finds what changed since the last update and builds the tiles it
+        // touched again, a budget at a time; true when a tile was built.
+        bool refresh()
+        {
+            std::map<source_key, source_record> now;
+            const assets::navmesh::input_geometry geometry = collect(now);
+            for (const auto& [key, record] : now)
+            {
+                const auto before = sources.find(key);
+                if (before == sources.end())
+                {
+                    mark(record.bounds);
+                }
+                else if (before->second.hash != record.hash)
+                {
+                    mark(before->second.bounds);
+                    mark(record.bounds);
+                }
+                if (!inside(layout.bounds, record.bounds) &&
+                    (before == sources.end() || before->second.hash != record.hash))
+                {
+                    // Outside the tiles planned: plan them again.
+                    build_requested = true;
+                }
+            }
+            for (const auto& [key, record] : sources)
+            {
+                if (!now.contains(key))
+                {
+                    mark(record.bounds);
+                }
+            }
+            sources = std::move(now);
+            if (build_requested)
+            {
+                return build_all();
+            }
+            int budget = max_tile_rebuilds_per_update;
+            bool built = false;
+            while (!dirty_tiles.empty() && budget-- > 0)
+            {
+                const auto [x, z] = *dirty_tiles.begin();
+                dirty_tiles.erase(dirty_tiles.begin());
+                build_tile(geometry, x, z);
+                built = true;
+            }
+            return built;
+        }
+
+        bool snap(const math::vec3& point, dtPolyRef& ref, std::array<float, 3>& snapped) const
+        {
+            if (!query)
+            {
+                return false;
+            }
+            const std::array<float, 3> center = to_recast(point);
+            const std::array<float, 3> half = extents();
+            ref = 0;
+            return dtStatusSucceed(query->findNearestPoly(center.data(), half.data(), &filter, &ref, snapped.data())) &&
+                   ref != 0;
+        }
+
+        dtCrowdAgentParams params_of(const agent_state& agent) const
+        {
+            dtCrowdAgentParams params{};
+            params.radius = agent.settings.radius;
+            params.height = agent.settings.height;
+            params.maxAcceleration = agent.settings.max_acceleration;
+            params.maxSpeed = agent.settings.max_speed;
+            params.collisionQueryRange = agent.settings.radius * 12.0f;
+            params.pathOptimizationRange = agent.settings.radius * 30.0f;
+            params.updateFlags = DT_CROWD_ANTICIPATE_TURNS | DT_CROWD_OPTIMIZE_VIS | DT_CROWD_OPTIMIZE_TOPO;
+            if (agent.settings.avoid_others)
+            {
+                params.updateFlags |= DT_CROWD_OBSTACLE_AVOIDANCE | DT_CROWD_SEPARATION;
+            }
+            params.obstacleAvoidanceType = 0;
+            params.separationWeight = 2.0f;
+            return params;
+        }
+
+        void request_target(agent_state& agent)
+        {
+            agent.destination_dirty = false;
+            agent.arrived = false;
+            if (agent.crowd_index < 0)
+            {
+                return;
+            }
+            if (!agent.has_destination)
+            {
+                crowd->resetMoveTarget(agent.crowd_index);
+                return;
+            }
+            dtPolyRef ref = 0;
+            std::array<float, 3> target{};
+            if (snap(agent.destination, ref, target))
+            {
+                crowd->requestMoveTarget(agent.crowd_index, ref, target.data());
+            }
+            else
+            {
+                LOG_DBG("navigation: an agent's destination is off the mesh");
+                crowd->resetMoveTarget(agent.crowd_index);
+            }
+        }
+
+        void step_agents(float delta_seconds, bool replan)
+        {
+            if (!crowd)
+            {
+                return;
+            }
+            for (agent_state* agent : agents)
+            {
+                node* owner = agent->owner.get();
+                const bool wanted = owner != nullptr && agent->active;
+                if (!wanted && agent->crowd_index >= 0)
+                {
+                    crowd->removeAgent(agent->crowd_index);
+                    agent->crowd_index = -1;
+                    continue;
+                }
+                if (wanted && agent->crowd_index < 0)
+                {
+                    dtPolyRef ref = 0;
+                    std::array<float, 3> start{};
+                    if (!snap(owner->world_position(), ref, start))
+                    {
+                        continue;
+                    }
+                    const dtCrowdAgentParams params = params_of(*agent);
+                    agent->crowd_index = crowd->addAgent(start.data(), &params);
+                    agent->settings_dirty = false;
+                    if (agent->crowd_index >= 0)
+                    {
+                        request_target(*agent);
+                    }
+                    continue;
+                }
+                if (agent->crowd_index < 0)
+                {
+                    continue;
+                }
+                if (agent->settings_dirty)
+                {
+                    const dtCrowdAgentParams params = params_of(*agent);
+                    crowd->updateAgentParameters(agent->crowd_index, &params);
+                    agent->settings_dirty = false;
+                }
+                if (agent->destination_dirty || (replan && agent->has_destination && !agent->arrived))
+                {
+                    request_target(*agent);
+                }
+            }
+            if (delta_seconds > 0.0f)
+            {
+                crowd->update(delta_seconds, nullptr);
+            }
+            for (agent_state* agent : agents)
+            {
+                node* owner = agent->owner.get();
+                if (owner == nullptr || agent->crowd_index < 0)
+                {
+                    continue;
+                }
+                const dtCrowdAgent* crowd_agent = crowd->getAgent(agent->crowd_index);
+                if (crowd_agent == nullptr || !crowd_agent->active)
+                {
+                    continue;
+                }
+                const math::vec3 position = from_recast(crowd_agent->npos);
+                agent->velocity = from_recast(crowd_agent->vel);
+                owner->set_world_position(position);
+                if (agent->has_destination && !agent->arrived)
+                {
+                    const math::vec3 to = agent->destination - position;
+                    if (to.x * to.x + to.y * to.y <= agent->settings.radius * agent->settings.radius)
+                    {
+                        agent->arrived = true;
+                        agent->velocity = math::vec3{};
+                        crowd->resetMoveTarget(agent->crowd_index);
+                    }
+                }
+            }
+        }
+    };
+
+    world::world() : m_impl{std::make_unique<impl>()} {}
+
+    world::~world()
+    {
+        for (agent_state* agent : m_impl->agents)
+        {
+            agent->attached = nullptr;
+            agent->crowd_index = -1;
+        }
+    }
+
+    void world::set_source(scene& source, const assets::navmesh::build_settings& settings)
+    {
+        if (m_impl->source != nullptr && m_impl->source != &source)
+        {
+            LOG_WRN("navigation: a second scene asks for a navigation mesh; it replaces the first");
+        }
+        m_impl->source = &source;
+        m_impl->settings = settings;
+        m_impl->build_requested = true;
+    }
+
+    void world::clear_source(const scene& source)
+    {
+        if (m_impl->source != &source)
+        {
+            return;
+        }
+        m_impl->leave_crowd();
+        m_impl->crowd.reset();
+        m_impl->query.reset();
+        m_impl->mesh.reset();
+        m_impl->sources.clear();
+        m_impl->dirty_tiles.clear();
+        m_impl->source = nullptr;
+        m_impl->build_requested = false;
+    }
+
+    scene* world::source() const noexcept
+    {
+        return m_impl->source;
+    }
+
+    const assets::navmesh::build_settings& world::settings() const noexcept
+    {
+        return m_impl->settings;
+    }
+
+    bool world::ready() const noexcept
+    {
+        return m_impl->mesh != nullptr;
+    }
+
+    bool world::rebuild()
+    {
+        return m_impl->build_all();
+    }
+
+    void world::update(float delta_seconds)
+    {
+        impl& self = *m_impl;
+        bool replan = false;
+        if (self.build_requested)
+        {
+            replan = self.build_all();
+        }
+        else if (self.mesh)
+        {
+            replan = self.refresh();
+        }
+        self.step_agents(delta_seconds, replan);
+    }
+
+    std::vector<core::math::vec3> world::find_path(const core::math::vec3& from, const core::math::vec3& to) const
+    {
+        const impl& self = *m_impl;
+        std::vector<core::math::vec3> points;
+        dtPolyRef start_ref = 0;
+        dtPolyRef end_ref = 0;
+        std::array<float, 3> start{};
+        std::array<float, 3> end{};
+        if (!self.snap(from, start_ref, start) || !self.snap(to, end_ref, end))
+        {
+            return points;
+        }
+        std::array<dtPolyRef, k_max_path_polys> polys{};
+        int poly_count = 0;
+        if (dtStatusFailed(self.query->findPath(start_ref,
+                                                end_ref,
+                                                start.data(),
+                                                end.data(),
+                                                &self.filter,
+                                                polys.data(),
+                                                &poly_count,
+                                                k_max_path_polys)) ||
+            poly_count == 0)
+        {
+            return points;
+        }
+        std::array<float, 3> goal = end;
+        if (polys[static_cast<std::size_t>(poly_count - 1)] != end_ref)
+        {
+            self.query->closestPointOnPoly(
+                polys[static_cast<std::size_t>(poly_count - 1)], end.data(), goal.data(), nullptr);
+        }
+        std::array<float, k_max_path_polys * 3> straight{};
+        std::array<unsigned char, k_max_path_polys> flags{};
+        std::array<dtPolyRef, k_max_path_polys> refs{};
+        int straight_count = 0;
+        if (dtStatusFailed(self.query->findStraightPath(start.data(),
+                                                        goal.data(),
+                                                        polys.data(),
+                                                        poly_count,
+                                                        straight.data(),
+                                                        flags.data(),
+                                                        refs.data(),
+                                                        &straight_count,
+                                                        k_max_path_polys,
+                                                        0)))
+        {
+            return points;
+        }
+        for (int i = 0; i < straight_count; ++i)
+        {
+            points.push_back(from_recast(&straight[static_cast<std::size_t>(i) * 3]));
+        }
+        return points;
+    }
+
+    std::optional<core::math::vec3> world::nearest_point(const core::math::vec3& point) const
+    {
+        dtPolyRef ref = 0;
+        std::array<float, 3> snapped{};
+        if (!m_impl->snap(point, ref, snapped))
+        {
+            return std::nullopt;
+        }
+        return from_recast(snapped.data());
+    }
+
+    std::optional<core::math::vec3> world::raycast(const core::math::vec3& from, const core::math::vec3& to) const
+    {
+        const impl& self = *m_impl;
+        dtPolyRef start_ref = 0;
+        std::array<float, 3> start{};
+        if (!self.snap(from, start_ref, start))
+        {
+            return std::nullopt;
+        }
+        const std::array<float, 3> end = to_recast(to);
+        float hit = 0.0f;
+        std::array<float, 3> normal{};
+        std::array<dtPolyRef, k_max_path_polys> path{};
+        int path_count = 0;
+        if (dtStatusFailed(self.query->raycast(start_ref,
+                                               start.data(),
+                                               end.data(),
+                                               &self.filter,
+                                               &hit,
+                                               normal.data(),
+                                               path.data(),
+                                               &path_count,
+                                               k_max_path_polys)) ||
+            hit >= 1.0f)
+        {
+            return std::nullopt;
+        }
+        std::array<float, 3> point{};
+        dtVlerp(point.data(), start.data(), end.data(), hit);
+        return from_recast(point.data());
+    }
+
+    core::math::vec3 world::query_extents() const noexcept
+    {
+        const std::array<float, 3> half = m_impl->extents();
+        return core::math::vec3{half[0], half[2], half[1]};
+    }
+
+    std::size_t world::tile_count() const noexcept
+    {
+        if (!m_impl->mesh)
+        {
+            return 0;
+        }
+        std::size_t count = 0;
+        const dtNavMesh& mesh = *m_impl->mesh;
+        for (int i = 0; i < mesh.getMaxTiles(); ++i)
+        {
+            const dtMeshTile* tile = mesh.getTile(i);
+            if (tile != nullptr && tile->header != nullptr)
+            {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    std::uint64_t world::tiles_built() const noexcept
+    {
+        return m_impl->tiles_built;
+    }
+
+    void world::set_debug_draw(bool enabled) noexcept
+    {
+        m_impl->debug_draw = enabled;
+    }
+
+    bool world::debug_draw() const noexcept
+    {
+        return m_impl->debug_draw;
+    }
+
+    void world::draw_debug() const
+    {
+        if constexpr (rendering_engine::debug_draw::enabled)
+        {
+            draw_mesh();
+        }
+    }
+
+    void world::draw_mesh() const
+    {
+        const impl& self = *m_impl;
+        if (!self.debug_draw || !self.mesh || self.source == nullptr || self.source->world() == nullptr)
+        {
+            return;
+        }
+        rendering_engine::render_world& target = *self.source->world();
+        const math::vec3 edge_color{0.1f, 0.8f, 0.3f};
+        const math::vec3 link_color{0.9f, 0.6f, 0.1f};
+        const math::vec3 path_color{0.2f, 0.6f, 1.0f};
+        // Lifted off the ground a little so the edges are not hidden in it.
+        const math::vec3 lift{0.0f, 0.0f, 0.05f};
+        const dtNavMesh& mesh = *self.mesh;
+        for (int i = 0; i < mesh.getMaxTiles(); ++i)
+        {
+            const dtMeshTile* tile = mesh.getTile(i);
+            if (tile == nullptr || tile->header == nullptr)
+            {
+                continue;
+            }
+            for (int p = 0; p < tile->header->polyCount; ++p)
+            {
+                const dtPoly& poly = tile->polys[p];
+                if (poly.getType() == DT_POLYTYPE_OFFMESH_CONNECTION)
+                {
+                    rendering_engine::debug_draw::line(target,
+                                                       from_recast(&tile->verts[poly.verts[0] * 3]) + lift,
+                                                       from_recast(&tile->verts[poly.verts[1] * 3]) + lift,
+                                                       link_color);
+                    continue;
+                }
+                for (int v = 0; v < poly.vertCount; ++v)
+                {
+                    const int next = (v + 1) % poly.vertCount;
+                    rendering_engine::debug_draw::line(target,
+                                                       from_recast(&tile->verts[poly.verts[v] * 3]) + lift,
+                                                       from_recast(&tile->verts[poly.verts[next] * 3]) + lift,
+                                                       edge_color);
+                }
+            }
+        }
+        for (const agent_state* agent : self.agents)
+        {
+            const node* owner = agent->owner.get();
+            if (owner == nullptr || !agent->has_destination || agent->arrived)
+            {
+                continue;
+            }
+            const std::vector<math::vec3> path = find_path(owner->world_position(), agent->destination);
+            for (std::size_t i = 1; i < path.size(); ++i)
+            {
+                rendering_engine::debug_draw::line(target, path[i - 1] + lift, path[i] + lift, path_color);
+            }
+        }
+    }
+
+    void world::add_agent(node& owner, agent_state& agent)
+    {
+        agent.owner = owner.handle();
+        agent.attached = this;
+        agent.crowd_index = -1;
+        if (std::find(m_impl->agents.begin(), m_impl->agents.end(), &agent) == m_impl->agents.end())
+        {
+            m_impl->agents.push_back(&agent);
+        }
+    }
+
+    void world::remove_agent(agent_state& agent)
+    {
+        if (agent.crowd_index >= 0 && m_impl->crowd)
+        {
+            m_impl->crowd->removeAgent(agent.crowd_index);
+        }
+        agent.crowd_index = -1;
+        agent.attached = nullptr;
+        std::erase(m_impl->agents, &agent);
+    }
+} // namespace runtime::navigation

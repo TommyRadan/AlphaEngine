@@ -92,6 +92,10 @@ namespace runtime::physics
 {
     struct world;
 }
+namespace runtime::navigation
+{
+    struct world;
+}
 
 namespace runtime
 {
@@ -268,6 +272,10 @@ namespace runtime
         // scenes so their physics components unregister against it.
 #if ALPHA_WITH_PHYSICS
         std::unique_ptr<runtime::physics::world> physics;
+        // Navigation meshes built from the scenes' colliders, path queries
+        // and the crowd of agents. Outlives the scenes, so their navigation
+        // components leave it.
+        std::unique_ptr<runtime::navigation::world> navigation;
 #endif
         // The Lua state scripted behaviours run in. Outlives the scenes, so
         // every scripted behaviour is gone before the state closes.

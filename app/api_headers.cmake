@@ -29,6 +29,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/ktx2_layout.hpp
     assets/mesh_data.hpp
     assets/mesh_generators.hpp
+    assets/navmesh_build.hpp
     assets/sdf_font.hpp
     assets/string_table.hpp
     assets/tangent.hpp
@@ -187,6 +188,9 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/collider_component.hpp
     runtime/components/light_component.hpp
     runtime/components/mesh_component.hpp
+    runtime/components/nav_agent_component.hpp
+    runtime/components/nav_link_component.hpp
+    runtime/components/navmesh_component.hpp
     runtime/components/renderable_component.hpp
     runtime/components/rigidbody_component.hpp
     runtime/components/save_component.hpp
@@ -197,6 +201,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/game_module_library.hpp
     runtime/gltf_instantiate.hpp
     runtime/localization.hpp
+    runtime/navigation/navigation_world.hpp
     runtime/node.hpp
     runtime/node_handle.hpp
     runtime/physics/physics_body.hpp

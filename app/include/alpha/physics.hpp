@@ -3,8 +3,8 @@
 
 /**
  * @file physics.hpp
- * @brief Rigid bodies and characters: the rigid-body, collider and character controller components and the
- *        physics world's queries.
+ * @brief Rigid bodies, characters and navigation: the rigid-body, collider and character controller components,
+ *        the physics world's queries, and the navigation mesh, its path queries and its agents and links.
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -22,7 +22,11 @@
 
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
+#include <runtime/components/nav_agent_component.hpp>
+#include <runtime/components/nav_link_component.hpp>
+#include <runtime/components/navmesh_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
+#include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_events.hpp>
 #include <runtime/physics/physics_world.hpp>
 
@@ -30,7 +34,14 @@ namespace alpha
 {
     using runtime::character_controller_component;
     using runtime::collider_component;
+    using runtime::nav_agent_component;
+    using runtime::nav_link_component;
+    using runtime::navmesh_component;
     using runtime::rigidbody_component;
     /// The physics world, its queries and events, and the body and collider settings.
     namespace physics = runtime::physics;
+    /// The navigation world (its path queries and crowd) and the agents' settings.
+    namespace navigation = runtime::navigation;
+    /// How a navigation mesh is built (@c navmesh::build_settings) and its links.
+    namespace navmesh = assets::navmesh;
 } // namespace alpha

@@ -37,6 +37,10 @@
  *   steepest walkable slope, the step height, how far it keeps to the
  *   floor, its mass, push strength, gravity scale and query layer. What the
  *   game asks of it (walking, jumping) is not saved.
+ * - @c "navmesh": the agent a scene's navigation mesh is built for and its
+ *   voxel and tile sizes; @c "nav_agent": an agent's radius, height, speed,
+ *   acceleration and whether it avoids the others (its destination is not
+ *   saved); @c "nav_link": a link's end, radius and direction.
  * - @c "audio_source": the clip as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
  * - @c "save": marks its node as part of save games, with its save key and
@@ -84,6 +88,9 @@
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/components/nav_agent_component.hpp>
+#include <runtime/components/nav_link_component.hpp>
+#include <runtime/components/navmesh_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
 #include <runtime/components/prefab_instance_component.hpp>
 #include <runtime/components/renderable_component.hpp>
@@ -1033,6 +1040,50 @@ namespace
             .field("layer", &character::layer, &character::set_layer);
     }
 
+    // A member of a navigation mesh's build settings, read and written through them.
+    template<typename V>
+    void add_navmesh_field(runtime::type_builder<runtime::navmesh_component>& type,
+                           std::string name,
+                           V assets::navmesh::build_settings::*member)
+    {
+        type.field(
+            std::move(name),
+            [member](const runtime::navmesh_component& mesh) { return mesh.settings().*member; },
+            [member](runtime::navmesh_component& mesh, const V& value)
+            {
+                assets::navmesh::build_settings settings = mesh.settings();
+                settings.*member = value;
+                mesh.set_settings(settings);
+            });
+    }
+
+    void register_navigation(runtime::type_registry& registry)
+    {
+        using assets::navmesh::build_settings;
+        auto navmesh = registry.register_component<runtime::navmesh_component>("navmesh");
+        add_navmesh_field(navmesh, "agent_radius", &build_settings::agent_radius);
+        add_navmesh_field(navmesh, "agent_height", &build_settings::agent_height);
+        add_navmesh_field(navmesh, "agent_max_climb", &build_settings::agent_max_climb);
+        add_navmesh_field(navmesh, "agent_max_slope", &build_settings::agent_max_slope);
+        add_navmesh_field(navmesh, "cell_size", &build_settings::cell_size);
+        add_navmesh_field(navmesh, "cell_height", &build_settings::cell_height);
+        add_navmesh_field(navmesh, "tile_size", &build_settings::tile_size);
+
+        using agent = runtime::nav_agent_component;
+        registry.register_component<agent>("nav_agent")
+            .field("radius", &agent::radius, &agent::set_radius)
+            .field("height", &agent::height, &agent::set_height)
+            .field("max_speed", &agent::max_speed, &agent::set_max_speed)
+            .field("max_acceleration", &agent::max_acceleration, &agent::set_max_acceleration)
+            .field("avoid_others", &agent::avoid_others, &agent::set_avoid_others);
+
+        using link = runtime::nav_link_component;
+        registry.register_component<link>("nav_link")
+            .field("end", &link::end)
+            .field("radius", &link::radius)
+            .field("bidirectional", &link::bidirectional);
+    }
+
 #endif
 
 #if ALPHA_WITH_AUDIO
@@ -1190,6 +1241,7 @@ void runtime::register_component_types(type_registry& registry)
     register_rigidbody(registry);
     register_collider(registry);
     register_character_controller(registry);
+    register_navigation(registry);
 #endif
 #if ALPHA_WITH_AUDIO
     register_audio(registry);
