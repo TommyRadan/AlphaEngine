@@ -24,14 +24,32 @@
  * run as the library loads, and its registration function) are
  * unregistered from @c runtime::default_type_registry, the component types
  * it defines lose the type information its image holds
- * (@c runtime::forget_component_types), and then the library is closed. A library's static initialisers run as it loads, before its
- * descriptor can be read, so a library built against an incompatible engine
- * may misbehave there; the check stops everything after.
+ * (@c runtime::forget_component_types), and then the library is closed.
+ * A library's static initialisers run as it loads, before its descriptor
+ * can be read, so a library built against an incompatible engine may
+ * misbehave there; the check stops everything after.
+ *
+ * In a tools build a library can be reloaded while the game runs
+ * (@ref module_libraries::enable_hot_reload, the @c modules settings): when
+ * its file is rebuilt, when the reload key is pressed or a tool emits
+ * @c runtime::reload_module_libraries, the application reloads it between
+ * two frames (@ref module_libraries::update). The components and behaviours
+ * of the library's types leave the scenes with their fields, the library
+ * unloads, its new build loads and offers its modules, and they come back
+ * as objects of the new build's types (runtime/module_objects.hpp). What the
+ * library's code runs in must be among them: a module's systems and
+ * listeners belong in its components and behaviours, which let go of them
+ * as they are taken out and take them again as they come back; a render
+ * pass or a listener a bootstrap registered directly holds the old build's
+ * code, and its library cannot be reloaded. A build that cannot be loaded
+ * or is refused leaves the old one running.
  */
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -44,6 +62,7 @@
 namespace runtime
 {
     struct game_module_registry;
+    struct scene_manager;
 } // namespace runtime
 
 namespace app
@@ -118,19 +137,99 @@ namespace app
             return m_libraries.size();
         }
 
+        /**
+         * @brief Makes every library loaded from here on reloadable: it is
+         *        loaded from a copy of its file in @p copy_directory (its
+         *        PDB, on Windows, copied beside it), so its file can be
+         *        rebuilt while it runs — Windows locks a loaded DLL — and
+         *        each reload loads a new copy, which the platform's loader
+         *        takes for a new library. The copies are deleted as their
+         *        libraries unload.
+         */
+        void enable_hot_reload(std::filesystem::path copy_directory);
+
+        /** @brief Whether @ref enable_hot_reload was called. */
+        bool hot_reload_enabled() const noexcept
+        {
+            return !m_copy_directory.empty();
+        }
+
+        /** @brief Has the next @ref update reload every library. */
+        void request_reload() noexcept
+        {
+            m_reload_requested = true;
+        }
+
+        /**
+         * @brief What a frame boundary does with reloadable libraries (the
+         *        application calls it between two ticks): reloads every
+         *        library when @ref request_reload asked, and each whose file
+         *        changed and has stayed the same for a moment (a link
+         *        finished writing it), into @p scenes (see @ref reload).
+         *        Nothing without @ref enable_hot_reload.
+         * @return How many libraries were reloaded.
+         */
+        std::size_t update(runtime::scene_manager* scenes);
+
+        /**
+         * @brief Reloads the library at @p index, its file's current build:
+         *        takes every component and behaviour of its types out of
+         *        @p scenes (none for null) with their fields
+         *        (@c runtime::take_module_objects), unloads it, loads the new
+         *        build, which offers its modules again, and puts them back
+         *        (@c runtime::restore_module_objects). The modules' bootstraps
+         *        do not run again: what they made is still there.
+         * @return false, with the reason in @p error, when the new build
+         *         cannot be loaded or is refused; the build the library had is
+         *         loaded again then and its objects put back, so the game
+         *         runs on as it was.
+         */
+        bool reload(std::size_t index, runtime::scene_manager* scenes, std::string& error);
+
+        /** @brief The file the library at @p index was loaded from (a copy, with hot reload). */
+        const std::filesystem::path& loaded_file(std::size_t index) const
+        {
+            return m_libraries.at(index).file;
+        }
+
     private:
         struct library
         {
             std::string name;
+            // The file the project names, which a rebuild writes.
+            std::filesystem::path source;
+            // The file loaded: the source, or a copy of it with hot reload.
             std::filesystem::path file;
             platform::dynamic_library handle;
             std::vector<std::string> modules;
             std::vector<std::string> types;
+            // The source as it was loaded, to tell a rebuild by.
+            std::filesystem::file_time_type write_time{};
+            std::uintmax_t file_size{0};
         };
 
-        void unload(library& loaded) noexcept;
+        bool open_library(const std::filesystem::path& source,
+                          const std::filesystem::path& file,
+                          library& loaded,
+                          std::string& error);
+        std::filesystem::path copy_of(const std::filesystem::path& source, std::string& error);
+        void unload(library& loaded, bool keep_copy = false) noexcept;
 
         runtime::game_module_registry* m_registry;
         std::vector<library> m_libraries;
+        std::filesystem::path m_copy_directory;
+        unsigned int m_copies{0};
+        bool m_reload_requested{false};
+        // A change seen in a library's source and when it was first seen as
+        // it is, which a reload waits to see settle.
+        struct pending_change
+        {
+            std::string source;
+            std::filesystem::file_time_type write_time{};
+            std::uintmax_t file_size{0};
+            std::chrono::steady_clock::time_point since{};
+        };
+        std::vector<pending_change> m_pending;
+        std::chrono::steady_clock::time_point m_last_check{};
     };
 } // namespace app

@@ -11,15 +11,20 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include <app/module_libraries.hpp>
 #include <app/project_selection.hpp>
+#include <core/event.hpp>
+#include <core/event_engine.hpp>
+#include <core/input.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/settings.hpp>
 #include <core/settings_registry.hpp>
+#include <core/subscription.hpp>
 #include <core/version.hpp>
 #include <platform/crash_handler.hpp>
 #include <platform/platform.hpp>
@@ -207,8 +212,18 @@ namespace app
         }
         // The project's module libraries offer their modules beside the
         // executable's own. They are unloaded when this object goes, after
-        // the engine below, whose scenes hold what their modules made.
+        // the engine below, whose scenes hold what their modules made. In a
+        // tools build they reload when rebuilt (modules.hot_reload).
         module_libraries libraries{m_modules};
+#if defined(ALPHAENGINE_TOOLS)
+        const runtime::module_settings module_options = engine_settings.modules;
+        if (module_options.hot_reload && !selected->module_libraries.empty())
+        {
+            std::error_code ignored;
+            libraries.enable_hot_reload(std::filesystem::temp_directory_path(ignored) / "AlphaEngine" /
+                                        "module_libraries");
+        }
+#endif
         if (std::string library_error; !libraries.load_project(*selected, platform::base_path(), library_error))
         {
             LOG_ERR("Cannot start: %s", library_error.c_str());
@@ -271,9 +286,38 @@ namespace app
         {
             engine.broadcast_engine_start();
 
+#if defined(ALPHAENGINE_TOOLS)
+            // The reload key and a tool's request reload every library at
+            // the next frame boundary.
+            std::vector<core::subscription> reload_triggers;
+            if (libraries.hot_reload_enabled())
+            {
+                reload_triggers.push_back(engine.events->subscribe<runtime::reload_module_libraries>(
+                    [&libraries](const runtime::reload_module_libraries&) { libraries.request_reload(); }));
+                if (!module_options.reload_key.empty())
+                {
+                    reload_triggers.push_back(engine.events->subscribe<core::key_down>(
+                        [&libraries, key = module_options.reload_key](const core::key_down& event)
+                        {
+                            if (!event.m_repeat && core::key_name(event.m_key_code) == key)
+                            {
+                                libraries.request_reload();
+                            }
+                        }));
+                }
+                LOG_INF("Module libraries reload when rebuilt%s%s",
+                        module_options.reload_key.empty() ? "" : " or on the key ",
+                        module_options.reload_key.c_str());
+            }
+#endif
+
             while (!engine.is_quit_requested())
             {
                 engine.tick();
+#if defined(ALPHAENGINE_TOOLS)
+                // Between two frames: no scene is being walked.
+                libraries.update(engine.scenes.get());
+#endif
             }
 
             LOG_INF("Quit requested: broadcasting engine_stop");
