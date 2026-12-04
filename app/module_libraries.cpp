@@ -18,6 +18,7 @@
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <runtime/component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/game_module.hpp>
 #include <runtime/module_objects.hpp>
 #include <runtime/reflection.hpp>
@@ -367,7 +368,7 @@ namespace app
         m_copy_directory = std::move(copy_directory);
     }
 
-    bool module_libraries::reload(std::size_t index, runtime::scene_manager* scenes, std::string& error)
+    bool module_libraries::reload(std::size_t index, const runtime::engine_services* services, std::string& error)
     {
         if (index >= m_libraries.size())
         {
@@ -392,10 +393,35 @@ namespace app
         // What the library's code runs in leaves the scenes while that code
         // is still loaded.
         const platform::dynamic_library& handle = old.handle;
+        const auto in_image = [&handle](const void* address) { return handle.contains(address); };
+        runtime::scene_manager* scenes = services != nullptr ? services->scenes : nullptr;
         const runtime::held_module_objects held =
-            scenes != nullptr ? runtime::take_module_objects(
-                                    *scenes, [&handle](const void* address) { return handle.contains(address); })
-                              : runtime::held_module_objects{};
+            scenes != nullptr ? runtime::take_module_objects(*scenes, in_image) : runtime::held_module_objects{};
+
+        // Nothing may run the old build's code once it is unloaded: what
+        // still holds it keeps it loaded, and the reload is refused.
+        if (services != nullptr)
+        {
+            const std::vector<std::string> left = runtime::code_left_in_image(*services, in_image);
+            if (!left.empty())
+            {
+                std::string holders;
+                for (const std::string& holder : left)
+                {
+                    holders += holders.empty() ? holder : ", " + holder;
+                }
+                runtime::restore_module_objects(held);
+                remove_copy(source, fresh_file);
+                // The same build is not tried again until the file changes.
+                std::error_code ignored;
+                old.write_time = std::filesystem::last_write_time(source, ignored);
+                old.file_size = std::filesystem::file_size(source, ignored);
+                error = "its build still runs in what its objects do not hold (";
+                error += holders;
+                error += ")";
+                return false;
+            }
+        }
         unload(old, true);
 
         library fresh;
@@ -440,7 +466,7 @@ namespace app
         return loaded;
     }
 
-    std::size_t module_libraries::update(runtime::scene_manager* scenes)
+    std::size_t module_libraries::update(const runtime::engine_services* services)
     {
         if (!hot_reload_enabled() || m_libraries.empty())
         {
@@ -508,7 +534,7 @@ namespace app
         {
             const std::string name = m_libraries[*it].name;
             std::string error;
-            if (reload(*it, scenes, error))
+            if (reload(*it, services, error))
             {
                 ++reloaded;
             }

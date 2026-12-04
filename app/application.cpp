@@ -348,7 +348,7 @@ namespace app
                 engine.tick();
 #if defined(ALPHAENGINE_TOOLS)
                 // Between two frames: no scene is being walked.
-                libraries.update(engine.scenes.get());
+                libraries.update(&engine.services());
 #endif
             }
 
