@@ -65,6 +65,9 @@ namespace rendering_engine
 
         void declare_io(pass_io_builder& io) const override
         {
+            // The renderer's reflection probes, which it publishes at the top
+            // of every view, are assigned beside the lights.
+            io.read_optional(frame_resources::reflection_probes);
             io.write(frame_resources::light_clusters);
             // Its inputs are host writes this pass makes in prepare and its
             // output is read only by the scene pass, so the frame graph
@@ -82,6 +85,9 @@ namespace rendering_engine
         gpu::shader_module m_shader{};
         gpu::bind_group_layout m_layout{};
         gpu::pipeline m_pipeline{};
+
+        // The probe records bound when no renderer publishes its own.
+        gpu::buffer m_no_probes{};
 
         struct view_state;
 

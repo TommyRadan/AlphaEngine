@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/packed_lights.hpp>
+#include <rendering_engine/lighting/reflection_probes.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
@@ -82,6 +83,13 @@ namespace rendering_engine
         // The ambient occlusion pass's result, which the lit materials
         // darken their ambient light by.
         constexpr uint32_t ambient_occlusion_binding = gpu::shader_bindings::ambient_occlusion;
+
+        // The renderer's reflection probes and the light cluster pass's
+        // lists of them, which the lit materials blend.
+        constexpr uint32_t reflection_probes_binding = gpu::shader_bindings::reflection_probes;
+        constexpr uint32_t reflection_probe_atlas_binding = gpu::shader_bindings::reflection_probe_atlas;
+        constexpr uint32_t reflection_probe_clusters_binding = gpu::shader_bindings::reflection_probe_clusters;
+        constexpr uint32_t reflection_probe_indices_binding = gpu::shader_bindings::reflection_probe_indices;
     } // namespace
 
     // What the pass keeps for one view: the view's point and spot lights
@@ -147,6 +155,7 @@ namespace rendering_engine
         gpu::texture bound_shadow_atlas{};
         gpu::buffer bound_shadow_tiles{};
         gpu::texture bound_ambient_occlusion{};
+        reflection_probe_data bound_probes{};
         light_cluster_data bound_clusters{};
 
         view_globals globals{};
@@ -205,6 +214,14 @@ namespace rendering_engine
         frame_layout_descriptor.entries.push_back({local_shadow_tiles_binding, gpu::binding_kind::storage_buffer});
         frame_layout_descriptor.entries.push_back({local_shadow_atlas_binding, gpu::binding_kind::texture});
         frame_layout_descriptor.entries.push_back({ambient_occlusion_binding, gpu::binding_kind::texture});
+        frame_layout_descriptor.entries.push_back({reflection_probes_binding, gpu::binding_kind::storage_buffer});
+        gpu::bind_group_layout_entry probe_atlas_entry{reflection_probe_atlas_binding, gpu::binding_kind::texture};
+        probe_atlas_entry.dimension = gpu::texture_dimension::d2_array;
+        frame_layout_descriptor.entries.push_back(probe_atlas_entry);
+        frame_layout_descriptor.entries.push_back(
+            {reflection_probe_clusters_binding, gpu::binding_kind::storage_buffer});
+        frame_layout_descriptor.entries.push_back(
+            {reflection_probe_indices_binding, gpu::binding_kind::storage_buffer});
         m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor);
 
         // What the tiles binding reads on a frame no local shadow pass
@@ -229,6 +246,16 @@ namespace rendering_engine
         const std::array<uint8_t, 4> no_occlusion{255, 0, 0, 255};
         gpu.write_texture(m_no_ambient_occlusion, no_occlusion.data(), no_occlusion.size());
         gpu.set_debug_name(m_no_ambient_occlusion, "scene no ambient occlusion");
+
+        // What the probe records binding reads on a view no renderer
+        // publishes probes to: one zeroed record the count never reaches.
+        const gpu_reflection_probe no_probe{};
+        gpu::buffer_descriptor no_probes_descriptor{};
+        no_probes_descriptor.size = sizeof(gpu_reflection_probe);
+        no_probes_descriptor.usage = gpu::buffer_usage_storage;
+        no_probes_descriptor.initial_data = &no_probe;
+        m_no_reflection_probes = gpu.create_buffer(no_probes_descriptor);
+        gpu.set_debug_name(m_no_reflection_probes, "scene no reflection probes");
     }
 
     scene_pass::~scene_pass()
@@ -243,6 +270,11 @@ namespace rendering_engine
         {
             gpu.destroy(m_no_ambient_occlusion);
             m_no_ambient_occlusion = {};
+        }
+        if (m_no_reflection_probes.valid())
+        {
+            gpu.destroy(m_no_reflection_probes);
+            m_no_reflection_probes = {};
         }
         if (m_frame_layout.valid())
         {
@@ -260,7 +292,8 @@ namespace rendering_engine
                                               const light_cluster_data& clusters,
                                               const directional_shadow_data* shadow,
                                               const local_shadow_data* local_shadows,
-                                              gpu::texture ambient_occlusion)
+                                              gpu::texture ambient_occlusion,
+                                              const reflection_probe_data* reflection_probes)
     {
         // The shadow maps (and the directional comparison sampler) this
         // pass binds are owned by the shadow passes and reach it through
@@ -273,11 +306,18 @@ namespace rendering_engine
         const gpu::texture shadow_atlas = local_shadows != nullptr ? local_shadows->atlas : gpu::texture{};
         const gpu::buffer shadow_tiles = local_shadows != nullptr ? local_shadows->tiles : m_no_shadow_tiles;
         const gpu::texture occlusion = ambient_occlusion.valid() ? ambient_occlusion : m_no_ambient_occlusion;
+        reflection_probe_data probes = reflection_probes != nullptr ? *reflection_probes : reflection_probe_data{};
+        if (!probes.probes.valid())
+        {
+            probes.probes = m_no_reflection_probes;
+        }
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
-            shadow_map == state.bound_shadow_map && shadow_sampler == state.bound_shadow_sampler &&
-            shadow_atlas == state.bound_shadow_atlas && shadow_tiles == state.bound_shadow_tiles &&
-            clusters.params == state.bound_clusters.params && clusters.clusters == state.bound_clusters.clusters &&
-            clusters.indices == state.bound_clusters.indices)
+            probes.probes == state.bound_probes.probes && probes.atlas == state.bound_probes.atlas &&
+            clusters.probe_clusters == state.bound_clusters.probe_clusters &&
+            clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
+            shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
+            shadow_tiles == state.bound_shadow_tiles && clusters.params == state.bound_clusters.params &&
+            clusters.clusters == state.bound_clusters.clusters && clusters.indices == state.bound_clusters.indices)
         {
             return;
         }
@@ -367,6 +407,20 @@ namespace rendering_engine
         occlusion_slot.texture_value = occlusion;
         frame_bind_group_descriptor.entries.push_back(occlusion_slot);
 
+        // The probe atlas binds nothing (a placeholder of its dimension)
+        // when there is none; the count the materials read is then 0.
+        frame_bind_group_descriptor.entries.push_back(
+            cluster_slot(reflection_probes_binding, gpu::binding_kind::storage_buffer, probes.probes));
+        gpu::binding_value probe_atlas_slot{};
+        probe_atlas_slot.binding = reflection_probe_atlas_binding;
+        probe_atlas_slot.kind = gpu::binding_kind::texture;
+        probe_atlas_slot.texture_value = probes.atlas;
+        frame_bind_group_descriptor.entries.push_back(probe_atlas_slot);
+        frame_bind_group_descriptor.entries.push_back(cluster_slot(
+            reflection_probe_clusters_binding, gpu::binding_kind::storage_buffer, clusters.probe_clusters));
+        frame_bind_group_descriptor.entries.push_back(
+            cluster_slot(reflection_probe_indices_binding, gpu::binding_kind::storage_buffer, clusters.probe_indices));
+
         state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
         state.bound_shadow_map = shadow_map;
@@ -374,6 +428,7 @@ namespace rendering_engine
         state.bound_shadow_atlas = shadow_atlas;
         state.bound_shadow_tiles = shadow_tiles;
         state.bound_ambient_occlusion = occlusion;
+        state.bound_probes = probes;
         state.bound_clusters = clusters;
     }
 
@@ -503,7 +558,8 @@ namespace rendering_engine
                                  resources.get(frame_resources::light_clusters),
                                  shadow,
                                  local_shadows,
-                                 resources.get(frame_resources::ambient_occlusion));
+                                 resources.get(frame_resources::ambient_occlusion),
+                                 resources.find(frame_resources::reflection_probes));
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
         m_pyramid = state.pyramid.get();
