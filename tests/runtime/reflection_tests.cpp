@@ -34,6 +34,7 @@
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
+#include <runtime/components/joint_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/renderable_component.hpp>
@@ -303,6 +304,7 @@ TEST_CASE("reflection: every built-in component type is registered under its sce
         {"rigidbody", typeid(runtime::rigidbody_component)},
         {"collider", typeid(runtime::collider_component)},
         {"character_controller", typeid(runtime::character_controller_component)},
+        {"joint", typeid(runtime::joint_component)},
         {"audio_source", typeid(runtime::audio_source_component)},
         {"audio_listener", typeid(runtime::audio_listener_component)},
         {"lua_behavior", typeid(runtime::lua_behavior)},
@@ -445,6 +447,71 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              settings.gravity_scale = 1.5f;
              settings.layer = 4;
              n.add_component(runtime::character_controller_component{settings});
+         }},
+        {"limited, motorised hinge joint",
+         [](runtime::node& n)
+         {
+             runtime::physics::joint_settings settings;
+             settings.type = runtime::physics::joint_type::hinge;
+             settings.connected = "door frame";
+             settings.anchor = {-0.5f, 0.0f, 1.0f};
+             settings.axis = {0.0f, 0.0f, 1.0f};
+             settings.normal = {0.0f, 1.0f, 0.0f};
+             settings.limits_enabled = true;
+             settings.limit_min = -100.0f;
+             settings.limit_max = 5.0f;
+             settings.limit_spring_frequency = 4.0f;
+             settings.limit_spring_damping = 0.5f;
+             settings.motor = runtime::physics::motor_mode::position;
+             settings.motor_target = -45.0f;
+             settings.motor_max_torque = 300.0f;
+             settings.motor_frequency = 3.0f;
+             settings.motor_damping = 0.8f;
+             n.add_component(runtime::joint_component{settings});
+         }},
+        {"distance joint with a connected anchor",
+         [](runtime::node& n)
+         {
+             runtime::physics::joint_settings settings;
+             settings.type = runtime::physics::joint_type::distance;
+             settings.connected = "link 3";
+             settings.anchor = {0.0f, 0.0f, 0.25f};
+             settings.auto_connected_anchor = false;
+             settings.connected_anchor = {0.0f, 0.0f, -0.25f};
+             settings.collide_connected = true;
+             settings.min_distance = 0.0f;
+             settings.max_distance = 0.1f;
+             n.add_component(runtime::joint_component{settings});
+         }},
+        {"cone joint",
+         [](runtime::node& n)
+         {
+             runtime::physics::joint_settings settings;
+             settings.type = runtime::physics::joint_type::cone;
+             settings.axis = {0.0f, 0.0f, -1.0f};
+             settings.cone_angle_y = 20.0f;
+             settings.cone_angle_z = 35.0f;
+             settings.twist_min = -10.0f;
+             settings.twist_max = 15.0f;
+             settings.motor = runtime::physics::motor_mode::velocity;
+             settings.motor_target_angular_velocity = {0.0f, 10.0f, 0.0f};
+             n.add_component(runtime::joint_component{settings});
+         }},
+        {"six-DOF joint",
+         [](runtime::node& n)
+         {
+             runtime::physics::joint_settings settings;
+             settings.type = runtime::physics::joint_type::six_dof;
+             settings.linear_min = {-1.0f, 0.0f, 0.0f};
+             settings.linear_max = {1.0f, 0.0f, 0.0f};
+             settings.angular_min = {0.0f, -10.0f, -20.0f};
+             settings.angular_max = {0.0f, 10.0f, 20.0f};
+             settings.free_axes = runtime::physics::joint_axis::rotation_x;
+             settings.motor = runtime::physics::motor_mode::position;
+             settings.motor_target_position = {0.5f, 0.0f, 0.0f};
+             settings.motor_target_rotation = core::math::quat{0.9238795f, 0.3826834f, 0.0f, 0.0f};
+             settings.motor_max_force = 2000.0f;
+             n.add_component(runtime::joint_component{settings});
          }},
         {"stereo audio source",
          [](runtime::node& n)

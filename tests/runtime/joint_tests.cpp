@@ -13,6 +13,7 @@
 #include <core/math/constants.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/components/joint_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_body.hpp>
 #include <runtime/physics/physics_world.hpp>
@@ -519,4 +520,37 @@ TEST_CASE("joints: the debug wireframe draws every joint")
     CHECK(positions.size() == colors.size());
     CHECK(std::count(colors.begin(), colors.end(), math::vec3{1.0f, 0.3f, 1.0f}) > 0);
     CHECK(std::count(colors.begin(), colors.end(), math::vec3{1.0f, 0.85f, 0.2f}) > 0);
+}
+
+TEST_CASE("joints: a joint component names the node it is tied to and keeps its motor's mode")
+{
+    joint_fixture fixture;
+    runtime::node& post = fixture.scene.create_node(core::string_id{"post"});
+    runtime::joint_component joint;
+    CHECK(joint.type() == physics::joint_type::hinge);
+    CHECK(joint.connected().empty());
+
+    joint.set_connected_node(&post);
+    CHECK(joint.connected_node() == &post);
+    CHECK(joint.connected() == "post");
+    // Naming another drops the node set directly.
+    joint.set_connected("frame");
+    CHECK(joint.connected_node() == nullptr);
+    CHECK(joint.connected() == "frame");
+    joint.set_connected_node(nullptr);
+    CHECK(joint.connected().empty());
+
+    joint.set_limits(-30.0f, 60.0f);
+    CHECK(joint.settings().limits_enabled);
+    CHECK(joint.settings().limit_min == -30.0f);
+    CHECK(joint.settings().limit_max == 60.0f);
+    joint.set_motor(physics::motor_mode::velocity, 90.0f);
+    joint.set_motor_target(45.0f);
+    CHECK(joint.motor() == physics::motor_mode::velocity);
+    CHECK(joint.motor_target() == 45.0f);
+    CHECK_FALSE(joint.is_simulated());
+
+    // Moving the component moves its settings with it.
+    runtime::joint_component moved{std::move(joint)};
+    CHECK(moved.motor() == physics::motor_mode::velocity);
 }
