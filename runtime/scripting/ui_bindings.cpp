@@ -382,7 +382,14 @@ namespace
             });
         type["text"] =
             sol::property([](const widget_ref& self) { return self.label("text").get_text(); },
-                          [](const widget_ref& self, const std::string& text) { self.label("text").set_text(text); });
+                          [](const widget_ref& self, const std::string& text)
+                          {
+                              // Text set as it is stops following a text key, or the next change of locale would
+                              // replace it.
+                              ui::label& target = self.label("text");
+                              self.owner.resolve().get_component<runtime::ui_element_component>()->set_text_key({});
+                              target.set_text(text);
+                          });
         type["text_key"] = sol::property(
             [](const widget_ref& self)
             {
@@ -671,13 +678,18 @@ void runtime::scripting::bind_ui(script_host::state& host)
             {
                 raise("font '" + *font + "' did not load: " + error.what());
             }
-            auto label = std::make_unique<ui::label>(std::move(face),
-                                                     &services.renderer->get_ui_text_material(),
-                                                     font_size,
-                                                     props.get_or<std::string>("text", ""));
+            // A label with a text key is laid out once, with the key's text.
+            const sol::optional<std::string> key = optional_field<std::string>(props, "text_key");
+            std::string text = props.get_or<std::string>("text", "");
+            if (key && !key->empty() && services.localization != nullptr)
+            {
+                text = services.localization->text(*key);
+            }
+            auto label = std::make_unique<ui::label>(
+                std::move(face), &services.renderer->get_ui_text_material(), font_size, text);
             apply_common(*label, props);
             widget_ref widget = attach(target, std::move(label));
-            if (const sol::optional<std::string> key = optional_field<std::string>(props, "text_key"); key)
+            if (key)
             {
                 set_text_key(target, *key);
             }
