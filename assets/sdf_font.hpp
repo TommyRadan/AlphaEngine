@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -38,6 +39,19 @@ namespace assets
         core::math::vec2 size{0.0f, 0.0f};
     };
 
+    /** @brief One glyph of a shaped run (see @ref sdf_font::shape). */
+    struct sdf_shaped_glyph
+    {
+        /** @brief The glyph's index in the face; 0 is the face's "missing" box. */
+        std::uint32_t glyph{0};
+        /** @brief The index in the shaped text of the first codepoint the glyph stands for. */
+        std::uint32_t cluster{0};
+        /** @brief How far the pen moves on after the glyph, in pixels at the face's base size. */
+        float advance{0.0f};
+        /** @brief Where the glyph sits from the pen, in pixels at the base size, @c y down. */
+        core::math::vec2 offset{0.0f, 0.0f};
+    };
+
     /** @brief One glyph rasterized as a signed distance field, and its metrics. */
     struct sdf_glyph
     {
@@ -55,7 +69,8 @@ namespace assets
      *        as a single-channel signed distance field (SDF).
      *
      * Reads the file through the virtual filesystem and keeps it, parsed by
-     * stb_truetype, for its lifetime, so a glyph of any codepoint the face
+     * stb_truetype and by HarfBuzz (which shapes text with it, @ref shape),
+     * for its lifetime, so a glyph of any codepoint the face
      * covers can be rasterized at any time; nothing is rasterized up front.
      * Every field is rasterized at one @ref base_size and padded by
      * @ref spread pixels on each side: a texel holds the distance from its
@@ -96,6 +111,37 @@ namespace assets
         /** @brief Whether the face has a glyph for @p codepoint (rather than its "missing" box). */
         bool has_glyph(char32_t codepoint) const;
 
+        /** @brief The index of @p codepoint's glyph in the face, 0 (the "missing" box) for none. */
+        std::uint32_t glyph_index(char32_t codepoint) const;
+
+        /**
+         * @brief Rasterizes the field of the glyph at @p index, as
+         *        @ref rasterize does a codepoint's: @c std::nullopt for an
+         *        index the face does not have, metrics and no texels for a
+         *        blank glyph. The text shaper (assets/text_shaping.hpp) names
+         *        glyphs by index, since a shaped glyph (a joining form, a
+         *        ligature) may stand for no codepoint of its own.
+         */
+        std::optional<sdf_glyph> rasterize_glyph(std::uint32_t index) const;
+
+        /**
+         * @brief Shapes the codepoints @p begin to @p end of @p text with
+         *        HarfBuzz, the rest of @p text the context they join and
+         *        reorder against, as a run of one direction and script
+         *        (@p script, an ISO 15924 tag such as @c 'Arab'; 0 guesses it
+         *        from the run), in the order they are drawn: left to right,
+         *        so the last codepoint of a right-to-left run comes first.
+         *        Kerning and every other positioning the face's OpenType
+         *        tables hold are applied. Positions are in pixels at
+         *        @ref base_size, with @c y down; a glyph's @c cluster is the
+         *        index in @p text of the first codepoint it stands for.
+         */
+        std::vector<sdf_shaped_glyph> shape(const std::u32string& text,
+                                            std::size_t begin,
+                                            std::size_t end,
+                                            bool right_to_left,
+                                            std::uint32_t script = 0) const;
+
         /**
          * @brief Rasterizes @p codepoint's distance field, or returns
          *        @c std::nullopt when the face has no glyph for it. A blank
@@ -112,6 +158,14 @@ namespace assets
 
         /** @brief The pixel height the fields are rasterized at: ascent minus descent. */
         float base_size() const noexcept;
+
+        /**
+         * @brief The face's em, in pixels at @ref base_size: the size its
+         *        glyphs are designed on, which @ref base_size, its ascent
+         *        to descent, exceeds by however tall its vertical metrics
+         *        are.
+         */
+        float em_size() const noexcept;
 
         /** @brief How far, in pixels at @ref base_size, a field reaches either side of the outline. */
         float spread() const noexcept;
@@ -139,5 +193,6 @@ namespace assets
         float m_ascent{0.0f};
         float m_descent{0.0f};
         float m_line_height{0.0f};
+        float m_em_size{0.0f};
     };
 } // namespace assets
