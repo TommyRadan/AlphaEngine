@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -41,6 +42,7 @@
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
+#include <runtime/physics/physics_material.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
@@ -477,6 +479,34 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
         const nlohmann::json entries = check_round_trip(fixture.scene(), source);
         CHECK(entries.size() == 1);
     }
+}
+
+TEST_CASE("reflection: a collider saves its layer and its physics material's path, and loads them back")
+{
+    tests::temporary_directory content;
+    const std::filesystem::path ice =
+        content.write_file("ice.physmat.json", R"({"friction": 0.02, "friction_combine": "minimum"})");
+    engine_fixture fixture;
+    runtime::node& source = fixture.scene().create_node(core::string_id{"floor"});
+    runtime::collider_component collider = runtime::collider_component::box(core::math::vec3{2.0f, 2.0f, 0.5f});
+    collider.set_layer(5);
+    collider.set_material(runtime::physics::load_material(ice));
+    REQUIRE(collider.material() != nullptr);
+    source.add_component(std::move(collider));
+
+    const nlohmann::json entries = check_round_trip(fixture.scene(), source);
+    REQUIRE(entries.size() == 1);
+    const nlohmann::json& fields = entries.front();
+    CAPTURE(fields.dump());
+    CHECK(fields.dump().find("ice.physmat.json") != std::string::npos);
+    CHECK(fields.dump().find("\"layer\":5") != std::string::npos);
+
+    // A material made in code has no path, so the collider saves none.
+    runtime::node& coded = fixture.scene().create_node(core::string_id{"coded"});
+    runtime::collider_component made = runtime::collider_component::box(core::math::vec3{1.0f, 1.0f, 1.0f});
+    made.set_material(runtime::physics::make_material({}));
+    coded.add_component(std::move(made));
+    CHECK(runtime::save_subtree(coded).to_string().find("physmat") == std::string::npos);
 }
 
 TEST_CASE("reflection: a clone of a light keeps every setting of its kind")

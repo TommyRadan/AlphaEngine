@@ -340,15 +340,31 @@ namespace runtime::physics
             std::atomic<std::size_t> m_queued{0};
         };
 
-        // Two object layers — static bodies and everything that moves — each
-        // with its own broad-phase tree. Static bodies never test against
-        // each other.
+        // A body's object layer carries its collision layer and whether it
+        // moves: layer * 2 for a static body, layer * 2 + 1 for everything
+        // else, a layer outside 0 to 31 counted as 32. Static and moving
+        // bodies each have their own broad-phase tree, and static bodies
+        // never test against each other.
 
-        constexpr JPH::ObjectLayer k_layer_static = 0;
-        constexpr JPH::ObjectLayer k_layer_moving = 1;
+        constexpr std::uint32_t k_outside_layers = collision_layers::count;
         constexpr JPH::BroadPhaseLayer k_broad_phase_static{0};
         constexpr JPH::BroadPhaseLayer k_broad_phase_moving{1};
         constexpr JPH::uint k_broad_phase_count = 2;
+
+        JPH::ObjectLayer object_layer(std::uint32_t layer, bool moving)
+        {
+            return static_cast<JPH::ObjectLayer>(std::min(layer, k_outside_layers) * 2 + (moving ? 1 : 0));
+        }
+
+        bool is_moving(JPH::ObjectLayer layer)
+        {
+            return (layer & 1) != 0;
+        }
+
+        std::uint32_t collision_layer_of(JPH::ObjectLayer layer)
+        {
+            return static_cast<std::uint32_t>(layer >> 1);
+        }
 
         struct broad_phase_layers final : JPH::BroadPhaseLayerInterface
         {
@@ -359,7 +375,7 @@ namespace runtime::physics
 
             JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override
             {
-                return layer == k_layer_static ? k_broad_phase_static : k_broad_phase_moving;
+                return is_moving(layer) ? k_broad_phase_moving : k_broad_phase_static;
             }
 
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
@@ -374,19 +390,49 @@ namespace runtime::physics
         {
             bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer broad_phase) const override
             {
-                return layer != k_layer_static || broad_phase == k_broad_phase_moving;
+                return is_moving(layer) || broad_phase == k_broad_phase_moving;
             }
         };
 
+        // Whether two object layers meet: not two static ones, and only
+        // layers the collision matrix lets meet. Read from the physics
+        // workers during a step; the matrix changes only between steps.
         struct object_layer_pairs final : JPH::ObjectLayerPairFilter
         {
+            explicit object_layer_pairs(const collision_layers& layers) : m_layers{&layers} {}
+
             bool ShouldCollide(JPH::ObjectLayer first, JPH::ObjectLayer second) const override
             {
-                return first != k_layer_static || second != k_layer_static;
+                return (is_moving(first) || is_moving(second)) &&
+                       m_layers->collides(collision_layer_of(first), collision_layer_of(second));
             }
+
+        private:
+            const collision_layers* m_layers;
         };
 
-        // Ray casts skip triggers unless asked for them.
+        // Admits the object layers whose collision layer a query's mask
+        // names; every one for world::all_layers.
+        struct layer_mask_filter final : JPH::ObjectLayerFilter
+        {
+            explicit layer_mask_filter(std::uint32_t mask) : m_mask{mask} {}
+
+            bool ShouldCollide(JPH::ObjectLayer layer) const override
+            {
+                if (m_mask == world::all_layers)
+                {
+                    return true;
+                }
+                const std::uint32_t collision_layer = collision_layer_of(layer);
+                return collision_layer < collision_layers::count &&
+                       (m_mask & (std::uint32_t{1} << collision_layer)) != 0;
+            }
+
+        private:
+            std::uint32_t m_mask;
+        };
+
+        // Queries skip triggers unless asked for them.
         struct trigger_body_filter final : JPH::BodyFilter
         {
             explicit trigger_body_filter(bool include_triggers) : m_include_triggers{include_triggers} {}
@@ -399,6 +445,63 @@ namespace runtime::physics
         private:
             bool m_include_triggers;
         };
+
+        // A body's user data names the combine modes of its surface's
+        // material: 0 for the default modes (a body whose collider names
+        // no material, a character's inner body), else each mode plus one
+        // in a nibble, friction's low.
+        std::uint64_t surface_tag(combine_mode friction, combine_mode restitution)
+        {
+            const assets::physics_material defaults{};
+            if (friction == defaults.friction_combine && restitution == defaults.restitution_combine)
+            {
+                return 0;
+            }
+            return (static_cast<std::uint64_t>(friction) + 1) | ((static_cast<std::uint64_t>(restitution) + 1) << 4);
+        }
+
+        combine_mode friction_mode(std::uint64_t tag)
+        {
+            return tag == 0 ? assets::physics_material{}.friction_combine : static_cast<combine_mode>((tag & 0xf) - 1);
+        }
+
+        combine_mode restitution_mode(std::uint64_t tag)
+        {
+            return tag == 0 ? assets::physics_material{}.restitution_combine
+                            : static_cast<combine_mode>(((tag >> 4) & 0xf) - 1);
+        }
+
+        // The library's combine callbacks: the two bodies' values by the
+        // mode that wins of the two their materials name. A body with no
+        // material names the other's mode, so two such bodies combine by
+        // the default modes and a material meets them by its own. Called
+        // from the physics workers; the friction, restitution and user data
+        // change only between steps.
+        template<typename Mode>
+        std::pair<combine_mode, combine_mode> modes_of(const JPH::Body& body1, const JPH::Body& body2, Mode mode)
+        {
+            const std::uint64_t tag1 = body1.GetUserData();
+            const std::uint64_t tag2 = body2.GetUserData();
+            return {mode(tag1 != 0 ? tag1 : tag2), mode(tag2 != 0 ? tag2 : tag1)};
+        }
+
+        float combine_friction(const JPH::Body& body1,
+                               const JPH::SubShapeID& /*sub_shape1*/,
+                               const JPH::Body& body2,
+                               const JPH::SubShapeID& /*sub_shape2*/)
+        {
+            const auto [mode1, mode2] = modes_of(body1, body2, friction_mode);
+            return assets::combine_physics_values(mode1, body1.GetFriction(), mode2, body2.GetFriction());
+        }
+
+        float combine_restitution(const JPH::Body& body1,
+                                  const JPH::SubShapeID& /*sub_shape1*/,
+                                  const JPH::Body& body2,
+                                  const JPH::SubShapeID& /*sub_shape2*/)
+        {
+            const auto [mode1, mode2] = modes_of(body1, body2, restitution_mode);
+            return assets::combine_physics_values(mode1, body1.GetRestitution(), mode2, body2.GetRestitution());
+        }
 
         JPH::Vec3 to_jolt(const math::vec3& v)
         {
@@ -805,6 +908,11 @@ namespace runtime::physics
 
             // Material and mass as last applied.
             rigidbody_settings applied{};
+            // The surface and the collision layer as last applied.
+            float applied_friction{0.5f};
+            float applied_restitution{0.0f};
+            std::uint64_t applied_surface_tag{0};
+            std::uint32_t built_layer{0};
 
             // The node's world pose as last pushed into the body or written
             // back to the node; a node found elsewhere was moved by game code.
@@ -852,6 +960,8 @@ namespace runtime::physics
             // it at the first step where the new capsule fits.
             float built_radius{0.0f};
             float built_height{0.0f};
+            // The collision layer its sweeps and inner body are on.
+            std::uint32_t built_layer{0};
             // The capsule as the debug draw shows it.
             shape_desc drawn;
 
@@ -937,6 +1047,35 @@ namespace runtime::physics
                 break;
             }
             return ground_state::in_air;
+        }
+
+        // The collision layer of @p record's body.
+        std::uint32_t layer_of(const body_record& record)
+        {
+            return record.collider != nullptr ? record.collider->settings.layer : 0;
+        }
+
+        // What a body's surface rubs and bounces with: its collider's
+        // material, else its rigidbody's friction and restitution with the
+        // default modes.
+        struct surface
+        {
+            float friction{0.5f};
+            float restitution{0.0f};
+            std::uint64_t tag{0};
+        };
+
+        surface surface_of(const body_record& record, const rigidbody_settings& settings)
+        {
+            const std::shared_ptr<const physics_material>& chosen =
+                record.collider != nullptr ? record.collider->settings.material : nullptr;
+            if (chosen == nullptr)
+            {
+                return surface{settings.friction, settings.restitution, 0};
+            }
+            const assets::physics_material& values = chosen->settings;
+            return surface{
+                values.friction, values.restitution, surface_tag(values.friction_combine, values.restitution_combine)};
         }
 
         bool record_active(const body_record& record)
@@ -1218,10 +1357,12 @@ namespace runtime::physics
         bool reported_body_limit{false};
 
         // The system keeps pointers to the layer tables and the contact
-        // recorder, so they are declared (and outlive it) first.
+        // recorder, so they are declared (and outlive it) first; the pair
+        // filter reads the collision layers.
+        collision_layers layers;
         broad_phase_layers broad_phase;
         object_vs_broad_phase object_vs_broad_phase_filter;
-        object_layer_pairs object_layer_pair_filter;
+        object_layer_pairs object_layer_pair_filter{layers};
         contact_recorder contacts;
         std::unique_ptr<JPH::TempAllocatorImpl> temp_allocator;
         std::unique_ptr<pool_job_system> job_system;
@@ -1373,14 +1514,17 @@ namespace runtime::physics
             }
             const rigidbody_settings settings =
                 record.rigidbody != nullptr ? record.rigidbody->settings : static_settings();
+            const std::uint32_t layer = layer_of(record);
+            const surface wanted = surface_of(record, settings);
             JPH::BodyCreationSettings creation{shape.GetPtr(),
                                                to_jolt_position(node_pose.position),
                                                to_jolt(node_pose.rotation),
                                                to_motion_type(type),
-                                               type == body_type::static_body ? k_layer_static : k_layer_moving};
+                                               object_layer(layer, type != body_type::static_body)};
             creation.mIsSensor = trigger;
-            creation.mFriction = settings.friction;
-            creation.mRestitution = settings.restitution;
+            creation.mFriction = wanted.friction;
+            creation.mRestitution = wanted.restitution;
+            creation.mUserData = wanted.tag;
             creation.mLinearDamping = std::max(settings.linear_damping, 0.0f);
             creation.mAngularDamping = std::max(settings.angular_damping, 0.0f);
             creation.mGravityFactor = settings.gravity_scale;
@@ -1420,6 +1564,10 @@ namespace runtime::physics
             record.drawn = std::move(drawn);
             record.jolt_shape = shape;
             record.applied = settings;
+            record.applied_friction = wanted.friction;
+            record.applied_restitution = wanted.restitution;
+            record.applied_surface_tag = wanted.tag;
+            record.built_layer = layer;
             settle_at(record, node_pose.position, node_pose.rotation);
             record.kinematic_moving = false;
             record.was_active = type == body_type::dynamic_body;
@@ -1478,18 +1626,45 @@ namespace runtime::physics
             ++revision;
         }
 
+        // The surface (friction, restitution and their combine modes) and
+        // the collision layer, where they changed.
+        void apply_surface(body_record& record)
+        {
+            JPH::BodyInterface& bodies = system->GetBodyInterface();
+            const surface wanted =
+                surface_of(record, record.rigidbody != nullptr ? record.rigidbody->settings : static_settings());
+            if (wanted.friction != record.applied_friction)
+            {
+                bodies.SetFriction(record.body, wanted.friction);
+                record.applied_friction = wanted.friction;
+            }
+            if (wanted.restitution != record.applied_restitution)
+            {
+                bodies.SetRestitution(record.body, wanted.restitution);
+                record.applied_restitution = wanted.restitution;
+            }
+            if (wanted.tag != record.applied_surface_tag)
+            {
+                bodies.SetUserData(record.body, wanted.tag);
+                record.applied_surface_tag = wanted.tag;
+            }
+            const std::uint32_t layer = layer_of(record);
+            if (layer != record.built_layer)
+            {
+                bodies.SetObjectLayer(record.body, object_layer(layer, record.built_type != body_type::static_body));
+                if (record.built_type == body_type::dynamic_body)
+                {
+                    bodies.ActivateBody(record.body);
+                }
+                record.built_layer = layer;
+                ++revision;
+            }
+        }
+
         void apply_material(body_record& record, const rigidbody_settings& settings)
         {
             JPH::BodyInterface& bodies = system->GetBodyInterface();
             rigidbody_settings& applied = record.applied;
-            if (settings.friction != applied.friction)
-            {
-                bodies.SetFriction(record.body, settings.friction);
-            }
-            if (settings.restitution != applied.restitution)
-            {
-                bodies.SetRestitution(record.body, settings.restitution);
-            }
             if (record.built_type != body_type::static_body)
             {
                 if (settings.gravity_scale != applied.gravity_scale)
@@ -1650,6 +1825,7 @@ namespace runtime::physics
                     {
                         apply_shape(record, std::move(desc));
                     }
+                    apply_surface(record);
                     if (record.rigidbody != nullptr)
                     {
                         apply_material(record, record.rigidbody->settings);
@@ -2005,21 +2181,6 @@ namespace runtime::physics
             return character != characters_by_body.end() ? character->second->owner : nullptr;
         }
 
-        // The query layer of body @p id, or nothing for a body no node owns.
-        std::optional<std::uint32_t> layer_of(std::uint32_t id) const
-        {
-            if (const body_record* record = find(id))
-            {
-                return record->collider != nullptr ? record->collider->settings.layer : 0;
-            }
-            const auto character = characters_by_body.find(id);
-            if (character != characters_by_body.end())
-            {
-                return character->second->state->settings.layer;
-            }
-            return std::nullopt;
-        }
-
         void destroy_character(character_record& record)
         {
             if (record.character == nullptr)
@@ -2055,7 +2216,8 @@ namespace runtime::physics
             record.interpolating = false;
         }
 
-        // The filters a character's sweeps run with: everything a moving body meets but triggers.
+        // The filters a character's sweeps run with: everything a moving
+        // body on its layer meets but triggers.
         struct character_filters
         {
             JPH::DefaultBroadPhaseLayerFilter broad_phase;
@@ -2064,10 +2226,11 @@ namespace runtime::physics
             JPH::ShapeFilter shape;
         };
 
-        character_filters filters() const
+        character_filters filters(const character_record& record) const
         {
-            return character_filters{system->GetDefaultBroadPhaseLayerFilter(k_layer_moving),
-                                     system->GetDefaultLayerFilter(k_layer_moving),
+            const JPH::ObjectLayer layer = object_layer(record.built_layer, true);
+            return character_filters{system->GetDefaultBroadPhaseLayerFilter(layer),
+                                     system->GetDefaultLayerFilter(layer),
                                      JPH::BodyFilter{},
                                      JPH::ShapeFilter{}};
         }
@@ -2093,7 +2256,7 @@ namespace runtime::physics
             // The inner body gives the character presence: bodies collide
             // with it and the queries see it.
             creation->mInnerBodyShape = shape;
-            creation->mInnerBodyLayer = k_layer_moving;
+            creation->mInnerBodyLayer = object_layer(settings.layer, true);
             record.character = new JPH::CharacterVirtual{
                 creation.GetPtr(), to_jolt_position(position), JPH::Quat::sIdentity(), 0, system.get()};
             record.character->SetListener(&character_listener);
@@ -2104,9 +2267,10 @@ namespace runtime::physics
             }
             record.built_radius = settings.radius;
             record.built_height = settings.height;
+            record.built_layer = settings.layer;
             record.drawn = drawn;
             settle_character(record, position);
-            const character_filters filter = filters();
+            const character_filters filter = filters(record);
             record.character->RefreshContacts(
                 filter.broad_phase, filter.object_layer, filter.body, filter.shape, *temp_allocator);
             ++revision;
@@ -2129,7 +2293,7 @@ namespace runtime::physics
                 return;
             }
             JPH::CharacterVirtual& character = *record.character;
-            const character_filters filter = filters();
+            const character_filters filter = filters(record);
             const float max_penetration = 1.5f * system->GetPhysicsSettings().mPenetrationSlop;
             if (!character.SetShape(shape.GetPtr(),
                                     max_penetration,
@@ -2180,6 +2344,16 @@ namespace runtime::physics
                     continue;
                 }
                 JPH::CharacterVirtual& character = *record.character;
+                if (state.settings.layer != record.built_layer)
+                {
+                    record.built_layer = state.settings.layer;
+                    const JPH::BodyID inner = character.GetInnerBodyID();
+                    if (!inner.IsInvalid())
+                    {
+                        system->GetBodyInterface().SetObjectLayer(inner, object_layer(record.built_layer, true));
+                    }
+                    ++revision;
+                }
                 character.SetMaxSlopeAngle(
                     JPH::DegreesToRadians(std::clamp(state.settings.max_slope_angle, 0.0f, 90.0f)));
                 character.SetMass(std::max(state.settings.mass, 0.0f));
@@ -2189,7 +2363,7 @@ namespace runtime::physics
                     // Game code placed the node: the character goes there.
                     character.SetPosition(to_jolt_position(position));
                     settle_character(record, position);
-                    const character_filters filter = filters();
+                    const character_filters filter = filters(record);
                     character.RefreshContacts(
                         filter.broad_phase, filter.object_layer, filter.body, filter.shape, *temp_allocator);
                 }
@@ -2256,7 +2430,7 @@ namespace runtime::physics
                 JPH::CharacterVirtual::ExtendedUpdateSettings update;
                 update.mStickToFloorStepDown = -up * std::max(state.settings.stick_to_floor, 0.0f);
                 update.mWalkStairsStepUp = up * std::max(state.settings.step_height, 0.0f);
-                const character_filters filter = filters();
+                const character_filters filter = filters(record);
                 character.ExtendedUpdate(delta_seconds,
                                          gravity,
                                          update,
@@ -2450,6 +2624,8 @@ namespace runtime::physics
                           self.object_layer_pair_filter);
         self.system->SetGravity(to_jolt(self.gravity));
         self.system->SetContactListener(&self.contacts);
+        self.system->SetCombineFriction(combine_friction);
+        self.system->SetCombineRestitution(combine_restitution);
         self.events = events;
         self.initialized = true;
 
@@ -2520,39 +2696,6 @@ namespace runtime::physics
 
     namespace
     {
-        // Admits a body by trigger state and by the query layer of the node
-        // that owns it; for the queries, on the main thread.
-        template<typename Layer>
-        struct query_body_filter final : JPH::BodyFilter
-        {
-            query_body_filter(const Layer& layer_of, bool include_triggers, std::uint32_t layer_mask)
-                : m_layer_of{layer_of}, m_include_triggers{include_triggers}, m_layer_mask{layer_mask}
-            {
-            }
-
-            bool ShouldCollideLocked(const JPH::Body& body) const override
-            {
-                if (!m_include_triggers && body.IsSensor())
-                {
-                    return false;
-                }
-                if (m_layer_mask == world::all_layers)
-                {
-                    return true;
-                }
-                const std::optional<std::uint32_t> layer = m_layer_of(raw_id(body.GetID()));
-                return layer.has_value() && *layer < 32 && (m_layer_mask & (1u << *layer)) != 0;
-            }
-
-        private:
-            const Layer& m_layer_of;
-            bool m_include_triggers;
-            std::uint32_t m_layer_mask;
-        };
-
-        template<typename Layer>
-        query_body_filter(const Layer&, bool, std::uint32_t) -> query_body_filter<Layer>;
-
         // The nodes whose bodies in the world @p self overlap @p shape placed at @p center, turned by @p rotation.
         template<typename Impl>
         std::vector<runtime::node*> overlapping(const Impl& self,
@@ -2567,8 +2710,8 @@ namespace runtime::physics
             {
                 return nodes;
             }
-            const auto layer_of = [&self](std::uint32_t id) { return self.layer_of(id); };
-            const query_body_filter filter{layer_of, include_triggers, layer_mask};
+            const layer_mask_filter layer_filter{layer_mask};
+            const trigger_body_filter body_filter{include_triggers};
             JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
             const JPH::RMat44 transform =
                 JPH::RMat44::sRotationTranslation(to_jolt(rotation), to_jolt_position(center));
@@ -2579,8 +2722,8 @@ namespace runtime::physics
                                                             to_jolt_position(center),
                                                             collector,
                                                             JPH::BroadPhaseLayerFilter{},
-                                                            JPH::ObjectLayerFilter{},
-                                                            filter);
+                                                            layer_filter,
+                                                            body_filter);
             // The library reports hits in no fixed order: report the nodes in
             // the order their records were made, the bodies' then the
             // characters'.
@@ -2615,6 +2758,36 @@ namespace runtime::physics
             return nodes;
         }
     } // namespace
+
+    void world::set_layers(const collision_layers& layers)
+    {
+        impl& self = *m_impl;
+        if (self.layers == layers)
+        {
+            return;
+        }
+        self.layers = layers;
+        ++self.revision;
+        if (!self.initialized)
+        {
+            return;
+        }
+        // A body at rest on something it no longer meets would sleep on in
+        // the air: wake every dynamic body, so the next step finds out.
+        JPH::BodyInterface& bodies = self.system->GetBodyInterface();
+        for (const auto& record : self.records)
+        {
+            if (!record->released && record->added && record->built_type == body_type::dynamic_body)
+            {
+                bodies.ActivateBody(record->body);
+            }
+        }
+    }
+
+    const collision_layers& world::layers() const noexcept
+    {
+        return m_impl->layers;
+    }
 
     std::vector<runtime::node*>
     world::overlap_sphere(const math::vec3& center, float radius, bool include_triggers, std::uint32_t layer_mask) const
@@ -2660,10 +2833,10 @@ namespace runtime::physics
         const math::vec3 direction = ray.direction / length;
         const JPH::RRayCast cast{to_jolt_position(ray.origin), to_jolt(direction * max_distance)};
         JPH::RayCastResult result;
-        const auto layer_of = [&self](std::uint32_t id) { return self.layer_of(id); };
-        const query_body_filter filter{layer_of, include_triggers, layer_mask};
+        const layer_mask_filter layer_filter{layer_mask};
+        const trigger_body_filter body_filter{include_triggers};
         if (!self.system->GetNarrowPhaseQuery().CastRay(
-                cast, result, JPH::BroadPhaseLayerFilter{}, JPH::ObjectLayerFilter{}, filter))
+                cast, result, JPH::BroadPhaseLayerFilter{}, layer_filter, body_filter))
         {
             return std::nullopt;
         }

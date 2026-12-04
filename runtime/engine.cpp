@@ -13,6 +13,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include <assets/asset_database.hpp>
 #include <assets/engine_content.hpp>
@@ -50,6 +51,7 @@
 #include <runtime/components/audio_source_component.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
+#include <runtime/physics/physics_settings.hpp>
 #include <runtime/physics/physics_world.hpp>
 #endif
 #if ALPHA_WITH_SCRIPTING
@@ -535,6 +537,14 @@ namespace runtime
         // Jolt runs its jobs on the engine's worker pool rather than on
         // threads of its own.
         physics->init(events.get(), *jobs);
+        {
+            std::vector<std::string> problems;
+            physics->set_layers(runtime::physics::resolve_collision_layers(settings->physics, &problems));
+            for (const std::string& problem : problems)
+            {
+                LOG_WRN("settings: %s", problem.c_str());
+            }
+        }
 #endif
 #if ALPHA_WITH_SCRIPTING
         // Before the scenes, so the game modules' bootstraps and scene files

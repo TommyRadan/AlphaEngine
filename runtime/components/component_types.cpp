@@ -32,10 +32,12 @@
  *   (@c type_builder::saved), so a save game carries a marked body's
  *   velocities.
  * - @c "collider": shape, fitting, dimensions, a convex hull's points, the
- *   offset and the trigger flag.
+ *   offset, the trigger flag, the collision layer and the physics material
+ *   as a VFS path (runtime/physics/physics_material.hpp; a material made in
+ *   code has no path and is not saved).
  * - @c "character_controller": the capsule's radius and height, the
  *   steepest walkable slope, the step height, how far it keeps to the
- *   floor, its mass, push strength, gravity scale and query layer. What the
+ *   floor, its mass, push strength, gravity scale and collision layer. What the
  *   game asks of it (walking, jumping) is not saved.
  * - @c "audio_source": the clip as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
@@ -991,6 +993,27 @@ namespace
         return true;
     }
 
+    std::string physics_material_reference(const std::shared_ptr<const physics::physics_material>& material)
+    {
+        return material != nullptr && !material->key.empty() ? runtime::file_reference(material->key) : std::string{};
+    }
+
+    std::optional<std::shared_ptr<const physics::physics_material>>
+    load_physics_material(const std::string& reference, const runtime::engine_services* /*services*/)
+    {
+        if (reference.empty())
+        {
+            return std::shared_ptr<const physics::physics_material>{};
+        }
+        std::shared_ptr<const physics::physics_material> material =
+            physics::load_material(core::os::utf8_path(reference));
+        if (material == nullptr)
+        {
+            return std::nullopt;
+        }
+        return material;
+    }
+
     void register_collider(runtime::type_registry& registry)
     {
         using physics::collider_settings;
@@ -1014,7 +1037,14 @@ namespace
         add_collider_field(collider, "points", &collider_settings::points)
             .when([](const collider_component& c) { return c.shape() == collider_shape::convex_hull; });
         add_collider_field(collider, "trigger", &collider_settings::is_trigger);
-        add_collider_field(collider, "layer", &collider_settings::layer);
+        collider.field("layer", &collider_component::layer, &collider_component::set_layer);
+        collider
+            .field("material",
+                   &collider_component::material,
+                   &collider_component::set_material,
+                   physics_material_reference,
+                   load_physics_material)
+            .asset("physics_material");
     }
 
     void register_character_controller(runtime::type_registry& registry)

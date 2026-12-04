@@ -7,6 +7,12 @@ target_sources(alpha_world PRIVATE
     physics_debug_draw.cpp
     physics_debug_draw.hpp
     physics_events.hpp
+    physics_layers.cpp
+    physics_layers.hpp
+    physics_material.cpp
+    physics_material.hpp
+    physics_settings.cpp
+    physics_settings.hpp
     physics_world.cpp
     physics_world.hpp
 )

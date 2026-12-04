@@ -198,6 +198,9 @@ namespace runtime
         register_time(registry, out.time);
         register_scripting(registry, out.scripting);
         register_modules(registry, out.modules);
+#if ALPHA_WITH_PHYSICS
+        physics::register_settings(registry, out.physics);
+#endif
         // Registered last: post-processing's many options print as their own trailing --help block, after
         // every other section, matching the historical command-line layout (see register_post_settings).
         rendering_engine::register_post_settings(registry, out.post);

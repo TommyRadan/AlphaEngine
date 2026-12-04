@@ -29,6 +29,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/ktx2_layout.hpp
     assets/mesh_data.hpp
     assets/mesh_generators.hpp
+    assets/physics_material.hpp
     assets/sdf_font.hpp
     assets/tangent.hpp
     assets/texture_decode.hpp
@@ -198,6 +199,9 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/node_handle.hpp
     runtime/physics/physics_body.hpp
     runtime/physics/physics_events.hpp
+    runtime/physics/physics_layers.hpp
+    runtime/physics/physics_material.hpp
+    runtime/physics/physics_settings.hpp
     runtime/physics/physics_world.hpp
     runtime/reflection.hpp
     runtime/save_game.hpp

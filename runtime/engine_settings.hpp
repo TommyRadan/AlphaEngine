@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 
+#include <alpha/config.hpp>
 #include <core/export.hpp>
 #include <core/input.hpp>
 #include <core/time.hpp>
@@ -22,6 +23,9 @@
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/streaming_settings.hpp>
+#if ALPHA_WITH_PHYSICS
+#include <runtime/physics/physics_settings.hpp>
+#endif
 
 namespace core
 {
@@ -257,13 +261,17 @@ namespace runtime
         time_settings time;
         scripting_settings scripting;
         module_settings modules;
+#if ALPHA_WITH_PHYSICS
+        physics::physics_settings physics;
+#endif
     };
 
     /**
      * @brief Registers every module's settings section against @p registry, in the order that fixes the
      *        `--help` layout and the "resolved" log lines: window, graphics / camera / shadows, streaming, input,
-     *        content, diagnostics, time, scripting, and finally post-processing (registered last so its many
-     *        options print as their own trailing `--help` block, matching the historical command-line layout).
+     *        content, diagnostics, time, scripting, modules, physics (with the engine's physics), and finally
+     *        post-processing (registered last so its many options print as their own trailing `--help` block,
+     *        matching the historical command-line layout).
      */
     ALPHA_API void register_engine_settings(core::settings_registry& registry, engine_settings& out);
 
