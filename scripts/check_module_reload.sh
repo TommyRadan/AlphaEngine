@@ -13,6 +13,12 @@
 #   scripts/check_module_reload.sh <module_game directory> [launcher...] -- [runner arguments...]
 #
 # e.g. scripts/check_module_reload.sh build-consumer/bin/module_game xvfb-run -a -- --backend vulkan
+#
+# RELOAD_FRAMES sets how many frames the runner renders before it quits
+# (default 1500): enough for the reload, a few seconds after the first
+# build starts, on a renderer as slow as the one it runs on. The runner
+# gets RELOAD_TIMEOUT seconds (default 180) to finish them. Each step
+# prints a line, so a run that fails shows where it stopped.
 
 set -euo pipefail
 
@@ -47,6 +53,7 @@ trap 'rm -f "${log}"' EXIT
 # expression $1, failing if the runner exits first.
 wait_for() {
     local pattern="$1" seconds="$2"
+    echo "Waiting up to ${seconds} s for '${pattern}'"
     for _ in $(seq $((seconds * 4))); do
         if grep -Eq -- "${pattern}" "${log}"; then
             return 0
@@ -59,21 +66,39 @@ wait_for() {
     grep -Eq -- "${pattern}" "${log}" && return 0
     echo "The log never showed '${pattern}':" >&2
     cat "${log}" >&2
+    kill "${pid}" 2>/dev/null || true
     return 1
 }
 
-${launcher[@]+"${launcher[@]}"} "${runner}" ${arguments[@]+"${arguments[@]}"} --width 640 --height 360 --frames 1500 --fail-on-error \
+${launcher[@]+"${launcher[@]}"} "${runner}" ${arguments[@]+"${arguments[@]}"} --width 640 --height 360 --frames "${RELOAD_FRAMES:-1500}" --fail-on-error \
     > "${log}" 2>&1 &
 pid=$!
+echo "Started the runner (${RELOAD_FRAMES:-1500} frames)"
 
-wait_for "Installing game module: consumer_native" 180
+wait_for "Installing game module: consumer_native" 120
 wait_for "consumer turn: speed 1" 60
 # Let it turn a while, then rebuild.
 sleep 3
 cp "${directory}/next/${library}" "${directory}/${library}"
-wait_for "Module library 'ConsumerGameplay' reloaded" 120
+echo "Copied the second build over ${library}"
+wait_for "Module library 'ConsumerGameplay' reloaded" 60
 wait_for "consumer turn: speed 2" 30
 
+# The runner finishes its frames and quits; one that does not in time is
+# stopped and fails the check with its log.
+echo "Waiting up to ${RELOAD_TIMEOUT:-180} s for the runner to quit"
+for _ in $(seq $((${RELOAD_TIMEOUT:-180} * 4))); do
+    if ! kill -0 "${pid}" 2>/dev/null; then
+        break
+    fi
+    sleep 0.25
+done
+if kill -0 "${pid}" 2>/dev/null; then
+    kill "${pid}" 2>/dev/null || true
+    echo "The runner did not quit within ${RELOAD_TIMEOUT:-180} seconds:" >&2
+    cat "${log}" >&2
+    exit 1
+fi
 status=0
 wait "${pid}" || status=$?
 grep -E "Module library|consumer turn" "${log}"

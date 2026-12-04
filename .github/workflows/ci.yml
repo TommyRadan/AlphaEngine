@@ -1168,11 +1168,14 @@ jobs:
       # rebuild would write it, and the log must show the reload, the
       # second build's code running on the behaviours the first one made,
       # with the angle they had reached, and a clean exit
-      # (scripts/check_module_reload.sh).
+      # (scripts/check_module_reload.sh). WARP renders a frame in about
+      # half a second, so the Windows run renders fewer frames.
       - name: Reload the game module library
         if: matrix.shared && matrix.tool
         timeout-minutes: 15
         shell: bash
+        env:
+          RELOAD_FRAMES: ${{ runner.os == 'Windows' && '150' || '1500' }}
         run: >-
           scripts/check_module_reload.sh "build-consumer/bin/module_game/${{ matrix.configuration_dir }}"
           ${{ matrix.launcher }} -- ${{ matrix.run_args }}
