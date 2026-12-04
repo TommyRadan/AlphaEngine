@@ -255,7 +255,10 @@
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
  *   @c wake_up() and @c is_sleeping(); for a character controller,
  *   @c move(v), @c jump(speed), @c set_velocity(v), @c velocity() and
- *   @c is_grounded(); for an audio source, @c play(),
+ *   @c is_grounded(); for a navigation agent (@c "nav_agent"),
+ *   @c set_destination(v), @c stop(), @c destination() (@c nil without
+ *   one), @c arrived(), @c velocity() and @c on_mesh(); for an audio
+ *   source, @c play(),
  *   @c stop() and @c is_playing(). A value of the wrong kind, a field the
  *   type does not have and a field that does not apply to the component
  *   (a directional light's @c range) are errors.
@@ -309,6 +312,16 @@
  *   @c 1 << layer set for each collider @c layer it sees; triggers are left
  *   out unless asked for. The queries see the bodies as of the last fixed
  *   step.
+ * - @c navigation — the navigation mesh a @c "navmesh" component gives its
+ *   scene, built from the scene's colliders
+ *   (runtime/navigation/navigation_world.hpp): @c ready();
+ *   @c find_path(from, to) (the points of the path, or @c nil);
+ *   @c nearest(point) (the mesh's nearest point, or @c nil);
+ *   @c raycast(from, to) (where a walk over the mesh meets a wall, or
+ *   @c nil when it reaches @p to); @c rebuild(); @c set_debug_draw(enabled)
+ *   and @c debug_draw() (the mesh, its links and the agents' paths, in
+ *   tools builds). An agent is a node with a @c "nav_agent" component,
+ *   driven through its handle's methods (above).
  * - @c events — @c on(name, function) subscribes @p function to the event
  *   @p name and returns the subscription's id; it is called from a hook, and
  *   the subscription belongs to that behaviour, so it goes when the

@@ -42,6 +42,7 @@
 #endif
 #if ALPHA_WITH_PHYSICS
 #include <runtime/components/character_controller_component.hpp>
+#include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #endif
 
@@ -201,6 +202,24 @@ namespace
         character["is_grounded"] = [](const component_ref& self)
         { return resolve_as<runtime::character_controller_component>(self).is_grounded(); };
         methods["character_controller"] = character;
+
+        sol::table agent = lua.create_table();
+        agent["set_destination"] = [](const component_ref& self, const math::vec3& destination)
+        { resolve_as<runtime::nav_agent_component>(self).set_destination(destination); };
+        agent["stop"] = [](const component_ref& self) { resolve_as<runtime::nav_agent_component>(self).stop(); };
+        agent["destination"] = [](const component_ref& self, sol::this_state state) -> sol::object
+        {
+            const auto& found = resolve_as<runtime::nav_agent_component>(self);
+            return found.has_destination() ? sol::make_object(state, found.destination())
+                                           : sol::make_object(state, sol::lua_nil);
+        };
+        agent["arrived"] = [](const component_ref& self)
+        { return resolve_as<runtime::nav_agent_component>(self).arrived(); };
+        agent["velocity"] = [](const component_ref& self)
+        { return resolve_as<runtime::nav_agent_component>(self).velocity(); };
+        agent["on_mesh"] = [](const component_ref& self)
+        { return resolve_as<runtime::nav_agent_component>(self).on_mesh(); };
+        methods["nav_agent"] = agent;
 #endif
 
 #if ALPHA_WITH_AUDIO
