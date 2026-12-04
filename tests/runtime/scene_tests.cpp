@@ -685,7 +685,9 @@ TEST_CASE("scene: a forgotten component type keeps its id and takes the type inf
     CHECK(runtime::component_type_info(kept) == std::type_index{typeid(numbered_component<102>)});
 
     // The library's next build names it again and gets the same id.
-    CHECK(runtime::detail::register_component_type(typeid(numbered_component<103>)) == forgotten);
+    CHECK(runtime::detail::register_component_type(typeid(numbered_component<103>),
+                                                   &runtime::detail::new_component_pool<numbered_component<103>>) ==
+          forgotten);
     CHECK(runtime::component_type_info(forgotten) == std::type_index{typeid(numbered_component<103>)});
     CHECK(runtime::forget_component_types([](const std::type_info&) { return false; }) == 0);
 }
