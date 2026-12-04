@@ -520,6 +520,97 @@ return prober
     CHECK(number(*prober, "box") == doctest::Approx(2.0f));
 }
 
+TEST_CASE("lua: a script casts spheres, boxes and capsules and names layers, filtered by layer")
+{
+    engine_fixture fixture{{}, true};
+    runtime::physics::collision_layers layers;
+    layers.set_name(0, "default");
+    layers.set_name(1, "debris");
+    layers.set_collides(1, 1, false);
+    fixture.engine.physics->set_layers(layers);
+    runtime::lua_behavior* caster = fixture.attach("caster", "caster.lua", R"(
+local caster = { properties = { sphere = "", distance = 0, masked = "", box = "", capsule = "", missed = false,
+                                overlap = 0, overlap_masked = 0, debris = -1, unknown = false, mask = 0,
+                                debris_meets_debris = true, bad_layer = false } }
+function caster:on_start()
+    local scene = self.node:scene()
+    for i, layer in ipairs({ "default", "debris" }) do
+        local wall = scene:create_node(layer)
+        wall.position = vec3(3 * i, 0, 0)
+        wall:add_component("collider", { shape = "box", fit_to_mesh = false, half_extents = vec3(0.5, 0.5, 0.5),
+                                         layer = physics.layer(layer) })
+    end
+end
+function caster:on_update(dt)
+    local hit = physics.sphere_cast(vec3(0, 0, 0), 0.25, vec3(1, 0, 0), 20)
+    if hit == nil then
+        return
+    end
+    self.sphere = hit.node.name
+    self.distance = hit.distance
+    self.masked = physics.sphere_cast(vec3(0, 0, 0), 0.25, vec3(1, 0, 0), 20, physics.mask("debris")).node.name
+    self.box = physics.box_cast(vec3(0, 0, 0), vec3(0.25, 0.25, 0.25), nil, vec3(1, 0, 0), 20).node.name
+    self.capsule = physics.capsule_cast(vec3(0, 0, 2.5), 0.25, 2, quat(), vec3(1, 0, 0), 20).node.name
+    self.missed = physics.capsule_cast(vec3(0, 0, 2.5), 0.25, 1, nil, vec3(1, 0, 0), 20) == nil
+    self.overlap = #physics.overlap_capsule(vec3(4.5, 0, 0), 0.25, 1.5, quat.from_euler(vec3(0, math.pi / 2, 0)))
+    self.overlap_masked = #physics.overlap_capsule(vec3(4.5, 0, 0), 0.25, 1.5,
+                                                   quat.from_euler(vec3(0, math.pi / 2, 0)), physics.mask(1))
+    self.debris = physics.layer("debris")
+    self.unknown = physics.layer("rubble") == nil
+    self.mask = physics.mask("default", 1)
+    self.debris_meets_debris = physics.layers_collide("debris", "debris")
+    self.bad_layer = not pcall(function() physics.mask("rubble") end)
+end
+return caster
+)");
+    REQUIRE(caster != nullptr);
+
+    fixture.frame();
+    fixture.step(1);
+    fixture.frame();
+
+    CHECK_FALSE(caster->has_failed());
+    CHECK(text(*caster, "sphere") == "default");
+    CHECK(number(*caster, "distance") == doctest::Approx(2.25f).epsilon(0.01));
+    CHECK(text(*caster, "masked") == "debris");
+    CHECK(text(*caster, "box") == "default");
+    CHECK(text(*caster, "capsule") == "default");
+    CHECK(flag(*caster, "missed"));
+    CHECK(number(*caster, "overlap") == doctest::Approx(2.0f));
+    CHECK(number(*caster, "overlap_masked") == doctest::Approx(1.0f));
+    CHECK(number(*caster, "debris") == doctest::Approx(1.0f));
+    CHECK(flag(*caster, "unknown"));
+    CHECK(number(*caster, "mask") == doctest::Approx(3.0f));
+    CHECK_FALSE(flag(*caster, "debris_meets_debris"));
+    CHECK(flag(*caster, "bad_layer"));
+}
+
+TEST_CASE("lua: a script gives a collider a physics material by its path")
+{
+    engine_fixture fixture{{}, true};
+    fixture.directory.write_file("ice.physmat.json", R"({"friction": 0.02, "friction_combine": "minimum"})");
+    const std::string root = fixture.directory.path().generic_string();
+    runtime::lua_behavior* builder = fixture.attach("builder", "builder.lua", R"(
+local builder = { properties = { root = "", material = "", cleared = "" } }
+function builder:on_start()
+    local floor = self.node:scene():create_node("floor")
+    local collider = floor:add_component("collider", { shape = "box", fit_to_mesh = false })
+    collider.material = self.root .. "/ice.physmat.json"
+    self.material = collider.material
+    collider.material = ""
+    self.cleared = collider.material
+end
+return builder
+)");
+    REQUIRE(builder != nullptr);
+    REQUIRE(builder->set_property("root", runtime::field_value{root}));
+    fixture.frame();
+
+    CHECK_FALSE(builder->has_failed());
+    CHECK(text(*builder, "material").ends_with("ice.physmat.json"));
+    CHECK(text(*builder, "cleared").empty());
+}
+
 TEST_CASE("lua: scripts hear the collisions and trigger overlaps of their nodes")
 {
     engine_fixture fixture{{}, true};
