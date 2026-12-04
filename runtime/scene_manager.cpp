@@ -138,6 +138,7 @@ void runtime::scene_manager::apply_deferred()
 
 runtime::scene& runtime::scene_manager::load(core::string_id name, load_mode mode)
 {
+    ++m_load_count;
     runtime::scene* scene = find(name);
     if (scene == nullptr)
     {

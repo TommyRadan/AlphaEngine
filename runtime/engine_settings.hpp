@@ -183,6 +183,17 @@ namespace runtime
          *        @c ALPHAENGINE_SCRIPT_DEBUGGER_WAIT or @c --script-debugger-wait.
          */
         bool debugger_wait{false};
+
+        /**
+         * @brief Whether the script host runs a full collection of the Lua state on the first frame after a
+         *        scene load, once the loaded scripts' @c on_start hooks have run (runtime/scripting/script_host.hpp),
+         *        so the garbage a load leaves is freed at once instead of over the thousands of frames the
+         *        collector's per-frame step takes to reach it. On by default; a game whose state is so large that
+         *        a full collection at a load costs more than it is willing to pay turns it off. Set from
+         *        @c scripting.collect_after_load, @c ALPHAENGINE_SCRIPT_COLLECT_AFTER_LOAD or
+         *        @c --script-collect-after-load.
+         */
+        bool collect_after_load{true};
     };
 
     /**

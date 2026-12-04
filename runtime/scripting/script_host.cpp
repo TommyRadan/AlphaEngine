@@ -6,6 +6,7 @@
 #include <runtime/scripting/lua_state.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -25,6 +26,7 @@
 #include <rendering_engine/renderer.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
+#include <runtime/scene_manager.hpp>
 
 namespace
 {
@@ -1053,18 +1055,14 @@ void runtime::script_host::init(const engine_services& services)
         },
         system_options{.order = engine_order::script_scene_loads, .while_paused = true});
 
+    m_collect_after_load = limits.collect_after_load;
+    m_loads_seen = services.scenes != nullptr ? services.scenes->load_count() : 0;
+    m_loads_collected = m_loads_seen;
     // Runs while paused too: a paused game's UI scripts still make garbage.
     m_garbage_step = systems.add(
         stage::update,
         "script_garbage",
-        [this](const frame_time&)
-        {
-            if (m_state)
-            {
-                lua_State* lua = m_state->lua.lua_state();
-                lua_gc(lua, LUA_GCSTEP, garbage_step_kib(lua_gc(lua, LUA_GCCOUNT)));
-            }
-        },
+        [this](const frame_time& frame) { collect_frame(frame); },
         system_options{.order = engine_order::script_garbage, .while_paused = true});
 
     if (limits.debugger_port != 0)
@@ -1173,6 +1171,43 @@ runtime::script_host::memory_stats runtime::script_host::memory() const noexcept
         return {};
     }
     return {.bytes = m_state->budget.memory_used, .allocations = m_state->budget.allocations};
+}
+
+void runtime::script_host::collect_frame(const frame_time& frame)
+{
+    if (!m_state)
+    {
+        return;
+    }
+    lua_State* lua = m_state->lua.lua_state();
+    const scene_manager* scenes = m_state->services != nullptr ? m_state->services->scenes : nullptr;
+    // A load made during the previous frame, or before the first, has had its scripts started by this frame's
+    // update, unless the game is paused, which runs no hook: the collection then waits for the game to run.
+    if (m_collect_after_load && m_loads_seen != m_loads_collected && frame.time_scale > 0.0)
+    {
+        PROFILE_SCOPE("lua collect after load");
+        const std::size_t before = m_state->budget.memory_used;
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < k_collections_after_load; ++i)
+        {
+            lua_gc(lua, LUA_GCCOLLECT);
+        }
+        const double milliseconds =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        LOG_DBG("Collected the script state after a scene load: %.2f MiB to %.2f MiB in %.2f ms",
+                static_cast<double>(before) / (1024.0 * 1024.0),
+                static_cast<double>(m_state->budget.memory_used) / (1024.0 * 1024.0),
+                milliseconds);
+        m_loads_collected = m_loads_seen;
+    }
+    else
+    {
+        lua_gc(lua, LUA_GCSTEP, garbage_step_kib(lua_gc(lua, LUA_GCCOUNT)));
+    }
+    if (scenes != nullptr)
+    {
+        m_loads_seen = scenes->load_count();
+    }
 }
 
 void runtime::script_host::collect_garbage()
