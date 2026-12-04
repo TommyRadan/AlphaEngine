@@ -2270,7 +2270,9 @@ namespace runtime::physics
                 record.current_position = from_jolt_position(character.GetPosition());
                 record.interpolating = record.interpolating || record.previous_position != record.current_position;
 
-                state.velocity = from_jolt(character.GetLinearVelocity());
+                // What it achieved, not what it was asked for: a character held
+                // on the ground or against a wall reads no speed into it.
+                state.velocity = (record.current_position - record.previous_position) / delta_seconds;
                 state.ground = from_jolt(character.GetGroundState());
                 note_ride(record, state.ground != ground_state::in_air ? character.GetGroundBodyID() : JPH::BodyID{});
                 const bool touching = state.ground != ground_state::in_air;
