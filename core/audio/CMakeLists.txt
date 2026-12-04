@@ -9,6 +9,8 @@ target_sources(alpha_core PRIVATE
     audio_stream.cpp
     audio_stream.hpp
     audio_types.hpp
+    ogg_audio.cpp
+    ogg_audio.hpp
     wav.cpp
     wav.hpp
 )
