@@ -97,6 +97,17 @@ namespace runtime
     ALPHA_API const char* play_mode_name(play_mode mode) noexcept;
 
     /**
+     * @brief The event a tool emits on the engine's bus (@c engine::events)
+     *        to have the application reload every game module library at the
+     *        next frame boundary, as the reload key does
+     *        (app/module_libraries.hpp; tools builds with
+     *        @c modules.hot_reload only).
+     */
+    struct reload_module_libraries
+    {
+    };
+
+    /**
      * @brief The play mode of a game's clock (see @ref play_mode).
      *
      * The clock itself keeps whether it is paused, which the game or a tool
