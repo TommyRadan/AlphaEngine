@@ -279,9 +279,10 @@ namespace assets
         return core::is_ogg(bytes.data(), bytes.size()) ? decode_ogg(bytes, error) : decode_wav(bytes, error);
     }
 
-    pcm_audio resample_audio(const pcm_audio& audio, std::uint32_t sample_rate)
+    pcm_audio resample_audio(const pcm_audio& audio, std::uint32_t sample_rate, bool loop)
     {
-        if (audio.sample_rate == sample_rate || audio.sample_rate == 0 || sample_rate == 0 || audio.channels == 0)
+        if (audio.sample_rate == sample_rate || audio.sample_rate == 0 || sample_rate == 0 || audio.channels == 0 ||
+            audio.frames() == 0)
         {
             return audio;
         }
@@ -333,24 +334,48 @@ namespace assets
         out.channels = audio.channels;
         out.sample_rate = sample_rate;
         out.samples.resize(out_frames * audio.channels);
+        const auto frame_count = static_cast<std::int64_t>(in_frames);
         for (std::size_t frame = 0; frame < out_frames; ++frame)
         {
             const std::uint64_t position = frame * in_rate;
-            const auto base = static_cast<std::int64_t>(position / out_rate);
+            const auto first = static_cast<std::int64_t>(position / out_rate) - reach + 1;
             const float* row = weights.data() + (position % out_rate) / common * taps;
+            // Near an end the kernel reaches past the samples: a loop takes
+            // them from its other end, anything else leaves them out and
+            // weighs the rest to a sum of 1, so a constant stays constant.
+            const bool inside = first >= 0 && first + static_cast<std::int64_t>(taps) <= frame_count;
+            double used = 1.0;
+            if (!inside && !loop)
+            {
+                used = 0.0;
+                for (std::size_t k = 0; k < taps; ++k)
+                {
+                    const std::int64_t at = first + static_cast<std::int64_t>(k);
+                    used += at >= 0 && at < frame_count ? static_cast<double>(row[k]) : 0.0;
+                }
+            }
             for (std::uint32_t channel = 0; channel < audio.channels; ++channel)
             {
                 double sum = 0.0;
                 for (std::size_t k = 0; k < taps; ++k)
                 {
-                    const std::int64_t at = base - reach + 1 + static_cast<std::int64_t>(k);
-                    if (at >= 0 && static_cast<std::size_t>(at) < in_frames)
+                    std::int64_t at = first + static_cast<std::int64_t>(k);
+                    if (!inside)
                     {
-                        sum += static_cast<double>(row[k]) *
-                               audio.samples[static_cast<std::size_t>(at) * audio.channels + channel];
+                        if (loop)
+                        {
+                            at = ((at % frame_count) + frame_count) % frame_count;
+                        }
+                        else if (at < 0 || at >= frame_count)
+                        {
+                            continue;
+                        }
                     }
+                    sum += static_cast<double>(row[k]) *
+                           audio.samples[static_cast<std::size_t>(at) * audio.channels + channel];
                 }
-                out.samples[frame * audio.channels + channel] = static_cast<float>(std::clamp(sum, -1.0, 1.0));
+                const double value = used != 0.0 ? sum / used : 0.0;
+                out.samples[frame * audio.channels + channel] = static_cast<float>(std::clamp(value, -1.0, 1.0));
             }
         }
         return out;
@@ -416,14 +441,14 @@ namespace assets
         return out;
     }
 
-    std::vector<std::byte> encode_ogg_opus(const pcm_audio& audio, std::uint32_t bitrate, std::string& error)
+    std::vector<std::byte> encode_ogg_opus(const pcm_audio& audio, std::uint32_t bitrate, bool loop, std::string& error)
     {
         if (audio.channels < 1 || audio.channels > 2 || audio.sample_rate == 0)
         {
             error = "only mono and stereo audio is encoded";
             return {};
         }
-        const pcm_audio input = resample_audio(audio, k_opus_rate);
+        const pcm_audio input = resample_audio(audio, k_opus_rate, loop);
         const auto channels = static_cast<int>(input.channels);
         int result = OPUS_OK;
         const std::unique_ptr<OpusEncoder, opus_encoder_deleter> encoder{
