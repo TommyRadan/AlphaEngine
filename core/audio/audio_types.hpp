@@ -23,6 +23,26 @@ namespace core
     struct audio_clip;
 
     /**
+     * @brief Names a bus of @ref audio's mixer: the index @ref audio::add_bus
+     *        gave it. A voice mixes into a bus, a bus into its parent, and the
+     *        master bus into the device.
+     */
+    using audio_bus_id = std::uint32_t;
+
+    /** @brief The buses every mixer starts with, children of @ref master. */
+    namespace audio_buses
+    {
+        /** @brief The root: what the device plays. */
+        inline constexpr audio_bus_id master = 0;
+        inline constexpr audio_bus_id music = 1;
+        inline constexpr audio_bus_id effects = 2;
+        inline constexpr audio_bus_id voice = 3;
+        inline constexpr audio_bus_id ui = 4;
+        /** @brief No bus: what a lookup of an unknown name returns. */
+        inline constexpr audio_bus_id none = UINT32_MAX;
+    } // namespace audio_buses
+
+    /**
      * @brief Opaque handle to one voice in @ref audio's fixed-size mixer pool.
      *
      * Returned by @ref audio::play and used to control that playback (stop,
@@ -73,5 +93,7 @@ namespace core
         float min_distance{1.0f};  // full volume at or inside this distance
         float max_distance{50.0f}; // silent at or beyond this distance
         float rolloff{1.0f};       // shapes the falloff curve between the two distances; 1 is linear
+
+        audio_bus_id bus{audio_buses::master}; // the bus the voice mixes into
     };
 } // namespace core
