@@ -52,6 +52,7 @@
 #include "include/brdf.hlsli"
 #include "include/ambient_occlusion.hlsli"
 #include "include/local_reflections.hlsli"
+#include "include/screen_space_reflections.hlsli"
 #ifdef AE_MATERIAL_BY_INDEX
 #include "include/bindless.hlsli"
 #endif
@@ -337,6 +338,9 @@ float3 ibl_ambient(float3 worldPosition, float3 N, float3 V, float3 albedo, floa
     // The local reflection probes around the surface take over from the
     // environment where their boxes reach.
     prefiltered = local_reflections(worldPosition, R, roughness, prefiltered);
+    // What the reflection meets on screen takes over from both where the
+    // trace through the previous frame finds it.
+    prefiltered = screen_space_reflections(worldPosition, R, roughness, prefiltered);
     float2 envBrdf = brdfLut.Sample(brdfLut_sampler, float2(nDotV, roughness)).rg;
     float3 specular = prefiltered * (F * envBrdf.x + envBrdf.y);
 
