@@ -12,13 +12,15 @@
 #   native_game/  a game module in C++ against the public API (src/)
 #   plugins/      a plugin, consumer_greeter, outside any game's
 #                 directory (cmake/plugins.cmake): a game module, a
-#                 settings section and content, and with the shared
-#                 engine a game module library, which the native game and
-#                 the module library game name in their PLUGINS
-#   module_game/  with the shared engine (ALPHAENGINE_SHARED) alone, the
-#                 native game's module built as a game module library
-#                 (alpha_add_game_module()), run by a runner with no game
-#                 code of its own whose project names the library
+#                 settings section, content and a game module library,
+#                 which the native game and the module library game name
+#                 in their PLUGINS
+#   module_game/  the native game's module built as a game module
+#                 library (alpha_add_game_module()), run by a runner with
+#                 no sources of its own whose project names the library:
+#                 loaded from beside it with the shared engine
+#                 (ALPHAENGINE_SHARED), linked into it with the static
+#                 engine, from the same sources
 #
 # and a tool built through the engine's tools contract, as an editor is,
 # in the tools configurations (Debug, Development) of the static or the
@@ -46,9 +48,9 @@
 #   cmake --build build-consumer
 #   build-consumer/bin/lua_game/alpha_consumer_lua --frames 60
 #   build-consumer/bin/native_game/alpha_consumer_native --frames 60
-#   build-consumer/bin/module_game/alpha_consumer_runner --frames 60   (shared engine)
+#   build-consumer/bin/module_game/alpha_consumer_runner --frames 60
 #   cmake --build build-consumer --target package
-#   (build-consumer/packages/alpha_consumer-0.0.1-<system>-alpha_consumer_{lua,native}.zip)
+#   (build-consumer/packages/alpha_consumer-0.0.1-<system>-alpha_consumer_{lua,native,runner}.zip)
 #
 # and, configured with -DCMAKE_BUILD_TYPE=Development (or Debug):
 #
@@ -198,8 +200,6 @@ if(consumer_build_type MATCHES "^(Debug|Development)$"
     endif()
     add_subdirectory(tool)
 endif()
-# With the shared engine, the native game's module from a game module
-# library, through a runner with no game code of its own.
-if(TARGET AlphaEngine::engine_shared)
-    add_subdirectory(module_game)
-endif()
+# The native game's module from a game module library, through a runner
+# with no sources of its own, with the shared or the static engine.
+add_subdirectory(module_game)
