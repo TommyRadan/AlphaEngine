@@ -179,6 +179,24 @@ namespace rendering_engine
          */
         unsigned int local_light_budget{1024};
 
+        /** @brief Bounds of @ref reflection_probe_resolution and @ref reflection_probe_budget. */
+        static constexpr unsigned int min_reflection_probe_resolution = 16;
+        static constexpr unsigned int max_reflection_probe_resolution = 1024;
+        static constexpr unsigned int max_reflection_probe_budget = 256;
+
+        /**
+         * @brief Texels across a local reflection probe's capture, a cube face's and its layer of the atlas, 16
+         *        to 1024. Read once during rendering-engine init.
+         */
+        unsigned int reflection_probe_resolution{128};
+
+        /**
+         * @brief The most local reflection probes the atlas holds, 1 to @ref max_reflection_probe_budget; a probe
+         *        past them waits for one to go and is neither captured nor blended. Read once during
+         *        rendering-engine init.
+         */
+        unsigned int reflection_probe_budget{16};
+
         /** @brief Upper bound of @ref lod_error_pixels. */
         static constexpr float max_lod_error_pixels = 64.0f;
 

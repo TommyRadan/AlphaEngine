@@ -24,6 +24,7 @@
 #include <rendering_engine/gpu/shader_library.hpp>
 #include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/lighting/reflection_probe_atlas.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/passes/ambient_occlusion_pass.hpp>
@@ -338,6 +339,12 @@ void rendering_engine::renderer::init(const render_services& services)
     // for the ui_pass's), and the built-in instance of each.
     m_materials.init(device, scene_frame_layout, ui_frame_layout);
 
+    // The local reflection probes' atlas and capture: a probe is captured a
+    // face per frame through a capture view and blended by the lit
+    // materials through the light clusters.
+    m_reflection_probes = std::make_unique<reflection_probe_atlas>(
+        device, graphics.reflection_probe_resolution, graphics.reflection_probe_budget);
+
     // Every built-in pipeline has compiled by now; report how much of it
     // the on-disk SPIR-V cache served (see gpu/shader_compiler.hpp).
     {
@@ -405,6 +412,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::swapchain.name);
     m_passes.import_external(frame_resources::output.name);
     m_passes.import_external(frame_resources::grading_lut.name);
+    m_passes.import_external(frame_resources::reflection_probes.name);
     rebuild_pass_list();
 
 #if defined(ALPHAENGINE_TOOLS)
@@ -463,6 +471,7 @@ void rendering_engine::renderer::quit()
     m_frame_views.clear();
     m_primary_view = view_key{};
     m_passes.clear();
+    m_reflection_probes.reset();
     m_pass_list_changed = false;
     m_overlay = nullptr;
     m_frame_lights.clear();
@@ -549,6 +558,9 @@ void rendering_engine::renderer::render()
     // The frame's views come first, so each view's targets and transients
     // follow its size before the frame opens.
     const bool recompiled = m_passes.compile_if_changed();
+    // The probes' schedule follows the world's probes and picks the face
+    // captured this frame, whose capture view the views then include.
+    m_reflection_probes->update(m_world);
     collect_views();
     const bool reallocated = update_views();
 #if defined(ALPHAENGINE_TOOLS)
@@ -586,6 +598,10 @@ void rendering_engine::renderer::render()
     // yet, the old group is released safely and every pass binds the new
     // one.
     m_materials.refresh_texture_assets();
+
+    // The ready reflection probes' records, which every view's light
+    // clusters and lit materials read.
+    m_reflection_probes->upload();
 
     // The previous frame's work has retired (or its queries are polled
     // without waiting), so its per-pass timestamps can be read now.
@@ -642,16 +658,22 @@ void rendering_engine::renderer::render()
     // once, over the swapchain. The GPU profiler brackets the first view's
     // passes and the once-per-frame ones, one timing per pass.
     const size_t view_stages_end = m_passes.first_index_of(render_stage::ui);
-    // The primary view: the main view, or the first view on the swapchain.
+    // A reflection probe's capture view stops before the post chain: its
+    // image is the scene's radiance, which the probe stores.
+    const size_t capture_stages_end = m_passes.first_index_of(render_stage::post);
+    // The primary view: the main view, or the first view on the swapchain,
+    // or the first view that is no capture.
     const auto main_view_entry =
         std::find_if(m_frame_views.begin(), m_frame_views.end(), [](const view& v) { return v.key.main(); });
     const auto first_on_swapchain =
         std::find_if(m_frame_views.begin(), m_frame_views.end(), [](const view& v) { return v.on_swapchain(); });
+    const auto first_not_capture =
+        std::find_if(m_frame_views.begin(), m_frame_views.end(), [](const view& v) { return !v.capture; });
     const size_t primary = static_cast<size_t>((main_view_entry != m_frame_views.end()      ? main_view_entry
                                                 : first_on_swapchain != m_frame_views.end() ? first_on_swapchain
-                                                                                            : m_frame_views.begin()) -
+                                                                                            : first_not_capture) -
                                                m_frame_views.begin());
-    if (!m_frame_views.empty())
+    if (primary < m_frame_views.size())
     {
         m_primary_view = m_frame_views[primary].key;
     }
@@ -670,20 +692,29 @@ void rendering_engine::renderer::render()
             const view& v = m_frame_views[index];
             view_resources& resources = *find_view(v.key);
             const gpu::render_target output = v.on_swapchain() ? gpu.swapchain_target() : v.output;
-            const bool clear_output =
-                std::find(written_outputs.begin(), written_outputs.end(), output) == written_outputs.end();
-            written_outputs.push_back(output);
+            const bool clear_output = !v.capture && std::find(written_outputs.begin(), written_outputs.end(), output) ==
+                                                        written_outputs.end();
+            if (!v.capture)
+            {
+                written_outputs.push_back(output);
+            }
+            const size_t stages_end = v.capture ? capture_stages_end : view_stages_end;
 
             frame_context ctx = frame;
             ctx.primary_view = index == primary;
             begin_view(ctx, v, resources, clear_output);
             {
                 PROFILE_SCOPE("passes prepare");
-                m_passes.prepare_range(ctx, 0, view_stages_end);
+                m_passes.prepare_range(ctx, 0, stages_end);
             }
             {
                 PROFILE_SCOPE("passes record");
-                record_passes(encoder, ctx, ctx.primary_view ? &m_gpu_profiler : nullptr, 0, view_stages_end);
+                record_passes(encoder, ctx, ctx.primary_view ? &m_gpu_profiler : nullptr, 0, stages_end);
+            }
+            // The capture view's image becomes a face of its probe.
+            if (v.capture)
+            {
+                m_reflection_probes->record_capture(*encoder, resources.scene_color().texture);
             }
 
             // Carry the view's camera state over for its next frame's
@@ -743,6 +774,22 @@ void rendering_engine::renderer::collect_views()
     // arbitration's pick among the rest), then the cameras drawing into a
     // rectangle of the swapchain.
     rendering_engine::collect_views(m_world, m_target_width, m_target_height, m_render_scale, m_frame_views);
+
+    // A reflection probe's face due this frame renders first, so every
+    // view after it sees the probe's capture as soon as its last face is in.
+    if (m_reflection_probes != nullptr && m_reflection_probes->capture().has_value())
+    {
+        const uint32_t size = m_reflection_probes->resolution();
+        view capture{};
+        capture.key.capture = true;
+        capture.proxy = &m_reflection_probes->capture_camera();
+        capture.output_width = size;
+        capture.output_height = size;
+        capture.viewport = view_rect{0, 0, size, size};
+        capture.render_scale = 1.0f;
+        capture.capture = true;
+        m_frame_views.insert(m_frame_views.begin(), capture);
+    }
 }
 
 bool rendering_engine::renderer::update_views()
@@ -819,6 +866,15 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     ctx.active_camera_handle = v.camera;
     ctx.active_camera = v.proxy;
 
+    // A capture view renders the scene's radiance as it is: no temporal
+    // jitter for a resolve that does not run, and no ambient occlusion,
+    // whose history and pre-pass serve the views that are seen.
+    if (v.capture)
+    {
+        ctx.post.taa.enabled = false;
+        ctx.post.ambient_occlusion.enabled = false;
+    }
+
     // A camera's own ambient occlusion replaces the renderer's for its
     // view. While it is active the view's depth is laid down ahead of the
     // scene pass, which shades with the occlusion computed from it.
@@ -894,6 +950,7 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     store.publish(frame_resources::scene_color, resources.scene_color());
     store.publish(frame_resources::scene_depth, resources.scene_depth());
     store.publish(frame_resources::ldr_color, resources.ldr_color());
+    store.publish(frame_resources::reflection_probes, m_reflection_probes->data());
     if (m_grading_lut != nullptr)
     {
         store.publish(frame_resources::grading_lut, m_grading_lut->texture);

@@ -48,6 +48,7 @@ namespace rendering_engine
     struct grid_material;
     struct ui_material;
     struct temporal_upscaler;
+    class reflection_probe_atlas;
 
     namespace debug_draw
     {
@@ -567,6 +568,11 @@ namespace rendering_engine
         // after the passes, against the per-frame layouts they own, and
         // released after them.
         material_library m_materials;
+
+        // The local reflection probes' atlas and capture (see
+        // reflection_probe_atlas.hpp), built in @ref init and released in
+        // @ref quit with the passes that bind its textures.
+        std::unique_ptr<reflection_probe_atlas> m_reflection_probes;
 
         // The colour-grading LUT loaded for @ref m_grading_lut_path (null
         // when that is empty, failed to load or is not a strip LUT), and
