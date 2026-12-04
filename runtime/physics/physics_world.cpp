@@ -848,7 +848,8 @@ namespace runtime::physics
             // the next step.
             bool released{false};
 
-            // The dimensions the character was built with; a change rebuilds it.
+            // The dimensions the character's capsule has; a change reshapes
+            // it at the first step where the new capsule fits.
             float built_radius{0.0f};
             float built_height{0.0f};
             // The capsule as the debug draw shows it.
@@ -2098,7 +2099,43 @@ namespace runtime::physics
             return true;
         }
 
-        // Scene -> characters, before the step: creates, rebuilds, removes
+        // Gives @p record's character the capsule its settings now ask for,
+        // in place, keeping its position, velocity and contacts. A capsule
+        // that would sink into what surrounds the character (grown under a
+        // low ceiling, say) is refused: the character keeps its old one,
+        // and the next step tries again.
+        void reshape_character(character_record& record)
+        {
+            const character_settings& settings = record.state->settings;
+            const shape_desc desc = character_capsule(settings);
+            shape_desc drawn;
+            JPH::ShapeRefC shape = build_shape(desc, drawn);
+            if (shape == nullptr)
+            {
+                return;
+            }
+            JPH::CharacterVirtual& character = *record.character;
+            const character_filters filter = filters();
+            const float max_penetration = 1.5f * system->GetPhysicsSettings().mPenetrationSlop;
+            if (!character.SetShape(shape.GetPtr(),
+                                    max_penetration,
+                                    filter.broad_phase,
+                                    filter.object_layer,
+                                    filter.body,
+                                    filter.shape,
+                                    *temp_allocator))
+            {
+                return;
+            }
+            character.SetInnerBodyShape(shape.GetPtr());
+            character.SetSupportingVolume(JPH::Plane{to_jolt(k_character_up), -desc.radius});
+            record.built_radius = settings.radius;
+            record.built_height = settings.height;
+            record.drawn = drawn;
+            ++revision;
+        }
+
+        // Scene -> characters, before the step: creates, reshapes, removes
         // and teleports them as their components and nodes ask.
         void sync_characters()
         {
@@ -2121,7 +2158,7 @@ namespace runtime::physics
                 if (record.character != nullptr &&
                     (state.settings.radius != record.built_radius || state.settings.height != record.built_height))
                 {
-                    destroy_character(record);
+                    reshape_character(record);
                 }
                 if (record.character == nullptr)
                 {
