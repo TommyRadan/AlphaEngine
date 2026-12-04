@@ -105,8 +105,8 @@ namespace runtime
                 tracks.reserve(source.tracks.size());
                 for (const assets::gltf_node_track& track : source.tracks)
                 {
-                    tracks.push_back(
-                        animation::joint_track{track.node, track.translation, track.rotation, track.scale});
+                    tracks.push_back(animation::joint_track{
+                        track.node, track.translation, track.rotation, track.scale, track.weights});
                 }
                 clips.push_back(std::make_shared<const animation::animation_clip>(source.name, std::move(tracks)));
             }
@@ -127,6 +127,7 @@ namespace runtime
             std::vector<node*> spawned;
             std::vector<bool> is_root;
             std::vector<std::vector<node*>> skinned_meshes;
+            std::vector<std::vector<node*>> morphed_meshes;
 
             spawn_context(const rendering_engine::gltf_model& in_model,
                           runtime::scene& in_scene,
@@ -134,7 +135,7 @@ namespace runtime
                 : model{in_model}, document{in_model.document}, skeleton{make_skeleton(in_model.document)},
                   scene{in_scene}, roots{in_roots}, visited(in_model.document.nodes.size(), false),
                   spawned(in_model.document.nodes.size(), nullptr), is_root(in_model.document.nodes.size(), false),
-                  skinned_meshes(in_model.document.nodes.size())
+                  skinned_meshes(in_model.document.nodes.size()), morphed_meshes(in_model.document.nodes.size())
             {
             }
         };
@@ -171,7 +172,14 @@ namespace runtime
                         index);
                 return;
             }
-            target.add_component<mesh_component>(mesh_component{material, mesh});
+            mesh_component component{material, mesh};
+            if (mesh->morph_target_count > 0)
+            {
+                // The node's default weights, until code or a clip moves them.
+                component.set_morph_weights(ctx.document.nodes[source_index].weights);
+                ctx.morphed_meshes[source_index].push_back(&target);
+            }
+            target.add_component<mesh_component>(std::move(component));
         }
 
         void spawn(spawn_context& ctx, std::size_t index, node& parent, bool is_root)
@@ -255,6 +263,10 @@ namespace runtime
                 for (node* mesh : ctx.skinned_meshes[k])
                 {
                     animator.bind_skin(document.nodes[k].skin, k, *mesh);
+                }
+                for (node* mesh : ctx.morphed_meshes[k])
+                {
+                    animator.bind_morph(k, *mesh);
                 }
             }
             if (!document.animations.empty())
