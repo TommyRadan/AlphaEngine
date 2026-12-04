@@ -14,6 +14,8 @@
 #include <alpha/version.hpp>
 #include <app/module_libraries.hpp>
 #include <app/project.hpp>
+#include <core/event.hpp>
+#include <core/event_engine.hpp>
 #include <core/string_id.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/component.hpp>
@@ -371,6 +373,30 @@ TEST_CASE("module libraries: a build whose code something still holds is not unl
     CHECK(fixture.turns() == doctest::Approx(2.0));
     // The same build is not tried again until the file changes.
     CHECK(fixture.libraries.update(&fixture.services) == 0);
+}
+
+TEST_CASE("module libraries: a build that subscribed straight on the event bus is not unloaded, and keeps running")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    reload_fixture fixture;
+    core::event_bus events;
+    fixture.services.events = &events;
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_5_PATH);
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load(fixture.library_file, error), error);
+    const std::filesystem::path loaded = fixture.libraries.loaded_file(0);
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), fixture.services));
+    fixture.scenes.update();
+
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
+    CHECK_FALSE(fixture.libraries.reload(0, &fixture.services, error));
+    CHECK(contains(error, "a listener of event"));
+    CHECK(fixture.libraries.loaded_file(0) == loaded);
+    CHECK(fixture.turns() == doctest::Approx(1.0));
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(2.0));
+    // The listener still runs the build it had.
+    events.emit<core::key_down>();
 }
 
 TEST_CASE("module libraries: a reloaded type whose fields changed starts from its defaults")
