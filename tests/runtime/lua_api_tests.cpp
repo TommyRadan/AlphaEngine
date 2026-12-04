@@ -28,6 +28,7 @@
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/localization.hpp>
+#include <runtime/navigation/navigation_world.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_world.hpp>
 #include <runtime/reflection.hpp>
@@ -1070,14 +1071,14 @@ TEST_CASE("lua: the api.lua stub declares what the host binds, and the host bind
 local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
-local plain_tables = { "input", "physics", "events", "engine", "render", "scenes", "saves", "prefab", "assets", "materials", "log",
+local plain_tables = { "input", "physics", "events", "engine", "render", "scenes", "saves", "navigation", "prefab", "assets", "materials", "log",
                        "localization" }
 
 function checker:on_start()
     local problems = {}
     local globals = { vec2 = vec2, vec3 = vec3, vec4 = vec4, quat = quat, mat4 = mat4, input = input,
-                      physics = physics, events = events, scenes = scenes, saves = saves, prefab = prefab, assets = assets,
-                      materials = materials, engine = engine, render = render, log = log,
+                      physics = physics, events = events, scenes = scenes, saves = saves, navigation = navigation,
+                      prefab = prefab, assets = assets, materials = materials, engine = engine, render = render, log = log,
                       localization = localization }
     local known = {}
     for _, entry in ipairs(declared_functions) do
@@ -1509,4 +1510,52 @@ return probe
     CHECK(text(*probe, "followed") == "Hallo");
     CHECK(text(*probe, "cleared") == "");
     CHECK(text(*probe, "kept") == "Score: 42");
+}
+
+TEST_CASE("lua: a script builds a navigation mesh, finds a path over it and walks an agent along it")
+{
+    engine_fixture fixture{{}, true};
+    runtime::lua_behavior* walker = fixture.attach("walker", "walker.lua", R"(
+local walker = { properties = { stage = 0, path_points = 0, arrived = false, reached_x = 0 } }
+
+function walker:on_start()
+    local scene = self.node:scene()
+    local ground = scene:create_node("ground")
+    ground.position = vec3(0, 0, -0.5)
+    ground:add_component("collider", { shape = "box", fit_to_mesh = false, half_extents = vec3(10, 10, 0.5) })
+    scene:create_node("navmesh"):add_component("navmesh", { agent_radius = 0.4 })
+    self.agent_node = scene:create_node("agent")
+    self.agent_node.position = vec3(-5, 0, 0)
+    self.agent = self.agent_node:add_component("nav_agent", { max_speed = 4 })
+end
+
+function walker:on_update(dt)
+    if self.stage == 0 and navigation.ready() then
+        local path = navigation.find_path(vec3(-5, 0, 0), vec3(5, 0, 0))
+        self.path_points = path and #path or 0
+        assert(navigation.nearest(vec3(0, 0, 0.5)) ~= nil)
+        assert(navigation.raycast(vec3(-5, 0, 0), vec3(5, 0, 0)) == nil)
+        assert(navigation.find_path(vec3(50, 50, 0), vec3(5, 0, 0)) == nil)
+        self.agent:set_destination(vec3(5, 0, 0))
+        assert(self.agent:destination() ~= nil)
+        self.stage = 1
+    elseif self.stage == 1 and self.agent:arrived() then
+        self.arrived = true
+        self.reached_x = self.agent_node.position.x
+        self.stage = 2
+    end
+end
+
+return walker
+)");
+    REQUIRE(walker != nullptr);
+    for (int frame = 0; frame < 32 * 6; ++frame)
+    {
+        fixture.frame();
+        fixture.engine.navigation->update(1.0f / 32.0f);
+    }
+    CHECK_FALSE(walker->has_failed());
+    CHECK(number(*walker, "path_points") >= 2.0f);
+    CHECK(flag(*walker, "arrived"));
+    CHECK(number(*walker, "reached_x") > 4.0f);
 }

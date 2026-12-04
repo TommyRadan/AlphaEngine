@@ -26,5 +26,5 @@ target_sources(alpha_world PRIVATE
 )
 # Lua's physics table, with the engine's physics.
 if(ALPHAENGINE_WITH_PHYSICS)
-    target_sources(alpha_world PRIVATE physics_bindings.cpp)
+    target_sources(alpha_world PRIVATE navigation_bindings.cpp physics_bindings.cpp)
 endif()

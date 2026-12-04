@@ -407,8 +407,9 @@ function component:valid() end
 -- A mesh component also has morph_target_count(), morph_target(name), morph_weight(target) and
 -- set_morph_weight(target, weight); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
 -- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
--- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); an audio
--- source play(), stop() and is_playing().
+-- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a navigation
+-- agent set_destination(v), stop(), destination() (nil without one), arrived(), velocity() and
+-- on_mesh(); an audio source play(), stop() and is_playing().
 
 --- A mesh component's morph targets (blend shapes), each named by its 1-based index or its name.
 ---@class mesh: component
@@ -764,6 +765,37 @@ function localization.locales() end
 --- Shows another locale: every label with a text_key follows, then "locale_changed" is emitted.
 ---@param locale string
 function localization.set_locale(locale) end
+
+-------------------------------------------------------------------------------
+-- Navigation.
+-------------------------------------------------------------------------------
+
+navigation = {}
+--- Whether the navigation mesh (a "navmesh" component's scene's) is built.
+---@return boolean
+function navigation.ready() end
+--- The points of the path from one point to another over the navigation mesh, or nil when there is none.
+---@param from vec3
+---@param to vec3
+---@return vec3[]?
+function navigation.find_path(from, to) end
+--- The point of the navigation mesh nearest a point, or nil when none is near.
+---@param point vec3
+---@return vec3?
+function navigation.nearest(point) end
+--- Where a walk over the navigation mesh from one point towards another meets a wall, or nil when it reaches it.
+---@param from vec3
+---@param to vec3
+---@return vec3?
+function navigation.raycast(from, to) end
+--- Builds the whole navigation mesh again now; false when there is nothing to build it from.
+---@return boolean
+function navigation.rebuild() end
+--- Draws the navigation mesh, its links and the agents' paths, in tools builds.
+---@param enabled boolean
+function navigation.set_debug_draw(enabled) end
+---@return boolean
+function navigation.debug_draw() end
 
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
