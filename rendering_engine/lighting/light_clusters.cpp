@@ -98,6 +98,81 @@ namespace rendering_engine
         return params;
     }
 
+    core::math::aabb light_cluster_bounds(const gpu_light_cluster_params& params, uint32_t cluster) noexcept
+    {
+        const uint32_t tiles_x = params.grid[0];
+        const uint32_t tiles_y = params.grid[1];
+        const uint32_t slices = params.grid[2];
+        const uint32_t x = cluster % tiles_x;
+        const uint32_t y = (cluster / tiles_x) % tiles_y;
+        const uint32_t slice = cluster / (tiles_x * tiles_y);
+
+        // The NDC coordinate where tile `tile` of `tiles` begins, the outer
+        // edges pushed one tile past the view.
+        const auto tile_edge = [](uint32_t tile, uint32_t tiles)
+        {
+            float edge = static_cast<float>(tile) / static_cast<float>(tiles) * 2.0f - 1.0f;
+            if (tile == 0)
+            {
+                edge -= 2.0f / static_cast<float>(tiles);
+            }
+            else if (tile == tiles)
+            {
+                edge += 2.0f / static_cast<float>(tiles);
+            }
+            return edge;
+        };
+        // The view-space point at view depth `view_depth` on the ray
+        // through NDC point (ndc_x, ndc_y), unprojected at NDC depth 0 and 1.
+        const auto point_at_depth = [&params](float ndc_x, float ndc_y, float view_depth)
+        {
+            const core::math::vec4 a = params.inverse_projection * core::math::vec4{ndc_x, ndc_y, 0.0f, 1.0f};
+            const core::math::vec4 b = params.inverse_projection * core::math::vec4{ndc_x, ndc_y, 1.0f, 1.0f};
+            const core::math::vec3 near_point{a.x / a.w, a.y / a.w, a.z / a.w};
+            const core::math::vec3 far_point{b.x / b.w, b.y / b.w, b.z / b.w};
+            const float t = (view_depth + near_point.z) / (near_point.z - far_point.z);
+            return core::math::lerp(near_point, far_point, t);
+        };
+        // The view depth where slice `index` begins.
+        const auto slice_depth = [&params](uint32_t index)
+        {
+            const float mapped = (static_cast<float>(index) - params.depth[3]) / params.depth[2];
+            return params.info[1] != 0 ? mapped : std::exp(mapped);
+        };
+
+        const float ndc_min_x = tile_edge(x, tiles_x);
+        const float ndc_max_x = tile_edge(x + 1, tiles_x);
+        const float ndc_min_y = tile_edge(y, tiles_y);
+        const float ndc_max_y = tile_edge(y + 1, tiles_y);
+        float near_depth = slice_depth(slice);
+        float far_depth = slice_depth(slice + 1);
+        if (slice == 0)
+        {
+            near_depth = std::min(near_depth, params.depth[0]) * 0.5f;
+        }
+        if (slice + 1 == slices)
+        {
+            far_depth = std::max(far_depth, params.depth[1]) * 2.0f;
+        }
+
+        core::math::vec3 box_min{1e30f, 1e30f, 1e30f};
+        core::math::vec3 box_max{-1e30f, -1e30f, -1e30f};
+        for (int corner = 0; corner < 4; ++corner)
+        {
+            const float ndc_x = (corner & 1) != 0 ? ndc_max_x : ndc_min_x;
+            const float ndc_y = (corner & 2) != 0 ? ndc_max_y : ndc_min_y;
+            for (const float depth : {near_depth, far_depth})
+            {
+                const core::math::vec3 point = point_at_depth(ndc_x, ndc_y, depth);
+                box_min = {std::min(box_min.x, point.x), std::min(box_min.y, point.y), std::min(box_min.z, point.z)};
+                box_max = {std::max(box_max.x, point.x), std::max(box_max.y, point.y), std::max(box_max.z, point.z)};
+            }
+        }
+        const float epsilon = 1e-4f * far_depth + 1e-5f;
+        const core::math::vec3 grow{epsilon, epsilon, epsilon};
+        return {box_min - grow, box_max + grow};
+    }
+
     void pack_light_cluster_bounds(const view_lights& lights, std::vector<core::math::vec4>& out)
     {
         out.clear();

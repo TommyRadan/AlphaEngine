@@ -20,6 +20,7 @@
 #include <core/math/frustum.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/debug_draw/draw_list.hpp>
+#include <rendering_engine/decals/decal.hpp>
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
@@ -44,6 +45,8 @@ namespace rendering_engine
      *   order they paint in (@ref ui_elements);
      * - the light proxies (@ref light_proxy), and the order the enabled ones
      *   are packed into the lights UBO in (@ref enabled_lights);
+     * - the decal proxies (@ref decal_proxy), in creation order, which
+     *   orders decals of equal sort order (@ref decals);
      * - the camera proxies (@ref camera_proxy) and the arbitration that picks
      *   the camera a frame renders with (@ref active_camera);
      * - the debug-draw list (@ref debug_draw_list): what the immediate-mode
@@ -330,6 +333,31 @@ namespace rendering_engine
          */
         void collect_enabled_lights(std::vector<const light_proxy*>& out, std::vector<uint64_t>& keys) const;
 
+        /** @brief Adds a decal proxy holding @p proxy and returns its handle. It is the last in creation order. */
+        decal_proxy_handle create_decal(const decal_proxy& proxy);
+
+        /** @brief Removes the decal proxy @p decal names. No-op for a stale handle. */
+        void destroy_decal(decal_proxy_handle decal);
+
+        /** @brief The proxy @p decal names, or @c nullptr for a stale handle. */
+        decal_proxy* decal(decal_proxy_handle decal) noexcept;
+
+        /** @copydoc decal(decal_proxy_handle) */
+        const decal_proxy* decal(decal_proxy_handle decal) const noexcept;
+
+        /** @brief Every decal proxy, drawn or not, in creation order. */
+        std::span<const decal_proxy> decals() const noexcept
+        {
+            return m_decals.values();
+        }
+
+        /**
+         * @brief Replaces @p out with the decals that are drawn (active and
+         *        enabled), in creation order. The pointers stay valid until a
+         *        decal proxy is created or destroyed.
+         */
+        void collect_drawn_decals(std::vector<const decal_proxy*>& out) const;
+
         /**
          * @brief Adds a reflection probe proxy holding @p proxy and returns
          *        its handle. Between frames only.
@@ -527,6 +555,7 @@ namespace rendering_engine
 
         core::dense_pool<light_proxy, light_proxy_tag> m_lights;
         std::vector<light_proxy_handle> m_enabled_lights;
+        core::dense_pool<decal_proxy, decal_proxy_tag> m_decals;
         core::dense_pool<camera_proxy, camera_proxy_tag> m_cameras;
         core::dense_pool<reflection_probe_proxy, reflection_probe_proxy_tag> m_reflection_probes;
         debug_draw::draw_list m_debug_draw;

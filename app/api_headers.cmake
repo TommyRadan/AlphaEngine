@@ -88,6 +88,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/camera/perspective_camera.hpp
     rendering_engine/debug_draw/debug_draw.hpp
     rendering_engine/debug_draw/draw_list.hpp
+    rendering_engine/decals/decal.hpp
     rendering_engine/draw_records.hpp
     rendering_engine/fog.hpp
     rendering_engine/gpu/bind_group.hpp
