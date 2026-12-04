@@ -11,7 +11,7 @@
 // depth both ways out to the radius projected at the pixel's depth, keeps
 // the highest horizon of each side (an occluder fading out of it toward
 // the radius) and integrates the slice's visibility. Writes the visibility
-// averaged over the slices and the pixel's view depth, which the temporal
+// averaged over the slices, unclamped, and the pixel's view depth, which the temporal
 // and upsample stages compare depths with.
 
 #include "include/bindings.hlsli"
@@ -147,5 +147,9 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     }
     visibility /= (float)(slices);
 
-    occlusion[texel] = float4(saturate(visibility), viewDepth, 0.0, 1.0);
+    // Unclamped: one pixel's few slices can exceed 1 where the hemisphere
+    // is open, and only average to 1 over the rotations and neighbours the
+    // temporal and upsample stages gather, so the clamp waits for the
+    // upsample.
+    occlusion[texel] = float4(visibility, viewDepth, 0.0, 1.0);
 }
