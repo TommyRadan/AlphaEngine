@@ -168,6 +168,10 @@ void rendering_engine::renderer::init(const render_services& services)
     const uint32_t height = services.drawable_height;
     device.resize_swapchain(width, height);
 
+    // The morph kernel is built here rather than on the first morphed mesh,
+    // so it does not stall that frame.
+    m_mesh_draws.init(device);
+
     // Report the drawable's aspect to the world, whose camera owners hand
     // it to their cameras — the ones already there and any added later —
     // so the projection always matches the drawable. The fallback aspect

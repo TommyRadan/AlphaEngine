@@ -174,6 +174,12 @@ namespace rendering_engine
         }
 
         /**
+         * @brief Builds what the builder needs on @p device before the first
+         *        frame (the morph kernel, see @ref morph_deformer::init).
+         */
+        void init(gpu::device& device);
+
+        /**
          * @brief Records the morph pass of this frame's draws (see
          *        @ref morph_deformer) into @p encoder: the renderer calls it
          *        once per frame after @ref build, before any pass records.

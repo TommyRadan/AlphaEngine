@@ -87,3 +87,121 @@ TEST_CASE("morph deformer: a morphed proxy is culled by its rest box grown by it
     CHECK(plain.min == rest.min);
     CHECK(plain.max == rest.max);
 }
+
+namespace
+{
+    // A request of proxy generation 1 for geometry whose buffers are 5 and 6, a stream of 480 bytes, with weights
+    // that move a target, on a device that can morph it.
+    rendering_engine::morph_stream_request weighted_request(uint64_t revision)
+    {
+        rendering_engine::morph_stream_request request{};
+        request.generation = 1;
+        request.source = rendering_engine::gpu::buffer{5};
+        request.offsets = rendering_engine::gpu::buffer{6};
+        request.size = 480;
+        request.revision = revision;
+        request.weighted = true;
+        request.supported = true;
+        return request;
+    }
+
+    // What a slot holds once it was written for @p request.
+    rendering_engine::morph_stream_state written_for(const rendering_engine::morph_stream_request& request)
+    {
+        rendering_engine::morph_stream_state state{};
+        state.generation = request.generation;
+        state.allocated = true;
+        state.size = request.size;
+        state.source = request.source;
+        state.offsets = request.offsets;
+        state.written = true;
+        state.written_revision = request.revision;
+        return state;
+    }
+} // namespace
+
+TEST_CASE("morph deformer: a proxy at rest or beyond the device draws its geometry and leaves its slot alone")
+{
+    using rendering_engine::plan_morph_stream;
+    const rendering_engine::morph_stream_state empty{};
+
+    rendering_engine::morph_stream_request rest = weighted_request(1);
+    rest.weighted = false;
+    rendering_engine::morph_stream_plan plan = plan_morph_stream(empty, rest);
+    CHECK(plan.draw_base);
+    CHECK_FALSE(plan.allocate);
+    CHECK_FALSE(plan.dispatch);
+
+    rendering_engine::morph_stream_request unsupported = weighted_request(1);
+    unsupported.supported = false;
+    plan = plan_morph_stream(written_for(weighted_request(1)), unsupported);
+    CHECK(plan.draw_base);
+    CHECK_FALSE(plan.reset);
+    CHECK_FALSE(plan.release_stream);
+    CHECK_FALSE(plan.dispatch);
+}
+
+TEST_CASE("morph deformer: a stream is written when it is new, when the weights move and after a failed write")
+{
+    using rendering_engine::plan_morph_stream;
+    const rendering_engine::morph_stream_request request = weighted_request(3);
+
+    // A slot no proxy used yet: reset to this one, allocated and written.
+    rendering_engine::morph_stream_plan plan = plan_morph_stream(rendering_engine::morph_stream_state{}, request);
+    CHECK_FALSE(plan.draw_base);
+    CHECK(plan.reset);
+    CHECK(plan.allocate);
+    CHECK_FALSE(plan.release_stream);
+    CHECK(plan.dispatch);
+
+    // Written for these weights: drawn as it is, with no dispatch.
+    rendering_engine::morph_stream_state state = written_for(request);
+    plan = plan_morph_stream(state, request);
+    CHECK_FALSE(plan.draw_base);
+    CHECK_FALSE(plan.reset);
+    CHECK_FALSE(plan.allocate);
+    CHECK_FALSE(plan.dispatch);
+
+    // The weights moved.
+    plan = plan_morph_stream(state, weighted_request(4));
+    CHECK(plan.dispatch);
+    CHECK_FALSE(plan.allocate);
+
+    // The frame's upload failed after the stream was handed out: written
+    // again with the same weights.
+    state.written = false;
+    plan = plan_morph_stream(state, request);
+    CHECK(plan.dispatch);
+    CHECK_FALSE(plan.reset);
+}
+
+TEST_CASE("morph deformer: another proxy or geometry in a slot resets it, and another size reallocates the stream")
+{
+    using rendering_engine::plan_morph_stream;
+    const rendering_engine::morph_stream_request request = weighted_request(3);
+    const rendering_engine::morph_stream_state state = written_for(request);
+
+    // A later proxy in the slot, with the same weights stamp by chance.
+    rendering_engine::morph_stream_request next_proxy = request;
+    next_proxy.generation = 2;
+    rendering_engine::morph_stream_plan plan = plan_morph_stream(state, next_proxy);
+    CHECK(plan.reset);
+    CHECK_FALSE(plan.allocate);
+    CHECK(plan.dispatch);
+
+    // Other geometry of the same size.
+    rendering_engine::morph_stream_request other_geometry = request;
+    other_geometry.offsets = rendering_engine::gpu::buffer{9};
+    plan = plan_morph_stream(state, other_geometry);
+    CHECK(plan.reset);
+    CHECK(plan.dispatch);
+
+    // Other geometry of another size.
+    other_geometry.source = rendering_engine::gpu::buffer{8};
+    other_geometry.size = 960;
+    plan = plan_morph_stream(state, other_geometry);
+    CHECK(plan.reset);
+    CHECK(plan.release_stream);
+    CHECK(plan.allocate);
+    CHECK(plan.dispatch);
+}
