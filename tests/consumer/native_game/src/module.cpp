@@ -3,14 +3,14 @@
 
 /**
  * @file module.cpp
- * @brief The native consumer game's game module (see ../CMakeLists.txt), @c consumer_native, which builds a
- *        turning sphere in front of the startup scene's camera, lit by the startup scene's lights, and, beside it, a
- *        cube drawn with a material type of the game's own whose shader is in the game's content
- *        (content/shaders/consumer/glow.hlsl). The game's executable offers it from game.cpp; the module is also
- *        built into the game module library ConsumerGameplay, which offers it from library.cpp (../../module_game/),
- *        and which a tools build on the shared engine reloads when it is rebuilt: the turning behaviour is
- *        registered by name with its angle, so a reload keeps it. It includes the whole public API, which compiles
- *        against the API's include directory alone.
+ * @brief The native consumer game's game module (see ../CMakeLists.txt), @c consumer_native, which builds a lit,
+ *        turning sphere in front of the startup scene's camera and, beside it, a cube drawn with a material type of
+ *        the game's own whose shader is in the game's content (content/shaders/consumer/glow.hlsl). The game's
+ *        executable offers it from game.cpp; the module is also built into the game module library
+ *        ConsumerGameplay, which offers it from library.cpp (../../module_game/), and which a tools build on the
+ *        shared engine reloads when it is rebuilt: the turning behaviour is registered by name with its angle, so a
+ *        reload keeps it. It includes the whole public API, which compiles against the API's include directory
+ *        alone.
  */
 
 #include <alpha/alpha.hpp>
@@ -98,4 +98,13 @@ GAME_MODULE(consumer_native)
             runtime::mesh_component{glow, services.assets->get_or_create_mesh(assets::mesh_generators::box{})});
         runtime::add_behavior<turn>(cube);
     }
+
+    auto ambient = rendering_engine::ambient_light::create();
+    ambient->intensity = 0.2f;
+    scene.create_node("ambient").add_component(runtime::light_component{std::move(ambient)});
+
+    auto sun_light = rendering_engine::directional_light::create();
+    runtime::node& sun = scene.create_node("sun");
+    sun.look_at(sun.world_position() + core::math::vec3{1.0f, -0.4f, -0.6f});
+    sun.add_component(runtime::light_component{std::move(sun_light)});
 }
