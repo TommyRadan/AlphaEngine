@@ -12,6 +12,9 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
+#include <string_view>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -179,6 +182,29 @@ namespace core
          */
         void flush();
 
+        /**
+         * @brief Calls @p visit with the code the bus holds of whoever
+         *        subscribed, outside a dispatch or flush: each listener's
+         *        callable, by the address of its @c std::type_info
+         *        (@c std::function::target_type) and, for a plain function,
+         *        by the function's address, and each event type's channel,
+         *        by its own @c std::type_info. @p holder names it for a log.
+         *
+         * What a module loader asks before it unloads a library, whose code
+         * none of it may be once the library is gone.
+         */
+        void visit_code(const std::function<void(const void* code, std::string_view holder)>& visit) const;
+
+        /**
+         * @brief Drops the channels of the event types that have neither a
+         *        listener nor an event waiting and whose own code @p owned
+         *        says is in an image about to be unloaded (a channel is made
+         *        by the binary that first subscribed to or emitted its event
+         *        type). Outside a dispatch or flush.
+         * @return How many channels were dropped.
+         */
+        std::size_t drop_idle_channels(const std::function<bool(const void* code)>& owned);
+
     private:
         // Marks a tombstoned listener entry: its slot has been released.
         static constexpr std::uint32_t k_retired = 0xffffffffu;
@@ -226,6 +252,15 @@ namespace core
 
             // Number of listeners, tombstones excluded.
             virtual std::size_t listener_count() const noexcept = 0;
+
+            // Whether the channel holds no listener, pending or retired, and
+            // no event.
+            virtual bool idle() const noexcept = 0;
+
+            // Calls @p visit with each listener's code (see
+            // event_bus::visit_code) and the channel's own.
+            virtual void
+            visit_code(const std::function<void(const void* code, std::string_view holder)>& visit) const = 0;
 
             // Whether the channel is on the bus's list of channels to settle.
             bool listed{false};
@@ -433,6 +468,38 @@ namespace core
         std::size_t listener_count() const noexcept override
         {
             return live.size() - tombstones;
+        }
+
+        bool idle() const noexcept override
+        {
+            return live.empty() && pending.empty() && queued.empty() && draining.empty();
+        }
+
+        void visit_code(const std::function<void(const void* code, std::string_view holder)>& visit) const override
+        {
+            const std::string event_name{typeid(E).name()};
+            visit(&typeid(*this), "the channel of event " + event_name);
+            const std::string listener_name = "a listener of event " + event_name;
+            const auto visit_listener = [&](const entry& listener)
+            {
+                if (listener.slot == k_retired || !listener.callback)
+                {
+                    return;
+                }
+                visit(&listener.callback.target_type(), listener_name);
+                if (const auto* function = listener.callback.template target<void (*)(const E&)>())
+                {
+                    visit(reinterpret_cast<const void*>(*function), listener_name); // NOLINT(*-reinterpret-cast)
+                }
+            };
+            for (const entry& listener : live)
+            {
+                visit_listener(listener);
+            }
+            for (const entry& listener : pending)
+            {
+                visit_listener(listener);
+            }
         }
     };
 

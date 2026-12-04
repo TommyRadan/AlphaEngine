@@ -190,6 +190,39 @@ namespace runtime
         m_timings_stale = true;
     }
 
+    void scheduler::visit_code(const std::function<void(const void* code, std::string_view system)>& visit) const
+    {
+        if (!visit)
+        {
+            return;
+        }
+        const auto visit_system = [&visit](const entry& system)
+        {
+            if (system.removed || !system.run)
+            {
+                return;
+            }
+            const std::string holder = "system '" + system.name + "'";
+            visit(&system.run.target_type(), holder);
+            if (const auto* function = system.run.target<void (*)(const frame_time&)>())
+            {
+                visit(reinterpret_cast<const void*>(*function), holder); // NOLINT(*-reinterpret-cast)
+            }
+        };
+        for (const std::vector<std::unique_ptr<entry>>& systems : m_stages)
+        {
+            for (const std::unique_ptr<entry>& system : systems)
+            {
+                visit_system(*system);
+            }
+        }
+        // Those added while a stage ran, which join their stage after it.
+        for (const std::unique_ptr<entry>& system : m_added)
+        {
+            visit_system(*system);
+        }
+    }
+
     void scheduler::remove(std::uint64_t id)
     {
         for (std::vector<std::unique_ptr<entry>>& systems : m_stages)

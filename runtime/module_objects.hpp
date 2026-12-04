@@ -87,16 +87,26 @@ namespace runtime
 
     /**
      * @brief What still holds the code of the image @p in_image describes
-     *        once @ref take_module_objects took its objects out: each
-     *        render pass of @p services' renderer, each material a mesh
-     *        component and each mesh source a renderable component in
-     *        @p services' scenes holds, whose dynamic type the image
-     *        defines, named for the log. Empty when nothing does, and the image can go.
+     *        once @ref take_module_objects took its objects out, named for
+     *        the log (with the type's name): every holder a module can hand
+     *        its code to through @p services that can be looked into.
+     *        Empty when nothing does, and the image can go.
      *
-     * A reload refuses to unload an image something still runs. What it
-     * cannot see, a @c std::function or a plain function pointer the
-     * image's code handed a system, a listener or a callback, is the
-     * module's to give back as its objects are taken out.
+     * Looked into, each by the dynamic type of what it holds, or for a
+     * plain function by its address:
+     * - the event bus's listeners (@c core::event_bus::visit_code), after
+     *   the channels the image made for event types nothing listens on any
+     *   more are dropped (@c core::event_bus::drop_idle_channels);
+     * - the scheduler's systems (@c runtime::scheduler::visit_code);
+     * - the renderer's passes;
+     * - the material of each mesh component and the mesh source of each
+     *   renderable component in the scenes.
+     *
+     * Not looked into, and the module's to give back with the objects that
+     * hold it: a completion handed to the asset cache or the I/O thread, a
+     * job on the job pool, a callback a tool or another module keeps, and
+     * anything the module keeps outside the engine. A reload refuses to
+     * unload an image something still runs.
      */
     std::vector<std::string> code_left_in_image(const engine_services& services,
                                                 const std::function<bool(const void* address)>& in_image);
