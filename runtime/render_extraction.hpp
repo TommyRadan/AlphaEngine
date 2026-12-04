@@ -19,9 +19,9 @@ namespace runtime
      *
      * For each loaded scene, one pass over each component pool with a
      * render representation — @ref light_component, @ref camera_component,
-     * @ref mesh_component and @ref renderable_component — hands every
-     * component its node, and the component writes its proxy: a light's or
-     * camera's settings every frame; a pose only when the node's world
+     * @ref decal_component, @ref mesh_component and @ref renderable_component
+     * — hands every component its node, and the component writes its
+     * proxy: a light's, camera's or decal's settings every frame; a pose only when the node's world
      * matrix (and, for a camera, its offset) moved since the last
      * extraction, so a static object costs no matrix work; a mesh source's
      * description, with an instanced source's changed instance records and
