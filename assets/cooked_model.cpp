@@ -267,6 +267,14 @@ namespace assets
                 out.put(lod.index_count);
                 out.put(lod.error);
             }
+            out.put(static_cast<uint32_t>(geometry.morph_targets.size()));
+            for (const morph_target& target : geometry.morph_targets)
+            {
+                out.text(target.name);
+                out.values(target.positions);
+                out.values(target.normals);
+                out.values(target.tangents);
+            }
         }
 
         gltf_primitive read_primitive(reader& in, const std::string& identity, uint32_t version)
@@ -300,6 +308,27 @@ namespace assets
                     }
                 }
             }
+            if (version >= 3)
+            {
+                const std::size_t vertex_count =
+                    geometry.vertex_stride != 0 ? geometry.vertex_bytes.size() / geometry.vertex_stride : 0;
+                geometry.morph_targets.resize(in.count(sizeof(uint32_t) * 4));
+                for (morph_target& target : geometry.morph_targets)
+                {
+                    target.name = in.text();
+                    target.positions = in.values<core::math::vec3>();
+                    target.normals = in.values<core::math::vec3>();
+                    target.tangents = in.values<core::math::vec3>();
+                    for (const std::vector<core::math::vec3>* channel :
+                         {&target.positions, &target.normals, &target.tangents})
+                    {
+                        if (!channel->empty() && channel->size() != vertex_count)
+                        {
+                            throw std::runtime_error{"a morph target does not match the primitive's vertices"};
+                        }
+                    }
+                }
+            }
             return primitive;
         }
     } // namespace
@@ -327,6 +356,7 @@ namespace assets
             out.put(node.scale);
             out.indices(node.primitives);
             out.index(node.skin);
+            out.values(node.weights);
         }
         out.indices(document.root_nodes);
 
@@ -402,6 +432,11 @@ namespace assets
                 out.curve(track.translation);
                 out.curve(track.rotation);
                 out.curve(track.scale);
+                out.put<uint32_t>(static_cast<uint32_t>(track.weights.size()));
+                for (const core::math::curve<float>& weights : track.weights)
+                {
+                    out.curve(weights);
+                }
             }
         }
         return std::move(out.bytes);
@@ -443,6 +478,10 @@ namespace assets
                 node.scale = in.get<core::math::vec3>();
                 node.primitives = in.indices();
                 node.skin = in.index();
+                if (version >= 3)
+                {
+                    node.weights = in.values<float>();
+                }
             }
             document.root_nodes = in.indices();
 
@@ -522,6 +561,14 @@ namespace assets
                     track.translation = in.curve<core::math::vec3>();
                     track.rotation = in.curve<core::math::quat>();
                     track.scale = in.curve<core::math::vec3>();
+                    if (version >= 3)
+                    {
+                        track.weights.resize(in.count(sizeof(uint8_t) + sizeof(uint32_t)));
+                        for (core::math::curve<float>& weights : track.weights)
+                        {
+                            weights = in.curve<float>();
+                        }
+                    }
                 }
             }
             if (in.at != bytes.size())

@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -20,6 +21,7 @@
 #include <assets/vertex.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
+#include <core/math/vec3.hpp>
 
 namespace assets
 {
@@ -49,6 +51,26 @@ namespace assets
         uint32_t first_index{0};
         uint32_t index_count{0};
         float error{0.0f};
+    };
+
+    /**
+     * @brief One morph target (blend shape) of indexed geometry: an offset
+     *        per vertex of each channel it moves, added to the base vertex
+     *        scaled by the target's weight.
+     *
+     * A channel is either empty (the target does not move it) or holds one
+     * offset per vertex of the geometry, in vertex order. The tangent
+     * offsets move the tangent's direction and leave its handedness alone,
+     * as glTF's do.
+     */
+    struct morph_target
+    {
+        // The target's name, or empty when the source names none.
+        std::string name;
+
+        std::vector<core::math::vec3> positions;
+        std::vector<core::math::vec3> normals;
+        std::vector<core::math::vec3> tangents;
     };
 
     /**
@@ -100,6 +122,13 @@ namespace assets
         // follows in @ref indices. Empty for geometry with one level, which
         // draws every index.
         std::vector<mesh_lod> lods;
+
+        // The geometry's morph targets, empty for geometry without any. Only
+        // geometry whose records carry a position, a normal and a tangent
+        // where @c vertex_position_uv_normal_tangent does (that format and
+        // its skinned twin) is morphed when drawn; see
+        // assets/morph_targets.hpp.
+        std::vector<morph_target> morph_targets;
 
         /**
          * @brief Bounds of the positions in @ref vertex_bytes, reading a
