@@ -34,6 +34,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/per_material.hlsli
     include/reflection_probes.hlsli
     include/reprojection.hlsli
+    include/screen_space_reflection_trace.hlsli
     include/shadows.hlsli
     include/texture_size.hlsli
     materials/basic.hlsl
