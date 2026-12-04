@@ -11,8 +11,14 @@
 #include <utility>
 
 #include <core/log.hpp>
+#include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/renderables/mesh_source.hpp>
+#include <rendering_engine/renderer.hpp>
 #include <runtime/component.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/mesh_component.hpp>
+#include <runtime/components/renderable_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
@@ -225,6 +231,54 @@ namespace runtime
                                           { return in_image(&component_type_information(type)); });
         }
         return held;
+    }
+
+    std::vector<std::string> code_left_in_image(const engine_services& services,
+                                                const std::function<bool(const void* address)>& in_image)
+    {
+        std::vector<std::string> left;
+        if (!in_image)
+        {
+            return left;
+        }
+        if (services.renderer != nullptr)
+        {
+            services.renderer->passes().for_each(
+                [&](const rendering_engine::pass& held)
+                {
+                    if (in_image(&typeid(held)))
+                    {
+                        left.push_back(std::string{"render pass '"} + held.name() + "'");
+                    }
+                });
+        }
+        if (services.scenes == nullptr)
+        {
+            return left;
+        }
+        for (std::size_t i = 0; i < services.scenes->scene_count(); ++i)
+        {
+            scene& current = services.scenes->scene_at(i);
+            current.each<mesh_component>(
+                [&](node& owner, mesh_component& mesh)
+                {
+                    const rendering_engine::material* material = mesh.material();
+                    if (material != nullptr && in_image(&typeid(*material)))
+                    {
+                        left.push_back("the material of node '" + label_of(owner) + "'");
+                    }
+                });
+            current.each<renderable_component>(
+                [&](node& owner, renderable_component& renderable)
+                {
+                    const rendering_engine::mesh_source* source = renderable.get();
+                    if (source != nullptr && in_image(&typeid(*source)))
+                    {
+                        left.push_back("the mesh source of node '" + label_of(owner) + "'");
+                    }
+                });
+        }
+        return left;
     }
 
     std::size_t restore_module_objects(const held_module_objects& held)

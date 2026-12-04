@@ -208,6 +208,7 @@ namespace
         reload_fixture()
         {
             scenes.init();
+            services.scenes = &scenes;
             library_file = directory.path() / (std::string{"Reloadable"} + k_suffix);
             build(ALPHA_TEST_MODULE_RELOAD_1_PATH);
             libraries.enable_hot_reload(directory.path() / "copies");
@@ -265,6 +266,8 @@ namespace
         app::module_libraries libraries{registry};
         rendering_engine::render_world world;
         runtime::scene_manager scenes{world};
+        // What the reload works through: the scenes, and no renderer.
+        runtime::engine_services services;
     };
 } // namespace
 
@@ -284,7 +287,7 @@ TEST_CASE("module libraries: a reload runs the new build's code on the objects t
 
     // The file is rebuilt while the library runs from its copy.
     fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
-    REQUIRE_MESSAGE(fixture.libraries.reload(0, &fixture.scenes, error), error);
+    REQUIRE_MESSAGE(fixture.libraries.reload(0, &fixture.services, error), error);
     CHECK(fixture.registry.has("test_reload"));
     CHECK_FALSE(std::filesystem::exists(first_copy));
     CHECK(fixture.turns() == doctest::Approx(2.0));
@@ -313,10 +316,10 @@ TEST_CASE("module libraries: a reload a tool asks for happens at the next update
     REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), services));
     fixture.scenes.update();
 
-    CHECK(fixture.libraries.update(&fixture.scenes) == 0);
+    CHECK(fixture.libraries.update(&fixture.services) == 0);
     fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
     fixture.libraries.request_reload();
-    CHECK(fixture.libraries.update(&fixture.scenes) == 1);
+    CHECK(fixture.libraries.update(&fixture.services) == 1);
     fixture.scenes.update();
     CHECK(fixture.turns() == doctest::Approx(3.0));
 }
@@ -334,12 +337,40 @@ TEST_CASE("module libraries: a build that fails to load leaves the old one runni
     // A build of another engine version is refused.
     std::filesystem::copy_file(
         ALPHA_TEST_MODULE_MISMATCHED_PATH, fixture.library_file, std::filesystem::copy_options::overwrite_existing);
-    CHECK_FALSE(fixture.libraries.reload(0, &fixture.scenes, error));
+    CHECK_FALSE(fixture.libraries.reload(0, &fixture.services, error));
     CHECK(contains(error, "is refused"));
     CHECK(fixture.libraries.size() == 1);
     CHECK(fixture.registry.has("test_reload"));
     fixture.scenes.update();
     CHECK(fixture.turns() == doctest::Approx(2.0));
+}
+
+TEST_CASE("module libraries: a build whose code something still holds is not unloaded, and keeps running")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    reload_fixture fixture;
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_4_PATH);
+    std::string error;
+    REQUIRE_MESSAGE(fixture.libraries.load(fixture.library_file, error), error);
+    const std::filesystem::path loaded = fixture.libraries.loaded_file(0);
+    const runtime::engine_services services;
+    REQUIRE(fixture.registry.install("test_reload", fixture.scenes.persistent_scene(), services));
+    fixture.scenes.update();
+
+    // The engine component holding the library's mesh source is no object
+    // of the library's to take out, so the old build must stay.
+    fixture.build(ALPHA_TEST_MODULE_RELOAD_2_PATH);
+    CHECK_FALSE(fixture.libraries.reload(0, &fixture.services, error));
+    CHECK(contains(error, "the mesh source of node 'test_reload_leftover'"));
+    CHECK(fixture.libraries.loaded_file(0) == loaded);
+    CHECK(std::filesystem::exists(loaded));
+    CHECK(fixture.registry.has("test_reload"));
+    // Its objects came back, on the build it had.
+    CHECK(fixture.turns() == doctest::Approx(1.0));
+    fixture.scenes.update();
+    CHECK(fixture.turns() == doctest::Approx(2.0));
+    // The same build is not tried again until the file changes.
+    CHECK(fixture.libraries.update(&fixture.services) == 0);
 }
 
 TEST_CASE("module libraries: a reloaded type whose fields changed starts from its defaults")
@@ -354,7 +385,7 @@ TEST_CASE("module libraries: a reloaded type whose fields changed starts from it
     fixture.scenes.update();
 
     fixture.build(ALPHA_TEST_MODULE_RELOAD_3_PATH);
-    REQUIRE_MESSAGE(fixture.libraries.reload(0, &fixture.scenes, error), error);
+    REQUIRE_MESSAGE(fixture.libraries.reload(0, &fixture.services, error), error);
     CHECK(fixture.turns() == doctest::Approx(0.0));
     fixture.scenes.update();
     CHECK(fixture.turns() == doctest::Approx(3.0));
