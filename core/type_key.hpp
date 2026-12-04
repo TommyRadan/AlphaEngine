@@ -18,7 +18,8 @@
  *
  * A type with internal linkage (in an anonymous namespace) has a name that
  * another translation unit's type may share; its key also takes the
- * address of its @c std::type_info, so two such types stay apart. Such a
+ * address of its name, which each translation unit holds its own copy of,
+ * so two such types stay apart. Such a
  * type never crosses a binary, so its key need not agree between binaries.
  * MSVC already names each anonymous namespace apart (its decorated names),
  * and its @c std::type_index hash is one of those names.
