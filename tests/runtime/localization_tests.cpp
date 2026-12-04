@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -15,7 +16,13 @@
 #include <core/log.hpp>
 #include <core/subscription.hpp>
 #include <core/vfs/vfs.hpp>
+#include <rendering_engine/render_world.hpp>
+#include <rendering_engine/ui/label.hpp>
+#include <runtime/components/ui_element_component.hpp>
 #include <runtime/localization.hpp>
+#include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -34,6 +41,22 @@ namespace
         strings.add_table(table("pt", {{"menu.start", "Começar"}, {"menu.quit", "Sair"}}));
         strings.add_table(table("pt-br", {{"menu.quit", "Sair do jogo"}}));
         return strings;
+    }
+
+    // A label with no font: it draws nothing, but holds the text it is given.
+    runtime::ui_element_component* add_label(runtime::scene& scene, const char* name, const std::string& key)
+    {
+        runtime::node& owner = scene.create_node(core::string_id{name});
+        auto* component = owner.add_component(runtime::ui_element_component{
+            std::make_unique<rendering_engine::ui::label>(nullptr, nullptr, 16.0f, "designer text")});
+        REQUIRE(component != nullptr);
+        component->set_text_key(key);
+        return component;
+    }
+
+    std::string text_of(const runtime::ui_element_component& ui)
+    {
+        return ui.get_as<rendering_engine::ui::label>()->get_text();
     }
 } // namespace
 
@@ -159,4 +182,61 @@ TEST_CASE("localization: the tables an asset database lists are read in their so
     CHECK(cooked.text("greeting") == "Hello");
     REQUIRE(cooked.set_locale("de"));
     CHECK(cooked.text("greeting") == "Hallo");
+}
+
+TEST_CASE("localization: a change of locale gives every keyed label of every scene its text, and leaves the rest")
+{
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+    runtime::scene& level = scenes.load(core::string_id{"level"}, runtime::load_mode::additive);
+
+    runtime::localization strings = sample();
+    strings.set_scenes(&scenes);
+    runtime::ui_element_component* start = add_label(scenes.persistent_scene(), "start", "menu.start");
+    runtime::ui_element_component* quit = add_label(level, "quit", "menu.quit");
+    runtime::ui_element_component* fixed = add_label(level, "fixed", "");
+
+    runtime::apply_text_key(*start, strings);
+    CHECK(text_of(*start) == "Start");
+    CHECK(text_of(*quit) == "designer text");
+
+    runtime::apply_text_keys(scenes, strings);
+    CHECK(text_of(*quit) == "Quit");
+    CHECK(text_of(*fixed) == "designer text");
+
+    REQUIRE(strings.set_locale("de"));
+    CHECK(text_of(*start) == "Spiel starten");
+    CHECK(text_of(*quit) == "Beenden");
+    CHECK(text_of(*fixed) == "designer text");
+
+    // A new default locale, or a new table, reaches the keyed labels too.
+    REQUIRE(strings.set_locale("fr"));
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(strings.set_default_locale("de"));
+    }
+    CHECK(text_of(*start) == "Spiel starten");
+    strings.add_table(table("fr", {{"menu.start", "Commencer"}}));
+    CHECK(text_of(*start) == "Commencer");
+    CHECK(text_of(*quit) == "Beenden");
+
+    // A label that stops following its key keeps the text it shows.
+    quit->set_text_key({});
+    REQUIRE(strings.set_locale("en"));
+    CHECK(text_of(*quit) == "Beenden");
+    CHECK(text_of(*start) == "Start");
+    scenes.quit();
+}
+
+TEST_CASE("localization: a locale is held when a table holds it or any locale it falls back to")
+{
+    runtime::localization strings;
+    strings.add_table(table("zh", {{"greeting", "Ni hao"}}));
+    CHECK(strings.holds_locale("zh-Hant-TW"));
+    CHECK(strings.holds_locale("ZH"));
+    CHECK_FALSE(strings.holds_locale("ja"));
+    CHECK_FALSE(strings.holds_locale("not a locale"));
+    REQUIRE(strings.set_locale("zh-Hant-TW"));
+    CHECK(strings.text("greeting") == "Ni hao");
 }

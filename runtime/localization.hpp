@@ -84,7 +84,8 @@ namespace runtime
         /**
          * @brief Adds @p table's text to its locale's, @p source naming it in
          *        the log; a key the locale holds already keeps its text, and
-         *        the duplicate is logged.
+         *        the duplicate is logged. The labels with a text key take
+         *        their text again, as after @ref set_locale.
          */
         void add_table(const assets::string_table& table, std::string_view source = {});
 
@@ -96,12 +97,13 @@ namespace runtime
          */
         std::size_t load(const assets::asset_database& database);
 
-        /** @brief Drops every table; the locales stay as they are. */
+        /** @brief Drops every table; the locales stay as they are, and the labels with a text key show their keys. */
         void clear();
 
         /**
          * @brief The locale @ref text falls back to; false, with a warning,
          *        and the default kept when @p locale is not a language tag.
+         *        The labels with a text key take their text again.
          */
         bool set_default_locale(std::string_view locale);
 
@@ -131,6 +133,12 @@ namespace runtime
         /** @brief The locales the tables hold, in order. */
         std::vector<std::string> locales() const;
 
+        /**
+         * @brief Whether a table holds @p locale or a locale it falls back
+         *        to (@c "zh" for @c "zh-Hant-TW"), short of the default.
+         */
+        bool holds_locale(std::string_view locale) const;
+
         /** @brief Whether @p locale's own tables hold @p key, with no fallback. */
         bool has(std::string_view key, std::string_view locale) const;
 
@@ -153,6 +161,9 @@ namespace runtime
         }
 
     private:
+        // Gives the labels of m_scenes with a text key their text again.
+        void apply_to_scenes() const;
+
         // The text of a key in one locale and the ones it falls back to.
         const std::string* lookup(std::string_view key, std::string_view locale) const;
 
