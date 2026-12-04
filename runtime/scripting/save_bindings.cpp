@@ -11,13 +11,18 @@
  * A script's state is plain data: @c nil, booleans, numbers, strings, the
  * math values and tables of them. A math value is written as a one-key
  * object naming its type, @c {"$vec3": [x, y, z]}, so it reads back as
- * the same type; a quaternion as @c {"$quat": [w, x, y, z]}.
+ * the same type; a quaternion as @c {"$quat": [w, x, y, z]}. A sequence is
+ * an array and a table of string keys an object; any other table (the
+ * integer keys of an inventory, a sparse or mixed table, one whose only
+ * key starts with @c '$') a list of key / value pairs,
+ * @c {"$pairs": [[k, v], ...]}.
  */
 
 #define LOG_CATEGORY "script"
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -51,11 +56,15 @@ namespace
 
     bool encode_table(const sol::table& table, json& out, int depth, std::string& error)
     {
-        // A sequence (keys 1 to n, n at least 1) is an array; any other
-        // table, the empty one included, an object with string keys.
+        // A sequence (keys 1 to n, n at least 1, no holes) is an array, a
+        // table of string keys an object, and any other table (integer keys
+        // of a map, a sparse or mixed table, or one whose only key starts
+        // with '$', which would read back as a math value) a list of
+        // key / value pairs under "$pairs".
         std::size_t count = 0;
-        bool sequence = true;
         bool string_keys = true;
+        std::int64_t largest = 0;
+        bool integer_keys = true;
         for (const auto& [key, entry] : table)
         {
             (void)entry;
@@ -64,49 +73,61 @@ namespace
             {
                 string_keys = false;
             }
-            if (key.get_type() != sol::type::number || !key.is<std::int64_t>())
+            if (key.get_type() == sol::type::number && key.is<std::int64_t>() && key.as<std::int64_t>() >= 1)
             {
-                sequence = false;
+                largest = std::max(largest, key.as<std::int64_t>());
+            }
+            else
+            {
+                integer_keys = false;
             }
         }
-        if (sequence && count > 0)
+        if (integer_keys && count > 0 && static_cast<std::size_t>(largest) == count)
         {
             out = json::array();
             for (std::size_t i = 1; i <= count; ++i)
             {
-                const sol::object element = table[i];
-                if (!element.valid() || element.get_type() == sol::type::lua_nil)
-                {
-                    sequence = false;
-                    break;
-                }
                 json encoded;
-                if (!encode(element, encoded, depth + 1, error))
+                if (!encode(table[i], encoded, depth + 1, error))
                 {
                     return false;
                 }
                 out.push_back(std::move(encoded));
             }
-            if (sequence)
-            {
-                return true;
-            }
+            return true;
         }
-        if (!string_keys)
+        if (string_keys && !(count == 1 && (*table.begin()).first.as<std::string>().starts_with('$')))
         {
-            error = "a table that is not a sequence has a key that is not a string";
-            return false;
+            out = json::object();
+            for (const auto& [key, entry] : table)
+            {
+                json encoded;
+                if (!encode(entry, encoded, depth + 1, error))
+                {
+                    return false;
+                }
+                out[key.as<std::string>()] = std::move(encoded);
+            }
+            return true;
         }
-        out = json::object();
+        json pairs = json::array();
         for (const auto& [key, entry] : table)
         {
-            json encoded;
-            if (!encode(entry, encoded, depth + 1, error))
+            const sol::type kind = key.get_type();
+            if (kind != sol::type::string && kind != sol::type::number && kind != sol::type::boolean)
+            {
+                error = "a table has a key that is not a string, a number or a boolean";
+                return false;
+            }
+            json encoded_key;
+            json encoded_value;
+            if (!encode(key, encoded_key, depth + 1, error) || !encode(entry, encoded_value, depth + 1, error))
             {
                 return false;
             }
-            out[key.as<std::string>()] = std::move(encoded);
+            pairs.push_back(json::array({std::move(encoded_key), std::move(encoded_value)}));
         }
+        out = json{{"$pairs", std::move(pairs)}};
         return true;
     }
 
@@ -251,6 +272,18 @@ namespace
                     return sol::make_object(lua, core::math::vec4{v[0], v[1], v[2], v[3]});
                 }
             }
+            else if (entry.key() == "$pairs" && entry.value().is_array())
+            {
+                sol::table table = lua.create_table();
+                for (const json& pair : entry.value())
+                {
+                    if (pair.is_array() && pair.size() == 2 && !pair[0].is_null() && !pair[0].is_structured())
+                    {
+                        table.set(decode(lua, pair[0]), decode(lua, pair[1]));
+                    }
+                }
+                return table;
+            }
             else if (entry.key() == "$quat")
             {
                 if (const std::vector<float> v = numbers(entry.value(), 4); !v.empty())
@@ -307,17 +340,18 @@ sol::object runtime::scripting::from_json_text(sol::state_view lua, std::string_
     return decode(std::move(lua), parsed);
 }
 
-std::optional<std::string> runtime::lua_behavior::save_state()
+bool runtime::lua_behavior::save_state(std::optional<std::string>& saved, std::string& error)
 {
+    saved.reset();
     instance& state = *m_instance;
     if (state.host == nullptr || !is_loaded() || state.failed)
     {
-        return std::nullopt;
+        return true;
     }
     const sol::object hook = state.self["on_save"];
     if (hook.get_type() != sol::type::function)
     {
-        return std::nullopt;
+        return true;
     }
     if (!state.node_bound)
     {
@@ -330,65 +364,68 @@ std::optional<std::string> runtime::lua_behavior::save_state()
     host.running = this;
     const sol::object self = state.self;
     sol::object result;
-    std::string error;
-    const bool succeeded = host.call_function(hook, std::span<const sol::object>{&self, 1}, error, &result);
+    std::string raised;
+    const bool succeeded = host.call_function(hook, std::span<const sol::object>{&self, 1}, raised, &result);
     host.running = previous;
     if (!succeeded)
     {
-        script_host::state::fail(*this, "on_save", error);
-        return std::nullopt;
+        script_host::state::fail(*this, "on_save", raised);
+        error = m_script + ": on_save failed: " + raised;
+        return false;
     }
     if (!result.valid() || result.get_type() == sol::type::lua_nil)
     {
-        return std::nullopt;
+        return true;
     }
     std::string reason;
-    std::optional<std::string> text = scripting::to_json_text(result, reason);
-    if (!text.has_value())
+    saved = scripting::to_json_text(result, reason);
+    if (!saved.has_value())
     {
-        LOG_ERR("%s: on_save returned what a save cannot hold (%s); its state is not saved",
-                m_script.c_str(),
-                reason.c_str());
+        error = m_script + ": on_save returned what a save cannot hold (" + reason + ")";
+        return false;
     }
-    return text;
+    return true;
+}
+
+void runtime::lua_behavior::after_start(std::function<void()> action)
+{
+    instance& state = *m_instance;
+    if (state.started)
+    {
+        action();
+        return;
+    }
+    state.after_start.push_back(std::move(action));
 }
 
 void runtime::lua_behavior::restore_state(std::string saved, std::int64_t game_version)
 {
-    instance& state = *m_instance;
-    if (!state.started)
-    {
-        state.pending_state = std::move(saved);
-        state.pending_game_version = game_version;
-        return;
-    }
-    if (state.host == nullptr || !is_loaded() || state.failed)
-    {
-        return;
-    }
-    const sol::object hook = state.self["on_load"];
-    if (hook.get_type() != sol::type::function)
-    {
-        return;
-    }
-    if (!state.node_bound)
-    {
-        // self.node, as a hook has it.
-        state.self.raw_set("node", scripting::make_node_ref(owner()));
-        state.node_bound = true;
-    }
-    script_host::state& host = *state.host;
-    lua_behavior* previous = host.running;
-    host.running = this;
-    const std::vector<sol::object> args{
-        state.self, scripting::from_json_text(host.lua, saved), sol::make_object(host.lua, game_version)};
-    std::string error;
-    const bool succeeded = host.call_function(hook, args, error);
-    host.running = previous;
-    if (!succeeded)
-    {
-        script_host::state::fail(*this, "on_load", error);
-    }
+    after_start(
+        [this, saved = std::move(saved), game_version]
+        {
+            instance& state = *m_instance;
+            if (state.host == nullptr || !is_loaded() || state.failed)
+            {
+                return;
+            }
+            const sol::object hook = state.self["on_load"];
+            if (hook.get_type() != sol::type::function)
+            {
+                return;
+            }
+            script_host::state& host = *state.host;
+            lua_behavior* previous = host.running;
+            host.running = this;
+            const std::vector<sol::object> args{
+                state.self, scripting::from_json_text(host.lua, saved), sol::make_object(host.lua, game_version)};
+            std::string error;
+            const bool succeeded = host.call_function(hook, args, error);
+            host.running = previous;
+            if (!succeeded)
+            {
+                script_host::state::fail(*this, "on_load", error);
+            }
+        });
 }
 
 void runtime::scripting::bind_saves(script_host::state& host)

@@ -444,21 +444,33 @@ namespace runtime
             m_source_path = std::move(path);
         }
 
-        /**
-         * @brief The save keys of the nodes the level gave this scene that a
-         *        @c save_component marks, in hierarchy order: what a save game
-         *        compares the scene against to find the nodes destroyed since
-         *        (runtime/save_game.hpp). Empty for a scene no level file gave.
-         */
-        const std::vector<std::string>& level_save_keys() const noexcept
+        /** @brief A node the level file gave this scene, as save games know it (runtime/save_game.hpp). */
+        struct level_node
         {
-            return m_level_save_keys;
+            /** @brief The node; empty once it is destroyed. */
+            node_handle node;
+            /** @brief Its save key as the level loaded, unique within the scene. */
+            std::string key;
+            /** @brief Whether a @c save_component marked it as the level loaded. */
+            bool marked{false};
+        };
+
+        /**
+         * @brief Every node the level file gave this scene, in hierarchy
+         *        order, with its save key: what a save game recognises a
+         *        level node by, whenever it was marked, and finds the
+         *        destroyed ones of (runtime/save_game.hpp). Empty for a scene
+         *        no level file gave.
+         */
+        const std::vector<level_node>& level_nodes() const noexcept
+        {
+            return m_level_nodes;
         }
 
-        /** @brief Sets @ref level_save_keys; @c runtime::mark_save_baseline calls it. */
-        void set_level_save_keys(std::vector<std::string> keys)
+        /** @brief Sets @ref level_nodes; @c runtime::mark_save_baseline calls it. */
+        void set_level_nodes(std::vector<level_node> nodes)
         {
-            m_level_save_keys = std::move(keys);
+            m_level_nodes = std::move(nodes);
         }
 
         /**
@@ -544,8 +556,8 @@ namespace runtime
         const engine_services* m_services{nullptr};
         // The scene file the scene was loaded from (see source_path).
         std::filesystem::path m_source_path;
-        // The save keys of the level's marked nodes (see level_save_keys).
-        std::vector<std::string> m_level_save_keys;
+        // The nodes the level gave the scene (see level_nodes).
+        std::vector<level_node> m_level_nodes;
 
         // The latest walk: its stamp (0 before the first), the nodes it
         // reached in walk order, and the node::structure_version it was
