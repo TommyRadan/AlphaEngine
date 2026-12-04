@@ -55,8 +55,11 @@ namespace assets
      *        reordered for the vertex cache, until a level would exceed
      *        @ref lod_options::max_error, would barely shrink, or
      *        @ref lod_options::max_levels is reached. Every level shares the
-     *        vertices, so the morph targets apply to every level as they
-     *        do to the full mesh. Geometry with no coarser level that qualifies keeps no
+     *        vertices. Geometry with morph targets
+     *        (@ref mesh_data::morph_targets) gets none: simplification
+     *        measures its error on the rest positions alone, and a coarser
+     *        level could not follow a target that moves the vertices it
+     *        collapsed. Geometry with no coarser level that qualifies keeps no
      *        levels. Returns the number of levels, the full mesh included
      *        (1 when it added none).
      */

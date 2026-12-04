@@ -240,12 +240,11 @@ TEST_CASE("morph targets: the position extent sums each target's reach in either
     CHECK_FALSE(assets::morphable(mesh));
 }
 
-TEST_CASE("morph targets: optimising and levels of detail keep every level's morphed triangles")
+TEST_CASE("morph targets: optimising keeps the morphed triangles, and geometry with targets gets no coarser level")
 {
     const assets::mesh_data original = morphing_sphere();
     assets::mesh_data optimized = original;
     REQUIRE(assets::optimize_mesh(optimized));
-    REQUIRE(assets::generate_lods(optimized) > 1);
     REQUIRE(assets::morphable(optimized));
 
     const std::vector<float> weights{0.75f, -0.5f};
@@ -253,32 +252,18 @@ TEST_CASE("morph targets: optimising and levels of detail keep every level's mor
     std::vector<std::byte> morphed_optimized;
     assets::apply_morph_targets(original, weights, morphed_original);
     assets::apply_morph_targets(optimized, weights, morphed_optimized);
-    CHECK(triangles_of(optimized, morphed_optimized, 0, optimized.lods.front().index_count) ==
+    CHECK(triangles_of(optimized, morphed_optimized, 0, optimized.indices.size()) ==
           triangles_of(original, morphed_original, 0, original.indices.size()));
 
-    // A coarser level draws a subset of the vertices, each offset by its own
-    // targets: blending it equals blending the full mesh and drawing the
-    // level's indices.
-    const assets::mesh_lod& coarse = optimized.lods.back();
-    std::multiset<triangle> through_records;
-    for (std::size_t i = coarse.first_index; i < coarse.first_index + coarse.index_count; i += 3)
-    {
-        assets::mesh_data single;
-        single.vertex_stride = optimized.vertex_stride;
-        single.format = optimized.format;
-        single.indices = {0, 1, 2};
-        for (std::size_t c = 0; c < 3; ++c)
-        {
-            const std::size_t vertex = optimized.indices[i + c];
-            single.vertex_bytes.insert(
-                single.vertex_bytes.end(),
-                morphed_optimized.begin() + static_cast<std::ptrdiff_t>(vertex * optimized.vertex_stride),
-                morphed_optimized.begin() + static_cast<std::ptrdiff_t>((vertex + 1) * optimized.vertex_stride));
-        }
-        const auto one = triangles_of(single, single.vertex_bytes, 0, 3);
-        through_records.insert(one.begin(), one.end());
-    }
-    CHECK(through_records == triangles_of(optimized, morphed_optimized, coarse.first_index, coarse.index_count));
+    // The same sphere without its targets simplifies; with them it keeps
+    // its one level, since a coarser one could not follow the targets.
+    assets::mesh_data rest = optimized;
+    rest.morph_targets.clear();
+    CHECK(assets::generate_lods(rest) > 1);
+    const std::size_t indices = optimized.indices.size();
+    CHECK(assets::generate_lods(optimized) == 1);
+    CHECK(optimized.lods.empty());
+    CHECK(optimized.indices.size() == indices);
 }
 
 TEST_CASE("morph targets: a cooked model reads back with its targets, default weights and weight curves")
