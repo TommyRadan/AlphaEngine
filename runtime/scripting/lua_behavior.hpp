@@ -131,7 +131,12 @@
  * - @c audio — the mixer's buses (core/audio/audio.hpp), in a build with
  *   audio: @c bus(name) (@c nil for none) and @c add_bus(name, [parent]) give
  *   an @c audio_bus (@c name, @c parent, @c volume, @c muted, read-only
- *   @c level and @c duck_gain); @c duck{target, trigger, amount_db,
+ *   @c level and @c duck_gain, and @c add_effect{type, ...}, which appends
+ *   an @c audio_effect to the bus's chain, and @c effects()); an
+ *   @c audio_effect (an EQ band, a low- or high-pass, a compressor, a
+ *   limiter, a delay or a reverb, core/audio/audio_effects.hpp) reads and
+ *   sets each of its parameters by name, so a script animates it frame by
+ *   frame, and @c remove() takes it off; @c duck{target, trigger, amount_db,
  *   threshold_db, attack, release} adds a ducking rule and returns its id,
  *   @c remove_duck(id) removes it; @c define_snapshot(name, buses) keeps a
  *   snapshot (each bus by name with a volume, or a table of @c volume and

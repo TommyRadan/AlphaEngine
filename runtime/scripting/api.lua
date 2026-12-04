@@ -596,6 +596,37 @@ function scenes.loaded() end
 ---@field level number read only: the peak that reached the bus in the last block, before its volume
 ---@field duck_gain number read only: the gain ducking gave the last block, 1 when not ducked
 local audio_bus = {}
+--- Appends an effect to the bus's chain (at most four), which runs on what the bus sums, before its volume:
+--- { type = "eq"|"low_pass"|"high_pass"|"compressor"|"limiter"|"delay"|"reverb", <parameter> = value, ... }.
+---@param params table
+---@return audio_effect
+function audio_bus:add_effect(params) end
+--- The bus's effects, in the order they run.
+---@return audio_effect[]
+function audio_bus:effects() end
+
+--- An effect on a bus. Every parameter is read and set by name; each type reads its own and ignores the rest,
+--- and a value outside the parameter's range is clamped to it. Reading or setting one of a removed effect is an error.
+---@class audio_effect
+---@field type string read only: "eq", "low_pass", "high_pass", "compressor", "limiter", "delay" or "reverb"
+---@field bus string read only: the name of the bus it is on
+---@field removed boolean read only
+---@field frequency number eq, low_pass, high_pass: Hz
+---@field q number eq, low_pass, high_pass: 0.1 to 20, 0.7071 a flat pass band
+---@field gain_db number eq: the band's boost, or cut below 0, -24 to 24
+---@field threshold_db number compressor, limiter: dB of full scale, -60 to 0
+---@field ratio number compressor: 1 to 50
+---@field attack number compressor: seconds
+---@field release number compressor, limiter: seconds
+---@field makeup_db number compressor: 0 to 24
+---@field time number delay: seconds, up to 2
+---@field feedback number delay: 0 to 0.95
+---@field room_size number reverb: 0 to 1
+---@field damping number reverb: 0 to 1
+---@field mix number delay, reverb: the wet share, 0 to 1
+local audio_effect = {}
+--- Takes the effect off its bus.
+function audio_effect:remove() end
 
 audio = {}
 --- The mixer bus named name ("master", "music", "effects", "voice", "ui" or one a game added), or nil.

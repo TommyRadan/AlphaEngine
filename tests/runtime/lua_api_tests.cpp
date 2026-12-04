@@ -1108,7 +1108,8 @@ function checker:on_start()
     local instances = { node = self.node, scene = self.node:scene(),
                         component = holder:get_component("rigidbody"), rigidbody = holder:rigidbody(),
                         character_controller = walker:character_controller(),
-                        audio_source = holder:audio_source() }
+                        audio_source = holder:audio_source(), audio_bus = audio.bus("master"),
+                        audio_effect = audio.bus("master"):add_effect({ type = "eq" }) }
     for _, entry in ipairs(declared_methods) do
         local class, name = entry[1], entry[2]
         local instance = instances[class]
@@ -1609,4 +1610,63 @@ return mixer
     const nlohmann::json saved = nlohmann::json::parse(tests::read_file(settings_file));
     CHECK(saved["audio"]["music_volume"].get<float>() == 0.5f);
     CHECK(saved["audio"]["effects_volume"].get<float>() == 0.25f);
+}
+
+TEST_CASE("lua: a script puts a reverb and a low-pass on a bus and animates them frame by frame")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* user = fixture.attach("user", "effects.lua", R"(
+local effects = { properties = { types = "", bus = "", clamped = 0, bad_type = "", bad_field = "", removed = "",
+                                 frames = 0 } }
+function effects:on_start()
+    local music = audio.bus("music")
+    self.reverb = music:add_effect({ type = "reverb", room_size = 0.8, mix = 0.25 })
+    self.filter = music:add_effect({ type = "low_pass", frequency = 8000 })
+    local names = {}
+    for _, effect in ipairs(music:effects()) do
+        names[#names + 1] = effect.type
+    end
+    self.types = table.concat(names, ",")
+    self.bus = self.filter.bus
+    self.filter.q = 100
+    self.clamped = self.filter.q
+    local ok, message = pcall(music.add_effect, music, { type = "chorus" })
+    self.bad_type = ok and "" or message
+    ok, message = pcall(music.add_effect, music, { type = "delay", speed = 2 })
+    self.bad_field = ok and "" or message
+    local doomed = audio.bus("ui"):add_effect({ type = "delay" })
+    doomed:remove()
+    ok, message = pcall(function() return doomed.time end)
+    self.removed = (doomed.removed and "removed: " or "") .. (ok and "" or message)
+end
+function effects:on_update(dt)
+    self.frames = self.frames + 1
+    -- The filter closes and the room grows a step a frame.
+    self.filter.frequency = 8000 - self.frames * 1000
+    self.reverb.room_size = 0.8 + self.frames * 0.05
+end
+return effects
+)");
+    REQUIRE(user != nullptr);
+    fixture.frame();
+    fixture.frame();
+    fixture.frame();
+    CHECK_FALSE(user->has_failed());
+    CHECK(text(*user, "types") == "reverb,low_pass");
+    CHECK(text(*user, "bus") == "music");
+    CHECK(number(*user, "clamped") == 20.0f);
+    CHECK(text(*user, "bad_type").find("names its type") != std::string::npos);
+    CHECK(text(*user, "bad_field").find("speed") != std::string::npos);
+    CHECK(text(*user, "removed").find("removed: ") == 0);
+    CHECK(text(*user, "removed").find("was removed") != std::string::npos);
+
+    const core::audio& mixer = *fixture.engine.audio;
+    const std::vector<core::audio_effect_id> chain = mixer.bus_effects(core::audio_buses::music);
+    REQUIRE(chain.size() == 2);
+    const float frames = number(*user, "frames");
+    CHECK(frames >= 3.0f);
+    CHECK(mixer.effect_params(chain[1])->frequency == doctest::Approx(8000.0f - frames * 1000.0f));
+    // The room is clamped at its largest.
+    CHECK(mixer.effect_params(chain[0])->room_size == doctest::Approx(std::min(0.8f + frames * 0.05f, 1.0f)));
+    CHECK(mixer.bus_effects(core::audio_buses::ui).empty());
 }
