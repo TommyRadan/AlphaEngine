@@ -36,9 +36,12 @@
 #   AlphaEngine.dll,    the shared engine, with ALPHAENGINE_SHARED, and
 #   libAlphaEngine.so,  SDL's shared library beside it (SDL3.dll,
 #   libAlphaEngine.dylib  libSDL3.so.0, libSDL3.0.dylib)
-#   <library>.dll,      the game module library of each of the game's
-#   .so, .dylib         plugins that has one (alpha_add_game(... PLUGINS),
-#                       plugins.cmake), with the shared engine
+#   <library>.dll,      with the shared engine, each game module library
+#   .so, .dylib         the game runs, its own (alpha_add_game(...
+#                       MODULE_LIBRARIES), alpha_add_game_module()) and
+#                       those of its plugins (PLUGINS, plugins.cmake); with
+#                       the static engine they are linked into the
+#                       executable
 #   *.dll               on Windows, the shared libraries the executable
 #                       loads that are not part of the OS or the GPU driver,
 #                       and in every configuration but Debug the MSVC runtime
@@ -236,23 +239,26 @@ function(alpha_package_game game)
         endif()
     endif()
 
-    # The game module libraries of its plugins (alpha_add_game(...
-    # PLUGINS), plugins.cmake), beside the executable, where the
-    # application finds a library the project names by its name alone.
-    get_target_property(plugins ${game} ALPHAENGINE_PLUGINS)
-    if(NOT plugins)
-        set(plugins "")
+    # The game module libraries the game runs, its own and its plugins'
+    # (alpha_add_game(... MODULE_LIBRARIES / PLUGINS)): with the shared
+    # engine, beside the executable, where the application finds a library
+    # the project names by its name alone; with the static engine they are
+    # linked into the executable, and nothing is installed for them.
+    get_target_property(module_libraries ${game} ALPHAENGINE_MODULE_LIBRARIES)
+    if(NOT module_libraries)
+        set(module_libraries "")
     endif()
-    foreach(plugin IN LISTS plugins)
-        get_property(module_library GLOBAL PROPERTY ALPHAENGINE_PLUGIN_${plugin}_MODULE_LIBRARY)
-        if(module_library)
-            if(APPLE)
-                set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "@loader_path")
-            elseif(UNIX)
-                set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "$ORIGIN")
-            endif()
-            install(TARGETS ${module_library} LIBRARY DESTINATION . COMPONENT ${game})
+    foreach(module_library IN LISTS module_libraries)
+        get_target_property(module_library_type ${module_library} TYPE)
+        if(NOT module_library_type STREQUAL "MODULE_LIBRARY")
+            continue()
         endif()
+        if(APPLE)
+            set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "@loader_path")
+        elseif(UNIX)
+            set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "$ORIGIN")
+        endif()
+        install(TARGETS ${module_library} LIBRARY DESTINATION . COMPONENT ${game})
     endforeach()
 
     # The cooked content and the project.json that names it, which

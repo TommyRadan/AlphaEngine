@@ -22,6 +22,7 @@
 #       [NO_MAIN]
 #       [FEATURES <feature>...]
 #       [PLUGINS <plugin>...]
+#       [MODULE_LIBRARIES <library>...]
 #       [MIN_VERSION <version>])
 #
 # creates the executable <name> of a game, which runs the project PROJECT
@@ -45,6 +46,15 @@
 #   app::register_modules), loads its game module library with the shared
 #   engine and reads its content under the VFS prefix of its name,
 #   whichever project the executable runs.
+# - MODULE_LIBRARIES names the game module libraries the game runs, each
+#   defined with alpha_add_game_module() (below) before the game, and its
+#   plugins' are added to them. The project names the ones it runs in its
+#   module_libraries, as before. With the shared engine each is built
+#   before the game and loaded at run time; with the static engine each is
+#   linked into the executable, which links it under its name as it starts
+#   (app/linked_module_libraries.hpp), and the application finds it there
+#   when the project names it. Either way the same project.json runs, and
+#   the game's CMakeLists.txt does not change with the engine's form.
 # - MIN_VERSION, a version of one to three numbers (0.3 asks for 0.3.0 or
 #   newer), fails the configure when the engine is older
 #   (alpha_require_engine_version, engine_version.cmake).
@@ -419,7 +429,7 @@ endfunction()
 
 function(alpha_add_game name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "NO_MAIN" "PROJECT;CONTENT;VARIANTS;MIN_VERSION"
-        "SOURCES;FEATURES;PLUGINS")
+        "SOURCES;FEATURES;PLUGINS;MODULE_LIBRARIES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -478,6 +488,31 @@ function(alpha_add_game name)
         endif()
     endforeach()
 
+    # The game module libraries the game runs (alpha_add_game_module()): its
+    # own, then its plugins'. With the shared engine each is loaded at run
+    # time, and is built before the game; with the static engine each is
+    # linked into the executable, which links it under its name as it starts.
+    set(module_libraries "")
+    foreach(module_library IN LISTS arg_MODULE_LIBRARIES plugin_module_libraries)
+        if(NOT TARGET ${module_library})
+            message(FATAL_ERROR "alpha_add_game(${name}): MODULE_LIBRARIES names no target ${module_library}; "
+                "define it with alpha_add_game_module() before the game")
+        endif()
+        get_target_property(is_module_library ${module_library} ALPHAENGINE_GAME_MODULE_LIBRARY)
+        if(NOT is_module_library)
+            message(FATAL_ERROR "alpha_add_game(${name}): ${module_library} is no game module library; "
+                "define it with alpha_add_game_module()")
+        endif()
+        if(module_library IN_LIST module_libraries)
+            message(FATAL_ERROR "alpha_add_game(${name}): the module library ${module_library} is named twice")
+        endif()
+        list(APPEND module_libraries ${module_library})
+    endforeach()
+    set(shared_engine OFF)
+    if(TARGET AlphaEngine::engine_shared)
+        set(shared_engine ON)
+    endif()
+
     # The project file, with its content root made absolute.
     set(content_root "")
     if(arg_PROJECT)
@@ -502,8 +537,9 @@ function(alpha_add_game name)
         string(JSON project SET "${project}" content_root "\"${content_root}\"")
         # The plugins' module libraries, after the project's own: by name in
         # the project the packaging cooks, which installs them beside the
-        # executable, and by the path the build writes each to in the one
-        # beside the built executable.
+        # executable with the shared engine, and in the one beside the built
+        # executable by the path the build writes each to with the shared
+        # engine and by name with the static engine, which links them in.
         if(plugin_module_libraries)
             string(JSON libraries_type ERROR_VARIABLE json_error TYPE "${project}" module_libraries)
             if(json_error)
@@ -514,8 +550,12 @@ function(alpha_add_game name)
         foreach(module_library IN LISTS plugin_module_libraries)
             string(JSON count LENGTH "${project}" module_libraries)
             string(JSON project SET "${project}" module_libraries ${count} "\"${module_library}\"")
-            string(JSON built_project SET "${built_project}" module_libraries ${count}
-                "\"$<TARGET_FILE:${module_library}>\"")
+            if(shared_engine)
+                string(JSON built_project SET "${built_project}" module_libraries ${count}
+                    "\"$<TARGET_FILE:${module_library}>\"")
+            else()
+                string(JSON built_project SET "${built_project}" module_libraries ${count} "\"${module_library}\"")
+            endif()
         endforeach()
         # What the packaging cooks: the project as it ships, with no path
         # of this machine's engine tree in its settings.
@@ -594,13 +634,57 @@ void app::register_modules(application& /*application*/) {}
         list(APPEND sources "${register_modules}")
     endif()
 
-    add_executable(${name} ${sources} "${register_plugins}")
-    target_link_libraries(${name} PRIVATE AlphaEngine::Engine ${plugin_libraries})
-    if(plugin_module_libraries)
-        add_dependencies(${name} ${plugin_module_libraries})
+    # With the static engine, the code that links the game's module
+    # libraries into the executable under their names, as it starts
+    # (app/linked_module_libraries.hpp).
+    set(link_module_libraries "")
+    if(module_libraries AND NOT shared_engine)
+        set(declarations "")
+        set(calls "")
+        foreach(module_library IN LISTS module_libraries)
+            get_target_property(entry ${module_library} ALPHAENGINE_MODULE_LIBRARY_ENTRY)
+            string(APPEND declarations
+                "extern \"C\" const alpha_game_module_library* ${entry}();\n")
+            string(APPEND calls
+                "            app::link_module_library(\"${module_library}\", &${entry});\n")
+        endforeach()
+        set(link_module_libraries "${CMAKE_CURRENT_BINARY_DIR}/${name}_module_libraries.cpp")
+        file(CONFIGURE OUTPUT "${link_module_libraries}" @ONLY CONTENT
+"// The game module libraries linked into ${name}, which alpha_add_game()
+// (cmake/AlphaEngineGame.cmake) writes with the static engine: each
+// library's entry point, linked under the library's name before main()
+// runs, where the application finds the libraries the project names.
+
+#include <alpha/module.hpp>
+
+@declarations@
+namespace
+{
+    struct link_module_libraries
+    {
+        link_module_libraries()
+        {
+@calls@        }
+    };
+
+    const link_module_libraries linked;
+} // namespace
+")
     endif()
-    # The game's plugins, for the packaging.
-    set_target_properties(${name} PROPERTIES ALPHAENGINE_PLUGINS "${plugins}")
+
+    add_executable(${name} ${sources} "${register_plugins}" ${link_module_libraries})
+    target_link_libraries(${name} PRIVATE AlphaEngine::Engine ${plugin_libraries})
+    if(module_libraries)
+        if(shared_engine)
+            add_dependencies(${name} ${module_libraries})
+        else()
+            target_link_libraries(${name} PRIVATE ${module_libraries})
+        endif()
+    endif()
+    # The game's plugins and module libraries, for the packaging.
+    set_target_properties(${name} PROPERTIES
+        ALPHAENGINE_PLUGINS "${plugins}"
+        ALPHAENGINE_MODULE_LIBRARIES "${module_libraries}")
     _alpha_add_shader_table(${name} "${game_variants}" "${content_root}")
     if(NOT arg_NO_MAIN)
         target_link_libraries(${name} PRIVATE AlphaEngine::runner)
@@ -664,10 +748,9 @@ void app::register_modules(application& /*application*/) {}
     endif()
 endfunction()
 
-# alpha_add_game_module(), a game module library: a shared library of game
-# modules that the application loads when the project it runs names it,
-# in place of modules compiled into the game's executable, so a runner
-# with no game code of its own, or the standalone editor, runs them:
+# alpha_add_game_module(), a game module library: a game's modules built
+# so that the application offers them when the project it runs names the
+# library, in either of the engine's forms, from the same sources:
 #
 #   alpha_add_game_module(<name> SOURCES <source>...
 #       [FEATURES <feature>...])
@@ -675,32 +758,52 @@ endfunction()
 # creates the library <name>, built from SOURCES — the game's modules
 # (GAME_MODULE(name), <alpha/module.hpp>) and one
 # ALPHA_GAME_MODULE_LIBRARY(name) block, the library's entry point, which
-# calls the registration function of each module it offers — and named
-# <name>.dll, <name>.so or <name>.dylib, the file a project's
-# "module_libraries": ["<name>"] entry names (app/project.hpp):
+# calls the registration function of each module it offers — which a
+# project's "module_libraries": ["<name>"] entry names (app/project.hpp),
+# and which a game names in alpha_add_game(... MODULE_LIBRARIES <name>):
 #
-# - It needs the shared engine (ALPHAENGINE_SHARED), which it links through
-#   AlphaEngine::Engine, as the executable that loads it does, so both
-#   reach the one engine in AlphaEngine.dll / libAlphaEngine.so /
-#   libAlphaEngine.dylib; with the static engine the configure fails.
+# - With the shared engine (ALPHAENGINE_SHARED) it is a shared library,
+#   <name>.dll, <name>.so or <name>.dylib, which the application loads at
+#   run time: a runner with no game code of its own, or the standalone
+#   editor, runs its modules. It links the
+#   shared engine through AlphaEngine::Engine, as the executable that loads
+#   it does, so both reach the one engine in AlphaEngine.dll /
+#   libAlphaEngine.so / libAlphaEngine.dylib. It is compiled with hidden
+#   visibility, so it exports its entry point and nothing else, without
+#   GNU unique symbols on GCC, so a library that is closed is unloaded and
+#   a tools build can reload its next build (app/module_libraries.hpp), and
+#   is written to CMAKE_RUNTIME_OUTPUT_DIRECTORY when the calling directory
+#   sets one, beside the executables that load it, where the application
+#   looks for a library a project names by its name alone. The engine
+#   refuses a library built against another engine version or with another
+#   toolset or configuration (runtime/game_module_library.hpp).
+# - With the static engine it is an object library that each game naming
+#   it in MODULE_LIBRARIES links into its executable, every object of it,
+#   so a REFLECT_TYPES() block no module refers to is kept as the shared
+#   library keeps it. Its ALPHA_GAME_MODULE_LIBRARY block defines the entry
+#   point alpha_module_entry_<name> (ALPHA_GAME_MODULE_LIBRARY_ENTRY, with
+#   any character of <name> that cannot be in a C name made _), which the
+#   executable links under <name> as it starts
+#   (app/linked_module_libraries.hpp); the application finds it there when
+#   the project names <name>, and offers its modules as a loaded library's.
 # - FEATURES names the optional engine features its modules use, and its
 #   sources include the engine through its public API alone, the
 #   <alpha/...> headers, both as a game's (alpha_add_game() above).
-# - It is compiled with hidden visibility, so it exports its entry point
-#   and nothing else, with link-time optimisation in Release where the
-#   game's executable has it, and with the engine's compiler settings
+# - It is compiled with link-time optimisation in Release where the game's
+#   executable has it, and with the engine's compiler settings
 #   (alpha_target_settings() above), its warnings and, on MSVC, the DLL C
 #   runtime the engine links: memory crosses between the library and the
 #   engine freely (core/CLAUDE.md).
-# - It is compiled without GNU unique symbols on GCC, so a library that is
-#   closed is unloaded and a tools build can reload its next build
-#   (app/module_libraries.hpp).
-# - It is written to CMAKE_RUNTIME_OUTPUT_DIRECTORY when the calling
-#   directory sets one, beside the executables that load it, where the
-#   application looks for a library a project names by its name alone.
 #
-# The engine refuses a library built against another engine version or
-# with another toolset or configuration (runtime/game_module_library.hpp).
+# The game's CMakeLists.txt is the same for both forms: which one a build
+# makes is the engine's form, chosen for the whole build tree when the
+# engine is configured. The intended use is the shared engine and module
+# libraries in a tools build (Debug, Development) for development — one
+# editor for any game, hot reload — and, for a shipped Release build, the
+# static engine with the modules linked into one executable (link-time
+# optimisation across engine and game, nothing to mismatch), or the
+# shared engine with the module libraries beside it, as the game chooses;
+# alpha_package_game() packages either.
 function(alpha_add_game_module name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;FEATURES")
     if(arg_UNPARSED_ARGUMENTS)
@@ -708,10 +811,6 @@ function(alpha_add_game_module name)
     endif()
     if(NOT arg_SOURCES)
         message(FATAL_ERROR "alpha_add_game_module(${name}): a module library needs SOURCES")
-    endif()
-    if(NOT TARGET AlphaEngine::engine_shared)
-        message(FATAL_ERROR "alpha_add_game_module(${name}): a game module library needs the shared engine "
-            "(ALPHAENGINE_SHARED), which it and the executable that loads it link")
     endif()
     if(DEFINED arg_FEATURES OR "FEATURES" IN_LIST arg_KEYWORDS_MISSING_VALUES)
         _alpha_game_excluded_headers(alpha_add_game_module ${name} excluded_headers FEATURES ${arg_FEATURES})
@@ -725,23 +824,33 @@ function(alpha_add_game_module name)
         list(APPEND sources "${source}")
     endforeach()
 
-    add_library(${name} MODULE ${sources})
+    if(TARGET AlphaEngine::engine_shared)
+        add_library(${name} MODULE ${sources})
+        set_target_properties(${name} PROPERTIES
+            PREFIX ""
+            SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")
+        if(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+            set_target_properties(${name} PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+        endif()
+        # GCC marks a template's or an inline function's static data as a GNU
+        # unique symbol, which keeps a library mapped once it is closed, so a
+        # reload would run the old build; without them a closed library goes.
+        # Objects linked into the executable are never unloaded.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            target_compile_options(${name} PRIVATE -fno-gnu-unique)
+        endif()
+    else()
+        string(MAKE_C_IDENTIFIER "alpha_module_entry_${name}" entry)
+        add_library(${name} OBJECT ${sources})
+        target_compile_definitions(${name} PRIVATE ALPHA_GAME_MODULE_LIBRARY_ENTRY=${entry})
+        set_target_properties(${name} PROPERTIES ALPHAENGINE_MODULE_LIBRARY_ENTRY ${entry})
+    endif()
     target_link_libraries(${name} PRIVATE AlphaEngine::Engine)
     set_target_properties(${name} PROPERTIES
-        PREFIX ""
-        SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}"
+        ALPHAENGINE_GAME_MODULE_LIBRARY ON
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON)
-    if(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
-        set_target_properties(${name} PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
-    endif()
     alpha_target_settings(${name})
-    # GCC marks a template's or an inline function's static data as a GNU
-    # unique symbol, which keeps a library mapped once it is closed, so a
-    # reload would run the old build; without them a closed library goes.
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        target_compile_options(${name} PRIVATE -fno-gnu-unique)
-    endif()
     get_property(lto GLOBAL PROPERTY ALPHAENGINE_LTO_ENABLED)
     if(lto)
         set_property(TARGET ${name} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
