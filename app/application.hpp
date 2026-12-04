@@ -32,6 +32,7 @@
 #include <optional>
 #include <vector>
 
+#include <app/game_settings.hpp>
 #include <app/project.hpp>
 #include <core/export.hpp>
 #include <runtime/game_module.hpp>
@@ -68,7 +69,8 @@ namespace app
      * It then resolves the settings — the compiled defaults, the project's
      * content root and default settings, the user's @c settings.json, the
      * environment and the command line, each overriding the one before (see
-     * @c core::load_settings) — and answers @c --help. It loads the project's
+     * @c core::load_settings), the game's own sections (@ref add_settings)
+     * with the engine's — and answers @c --help. It loads the project's
      * game module libraries, whose modules join the ones the executable
      * offers (app/module_libraries.hpp), and unloads them once the engine is
      * gone. It makes the tools
@@ -105,6 +107,18 @@ namespace app
          */
         void add_tool(tool_factory factory);
 
+        /**
+         * @brief A settings section of the game's own, named @p section,
+         *        which @ref run resolves with the engine's settings and
+         *        shows in @c --help (see app/game_settings.hpp). Add it
+         *        before @ref run, from @ref app::register_modules or a
+         *        plugin's registration function; a name the engine's
+         *        sections or an added one have is refused, and @ref run
+         *        then logs why and does not start.
+         * @throws std::logic_error once @ref run has resolved the settings.
+         */
+        settings_section& add_settings(std::string section);
+
         /** @brief The project @ref run falls back to when nothing names one (see the class notes). */
         void set_default_project(project value);
 
@@ -139,6 +153,7 @@ namespace app
         char** m_argv;
         std::vector<tool_factory> m_tools;
         std::optional<project> m_default_project;
+        std::unique_ptr<game_settings> m_settings;
         runtime::game_module_registry m_modules;
     };
 

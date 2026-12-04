@@ -18,6 +18,7 @@
 # change.
 set(ALPHAENGINE_API_INTERNAL_HEADERS
     app/application.hpp
+    app/game_settings.hpp
     app/project.hpp
     assets/asset_database.hpp
     assets/color.hpp

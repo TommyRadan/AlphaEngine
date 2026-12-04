@@ -12,6 +12,7 @@
  *
  * - alpha/application.hpp — the application, projects and @c app::register_modules
  * - alpha/module.hpp — @c GAME_MODULE(name), the game-module bootstrap
+ * - alpha/settings.hpp — settings sections of the game's own
  * - alpha/scene.hpp — scenes, nodes, behaviours, the engine's services, the frame's schedule, scene files
  * - alpha/components.hpp — meshes, renderables, lights, cameras, UI elements, animators
  * - alpha/physics.hpp — rigid bodies, colliders and physics queries (with @c ALPHA_WITH_PHYSICS)
@@ -69,6 +70,7 @@
 #include <alpha/render_passes.hpp>
 #include <alpha/rendering.hpp>
 #include <alpha/scene.hpp>
+#include <alpha/settings.hpp>
 #include <alpha/ui.hpp>
 #include <alpha/version.hpp>
 

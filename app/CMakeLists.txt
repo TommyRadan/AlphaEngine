@@ -4,6 +4,8 @@
 target_sources(alpha_app PRIVATE
     application.cpp
     application.hpp
+    game_settings.cpp
+    game_settings.hpp
     include/alpha/alpha.hpp
     include/alpha/application.hpp
     include/alpha/assets.hpp
@@ -20,6 +22,7 @@ target_sources(alpha_app PRIVATE
     include/alpha/rendering.hpp
     include/alpha/scene.hpp
     include/alpha/scripting.hpp
+    include/alpha/settings.hpp
     include/alpha/ui.hpp
     module_libraries.cpp
     module_libraries.hpp

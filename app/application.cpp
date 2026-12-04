@@ -143,6 +143,18 @@ namespace app
 
     application::application(int argc, char* argv[]) : m_argc{argc}, m_argv{argv}
     {
+        // The engine's settings sections, whose names the game's may not take.
+        {
+            runtime::engine_settings engine_settings;
+            core::settings_registry registry;
+            runtime::register_engine_settings(registry, engine_settings);
+            std::vector<std::string> names;
+            for (const auto& section : registry.sections())
+            {
+                names.push_back(section->name);
+            }
+            m_settings = std::make_unique<game_settings>(std::move(names));
+        }
         // The engine.log mirror, in the per-user preference directory, and
         // SDL's own diagnostics join the log before its first line.
         platform::install_log_sinks(platform::pref_path("AlphaEngine", "AlphaEngine"));
@@ -155,6 +167,11 @@ namespace app
     void application::add_tool(tool_factory factory)
     {
         m_tools.push_back(std::move(factory));
+    }
+
+    settings_section& application::add_settings(std::string section)
+    {
+        return m_settings->add(std::move(section));
     }
 
     void application::set_default_project(project value)
@@ -184,6 +201,10 @@ namespace app
         runtime::engine_settings engine_settings;
         core::settings_registry registry;
         runtime::register_engine_settings(registry, engine_settings);
+        // The game's own sections after the engine's; none is added from
+        // here on.
+        m_settings->seal();
+        const bool game_settings_registered = m_settings->register_with(registry);
 
         const std::vector<std::string> project_layers =
             selected != nullptr ? project_settings_layers(*selected) : std::vector<std::string>{};
@@ -195,11 +216,20 @@ namespace app
             project_layers);
         if (startup.help_requested)
         {
-            std::fputs(runtime::settings_help_text(registry, k_project_help).c_str(), stdout);
+            const std::string leading_options = std::string{k_project_help} + m_settings->help_lines();
+            std::fputs(runtime::settings_help_text(registry, leading_options).c_str(), stdout);
             return EXIT_SUCCESS;
         }
         platform::set_crash_report_details(crash_report_details(m_argc, m_argv, registry));
 
+        if (!game_settings_registered)
+        {
+            for (const std::string& error : m_settings->errors())
+            {
+                LOG_ERR("Cannot start: %s", error.c_str());
+            }
+            return EXIT_FAILURE;
+        }
         if (selected == nullptr)
         {
             LOG_ERR("Cannot start: %s", project_error.c_str());

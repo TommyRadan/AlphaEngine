@@ -15,10 +15,14 @@ The API's names are in namespace `alpha`: each `<alpha/...>` header declares the
 Each `<alpha/...>` header states its tier in a doxygen `@par Stability` paragraph, which covers the `alpha::` names it declares and their members:
 
 - **stable** — `application`, `module`, `math`, `log`, `version`, `config`, `deprecated`: within a major version, a change goes only through deprecation;
-- **unstable** — `scene`, `components`, `physics`, `audio`, `input`, `assets`, `rendering`, `ui`, `debug_draw`, `scripting`: may change in a minor release;
+- **unstable** — `scene`, `components`, `physics`, `audio`, `input`, `assets`, `rendering`, `ui`, `debug_draw`, `scripting`, `settings` (and `application::add_settings`, which returns its section): may change in a minor release;
 - **experimental** — `render_passes` (and the `alpha::gpu` objects it builds): may change or go away in any release, without deprecation.
 
 A patch release changes no API. To remove or rename a stable name, mark the old one `ALPHA_DEPRECATED("use <replacement>")` (`core/deprecated.hpp`, which an engine header the API reaches uses as well; through `<alpha/deprecated.hpp>` for game code) in a minor release and keep it working through that release; it is removed in a later minor release at the earliest, or a major one. An unstable name that is renamed keeps its old name as a deprecated alias for one minor release where that is cheap. A game that cannot move yet defines `ALPHA_NO_DEPRECATION_WARNINGS`. A header moves to a stabler tier in any release, by a change to its Stability paragraph, and to a less stable one only in a major release.
+
+### Settings of a game's own
+
+A game module or a plugin adds a settings section of its own with `application::add_settings(<section>)` (`app/game_settings.hpp`, `<alpha/settings.hpp>`, unstable) before `run()`, from `app::register_modules` or a plugin's registration function, describing each field of a struct it owns (`add_flag`, `add_count`, `add_number`, `add_text`, each `.with_env("ALPHAENGINE_<SECTION>_<KEY>")`, `.with_cli("--<section>-<key>")`, `.with_help(...)`). It is a facade over `core::settings_registry`: `run()` registers the game's sections after the engine's and resolves them with them, through the same layers (the compiled default, the project's `settings`, `settings.json`, the environment, the command line) and into `--help`. A section named as an engine section or one added already, a field with another field's environment variable or flag, and a flag without `--` are refused, and `run()` logs each and does not start; a section added once `run()` has resolved the settings throws `std::logic_error`.
 
 ## How to
 

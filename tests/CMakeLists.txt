@@ -9,6 +9,7 @@ target_sources(alpha_tests PRIVATE
     main.cpp
     support/test_support.cpp
     support/test_support.hpp
+    app/game_settings_tests.cpp
     app/module_libraries_tests.cpp
     app/project_selection_tests.cpp
     app/project_tests.cpp
