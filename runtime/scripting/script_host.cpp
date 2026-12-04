@@ -1040,6 +1040,9 @@ void runtime::script_host::init(const engine_services& services)
     scripting::bind_physics(*m_state);
     scripting::bind_navigation(*m_state);
 #endif
+#if ALPHA_WITH_AUDIO
+    scripting::bind_audio(*m_state);
+#endif
     scripting::bind_events(*m_state);
     scripting::bind_ui(*m_state);
     scripting::bind_scenes(*m_state);

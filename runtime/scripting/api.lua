@@ -588,6 +588,47 @@ function scenes.find(name) end
 ---@return scene[]
 function scenes.loaded() end
 
+---@class audio_bus
+---@field name string read only
+---@field parent string? read only: the parent bus's name, nil for master
+---@field volume number linear gain, 1 leaves the bus as it is
+---@field muted boolean
+---@field level number read only: the peak that reached the bus in the last block, before its volume
+---@field duck_gain number read only: the gain ducking gave the last block, 1 when not ducked
+local audio_bus = {}
+
+audio = {}
+--- The mixer bus named name ("master", "music", "effects", "voice", "ui" or one a game added), or nil.
+---@param name string
+---@return audio_bus?
+function audio.bus(name) end
+--- Adds a bus under parent (master by default); raises an error when it cannot.
+---@param name string
+---@param parent? string
+---@return audio_bus
+function audio.add_bus(name, parent) end
+--- Ducks target while trigger is loud: { target, trigger, amount_db = -12, threshold_db = -40, attack = 0.05, release = 0.5 }.
+---@param rule table
+---@return integer
+function audio.duck(rule) end
+---@param id integer
+function audio.remove_duck(id) end
+--- Keeps a snapshot: each bus by name with a volume, or a table { volume, muted }.
+---@param name string
+---@param buses table<string, number|table>
+function audio.define_snapshot(name, buses) end
+--- Blends the buses to the snapshot over seconds (at once by default); false when there is no such snapshot.
+---@param name string
+---@param seconds? number
+---@return boolean
+function audio.apply_snapshot(name, seconds) end
+--- Whether a snapshot blend is still moving a bus.
+---@return boolean
+function audio.blending() end
+--- Writes the built-in buses' volumes to the user's settings file, for the next start.
+---@return boolean
+function audio.save_settings() end
+
 saves = {}
 --- Saves the loaded levels to a slot, written in the background; emits "save_written" ({ slot, ok, error }).
 ---@param slot string 1 to 64 letters, digits, '_' or '-'
