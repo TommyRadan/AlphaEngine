@@ -181,6 +181,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/audio_source_component.hpp
     runtime/components/behavior_component.hpp
     runtime/components/camera_component.hpp
+    runtime/components/character_controller_component.hpp
     runtime/components/collider_component.hpp
     runtime/components/light_component.hpp
     runtime/components/mesh_component.hpp

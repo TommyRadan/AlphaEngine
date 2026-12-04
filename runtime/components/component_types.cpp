@@ -33,6 +33,10 @@
  *   velocities.
  * - @c "collider": shape, fitting, dimensions, a convex hull's points, the
  *   offset and the trigger flag.
+ * - @c "character_controller": the capsule's radius and height, the
+ *   steepest walkable slope, the step height, how far it keeps to the
+ *   floor, its mass, push strength, gravity scale and query layer. What the
+ *   game asks of it (walking, jumping) is not saved.
  * - @c "audio_source": the clip as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
  * - @c "save": marks its node as part of save games, with its save key and
@@ -76,6 +80,7 @@
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
+#include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -1012,6 +1017,22 @@ namespace
         add_collider_field(collider, "layer", &collider_settings::layer);
     }
 
+    void register_character_controller(runtime::type_registry& registry)
+    {
+        using runtime::character_controller_component;
+        using character = character_controller_component;
+        registry.register_component<character>("character_controller")
+            .field("radius", &character::radius, &character::set_radius)
+            .field("height", &character::height, &character::set_height)
+            .field("max_slope_angle", &character::max_slope_angle, &character::set_max_slope_angle)
+            .field("step_height", &character::step_height, &character::set_step_height)
+            .field("stick_to_floor", &character::stick_to_floor, &character::set_stick_to_floor)
+            .field("mass", &character::mass, &character::set_mass)
+            .field("push_strength", &character::push_strength, &character::set_push_strength)
+            .field("gravity_scale", &character::gravity_scale, &character::set_gravity_scale)
+            .field("layer", &character::layer, &character::set_layer);
+    }
+
 #endif
 
 #if ALPHA_WITH_AUDIO
@@ -1168,6 +1189,7 @@ void runtime::register_component_types(type_registry& registry)
 #if ALPHA_WITH_PHYSICS
     register_rigidbody(registry);
     register_collider(registry);
+    register_character_controller(registry);
 #endif
 #if ALPHA_WITH_AUDIO
     register_audio(registry);
