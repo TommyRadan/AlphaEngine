@@ -158,7 +158,11 @@
  *   (a procedural shape's key or @c "gltf:<model file>#mesh<i>/prim<j>")
  *   return an asset handle, checked to exist (and, for a file the asset
  *   database knows, to be of that kind); @c guid_of(path) and
- *   @c path_of(guid) (@c nil when the database does not know it). A handle
+ *   @c path_of(guid) (@c nil when the database does not know it);
+ *   @c set_fallback_fonts(fonts) has every font fall back to @p fonts
+ *   (paths, GUIDs or font handles), in order, for a codepoint it has no
+ *   glyph for, in text laid out from then on (the Japanese and Arabic of a
+ *   Latin font's labels; @c asset_cache::set_fallback_fonts). A handle
  *   has @c kind, @c path (what a field takes), @c guid (@c nil when the
  *   database does not know the file) and @c loaded; it keeps its asset
  *   loaded while it lives (a mesh, texture or font loads only in an engine

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <utility>
 
 #include <core/log.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -29,34 +30,48 @@ namespace rendering_engine
 
     const font_glyph* font_asset::glyph(char32_t codepoint)
     {
-        if (const auto it = m_glyphs.find(codepoint); it != m_glyphs.end())
+        const std::uint32_t index = m_face.glyph_index(codepoint);
+        return index != 0 ? glyph_at(index) : nullptr;
+    }
+
+    void font_asset::set_fallbacks(std::vector<std::shared_ptr<font_asset>> fallbacks)
+    {
+        std::erase_if(fallbacks,
+                      [this](const std::shared_ptr<font_asset>& fallback)
+                      { return fallback == nullptr || fallback.get() == this; });
+        m_fallbacks = std::move(fallbacks);
+    }
+
+    const font_glyph* font_asset::glyph_at(std::uint32_t index)
+    {
+        if (const auto it = m_glyphs.find(index); it != m_glyphs.end())
         {
             return &it->second;
         }
-        if (m_missing.contains(codepoint))
+        if (m_missing.contains(index))
         {
             return nullptr;
         }
 
-        const std::optional<assets::sdf_glyph> field = m_face.rasterize(codepoint);
+        const std::optional<assets::sdf_glyph> field = m_face.rasterize_glyph(index);
         if (!field)
         {
-            m_missing.insert(codepoint);
+            m_missing.insert(index);
             return nullptr;
         }
         const assets::glyph_cache_entry* entry =
-            m_cache.insert(codepoint, field->width, field->height, field->distances.data());
+            m_cache.insert(index, field->width, field->height, field->distances.data());
         if (entry == nullptr)
         {
             if (!m_reported_full)
             {
-                LOG_WRN("font '%s': no room left in its %zu glyph pages for U+%04X; such glyphs are not drawn",
+                LOG_WRN("font '%s': no room left in its %zu glyph pages for glyph %u; such glyphs are not drawn",
                         m_face.filename().c_str(),
                         m_cache.page_count(),
-                        static_cast<unsigned>(codepoint));
+                        static_cast<unsigned>(index));
                 m_reported_full = true;
             }
-            m_missing.insert(codepoint);
+            m_missing.insert(index);
             return nullptr;
         }
 
@@ -70,7 +85,7 @@ namespace rendering_engine
             // is filled in then.
             result.texture = entry->page < m_pages.size() ? m_pages[entry->page] : gpu::texture{};
         }
-        return &m_glyphs.emplace(codepoint, result).first->second;
+        return &m_glyphs.emplace(index, result).first->second;
     }
 
     float font_asset::kerning(char32_t left, char32_t right)
@@ -113,9 +128,9 @@ namespace rendering_engine
         if (created)
         {
             // Glyphs packed into a page before its texture existed get its handle.
-            for (auto& [codepoint, glyph] : m_glyphs)
+            for (auto& [index, glyph] : m_glyphs)
             {
-                const assets::glyph_cache_entry* entry = m_cache.find(codepoint);
+                const assets::glyph_cache_entry* entry = m_cache.find(index);
                 if (entry != nullptr && entry->width != 0 && entry->height != 0 && !glyph.texture.valid())
                 {
                     glyph.texture = m_pages[entry->page];
