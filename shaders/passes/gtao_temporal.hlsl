@@ -68,11 +68,12 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
         if (all(previousUv >= 0.0) && all(previousUv < 1.0))
         {
             float4 past = history.Load(int3(min(previousTexel, halfSize - 1), 0));
-            // A perspective clip w is the previous frame's view depth; an
-            // orthographic one carries none, and the view direction cannot
-            // turn a surface away from it.
+            // A perspective clip w is the previous frame's view depth. An
+            // orthographic one carries none: the surface's depth now stands
+            // in, which holds while the camera pans across its view and
+            // rejects the history when it moves along it.
             bool perspective = u_params.frame.w > 0.5;
-            float expected = perspective ? previous.w : past.y;
+            float expected = perspective ? previous.w : raw.y;
             bool same = abs(past.y - expected) <= DEPTH_TOLERANCE * expected && past.y < GTAO_FAR;
             if (same)
             {
