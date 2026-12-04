@@ -40,6 +40,7 @@
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <runtime/components/ui_element_component.hpp>
+#include <runtime/localization.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/ui_instance.hpp>
@@ -245,6 +246,23 @@ namespace
         return widget_ref{runtime::scripting::make_node_ref(target)};
     }
 
+    // Has the label on @p target show @p key's text in the current locale, and follow the locale from then on;
+    // an empty key keeps the text it shows and stops following.
+    void set_text_key(runtime::node& target, const std::string& key)
+    {
+        auto* component = target.get_component<runtime::ui_element_component>();
+        if (component == nullptr || dynamic_cast<ui::label*>(component->get()) == nullptr)
+        {
+            raise("only a label has a text_key");
+        }
+        component->set_text_key(key);
+        const runtime::engine_services* services = runtime::services_of(target);
+        if (services != nullptr && services->localization != nullptr)
+        {
+            runtime::apply_text_key(*component, *services->localization);
+        }
+    }
+
     // The callbacks of the widget on @p node, created when missing.
     runtime::script_host::state::widget_callbacks& callbacks_of(runtime::script_host::state& host,
                                                                 const runtime::node_handle& node)
@@ -365,6 +383,13 @@ namespace
         type["text"] =
             sol::property([](const widget_ref& self) { return self.label("text").get_text(); },
                           [](const widget_ref& self, const std::string& text) { self.label("text").set_text(text); });
+        type["text_key"] = sol::property(
+            [](const widget_ref& self)
+            {
+                self.label("text_key");
+                return self.owner.resolve().get_component<runtime::ui_element_component>()->text_key();
+            },
+            [](const widget_ref& self, const std::string& key) { set_text_key(self.owner.resolve(), key); });
         type["font_size"] =
             sol::property([](const widget_ref& self) { return self.label("font_size").get_font_size(); },
                           [](const widget_ref& self, float size)
@@ -651,7 +676,12 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                                      font_size,
                                                      props.get_or<std::string>("text", ""));
             apply_common(*label, props);
-            return attach(target, std::move(label));
+            widget_ref widget = attach(target, std::move(label));
+            if (const sol::optional<std::string> key = optional_field<std::string>(props, "text_key"); key)
+            {
+                set_text_key(target, *key);
+            }
+            return widget;
         });
     node_type["ui"] =
         runtime::scripting::function_member(node_type.lua_state(),

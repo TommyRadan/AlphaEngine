@@ -149,6 +149,23 @@ TEST_CASE("ui document: a document written and read again is the same")
     CHECK(again.styles.at("row").color->r == 0x10);
 }
 
+TEST_CASE("ui document: a label's text key reads and writes beside its text")
+{
+    const ui::document doc = parse("{" + header + R"(,
+        "widgets": [ { "name": "title", "type": "label", "text": "Start", "text_key": "menu.start" },
+                     { "name": "plain", "type": "label", "text": "Fixed" } ] })");
+    REQUIRE(doc.widgets.size() == 2);
+    CHECK(doc.widgets[0].text == "Start");
+    CHECK(doc.widgets[0].text_key == "menu.start");
+    CHECK(doc.widgets[1].text_key.empty());
+
+    const std::string written = ui::serialize_document(doc);
+    CHECK(written.find("\"text_key\": \"menu.start\"") != std::string::npos);
+    CHECK(parse(written).widgets[0].text_key == "menu.start");
+    // A label with no key writes none.
+    CHECK(written.find("text_key") == written.rfind("text_key"));
+}
+
 TEST_CASE("ui document: a vertical layout stacks the children and a clip reaches every descendant")
 {
     const ui::document doc = parse("{" + header + R"(,
