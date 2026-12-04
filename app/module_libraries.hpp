@@ -53,10 +53,14 @@
  * material its own code made (@c std::make_shared, or from a
  * @c std::unique_ptr), whose control block is the library's code: a module
  * takes shared materials from the engine
- * (@c material_library::create_shared_material). A callback handed where
- * nothing can be looked into (an asset or I/O completion, a job) must go
- * with the objects that hold it. A build that cannot be loaded or is
- * refused leaves the old one running too.
+ * (@c material_library::create_shared_material). An engine object with
+ * virtual functions the library's code made (a light, a camera, a UI
+ * element) may point to the library's copy of its virtual table, as a
+ * light does on MSVC, and refuses the reload as well: a module leaves
+ * such objects to the engine to make, from a scene file say. A callback
+ * handed where nothing can be looked into (an asset or I/O completion, a
+ * job) must go with the objects that hold it. A build that cannot be
+ * loaded or is refused leaves the old one running too.
  */
 
 #pragma once
