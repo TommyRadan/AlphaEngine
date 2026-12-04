@@ -39,6 +39,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
@@ -835,6 +836,94 @@ namespace runtime::physics
             record.interpolating = false;
         }
 
+        // A character controller's Jolt character: what it was built with and
+        // where it was, so its node is drawn blended between the last two
+        // steps and a node game code moved is a teleport.
+        struct character_record
+        {
+            runtime::node* owner{nullptr};
+            character_state* state{nullptr};
+            JPH::Ref<JPH::CharacterVirtual> character;
+            // The component is gone; the record is dropped at the start of
+            // the next step.
+            bool released{false};
+
+            // The dimensions the character was built with; a change rebuilds it.
+            float built_radius{0.0f};
+            float built_height{0.0f};
+            // The capsule as the debug draw shows it.
+            shape_desc drawn;
+
+            math::vec3 synced_position{};
+            math::vec3 previous_position{};
+            math::vec3 current_position{};
+            bool interpolating{false};
+        };
+
+        // Stops a character that is not asked to move from sliding down
+        // ground it can walk on, as gravity would otherwise make it creep.
+        struct character_contacts final : JPH::CharacterContactListener
+        {
+            // Set before each character's update: false while it stands on
+            // something and the game asks it for no walking velocity.
+            bool allow_sliding{true};
+
+            void OnContactSolve(const JPH::CharacterVirtual* character,
+                                const JPH::BodyID& /*body*/,
+                                const JPH::SubShapeID& /*sub_shape*/,
+                                JPH::RVec3Arg /*contact_position*/,
+                                JPH::Vec3Arg contact_normal,
+                                JPH::Vec3Arg contact_velocity,
+                                const JPH::PhysicsMaterial* /*material*/,
+                                JPH::Vec3Arg /*character_velocity*/,
+                                JPH::Vec3& new_character_velocity) override
+            {
+                if (!allow_sliding && contact_velocity.IsNearZero() && !character->IsSlopeTooSteep(contact_normal))
+                {
+                    new_character_velocity = JPH::Vec3::sZero();
+                }
+            }
+        };
+
+        // The engine's up axis, along which a character stands.
+        constexpr math::vec3 k_character_up{0.0f, 0.0f, 1.0f};
+
+        // The capsule of a character of @p settings, its lowest point at the origin.
+        shape_desc character_capsule(const character_settings& settings)
+        {
+            shape_desc desc;
+            desc.kind = collider_shape::capsule;
+            desc.radius = std::max(settings.radius, k_min_extent);
+            const float height = std::max(settings.height, 2.0f * desc.radius);
+            desc.half_height = 0.5f * height - desc.radius;
+            desc.center = k_character_up * (0.5f * height);
+            return desc;
+        }
+
+        bool position_moved(const math::vec3& node_position, const math::vec3& position)
+        {
+            const math::vec3 delta = node_position - position;
+            const float reach = std::max({1.0f, std::fabs(position.x), std::fabs(position.y), std::fabs(position.z)});
+            const float tolerance = k_position_tolerance * reach;
+            return math::dot(delta, delta) > tolerance * tolerance;
+        }
+
+        ground_state from_jolt(JPH::CharacterBase::EGroundState state)
+        {
+            switch (state)
+            {
+            case JPH::CharacterBase::EGroundState::OnGround:
+                return ground_state::on_ground;
+            case JPH::CharacterBase::EGroundState::OnSteepGround:
+                return ground_state::on_steep_ground;
+            case JPH::CharacterBase::EGroundState::NotSupported:
+                return ground_state::not_supported;
+            case JPH::CharacterBase::EGroundState::InAir:
+                break;
+            }
+            return ground_state::in_air;
+        }
+
         bool record_active(const body_record& record)
         {
             return (record.rigidbody == nullptr || record.rigidbody->active) &&
@@ -1057,6 +1146,33 @@ namespace runtime::physics
             }
         }
 
+        // A capsule around @p center along the third of the unit @p axes: a
+        // cylinder reaching @p half_height either side, capped by hemispheres
+        // of @p radius.
+        void add_capsule(std::vector<math::vec3>& positions,
+                         std::vector<math::vec3>& colors,
+                         const math::vec3& center,
+                         const std::array<math::vec3, 3>& axes,
+                         float radius,
+                         float half_height,
+                         const math::vec3& color)
+        {
+            const auto& [x_axis, y_axis, z_axis] = axes;
+            const math::vec3 top = center + z_axis * half_height;
+            const math::vec3 bottom = center - z_axis * half_height;
+            const int half = k_circle_segments / 2;
+            add_arc(positions, colors, top, x_axis, y_axis, radius, 0.0f, math::two_pi, k_circle_segments, color);
+            add_arc(positions, colors, bottom, x_axis, y_axis, radius, 0.0f, math::two_pi, k_circle_segments, color);
+            add_arc(positions, colors, top, x_axis, z_axis, radius, 0.0f, math::pi, half, color);
+            add_arc(positions, colors, top, y_axis, z_axis, radius, 0.0f, math::pi, half, color);
+            add_arc(positions, colors, bottom, x_axis, z_axis, radius, math::pi, math::two_pi, half, color);
+            add_arc(positions, colors, bottom, y_axis, z_axis, radius, math::pi, math::two_pi, half, color);
+            for (const math::vec3& side : {x_axis, -x_axis, y_axis, -y_axis})
+            {
+                add_segment(positions, colors, top + side * radius, bottom + side * radius, color);
+            }
+        }
+
         math::vec3 debug_color(const body_record& record, bool awake)
         {
             if (record.built_trigger)
@@ -1113,6 +1229,18 @@ namespace runtime::physics
         std::unordered_map<std::uint64_t, contact_pair> pairs;
         std::vector<pending_event> pending;
         std::vector<math::vec3> contact_points;
+
+        // The listener every character reports its contacts to; declared
+        // before (and so outliving) the characters.
+        character_contacts character_listener;
+
+        // Characters in the order their components were attached, kept like
+        // the body records; each one's inner body (what the bodies and the
+        // queries meet) by its raw id.
+        std::vector<std::unique_ptr<character_record>> characters;
+        std::unordered_map<const character_state*, character_record*> by_character;
+        std::unordered_map<std::uint32_t, character_record*> characters_by_body;
+        std::size_t released_characters{0};
 
         body_record* find(std::uint32_t id) const
         {
@@ -1851,8 +1979,298 @@ namespace runtime::physics
             }
         }
 
+        // The node behind body @p id: a body record's, or a character's whose inner body it is.
+        runtime::node* owner_of(std::uint32_t id) const
+        {
+            if (const body_record* record = find(id))
+            {
+                return record->owner;
+            }
+            const auto character = characters_by_body.find(id);
+            return character != characters_by_body.end() ? character->second->owner : nullptr;
+        }
+
+        // The query layer of body @p id, or nothing for a body no node owns.
+        std::optional<std::uint32_t> layer_of(std::uint32_t id) const
+        {
+            if (const body_record* record = find(id))
+            {
+                return record->collider != nullptr ? record->collider->settings.layer : 0;
+            }
+            const auto character = characters_by_body.find(id);
+            if (character != characters_by_body.end())
+            {
+                return character->second->state->settings.layer;
+            }
+            return std::nullopt;
+        }
+
+        void destroy_character(character_record& record)
+        {
+            if (record.character == nullptr)
+            {
+                return;
+            }
+            const JPH::BodyID inner = record.character->GetInnerBodyID();
+            if (!inner.IsInvalid())
+            {
+                characters_by_body.erase(raw_id(inner));
+            }
+            // The character removes and destroys its inner body.
+            record.character = nullptr;
+            record.interpolating = false;
+            ++revision;
+        }
+
+        void compact_characters()
+        {
+            if (released_characters == 0)
+            {
+                return;
+            }
+            std::erase_if(characters, [](const std::unique_ptr<character_record>& entry) { return entry->released; });
+            released_characters = 0;
+        }
+
+        void settle_character(character_record& record, const math::vec3& position)
+        {
+            record.synced_position = position;
+            record.previous_position = position;
+            record.current_position = position;
+            record.interpolating = false;
+        }
+
+        // The filters a character's sweeps run with: everything a moving body meets but triggers.
+        struct character_filters
+        {
+            JPH::DefaultBroadPhaseLayerFilter broad_phase;
+            JPH::DefaultObjectLayerFilter object_layer;
+            JPH::BodyFilter body;
+            JPH::ShapeFilter shape;
+        };
+
+        character_filters filters() const
+        {
+            return character_filters{system->GetDefaultBroadPhaseLayerFilter(k_layer_moving),
+                                     system->GetDefaultLayerFilter(k_layer_moving),
+                                     JPH::BodyFilter{},
+                                     JPH::ShapeFilter{}};
+        }
+
+        bool create_character(character_record& record, const math::vec3& position)
+        {
+            const character_settings& settings = record.state->settings;
+            const shape_desc desc = character_capsule(settings);
+            shape_desc drawn;
+            JPH::ShapeRefC shape = build_shape(desc, drawn);
+            if (shape == nullptr)
+            {
+                return false;
+            }
+            JPH::Ref<JPH::CharacterVirtualSettings> creation = new JPH::CharacterVirtualSettings;
+            creation->mUp = to_jolt(k_character_up);
+            // Only what touches the lower hemisphere holds the character up.
+            creation->mSupportingVolume = JPH::Plane{to_jolt(k_character_up), -desc.radius};
+            creation->mMaxSlopeAngle = JPH::DegreesToRadians(std::clamp(settings.max_slope_angle, 0.0f, 90.0f));
+            creation->mMass = std::max(settings.mass, 0.0f);
+            creation->mMaxStrength = std::max(settings.push_strength, 0.0f);
+            creation->mShape = shape;
+            // The inner body gives the character presence: bodies collide
+            // with it and the queries see it.
+            creation->mInnerBodyShape = shape;
+            creation->mInnerBodyLayer = k_layer_moving;
+            record.character = new JPH::CharacterVirtual{
+                creation.GetPtr(), to_jolt_position(position), JPH::Quat::sIdentity(), 0, system.get()};
+            record.character->SetListener(&character_listener);
+            const JPH::BodyID inner = record.character->GetInnerBodyID();
+            if (!inner.IsInvalid())
+            {
+                characters_by_body[raw_id(inner)] = &record;
+            }
+            record.built_radius = settings.radius;
+            record.built_height = settings.height;
+            record.drawn = drawn;
+            settle_character(record, position);
+            const character_filters filter = filters();
+            record.character->RefreshContacts(
+                filter.broad_phase, filter.object_layer, filter.body, filter.shape, *temp_allocator);
+            ++revision;
+            return true;
+        }
+
+        // Scene -> characters, before the step: creates, rebuilds, removes
+        // and teleports them as their components and nodes ask.
+        void sync_characters()
+        {
+            for (auto& entry : characters)
+            {
+                character_record& record = *entry;
+                if (record.released)
+                {
+                    continue;
+                }
+                character_state& state = *record.state;
+                if (!state.active)
+                {
+                    destroy_character(record);
+                    state.jump_requested = false;
+                    state.velocity_set = false;
+                    continue;
+                }
+                const math::vec3 position = decompose(record.owner->world_matrix()).position;
+                if (record.character != nullptr &&
+                    (state.settings.radius != record.built_radius || state.settings.height != record.built_height))
+                {
+                    destroy_character(record);
+                }
+                if (record.character == nullptr)
+                {
+                    create_character(record, position);
+                    continue;
+                }
+                JPH::CharacterVirtual& character = *record.character;
+                character.SetMaxSlopeAngle(
+                    JPH::DegreesToRadians(std::clamp(state.settings.max_slope_angle, 0.0f, 90.0f)));
+                character.SetMass(std::max(state.settings.mass, 0.0f));
+                character.SetMaxStrength(std::max(state.settings.push_strength, 0.0f));
+                if (position_moved(position, record.synced_position))
+                {
+                    // Game code placed the node: the character goes there.
+                    character.SetPosition(to_jolt_position(position));
+                    settle_character(record, position);
+                    const character_filters filter = filters();
+                    character.RefreshContacts(
+                        filter.broad_phase, filter.object_layer, filter.body, filter.shape, *temp_allocator);
+                }
+            }
+        }
+
+        // Moves every character by one step of @p delta_seconds, before the
+        // bodies are simulated: the kinematic bodies already carry the
+        // velocities this step moves them at, so a character on a moving
+        // platform rides along with it.
+        void update_characters(float delta_seconds)
+        {
+            const JPH::Vec3 up = to_jolt(k_character_up);
+            for (auto& entry : characters)
+            {
+                character_record& record = *entry;
+                if (record.released || record.character == nullptr)
+                {
+                    continue;
+                }
+                character_state& state = *record.state;
+                JPH::CharacterVirtual& character = *record.character;
+                const JPH::Vec3 gravity = to_jolt(this->gravity * state.settings.gravity_scale);
+                character.UpdateGroundVelocity();
+
+                JPH::Vec3 walk = to_jolt(state.move_velocity);
+                walk -= walk.Dot(up) * up;
+                character_listener.allow_sliding = state.velocity_set || !character.IsSupported() || !walk.IsNearZero();
+
+                JPH::Vec3 velocity;
+                if (state.velocity_set)
+                {
+                    velocity = to_jolt(state.set_velocity) + gravity * delta_seconds;
+                }
+                else
+                {
+                    const JPH::Vec3 current = character.GetLinearVelocity();
+                    const JPH::Vec3 ground_velocity = character.GetGroundVelocity();
+                    const JPH::Vec3 vertical = current.Dot(up) * up;
+                    // Not leaving the ground: a step up or a jump keeps its
+                    // own vertical speed.
+                    const bool towards_ground = (current - ground_velocity).Dot(up) < 0.1f;
+                    if (character.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround && towards_ground)
+                    {
+                        velocity = ground_velocity;
+                        if (state.jump_requested)
+                        {
+                            velocity += up * state.jump_speed;
+                        }
+                    }
+                    else
+                    {
+                        velocity = vertical;
+                    }
+                    velocity += gravity * delta_seconds;
+                    // Walking into a slope too steep to climb does not push
+                    // the character up it.
+                    velocity += character.CancelVelocityTowardsSteepSlopes(walk);
+                }
+                state.jump_requested = false;
+                state.velocity_set = false;
+                character.SetLinearVelocity(velocity);
+
+                JPH::CharacterVirtual::ExtendedUpdateSettings update;
+                update.mStickToFloorStepDown = -up * std::max(state.settings.stick_to_floor, 0.0f);
+                update.mWalkStairsStepUp = up * std::max(state.settings.step_height, 0.0f);
+                const character_filters filter = filters();
+                character.ExtendedUpdate(delta_seconds,
+                                         gravity,
+                                         update,
+                                         filter.broad_phase,
+                                         filter.object_layer,
+                                         filter.body,
+                                         filter.shape,
+                                         *temp_allocator);
+
+                record.previous_position = record.current_position;
+                record.current_position = from_jolt_position(character.GetPosition());
+                record.interpolating = record.interpolating || record.previous_position != record.current_position;
+
+                state.velocity = from_jolt(character.GetLinearVelocity());
+                state.ground = from_jolt(character.GetGroundState());
+                const bool touching = state.ground != ground_state::in_air;
+                state.ground_normal = touching ? from_jolt(character.GetGroundNormal()) : math::vec3{};
+                state.ground_velocity = touching ? from_jolt(character.GetGroundVelocity()) : math::vec3{};
+                runtime::node* ground = touching ? owner_of(raw_id(character.GetGroundBodyID())) : nullptr;
+                state.ground_node = ground != nullptr ? ground->handle() : runtime::node_handle{};
+            }
+        }
+
+        // Moves every moving character's node @p t of the way from its
+        // previous step's position to its latest one; its rotation is the
+        // game's.
+        void interpolate_characters(float t)
+        {
+            for (auto& entry : characters)
+            {
+                character_record& record = *entry;
+                if (record.released || record.character == nullptr || !record.interpolating)
+                {
+                    continue;
+                }
+                if (position_moved(decompose(record.owner->world_matrix()).position, record.synced_position))
+                {
+                    // Game code placed the node: the next step teleports the character there.
+                    record.interpolating = false;
+                    continue;
+                }
+                record.synced_position = math::lerp(record.previous_position, record.current_position, t);
+                record.owner->set_world_position(record.synced_position);
+                record.interpolating = record.previous_position != record.current_position;
+            }
+        }
+
         void shut_down()
         {
+            for (auto& entry : characters)
+            {
+                if (entry->released)
+                {
+                    continue;
+                }
+                entry->state->attached = nullptr;
+                if (system != nullptr)
+                {
+                    destroy_character(*entry);
+                }
+            }
+            characters.clear();
+            by_character.clear();
+            characters_by_body.clear();
+            released_characters = 0;
             for (auto& entry : records)
             {
                 if (entry->released)
@@ -1960,6 +2378,7 @@ namespace runtime::physics
             return;
         }
         self.compact_records();
+        self.compact_characters();
         if (self.sync_in(step_seconds) >= k_bulk_add_bodies)
         {
             // Bodies added one at a time leave the broad phase unbalanced
@@ -1967,6 +2386,8 @@ namespace runtime::physics
             // (a scene loaded, a level spawned) rebuild it before simulating.
             self.system->OptimizeBroadPhase();
         }
+        self.sync_characters();
+        self.update_characters(step_seconds);
         if (self.system->GetNumBodies() > 0)
         {
             self.report_update_errors(
@@ -1985,17 +2406,19 @@ namespace runtime::physics
         if (m_impl->initialized)
         {
             m_impl->interpolate(alpha);
+            m_impl->interpolate_characters(std::clamp(alpha, 0.0f, 1.0f));
         }
     }
 
     namespace
     {
-        // Admits a body by trigger state and by its record's query layer; for the queries, on the main thread.
-        template<typename Find>
+        // Admits a body by trigger state and by the query layer of the node
+        // that owns it; for the queries, on the main thread.
+        template<typename Layer>
         struct query_body_filter final : JPH::BodyFilter
         {
-            query_body_filter(const Find& find, bool include_triggers, std::uint32_t layer_mask)
-                : m_find{find}, m_include_triggers{include_triggers}, m_layer_mask{layer_mask}
+            query_body_filter(const Layer& layer_of, bool include_triggers, std::uint32_t layer_mask)
+                : m_layer_of{layer_of}, m_include_triggers{include_triggers}, m_layer_mask{layer_mask}
             {
             }
 
@@ -2009,23 +2432,18 @@ namespace runtime::physics
                 {
                     return true;
                 }
-                const auto* record = m_find(raw_id(body.GetID()));
-                if (record == nullptr)
-                {
-                    return false;
-                }
-                const std::uint32_t layer = record->collider != nullptr ? record->collider->settings.layer : 0;
-                return layer < 32 && (m_layer_mask & (1u << layer)) != 0;
+                const std::optional<std::uint32_t> layer = m_layer_of(raw_id(body.GetID()));
+                return layer.has_value() && *layer < 32 && (m_layer_mask & (1u << *layer)) != 0;
             }
 
         private:
-            const Find& m_find;
+            const Layer& m_layer_of;
             bool m_include_triggers;
             std::uint32_t m_layer_mask;
         };
 
-        template<typename Find>
-        query_body_filter(const Find&, bool, std::uint32_t) -> query_body_filter<Find>;
+        template<typename Layer>
+        query_body_filter(const Layer&, bool, std::uint32_t) -> query_body_filter<Layer>;
 
         // The nodes whose bodies in the world @p self overlap @p shape placed at @p center, turned by @p rotation.
         template<typename Impl>
@@ -2041,8 +2459,8 @@ namespace runtime::physics
             {
                 return nodes;
             }
-            const auto find = [&self](std::uint32_t id) { return self.find(id); };
-            const query_body_filter filter{find, include_triggers, layer_mask};
+            const auto layer_of = [&self](std::uint32_t id) { return self.layer_of(id); };
+            const query_body_filter filter{layer_of, include_triggers, layer_mask};
             JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
             const JPH::RMat44 transform =
                 JPH::RMat44::sRotationTranslation(to_jolt(rotation), to_jolt_position(center));
@@ -2055,16 +2473,31 @@ namespace runtime::physics
                                                             JPH::BroadPhaseLayerFilter{},
                                                             JPH::ObjectLayerFilter{},
                                                             filter);
-            // The library reports hits in no fixed order: report the nodes in the order their records were made.
+            // The library reports hits in no fixed order: report the nodes in
+            // the order their records were made, the bodies' then the
+            // characters'.
             std::vector<const void*> hit;
             for (const JPH::CollideShapeResult& result : collector.mHits)
             {
-                if (const body_record* record = self.find(raw_id(result.mBodyID2)))
+                const std::uint32_t id = raw_id(result.mBodyID2);
+                if (const body_record* record = self.find(id))
                 {
                     hit.push_back(record);
                 }
+                else if (const auto character = self.characters_by_body.find(id);
+                         character != self.characters_by_body.end())
+                {
+                    hit.push_back(character->second);
+                }
             }
             for (const auto& record : self.records)
+            {
+                if (!record->released && std::find(hit.begin(), hit.end(), record.get()) != hit.end())
+                {
+                    nodes.push_back(record->owner);
+                }
+            }
+            for (const auto& record : self.characters)
             {
                 if (!record->released && std::find(hit.begin(), hit.end(), record.get()) != hit.end())
                 {
@@ -2119,8 +2552,8 @@ namespace runtime::physics
         const math::vec3 direction = ray.direction / length;
         const JPH::RRayCast cast{to_jolt_position(ray.origin), to_jolt(direction * max_distance)};
         JPH::RayCastResult result;
-        const auto find = [&self](std::uint32_t id) { return self.find(id); };
-        const query_body_filter filter{find, include_triggers, layer_mask};
+        const auto layer_of = [&self](std::uint32_t id) { return self.layer_of(id); };
+        const query_body_filter filter{layer_of, include_triggers, layer_mask};
         if (!self.system->GetNarrowPhaseQuery().CastRay(
                 cast, result, JPH::BroadPhaseLayerFilter{}, JPH::ObjectLayerFilter{}, filter))
         {
@@ -2140,12 +2573,11 @@ namespace runtime::physics
                 hit.trigger = body.IsSensor();
             }
         }
-        const body_record* record = self.find(raw_id(result.mBodyID));
-        if (record == nullptr)
+        hit.node = self.owner_of(raw_id(result.mBodyID));
+        if (hit.node == nullptr)
         {
             return std::nullopt;
         }
-        hit.node = record->owner;
         return hit;
     }
 
@@ -2169,6 +2601,16 @@ namespace runtime::physics
         for (const auto& entry : m_impl->records)
         {
             count += !entry->released && entry->added ? 1 : 0;
+        }
+        return count;
+    }
+
+    std::size_t world::character_count() const noexcept
+    {
+        std::size_t count = 0;
+        for (const auto& entry : m_impl->characters)
+        {
+            count += !entry->released && entry->character != nullptr ? 1 : 0;
         }
         return count;
     }
@@ -2240,23 +2682,9 @@ namespace runtime::physics
                 break;
             }
             case collider_shape::capsule:
-            {
-                const float r = shape.radius;
-                const math::vec3 top = center + z_axis * shape.half_height;
-                const math::vec3 bottom = center - z_axis * shape.half_height;
-                const int half = k_circle_segments / 2;
-                add_arc(positions, colors, top, x_axis, y_axis, r, 0.0f, math::two_pi, k_circle_segments, color);
-                add_arc(positions, colors, bottom, x_axis, y_axis, r, 0.0f, math::two_pi, k_circle_segments, color);
-                add_arc(positions, colors, top, x_axis, z_axis, r, 0.0f, math::pi, half, color);
-                add_arc(positions, colors, top, y_axis, z_axis, r, 0.0f, math::pi, half, color);
-                add_arc(positions, colors, bottom, x_axis, z_axis, r, math::pi, math::two_pi, half, color);
-                add_arc(positions, colors, bottom, y_axis, z_axis, r, math::pi, math::two_pi, half, color);
-                for (const math::vec3& side : {x_axis, -x_axis, y_axis, -y_axis})
-                {
-                    add_segment(positions, colors, top + side * r, bottom + side * r, color);
-                }
+                add_capsule(
+                    positions, colors, center, {x_axis, y_axis, z_axis}, shape.radius, shape.half_height, color);
                 break;
-            }
             case collider_shape::convex_hull:
             {
                 const auto* hull = static_cast<const JPH::ConvexHullShape*>(record.jolt_shape.GetPtr());
@@ -2281,6 +2709,27 @@ namespace runtime::physics
                 break;
             }
             }
+        }
+
+        // Characters in cyan while they stand on walkable ground, orange otherwise.
+        for (const auto& entry : self.characters)
+        {
+            if (entry->released || entry->character == nullptr)
+            {
+                continue;
+            }
+            const character_record& record = *entry;
+            const math::vec3 color = record.character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround
+                                         ? math::vec3{0.2f, 0.9f, 1.0f}
+                                         : math::vec3{1.0f, 0.6f, 0.1f};
+            const math::vec3 origin = from_jolt_position(record.character->GetPosition());
+            add_capsule(positions,
+                        colors,
+                        origin + record.drawn.center,
+                        {math::vec3{1.0f, 0.0f, 0.0f}, math::vec3{0.0f, 1.0f, 0.0f}, math::vec3{0.0f, 0.0f, 1.0f}},
+                        record.drawn.radius,
+                        record.drawn.half_height,
+                        color);
         }
 
         const math::vec3 contact_color{1.0f, 0.2f, 0.2f};
@@ -2372,6 +2821,47 @@ namespace runtime::physics
             it->second->collider = nullptr;
             m_impl->release_if_unused(state.owner);
         }
+    }
+
+    void world::attach(runtime::node& owner, character_state& state)
+    {
+        if (state.attached != nullptr)
+        {
+            state.attached->detach(state);
+        }
+        state.owner = &owner;
+        impl& self = *m_impl;
+        if (!self.initialized)
+        {
+            LOG_WRN("Physics: character controller attached before the physics world is up; it does not move");
+            return;
+        }
+        self.characters.push_back(std::make_unique<character_record>());
+        character_record& record = *self.characters.back();
+        record.owner = &owner;
+        record.state = &state;
+        self.by_character[&state] = &record;
+        state.attached = this;
+    }
+
+    void world::detach(character_state& state)
+    {
+        if (state.attached != this)
+        {
+            return;
+        }
+        state.attached = nullptr;
+        impl& self = *m_impl;
+        const auto it = self.by_character.find(&state);
+        if (it == self.by_character.end())
+        {
+            return;
+        }
+        character_record& record = *it->second;
+        self.destroy_character(record);
+        record.released = true;
+        ++self.released_characters;
+        self.by_character.erase(it);
     }
 
     void world::refresh_active(runtime::node& owner)

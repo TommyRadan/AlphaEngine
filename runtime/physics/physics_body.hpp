@@ -22,6 +22,7 @@
 
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/node_handle.hpp>
 #include <runtime/physics/physics_events.hpp>
 
 namespace runtime
@@ -204,6 +205,95 @@ namespace runtime::physics
 
         /** @brief Drops the accumulated forces, impulses and wake request. */
         void clear_pending();
+    };
+
+    /**
+     * @brief Where a character stands, as its controller found it at the end
+     *        of the last physics step.
+     */
+    enum class ground_state
+    {
+        /** On ground it can walk on: no steeper than @ref character_settings::max_slope_angle. */
+        on_ground,
+        /** On ground too steep to walk up; it slides down unless something holds it. */
+        on_steep_ground,
+        /** Touching something that does not hold it up (a wall, an edge it is falling past). */
+        not_supported,
+        /** Touching nothing. */
+        in_air,
+    };
+
+    /**
+     * @brief Shape and movement of a @ref runtime::character_controller_component.
+     *
+     * Units are SI: metres, kilograms, newtons, seconds; angles are in
+     * degrees. The character is a capsule standing on the engine's up axis
+     * (+Z), its lowest point at the node's origin; the node's scale does not
+     * change it.
+     */
+    struct character_settings
+    {
+        /** @brief Radius of the capsule. */
+        float radius{0.3f};
+        /** @brief Height of the capsule from its lowest point to its highest, at least twice @ref radius. */
+        float height{1.8f};
+        /** @brief Steepest slope, in degrees from level, the character walks up and stands on. */
+        float max_slope_angle{45.0f};
+        /** @brief Highest step the character walks up without jumping; 0 climbs no steps. */
+        float step_height{0.35f};
+        /**
+         * @brief How far below its feet the character looks for ground to keep
+         *        to while walking down slopes and steps; 0 lets it leave the
+         *        ground at every edge.
+         */
+        float stick_to_floor{0.5f};
+        /** @brief Mass in kilograms, with which the character presses on what it stands on. */
+        float mass{70.0f};
+        /** @brief Largest force, in newtons, with which the character pushes the bodies it walks into. */
+        float push_strength{100.0f};
+        /** @brief Multiplier on the world gravity (0 floats, 1 falls normally). */
+        float gravity_scale{1.0f};
+        /**
+         * @brief The query layer, 0 to 31, a raycast or overlap query sees the
+         *        character on (see @ref collider_settings::layer).
+         */
+        std::uint32_t layer{0};
+    };
+
+    /**
+     * @brief Heap state owned by a @ref runtime::character_controller_component.
+     *
+     * The component writes the settings and what the game asks of the
+     * character (its walking velocity, a jump, a velocity it is given); the
+     * world reads them before each step and writes the character's velocity
+     * and ground back after it. Main-thread only.
+     */
+    struct character_state
+    {
+        character_settings settings;
+
+        // What the game asks for: the velocity to walk at (kept until
+        // changed), a jump for the next step and a velocity to set outright.
+        core::math::vec3 move_velocity{};
+        float jump_speed{0.0f};
+        bool jump_requested{false};
+        core::math::vec3 set_velocity{};
+        bool velocity_set{false};
+
+        // Reported by the world after every step.
+        core::math::vec3 velocity{};
+        ground_state ground{ground_state::in_air};
+        core::math::vec3 ground_normal{};
+        core::math::vec3 ground_velocity{};
+        // A handle, so the ground's node may be destroyed between steps.
+        runtime::node_handle ground_node{};
+
+        // The owning node's effective-active state, from on_active_changed.
+        bool active{true};
+
+        // Set while registered with a world.
+        runtime::node* owner{nullptr};
+        world* attached{nullptr};
     };
 
     /** @brief Heap state owned by a @ref runtime::collider_component. */

@@ -105,9 +105,27 @@ namespace runtime::physics
      * @ref init), and the calling thread runs them too while it waits for
      * a step to finish; every member function is main-thread only.
      *
+     * **Characters.** A node carrying a
+     * @ref runtime::character_controller_component gets a character: a
+     * capsule moved by the library's character controller instead of the
+     * rigid-body solver, standing on the engine's up axis (+Z). Like a body
+     * it is created at the start of the next step at its node's position,
+     * leaves the simulation while its node is disabled, and goes there anew
+     * when game code moves the node. Each step, after the bodies are synced
+     * and before they are simulated, it walks at the velocity its component
+     * asks for, falls under the world gravity, jumps, walks up steps, keeps
+     * to the ground going down slopes and steps, stops at slopes too steep
+     * for it and rides what it stands on, a moving platform say; it pushes
+     * dynamic bodies it walks into and is pushed by moving bodies that walk
+     * into it. Its node is moved, never turned, blended between the last
+     * two steps like a dynamic body's. A kinematic inner body gives the
+     * character presence: bodies collide with it and the queries see it as
+     * its node, on its own query layer. It reports no contact events.
+     *
      * **Debug draw.** @ref debug_lines describes every collider — green
      * dynamic (dim when asleep), blue kinematic, grey static, yellow
-     * trigger — and the last step's contact points in red. Tools builds
+     * trigger — every character, cyan on walkable ground and orange
+     * otherwise, and the last step's contact points in red. Tools builds
      * draw it on top of the scene through the debug-draw functions
      * (@ref draw_debug, physics_debug_draw.hpp), which the editor calls
      * every frame while its Helpers panel's Physics toggle is on. The world
@@ -208,12 +226,15 @@ namespace runtime::physics
         void set_gravity(const core::math::vec3& gravity);
         core::math::vec3 gravity() const noexcept;
 
-        /** @brief Number of bodies currently in the simulation. */
+        /** @brief Number of bodies currently in the simulation, characters left out. */
         std::size_t body_count() const noexcept;
 
+        /** @brief Number of characters currently in the simulation. */
+        std::size_t character_count() const noexcept;
+
         /**
-         * @brief Appends the debug wireframe — every collider plus the last
-         *        step's contact points — as line-segment pairs.
+         * @brief Appends the debug wireframe — every collider and character
+         *        plus the last step's contact points — as line-segment pairs.
          */
         void debug_lines(std::vector<core::math::vec3>& positions, std::vector<core::math::vec3>& colors) const;
 
@@ -230,8 +251,9 @@ namespace runtime::physics
         /** @brief Bumped whenever the debug wireframe may have changed (every step, every body change). */
         std::uint64_t revision() const noexcept;
 
-        // Called by rigidbody_component / collider_component from their
-        // hooks; not meant for game code.
+        // Called by rigidbody_component / collider_component /
+        // character_controller_component from their hooks; not meant for
+        // game code.
 
         /** @brief Registers @p state as the rigidbody of @p owner. */
         void attach(runtime::node& owner, rigidbody_state& state);
@@ -241,6 +263,10 @@ namespace runtime::physics
         void detach(rigidbody_state& state);
         /** @brief Unregisters @p state; the body goes when its node has neither component left. */
         void detach(collider_state& state);
+        /** @brief Registers @p state as the character of @p owner. */
+        void attach(runtime::node& owner, character_state& state);
+        /** @brief Unregisters @p state; its character goes at once. */
+        void detach(character_state& state);
         /** @brief Adds or removes @p owner's body after a component's active flag changed. */
         void refresh_active(runtime::node& owner);
 
