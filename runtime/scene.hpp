@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 #include <iterator>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -444,6 +445,23 @@ namespace runtime
         }
 
         /**
+         * @brief The save keys of the nodes the level gave this scene that a
+         *        @c save_component marks, in hierarchy order: what a save game
+         *        compares the scene against to find the nodes destroyed since
+         *        (runtime/save_game.hpp). Empty for a scene no level file gave.
+         */
+        const std::vector<std::string>& level_save_keys() const noexcept
+        {
+            return m_level_save_keys;
+        }
+
+        /** @brief Sets @ref level_save_keys; @c runtime::mark_save_baseline calls it. */
+        void set_level_save_keys(std::vector<std::string> keys)
+        {
+            m_level_save_keys = std::move(keys);
+        }
+
+        /**
          * @brief Pools backing every node's components.
          *
          * One @ref core::pool per component type; nodes hold handles
@@ -526,6 +544,8 @@ namespace runtime
         const engine_services* m_services{nullptr};
         // The scene file the scene was loaded from (see source_path).
         std::filesystem::path m_source_path;
+        // The save keys of the level's marked nodes (see level_save_keys).
+        std::vector<std::string> m_level_save_keys;
 
         // The latest walk: its stamp (0 before the first), the nodes it
         // reached in walk order, and the node::structure_version it was

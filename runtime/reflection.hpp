@@ -280,6 +280,13 @@ namespace runtime
         std::vector<field_info> fields;
 
         /**
+         * @brief Components and behaviours: whether a save game carries the
+         *        fields of this type's objects on the nodes it saves
+         *        (runtime/save_game.hpp); set with @ref type_builder::saved.
+         */
+        bool saved{false};
+
+        /**
          * @brief The fields one object carries beyond the type's own — a
          *        scripted behaviour's declared properties, say — or null for
          *        a type whose fields are all in @ref fields.
@@ -804,6 +811,17 @@ namespace runtime
         {
             m_info->uncopyable_reason = [reason](const void* object) -> std::string
             { return reason(*static_cast<const T*>(object)); };
+            return *this;
+        }
+
+        /**
+         * @brief Opts the type into save games: a save carries the fields of
+         *        its objects on every node a @c save_component marks, as a
+         *        difference against the level (runtime/save_game.hpp).
+         */
+        type_builder& saved()
+        {
+            m_info->saved = true;
             return *this;
         }
 
