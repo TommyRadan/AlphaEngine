@@ -140,10 +140,12 @@
  *   failure, @c error). A script takes part through two hooks of its own:
  *   @c on_save(self), called as a save is made on a node a @c "save"
  *   component marks, returns the script's state (@c nil, booleans,
- *   numbers, strings, the math values and tables of them); after a load,
- *   @c on_load(self, state, game_version) is handed it back right after the
- *   script's @c on_start, with the game version the save was made with, so
- *   the script migrates the state of an older version itself.
+ *   numbers, strings, the math values and tables of them, keyed by
+ *   strings, numbers or booleans); a hook that fails, or returns anything
+ *   else, fails the save. After a load, the script's saved properties and
+ *   then @c on_load(self, state, game_version) are handed back right after
+ *   the script's @c on_start, with the game version the save was made with,
+ *   so the script migrates the state of an older version itself.
  * - @c prefab — @c instantiate(path_or_guid[, parent]) builds the prefab
  *   file under @p parent (by default the root of the calling script's
  *   scene, or of the active scene outside a hook) as a linked instance and
@@ -388,6 +390,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -480,21 +483,29 @@ namespace runtime
 
         /**
          * @brief What the script hands a save game: the value its
-         *        @c on_save(self) hook returns, as JSON text, or
-         *        @c std::nullopt when it defines no @c on_save, returns
-         *        @c nil, or fails (which stops the behaviour, as any hook's
-         *        error does) or returns what has no data form (logged).
+         *        @c on_save(self) hook returns, as JSON text, in @p state
+         *        (empty when it defines no @c on_save or returns @c nil).
+         *        False, with @p error set, when the hook fails (which also
+         *        stops the behaviour, as any hook's error does) or returns
+         *        what has no data form: a save must not report success
+         *        without the state.
          */
-        std::optional<std::string> save_state();
+        bool save_state(std::optional<std::string>& state, std::string& error);
 
         /**
          * @brief Hands the script the state @ref save_state gave, @p state
          *        (JSON text), through its @c on_load(self, state,
-         *        game_version) hook: at once when its @c on_start has run,
-         *        otherwise right after it, so the state is not reset by the
-         *        start.
+         *        game_version) hook, once its @c on_start has run
+         *        (@ref after_start), so the state is not reset by the start.
          */
         void restore_state(std::string state, std::int64_t game_version);
+
+        /**
+         * @brief Runs @p action at once when the script's @c on_start has
+         *        run, otherwise right after it: how a save game's restored
+         *        properties and state outlast the start.
+         */
+        void after_start(std::function<void()> action);
 
         void on_enable() override;
         void on_start() override;

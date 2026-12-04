@@ -6,12 +6,15 @@
 #include <runtime/save_game.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstring>
+#include <exception>
 #include <set>
 #include <system_error>
 #include <typeindex>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -28,6 +31,7 @@
 #include <runtime/components/save_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/node_handle.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_assets.hpp>
@@ -70,6 +74,7 @@ namespace runtime
     {
         constexpr const char* k_format = "alphaengine.save";
         constexpr std::string_view k_slot_extension = ".save.json";
+        constexpr std::string_view k_script_prefix = "lua_behavior:";
 
         // One component or behaviour of a node, by its save name.
         struct saved_object
@@ -78,13 +83,29 @@ namespace runtime
             const type_info* type{nullptr};
             void* object{nullptr};
             behavior* logic{nullptr};
+            // The index of the behaviour in its node's behaviour component.
+            std::size_t index{0};
         };
 
-        // Every registered component and behaviour of @p owner that a save
-        // names: the saved component types, and every behaviour of a
-        // registered type, named by type with "#<n>" for the n-th (from 1)
-        // after the first of its type, so the names do not depend on which
-        // types opt in.
+        // The script a behaviour runs, for its save name; empty for a
+        // behaviour that is not a script.
+        std::string script_of(const behavior* logic)
+        {
+#if ALPHA_WITH_SCRIPTING
+            if (const auto* script = dynamic_cast<const lua_behavior*>(logic))
+            {
+                return script->script();
+            }
+#else
+            (void)logic;
+#endif
+            return {};
+        }
+
+        // The objects of @p owner a save names: each component of a saved
+        // type and each behaviour of a registered type, named by type (a
+        // script by its script) with "#<n>" for the n-th (from 1) after the
+        // first of one name.
         std::vector<saved_object> objects_of(node& owner)
         {
             const type_registry& registry = default_type_registry();
@@ -101,7 +122,7 @@ namespace runtime
                 {
                     if (void* object = info->find(owner))
                     {
-                        objects.push_back(saved_object{info->name, info, object, nullptr});
+                        objects.push_back(saved_object{info->name, info, object, nullptr, 0});
                     }
                 }
             }
@@ -116,17 +137,24 @@ namespace runtime
                     {
                         continue;
                     }
-                    const std::size_t count = seen[info->name]++;
-                    std::string name = count == 0 ? info->name : info->name + "#" + std::to_string(count);
-                    objects.push_back(saved_object{std::move(name), info, dynamic_cast<void*>(logic), logic});
+                    const std::string script = script_of(logic);
+                    std::string base = script.empty() ? info->name : std::string{k_script_prefix} + script;
+                    const std::size_t count = seen[base]++;
+                    if (count > 0)
+                    {
+                        base += "#" + std::to_string(count);
+                    }
+                    objects.push_back(saved_object{std::move(base), info, dynamic_cast<void*>(logic), logic, i});
                 }
             }
             return objects;
         }
 
-        const engine_services* services_for(const scene& target)
+        const saved_object* find_object(const std::vector<saved_object>& objects, std::string_view name)
         {
-            return target.services();
+            const auto found = std::find_if(
+                objects.begin(), objects.end(), [name](const saved_object& object) { return object.name == name; });
+            return found != objects.end() ? &*found : nullptr;
         }
 
         json vec3_json(const core::math::vec3& value)
@@ -139,23 +167,19 @@ namespace runtime
             return json::array({value.w, value.x, value.y, value.z});
         }
 
-        std::optional<core::math::vec3> read_vec3(const json& value)
+        bool numbers_of(const json& value, std::size_t count)
         {
-            if (!value.is_array() || value.size() != 3 ||
-                !std::all_of(value.begin(), value.end(), [](const json& n) { return n.is_number(); }))
-            {
-                return std::nullopt;
-            }
+            return value.is_array() && value.size() == count &&
+                   std::all_of(value.begin(), value.end(), [](const json& n) { return n.is_number(); });
+        }
+
+        core::math::vec3 read_vec3(const json& value)
+        {
             return core::math::vec3{value[0].get<float>(), value[1].get<float>(), value[2].get<float>()};
         }
 
-        std::optional<core::math::quat> read_quat(const json& value)
+        core::math::quat read_quat(const json& value)
         {
-            if (!value.is_array() || value.size() != 4 ||
-                !std::all_of(value.begin(), value.end(), [](const json& n) { return n.is_number(); }))
-            {
-                return std::nullopt;
-            }
             return core::math::quat{
                 value[0].get<float>(), value[1].get<float>(), value[2].get<float>(), value[3].get<float>()};
         }
@@ -195,16 +219,19 @@ namespace runtime
             return changed;
         }
 
-        // The key a save names @p target by as a parent: the key the level
-        // gave it, or its key now for a node the level did not give.
-        std::string parent_key_of(const node& target)
+        // @p name with the characters a save key gives a meaning escaped.
+        std::string escape_segment(std::string_view name)
         {
-            if (const save_component* marker = const_cast<node&>(target).get_component<save_component>();
-                marker != nullptr && marker->level != nullptr)
+            std::string escaped;
+            for (const char c : name)
             {
-                return marker->level->key;
+                if (c == '/' || c == '#' || c == '\\' || c == '@')
+                {
+                    escaped += '\\';
+                }
+                escaped += c;
             }
-            return save_key_of(target);
+            return escaped;
         }
 
         // Calls @p visit on every node under @p root, depth first, parents
@@ -226,105 +253,173 @@ namespace runtime
             }
         }
 
-#if ALPHA_WITH_SCRIPTING
-        // The script state @p object hands over from its on_save, as JSON, or null.
-        json script_state_of(const saved_object& object)
+        // The nodes the level gave @p target, by node and by key.
+        struct level_index
         {
-            const auto* script = dynamic_cast<const lua_behavior*>(object.logic);
+            std::unordered_map<const node*, const scene::level_node*> by_node;
+            std::unordered_map<std::string, node*> by_key;
+        };
+
+        level_index index_level(const scene& target)
+        {
+            level_index index;
+            for (const scene::level_node& entry : target.level_nodes())
+            {
+                if (node* found = entry.node.get(); found != nullptr && !found->is_destroy_pending())
+                {
+                    index.by_node.emplace(found, &entry);
+                    index.by_key.emplace(entry.key, found);
+                }
+            }
+            return index;
+        }
+
+        // What a capture met that fails it; the first problem is kept.
+        struct capture_state
+        {
+            const engine_services* services{nullptr};
+            std::string error;
+        };
+
+        // The script state @p object hands over from its on_save, as JSON,
+        // or null; false (the problem in @p state) when the hook failed.
+        bool script_state_of(const saved_object& object, json& out, capture_state& state)
+        {
+            out = nullptr;
+#if ALPHA_WITH_SCRIPTING
+            auto* script = dynamic_cast<lua_behavior*>(object.logic);
             if (script == nullptr)
             {
-                return nullptr;
+                return true;
             }
-            const std::optional<std::string> state = const_cast<lua_behavior*>(script)->save_state();
-            if (!state.has_value())
+            std::optional<std::string> saved;
+            std::string error;
+            if (!script->save_state(saved, error))
             {
-                return nullptr;
-            }
-            json parsed = json::parse(*state, nullptr, false);
-            return parsed.is_discarded() ? json(nullptr) : parsed;
-        }
-#endif
-
-        // The script states of @p owner's behaviours, as a save's "objects".
-        json script_states(node& owner)
-        {
-            json objects = json::array();
-#if ALPHA_WITH_SCRIPTING
-            for (const saved_object& object : objects_of(owner))
-            {
-                json state = script_state_of(object);
-                if (!state.is_null())
+                if (state.error.empty())
                 {
-                    objects.push_back(json{{"name", object.name}, {"state", std::move(state)}});
+                    state.error = error;
+                }
+                return false;
+            }
+            if (saved.has_value())
+            {
+                out = json::parse(*saved, nullptr, false);
+                if (out.is_discarded())
+                {
+                    out = nullptr;
                 }
             }
 #else
-            (void)owner;
+            (void)object;
+            (void)state;
 #endif
+            return true;
+        }
+
+        // The script states of @p owner's behaviours, as a save's "objects".
+        json script_states(node& owner, capture_state& state)
+        {
+            json objects = json::array();
+            for (const saved_object& object : objects_of(owner))
+            {
+                json saved;
+                if (script_state_of(object, saved, state) && !saved.is_null())
+                {
+                    objects.push_back(json{{"name", object.name}, {"state", std::move(saved)}});
+                }
+            }
             return objects;
         }
 
         // The entry of a node the level gave, holding what differs from the
-        // level; null when nothing does.
-        json node_difference(node& target, const save_component& marker)
+        // level (everything, for one marked only at run time); null when
+        // nothing does.
+        json node_difference(node& target, const save_component& marker, const std::string& key, capture_state& state)
         {
-            const save_baseline& level = *marker.level;
-            const engine_services* services = target.scene() != nullptr ? services_for(*target.scene()) : nullptr;
+            const save_baseline* level = marker.level.get();
             json entry = json::object();
-            entry["key"] = level.key;
+            entry["key"] = key;
             bool changed = false;
+            if (level == nullptr)
+            {
+                const type_info* marker_type = default_type_registry().find(std::string_view{"save"});
+                entry["marker"] = marker_type != nullptr
+                                      ? json::parse(save_object_fields(*marker_type, &marker, state.services))
+                                      : json::object();
+                changed = true;
+            }
             if (marker.transform)
             {
                 const core::math::vec3 position = target.transform.get_position();
                 const core::math::quat rotation = target.transform.get_quaternion();
                 const core::math::vec3 scale = target.transform.get_scale();
-                if (!same_vec3(position, level.position))
+                if (level == nullptr || !same_vec3(position, level->position))
                 {
                     entry["position"] = vec3_json(position);
                     changed = true;
                 }
-                if (!same_quat(rotation, level.rotation))
+                if (level == nullptr || !same_quat(rotation, level->rotation))
                 {
                     entry["rotation"] = quat_json(rotation);
                     changed = true;
                 }
-                if (!same_vec3(scale, level.scale))
+                if (level == nullptr || !same_vec3(scale, level->scale))
                 {
                     entry["scale"] = vec3_json(scale);
                     changed = true;
                 }
             }
-            if (marker.active && target.is_active() != level.active)
+            if (marker.active && (level == nullptr || target.is_active() != level->active))
             {
                 entry["active"] = target.is_active();
                 changed = true;
             }
+            const std::vector<saved_object> present = objects_of(target);
             json objects = json::array();
-            for (const saved_object& object : objects_of(target))
+            for (const saved_object& object : present)
             {
                 json item = json::object();
                 item["name"] = object.name;
-                if (object.type->saved)
+                item["type"] = object.type->name;
+                const bool added =
+                    level != nullptr &&
+                    std::find(level->names.begin(), level->names.end(), object.name) == level->names.end();
+                if (added)
                 {
-                    const std::string current = save_object_fields(*object.type, object.object, services);
-                    const auto before = std::find_if(level.objects.begin(),
-                                                     level.objects.end(),
-                                                     [&object](const auto& held) { return held.first == object.name; });
-                    json fields = before != level.objects.end() ? changed_fields(before->second, current)
-                                                                : json::parse(current, nullptr, false);
+                    item["added"] = true;
+                }
+                if (object.type->saved || added || level == nullptr)
+                {
+                    const std::string current = save_object_fields(*object.type, object.object, state.services);
+                    const std::string* before = nullptr;
+                    if (level != nullptr && !added)
+                    {
+                        for (const auto& [name, fields] : level->objects)
+                        {
+                            if (name == object.name)
+                            {
+                                before = &fields;
+                            }
+                        }
+                    }
+                    json fields =
+                        before != nullptr ? changed_fields(*before, current) : json::parse(current, nullptr, false);
                     if (fields.is_object() && !fields.empty())
                     {
                         item["fields"] = std::move(fields);
                     }
                 }
-#if ALPHA_WITH_SCRIPTING
-                json state = script_state_of(object);
-                if (!state.is_null())
+                json saved;
+                if (!script_state_of(object, saved, state))
                 {
-                    item["state"] = std::move(state);
+                    return nullptr;
                 }
-#endif
-                if (item.size() > 1)
+                if (!saved.is_null())
+                {
+                    item["state"] = std::move(saved);
+                }
+                if (added || item.contains("fields") || item.contains("state"))
                 {
                     objects.push_back(std::move(item));
                 }
@@ -334,22 +429,48 @@ namespace runtime
                 entry["objects"] = std::move(objects);
                 changed = true;
             }
+            if (level != nullptr)
+            {
+                json removed = json::array();
+                for (const std::string& name : level->names)
+                {
+                    if (find_object(present, name) == nullptr)
+                    {
+                        removed.push_back(name);
+                    }
+                }
+                if (!removed.empty())
+                {
+                    entry["removed_objects"] = std::move(removed);
+                    changed = true;
+                }
+            }
             return changed ? entry : json(nullptr);
         }
 
         // A node the level did not give, saved whole with everything below it.
-        json spawned_entry(node& target, const node& scene_root)
+        json spawned_entry(node& target, const node& scene_root, const level_index& level, capture_state& state)
         {
             json entry = json::object();
             const node* parent = target.parent();
-            entry["parent"] = parent == nullptr || parent == &scene_root ? json(nullptr) : json(parent_key_of(*parent));
-            const json document = json::parse(save_subtree(target).to_string(), nullptr, false);
-            entry["document"] = document;
+            if (parent == nullptr || parent == &scene_root)
+            {
+                entry["parent"] = nullptr;
+            }
+            else if (const auto found = level.by_node.find(parent); found != level.by_node.end())
+            {
+                entry["parent"] = found->second->key;
+            }
+            else
+            {
+                entry["parent"] = save_key_of(*parent);
+            }
+            entry["document"] = json::parse(save_subtree(target).to_string(), nullptr, false);
             json states = json::array();
             std::size_t index = 0;
-            const auto collect = [&states, &index](node& current)
+            const auto collect = [&states, &index, &state](node& current)
             {
-                json objects = script_states(current);
+                json objects = script_states(current, state);
                 if (!objects.empty())
                 {
                     states.push_back(json{{"node", index}, {"objects", std::move(objects)}});
@@ -370,53 +491,62 @@ namespace runtime
             return entry;
         }
 
-        json capture_scene(scene& target, bool active)
+        json capture_scene(scene& target, bool active, capture_state& state)
         {
             json entry = json::object();
-            json level = json::object();
+            json level_ref = json::object();
             const std::string path = core::os::path_to_utf8(target.source_path());
-            level["path"] = path;
-            const engine_services* services = services_for(target);
-            if (services != nullptr && services->asset_database != nullptr)
+            level_ref["path"] = path;
+            if (state.services != nullptr && state.services->asset_database != nullptr)
             {
-                if (const std::optional<core::guid> id = referenced_guid(*services->asset_database, path))
+                if (const std::optional<core::guid> id = referenced_guid(*state.services->asset_database, path))
                 {
-                    level["guid"] = id->to_string();
+                    level_ref["guid"] = id->to_string();
                 }
             }
-            entry["level"] = std::move(level);
+            entry["level"] = std::move(level_ref);
             entry["active"] = active;
 
+            const level_index level = index_level(target);
             json nodes = json::array();
             json spawned = json::array();
-            std::set<std::string, std::less<>> live;
-            walk(target.root,
-                 [&](node& current)
-                 {
-                     save_component* marker = current.get_component<save_component>();
-                     if (marker == nullptr)
-                     {
-                         return true;
-                     }
-                     if (marker->level == nullptr)
-                     {
-                         spawned.push_back(spawned_entry(current, target.root));
-                         return false;
-                     }
-                     live.insert(marker->level->key);
-                     json difference = node_difference(current, *marker);
-                     if (!difference.is_null())
-                     {
-                         nodes.push_back(std::move(difference));
-                     }
-                     return true;
-                 });
-            json removed = json::array();
-            for (const std::string& key : target.level_save_keys())
+            std::unordered_set<std::string> live;
             {
-                if (!live.contains(key))
+                // A script's on_save may create a node, or ask for a
+                // structural change; neither touches the lists walked here.
+                const scene::traversal_scope traversal{&target};
+                walk(target.root,
+                     [&](node& current)
+                     {
+                         const auto from_level = level.by_node.find(&current);
+                         if (from_level != level.by_node.end())
+                         {
+                             live.insert(from_level->second->key);
+                         }
+                         save_component* marker = current.get_component<save_component>();
+                         if (marker == nullptr)
+                         {
+                             return true;
+                         }
+                         if (from_level == level.by_node.end())
+                         {
+                             spawned.push_back(spawned_entry(current, target.root, level, state));
+                             return false;
+                         }
+                         json difference = node_difference(current, *marker, from_level->second->key, state);
+                         if (!difference.is_null())
+                         {
+                             nodes.push_back(std::move(difference));
+                         }
+                         return true;
+                     });
+            }
+            json removed = json::array();
+            for (const scene::level_node& node_entry : target.level_nodes())
+            {
+                if (node_entry.marked && !live.contains(node_entry.key))
                 {
-                    removed.push_back(key);
+                    removed.push_back(node_entry.key);
                 }
             }
             entry["nodes"] = std::move(nodes);
@@ -425,76 +555,230 @@ namespace runtime
             return entry;
         }
 
+        // The segments of the path key @p key: each unescaped name and the
+        // occurrence after its '#', or std::nullopt when it is no path key.
+        struct key_segment
+        {
+            std::string name;
+            std::size_t occurrence{0};
+        };
+
+        std::optional<std::vector<key_segment>> split_key(std::string_view key)
+        {
+            std::vector<key_segment> segments(1);
+            std::string digits;
+            bool in_digits = false;
+            for (std::size_t i = 0; i < key.size(); ++i)
+            {
+                const char c = key[i];
+                if (c == '\\' && i + 1 < key.size() && !in_digits)
+                {
+                    segments.back().name += key[++i];
+                }
+                else if (c == '/')
+                {
+                    if (in_digits)
+                    {
+                        if (digits.empty() || digits.size() > 9)
+                        {
+                            return std::nullopt;
+                        }
+                        segments.back().occurrence = static_cast<std::size_t>(std::stoul(digits));
+                    }
+                    segments.emplace_back();
+                    digits.clear();
+                    in_digits = false;
+                }
+                else if (c == '#' && !in_digits)
+                {
+                    in_digits = true;
+                }
+                else if (in_digits)
+                {
+                    if (c < '0' || c > '9')
+                    {
+                        return std::nullopt;
+                    }
+                    digits += c;
+                }
+                else
+                {
+                    segments.back().name += c;
+                }
+            }
+            if (in_digits)
+            {
+                if (digits.empty() || digits.size() > 9)
+                {
+                    return std::nullopt;
+                }
+                segments.back().occurrence = static_cast<std::size_t>(std::stoul(digits));
+            }
+            return segments;
+        }
+
         // The node of @p target whose save key is @p key: one the level gave
         // under that key, else the node at that path of names.
-        node*
-        resolve_key(scene& target, const std::unordered_map<std::string, node*>& level_nodes, const std::string& key)
+        node* resolve_key(scene& target, const level_index& level, const std::string& key)
         {
-            if (const auto found = level_nodes.find(key); found != level_nodes.end())
+            if (const auto found = level.by_key.find(key); found != level.by_key.end())
             {
                 return found->second;
             }
-            node* current = &target.root;
-            std::size_t start = 0;
-            while (current != nullptr && start <= key.size())
+            const std::optional<std::vector<key_segment>> segments = split_key(key);
+            if (!segments.has_value())
             {
-                const std::size_t slash = key.find('/', start);
-                std::string segment = key.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
-                std::size_t occurrence = 0;
-                if (const std::size_t hash = segment.rfind('#'); hash != std::string::npos)
-                {
-                    const std::string digits = segment.substr(hash + 1);
-                    if (!digits.empty() &&
-                        std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; }))
-                    {
-                        occurrence = static_cast<std::size_t>(std::stoull(digits));
-                        segment.resize(hash);
-                    }
-                }
+                return nullptr;
+            }
+            node* current = &target.root;
+            for (const key_segment& segment : *segments)
+            {
                 node* next = nullptr;
                 std::size_t seen = 0;
                 for (node* child : current->children())
                 {
-                    if (child->is_destroy_pending() || child->name().view() != segment)
+                    if (child->is_destroy_pending() || child->name().view() != segment.name)
                     {
                         continue;
                     }
-                    if (seen++ == occurrence)
+                    if (seen++ == segment.occurrence)
                     {
                         next = child;
                         break;
                     }
                 }
-                current = next;
-                if (slash == std::string::npos)
+                if (next == nullptr)
                 {
-                    return current;
+                    return nullptr;
                 }
-                start = slash + 1;
+                current = next;
             }
-            return nullptr;
+            return current;
+        }
+
+        // Applies the fields JSON text @p fields to @p object of @p owner; a
+        // script's after its on_start, so the start does not reset them.
+        void apply_fields(const saved_object& object,
+                          const std::string& fields,
+                          const engine_services* services,
+                          const std::string& where)
+        {
+#if ALPHA_WITH_SCRIPTING
+            if (auto* script = dynamic_cast<lua_behavior*>(object.logic))
+            {
+                json deferred = json::parse(fields);
+                // Given before the script attached, if at all.
+                deferred.erase("script");
+                if (deferred.empty())
+                {
+                    return;
+                }
+                const type_info* type = object.type;
+                script->after_start([script, type, text = deferred.dump(), services, where]
+                                    { load_object_fields(*type, dynamic_cast<void*>(script), text, services, where); });
+                return;
+            }
+#endif
+            load_object_fields(*object.type, object.object, fields, services, where);
+        }
+
+        // Adds the object @p item describes, which @p owner lacks.
+        void add_object(node& owner, const json& item, const engine_services* services, const std::string& where)
+        {
+            const type_registry& registry = default_type_registry();
+            const std::string type_name = item.value("type", std::string{});
+            const type_info* type = registry.find(std::string_view{type_name});
+            const std::string fields = item.contains("fields") ? item["fields"].dump() : std::string{"{}"};
+            if (type == nullptr)
+            {
+                LOG_WRN("%s: no type '%s' is registered; not added", where.c_str(), type_name.c_str());
+                return;
+            }
+            if (type->category == type_category::component && type->attach)
+            {
+                type->attach(owner,
+                             [&](void* component)
+                             { return load_object_fields(*type, component, fields, services, where); });
+                return;
+            }
+            if (type->category != type_category::behavior || !type->create_behavior)
+            {
+                LOG_WRN("%s: '%s' is no component or behaviour; not added", where.c_str(), type_name.c_str());
+                return;
+            }
+            std::unique_ptr<behavior> logic = type->create_behavior(services);
+            if (logic == nullptr ||
+                !load_object_fields(*type, dynamic_cast<void*>(logic.get()), fields, services, where))
+            {
+                LOG_WRN("%s: not added", where.c_str());
+                return;
+            }
+            behavior* added = nullptr;
+            if (behavior_component* holder = owner.get_component<behavior_component>())
+            {
+                added = holder->add(owner, std::move(logic));
+            }
+            else if (behavior_component* made = owner.add_component(behavior_component{std::move(logic)}))
+            {
+                added = made->get();
+            }
+#if ALPHA_WITH_SCRIPTING
+            // The properties again once the script has started.
+            if (auto* script = dynamic_cast<lua_behavior*>(added))
+            {
+                apply_fields(saved_object{{}, type, dynamic_cast<void*>(script), script, 0}, fields, services, where);
+            }
+#else
+            (void)added;
+#endif
+        }
+
+        // Removes the objects named in @p names from @p owner.
+        void remove_objects(node& owner, const json& names)
+        {
+            // Behaviours last to first, so the indices stay put.
+            std::vector<saved_object> present = objects_of(owner);
+            std::vector<std::size_t> behaviours;
+            for (const json& name : names)
+            {
+                const saved_object* found = find_object(present, name.get<std::string>());
+                if (found == nullptr)
+                {
+                    continue;
+                }
+                if (found->logic != nullptr)
+                {
+                    behaviours.push_back(found->index);
+                }
+                else if (found->type->remove)
+                {
+                    found->type->remove(owner);
+                }
+            }
+            std::sort(behaviours.rbegin(), behaviours.rend());
+            if (behavior_component* holder = owner.get_component<behavior_component>())
+            {
+                for (const std::size_t index : behaviours)
+                {
+                    holder->remove(index);
+                }
+            }
         }
 
         // Hands each script of @p owner named in @p objects its saved state.
         void restore_states(node& owner, const json& objects, std::int64_t game_version)
         {
 #if ALPHA_WITH_SCRIPTING
-            if (!objects.is_array())
-            {
-                return;
-            }
             const std::vector<saved_object> present = objects_of(owner);
             for (const json& item : objects)
             {
-                if (!item.is_object() || !item.contains("state") || !item.value("name", json()).is_string())
+                if (!item.contains("state"))
                 {
                     continue;
                 }
                 const std::string name = item["name"].get<std::string>();
-                const auto found = std::find_if(present.begin(),
-                                                present.end(),
-                                                [&name](const saved_object& object) { return object.name == name; });
-                auto* script = found != present.end() ? dynamic_cast<lua_behavior*>(found->logic) : nullptr;
+                const saved_object* found = find_object(present, name);
+                auto* script = found != nullptr ? dynamic_cast<lua_behavior*>(found->logic) : nullptr;
                 if (script == nullptr)
                 {
                     LOG_WRN("save load: node '%s' has no script '%s'; its state is skipped",
@@ -511,68 +795,67 @@ namespace runtime
 #endif
         }
 
-        void apply_difference(node& target, const json& entry, std::int64_t game_version)
+        void
+        apply_difference(node& target, const json& entry, const engine_services* services, std::int64_t game_version)
         {
-            const engine_services* services = target.scene() != nullptr ? services_for(*target.scene()) : nullptr;
-            const std::string label = entry.value("key", std::string{});
+            const std::string label = entry["key"].get<std::string>();
+            if (const auto marker = entry.find("marker");
+                marker != entry.end() && !target.has_component<save_component>())
+            {
+                // A level node marked at run time is marked again.
+                if (const type_info* type = default_type_registry().find(std::string_view{"save"}))
+                {
+                    const std::string fields = marker->dump();
+                    type->attach(target,
+                                 [&](void* component) {
+                                     return load_object_fields(*type, component, fields, services, "save load: marker");
+                                 });
+                }
+            }
             if (const auto position = entry.find("position"); position != entry.end())
             {
-                if (const auto value = read_vec3(*position))
-                {
-                    target.transform.set_position(*value);
-                }
+                target.transform.set_position(read_vec3(*position));
             }
             if (const auto rotation = entry.find("rotation"); rotation != entry.end())
             {
-                if (const auto value = read_quat(*rotation))
-                {
-                    target.transform.set_quaternion_exact(*value);
-                }
+                target.transform.set_quaternion_exact(read_quat(*rotation));
             }
             if (const auto scale = entry.find("scale"); scale != entry.end())
             {
-                if (const auto value = read_vec3(*scale))
-                {
-                    target.transform.set_scale(*value);
-                }
+                target.transform.set_scale(read_vec3(*scale));
             }
-            if (const auto active = entry.find("active"); active != entry.end() && active->is_boolean())
+            if (const auto active = entry.find("active"); active != entry.end())
             {
                 target.set_active(active->get<bool>());
             }
+            if (const auto removed = entry.find("removed_objects"); removed != entry.end())
+            {
+                remove_objects(target, *removed);
+            }
             const auto objects = entry.find("objects");
-            if (objects == entry.end() || !objects->is_array())
+            if (objects == entry.end())
             {
                 return;
             }
-            const type_registry& registry = default_type_registry();
             for (const json& item : *objects)
             {
-                if (!item.is_object() || !item.contains("fields") || !item.value("name", json()).is_string())
-                {
-                    continue;
-                }
                 const std::string name = item["name"].get<std::string>();
-                const std::string fields = item["fields"].dump();
                 std::string where = "save load: node '";
                 where += label;
                 where += "', ";
                 where += name;
                 const std::vector<saved_object> present = objects_of(target);
-                const auto found = std::find_if(present.begin(),
-                                                present.end(),
-                                                [&name](const saved_object& object) { return object.name == name; });
-                if (found != present.end())
+                if (const saved_object* found = find_object(present, name))
                 {
-                    load_object_fields(*found->type, found->object, fields, services, where);
+                    if (item.contains("fields"))
+                    {
+                        apply_fields(*found, item["fields"].dump(), services, where);
+                    }
                     continue;
                 }
-                const type_info* type = registry.find(std::string_view{name});
-                if (type != nullptr && type->category == type_category::component && type->attach)
+                if (item.contains("type"))
                 {
-                    type->attach(target,
-                                 [&](void* component)
-                                 { return load_object_fields(*type, component, fields, services, where); });
+                    add_object(target, item, services, where);
                     continue;
                 }
                 LOG_WRN("%s: the node has no such component or behaviour; skipped", where.c_str());
@@ -584,10 +867,6 @@ namespace runtime
         // nodes' place in it, depth first.
         void apply_spawned_states(const std::vector<node*>& tops, const json& states, std::int64_t game_version)
         {
-            if (!states.is_array())
-            {
-                return;
-            }
             std::vector<node*> order;
             for (node* top : tops)
             {
@@ -601,102 +880,260 @@ namespace runtime
             }
             for (const json& item : states)
             {
-                const json index = item.value("node", json());
-                if (!index.is_number_unsigned() || index.get<std::size_t>() >= order.size())
+                const std::size_t index = item["node"].get<std::size_t>();
+                if (index < order.size())
                 {
-                    continue;
+                    restore_states(*order[index], item["objects"], game_version);
                 }
-                restore_states(*order[index.get<std::size_t>()], item.value("objects", json()), game_version);
             }
         }
 
         // Applies @p entry, a scene of a save, to @p target, its level just loaded.
-        void apply_scene(scene& target, const json& entry, std::int64_t game_version)
+        void apply_scene(scene& target, const json& entry, const engine_services* services, std::int64_t game_version)
         {
-            std::unordered_map<std::string, node*> level_nodes;
-            walk(target.root,
-                 [&level_nodes](node& current)
-                 {
-                     if (const save_component* marker = current.get_component<save_component>();
-                         marker != nullptr && marker->level != nullptr)
-                     {
-                         level_nodes.emplace(marker->level->key, &current);
-                     }
-                     return true;
-                 });
-            const std::string level = core::os::path_to_utf8(target.source_path());
+            const level_index level = index_level(target);
+            const std::string level_path = core::os::path_to_utf8(target.source_path());
 
-            if (const auto removed = entry.find("removed"); removed != entry.end() && removed->is_array())
+            for (const json& key : entry["removed"])
             {
-                for (const json& key : *removed)
+                if (node* gone = resolve_key(target, level, key.get<std::string>()))
                 {
-                    if (!key.is_string())
-                    {
-                        continue;
-                    }
-                    if (node* gone = resolve_key(target, level_nodes, key.get<std::string>()))
-                    {
-                        target.destroy_node(*gone);
-                    }
+                    target.destroy_node(*gone);
                 }
             }
-            if (const auto nodes = entry.find("nodes"); nodes != entry.end() && nodes->is_array())
+            for (const json& item : entry["nodes"])
             {
-                for (const json& item : *nodes)
+                const std::string key = item["key"].get<std::string>();
+                node* found = resolve_key(target, level, key);
+                if (found == nullptr || found->is_destroy_pending())
                 {
-                    if (!item.is_object() || !item.value("key", json()).is_string())
-                    {
-                        continue;
-                    }
-                    const std::string key = item["key"].get<std::string>();
-                    node* found = resolve_key(target, level_nodes, key);
-                    if (found == nullptr || found->is_destroy_pending())
-                    {
-                        LOG_WRN("save load: %s has no node '%s' any more; its state is skipped",
-                                level.c_str(),
-                                key.c_str());
-                        continue;
-                    }
-                    apply_difference(*found, item, game_version);
+                    LOG_WRN("save load: %s has no node '%s' any more; its state is skipped",
+                            level_path.c_str(),
+                            key.c_str());
+                    continue;
                 }
+                apply_difference(*found, item, services, game_version);
             }
-            if (const auto spawned = entry.find("spawned"); spawned != entry.end() && spawned->is_array())
+            for (const json& item : entry["spawned"])
             {
-                for (const json& item : *spawned)
+                node* parent = &target.root;
+                if (const json& key = item["parent"]; key.is_string())
                 {
-                    if (!item.is_object() || !item.contains("document"))
+                    parent = resolve_key(target, level, key.get<std::string>());
+                    if (parent == nullptr)
                     {
-                        continue;
+                        LOG_WRN("save load: %s has no node '%s' to build a saved node under; it is built at the top",
+                                level_path.c_str(),
+                                key.get<std::string>().c_str());
+                        parent = &target.root;
                     }
-                    node* parent = &target.root;
-                    if (const json key = item.value("parent", json()); key.is_string())
-                    {
-                        parent = resolve_key(target, level_nodes, key.get<std::string>());
-                        if (parent == nullptr)
-                        {
-                            LOG_WRN("save load: %s has no node '%s' to build a saved node under; it is built "
-                                    "at the top",
-                                    level.c_str(),
-                                    key.get<std::string>().c_str());
-                            parent = &target.root;
-                        }
-                    }
-                    std::string error;
-                    const std::optional<scene_document> document =
-                        scene_document::parse(item["document"].dump(), &error);
-                    if (!document.has_value())
-                    {
-                        LOG_WRN("save load: a saved node of %s is not a scene document (%s); skipped",
-                                level.c_str(),
-                                error.c_str());
-                        continue;
-                    }
-                    const std::vector<node*> tops = instantiate(*document, *parent);
-                    apply_spawned_states(tops, item.value("states", json()), game_version);
+                }
+                std::string error;
+                const std::optional<scene_document> document = scene_document::parse(item["document"].dump(), &error);
+                if (!document.has_value())
+                {
+                    LOG_WRN("save load: a saved node of %s is not a scene document (%s); skipped",
+                            level_path.c_str(),
+                            error.c_str());
+                    continue;
+                }
+                const std::vector<node*> tops = instantiate(*document, *parent);
+                if (const auto states = item.find("states"); states != item.end())
+                {
+                    apply_spawned_states(tops, *states, game_version);
                 }
             }
             target.apply_deferred();
         }
+
+        // Shape checks for a parsed save; each sets @p error to what is
+        // wrong, named by where it is.
+        struct checker
+        {
+            std::string error;
+
+            bool fail(const std::string& where, const char* what)
+            {
+                error = where + " " + what;
+                return false;
+            }
+
+            bool optional_kind(const json& object, const char* key, json::value_t kind, const std::string& where)
+            {
+                const auto found = object.find(key);
+                if (found == object.end())
+                {
+                    return true;
+                }
+                const bool matches =
+                    kind == json::value_t::number_integer ? found->is_number_integer() : found->type() == kind;
+                return matches || fail(where + "." + key, "has the wrong type");
+            }
+
+            bool strings(const json& value, const std::string& where)
+            {
+                if (!value.is_array())
+                {
+                    return fail(where, "is not an array");
+                }
+                for (const json& item : value)
+                {
+                    if (!item.is_string())
+                    {
+                        return fail(where, "holds what is not a string");
+                    }
+                }
+                return true;
+            }
+
+            bool objects(const json& value, const std::string& where)
+            {
+                if (!value.is_array())
+                {
+                    return fail(where, "is not an array");
+                }
+                for (const json& item : value)
+                {
+                    if (!item.is_object() || !item.value("name", json()).is_string())
+                    {
+                        return fail(where, "holds an entry with no \"name\"");
+                    }
+                    if (!optional_kind(item, "type", json::value_t::string, where) ||
+                        !optional_kind(item, "fields", json::value_t::object, where) ||
+                        !optional_kind(item, "added", json::value_t::boolean, where))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            bool node_entry(const json& item, const std::string& where)
+            {
+                if (!item.is_object() || !item.value("key", json()).is_string())
+                {
+                    return fail(where, "is not an object with a \"key\"");
+                }
+                if ((item.contains("position") && !numbers_of(item["position"], 3)) ||
+                    (item.contains("rotation") && !numbers_of(item["rotation"], 4)) ||
+                    (item.contains("scale") && !numbers_of(item["scale"], 3)))
+                {
+                    return fail(where, "has a pose that is not arrays of numbers");
+                }
+                return optional_kind(item, "active", json::value_t::boolean, where) &&
+                       optional_kind(item, "marker", json::value_t::object, where) &&
+                       (!item.contains("objects") || objects(item["objects"], where + ".objects")) &&
+                       (!item.contains("removed_objects") ||
+                        strings(item["removed_objects"], where + ".removed_objects"));
+            }
+
+            bool spawned_entry(const json& item, const std::string& where)
+            {
+                if (!item.is_object() || !item.contains("document") || !item["document"].is_object())
+                {
+                    return fail(where, "is not an object with a \"document\"");
+                }
+                if (const json parent = item.value("parent", json()); !parent.is_null() && !parent.is_string())
+                {
+                    return fail(where + ".parent", "is neither null nor a string");
+                }
+                const auto states = item.find("states");
+                if (states == item.end())
+                {
+                    return true;
+                }
+                if (!states->is_array())
+                {
+                    return fail(where + ".states", "is not an array");
+                }
+                for (const json& state : *states)
+                {
+                    if (!state.is_object() || !state.value("node", json()).is_number_unsigned() ||
+                        !objects(state.value("objects", json()), where + ".states"))
+                    {
+                        return fail(where + ".states", "holds an entry that is not {\"node\", \"objects\"}");
+                    }
+                }
+                return true;
+            }
+
+            bool scene_entry(const json& entry, const std::string& where)
+            {
+                if (!entry.is_object())
+                {
+                    return fail(where, "is not an object");
+                }
+                const json level = entry.value("level", json());
+                if (!level.is_object() || !level.value("path", json()).is_string() ||
+                    !optional_kind(level, "guid", json::value_t::string, where + ".level"))
+                {
+                    return fail(where + ".level", "is not {\"path\": string}");
+                }
+                if (!optional_kind(entry, "active", json::value_t::boolean, where))
+                {
+                    return false;
+                }
+                for (const char* list : {"nodes", "removed", "spawned"})
+                {
+                    if (!entry.contains(list) || !entry[list].is_array())
+                    {
+                        return fail(where + "." + list, "is not an array");
+                    }
+                }
+                if (!strings(entry["removed"], where + ".removed"))
+                {
+                    return false;
+                }
+                std::size_t index = 0;
+                for (const json& item : entry["nodes"])
+                {
+                    if (!node_entry(item, where + ".nodes[" + std::to_string(index++) + "]"))
+                    {
+                        return false;
+                    }
+                }
+                index = 0;
+                for (const json& item : entry["spawned"])
+                {
+                    if (!spawned_entry(item, where + ".spawned[" + std::to_string(index++) + "]"))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            bool document(const json& save)
+            {
+                if (!optional_kind(save, "game_version", json::value_t::number_integer, "the save"))
+                {
+                    return false;
+                }
+                if (const auto data = save.find("data"); data != save.end())
+                {
+                    if (!data->is_object())
+                    {
+                        return fail("data", "is not an object");
+                    }
+                    for (auto it = data->begin(); it != data->end(); ++it)
+                    {
+                        if (!it.value().is_string())
+                        {
+                            return fail("data." + it.key(), "is not a string");
+                        }
+                    }
+                }
+                std::size_t index = 0;
+                for (const json& entry : save["scenes"])
+                {
+                    if (!scene_entry(entry, "scenes[" + std::to_string(index++) + "]"))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        };
 
         // Migrates @p document, of format version @p version, to the
         // current version. Version 1 is the first; a later one adds its step
@@ -707,16 +1144,20 @@ namespace runtime
             document["version"] = save_document::k_version;
         }
 
-        bool write_text(const std::filesystem::path& path, const std::string& text, std::string& error)
+        bool reserved_device_name(std::string_view slot)
         {
-            return core::default_vfs().write_text_file(path, text, &error);
-        }
-
-        std::filesystem::path temporary_path(const std::filesystem::path& path)
-        {
-            std::filesystem::path temporary = path;
-            temporary += ".tmp";
-            return temporary;
+            std::string lower;
+            for (const char c : slot)
+            {
+                lower += (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+            }
+            static constexpr std::array<std::string_view, 4> k_devices = {"con", "prn", "aux", "nul"};
+            if (std::find(k_devices.begin(), k_devices.end(), lower) != k_devices.end())
+            {
+                return true;
+            }
+            return lower.size() == 4 && (lower.starts_with("com") || lower.starts_with("lpt")) && lower[3] >= '0' &&
+                   lower[3] <= '9';
         }
     } // namespace
 
@@ -731,7 +1172,7 @@ namespace runtime
         for (const node* current = &target; current != nullptr && current->parent() != nullptr;
              current = current->parent())
         {
-            std::string segment{current->name().view()};
+            std::string segment = escape_segment(current->name().view());
             std::size_t earlier = 0;
             for (const node* sibling : current->parent()->children())
             {
@@ -753,42 +1194,63 @@ namespace runtime
         std::string key;
         for (auto it = segments.rbegin(); it != segments.rend(); ++it)
         {
-            key += key.empty() ? *it : "/" + *it;
+            if (!key.empty())
+            {
+                key += '/';
+            }
+            key += *it;
         }
         return key;
     }
 
     void mark_save_baseline(scene& target)
     {
-        const engine_services* services = services_for(target);
-        std::vector<std::string> keys;
+        const engine_services* services = target.services();
+        std::vector<scene::level_node> nodes;
+        std::unordered_map<std::string, std::size_t> taken;
         walk(target.root,
              [&](node& current)
              {
                  save_component* marker = current.get_component<save_component>();
+                 std::string key = save_key_of(current);
+                 if (const std::size_t uses = taken[key]++; uses > 0)
+                 {
+                     if (marker != nullptr)
+                     {
+                         LOG_WRN("save games: %s has more than one node with the save key '%s'; node '%s' is "
+                                 "saved as '%s@%zu'",
+                                 core::os::path_to_utf8(target.source_path()).c_str(),
+                                 key.c_str(),
+                                 std::string{current.name().view()}.c_str(),
+                                 key.c_str(),
+                                 uses);
+                     }
+                     key += "@" + std::to_string(uses);
+                 }
+                 nodes.push_back(scene::level_node{current.handle(), key, marker != nullptr});
                  if (marker == nullptr)
                  {
                      return true;
                  }
                  auto baseline = std::make_shared<save_baseline>();
-                 baseline->key = save_key_of(current);
+                 baseline->key = key;
                  baseline->position = current.transform.get_position();
                  baseline->rotation = current.transform.get_quaternion();
                  baseline->scale = current.transform.get_scale();
                  baseline->active = current.is_active();
                  for (const saved_object& object : objects_of(current))
                  {
+                     baseline->names.push_back(object.name);
                      if (object.type->saved)
                      {
                          baseline->objects.emplace_back(object.name,
                                                         save_object_fields(*object.type, object.object, services));
                      }
                  }
-                 keys.push_back(baseline->key);
                  marker->level = std::move(baseline);
                  return true;
              });
-        target.set_level_save_keys(std::move(keys));
+        target.set_level_nodes(std::move(nodes));
     }
 
     save_document::save_document(std::shared_ptr<const contents> data) : m_data{std::move(data)} {}
@@ -831,6 +1293,11 @@ namespace runtime
         {
             migrate(document, source_version);
         }
+        checker check;
+        if (!check.document(document))
+        {
+            return fail(check.error);
+        }
         return save_io::make(std::move(document), source_version);
     }
 
@@ -856,8 +1323,7 @@ namespace runtime
         std::vector<std::string> levels;
         for (const json& entry : m_data->document["scenes"])
         {
-            const json level = entry.is_object() ? entry.value("level", json()) : json();
-            levels.push_back(level.is_object() ? level.value("path", std::string{}) : std::string{});
+            levels.push_back(entry["level"]["path"].get<std::string>());
         }
         return levels;
     }
@@ -866,26 +1332,26 @@ namespace runtime
     {
         const json& document = m_data->document;
         const auto data = document.find("data");
-        if (data == document.end() || !data->is_object())
+        if (data == document.end())
         {
             return std::nullopt;
         }
         const auto found = data->find(std::string{name});
-        if (found == data->end() || !found->is_string())
+        if (found == data->end())
         {
             return std::nullopt;
         }
         return found->get<std::string>();
     }
 
-    save_games::save_games() = default;
+    save_games::save_games() : m_temporary_tag{core::guid::generate().to_string().substr(0, 12)} {}
 
     save_games::~save_games() = default;
 
     void save_games::init(const engine_services& services, std::filesystem::path directory)
     {
         m_services = &services;
-        m_directory = std::move(directory);
+        set_directory(std::move(directory));
         if (services.systems != nullptr)
         {
             m_system = services.systems->add(
@@ -910,7 +1376,11 @@ namespace runtime
 
     void save_games::set_directory(std::filesystem::path directory)
     {
-        m_directory = std::move(directory);
+        // Absolute once, so the I/O thread's VFS and the renames and
+        // listings here name the same files.
+        std::error_code error;
+        std::filesystem::path absolute = std::filesystem::absolute(directory, error);
+        m_directory = error ? std::move(directory) : std::move(absolute);
     }
 
     std::int64_t save_games::game_version() const noexcept
@@ -939,8 +1409,9 @@ namespace runtime
         return true;
     }
 
-    save_document save_games::capture() const
+    std::optional<save_document> save_games::capture(std::string* error) const
     {
+        capture_state state{m_services, {}};
         json document = json::object();
         document["format"] = k_format;
         document["version"] = save_document::k_version;
@@ -956,8 +1427,17 @@ namespace runtime
                 {
                     continue;
                 }
-                scenes.push_back(capture_scene(target, &target == &manager.active_scene()));
+                scenes.push_back(capture_scene(target, &target == &manager.active_scene(), state));
             }
+        }
+        if (!state.error.empty())
+        {
+            LOG_ERR("save: %s; nothing is saved", state.error.c_str());
+            if (error != nullptr)
+            {
+                *error = state.error;
+            }
+            return std::nullopt;
         }
         document["scenes"] = std::move(scenes);
         json data = json::object();
@@ -994,12 +1474,7 @@ namespace runtime
         bool first = true;
         for (const json& entry : document["scenes"])
         {
-            const json level = entry.is_object() ? entry.value("level", json()) : json();
-            if (!level.is_object() || !level.value("path", json()).is_string())
-            {
-                LOG_WRN("save load: a saved scene names no level; skipped");
-                continue;
-            }
+            const json& level = entry["level"];
             const std::string path = level["path"].get<std::string>();
             scene* loaded = nullptr;
             const std::optional<core::guid> id = core::guid::parse(level.value("guid", std::string{}));
@@ -1021,7 +1496,7 @@ namespace runtime
                 continue;
             }
             first = false;
-            apply_scene(*loaded, entry, game_version);
+            apply_scene(*loaded, entry, loaded->services(), game_version);
             if (entry.value("active", false))
             {
                 active = loaded;
@@ -1035,12 +1510,12 @@ namespace runtime
         {
             scenes.set_active_scene(*active);
         }
-        if (const auto data = document.find("data"); data != document.end() && data->is_object())
+        if (const auto data = document.find("data"); data != document.end())
         {
             for (const auto& [name, held] : m_sections)
             {
                 const auto found = data->find(name);
-                if (found != data->end() && found->is_string() && held.read)
+                if (found != data->end() && held.read)
                 {
                     held.read(found->get_ref<const std::string&>(), game_version);
                 }
@@ -1057,7 +1532,8 @@ namespace runtime
                            [](char c) {
                                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
                                       c == '_' || c == '-';
-                           });
+                           }) &&
+               !reserved_device_name(slot);
     }
 
     std::filesystem::path save_games::slot_path(std::string_view slot) const
@@ -1081,7 +1557,8 @@ namespace runtime
             if (file.size() > k_slot_extension.size() && file.ends_with(k_slot_extension))
             {
                 std::string slot = file.substr(0, file.size() - k_slot_extension.size());
-                if (valid_slot(slot) && it->is_regular_file())
+                std::error_code kind;
+                if (valid_slot(slot) && it->is_regular_file(kind))
                 {
                     names.push_back(std::move(slot));
                 }
@@ -1107,8 +1584,29 @@ namespace runtime
         request pending;
         pending.operation = save_operation::save;
         pending.slot = std::string{slot};
-        pending.text = capture().to_string();
         pending.done = std::move(done);
+        // Captured now, as the call asks; written in turn.
+        std::string error;
+        std::optional<save_document> captured;
+        try
+        {
+            captured = capture(&error);
+        }
+        catch (const std::exception& failure)
+        {
+            error = std::string{"the capture failed: "} + failure.what();
+            LOG_ERR("save: %s", error.c_str());
+        }
+        if (captured.has_value())
+        {
+            pending.text = captured->to_string();
+        }
+        else
+        {
+            // Reported in turn, as any other outcome is.
+            pending.started = true;
+            pending.error = error;
+        }
         m_requests.push_back(std::move(pending));
         return true;
     }
@@ -1140,16 +1638,17 @@ namespace runtime
         core::async_io* io = m_services != nullptr ? m_services->io : nullptr;
         if (pending.operation == save_operation::save)
         {
-            const std::filesystem::path temporary = temporary_path(path);
+            pending.temporary = path;
+            pending.temporary += "." + m_temporary_tag + "-" + std::to_string(m_temporary_count++) + ".tmp";
             if (io != nullptr)
             {
                 std::vector<std::byte> bytes(pending.text.size());
                 std::memcpy(bytes.data(), pending.text.data(), pending.text.size());
                 pending.text.clear();
-                pending.ticket = io->write({.path = temporary, .bytes = std::move(bytes)});
+                pending.ticket = io->write({.path = pending.temporary, .bytes = std::move(bytes)});
                 return;
             }
-            pending.ok = write_text(temporary, pending.text, pending.error);
+            pending.ok = core::default_vfs().write_text_file(pending.temporary, pending.text, &pending.error);
             pending.text.clear();
             return;
         }
@@ -1182,9 +1681,14 @@ namespace runtime
             if (ok)
             {
                 std::error_code renamed;
-                std::filesystem::rename(temporary_path(path), path, renamed);
+                std::filesystem::rename(pending.temporary, path, renamed);
                 ok = !renamed;
                 error = renamed ? "could not replace the slot: " + renamed.message() : std::string{};
+            }
+            if (!pending.temporary.empty() && !ok)
+            {
+                std::error_code ignored;
+                std::filesystem::remove(pending.temporary, ignored);
             }
             if (ok)
             {
@@ -1195,27 +1699,35 @@ namespace runtime
                 LOG_ERR("save: slot '%s' was not written: %s", pending.slot.c_str(), error.c_str());
             }
         }
-        else
+        else if (!ok)
         {
-            if (!ok)
-            {
-                error = "no save in slot '" + pending.slot + "'" + (error.empty() ? "" : ": " + error);
-                LOG_ERR("save load: %s", error.c_str());
-            }
-            else if (const std::optional<save_document> save = save_document::parse(pending.text, &error))
+            error = "no save in slot '" + pending.slot + "'" + (error.empty() ? "" : ": " + error);
+            LOG_ERR("save load: %s", error.c_str());
+        }
+        else if (const std::optional<save_document> save = save_document::parse(pending.text, &error))
+        {
+            // The document is checked through, so a load does not throw; a
+            // failure anyway fails the load rather than the game.
+            try
             {
                 ok = restore(*save, &error);
-                if (ok)
-                {
-                    LOG_INF("Loaded slot '%s'", pending.slot.c_str());
-                }
             }
-            else
+            catch (const std::exception& failure)
             {
                 ok = false;
-                error = "slot '" + pending.slot + "' is corrupt: " + error;
+                error = "slot '" + pending.slot + "' could not be applied: " + failure.what();
                 LOG_ERR("save load: %s", error.c_str());
             }
+            if (ok)
+            {
+                LOG_INF("Loaded slot '%s'", pending.slot.c_str());
+            }
+        }
+        else
+        {
+            ok = false;
+            error = "slot '" + pending.slot + "' is corrupt: " + error;
+            LOG_ERR("save load: %s", error.c_str());
         }
         result.ok = ok;
         result.error = ok ? std::string{} : error;
