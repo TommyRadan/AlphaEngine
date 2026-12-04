@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file graph_instance.hpp
+ * @brief One character's playback of an @ref runtime::animation::animation_graph:
+ *        its parameter values, each layer's state machine, and the pose and
+ *        morph-target weights they evaluate to.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <vector>
+
+#include <core/export.hpp>
+#include <core/math/math.hpp>
+#include <runtime/animation/animation_clip.hpp>
+#include <runtime/animation/animation_graph.hpp>
+#include <runtime/animation/skeleton.hpp>
+
+namespace runtime::animation
+{
+    /**
+     * @brief Where one layer of a @ref graph_instance stands: what a tool
+     *        shows while the game plays.
+     */
+    struct graph_layer_status
+    {
+        // The state entered last, and the one the transition into it left
+        // (no_graph_index outside a transition).
+        std::size_t state{no_graph_index};
+        std::size_t previous_state{no_graph_index};
+
+        // The transition running (an index into the layer's transitions),
+        // or no_graph_index.
+        std::size_t transition{no_graph_index};
+
+        // How far the running transition has faded in, 0 to 1 (1 outside a transition).
+        float transition_progress{1.0f};
+
+        // The state's normalised time: 1 per pass of its motion, counting on across loops.
+        float normalized_time{0.0f};
+
+        // The layer's weight as last set (the graph's, or @ref graph_instance::set_layer_weight's).
+        float weight{1.0f};
+    };
+
+    /**
+     * @brief A transition a @ref graph_instance took: on which layer, from
+     *        which state to which, and which of the layer's transitions it
+     *        was. @ref from_state is the transition's own source state, or,
+     *        for an any-state transition, the state the layer had entered
+     *        last.
+     */
+    struct graph_transition_event
+    {
+        std::size_t layer{no_graph_index};
+        std::size_t from_state{no_graph_index};
+        std::size_t to_state{no_graph_index};
+        std::size_t transition{no_graph_index};
+    };
+
+    /**
+     * @brief Plays an @ref animation_graph over one skeleton and its clips.
+     *
+     * Holds what changes while a character plays: the parameter values
+     * (@ref set_float, @ref set_bool, @ref set_trigger, ...), and per layer
+     * the states fading in and out with their normalised times. The graph,
+     * skeleton and clips are shared and never written, so instances of
+     * different characters advance and evaluate on different threads at
+     * once; one instance is used from one thread at a time.
+     *
+     * Each @ref advance moves time on by a step: it plays every active
+     * state on, fades the cross-fades, and then takes, per layer, the first
+     * transition whose conditions hold (those out of the current state in
+     * the order the graph lists them, then the any-state ones; during a
+     * transition, those its @ref interruption_source allows). Taking a
+     * transition consumes the triggers its conditions test. A transition
+     * starts the state it enters from its beginning, fading it in over the
+     * transition's duration while every other active state of the layer
+     * fades out, so an interrupted cross-fade carries on from the blend it
+     * had reached and never pops. A blend space's weights follow its
+     * parameters at every step.
+     *
+     * @ref evaluate then writes the layered pose: each layer's active
+     * states, and the clips under each, blended by their weights
+     * (translation and scale linearly, rotation by sign-aligned normalised
+     * sum), the layers in order over the bind pose, each by its weight and
+     * mask. @ref evaluate_weights does the same for the morph-target weights
+     * a joint's clips drive.
+     */
+    struct ALPHA_API graph_instance
+    {
+        graph_instance() = default;
+
+        /**
+         * @brief Plays @p graph over @p skeleton, finding the clips it names
+         *        among @p clips by name (a name no clip carries plays the
+         *        bind pose, logged once here) and the joints its masks name in
+         *        @p skeleton. Every layer starts in its entry state, every
+         *        parameter at its default.
+         */
+        graph_instance(std::shared_ptr<const animation_graph> graph,
+                       std::shared_ptr<const skeleton> skeleton,
+                       std::span<const std::shared_ptr<const animation_clip>> clips);
+
+        /** @brief Whether this instance plays a graph. */
+        bool is_valid() const noexcept;
+
+        const std::shared_ptr<const animation_graph>& graph() const noexcept;
+
+        /** @brief The parameter named @p name, or @ref no_graph_index. */
+        std::size_t find_parameter(std::string_view name) const noexcept;
+
+        /**
+         * @brief Sets parameter @p parameter to @p value (rounded for an int,
+         *        0 or 1 for a bool or trigger). False for an unknown one.
+         */
+        bool set_parameter(std::size_t parameter, float value) noexcept;
+
+        /** @brief The parameter's value, 0 for an unknown one. */
+        float parameter(std::size_t parameter) const noexcept;
+
+        /** @brief @ref set_parameter by name. False for an unknown name. */
+        bool set_float(std::string_view name, float value) noexcept;
+        bool set_int(std::string_view name, int value) noexcept;
+        bool set_bool(std::string_view name, bool value) noexcept;
+
+        /** @brief Sets a trigger, which stays set until a transition consumes it or @ref reset_trigger. */
+        bool set_trigger(std::string_view name) noexcept;
+        bool reset_trigger(std::string_view name) noexcept;
+
+        /** @brief The parameter named @p name, 0 for an unknown one. */
+        float parameter(std::string_view name) const noexcept;
+
+        std::size_t layer_count() const noexcept;
+
+        /** @brief Overrides layer @p layer's weight (clamped to 0..1). False for an unknown layer. */
+        bool set_layer_weight(std::size_t layer, float weight) noexcept;
+
+        /**
+         * @brief Enters state @p state of layer @p layer directly, cross-fading
+         *        over @p fade_seconds (snapping without one). False for an
+         *        unknown layer or state.
+         */
+        bool set_state(std::size_t layer, std::size_t state, float fade_seconds = 0.0f);
+
+        /** @brief Where layer @p layer stands; an empty status for an unknown layer. */
+        graph_layer_status status(std::size_t layer) const noexcept;
+
+        /** @brief The name of the state layer @p layer entered last; empty for an unknown layer. */
+        std::string_view state_name(std::size_t layer) const noexcept;
+
+        /** @brief Moves playback on by @p delta_seconds (negative counts as 0), then takes the transitions due. */
+        void advance(float delta_seconds);
+
+        /**
+         * @brief The transitions the latest @ref advance took, in the order
+         *        it took them (at most one per layer).
+         */
+        std::span<const graph_transition_event> transitions_taken() const noexcept;
+
+        /**
+         * @brief Writes the graph's pose into @p pose, resized to the
+         *        skeleton's joints: the bind pose where no layer reaches.
+         */
+        void evaluate(std::vector<core::math::trs>& pose);
+
+        /**
+         * @brief Writes the morph-target weights the graph gives @p joint
+         *        into @p out, @p rest.size() of them, and returns whether any
+         *        clip it plays drives that joint's weights (when none does,
+         *        @p out is @p rest). @p rest is what the mesh holds where no
+         *        clip drives it (see @ref blend_clip_weights).
+         */
+        bool evaluate_weights(std::size_t joint, std::span<const float> rest, std::vector<float>& out);
+
+    private:
+        // One state fading in, playing or fading out on a layer.
+        struct active_state
+        {
+            std::size_t state{no_graph_index};
+            // Normalised time: 1 per pass of the state's motion.
+            float time{0.0f};
+            float previous_time{0.0f};
+            float weight{1.0f};
+            float target_weight{1.0f};
+            // Weight per second towards target_weight.
+            float fade_rate{0.0f};
+        };
+
+        struct layer_state
+        {
+            std::vector<active_state> active;
+            std::size_t transition{no_graph_index};
+            // The state the running transition left.
+            std::size_t source{no_graph_index};
+            float weight{1.0f};
+            // Per joint, how much the layer reaches it.
+            std::vector<float> mask;
+        };
+
+        // One clip under a layer's active states, where it samples and how much it counts.
+        struct clip_sample
+        {
+            const animation_clip* clip{nullptr};
+            float time{0.0f};
+            float weight{0.0f};
+        };
+
+        float motion_length(std::size_t motion) const;
+        bool motion_loops(std::size_t motion) const;
+        void motion_weights(std::size_t motion, std::vector<float>& out) const;
+        void collect(std::size_t motion, float normalized_time, float weight, std::vector<clip_sample>& out) const;
+        void collect_layer(std::size_t layer, std::vector<clip_sample>& out) const;
+        float state_speed(const graph_state& state) const;
+        bool conditions_hold(const graph_transition& transition) const;
+        const active_state* active_of(const layer_state& layer, std::size_t state) const;
+        bool try_transitions(std::size_t layer, std::size_t from_state, bool any_state);
+        void begin(std::size_t layer, std::size_t state, float fade_seconds, std::size_t transition);
+
+        std::shared_ptr<const animation_graph> m_graph;
+        std::shared_ptr<const skeleton> m_skeleton;
+
+        // Per graph motion, its clip (clip motions only; null when no clip carries the name).
+        std::vector<const animation_clip*> m_motion_clips;
+        std::vector<std::shared_ptr<const animation_clip>> m_clips;
+
+        std::vector<float> m_parameters;
+        std::vector<layer_state> m_layers;
+        std::vector<graph_transition_event> m_taken;
+
+        // Scratch reused across evaluations.
+        std::vector<clip_sample> m_samples;
+        std::vector<core::math::trs> m_layer_pose;
+        std::vector<core::math::trs> m_sample_pose;
+        std::vector<core::math::vec3> m_sum_translation;
+        std::vector<core::math::quat> m_sum_rotation;
+        std::vector<core::math::vec3> m_sum_scale;
+        std::vector<weighted_clip_sample> m_weight_samples;
+        std::vector<float> m_layer_weights;
+    };
+} // namespace runtime::animation
