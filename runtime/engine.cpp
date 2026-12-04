@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -261,6 +262,19 @@ namespace runtime
 #if ALPHA_WITH_AUDIO
         // Long clips stream from disk on the I/O thread too.
         audio->set_io(io.get());
+        // A clip asked for by its source path reads the file the cook wrote
+        // for it, in whatever format its import settings chose.
+        audio->set_path_resolver(
+            [this](const std::filesystem::path& path) -> std::filesystem::path
+            {
+                if (asset_database == nullptr || path.is_absolute())
+                {
+                    return {};
+                }
+                const std::optional<std::string> cooked =
+                    asset_database->cooked_path_of(core::os::generic_path_to_utf8(path.lexically_normal()));
+                return cooked.has_value() ? core::os::utf8_path(*cooked) : std::filesystem::path{};
+            });
 #endif
         // The built-in materials inside @c renderer are deferred
         // until init() because they build shader modules and pipelines
