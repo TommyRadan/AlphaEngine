@@ -3,8 +3,8 @@
 
 /**
  * @file audio.hpp
- * @brief Sound: the @c core::audio mixer, its clips and buses (volume, mute, ducking, snapshots), the audio
- *        settings, and the audio source and listener components.
+ * @brief Sound: the @c core::audio mixer, its clips and buses (volume, mute, effects, ducking, snapshots), the
+ *        audio settings, and the audio source and listener components.
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -22,6 +22,7 @@
 
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
+#include <core/audio/audio_effects.hpp>
 #include <core/audio/audio_settings.hpp>
 #include <core/audio/audio_types.hpp>
 #include <runtime/components/audio_listener_component.hpp>
@@ -34,6 +35,10 @@ namespace alpha
     using core::audio_clip;
     using core::audio_duck_id;
     using core::audio_duck_params;
+    using core::audio_effect;
+    using core::audio_effect_id;
+    using core::audio_effect_params;
+    using core::audio_effect_type;
     using core::audio_play_params;
     using core::audio_settings;
     using core::audio_snapshot;
