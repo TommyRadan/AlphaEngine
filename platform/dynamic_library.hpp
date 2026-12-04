@@ -57,11 +57,24 @@ namespace platform
          */
         void* symbol(const char* name);
 
+        /**
+         * @brief Whether @p address lies in this library's image: its code or
+         *        its data, exported or not (a function, a vtable, a
+         *        @c std::type_info). False when the library is closed.
+         *
+         * What tells the objects a library made apart from the engine's
+         * before it is unloaded: an object whose type information or
+         * virtual table is in the image dies with it.
+         */
+        bool contains(const void* address) const noexcept;
+
         /** @brief The reason the last @ref open or @ref symbol failed; empty when it succeeded. */
         const std::string& last_error() const noexcept;
 
     private:
         void* m_handle{nullptr};
+        // The image's base address, which every address in it maps to.
+        const void* m_base{nullptr};
         std::string m_last_error;
     };
 } // namespace platform
