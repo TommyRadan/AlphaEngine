@@ -174,6 +174,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/view.hpp
     rendering_engine/view_resources.hpp
     runtime/animation/animation_clip.hpp
+    runtime/animation/animation_graph.hpp
+    runtime/animation/graph_instance.hpp
     runtime/animation/skeleton.hpp
     runtime/behavior.hpp
     runtime/component.hpp
