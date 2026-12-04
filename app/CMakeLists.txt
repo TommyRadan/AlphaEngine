@@ -24,6 +24,8 @@ target_sources(alpha_app PRIVATE
     include/alpha/scripting.hpp
     include/alpha/settings.hpp
     include/alpha/ui.hpp
+    linked_module_libraries.cpp
+    linked_module_libraries.hpp
     message_box.cpp
     message_box.hpp
     module_libraries.cpp

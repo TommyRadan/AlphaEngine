@@ -130,8 +130,10 @@ namespace app
          *        names that this executable lacks, with a warning naming it
          *        and the modules the executable has, and starts the project
          *        with its other modules; the tools see what it skipped
-         *        (@c runtime::project_info::skipped_modules). Without it, the
-         *        default, @ref run refuses such a project.
+         *        (@c runtime::project_info::skipped_modules). It skips a game
+         *        module library the project names that is neither linked into
+         *        the executable nor found the same way (app/module_libraries.hpp).
+         *        Without it, the default, @ref run refuses such a project.
          *
          * For an executable that registers tools: an editor opens a game's
          * project to edit its scenes, content and settings whether or not it

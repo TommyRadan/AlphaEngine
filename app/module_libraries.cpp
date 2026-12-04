@@ -15,6 +15,7 @@
 #include <utility>
 
 #include <alpha/version.hpp>
+#include <app/linked_module_libraries.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <runtime/component.hpp>
@@ -180,6 +181,29 @@ namespace app
         }
         loaded.types = added_since(types_before, registered_type_names());
 
+        // The loader hands back a data pointer; the entry point is a function.
+        const auto entry = reinterpret_cast<alpha_game_module_library_entry>( // NOLINT(*-reinterpret-cast)
+            loaded.handle.symbol(runtime::game_module_library_entry_name));
+        if (entry == nullptr)
+        {
+            error =
+                std::string{"is not a game module library: it exports no "} + runtime::game_module_library_entry_name;
+            unload(loaded, true);
+            return false;
+        }
+        if (!adopt(loaded, entry, error))
+        {
+            return false;
+        }
+
+        std::error_code ignored;
+        loaded.write_time = std::filesystem::last_write_time(source, ignored);
+        loaded.file_size = std::filesystem::file_size(source, ignored);
+        return true;
+    }
+
+    bool module_libraries::adopt(library& loaded, alpha_game_module_library_entry entry, std::string& error)
+    {
         const auto refuse = [&](std::string reason)
         {
             error = std::move(reason);
@@ -187,14 +211,6 @@ namespace app
             return false;
         };
 
-        // The loader hands back a data pointer; the entry point is a function.
-        const auto entry = reinterpret_cast<alpha_game_module_library_entry>( // NOLINT(*-reinterpret-cast)
-            loaded.handle.symbol(runtime::game_module_library_entry_name));
-        if (entry == nullptr)
-        {
-            return refuse(std::string{"is not a game module library: it exports no "} +
-                          runtime::game_module_library_entry_name);
-        }
         const alpha_game_module_library* descriptor = entry();
         if (descriptor == nullptr)
         {
@@ -204,7 +220,14 @@ namespace app
         {
             return refuse("is refused: " + reason);
         }
-        loaded.name = descriptor->name != nullptr ? descriptor->name : core::os::path_to_utf8(source.stem());
+        if (descriptor->name != nullptr)
+        {
+            loaded.name = descriptor->name;
+        }
+        else if (loaded.name.empty())
+        {
+            loaded.name = core::os::path_to_utf8(loaded.source.stem());
+        }
 
         const std::vector<std::string> modules_before = m_registry->names();
         const std::vector<std::string> types_before_registration = registered_type_names();
@@ -214,10 +237,6 @@ namespace app
         {
             loaded.types.push_back(std::move(type));
         }
-
-        std::error_code ignored;
-        loaded.write_time = std::filesystem::last_write_time(source, ignored);
-        loaded.file_size = std::filesystem::file_size(source, ignored);
         return true;
     }
 
@@ -268,27 +287,59 @@ namespace app
             remove_copy(file, loaded_from);
             return false;
         }
-
-        std::string module_names;
-        for (const std::string& module : loaded.modules)
-        {
-            module_names += module_names.empty() ? module : ", " + module;
-        }
-        LOG_INF("Module library '%s' loaded from %s: modules [%s], %zu reflected type(s)",
-                loaded.name.c_str(),
-                core::os::path_to_utf8(loaded_from).c_str(),
-                module_names.c_str(),
-                loaded.types.size());
+        log_offered(loaded, "loaded from " + core::os::path_to_utf8(loaded_from));
         m_libraries.push_back(std::move(loaded));
         return true;
     }
 
+    bool module_libraries::link(std::string_view name, alpha_game_module_library_entry entry, std::string& error)
+    {
+        library linked;
+        linked.name = name;
+        if (!adopt(linked, entry, error))
+        {
+            return false;
+        }
+        log_offered(linked, "linked into the executable");
+        m_libraries.push_back(std::move(linked));
+        return true;
+    }
+
+    void module_libraries::log_offered(const library& offered, const std::string& origin)
+    {
+        std::string module_names;
+        for (const std::string& module : offered.modules)
+        {
+            module_names += module_names.empty() ? module : ", " + module;
+        }
+        LOG_INF("Module library '%s' %s: modules [%s], %zu reflected type(s)",
+                offered.name.c_str(),
+                origin.c_str(),
+                module_names.c_str(),
+                offered.types.size());
+    }
+
     bool module_libraries::load_project(const project& value,
                                         const std::filesystem::path& executable_directory,
-                                        std::string& error)
+                                        std::string& error,
+                                        bool skip_missing)
     {
         for (const std::string& name : value.module_libraries)
         {
+            // A library linked into the executable (the static engine) is
+            // found by its name, not loaded.
+            if (const alpha_game_module_library_entry linked = linked_module_library(name); linked != nullptr)
+            {
+                if (std::string reason; !link(name, linked, reason))
+                {
+                    error = "module library '";
+                    error += name;
+                    error += "' (linked into the executable) ";
+                    error += reason;
+                    return false;
+                }
+                continue;
+            }
             const std::vector<std::filesystem::path> candidates =
                 module_library_candidates(value, name, executable_directory);
             const auto found = std::find_if(candidates.begin(),
@@ -308,6 +359,13 @@ namespace app
                         tried += ", ";
                     }
                     tried += core::os::path_to_utf8(candidate);
+                }
+                if (skip_missing)
+                {
+                    LOG_WRN("Module library '%s' not found (looked for %s), which this executable skips",
+                            name.c_str(),
+                            tried.c_str());
+                    continue;
                 }
                 error = "module library '";
                 error += name;
@@ -376,6 +434,13 @@ namespace app
             return false;
         }
         library& old = m_libraries[index];
+        // A library linked into the executable has no file to load again,
+        // and its code is the executable's.
+        if (!old.handle.is_open())
+        {
+            error = "it is linked into the executable";
+            return false;
+        }
         const std::string name = old.name;
         const std::filesystem::path source = old.source;
         const std::filesystem::path old_file = old.file;
@@ -479,7 +544,11 @@ namespace app
             m_reload_requested = false;
             for (std::size_t i = 0; i < m_libraries.size(); ++i)
             {
-                due.push_back(i);
+                // Libraries linked into the executable are not reloaded.
+                if (m_libraries[i].handle.is_open())
+                {
+                    due.push_back(i);
+                }
             }
         }
         else
@@ -494,6 +563,10 @@ namespace app
             for (std::size_t i = 0; i < m_libraries.size(); ++i)
             {
                 const library& candidate = m_libraries[i];
+                if (!candidate.handle.is_open())
+                {
+                    continue;
+                }
                 const std::string key = core::os::path_to_utf8(candidate.source);
                 std::error_code failure;
                 const std::filesystem::file_time_type write_time =
