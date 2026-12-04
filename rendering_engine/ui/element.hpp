@@ -48,6 +48,15 @@ namespace rendering_engine::ui
         ui_element_data capture();
 
         /**
+         * @brief Brings what the element draws up to date with what it
+         *        depends on outside itself, advancing @ref revision when
+         *        that changed: a label re-lays out its text when its font's
+         *        fallback chain changed. The render extraction calls it
+         *        before it compares revisions.
+         */
+        virtual void refresh() {}
+
+        /**
          * @brief Clips the element to @p clip, a rect placed in the drawable
          *        like a top-level element (see @ref layout_rect::as_clip;
          *        its rotation is ignored). Pixels outside it are not drawn,

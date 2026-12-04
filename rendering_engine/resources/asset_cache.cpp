@@ -976,9 +976,13 @@ namespace rendering_engine
                         error.what());
             }
         }
-        for (const std::shared_ptr<font_asset>& fallback : fallbacks)
+        // A font of the chain falls back to the fonts after it, so the
+        // chain points one way and holds no cycle, and a label set in one
+        // of them still draws what the others have.
+        for (std::size_t index = 0; index < fallbacks.size(); ++index)
         {
-            fallback->set_fallbacks({});
+            fallbacks[index]->set_fallbacks(
+                {fallbacks.begin() + static_cast<std::ptrdiff_t>(index) + 1, fallbacks.end()});
         }
         std::unique_lock lock{m_mutex};
         for (const auto& [key, entry] : m_fonts)

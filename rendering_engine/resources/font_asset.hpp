@@ -107,7 +107,10 @@ namespace rendering_engine
          * @brief The faces text set in this font falls back to, in order,
          *        for a codepoint this face has no glyph for (see
          *        assets/text_shaping.hpp); a fallback's own fallbacks are not
-         *        followed. Text laid out from then on uses them.
+         *        followed. A label set in the font lays its text out again
+         *        with them (@c ui::label::refresh). The font holds them, so
+         *        a fallback that holds this font back makes a cycle that is
+         *        never freed: a chain points one way.
          */
         void set_fallbacks(std::vector<std::shared_ptr<font_asset>> fallbacks);
 
@@ -115,6 +118,12 @@ namespace rendering_engine
         const std::vector<std::shared_ptr<font_asset>>& fallbacks() const noexcept
         {
             return m_fallbacks;
+        }
+
+        /** @brief Moves with every @ref set_fallbacks, so text laid out with the old chain knows to lay out again. */
+        std::uint64_t fallback_revision() const noexcept
+        {
+            return m_fallback_revision;
         }
 
         /**
@@ -155,6 +164,7 @@ namespace rendering_engine
         // again, they answer null without another rasterization.
         std::unordered_set<std::uint32_t> m_missing;
         std::vector<std::shared_ptr<font_asset>> m_fallbacks;
+        std::uint64_t m_fallback_revision{0};
         std::unordered_map<std::uint64_t, float> m_kerning;
         bool m_reported_full{false};
     };
