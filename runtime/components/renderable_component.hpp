@@ -91,6 +91,12 @@ namespace runtime
          */
         void extract(const node& owner);
 
+        /** @brief The material this component keeps alive with its source, or @c nullptr. */
+        const std::shared_ptr<rendering_engine::material>& owned_material() const noexcept
+        {
+            return m_material;
+        }
+
         /** @brief The owned source, or @c nullptr for an empty component. */
         rendering_engine::mesh_source* get() const noexcept
         {

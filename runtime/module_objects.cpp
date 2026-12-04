@@ -4,7 +4,9 @@
 #include <runtime/module_objects.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string_view>
 #include <typeindex>
@@ -44,6 +46,37 @@ namespace runtime
                 layout += ';';
             }
             return layout;
+        }
+
+        /**
+         * The address of the virtual table of @p shared's control block, the
+         * code that releases what it owns, or @c nullptr for a pointer
+         * without one. A control block is made by the code that made the
+         * @c std::shared_ptr: @c std::make_shared, or the conversion of a
+         * @c std::unique_ptr, inlined into whichever binary calls it.
+         * libstdc++, libc++ and the MSVC standard library each lay a
+         * @c std::shared_ptr out as the stored pointer followed by a pointer
+         * to its polymorphic control block.
+         */
+        template<typename T>
+        const void* control_block_code(const std::shared_ptr<T>& shared) noexcept
+        {
+            static_assert(sizeof(std::shared_ptr<T>) == 2 * sizeof(void*),
+                          "a std::shared_ptr is a stored pointer and a control block pointer");
+            std::array<const void*, 2> words{};
+            // Copies the pointer's representation into words of its own.
+            // NOLINTNEXTLINE(bugprone-undefined-memory-manipulation,bugprone-multi-level-implicit-pointer-conversion)
+            std::memcpy(words.data(), static_cast<const void*>(&shared), sizeof(words));
+            const void* block = words[1];
+            if (block == nullptr)
+            {
+                return nullptr;
+            }
+            const void* table = nullptr;
+            // The control block's first word, its virtual table pointer.
+            // NOLINTNEXTLINE(bugprone-multi-level-implicit-pointer-conversion)
+            std::memcpy(&table, block, sizeof(table));
+            return table;
         }
 
         std::string label_of(const node& owner)
@@ -293,6 +326,12 @@ namespace runtime
                         left.push_back("the material of node '" + label_of(owner) + "' (" + typeid(*material).name() +
                                        ")");
                     }
+                    const void* releases = control_block_code(mesh.owned_material());
+                    if (releases != nullptr && in_image(releases))
+                    {
+                        left.push_back("the material of node '" + label_of(owner) +
+                                       "' (a shared pointer its code made)");
+                    }
                 });
             current.each<renderable_component>(
                 [&](node& owner, renderable_component& renderable)
@@ -302,6 +341,12 @@ namespace runtime
                     {
                         left.push_back("the mesh source of node '" + label_of(owner) + "' (" + typeid(*source).name() +
                                        ")");
+                    }
+                    const void* releases = control_block_code(renderable.owned_material());
+                    if (releases != nullptr && in_image(releases))
+                    {
+                        left.push_back("the material of node '" + label_of(owner) +
+                                       "' (a shared pointer its code made)");
                     }
                 });
         }

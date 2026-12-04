@@ -100,7 +100,13 @@ namespace runtime
      * - the scheduler's systems (@c runtime::scheduler::visit_code);
      * - the renderer's passes;
      * - the material of each mesh component and the mesh source of each
-     *   renderable component in the scenes.
+     *   renderable component in the scenes;
+     * - the control block of the shared material each mesh and renderable
+     *   component keeps, by the address of its virtual table: a
+     *   @c std::shared_ptr made in the image's code (@c std::make_shared,
+     *   or from a @c std::unique_ptr) is released by that code, whatever
+     *   type it points to, so a module takes shared materials from the
+     *   engine (@c rendering_engine::material_library::create_shared_material).
      *
      * Not looked into, and the module's to give back with the objects that
      * hold it: a completion handed to the asset cache or the I/O thread, a
