@@ -6,9 +6,11 @@
 #include <stb_truetype.hpp>
 
 #include <assets/sdf_font.hpp>
+
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <hb.h>
 
 #include <cmath>
 #include <cstddef>
@@ -25,8 +27,28 @@ namespace
 
 struct assets::sdf_font::face
 {
+    face() = default;
+    face(const face&) = delete;
+    face& operator=(const face&) = delete;
+    face(face&&) = delete;
+    face& operator=(face&&) = delete;
+
+    ~face()
+    {
+        // HarfBuzz reads the bytes in place, so its objects go first.
+        hb_font_destroy(font);
+        hb_face_destroy(shaper_face);
+        hb_blob_destroy(blob);
+    }
+
     std::vector<unsigned char> bytes;
     stbtt_fontinfo info{};
+    hb_blob_t* blob{nullptr};
+    hb_face_t* shaper_face{nullptr};
+    hb_font_t* font{nullptr};
+    // Pixels at the base size per font unit, HarfBuzz's scale being the
+    // face's units per em.
+    float units_to_pixels{0.0f};
 };
 
 assets::sdf_font::sdf_font(const std::string& filename, float base_size, float spread)
@@ -69,6 +91,18 @@ assets::sdf_font::sdf_font(const std::string& filename, float base_size, float s
     }
 
     m_scale = stbtt_ScaleForPixelHeight(&m_face->info, base_size);
+
+    // HarfBuzz shapes with the same bytes, at its default scale of one
+    // unit per font unit, which m_scale turns into pixels.
+    m_face->blob = hb_blob_create(reinterpret_cast<const char*>(m_face->bytes.data()),
+                                  static_cast<unsigned int>(m_face->bytes.size()),
+                                  HB_MEMORY_MODE_READONLY,
+                                  nullptr,
+                                  nullptr);
+    m_face->shaper_face = hb_face_create(m_face->blob, 0);
+    m_face->font = hb_font_create(m_face->shaper_face);
+    m_face->units_to_pixels = m_scale;
+    m_em_size = static_cast<float>(hb_face_get_upem(m_face->shaper_face)) * m_scale;
     int ascent = 0;
     int descent = 0;
     int line_gap = 0;
@@ -92,18 +126,78 @@ bool assets::sdf_font::has_glyph(char32_t codepoint) const
     return codepoint <= 0x10FFFF && stbtt_FindGlyphIndex(&m_face->info, static_cast<int>(codepoint)) != 0;
 }
 
+std::uint32_t assets::sdf_font::glyph_index(char32_t codepoint) const
+{
+    if (codepoint > 0x10FFFF)
+    {
+        return 0;
+    }
+    return static_cast<std::uint32_t>(stbtt_FindGlyphIndex(&m_face->info, static_cast<int>(codepoint)));
+}
+
 std::optional<assets::sdf_glyph> assets::sdf_font::rasterize(char32_t codepoint) const
 {
-    if (!has_glyph(codepoint))
+    const std::uint32_t index = glyph_index(codepoint);
+    if (index == 0)
     {
         return std::nullopt;
     }
-    const int glyph_index = stbtt_FindGlyphIndex(&m_face->info, static_cast<int>(codepoint));
+    return rasterize_glyph(index);
+}
+
+std::vector<assets::sdf_shaped_glyph> assets::sdf_font::shape(
+    const std::u32string& text, std::size_t begin, std::size_t end, bool right_to_left, std::uint32_t script) const
+{
+    std::vector<sdf_shaped_glyph> out;
+    if (begin >= end || end > text.size())
+    {
+        return out;
+    }
+    hb_buffer_t* buffer = hb_buffer_create();
+    hb_buffer_add_utf32(buffer,
+                        reinterpret_cast<const std::uint32_t*>(text.data()),
+                        static_cast<int>(text.size()),
+                        static_cast<unsigned int>(begin),
+                        static_cast<int>(end - begin));
+    hb_buffer_set_direction(buffer, right_to_left ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+    if (script != 0)
+    {
+        hb_buffer_set_script(buffer, static_cast<hb_script_t>(script));
+    }
+    hb_buffer_guess_segment_properties(buffer);
+    hb_shape(m_face->font, buffer, nullptr, 0);
+
+    unsigned int count = 0;
+    const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer, &count);
+    const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer, &count);
+    out.reserve(count);
+    const float scale = m_face->units_to_pixels;
+    for (unsigned int index = 0; index < count; ++index)
+    {
+        sdf_shaped_glyph glyph{};
+        glyph.glyph = infos[index].codepoint;
+        glyph.cluster = infos[index].cluster;
+        glyph.advance = static_cast<float>(positions[index].x_advance) * scale;
+        // HarfBuzz's y grows up; the UI's grows down.
+        glyph.offset = core::math::vec2{static_cast<float>(positions[index].x_offset) * scale,
+                                        -static_cast<float>(positions[index].y_offset) * scale};
+        out.push_back(glyph);
+    }
+    hb_buffer_destroy(buffer);
+    return out;
+}
+
+std::optional<assets::sdf_glyph> assets::sdf_font::rasterize_glyph(std::uint32_t index) const
+{
+    if (index == 0 || index >= static_cast<std::uint32_t>(m_face->info.numGlyphs))
+    {
+        return std::nullopt;
+    }
 
     sdf_glyph glyph{};
     int advance = 0;
     int left_side_bearing = 0;
-    stbtt_GetGlyphHMetrics(&m_face->info, glyph_index, &advance, &left_side_bearing);
+    stbtt_GetGlyphHMetrics(&m_face->info, static_cast<int>(index), &advance, &left_side_bearing);
     glyph.metrics.advance = static_cast<float>(advance) * m_scale;
 
     // The padding is the spread rounded up to whole texels, and a texel
@@ -117,7 +211,7 @@ std::optional<assets::sdf_glyph> assets::sdf_font::rasterize(char32_t codepoint)
     int y_offset = 0;
     unsigned char* field = stbtt_GetGlyphSDF(&m_face->info,
                                              m_scale,
-                                             glyph_index,
+                                             static_cast<int>(index),
                                              padding,
                                              on_edge_value,
                                              pixel_dist_scale,
@@ -157,6 +251,11 @@ float assets::sdf_font::kerning(char32_t left, char32_t right) const
 float assets::sdf_font::base_size() const noexcept
 {
     return m_base_size;
+}
+
+float assets::sdf_font::em_size() const noexcept
+{
+    return m_em_size;
 }
 
 float assets::sdf_font::spread() const noexcept
