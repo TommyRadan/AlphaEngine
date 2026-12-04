@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -145,6 +146,49 @@ TEST_CASE("audio encode: resampling keeps the length in time and the tone")
     CHECK(assets::resample_audio(source, 44100).samples == source.samples);
 }
 
+TEST_CASE("audio encode: a resampled constant keeps its level up to both ends, at any ratio")
+{
+    for (const std::uint32_t rate : {32000u, 44100u, 96000u})
+    {
+        CAPTURE(rate);
+        assets::pcm_audio constant;
+        constant.channels = 1;
+        constant.sample_rate = rate;
+        constant.samples.assign(rate / 10, 0.5f);
+        const assets::pcm_audio resampled = assets::resample_audio(constant, 48000);
+        REQUIRE(resampled.frames() == 4800);
+        for (std::size_t frame = 0; frame < resampled.frames(); ++frame)
+        {
+            CAPTURE(frame);
+            REQUIRE(resampled.samples[frame] == doctest::Approx(0.5f).epsilon(1e-4));
+        }
+    }
+}
+
+TEST_CASE("audio encode: a loop resampled as one has no step at its seam")
+{
+    // 441 whole cycles in a second at 44.1 kHz: a seamless loop.
+    const assets::pcm_audio source = sine(441.0, 44100, 1, 1.0);
+    const assets::pcm_audio resampled = assets::resample_audio(source, 48000, true);
+    REQUIRE(resampled.frames() == 48000);
+    // Every frame, the first and last included, is the sine at 48 kHz.
+    for (const std::size_t frame :
+         {std::size_t{0}, std::size_t{1}, std::size_t{24000}, std::size_t{47998}, std::size_t{47999}})
+    {
+        CAPTURE(frame);
+        const double expected =
+            0.5 * std::sin(2.0 * static_cast<double>(core::math::pi) * 441.0 * static_cast<double>(frame) / 48000.0);
+        CHECK(resampled.samples[frame] == doctest::Approx(expected).epsilon(0.001).scale(1.0));
+    }
+    // The step across the seam is no larger than any step within the loop.
+    float largest = 0.0f;
+    for (std::size_t frame = 1; frame < resampled.frames(); ++frame)
+    {
+        largest = std::max(largest, std::abs(resampled.samples[frame] - resampled.samples[frame - 1]));
+    }
+    CHECK(std::abs(resampled.samples.front() - resampled.samples.back()) <= largest * 1.001f);
+}
+
 TEST_CASE("audio encode: Vorbis and Opus round-trip through core's decoder with their length and tone")
 {
     const assets::pcm_audio source = sine(441.0, 44100, 2, 1.0);
@@ -165,7 +209,7 @@ TEST_CASE("audio encode: Vorbis and Opus round-trip through core's decoder with 
     CHECK(rising_crossings(*vorbis_decoded, 0) == doctest::Approx(441).epsilon(0.02));
     CHECK(rms(*vorbis_decoded, 1) / rms(*vorbis_decoded, 0) == doctest::Approx(0.5f).epsilon(0.05));
 
-    const std::vector<std::byte> opus = assets::encode_ogg_opus(source, 96000, error);
+    const std::vector<std::byte> opus = assets::encode_ogg_opus(source, 96000, false, error);
     REQUIRE_FALSE(opus.empty());
     const std::optional<core::ogg_audio_info> opus_info =
         core::read_ogg_audio_info(opus.data(), opus.size(), opus.data(), opus.size());
@@ -182,7 +226,7 @@ TEST_CASE("audio encode: Vorbis and Opus round-trip through core's decoder with 
     CHECK(opus.size() * 10 < source.samples.size() * 2);
 
     // The same samples encode to the same bytes.
-    CHECK(assets::encode_ogg_opus(source, 96000, error) == opus);
+    CHECK(assets::encode_ogg_opus(source, 96000, false, error) == opus);
     CHECK(assets::encode_ogg_vorbis(source, 0.4f, error) == vorbis);
 }
 

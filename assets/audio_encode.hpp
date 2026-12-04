@@ -49,8 +49,13 @@ namespace assets
      * @brief @p audio at @p sample_rate, through a windowed-sinc filter that
      *        also removes what lies above the lower rate's Nyquist frequency.
      *        @p audio itself when the rates match.
+     * @param loop Whether @p audio plays as a loop: the filter takes the
+     *        samples past either end from the other, so the seam stays as
+     *        smooth as the audio across it. Otherwise it leaves them out and
+     *        weighs the samples it has to a sum of 1, so the ends keep their
+     *        level.
      */
-    pcm_audio resample_audio(const pcm_audio& audio, std::uint32_t sample_rate);
+    pcm_audio resample_audio(const pcm_audio& audio, std::uint32_t sample_rate, bool loop = false);
 
     /**
      * @brief Encodes @p audio as Ogg Vorbis at its own rate, with variable
@@ -63,12 +68,14 @@ namespace assets
 
     /**
      * @brief Encodes @p audio as Ogg Opus at @p bitrate bits per second,
-     *        resampled to 48 kHz first (Opus's rate), in 20 ms frames, with
+     *        resampled to 48 kHz first (Opus's rate; as a loop with @p loop,
+     *        see @ref resample_audio), in 20 ms frames, with
      *        the encoder's look-ahead as its pre-skip and the last page's
      *        granule position trimming the end, so it decodes to exactly the
      *        frames given (at 48 kHz).
      * @param error Receives a one-line reason when nothing is written.
      * @return The file's bytes; empty on failure.
      */
-    std::vector<std::byte> encode_ogg_opus(const pcm_audio& audio, std::uint32_t bitrate, std::string& error);
+    std::vector<std::byte>
+    encode_ogg_opus(const pcm_audio& audio, std::uint32_t bitrate, bool loop, std::string& error);
 } // namespace assets

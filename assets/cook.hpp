@@ -25,7 +25,9 @@
  *   @c "opus" encoded to that format (assets/audio_encode.hpp):
  *   @c cooked/<guid>.ogg, Ogg Vorbis at the meta's @c quality (-0.1 to 1,
  *   0.4 by default) and the source's rate, or @c cooked/<guid>.opus, Ogg
- *   Opus at the meta's @c bitrate (kbit/s, 96 by default), from a WAV or
+ *   Opus at the meta's @c bitrate (kbit/s, 96 by default; resampled to
+ *   48 kHz as a loop when @c loop is true, so a seamless loop stays
+ *   seamless), from a WAV or
  *   Ogg source, mono or stereo; with @c "source", the default, or in a
  *   build without the engine's audio, it is copied as it is. The engine's
  *   mixer reads the cooked file for the source's path and streams a long
