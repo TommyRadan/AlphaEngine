@@ -411,7 +411,8 @@ function component:valid() end
 -- A mesh component also has morph_target_count(), morph_target(name), morph_weight(target) and
 -- set_morph_weight(target, weight); an animator set_graph(path), has_graph(), set_float(name, v),
 -- set_int(name, v), set_bool(name, v), set_trigger(name), reset_trigger(name), parameter(name),
--- state(layer), set_state(name, layer, fade), layer_weight(layer) and set_layer_weight(layer, w); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
+-- state(layer), set_state(name, layer, fade), layer_weight(layer), set_layer_weight(layer, w),
+-- set_root_motion(target, mode) and root_motion(); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
 -- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
 -- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a joint
 -- position() and is_simulated(); a navigation agent set_destination(v), stop(), destination() (nil
@@ -480,6 +481,16 @@ function animator:layer_weight(layer) end
 ---@param layer integer|string?
 ---@param weight number
 function animator:set_layer_weight(layer, weight) end
+--- Hands the graph's root motion to target (the node the model hangs under) each fixed step: moving
+--- its transform ("transform", the default) or walking its character controller ("character_controller");
+--- nil stops.
+---@param target node?
+---@param mode "transform"|"character_controller"|"none"?
+function animator:set_root_motion(target, mode) end
+--- The latest step's root motion in the target's local frame: how far it moved and turned.
+---@return vec3 translation
+---@return quat rotation
+function animator:root_motion() end
 
 ---@class light
 ---@field kind "ambient"|"directional"|"point"|"spot" read only
