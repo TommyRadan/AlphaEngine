@@ -27,6 +27,8 @@ target_sources(alpha_assets PRIVATE
     ktx2_layout.hpp
     ktx2_writer.cpp
     ktx2_writer.hpp
+    lightmap_uv.cpp
+    lightmap_uv.hpp
     mesh_data.cpp
     mesh_data.hpp
     mesh_generators.cpp

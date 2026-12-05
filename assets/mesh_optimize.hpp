@@ -37,8 +37,9 @@ namespace assets
      *        triangles for the post-transform vertex cache and then against
      *        overdraw, and its vertices into the order the triangles first
      *        use them, so vertex fetches run forward through memory. The
-     *        morph targets' offsets (@ref mesh_data::morph_targets) move with
-     *        the vertices they belong to.
+     *        morph targets' offsets (@ref mesh_data::morph_targets) and the
+     *        lightmap UVs (@ref mesh_data::lightmap_uvs) move with the
+     *        vertices they belong to.
      *
      * Indexed triangle geometry whose records lead with a @c vec3 position
      * (every named @ref vertex_format) only; anything else, and geometry

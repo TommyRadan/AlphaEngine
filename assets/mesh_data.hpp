@@ -21,6 +21,7 @@
 #include <assets/vertex.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
+#include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 
 namespace assets
@@ -129,6 +130,13 @@ namespace assets
         // its skinned twin) is morphed when drawn; see
         // assets/morph_targets.hpp.
         std::vector<morph_target> morph_targets;
+
+        // The geometry's lightmap UVs, one per vertex in vertex order, or
+        // empty for geometry without them: a second set of UVs, in [0, 1],
+        // that gives every triangle its own place in a lightmap, no two
+        // overlapping (assets/lightmap_uv.hpp). Kept beside the records
+        // rather than in them, so every vertex format can carry them.
+        std::vector<core::math::vec2> lightmap_uvs;
 
         /**
          * @brief Bounds of the positions in @ref vertex_bytes, reading a

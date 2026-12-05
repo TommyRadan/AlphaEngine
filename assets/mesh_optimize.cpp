@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <vector>
 
+#include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 
 #include <meshoptimizer.h>
@@ -32,18 +33,19 @@ namespace assets
             return reinterpret_cast<const float*>(mesh.vertex_bytes.data());
         }
 
-        // Moves a morph-target channel's offsets to where @p remap moved
-        // their vertices, dropping those of vertices no triangle uses, as
-        // the vertex records were; an empty channel stays empty.
-        void remap_channel(std::vector<core::math::vec3>& channel, const std::vector<uint32_t>& remap, std::size_t used)
+        // Moves a per-vertex channel (a morph target's offsets, the lightmap
+        // UVs) to where @p remap moved its vertices, dropping those of
+        // vertices no triangle uses, as the vertex records were; an empty
+        // channel stays empty.
+        template<typename Value>
+        void remap_channel(std::vector<Value>& channel, const std::vector<uint32_t>& remap, std::size_t used)
         {
             if (channel.empty())
             {
                 return;
             }
-            std::vector<core::math::vec3> reordered(used);
-            meshopt_remapVertexBuffer(
-                reordered.data(), channel.data(), channel.size(), sizeof(core::math::vec3), remap.data());
+            std::vector<Value> reordered(used);
+            meshopt_remapVertexBuffer(reordered.data(), channel.data(), channel.size(), sizeof(Value), remap.data());
             channel = std::move(reordered);
         }
     } // namespace
@@ -83,6 +85,7 @@ namespace assets
             remap_channel(target.normals, remap, used);
             remap_channel(target.tangents, remap, used);
         }
+        remap_channel(mesh.lightmap_uvs, remap, used);
         return true;
     }
 
