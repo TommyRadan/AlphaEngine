@@ -27,6 +27,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 #include <core/export.hpp>
 #include <runtime/scheduler.hpp>
@@ -120,11 +121,20 @@ namespace runtime
         void init(const engine_services& services);
 
         /**
-         * @brief Detaches every scripted behaviour still alive from its
-         *        script, then closes the Lua state. Scripted behaviours
-         *        outliving the host do nothing from then on.
+         * @brief Detaches every scripted behaviour, and everything else
+         *        running a script (a behaviour tree's Lua leaves), still alive
+         *        from its script, then closes the Lua state. What outlives the
+         *        host does nothing from then on.
          */
         void quit();
+
+        /**
+         * @brief Loads the script at @p path again and re-binds what runs it,
+         *        as hot reload does when its file changes (a tool's reload,
+         *        say); false when no script of that path is loaded, or it does
+         *        not load (logged; the version loaded keeps running).
+         */
+        bool reload(std::string_view path);
 
         /** @brief The Lua side, or @c nullptr outside @ref init / @ref quit. */
         state* get_state() noexcept;

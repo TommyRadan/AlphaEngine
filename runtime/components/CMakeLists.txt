@@ -6,6 +6,8 @@ target_sources(alpha_world PRIVATE
     animator_component.hpp
     behavior_component.cpp
     behavior_component.hpp
+    behavior_tree_component.cpp
+    behavior_tree_component.hpp
     camera_component.cpp
     camera_component.hpp
     component_types.cpp

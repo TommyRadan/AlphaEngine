@@ -22,6 +22,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     app/linked_module_libraries.hpp
     app/project.hpp
     assets/asset_database.hpp
+    assets/behavior_tree.hpp
     assets/color.hpp
     assets/gltf_importer.hpp
     assets/glyph_cache.hpp
@@ -182,6 +183,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/ui_proxy.hpp
     rendering_engine/view.hpp
     rendering_engine/view_resources.hpp
+    runtime/ai/behavior_tree.hpp
+    runtime/ai/blackboard.hpp
     runtime/animation/animation_clip.hpp
     runtime/animation/animation_graph.hpp
     runtime/animation/graph_instance.hpp
@@ -193,6 +196,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/audio_reverb_zone_component.hpp
     runtime/components/audio_source_component.hpp
     runtime/components/behavior_component.hpp
+    runtime/components/behavior_tree_component.hpp
     runtime/components/camera_component.hpp
     runtime/components/decal_component.hpp
     runtime/components/character_controller_component.hpp

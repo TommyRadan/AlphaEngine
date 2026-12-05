@@ -702,14 +702,14 @@ bool runtime::script_host::state::load(scripting::script_class& script)
     return true;
 }
 
-void runtime::script_host::state::reload(scripting::script_class& script)
+bool runtime::script_host::state::reload(scripting::script_class& script)
 {
     const std::vector<scripting::script_property> previous = script.properties;
     if (!load(script))
     {
         LOG_WRN("script '%s' changed but did not reload; the version already loaded keeps running",
                 script.path.c_str());
-        return;
+        return false;
     }
     // A copy: a hook run while re-binding may end a behaviour.
     const std::vector<lua_behavior*> bound = script.behaviors;
@@ -720,7 +720,17 @@ void runtime::script_host::state::reload(scripting::script_class& script)
             rebind(*behavior, previous);
         }
     }
+    // A copy too: a user may go while another re-binds.
+    const std::vector<scripting::script_user*> users = script.users;
+    for (scripting::script_user* user : users)
+    {
+        if (std::find(script.users.begin(), script.users.end(), user) != script.users.end())
+        {
+            user->rebind(previous);
+        }
+    }
     LOG_INF("Reloaded script '%s' (%zu behaviour(s))", script.path.c_str(), script.behaviors.size());
+    return true;
 }
 
 sol::table runtime::script_host::state::make_self(const scripting::script_class& script)
@@ -786,6 +796,15 @@ bool runtime::script_host::state::call_function(const sol::object& function,
                                                 std::string& error,
                                                 sol::object* result)
 {
+    return call_function(
+        function, args, error, result != nullptr ? std::span<sol::object>{result, 1} : std::span<sol::object>{});
+}
+
+bool runtime::script_host::state::call_function(const sol::object& function,
+                                                std::span<const sol::object> args,
+                                                std::string& error,
+                                                std::span<sol::object> results)
+{
     PROFILE_SCOPE("lua listener");
     lua_State* raw = lua.lua_state();
     const int top = lua_gettop(raw);
@@ -798,7 +817,7 @@ bool runtime::script_host::state::call_function(const sol::object& function,
     int status = LUA_OK;
     {
         const scripting::budget_scope armed{budget};
-        status = lua_pcall(raw, static_cast<int>(args.size()), result != nullptr ? 1 : 0, top + 1);
+        status = lua_pcall(raw, static_cast<int>(args.size()), static_cast<int>(results.size()), top + 1);
     }
     if (status == LUA_ERRMEM)
     {
@@ -809,9 +828,13 @@ bool runtime::script_host::state::call_function(const sol::object& function,
         const char* message = lua_tostring(raw, -1);
         error = message != nullptr ? message : "(no message)";
     }
-    else if (result != nullptr)
+    else
     {
-        *result = sol::object{raw, -1};
+        const int count = static_cast<int>(results.size());
+        for (int index = 0; index < count; ++index)
+        {
+            results[static_cast<std::size_t>(index)] = sol::object{raw, index - count};
+        }
     }
     lua_settop(raw, top);
     if (status == LUA_ERRMEM)
@@ -1054,6 +1077,7 @@ void runtime::script_host::init(const engine_services& services)
     scripting::bind_render(*m_state);
     scripting::bind_renderables(*m_state);
     scripting::bind_saves(*m_state);
+    scripting::bind_ai(*m_state);
 
     // Runs while paused too: a pause menu may load a level.
     m_scene_loads = systems.add(
@@ -1164,12 +1188,31 @@ void runtime::script_host::quit()
             state::detach(*behavior);
         }
         script->behaviors.clear();
+        for (scripting::script_user* user : script->users)
+        {
+            user->detach();
+        }
+        script->users.clear();
     }
     m_state->listeners.clear();
     m_state->widgets.clear();
     m_state->model_spawns.clear();
     m_state->scene_loads.clear();
     m_state.reset();
+}
+
+bool runtime::script_host::reload(std::string_view path)
+{
+    if (!m_state)
+    {
+        return false;
+    }
+    const auto it = m_state->scripts.find(path);
+    if (it == m_state->scripts.end())
+    {
+        return false;
+    }
+    return m_state->reload(*it->second);
 }
 
 runtime::script_host::state* runtime::script_host::get_state() noexcept
