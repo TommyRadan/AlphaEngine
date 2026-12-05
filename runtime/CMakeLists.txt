@@ -47,6 +47,8 @@ target_sources(alpha_world PRIVATE
     tool.hpp
     ui_instance.cpp
     ui_instance.hpp
+    world_streaming.cpp
+    world_streaming.hpp
 )
 
 add_subdirectory(ai)

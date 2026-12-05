@@ -87,6 +87,7 @@ namespace runtime
     struct save_games;
     struct script_host;
     class localization;
+    class world_streamer;
 } // namespace runtime
 namespace runtime::physics
 {
@@ -301,6 +302,9 @@ namespace runtime
         // The game's string tables and the locale shown; its labels with a
         // text key follow a change of locale in every scene above.
         std::unique_ptr<runtime::localization> localization;
+        // The streamed world: its cells load and unload as additive scenes
+        // above around the streaming sources (runtime/world_streaming.hpp).
+        std::unique_ptr<runtime::world_streamer> world;
 
     private:
         // Adds the engine's own systems (see tick) to the scheduler.
