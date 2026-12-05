@@ -19,11 +19,8 @@
  * place of capturing it.
  *
  * **The file** (a @c .probe.ktx2 asset, which the cook checks and ships as
- * it is): a KTX2 container of one 2D texture of
- * @c VK_FORMAT_R16G16B16A16_SFLOAT with the capture's levels, no
- * supercompression and a basic data format descriptor naming four signed
- * float channels, the levels stored smallest first, as the format
- * recommends. The same capture writes the same bytes.
+ * it is) is a @ref half_float_texture's KTX2 file
+ * (assets/half_float_texture.hpp), whose codec a capture shares.
  */
 
 #pragma once
@@ -36,61 +33,42 @@
 #include <string>
 #include <vector>
 
+#include <assets/half_float_texture.hpp>
 #include <core/export.hpp>
 
 namespace assets
 {
     /** @brief The bytes of one texel of a capture: four half floats. */
-    inline constexpr std::uint32_t reflection_capture_texel_bytes = 8;
+    inline constexpr std::uint32_t reflection_capture_texel_bytes = half_float_texel_bytes;
 
-    /** @brief One level of a capture: @ref size texels square, RGBA16F, row by row. */
-    struct reflection_capture_level
-    {
-        std::uint32_t size{0};
-        /** @brief Four half floats per texel, @ref size squared texels. */
-        std::vector<std::uint16_t> texels;
-    };
+    /** @brief One level of a capture: @ref half_float_level::size texels square, RGBA16F, row by row. */
+    using reflection_capture_level = half_float_level;
 
     /** @brief A probe's baked capture: its prefiltered levels, the sharpest first. */
-    struct reflection_capture
+    using reflection_capture = half_float_texture;
+
+    /** @brief Whether @p capture is whole; see @ref valid_half_float_texture. */
+    inline bool valid_reflection_capture(const reflection_capture& capture, std::string& error)
     {
-        std::vector<reflection_capture_level> levels;
-
-        /** @brief The texels across the first level, 0 for an empty capture. */
-        std::uint32_t resolution() const noexcept
-        {
-            return levels.empty() ? 0 : levels.front().size;
-        }
-
-        /**
-         * @brief The level an atlas of @p mips levels, the first
-         *        @p resolution texels across, takes as its first: the one of
-         *        that size with at least @p mips levels from it on, or none.
-         */
-        ALPHA_API std::optional<std::size_t> base_level_for(std::uint32_t resolution,
-                                                            std::uint32_t mips) const noexcept;
-    };
-
-    /**
-     * @brief Whether @p capture is whole: at least one level, the first
-     *        wider than 0, each further one half the one before (rounding
-     *        down, at least 1), and each holding its size squared texels;
-     *        else false with the reason in @p error.
-     */
-    ALPHA_API bool valid_reflection_capture(const reflection_capture& capture, std::string& error);
+        return valid_half_float_texture(capture, error);
+    }
 
     /** @brief @p capture as a @c .probe.ktx2 file; empty when it is not valid. */
-    ALPHA_API std::vector<std::byte> encode_reflection_capture(const reflection_capture& capture);
+    inline std::vector<std::byte> encode_reflection_capture(const reflection_capture& capture)
+    {
+        return encode_half_float_texture(capture);
+    }
 
     /**
      * @brief The capture a @c .probe.ktx2 file's @p bytes hold, or
-     *        @c std::nullopt with the reason in @p error when they are not
-     *        one: a KTX2 header, a plain square 2D RGBA16F texture with no
-     *        supercompression, and levels that make a valid capture and lie
-     *        inside the file.
+     *        @c std::nullopt with the reason in @p error; see
+     *        @ref decode_half_float_texture.
      */
-    ALPHA_API std::optional<reflection_capture> decode_reflection_capture(std::span<const std::byte> bytes,
-                                                                          std::string& error);
+    inline std::optional<reflection_capture> decode_reflection_capture(std::span<const std::byte> bytes,
+                                                                       std::string& error)
+    {
+        return decode_half_float_texture(bytes, error);
+    }
 
     /** @brief Whether @p path names a baked capture, by its @c .probe.ktx2 extension (in any case). */
     ALPHA_API bool is_reflection_capture_path(const std::filesystem::path& path);

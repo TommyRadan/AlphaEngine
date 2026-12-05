@@ -23,6 +23,8 @@ target_sources(alpha_assets PRIVATE
     gltf_importer.hpp
     glyph_cache.cpp
     glyph_cache.hpp
+    half_float_texture.cpp
+    half_float_texture.hpp
     hlod_build.cpp
     hlod_build.hpp
     image.cpp
