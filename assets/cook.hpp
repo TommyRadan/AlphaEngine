@@ -63,6 +63,9 @@
  * - every **baked reflection probe capture** (@c .probe.ktx2,
  *   assets/reflection_capture.hpp) as @c cooked/<guid>.probe.ktx2: its
  *   bytes as they are, checked as they are read;
+ * - every **baked lightmap** (@c .lightmap.ktx2, assets/lightmap.hpp) as
+ *   @c cooked/<guid>.lightmap.ktx2: its bytes as they are, checked as they
+ *   are read;
  * - an asset manifest, @c asset_manifest.json, listing every asset by GUID
  *   with its source path, importer, settings and cooked file
  *   (assets/asset_database.hpp), which the engine's asset database reads in
@@ -129,6 +132,8 @@ namespace assets
         std::size_t reflection_captures{0};
         /** @brief The worlds' cells given an HLOD (assets/hlod_build.hpp), each a cooked model and a scene. */
         std::size_t hlods{0};
+        /** @brief Baked lightmaps checked and shipped. */
+        std::size_t lightmaps{0};
         std::size_t copied{0};
         /** @brief The engine's assets the cook kept (counted in the counts above too), in path order. */
         std::vector<std::string> engine_assets;
