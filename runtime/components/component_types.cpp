@@ -1031,6 +1031,31 @@ namespace
                 { return describe_material(material.get()); },
                 resolve_material)
             .construct_only()
+            .field(
+                "lightmap",
+                &mesh_component::lightmap,
+                &mesh_component::set_lightmap,
+                [](const std::shared_ptr<const runtime::lightmap_asset>& lightmap)
+                { return lightmap != nullptr ? runtime::file_reference(lightmap->path) : std::string{}; },
+                [](const std::string& reference, const runtime::engine_services* services)
+                    -> std::optional<std::shared_ptr<const runtime::lightmap_asset>>
+                {
+                    if (reference.empty())
+                    {
+                        return std::shared_ptr<const runtime::lightmap_asset>{};
+                    }
+                    std::shared_ptr<const runtime::lightmap_asset> lightmap =
+                        runtime::load_lightmap(reference, services);
+                    if (lightmap == nullptr)
+                    {
+                        return std::nullopt;
+                    }
+                    return lightmap;
+                })
+            .asset("lightmap")
+            .field("lightmap_scale_offset",
+                   &mesh_component::lightmap_scale_offset,
+                   &mesh_component::set_lightmap_scale_offset)
             .placeholder_reason(mesh_placeholder_reason)
             .lossy_reason(mesh_lossy_reason)
             .uncopyable_reason(

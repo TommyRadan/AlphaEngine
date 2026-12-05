@@ -5,14 +5,25 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <filesystem>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
+#include <assets/asset_database.hpp>
+#include <assets/half_float_texture.hpp>
 #include <assets/mesh_data.hpp>
 #include <core/log.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
@@ -186,13 +197,84 @@ void runtime::mesh_component::extract(const node& owner)
     }
 }
 
-void runtime::mesh_component::create_proxy(const node& owner)
+namespace
 {
-    if (m_world == nullptr || !m_drawn || m_proxy.valid())
+    // A lightmap loaded and still held, with the write time of the file it
+    // was read from.
+    struct cached_lightmap
     {
-        return;
-    }
+        std::weak_ptr<const runtime::lightmap_asset> asset;
+        std::optional<std::filesystem::file_time_type> written;
+    };
 
+    // The lightmaps loaded and still held, by the path they were loaded
+    // from, so meshes drawn with one lightmap share one copy of it.
+    struct lightmap_cache
+    {
+        std::mutex mutex;
+        std::unordered_map<std::string, cached_lightmap> loaded;
+    };
+
+    lightmap_cache& loaded_lightmaps()
+    {
+        static lightmap_cache cache;
+        return cache;
+    }
+} // namespace
+
+std::shared_ptr<const runtime::lightmap_asset> runtime::load_lightmap(const std::string& path,
+                                                                      const engine_services* services)
+{
+    // In cooked content the source is gone and the cooked file stands in.
+    std::string file = path;
+    if (services != nullptr && services->asset_database != nullptr)
+    {
+        if (std::optional<std::string> cooked = services->asset_database->cooked_path_of(path))
+        {
+            file = *cooked;
+        }
+    }
+    const std::filesystem::path location = core::os::utf8_path(file);
+    const std::optional<std::filesystem::file_time_type> written = core::default_vfs().last_write_time(location);
+    lightmap_cache& cache = loaded_lightmaps();
+    {
+        const std::lock_guard lock{cache.mutex};
+        // Lightmaps no longer held go, so the cache holds no more than is
+        // loaded.
+        std::erase_if(cache.loaded, [](const auto& entry) { return entry.second.asset.expired(); });
+        // A file written since it was read (a bake wrote it again) is read
+        // afresh; otherwise the copy loaded is shared.
+        if (const auto found = cache.loaded.find(path); found != cache.loaded.end() && found->second.written == written)
+        {
+            if (std::shared_ptr<const lightmap_asset> held = found->second.asset.lock())
+            {
+                return held;
+            }
+        }
+    }
+    std::vector<std::byte> bytes;
+    std::string error;
+    if (!core::default_vfs().read_file(location, bytes, &error))
+    {
+        LOG_ERR("runtime::load_lightmap: could not read '%s': %s", path.c_str(), error.c_str());
+        return nullptr;
+    }
+    std::optional<assets::lightmap> lightmap = assets::decode_half_float_texture(bytes, error);
+    if (!lightmap.has_value())
+    {
+        LOG_ERR("runtime::load_lightmap: '%s' is not a lightmap: %s", path.c_str(), error.c_str());
+        return nullptr;
+    }
+    auto asset = std::make_shared<lightmap_asset>();
+    asset->path = path;
+    asset->lightmap = std::move(*lightmap);
+    const std::lock_guard lock{cache.mutex};
+    cache.loaded[path] = cached_lightmap{asset, written};
+    return asset;
+}
+
+rendering_engine::mesh_description runtime::mesh_component::describe() const
+{
     rendering_engine::mesh_description description{};
     description.mesh = m_private ? m_private_mesh : m_mesh;
     description.mat = m_material;
@@ -207,14 +289,47 @@ void runtime::mesh_component::create_proxy(const node& owner)
                 rendering_engine::morph_cull_bounds(description.mesh->morph_reach, *description.bounds);
         }
     }
+    if (m_lightmap != nullptr)
+    {
+        // The levels, sharing the asset's ownership.
+        description.lightmap = std::shared_ptr<const assets::lightmap>(m_lightmap, &m_lightmap->lightmap);
+        description.lightmap_scale_offset = m_lightmap_scale_offset;
+    }
     description.name = "mesh_component";
+    return description;
+}
 
-    m_proxy = m_world->create_mesh(description, owner.world_matrix());
+void runtime::mesh_component::create_proxy(const node& owner)
+{
+    if (m_world == nullptr || !m_drawn || m_proxy.valid())
+    {
+        return;
+    }
+
+    m_proxy = m_world->create_mesh(describe(), owner.world_matrix());
     m_placed_version = owner.world_version();
     // The first extraction hands a new proxy the current palette and
     // weights.
     m_written_joints_revision = 0;
     m_written_morph_revision = 0;
+}
+
+void runtime::mesh_component::set_lightmap(std::shared_ptr<const lightmap_asset> lightmap)
+{
+    m_lightmap = std::move(lightmap);
+    if (m_world != nullptr && m_proxy.valid())
+    {
+        m_world->set_mesh_source(m_proxy, describe());
+    }
+}
+
+void runtime::mesh_component::set_lightmap_scale_offset(const core::math::vec4& scale_offset)
+{
+    m_lightmap_scale_offset = scale_offset;
+    if (m_world != nullptr && m_proxy.valid())
+    {
+        m_world->set_mesh_source(m_proxy, describe());
+    }
 }
 
 void runtime::mesh_component::destroy_proxy()
