@@ -3,9 +3,10 @@
 
 /**
  * @file physics.hpp
- * @brief Rigid bodies, characters, joints and navigation: the rigid-body, collider, character controller and
- *        joint components, the physics world's queries, and the navigation mesh, its path queries, its agents
- *        and links and its bake.
+ * @brief Rigid bodies, characters, joints, navigation and AI perception: the rigid-body, collider, character
+ *        controller and joint components, the physics world's queries, the navigation mesh, its path queries, its
+ *        agents and links and its bake, and the perception and perceivable components with the noises gameplay
+ *        makes for them (alpha::ai::perception_world, alpha::ai::noise).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -21,12 +22,14 @@
 #error "<alpha/physics.hpp>: this build of the engine has no physics (ALPHAENGINE_WITH_PHYSICS is off)"
 #endif
 
+#include <runtime/ai/perception.hpp>
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
+#include <runtime/components/perception_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_events.hpp>
@@ -42,6 +45,10 @@ namespace alpha
     using runtime::nav_agent_component;
     using runtime::nav_link_component;
     using runtime::navmesh_component;
+    using runtime::perceivable_component;
+    using runtime::perceived_target;
+    using runtime::perception_component;
+    using runtime::perception_settings;
     using runtime::rigidbody_component;
     /// The physics world, its queries and events, and the body, collider, character and joint settings.
     namespace physics = runtime::physics;
@@ -49,4 +56,6 @@ namespace alpha
     namespace navigation = runtime::navigation;
     /// How a navigation mesh is built (@c navmesh::build_settings), its links and a baked mesh's file.
     namespace navmesh = assets::navmesh;
+    /// AI: perception's world and noises here; the behaviour trees through alpha/ai.hpp.
+    namespace ai = runtime::ai;
 } // namespace alpha

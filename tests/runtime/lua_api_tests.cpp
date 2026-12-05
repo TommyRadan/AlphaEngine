@@ -25,6 +25,7 @@
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/instanced_mesh.hpp>
 #include <rendering_engine/ui/label.hpp>
+#include <runtime/ai/perception.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/animation/ik.hpp>
@@ -1329,7 +1330,7 @@ local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
-                       "assets", "materials", "log", "localization", "world" }
+                       "assets", "materials", "log", "localization", "world", "perception" }
 
 function checker:on_start()
     local problems = {}
@@ -1337,7 +1338,7 @@ function checker:on_start()
                       physics = physics, audio = audio, events = events, scenes = scenes, saves = saves,
                       navigation = navigation, prefab = prefab, assets = assets, materials = materials, engine = engine,
                       render = render, log = log,
-                      localization = localization, world = world }
+                      localization = localization, world = world, perception = perception }
     local known = {}
     for _, entry in ipairs(declared_functions) do
         local owner, name = entry[1], entry[2]
@@ -2172,6 +2173,56 @@ return effects
     // The room is clamped at its largest.
     CHECK(mixer.effect_params(chain[0])->room_size == doctest::Approx(std::min(0.8f + frames * 0.05f, 1.0f)));
     CHECK(mixer.bus_effects(core::audio_buses::ui).empty());
+}
+
+TEST_CASE("lua: a script makes a noise a perception component hears, and reads what it sees and heard")
+{
+    engine_fixture fixture{{}, true};
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { heard_x = 0, sees = false, visible = 0, target = "", forgot = false,
+                               source = "", bad_source = "" } }
+function probe:on_start()
+    local scene = self.node:scene()
+    self.guard = scene:create_node("guard")
+    self.guard:add_component("perception", { update_interval = 0, hearing_range = 20 })
+    self.thief = scene:create_node("thief")
+    self.thief.position = vec3(6, 0, 0)
+    self.thief:add_component("perceivable", { aim_height = 1 })
+    perception.noise(vec3(3, 4, 0), 10, self.thief)
+    local ok, message = pcall(perception.noise, vec3(0, 0, 0), 1, "thief")
+    self.bad_source = ok and "" or message
+    perception.set_debug_draw(true)
+end
+function probe:on_update(dt)
+    local sense = self.guard:get_component("perception")
+    local heard = sense:heard()
+    if heard ~= nil then self.heard_x = heard.x end
+    local source = sense:heard_source()
+    if source ~= nil then self.source = source.name end
+    self.sees = sense:sees(self.thief)
+    self.visible = #sense:visible()
+    local target = sense:target()
+    self.target = target and target.name or ""
+    if self.sees then
+        sense:forget()
+        self.forgot = sense:heard() == nil and sense:target() == nil
+    end
+end
+return probe
+)");
+    REQUIRE(probe != nullptr);
+    fixture.frame();
+    fixture.engine.perception->update(*fixture.engine.scenes, fixture.engine.physics.get(), 0.1f);
+    fixture.frame();
+    CHECK_FALSE(probe->has_failed());
+    CHECK(number(*probe, "heard_x") == doctest::Approx(3.0f));
+    CHECK(text(*probe, "source") == "thief");
+    CHECK(text(*probe, "bad_source").find("the source is a node") != std::string::npos);
+    CHECK(flag(*probe, "sees"));
+    CHECK(number(*probe, "visible") == 1.0f);
+    CHECK(text(*probe, "target") == "thief");
+    CHECK(flag(*probe, "forgot"));
+    CHECK(fixture.engine.perception->debug_draw());
 }
 
 TEST_CASE("lua: behaviour tree leaves written in Lua run, read their arguments and share the blackboard")

@@ -50,6 +50,7 @@
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/nav_agent_component.hpp>
+#include <runtime/components/perception_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #endif
 
@@ -471,6 +472,53 @@ namespace
         agent["on_mesh"] = [](const component_ref& self)
         { return resolve_as<runtime::nav_agent_component>(self).on_mesh(); };
         methods["nav_agent"] = agent;
+        // A perception component: what it sees and hears.
+        sol::table perception = lua.create_table();
+        perception["target"] = [](const component_ref& self, sol::this_state state)
+        {
+            runtime::node* target = resolve_as<runtime::perception_component>(self).target();
+            sol::state_view view{state};
+            return target != nullptr ? sol::make_object(view, runtime::scripting::make_node_ref(*target))
+                                     : sol::make_object(view, sol::lua_nil);
+        };
+        perception["sees"] = [](const component_ref& self, const runtime::scripting::node_ref& target)
+        { return resolve_as<runtime::perception_component>(self).sees(target.resolve()); };
+        perception["visible"] = [](const component_ref& self, sol::this_state state)
+        {
+            sol::state_view view{state};
+            sol::table seen = view.create_table();
+            for (const runtime::perceived_target& entry : resolve_as<runtime::perception_component>(self).targets())
+            {
+                runtime::node* target = entry.target.get();
+                if (entry.visible && target != nullptr)
+                {
+                    seen.add(runtime::scripting::make_node_ref(*target));
+                }
+            }
+            return seen;
+        };
+        perception["last_seen"] = [](const component_ref& self, sol::this_state state)
+        {
+            const std::optional<core::math::vec3> seen = resolve_as<runtime::perception_component>(self).last_seen();
+            sol::state_view view{state};
+            return seen.has_value() ? sol::make_object(view, *seen) : sol::make_object(view, sol::lua_nil);
+        };
+        perception["heard"] = [](const component_ref& self, sol::this_state state)
+        {
+            const std::optional<core::math::vec3> heard = resolve_as<runtime::perception_component>(self).heard();
+            sol::state_view view{state};
+            return heard.has_value() ? sol::make_object(view, *heard) : sol::make_object(view, sol::lua_nil);
+        };
+        perception["heard_source"] = [](const component_ref& self, sol::this_state state)
+        {
+            runtime::node* source = resolve_as<runtime::perception_component>(self).heard_source();
+            sol::state_view view{state};
+            return source != nullptr ? sol::make_object(view, runtime::scripting::make_node_ref(*source))
+                                     : sol::make_object(view, sol::lua_nil);
+        };
+        perception["forget"] = [](const component_ref& self)
+        { resolve_as<runtime::perception_component>(self).forget(); };
+        methods["perception"] = perception;
         sol::table joint = lua.create_table();
         joint["position"] = [](const component_ref& self)
         { return resolve_as<runtime::joint_component>(self).position(); };

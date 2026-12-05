@@ -419,7 +419,8 @@ function component:valid() end
 -- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a joint
 -- position() and is_simulated(); a navigation agent set_destination(v), stop(), destination() (nil
 -- without one), arrived(), velocity() and on_mesh(); a behaviour tree blackboard(), status(),
--- active_path() and halt(); an audio source play(), stop() and is_playing().
+-- active_path() and halt(); a perception component target(), sees(node), visible(), last_seen(),
+-- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing().
 
 --- A behaviour tree's blackboard (a behaviour tree component's blackboard(), a Lua leaf's ctx.blackboard).
 ---@class blackboard
@@ -1144,6 +1145,23 @@ function navigation.debug_draw() end
 ---@param path string
 ---@return integer
 function navigation.bake(path) end
+
+-------------------------------------------------------------------------------
+-- Perception.
+-------------------------------------------------------------------------------
+
+perception = {}
+--- Makes a noise the perception components within radius (and their hearing range) hear at their next
+--- update; source, a node or nil, does not hear it.
+---@param position vec3
+---@param radius number
+---@param source node?
+function perception.noise(position, radius, source) end
+--- Draws the seers' views and hearing, in tools builds.
+---@param enabled boolean
+function perception.set_debug_draw(enabled) end
+---@return boolean
+function perception.debug_draw() end
 
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",

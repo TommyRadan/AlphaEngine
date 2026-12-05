@@ -58,6 +58,7 @@
 #endif
 #if ALPHA_WITH_PHYSICS
 #include <assets/navmesh_data.hpp>
+#include <runtime/ai/perception.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_settings.hpp>
 #include <runtime/physics/physics_world.hpp>
@@ -319,6 +320,7 @@ namespace runtime
 #if ALPHA_WITH_PHYSICS
         physics = std::make_unique<runtime::physics::world>();
         navigation = std::make_unique<runtime::navigation::world>();
+        perception = std::make_unique<runtime::ai::perception_world>();
 #endif
 #if ALPHA_WITH_SCRIPTING
         scripts = std::make_unique<runtime::script_host>();
@@ -348,6 +350,7 @@ namespace runtime
 #if ALPHA_WITH_PHYSICS
         m_services.physics = physics.get();
         m_services.navigation = navigation.get();
+        m_services.perception = perception.get();
 #endif
 #if ALPHA_WITH_SCRIPTING
         m_services.scripts = scripts.get();
@@ -379,6 +382,7 @@ namespace runtime
         scripts.reset();
 #endif
 #if ALPHA_WITH_PHYSICS
+        perception.reset();
         navigation.reset();
         physics.reset();
 #endif
@@ -823,6 +827,14 @@ namespace runtime
             game,
             [this](const frame_time& frame) { tick_behavior_trees(*scenes, static_cast<float>(frame.delta)); });
 #if ALPHA_WITH_PHYSICS
+        // What the AI agents see and hear, before their behaviour trees
+        // read it, on game time.
+        add(stage::update,
+            "perception",
+            order::perception,
+            game,
+            [this](const frame_time& frame)
+            { perception->update(*scenes, physics.get(), static_cast<float>(frame.delta)); });
         // The navigation mesh's changed tiles and the crowd, after the
         // frame's scripts asked their agents where to go, on game time;
         // the debug drawing of the mesh every frame, paused or not.
