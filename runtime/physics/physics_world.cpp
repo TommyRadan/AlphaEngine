@@ -1424,6 +1424,9 @@ namespace runtime::physics
             std::string resolved_name;
             runtime::node_handle resolved{};
 
+            // DIAG: steps reported.
+            int diag_steps{0};
+
             // A warning about what the joint is missing was logged; reset
             // once it is made.
             bool warned{false};
@@ -1798,6 +1801,106 @@ namespace runtime::physics
                 }
             }
             return nullptr;
+        }
+
+        // DIAG: temporary diagnostics for the MSVC Release joint failures.
+        void diag_vec(const char* what, JPH::Vec3Arg v)
+        {
+            LOG_ERR("DIAG   %s = (%.6f, %.6f, %.6f)", what, v.GetX(), v.GetY(), v.GetZ());
+        }
+
+        void diag_quat(const char* what, JPH::QuatArg q)
+        {
+            LOG_ERR("DIAG   %s = (x %.6f, y %.6f, z %.6f, w %.6f)", what, q.GetX(), q.GetY(), q.GetZ(), q.GetW());
+        }
+
+        void diag_mvec(const char* what, const math::vec3& v)
+        {
+            LOG_ERR("DIAG   %s = (%.6f, %.6f, %.6f)", what, v.x, v.y, v.z);
+        }
+
+        void diag_mquat(const char* what, const math::quat& q)
+        {
+            LOG_ERR("DIAG   %s = (w %.6f, x %.6f, y %.6f, z %.6f)", what, q.w, q.x, q.y, q.z);
+        }
+
+        void diag_motor(const char* what, const JPH::MotorSettings& m)
+        {
+            LOG_ERR("DIAG   %s: freq %.4f damp %.4f force [%.2f, %.2f] torque [%.2f, %.2f]",
+                    what,
+                    m.mSpringSettings.mFrequency,
+                    m.mSpringSettings.mDamping,
+                    m.mMinForceLimit,
+                    m.mMaxForceLimit,
+                    m.mMinTorqueLimit,
+                    m.mMaxTorqueLimit);
+        }
+
+        void diag_settings(const char* side, const JPH::ConstraintSettings& base, JPH::EConstraintSubType type)
+        {
+            LOG_ERR("DIAG  %s settings: enabled %d priority %u vsteps %u psteps %u",
+                    side,
+                    base.mEnabled ? 1 : 0,
+                    static_cast<unsigned>(base.mConstraintPriority),
+                    static_cast<unsigned>(base.mNumVelocityStepsOverride),
+                    static_cast<unsigned>(base.mNumPositionStepsOverride));
+            switch (type)
+            {
+            case JPH::EConstraintSubType::Hinge:
+            {
+                const auto& h = static_cast<const JPH::HingeConstraintSettings&>(base);
+                LOG_ERR("DIAG   space %d limits [%.6f, %.6f] spring freq %.4f damp %.4f friction %.4f",
+                        static_cast<int>(h.mSpace),
+                        h.mLimitsMin,
+                        h.mLimitsMax,
+                        h.mLimitsSpringSettings.mFrequency,
+                        h.mLimitsSpringSettings.mDamping,
+                        h.mMaxFrictionTorque);
+                diag_vec("mPoint1", h.mPoint1);
+                diag_vec("mHingeAxis1", h.mHingeAxis1);
+                diag_vec("mNormalAxis1", h.mNormalAxis1);
+                diag_vec("mPoint2", h.mPoint2);
+                diag_vec("mHingeAxis2", h.mHingeAxis2);
+                diag_vec("mNormalAxis2", h.mNormalAxis2);
+                diag_motor("mMotorSettings", h.mMotorSettings);
+                break;
+            }
+            case JPH::EConstraintSubType::Distance:
+            {
+                const auto& d = static_cast<const JPH::DistanceConstraintSettings&>(base);
+                LOG_ERR("DIAG   space %d min %.6f max %.6f spring freq %.4f damp %.4f",
+                        static_cast<int>(d.mSpace),
+                        d.mMinDistance,
+                        d.mMaxDistance,
+                        d.mLimitsSpringSettings.mFrequency,
+                        d.mLimitsSpringSettings.mDamping);
+                diag_vec("mPoint1", d.mPoint1);
+                diag_vec("mPoint2", d.mPoint2);
+                break;
+            }
+            case JPH::EConstraintSubType::SwingTwist:
+            {
+                const auto& c = static_cast<const JPH::SwingTwistConstraintSettings&>(base);
+                LOG_ERR("DIAG   space %d swing type %d normal half cone %.6f plane half cone %.6f twist [%.6f, %.6f]",
+                        static_cast<int>(c.mSpace),
+                        static_cast<int>(c.mSwingType),
+                        c.mNormalHalfConeAngle,
+                        c.mPlaneHalfConeAngle,
+                        c.mTwistMinAngle,
+                        c.mTwistMaxAngle);
+                diag_vec("mPosition1", c.mPosition1);
+                diag_vec("mTwistAxis1", c.mTwistAxis1);
+                diag_vec("mPlaneAxis1", c.mPlaneAxis1);
+                diag_vec("mPosition2", c.mPosition2);
+                diag_vec("mTwistAxis2", c.mTwistAxis2);
+                diag_vec("mPlaneAxis2", c.mPlaneAxis2);
+                diag_motor("mSwingMotorSettings", c.mSwingMotorSettings);
+                diag_motor("mTwistMotorSettings", c.mTwistMotorSettings);
+                break;
+            }
+            default:
+                break;
+            }
         }
     } // namespace
 
@@ -3166,6 +3269,43 @@ namespace runtime::physics
             }
             record.constraint = creation->Create(*first, *second);
             system->AddConstraint(record.constraint.GetPtr());
+            {
+                LOG_ERR("DIAG joint on '%s' made: type %d, body1 %s, body2 %u, sizeof hinge settings %zu, "
+                        "sizeof hinge constraint %zu, sizeof distance settings %zu, sizeof swing twist settings %zu",
+                        record.owner->name().c_str(),
+                        static_cast<int>(settings.type),
+                        body1.IsInvalid() ? "world" : "body",
+                        raw_id(body2),
+                        sizeof(JPH::HingeConstraintSettings),
+                        sizeof(JPH::HingeConstraint),
+                        sizeof(JPH::DistanceConstraintSettings),
+                        sizeof(JPH::SwingTwistConstraintSettings));
+                diag_mvec("local_position1", record.local_position1);
+                diag_mquat("local_rotation1", record.local_rotation1);
+                diag_mvec("local_position2", record.local_position2);
+                diag_mquat("local_rotation2", record.local_rotation2);
+                diag_mvec("frame1.position", frame1.position);
+                diag_mvec("frame1.axis0", frame1.axis(0));
+                diag_mvec("frame1.axis1", frame1.axis(1));
+                diag_mvec("frame2.position", frame2.position);
+                diag_mvec("frame2.axis0", frame2.axis(0));
+                diag_mvec("frame2.axis1", frame2.axis(1));
+                diag_quat("body1 rotation", first->GetRotation());
+                diag_vec("body1 position", first->GetPosition());
+                diag_vec("body1 com", first->GetCenterOfMassPosition());
+                diag_quat("body2 rotation", second->GetRotation());
+                diag_vec("body2 position", second->GetPosition());
+                diag_vec("body2 com", second->GetCenterOfMassPosition());
+                diag_settings("engine", *creation, record.constraint->GetSubType());
+                const JPH::Ref<JPH::ConstraintSettings> readback = record.constraint->GetConstraintSettings();
+                diag_settings("jolt", *readback, record.constraint->GetSubType());
+                const JPH::Mat44 to1 = record.constraint->GetConstraintToBody1Matrix();
+                const JPH::Mat44 to2 = record.constraint->GetConstraintToBody2Matrix();
+                diag_vec("jolt to body1 x", to1.GetAxisX());
+                diag_vec("jolt to body1 t", to1.GetTranslation());
+                diag_vec("jolt to body2 x", to2.GetAxisX());
+                diag_vec("jolt to body2 t", to2.GetTranslation());
+            }
             apply_motor(*record.constraint, settings);
             JPH::BodyInterface& bodies = system->GetBodyInterface();
             if (!body1.IsInvalid() && !settings.collide_connected)
@@ -3305,6 +3445,8 @@ namespace runtime::physics
                 joint_state& state = *record.state;
                 const auto [frame1, frame2] = joint_frames(record);
                 state.rotation = math::normalize(math::inverse(frame1.rotation) * frame2.rotation);
+                ++record.diag_steps;
+                const bool diag_log = record.diag_steps <= 12 || record.diag_steps % 30 == 0;
                 switch (record.built.type)
                 {
                 case joint_type::hinge:
@@ -3322,6 +3464,38 @@ namespace runtime::physics
                 case joint_type::six_dof:
                     state.position = 0.0f;
                     break;
+                }
+                if (diag_log)
+                {
+                    JPH::BodyInterface& bodies = system->GetBodyInterface();
+                    const JPH::Vec3 angular = bodies.GetAngularVelocity(record.body2);
+                    const JPH::Vec3 linear = bodies.GetLinearVelocity(record.body2);
+                    LOG_ERR(
+                        "DIAG step %d '%s': position %.4f anchors (%.4f, %.4f, %.4f) (%.4f, %.4f, %.4f) "
+                        "axis1 (%.4f, %.4f, %.4f) axis2 (%.4f, %.4f, %.4f) w (%.4f, %.4f, %.4f) v (%.4f, %.4f, %.4f) "
+                        "active %d",
+                        record.diag_steps,
+                        record.owner->name().c_str(),
+                        state.position,
+                        frame1.position.x,
+                        frame1.position.y,
+                        frame1.position.z,
+                        frame2.position.x,
+                        frame2.position.y,
+                        frame2.position.z,
+                        frame1.axis(0).x,
+                        frame1.axis(0).y,
+                        frame1.axis(0).z,
+                        frame2.axis(0).x,
+                        frame2.axis(0).y,
+                        frame2.axis(0).z,
+                        angular.GetX(),
+                        angular.GetY(),
+                        angular.GetZ(),
+                        linear.GetX(),
+                        linear.GetY(),
+                        linear.GetZ(),
+                        record.constraint->IsActive() ? 1 : 0);
                 }
             }
         }
