@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <core/export.hpp>
@@ -248,6 +249,18 @@ namespace runtime::physics
                                            float max_distance,
                                            bool include_triggers = false,
                                            std::uint32_t layer_mask = all_layers) const;
+
+        /**
+         * @brief @ref raycast that also passes through the bodies of the
+         *        nodes in @p ignore (their colliders, rigidbodies and
+         *        characters), as a line of sight from a node that has a body
+         *        of its own to another does.
+         */
+        std::optional<raycast_hit> raycast(const core::math::ray& ray,
+                                           float max_distance,
+                                           bool include_triggers,
+                                           std::uint32_t layer_mask,
+                                           std::span<const runtime::node* const> ignore) const;
 
         /**
          * @brief The nodes whose bodies overlap the sphere of @p radius around
