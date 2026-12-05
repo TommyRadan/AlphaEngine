@@ -49,22 +49,28 @@ namespace app
         // Puts the project into the engine, which is up: its startup scene,
         // then the bootstraps of @p installed, its game modules the
         // executable offers, in the project's order, into the persistent
-        // scene, which outlives any scene loaded later.
-        void install_project(runtime::engine& engine,
-                             const project& value,
-                             const std::vector<std::string>& installed,
-                             const runtime::game_module_registry& modules)
+        // scene, which outlives any scene loaded later. Returns the startup
+        // scene, or null for a project without one.
+        runtime::scene* install_project(runtime::engine& engine,
+                                        const project& value,
+                                        const std::vector<std::string>& installed,
+                                        const runtime::game_module_registry& modules)
         {
-            if (!value.startup_scene.empty() &&
-                runtime::load_scene_reference(*engine.scenes, value.startup_scene) == nullptr)
+            runtime::scene* startup = nullptr;
+            if (!value.startup_scene.empty())
             {
-                throw std::runtime_error{"the startup scene " + value.startup_scene + " could not be loaded"};
+                startup = runtime::load_scene_reference(*engine.scenes, value.startup_scene);
+                if (startup == nullptr)
+                {
+                    throw std::runtime_error{"the startup scene " + value.startup_scene + " could not be loaded"};
+                }
             }
             runtime::scene& persistent = engine.scenes->persistent_scene();
             for (const std::string& name : installed)
             {
                 modules.install(name, persistent, engine.services());
             }
+            return startup;
         }
 
 #if defined(ALPHAENGINE_TOOLS)
@@ -335,10 +341,11 @@ namespace app
             engine.add_tool(std::move(tool));
         }
 
+        runtime::scene* startup_scene = nullptr;
         try
         {
             engine.init();
-            install_project(engine, *selected, resolved->installed, m_modules);
+            startup_scene = install_project(engine, *selected, resolved->installed, m_modules);
         }
         catch (const std::exception& e)
         {
@@ -351,6 +358,38 @@ namespace app
             // subsystems that did come up still need taking down in order.
             shut_down_after_failure(engine, false);
             return EXIT_FAILURE;
+        }
+
+        // --bake-lighting bakes the startup scene as it loaded, before any
+        // frame moves it, writes its lightmaps into its file and ends the run.
+        if (!engine.settings->diagnostics.bake_lighting_directory.empty())
+        {
+            bool baked = false;
+            if (startup_scene == nullptr)
+            {
+                LOG_ERR("--bake-lighting: the project has no startup scene to bake");
+            }
+            else
+            {
+                try
+                {
+                    baked = engine.bake_lighting(*startup_scene);
+                }
+                catch (const std::exception& e)
+                {
+                    LOG_ERR("--bake-lighting: %s", e.what());
+                }
+            }
+            engine.quit();
+            if (!baked)
+            {
+                LOG_ERR("Exiting with failure: the bake the run asked for failed");
+                return EXIT_FAILURE;
+            }
+            return core::logging::fatal_count() > 0 ||
+                           (engine.settings->diagnostics.fail_on_error && core::logging::error_count() > 0)
+                       ? EXIT_FAILURE
+                       : EXIT_SUCCESS;
         }
 
         LOG_INF("Engine initialized: entering main loop");

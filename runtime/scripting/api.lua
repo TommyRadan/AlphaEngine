@@ -401,6 +401,15 @@ function scene:destroy_node(target) end
 ---@param name string
 ---@return node?
 function scene:find(name) end
+--- Bakes the scene's lightmaps now on the GPU and gives them to its static, lightmapped meshes.
+--- options: directory (under the content root, "lightmaps"), name (the file stem), resolution (512, at most
+--- graphics.lightmap_page_size), texels_per_unit (16), samples (256), samples_per_pass (16, at most 64), bounces (2),
+--- seed (1). It blocks the frame until it is done, logging its progress; the next frame's delta is clamped to the
+--- clock's max_delta_time, so the game does not jump.
+---@param options? table
+---@return string[]? lightmaps the lightmaps written, as the content root names them
+---@return string? error why nothing was baked
+function scene:bake_lighting(options) end
 
 --- A component by its registered type: reads and writes the type's registered fields by name.
 ---@class component

@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include <assets/asset_database.hpp>
@@ -30,6 +31,7 @@
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/lighting_bake.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
@@ -151,6 +153,64 @@ void runtime::scripting::bind_scenes(script_host::state& host)
     scene_type["enabled"] = sol::property(
         [owner](const scene_ref& self) { return scenes_of(*owner).is_enabled(self.resolve()); },
         [owner](const scene_ref& self, bool enabled) { scenes_of(*owner).set_enabled(self.resolve(), enabled); });
+
+    // Bakes the scene's lightmaps now, on the GPU (runtime/lighting_bake.hpp),
+    // with the options a table names; returns the lightmaps written, or nil
+    // and the reason.
+    scene_type["bake_lighting"] = runtime::scripting::function_member(
+        lua,
+        [](const scene_ref& self,
+           sol::optional<sol::table> settings,
+           sol::this_state state) -> std::tuple<sol::object, sol::optional<std::string>>
+        {
+            runtime::lighting_bake_options options;
+            sol::state_view view{state};
+            if (settings)
+            {
+                // Each count read as an integer within its bounds, so a
+                // negative or huge one is an error rather than a wrapped value.
+                std::string bad;
+                const auto count = [&](const char* key, uint32_t fallback, int64_t low, int64_t high)
+                {
+                    const int64_t value = settings->get_or(key, static_cast<int64_t>(fallback));
+                    if (value < low || value > high)
+                    {
+                        bad = std::string{key} + " must be from " + std::to_string(low) + " to " + std::to_string(high);
+                        return fallback;
+                    }
+                    return static_cast<uint32_t>(value);
+                };
+                options.directory = settings->get_or("directory", options.directory);
+                options.name = settings->get_or("name", options.name);
+                options.resolution = count("resolution", options.resolution, 1, 4096);
+                options.texels_per_unit = settings->get_or("texels_per_unit", options.texels_per_unit);
+                options.trace.samples = count("samples", options.trace.samples, 1, 65536);
+                options.trace.samples_per_pass = count("samples_per_pass", options.trace.samples_per_pass, 1, 64);
+                options.trace.bounces = count("bounces", options.trace.bounces, 0, 16);
+                options.trace.seed = count("seed", options.trace.seed, 0, 0xFFFFFFFFll);
+                if (!(options.texels_per_unit > 0.0f && options.texels_per_unit <= 1024.0f))
+                {
+                    bad = "texels_per_unit must be above 0 and at most 1024";
+                }
+                if (!bad.empty())
+                {
+                    return {sol::make_object(view, sol::lua_nil), bad};
+                }
+            }
+            std::string error;
+            const std::optional<runtime::lighting_bake_result> baked =
+                runtime::bake_lighting(self.resolve(), options, error);
+            if (!baked.has_value())
+            {
+                return {sol::make_object(view, sol::lua_nil), error};
+            }
+            sol::table written = view.create_table();
+            for (const std::string& path : baked->lightmaps)
+            {
+                written.add(path);
+            }
+            return {sol::make_object(view, written), sol::nullopt};
+        });
 
     sol::table scenes = lua.create_named_table("scenes");
     scenes["load"] = [owner](const std::string& reference, sol::optional<sol::table> options)

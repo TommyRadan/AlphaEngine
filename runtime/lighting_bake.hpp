@@ -45,6 +45,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -98,4 +99,17 @@ namespace runtime
      */
     ALPHA_API std::optional<lighting_bake_result>
     bake_lighting(scene& scene, const lighting_bake_options& options, std::string& error);
+
+    /**
+     * @brief Writes the lightmap fields of @p scene's meshes (@c lightmap and
+     *        @c lightmap_scale_offset of each @c mesh component) into the
+     *        scene file @p file, read again from disk, and nothing else of the
+     *        scene, so what the game or a tool changed since the file was read
+     *        stays out of it. A node is matched by its path of names from the
+     *        root, each with its index among its siblings of the same name;
+     *        prefab instances are left as they are. False, with the reason in
+     *        @p error, when the file cannot be read, parsed or written, or a
+     *        baked mesh's node or component has no match in it.
+     */
+    ALPHA_API bool write_baked_lightmaps(scene& scene, const std::filesystem::path& file, std::string& error);
 } // namespace runtime

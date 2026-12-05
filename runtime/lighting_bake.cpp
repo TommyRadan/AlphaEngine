@@ -17,6 +17,8 @@
 #include <vector>
 
 #include <alpha/config.hpp>
+#include <nlohmann/json.hpp>
+
 #include <assets/asset_database.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/half_float_texture.hpp>
@@ -45,6 +47,7 @@
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/scene_serializer.hpp>
 
 namespace runtime
 {
@@ -339,6 +342,50 @@ namespace runtime
                 return !report || report(fraction);
             };
         }
+
+        // Each node entry of a scene document by its path of names from the
+        // root, each with its index among the siblings of the same name; a
+        // prefab instance's entry stands for itself only.
+        std::map<std::string, nlohmann::ordered_json*> entries_by_path(nlohmann::ordered_json& document)
+        {
+            std::map<std::string, nlohmann::ordered_json*> by_path;
+            nlohmann::ordered_json* nodes = document.contains("nodes") ? &document["nodes"] : nullptr;
+            if (nodes == nullptr || !nodes->is_array())
+            {
+                return by_path;
+            }
+            std::map<int64_t, std::string> path_of_id;
+            std::map<std::string, int> seen;
+            for (nlohmann::ordered_json& entry : *nodes)
+            {
+                if (!entry.is_object())
+                {
+                    continue;
+                }
+                std::string parent_path;
+                if (const auto parent = entry.find("parent"); parent != entry.end() && parent->is_number_integer())
+                {
+                    if (const auto up = path_of_id.find(parent->get<int64_t>()); up != path_of_id.end())
+                    {
+                        parent_path = up->second;
+                    }
+                }
+                const std::string name = entry.value("name", std::string{});
+                std::string base = parent_path;
+                base += "/";
+                base += name;
+                const int index = seen[base]++;
+                std::string path = base;
+                path += "#";
+                path += std::to_string(index);
+                if (const auto id = entry.find("id"); id != entry.end() && id->is_number_integer())
+                {
+                    path_of_id[id->get<int64_t>()] = path;
+                }
+                by_path[path] = &entry;
+            }
+            return by_path;
+        }
     } // namespace
 
     std::optional<lighting_bake_result>
@@ -582,5 +629,82 @@ namespace runtime
         }
         LOG_INF("bake_lighting: wrote %zu lightmaps for %zu meshes", result.lightmaps.size(), result.meshes);
         return result;
+    }
+
+    bool write_baked_lightmaps(scene& scene, const std::filesystem::path& file, std::string& error)
+    {
+        std::vector<std::byte> bytes;
+        if (!core::os::read_file(file, bytes, &error))
+        {
+            error = "could not read " + core::os::path_to_utf8(file) + ": " + error;
+            return false;
+        }
+        nlohmann::ordered_json original =
+            nlohmann::ordered_json::parse(reinterpret_cast<const char*>(bytes.data()),
+                                          reinterpret_cast<const char*>(bytes.data() + bytes.size()),
+                                          nullptr,
+                                          false);
+        nlohmann::ordered_json live = nlohmann::ordered_json::parse(save_scene(scene).to_string(), nullptr, false);
+        if (original.is_discarded() || live.is_discarded())
+        {
+            error = core::os::path_to_utf8(file) + " is not a scene document";
+            return false;
+        }
+        std::map<std::string, nlohmann::ordered_json*> in_file = entries_by_path(original);
+        const std::map<std::string, nlohmann::ordered_json*> baked = entries_by_path(live);
+        for (const auto& [path, entry] : baked)
+        {
+            const auto components = entry->find("components");
+            if (components == entry->end() || !components->is_array())
+            {
+                continue;
+            }
+            for (std::size_t position = 0; position < components->size(); ++position)
+            {
+                const nlohmann::ordered_json& component = (*components)[position];
+                if (component.value("type", std::string{}) != "mesh")
+                {
+                    continue;
+                }
+                const nlohmann::ordered_json& fields = component.contains("fields") ? component["fields"] : component;
+                const auto target = in_file.find(path);
+                nlohmann::ordered_json* target_components = nullptr;
+                if (target != in_file.end() && target->second->contains("components"))
+                {
+                    target_components = &(*target->second)["components"];
+                }
+                if (target_components == nullptr || !target_components->is_array() ||
+                    target_components->size() <= position ||
+                    (*target_components)[position].value("type", std::string{}) != "mesh")
+                {
+                    if (!fields.contains("lightmap"))
+                    {
+                        continue;
+                    }
+                    error = "the mesh of node " + path + " has no match in " + core::os::path_to_utf8(file);
+                    return false;
+                }
+                nlohmann::ordered_json& written = (*target_components)[position];
+                nlohmann::ordered_json& written_fields = written.contains("fields") ? written["fields"] : written;
+                for (const char* key : {"lightmap", "lightmap_scale_offset"})
+                {
+                    if (fields.contains(key))
+                    {
+                        written_fields[key] = fields[key];
+                    }
+                    else
+                    {
+                        written_fields.erase(key);
+                    }
+                }
+            }
+        }
+        // Through the scene document, so the file keeps the format a save writes.
+        std::optional<scene_document> document = scene_document::parse(original.dump(), &error);
+        if (!document.has_value())
+        {
+            return false;
+        }
+        return document->write(file, &error);
     }
 } // namespace runtime
