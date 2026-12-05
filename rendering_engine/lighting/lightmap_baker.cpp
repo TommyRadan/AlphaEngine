@@ -198,7 +198,7 @@ namespace rendering_engine
     void lightmap_baker::release()
     {
         gpu::device& device = *m_device;
-        for (gpu::pipeline* pipeline : {&m_trace_pipeline, &m_resolve_pipeline})
+        for (gpu::pipeline* pipeline : {&m_trace_pipeline, &m_resolve_pipeline, &m_distance_pipeline})
         {
             if (pipeline->valid())
             {
@@ -214,7 +214,7 @@ namespace rendering_engine
             }
             *layout = {};
         }
-        for (gpu::shader_module* shader : {&m_trace_shader, &m_resolve_shader})
+        for (gpu::shader_module* shader : {&m_trace_shader, &m_resolve_shader, &m_distance_shader})
         {
             if (shader->valid())
             {
@@ -231,7 +231,7 @@ namespace rendering_engine
 
     bool lightmap_baker::ensure_pipelines(std::string& error)
     {
-        if (m_trace_pipeline.valid() && m_resolve_pipeline.valid())
+        if (m_trace_pipeline.valid() && m_resolve_pipeline.valid() && m_distance_pipeline.valid())
         {
             return true;
         }
@@ -256,6 +256,13 @@ namespace rendering_engine
                                                        {{"BAKE_RESOLVE", ""}},
                                                        device.shader_code_target());
             m_resolve_shader = device.create_shader_module(resolve);
+            gpu::shader_module_descriptor distance{};
+            distance.stage = gpu::shader_stage::compute;
+            distance.code = gpu::compile_library_shader("passes/lightmap_bake.hlsl",
+                                                        gpu::shader_stage::compute,
+                                                        {{"BAKE_DISTANCE", ""}},
+                                                        device.shader_code_target());
+            m_distance_shader = device.create_shader_module(distance);
         }
         catch (const std::exception& e)
         {
@@ -303,6 +310,10 @@ namespace rendering_engine
         resolve_pipeline.bind_group_layouts.push_back(m_resolve_layout);
         resolve_pipeline.compute_shader = m_resolve_shader;
         m_resolve_pipeline = device.create_compute_pipeline(resolve_pipeline);
+        gpu::compute_pipeline_descriptor distance_pipeline{};
+        distance_pipeline.bind_group_layouts.push_back(m_trace_layout);
+        distance_pipeline.compute_shader = m_distance_shader;
+        m_distance_pipeline = device.create_compute_pipeline(distance_pipeline);
         // A black sky cube, bound while the scene has no environment.
         gpu::texture_descriptor no_sky{};
         no_sky.dimension = gpu::texture_dimension::cube;
@@ -325,7 +336,7 @@ namespace rendering_engine
             }
         }
         if (!m_trace_layout.valid() || !m_resolve_layout.valid() || !m_trace_pipeline.valid() ||
-            !m_resolve_pipeline.valid() || !m_no_sky.valid())
+            !m_resolve_pipeline.valid() || !m_distance_pipeline.valid() || !m_no_sky.valid())
         {
             error = "the bake's compute pipelines could not be created";
             release();
@@ -516,7 +527,7 @@ namespace rendering_engine
                 params.node_count = static_cast<uint32_t>(gpu_nodes.size());
                 params.texel_offset = range * texels_per_dispatch;
                 params.sky = four(options.sky, has_sky ? 1.0f : 0.0f);
-                params.ray = {options.ray_bias, 0.0f, 0.0f, 0.0f};
+                params.ray = {options.ray_bias, options.reach, options.lobe_power, 0.0f};
                 std::memcpy(all_params.data() + (static_cast<std::size_t>(pass) * ranges + range) * stride,
                             &params,
                             sizeof(params));
@@ -591,7 +602,8 @@ namespace rendering_engine
                 encoder->push_debug_group("lightmap bake");
                 {
                     auto compute = encoder->begin_compute_pass();
-                    compute->set_pipeline(m_trace_pipeline);
+                    compute->set_pipeline(options.quantity == lightmap_trace_quantity::distance ? m_distance_pipeline
+                                                                                                : m_trace_pipeline);
                     compute->set_bind_group(0, trace_bindings, std::span<const uint32_t>{&dynamic, 1});
                     compute->dispatch(groups, 1, 1);
                     compute->end();

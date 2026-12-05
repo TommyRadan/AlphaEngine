@@ -24,6 +24,13 @@
 // light at run time. Each path's random numbers come from the bake's seed,
 // the texel and the sample's index, so a bake is the same on every run.
 //
+// With BAKE_DISTANCE, one invocation per texel instead casts a run of rays
+// from the texel's point about its normal, spread by a power of the cosine
+// (ray.z), and adds each one's distance to the nearest surface, no further
+// than ray.y, and that distance squared: an irradiance probe's visibility
+// moments (assets/irradiance_volume.hpp), whose average is the mean distance
+// and mean squared distance the volume's Chebyshev test reads.
+//
 // With BAKE_RESOLVE, one invocation per texel writes its average, the sum
 // over its sample count, into the output texture at the texel's place in a
 // row of the bake's width.
@@ -138,6 +145,23 @@ float3 cosine_direction(float3 n, inout uint state)
     float3 t = float3(1.0 + sign_z * n.x * n.x * a, sign_z * b, -sign_z * n.x);
     float3 s = float3(b, sign_z + n.y * n.y * a, -n.y);
     return normalize(t * (r * cos(phi)) + s * (r * sin(phi)) + n * sqrt(max(1.0 - u, 0.0)));
+}
+
+// A direction about @p n, its cosine to n distributed as the cosine to the
+// power @p exponent (over the same basis as cosine_direction).
+float3 lobe_direction(float3 n, float exponent, inout uint state)
+{
+    float u = next_random(state);
+    float v = next_random(state);
+    float cosine = pow(max(u, 1e-7), 1.0 / (exponent + 1.0));
+    float sine = sqrt(max(1.0 - cosine * cosine, 0.0));
+    float phi = 2.0 * PI * v;
+    float sign_z = n.z >= 0.0 ? 1.0 : -1.0;
+    float a = -1.0 / (sign_z + n.z);
+    float b = n.x * n.y * a;
+    float3 t = float3(1.0 + sign_z * n.x * n.x * a, sign_z * b, -sign_z * n.x);
+    float3 s = float3(b, sign_z + n.y * n.y * a, -n.y);
+    return normalize(t * (sine * cos(phi)) + s * (sine * sin(phi)) + n * cosine);
 }
 
 float hit_distance(Triangle t, float3 origin, float3 direction)
@@ -303,6 +327,18 @@ float3 direct_light(float3 p, float3 n)
     Texel texel = u_texels[index];
     float bias = u_params.ray.x;
     float3 sum = float3(0.0, 0.0, 0.0);
+#ifdef BAKE_DISTANCE
+    float reach = u_params.ray.y;
+    for (uint s = 0u; s < u_params.samplesPerPass; ++s)
+    {
+        uint state = pcg(u_params.seed ^ pcg(index ^ pcg(u_params.sampleBase + s)));
+        float3 direction = lobe_direction(texel.normal.xyz, u_params.ray.z, state);
+        float distance;
+        trace(texel.position.xyz, direction, reach, false, distance);
+        distance = min(distance, reach);
+        sum += float3(distance, distance * distance, 0.0);
+    }
+#else
     for (uint s = 0u; s < u_params.samplesPerPass; ++s)
     {
         uint state = pcg(u_params.seed ^ pcg(index ^ pcg(u_params.sampleBase + s)));
@@ -341,6 +377,7 @@ float3 direct_light(float3 p, float3 n)
         }
         sum += radiance;
     }
+#endif
     float4 held = u_accumulation[index];
     u_accumulation[index] = held + float4(sum, float(u_params.samplesPerPass));
 }
