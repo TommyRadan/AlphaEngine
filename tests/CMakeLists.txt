@@ -117,6 +117,7 @@ target_sources(alpha_tests PRIVATE
     runtime/ik_tests.cpp
     runtime/module_objects_tests.cpp
     runtime/module_state_tests.cpp
+    runtime/lighting_bake_tests.cpp
     runtime/mesh_lightmap_tests.cpp
     runtime/morph_weights_tests.cpp
     runtime/node_handle_tests.cpp
