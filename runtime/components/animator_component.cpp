@@ -12,9 +12,12 @@
 #include <core/log.hpp>
 #include <runtime/components/mesh_component.hpp>
 
+#include <runtime/engine_services.hpp>
+
 #include <alpha/config.hpp>
 #if ALPHA_WITH_PHYSICS
 #include <runtime/components/character_controller_component.hpp>
+#include <runtime/physics/physics_world.hpp>
 #endif
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -127,6 +130,28 @@ namespace runtime
 
         std::vector<layer> layers;
         std::vector<node_binding> node_bindings;
+
+        // Per IK solver of the graph: the target game code gave it, and the
+        // eased offset of the ground under it for foot placement.
+        struct ik_goal
+        {
+            enum class kind : uint8_t
+            {
+                none,
+                position,
+                node,
+            };
+            kind source{kind::none};
+            math::vec3 position{0.0f, 0.0f, 0.0f};
+            node_handle target;
+            float weight{1.0f};
+            float ground_offset{0.0f};
+        };
+        std::vector<ik_goal> ik_goals;
+        float pelvis_drop{0.0f};
+
+        // The node the animator sits on: the frame IK falls back to.
+        node_handle owner;
 
         // Where root motion goes, and what it moved the target by last.
         node_handle root_target;
@@ -619,6 +644,7 @@ namespace runtime
         // bound to it.
         m_impl->layers = state->layers;
         m_impl->graph = state->graph;
+        m_impl->ik_goals.assign(m_impl->graph.ik_count(), impl::ik_goal{});
         if (m_impl->graph.is_valid())
         {
             m_impl->settle_graph();
@@ -654,6 +680,7 @@ namespace runtime
         if (graph == nullptr)
         {
             m_impl->graph = animation::graph_instance{};
+            m_impl->ik_goals.clear();
             m_impl->graph_pose.clear();
             m_impl->graph_previous_pose.clear();
             m_impl->needs_apply = true;
@@ -664,6 +691,8 @@ namespace runtime
             return false;
         }
         m_impl->graph = animation::graph_instance{std::move(graph), m_impl->skeleton, m_impl->clips};
+        m_impl->ik_goals.assign(m_impl->graph.ik_count(), impl::ik_goal{});
+        m_impl->pelvis_drop = 0.0f;
         if (!m_impl->graph.is_valid())
         {
             return false;
@@ -686,6 +715,171 @@ namespace runtime
     {
         m_impl->root_target = target.handle();
         m_impl->root_mode = mode;
+    }
+
+    namespace
+    {
+        math::vec3 transform_point(const math::mat4& m, const math::vec3& p)
+        {
+            const math::vec4 out = m * math::vec4{p.x, p.y, p.z, 1.0f};
+            return math::vec3{out.x, out.y, out.z};
+        }
+
+        math::vec3 transform_direction(const math::mat4& m, const math::vec3& d)
+        {
+            const math::vec4 out = m * math::vec4{d.x, d.y, d.z, 0.0f};
+            return math::vec3{out.x, out.y, out.z};
+        }
+    } // namespace
+
+    bool animator_component::set_ik_target(std::string_view name, const core::math::vec3& position, float weight)
+    {
+        const std::size_t ik = m_impl->graph.find_ik(name);
+        if (ik == animation::no_graph_index || ik >= m_impl->ik_goals.size())
+        {
+            return false;
+        }
+        impl::ik_goal& goal = m_impl->ik_goals[ik];
+        goal.source = impl::ik_goal::kind::position;
+        goal.position = position;
+        goal.target = node_handle{};
+        goal.weight = std::clamp(weight, 0.0f, 1.0f);
+        return true;
+    }
+
+    bool animator_component::set_ik_target(std::string_view name, node& target, float weight)
+    {
+        const std::size_t ik = m_impl->graph.find_ik(name);
+        if (ik == animation::no_graph_index || ik >= m_impl->ik_goals.size())
+        {
+            return false;
+        }
+        impl::ik_goal& goal = m_impl->ik_goals[ik];
+        goal.source = impl::ik_goal::kind::node;
+        goal.target = target.handle();
+        goal.weight = std::clamp(weight, 0.0f, 1.0f);
+        return true;
+    }
+
+    bool animator_component::clear_ik_target(std::string_view name)
+    {
+        const std::size_t ik = m_impl->graph.find_ik(name);
+        if (ik == animation::no_graph_index || ik >= m_impl->ik_goals.size())
+        {
+            return false;
+        }
+        m_impl->ik_goals[ik].source = impl::ik_goal::kind::none;
+        m_impl->ik_goals[ik].target = node_handle{};
+        return true;
+    }
+
+    void animator_component::prepare_ik(const ground_query& query, double delta_seconds)
+    {
+        if (!m_impl || !m_impl->graph.is_valid() || !m_impl->skeleton)
+        {
+            return;
+        }
+        impl& state = *m_impl;
+        animation::graph_instance& graph = state.graph;
+        const animation::animation_graph& source = *graph.graph();
+        state.ik_goals.resize(graph.ik_count());
+
+        // The skeleton's model space in the world: the parent of the node
+        // its top joint is bound to, turned by that binding's pre-rotation.
+        const std::vector<animation::skeleton_joint>& joints = state.skeleton->joints();
+        const auto model_to_world = [&state, &joints](std::size_t joint) -> math::mat4
+        {
+            std::size_t top = joint;
+            for (std::size_t depth = 0; top < joints.size() && joints[top].parent != no_joint && depth < joints.size();
+                 ++depth)
+            {
+                top = joints[top].parent;
+            }
+            for (const node_binding& binding : state.node_bindings)
+            {
+                node* bound = binding.joint == top ? binding.target.get() : nullptr;
+                if (bound == nullptr)
+                {
+                    continue;
+                }
+                const node* parent = bound->parent();
+                const math::mat4 above = parent != nullptr ? parent->world_matrix() : math::mat4{1.0f};
+                return above * math::to_mat4(binding.pre_rotation);
+            }
+            const node* owner = state.owner.get();
+            return owner != nullptr ? owner->world_matrix() : math::mat4{1.0f};
+        };
+
+        const animation::foot_placement_settings& feet = source.foot_placement;
+        const float ease = delta_seconds > 0.0
+                               ? 1.0f - std::exp(-std::max(feet.speed, 0.0f) * static_cast<float>(delta_seconds))
+                               : 0.0f;
+        float lowest = 0.0f;
+        bool grounded = false;
+        for (std::size_t i = 0; i < state.ik_goals.size(); ++i)
+        {
+            impl::ik_goal& goal = state.ik_goals[i];
+            const animation::ik_setting& setting = source.ik[i];
+            const std::size_t joint = graph.ik_joint(i);
+            if (joint == no_joint)
+            {
+                continue;
+            }
+            const math::mat4 to_world = model_to_world(joint);
+            const math::mat4 to_model = math::inverse(to_world);
+
+            if (goal.source != impl::ik_goal::kind::none)
+            {
+                const node* target = goal.target.get();
+                if (goal.source == impl::ik_goal::kind::node && target == nullptr)
+                {
+                    graph.set_ik_target(i, math::vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+                    continue;
+                }
+                const math::vec3 world = goal.source == impl::ik_goal::kind::node
+                                             ? transform_point(target->world_matrix(), math::vec3{0.0f, 0.0f, 0.0f})
+                                             : goal.position;
+                graph.set_ik_target(i, transform_point(to_model, world), goal.weight);
+                graph.set_ik_normal(i, nullptr);
+                continue;
+            }
+
+            const math::trs* placed = graph.ik_source(i);
+            if (!setting.ground.enabled || !query || placed == nullptr)
+            {
+                graph.set_ik_target(i, math::vec3{0.0f, 0.0f, 0.0f}, 0.0f);
+                continue;
+            }
+            // How far the ground under the foot lies above or below the
+            // character's floor (its model space's origin), eased.
+            const math::vec3 foot = transform_point(to_world, placed->translation);
+            const math::vec3 floor = transform_point(to_world, math::vec3{0.0f, 0.0f, 0.0f});
+            const math::vec3 up = math::normalize(transform_direction(to_world, feet.up));
+            const std::optional<ground_hit> hit = query(foot + up * setting.ground.ray_up,
+                                                        -up,
+                                                        setting.ground.ray_up + setting.ground.ray_down,
+                                                        setting.ground.layer_mask);
+            const float wanted = hit ? math::dot(hit->point - floor, up) : 0.0f;
+            goal.ground_offset += (wanted - goal.ground_offset) * ease;
+
+            graph.set_ik_target(i, transform_point(to_model, foot + up * goal.ground_offset), 1.0f);
+            if (hit)
+            {
+                const math::vec3 normal = math::normalize(transform_direction(to_model, hit->normal));
+                graph.set_ik_normal(i, &normal);
+            }
+            else
+            {
+                graph.set_ik_normal(i, nullptr);
+            }
+            lowest = std::min(lowest, goal.ground_offset);
+            grounded = true;
+        }
+
+        // The pelvis goes down as far as the lowest foot's ground, so that
+        // leg reaches it.
+        state.pelvis_drop = grounded ? std::max(lowest, -std::max(feet.max_drop, 0.0f)) : 0.0f;
+        graph.set_pelvis_offset(feet.up * state.pelvis_drop);
     }
 
     void animator_component::clear_root_motion_target()
@@ -950,11 +1144,11 @@ namespace runtime
 
     void animator_component::on_attach(node& owner)
     {
-        (void)owner;
         if (!m_impl)
         {
             return;
         }
+        m_impl->owner = owner.handle();
         // Bound skins get a palette before their first draw.
         m_impl->needs_apply = true;
         m_impl->apply(0.0);
@@ -972,6 +1166,33 @@ namespace runtime
             scenes.scene_at(index).each_visited<animator_component>(
                 [&animators](node& owner, animator_component& animator)
                 { animators.push_back(entry{&owner, &animator}); });
+        }
+
+        // The IK targets, read from the scene and the physics world here on
+        // the calling thread, which the jobs below must not touch.
+        for (const entry& stepped : animators)
+        {
+            ground_query query;
+#if ALPHA_WITH_PHYSICS
+            const engine_services* services = services_of(*stepped.owner);
+            if (const physics::world* world = services != nullptr ? services->physics : nullptr; world != nullptr)
+            {
+                query = [world](const math::vec3& origin,
+                                const math::vec3& direction,
+                                float distance,
+                                std::uint32_t mask) -> std::optional<ground_hit>
+                {
+                    const std::optional<physics::raycast_hit> hit =
+                        world->raycast(math::ray{origin, direction}, distance, false, mask);
+                    if (!hit)
+                    {
+                        return std::nullopt;
+                    }
+                    return ground_hit{hit->point, hit->normal};
+                };
+            }
+#endif
+            stepped.animator->prepare_ik(query, delta_seconds);
         }
 
         // An animator's step touches its own state alone (its layers, or its
