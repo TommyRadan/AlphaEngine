@@ -38,6 +38,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/texture_decode.hpp
     assets/vertex.hpp
     core/audio/audio.hpp
+    core/audio/audio_attenuation.hpp
     core/audio/audio_backend.hpp
     core/audio/audio_effects.hpp
     core/audio/audio_settings.hpp

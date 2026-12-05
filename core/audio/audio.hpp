@@ -203,7 +203,10 @@ namespace core
         void set_pitch(audio_voice_id id, float pitch);
         void set_pan(audio_voice_id id, float pan);
         void set_position(audio_voice_id id, const core::math::vec3& position);
+        /** @brief Gives voice @p id a linear distance curve between @p min_distance and @p max_distance. */
         void set_attenuation(audio_voice_id id, float min_distance, float max_distance, float rolloff);
+        /** @brief Gives voice @p id the distance attenuation @p attenuation, made usable by @ref sanitize. */
+        void set_attenuation(audio_voice_id id, const audio_attenuation& attenuation);
 
         /**
          * @brief Sets the game time scale every voice plays at (see the class
@@ -433,9 +436,7 @@ namespace core
             float gain{1.0f};                // play, set_gain
             float pitch{1.0f};               // play, set_pitch
             float pan{0.0f};                 // play, set_pan
-            float min_distance{1.0f};        // play, set_attenuation
-            float max_distance{50.0f};       // play, set_attenuation
-            float rolloff{1.0f};             // play, set_attenuation
+            audio_attenuation attenuation{}; // play, set_attenuation
             float time_scale{1.0f};          // set_time_scale
             audio_bus_id bus{0};             // play, set_voice_bus, add_bus, set_bus_volume, set_bus_muted
             audio_bus_id parent{0};          // add_bus
@@ -522,9 +523,7 @@ namespace core
             bool loop{false};
             bool spatial{false};
             core::math::vec3 position{};
-            float min_distance{1.0f};
-            float max_distance{50.0f};
-            float rolloff{1.0f};
+            audio_attenuation attenuation{};
             audio_bus_id bus{0};
         };
 
