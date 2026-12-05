@@ -13,12 +13,15 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include <assets/lightmap.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
+#include <core/math/vec4.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
 namespace assets
@@ -33,13 +36,35 @@ namespace rendering_engine
         struct device;
     }
     struct material;
+    struct mesh_description;
     struct mesh_asset;
     struct render_world;
 } // namespace rendering_engine
 
 namespace runtime
 {
+    struct engine_services;
     struct node;
+
+    /** @brief A baked lightmap loaded from a @c .lightmap.ktx2 asset, with the path it was read from. */
+    struct lightmap_asset
+    {
+        /** @brief The path the lightmap was loaded from, as a scene file names it. */
+        std::string path;
+        assets::lightmap lightmap;
+    };
+
+    /**
+     * @brief The lightmap at @p path, read through the VFS, or from the
+     *        cooked file the asset database in @p services names for it;
+     *        null, with the reason logged, when there is none or it is not
+     *        one. A lightmap already loaded and still held is shared, so the
+     *        meshes drawn with one lightmap take one page of the renderer's,
+     *        while its file is unchanged: a file written since (a bake that
+     *        wrote it again) is read afresh and shared from then on.
+     */
+    ALPHA_API std::shared_ptr<const lightmap_asset> load_lightmap(const std::string& path,
+                                                                  const engine_services* services);
 
     /** @brief "No morph target", from @ref mesh_component::find_morph_target. */
     inline constexpr std::size_t no_morph_target = static_cast<std::size_t>(-1);
@@ -74,6 +99,12 @@ namespace runtime
      * @ref set_morph_weights), by an animator's clips
      * (@c runtime::animator_component::bind_morph) or, for a mesh
      * @c runtime::instantiate_gltf spawns, from the file's default weights.
+     *
+     * **Lightmaps.** A mesh whose geometry has lightmap UVs
+     * (@c assets::mesh_data::lightmap_uvs) can be drawn with a baked
+     * lightmap (@ref set_lightmap): its lit material then takes its diffuse
+     * ambient from the lightmap, at the mesh's lightmap UVs scaled and offset
+     * by @ref lightmap_scale_offset (rendering_engine/lighting/baked_lighting.hpp).
      */
     struct ALPHA_API mesh_component
     {
@@ -247,6 +278,27 @@ namespace runtime
             return m_owned_material;
         }
 
+        /** @brief The baked lightmap the mesh is drawn with, or @c nullptr. */
+        const std::shared_ptr<const lightmap_asset>& lightmap() const noexcept
+        {
+            return m_lightmap;
+        }
+
+        /** @brief Draws the mesh with @p lightmap, or with none for @c nullptr. */
+        void set_lightmap(std::shared_ptr<const lightmap_asset> lightmap);
+
+        /**
+         * @brief The scale (xy) and offset (zw) that place the mesh's lightmap
+         *        UVs in its lightmap; (1, 1, 0, 0) for a lightmap of its own.
+         */
+        const core::math::vec4& lightmap_scale_offset() const noexcept
+        {
+            return m_lightmap_scale_offset;
+        }
+
+        /** @brief Places the mesh's lightmap UVs in its lightmap; see @ref lightmap_scale_offset. */
+        void set_lightmap_scale_offset(const core::math::vec4& scale_offset);
+
         /** @brief The proxy in its scene's world; invalid while it has none. */
         rendering_engine::mesh_proxy_handle proxy() const noexcept
         {
@@ -254,6 +306,7 @@ namespace runtime
         }
 
     private:
+        rendering_engine::mesh_description describe() const;
         void create_proxy(const node& owner);
         void destroy_proxy();
 
@@ -267,6 +320,8 @@ namespace runtime
         std::shared_ptr<rendering_engine::mesh_asset> m_private_mesh;
         std::optional<core::math::aabb> m_bounds;
         bool m_private{false};
+        std::shared_ptr<const lightmap_asset> m_lightmap;
+        core::math::vec4 m_lightmap_scale_offset{1.0f, 1.0f, 0.0f, 0.0f};
 
         // Whether the component draws (has a proxy while attached and
         // active); false for an empty one.
