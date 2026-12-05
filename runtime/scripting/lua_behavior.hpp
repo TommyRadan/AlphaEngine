@@ -279,7 +279,13 @@
  *   @c set_bool(name, v), @c set_trigger(name), @c reset_trigger(name),
  *   @c parameter(name) (a boolean for a bool or trigger, else a number),
  *   @c state(layer), @c set_state(name, layer, fade),
- *   @c layer_weight(layer) and @c set_layer_weight(layer, w), a layer
+ *   @c layer_weight(layer), @c set_layer_weight(layer, w),
+ *   @c set_root_motion(target, mode) (hands the graph's root motion to the
+ *   node @p target each fixed step, moving its transform, @c "transform",
+ *   the default, or walking its character controller,
+ *   @c "character_controller"; @c nil stops) and @c root_motion() (the
+ *   latest step's movement and turn in the target's frame, a @c vec3 and a
+ *   @c quat), a layer
  *   named by its 1-based index or its name, the first when @c nil (an
  *   error for a parameter or layer the graph lacks, or with no graph
  *   set); for a rigidbody,

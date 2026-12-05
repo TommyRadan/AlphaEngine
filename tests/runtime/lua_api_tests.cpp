@@ -1756,6 +1756,63 @@ return dancer
     CHECK(number(*script, "heard") == 1.0f);
 }
 
+TEST_CASE("lua: an animator hands its graph's root motion to a node a script names")
+{
+    engine_fixture fixture;
+    const std::string graph = fixture.directory
+                                  .write_file("walker.animgraph.json", R"({
+        "root_motion": { "joint": "hips" },
+        "layers": [ { "name": "base", "states": [ { "name": "walk", "motion": "walk" } ] } ]
+    })")
+                                  .generic_string();
+
+    runtime::node& body = fixture.scene().create_node(core::string_id{"body"});
+    runtime::node& hips = fixture.scene().create_node(core::string_id{"hips"}, &body);
+    auto skeleton = std::make_shared<const runtime::animation::skeleton>(
+        std::vector<runtime::animation::skeleton_joint>{{.name = "hips"}});
+    runtime::animation::joint_track track;
+    track.joint = 0;
+    track.translation.keys = {{.time = 0.0f, .value = core::math::vec3{0.0f, 0.0f, 0.0f}},
+                              {.time = 1.0f, .value = core::math::vec3{2.0f, 0.0f, 0.0f}}};
+    auto clip = std::make_shared<const runtime::animation::animation_clip>(
+        "walk", std::vector<runtime::animation::joint_track>{track});
+    runtime::animator_component* animator =
+        hips.add_component(runtime::animator_component{std::move(skeleton), {std::move(clip)}});
+    REQUIRE(animator != nullptr);
+    animator->bind_node(0, hips);
+
+    const std::string path = fixture.directory
+                                 .write_file("walker.lua", R"(
+local walker = { properties = { refused_mode = false, refused_target = false, moved = -1 } }
+function walker:on_start()
+    local animator = self.node:get_component("animator")
+    animator:set_graph([[)" + graph + R"(]])
+    animator:set_root_motion(self.node.parent)
+    self.refused_mode = not pcall(function() animator:set_root_motion(self.node.parent, "teleport") end)
+    self.refused_target = not pcall(function() animator:set_root_motion(42) end)
+end
+function walker:on_update(dt)
+    local moved, turned = self.node:get_component("animator"):root_motion()
+    self.moved = moved.x
+end
+return walker
+)")
+                                 .string();
+    runtime::lua_behavior* script = runtime::add_behavior<runtime::lua_behavior>(hips, *fixture.engine.scripts, path);
+    REQUIRE(script != nullptr);
+
+    fixture.frame();
+    REQUIRE(animator->root_motion_target_mode() == runtime::root_motion_mode::transform);
+    runtime::advance_animators(*fixture.engine.scenes, fixture.engine.jobs.get(), fixture.engine.events.get(), 0.25);
+    fixture.frame();
+
+    CHECK_FALSE(script->has_failed());
+    CHECK(flag(*script, "refused_mode"));
+    CHECK(flag(*script, "refused_target"));
+    CHECK(number(*script, "moved") == doctest::Approx(0.5f));
+    CHECK(body.transform.get_trs().translation.x == doctest::Approx(0.5f));
+}
+
 TEST_CASE("lua: a mesh handle reports its morph targets and refuses a target the mesh lacks")
 {
     engine_fixture fixture;

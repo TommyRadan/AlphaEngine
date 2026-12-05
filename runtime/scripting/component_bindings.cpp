@@ -28,6 +28,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -286,6 +287,40 @@ namespace
         {
             runtime::animation::graph_instance& graph = graph_of(self);
             graph.set_layer_weight(graph_layer_of(graph, layer), weight);
+        };
+        animator["set_root_motion"] =
+            [](const component_ref& self, const sol::object& target, const sol::optional<std::string>& mode)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            if (target.get_type() == sol::type::lua_nil || target.get_type() == sol::type::none)
+            {
+                component.clear_root_motion_target();
+                return;
+            }
+            if (!target.is<node_ref>())
+            {
+                raise("root motion goes to a node, not to a " + lua_type_name(target));
+            }
+            const std::string name = mode.value_or("transform");
+            runtime::root_motion_mode chosen = runtime::root_motion_mode::transform;
+            if (name == "character_controller")
+            {
+                chosen = runtime::root_motion_mode::character_controller;
+            }
+            else if (name == "none")
+            {
+                chosen = runtime::root_motion_mode::none;
+            }
+            else if (name != "transform")
+            {
+                raise("root motion moves a node's 'transform' or its 'character_controller', not '" + name + "'");
+            }
+            component.set_root_motion_target(target.as<node_ref>().resolve(), chosen);
+        };
+        animator["root_motion"] = [](const component_ref& self)
+        {
+            const math::trs moved = resolve_as<runtime::animator_component>(self).root_motion();
+            return std::make_tuple(moved.translation, moved.rotation);
         };
         methods["animator"] = animator;
     }
