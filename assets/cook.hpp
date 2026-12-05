@@ -136,6 +136,8 @@ namespace assets
         std::size_t hlods{0};
         /** @brief Baked lightmaps checked and shipped. */
         std::size_t lightmaps{0};
+        /** @brief Baked irradiance volumes checked and shipped. */
+        std::size_t irradiance_volumes{0};
         std::size_t copied{0};
         /** @brief The engine's assets the cook kept (counted in the counts above too), in path order. */
         std::vector<std::string> engine_assets;
