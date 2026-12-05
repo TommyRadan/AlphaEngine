@@ -23,10 +23,12 @@
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
 #include <assets/texture_decode.hpp>
+#include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/math/curve.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/quat.hpp>
+#include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/archive.hpp>
@@ -756,4 +758,65 @@ TEST_CASE("cook: a project's plugin_content is cooked with its content and left 
     const nlohmann::json written = nlohmann::json::parse(tests::read_file(output.path() / "project.json"));
     CHECK_FALSE(written.contains("plugin_content"));
     CHECK(written.at("content_root") == "content");
+}
+
+TEST_CASE("cook: a model whose meta asks for lightmap UVs cooks with them, to the same bytes every time")
+{
+    tests::temporary_directory source;
+    copy_crate_content(source.path() / "content");
+    source.write_file("content/models/crate.gltf.meta",
+                      R"({"format": "alphaengine.meta", "version": 1, "guid": ")" + core::guid::generate().to_string() +
+                          R"(", "importer": "model", "settings": {"scale": 1.0, "lightmap": true}})");
+    source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Crate"})");
+
+    std::vector<std::byte> cooked[2];
+    for (std::vector<std::byte>& bytes : cooked)
+    {
+        tests::temporary_directory output;
+        assets::cook_report report;
+        {
+            const tests::scoped_log_level quiet{core::logging::verbosity::error};
+            REQUIRE(assets::cook_project(source.path(), output.path(), &report));
+        }
+        CHECK(report.models == 1);
+        CHECK(report.lightmapped_meshes == 1);
+        assets::asset_database database{output.path() / "content"};
+        {
+            const tests::scoped_log_level quiet{core::logging::verbosity::error};
+            database.scan();
+        }
+        REQUIRE(core::os::read_file(output.path() / "content" / *database.cooked_path_of("models/crate.gltf"), bytes));
+    }
+    CHECK(cooked[0] == cooked[1]);
+
+    const assets::gltf_document document = assets::read_cooked_model(
+        as_text(cooked[0]), "models/crate.gltf", [](const std::string&) { return std::optional<assets::image>{}; });
+    REQUIRE(document.primitives.size() == 1);
+    const assets::mesh_data& geometry = document.primitives[0].geometry;
+    CHECK(geometry.lightmap_uvs.size() == geometry.vertex_bytes.size() / geometry.vertex_stride);
+    for (const core::math::vec2& uv : geometry.lightmap_uvs)
+    {
+        CHECK(uv.x >= 0.0f);
+        CHECK(uv.x <= 1.0f);
+        CHECK(uv.y >= 0.0f);
+        CHECK(uv.y <= 1.0f);
+    }
+}
+
+TEST_CASE("cook: a model meta whose lightmap settings are not usable fails the model")
+{
+    tests::temporary_directory source;
+    copy_crate_content(source.path() / "content");
+    source.write_file("content/models/crate.gltf.meta",
+                      R"({"format": "alphaengine.meta", "version": 1, "guid": ")" + core::guid::generate().to_string() +
+                          R"(", "importer": "model", "settings": {"lightmap": true, "lightmap_resolution": 0}})");
+    source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Crate"})");
+
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        CHECK_FALSE(assets::cook_project(source.path(), output.path(), &report));
+    }
+    CHECK(report.failed == std::vector<std::string>{"models/crate.gltf"});
 }

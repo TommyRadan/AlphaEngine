@@ -18,6 +18,7 @@
 #include <core/math/curve.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/quat.hpp>
+#include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
 #include <core/os/os.hpp>
@@ -275,6 +276,7 @@ namespace assets
                 out.values(target.normals);
                 out.values(target.tangents);
             }
+            out.values(geometry.lightmap_uvs);
         }
 
         gltf_primitive read_primitive(reader& in, const std::string& identity, uint32_t version)
@@ -327,6 +329,16 @@ namespace assets
                             throw std::runtime_error{"a morph target does not match the primitive's vertices"};
                         }
                     }
+                }
+            }
+            if (version >= 4)
+            {
+                geometry.lightmap_uvs = in.values<core::math::vec2>();
+                const std::size_t vertex_count =
+                    geometry.vertex_stride != 0 ? geometry.vertex_bytes.size() / geometry.vertex_stride : 0;
+                if (!geometry.lightmap_uvs.empty() && geometry.lightmap_uvs.size() != vertex_count)
+                {
+                    throw std::runtime_error{"the lightmap UVs do not match the primitive's vertices"};
                 }
             }
             return primitive;
