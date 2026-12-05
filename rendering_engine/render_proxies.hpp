@@ -13,8 +13,10 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 
+#include <assets/reflection_capture.hpp>
 #include <core/math/frustum.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
@@ -257,5 +259,10 @@ namespace rendering_engine
         // Moved by the owner to have the probe captured again: a change to
         // its pose or box, or a request to follow a changed scene.
         uint64_t revision{0};
+
+        // A baked capture the atlas takes in place of capturing the probe
+        // (assets/reflection_capture.hpp), or none. One whose levels do not
+        // fit the atlas is warned about and the probe captured as usual.
+        std::shared_ptr<const assets::reflection_capture> capture{};
     };
 } // namespace rendering_engine
