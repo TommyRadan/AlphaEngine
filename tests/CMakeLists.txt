@@ -180,6 +180,7 @@ endif()
 # scripting types as well.
 if(ALPHAENGINE_WITH_PHYSICS AND ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_SCRIPTING)
     target_sources(alpha_tests PRIVATE
+        runtime/lighting_bake_tests.cpp
         runtime/lua_api_tests.cpp
         runtime/reflection_tests.cpp
     )

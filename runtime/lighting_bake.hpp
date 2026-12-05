@@ -34,9 +34,13 @@
  * colours (without its maps); any other material a mid grey.
  *
  * Every mesh then draws with its lightmap (mesh_component::set_lightmap),
- * and the scene, saved, carries the lightmaps by reference. Pages a larger
- * earlier bake of the same name left are removed, and a failed write takes
- * back the files the bake wrote. The same scene, options and seed write the
+ * and the scene, saved, carries the lightmaps by reference; a mesh this bake
+ * leaves out that still names a page of the same name (now inactive, moving
+ * or blended) loses it. Every page is finished before any file is touched,
+ * written beside its final name and moved in, with the page it replaces
+ * kept aside until the bake, and the scene file when one is given, are
+ * done, and put back when they fail; only then do the pages kept aside and
+ * the higher pages of a larger earlier bake go. The same scene, options and seed write the
  * same lightmaps on the same device, driver and build configuration. The
  * bake logs its progress every tenth of the way.
  */
@@ -45,12 +49,21 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/vec3.hpp>
 #include <rendering_engine/lighting/lightmap_baker.hpp>
+
+namespace assets
+{
+    struct asset_database;
+    struct asset_record;
+} // namespace assets
 
 namespace runtime
 {
@@ -71,8 +84,24 @@ namespace runtime
         uint32_t resolution{512};
         /** @brief Roughly how many texels cross one world unit of a mesh's surface. */
         float texels_per_unit{16.0f};
-        /** @brief How the light is traced: samples, bounces and the seed. */
+        /**
+         * @brief How the light is traced: samples, bounces and the seed. Its
+         *        sky is the bake's to set (from @ref sky or the scene); a
+         *        valid @c sky_cube is kept.
+         */
         rendering_engine::lightmap_trace_options trace{};
+        /**
+         * @brief The sky's radiance, black included, in place of the scene's
+         *        environment and ambient light; none to take the scene's.
+         */
+        std::optional<core::math::vec3> sky;
+        /**
+         * @brief A scene file to write the new lightmap fields into
+         *        (@ref write_baked_lightmaps), checked before any page is
+         *        written; the pages a bake replaces are kept until it is
+         *        written, and put back when it cannot be. Empty for none.
+         */
+        std::filesystem::path scene_file;
         /** @brief Hears the bake's progress, from 0 to 1, and stops it by returning false. */
         rendering_engine::lightmap_bake_progress progress{};
     };
@@ -85,6 +114,8 @@ namespace runtime
         /** @brief The meshes baked, and the texels they cover. */
         std::size_t meshes{0};
         std::size_t texels{0};
+        /** @brief The meshes left out that lost a page of an earlier bake of the same name. */
+        std::size_t cleared{0};
     };
 
     /**
@@ -93,9 +124,38 @@ namespace runtime
      *        engine behind the scene, no content root to write into, a
      *        resolution that is not a power of two or is larger than a
      *        lightmap page, a directory or name outside the content root, no
-     *        mesh to bake, a model that cannot be read, a device that cannot bake, a file that cannot be
-     *        written, or a progress callback that stopped it.
+     *        mesh to bake, a model that cannot be read, a device that cannot
+     *        bake, a file that cannot be written, a scene file without a match
+     *        for a node, or a progress callback that stopped it. A failure
+     *        leaves the pages as they were.
      */
     ALPHA_API std::optional<lighting_bake_result>
     bake_lighting(scene& scene, const lighting_bake_options& options, std::string& error);
+
+    /**
+     * @brief Writes the lightmap fields of @p scene's meshes (@c lightmap and
+     *        @c lightmap_scale_offset of each node's @c mesh component, an
+     *        empty reference where the mesh has none) into the scene file @p file,
+     *        read again from disk, and nothing else of the scene, so what the
+     *        game or a tool changed since the file was read stays out of it.
+     *        A node is matched by its path of names from the root, each with
+     *        its index among its siblings of the same name, and its mesh by
+     *        its type; prefab instances are left as they are. With
+     *        @p check_only, only checks that every node with a mesh has its
+     *        match, writing nothing. False, with the reason in @p error, when
+     *        the file cannot be read, parsed or written, or a mesh's node has
+     *        no match in it.
+     */
+    ALPHA_API bool
+    write_baked_lightmaps(scene& scene, const std::filesystem::path& file, std::string& error, bool check_only = false);
+
+    /**
+     * @brief The model record of @p database whose file a mesh's cache key
+     *        (@c gltf:<canonical path>#mesh<i>/prim<j>) names, or null: the
+     *        record whose path the VFS gives the same canonical key, so the
+     *        match holds whether the platform folds case and whether the
+     *        content root is absolute or relative.
+     */
+    ALPHA_API const assets::asset_record* find_model_record(const assets::asset_database& database,
+                                                            std::string_view mesh_key);
 } // namespace runtime
