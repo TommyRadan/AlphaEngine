@@ -528,9 +528,15 @@ namespace core
         change.loop = params.loop;
         change.spatial = params.spatial;
         change.position = params.position;
-        change.min_distance = std::max(params.min_distance, 0.0f);
-        change.max_distance = std::max(params.max_distance, change.min_distance + 1e-3f);
-        change.rolloff = std::max(params.rolloff, 0.0f);
+        audio_attenuation attenuation;
+        attenuation.curve = params.curve;
+        attenuation.min_distance = params.min_distance;
+        attenuation.max_distance = params.max_distance;
+        attenuation.rolloff = params.rolloff;
+        attenuation.point_count =
+            static_cast<std::uint32_t>(std::min(params.curve_points.size(), k_max_audio_curve_points));
+        std::copy_n(params.curve_points.begin(), attenuation.point_count, attenuation.points.begin());
+        change.attenuation = sanitize(attenuation);
         change.bus = valid_bus(params.bus) ? params.bus : audio_buses::master;
         post(change);
         return audio_voice_id{change.index, change.generation};
@@ -639,9 +645,24 @@ namespace core
             change.kind = command_kind::set_attenuation;
             change.index = id.index;
             change.generation = id.generation;
-            change.min_distance = std::max(min_distance, 0.0f);
-            change.max_distance = std::max(max_distance, change.min_distance + 1e-3f);
-            change.rolloff = std::max(rolloff, 0.0f);
+            audio_attenuation attenuation;
+            attenuation.min_distance = min_distance;
+            attenuation.max_distance = max_distance;
+            attenuation.rolloff = rolloff;
+            change.attenuation = sanitize(attenuation);
+            post(change);
+        }
+    }
+
+    void audio::set_attenuation(audio_voice_id id, const audio_attenuation& attenuation)
+    {
+        if (resolve(id) != nullptr)
+        {
+            command change;
+            change.kind = command_kind::set_attenuation;
+            change.index = id.index;
+            change.generation = id.generation;
+            change.attenuation = sanitize(attenuation);
             post(change);
         }
     }
@@ -1306,9 +1327,7 @@ namespace core
             v.loop = change.loop;
             v.spatial = change.spatial;
             v.position = change.position;
-            v.min_distance = change.min_distance;
-            v.max_distance = change.max_distance;
-            v.rolloff = change.rolloff;
+            v.attenuation = change.attenuation;
             v.bus = change.bus;
             return;
         }
@@ -1342,9 +1361,7 @@ namespace core
             v.position = change.position;
             break;
         case command_kind::set_attenuation:
-            v.min_distance = change.min_distance;
-            v.max_distance = change.max_distance;
-            v.rolloff = change.rolloff;
+            v.attenuation = change.attenuation;
             break;
         case command_kind::set_voice_bus:
             v.bus = change.bus;
@@ -1480,9 +1497,7 @@ namespace core
                     pan = std::clamp(core::math::dot(offset / distance, listener.right), -1.0f, 1.0f);
                 }
 
-                const float span = std::max(v.max_distance - v.min_distance, 1e-4f);
-                const float t = std::clamp((distance - v.min_distance) / span, 0.0f, 1.0f);
-                const float attenuation = std::pow(1.0f - t, v.rolloff);
+                const float attenuation = attenuation_gain(v.attenuation, distance);
                 pan_gains(v.gain * attenuation, pan, left_gain, right_gain);
             }
         }

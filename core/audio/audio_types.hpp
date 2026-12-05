@@ -17,6 +17,7 @@
 #include <memory>
 #include <vector>
 
+#include <core/audio/audio_attenuation.hpp>
 #include <core/math/vec3.hpp>
 
 namespace core
@@ -113,7 +114,8 @@ namespace core
      * A non-spatial voice (@ref spatial false) uses @ref gain and @ref pan
      * directly. A spatial one is mixed against the active listener instead
      * (see @ref audio_listener_component): @ref position, @ref min_distance,
-     * @ref max_distance and @ref rolloff feed the distance attenuation and
+     * @ref max_distance, @ref rolloff, @ref curve and @ref curve_points feed
+     * the distance attenuation (@ref audio_attenuation) and
      * stereo panning computed for every block the mix renders; @ref pan is
      * then unused. A spatial voice mixed with no listener attached plays
      * silently (its playback position still advances) rather than guessing
@@ -133,6 +135,8 @@ namespace core
         float min_distance{1.0f};  // full volume at or inside this distance
         float max_distance{50.0f}; // silent at or beyond this distance
         float rolloff{1.0f};       // shapes the falloff curve between the two distances; 1 is linear
+        audio_distance_curve curve{audio_distance_curve::linear}; // the falloff's shape
+        std::vector<audio_curve_point> curve_points;              // a custom curve's, at most k_max_audio_curve_points
 
         audio_bus_id bus{audio_buses::master}; // the bus the voice mixes into
     };

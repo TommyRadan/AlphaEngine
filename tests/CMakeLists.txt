@@ -126,6 +126,7 @@ target_sources(alpha_tests PRIVATE
 # The tests of the optional features the build has (cmake/features.cmake).
 if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_tests PRIVATE
+        core/audio_attenuation_tests.cpp
         core/audio_effects_tests.cpp
         core/audio_stream_tests.cpp
         core/audio_tests.cpp
