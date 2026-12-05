@@ -220,6 +220,19 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t morph_weights = 3;
     constexpr uint32_t morph_output = 4;
 
+    // Set 0 of the lightmap bake's kernels (lighting/lightmap_baker.hpp,
+    // shaders/passes/lightmap_bake.hlsl): a pass's parameters, the scene's
+    // triangles and their hierarchy, the texels traced, the lights, each
+    // texel's running sum, the resolve's output texture and the sky's cube.
+    constexpr uint32_t lightmap_bake_params = 0;
+    constexpr uint32_t lightmap_bake_triangles = 1;
+    constexpr uint32_t lightmap_bake_nodes = 2;
+    constexpr uint32_t lightmap_bake_texels = 3;
+    constexpr uint32_t lightmap_bake_lights = 4;
+    constexpr uint32_t lightmap_bake_accumulation = 5;
+    constexpr uint32_t lightmap_bake_output = 6;
+    constexpr uint32_t lightmap_bake_sky = 7;
+
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to
     // gpu::bindless_group, bindless_texture_binding and
