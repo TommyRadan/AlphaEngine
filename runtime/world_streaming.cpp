@@ -87,13 +87,21 @@ std::string_view runtime::to_string(cell_state state) noexcept
 
 struct runtime::world_streamer::state
 {
-    // What the main thread keeps of one cell besides its status.
-    struct cell_work
+    // One scene file on its way in or loaded: a cell's own, or its HLOD's. Its state is the cell status's
+    // matching field.
+    struct load_slot
     {
         core::io_ticket ticket;
         std::shared_ptr<parse_slot> parse;
         core::string_id scene;
         std::filesystem::path path;
+    };
+
+    // What the main thread keeps of one cell besides its status.
+    struct cell_work
+    {
+        load_slot cell;
+        load_slot hlod;
     };
 
     state(scene_manager& scene_set, core::async_io& reader, core::job_pool& workers)
@@ -135,16 +143,113 @@ struct runtime::world_streamer::state
         return core::os::utf8_path(reference);
     }
 
-    void drop(std::size_t index)
+    // A scene file on its way in: its read or parse under way, or parsed and waiting.
+    static bool in_flight(cell_state state) noexcept
     {
-        cell_work& cell = work[index];
-        if (cell.ticket.valid())
+        return state == cell_state::reading || state == cell_state::parsing || state == cell_state::ready;
+    }
+
+    // Drops what @p slot has on its way in: its read cancelled, its parse left to finish into nothing.
+    static void drop(load_slot& slot, cell_state& state)
+    {
+        if (slot.ticket.valid())
         {
-            cell.ticket.cancel();
+            slot.ticket.cancel();
         }
-        cell.ticket = {};
-        cell.parse.reset();
-        statuses[index].state = cell_state::unloaded;
+        slot.ticket = {};
+        slot.parse.reset();
+        state = cell_state::unloaded;
+    }
+
+    // Unloads the scene @p slot loaded, if it is still there.
+    void unload(load_slot& slot, cell_state& state)
+    {
+        if (scenes.find(slot.scene) != nullptr)
+        {
+            scenes.unload(slot.scene);
+        }
+        state = cell_state::unloaded;
+    }
+
+    // How the log names cell @p index's scene file, or its HLOD's; built only for a line it logs.
+    std::string label(std::size_t index, bool hlod) const
+    {
+        return (hlod ? "the HLOD of cell '" : "cell '") + layout->cells[index].name + "'";
+    }
+
+    // Starts reading the scene file @p reference names into @p slot, cell @p index's or (@p hlod) its HLOD's.
+    void start_read(load_slot& slot, cell_state& state, const std::string& reference, std::size_t index, bool hlod)
+    {
+        const std::optional<std::filesystem::path> path = resolve(reference);
+        if (!path)
+        {
+            LOG_ERR("world: %s names the scene '%s', which the asset database does not know",
+                    label(index, hlod).c_str(),
+                    reference.c_str());
+            state = cell_state::failed;
+            return;
+        }
+        slot.path = *path;
+        slot.ticket = io.read({.path = *path});
+        state = cell_state::reading;
+    }
+
+    // Moves @p slot's read or parse along: a read file goes to the job pool to parse, a parsed one is ready.
+    void advance(load_slot& slot, cell_state& state, std::size_t index, bool hlod)
+    {
+        if (state == cell_state::reading && slot.ticket.ready())
+        {
+            if (slot.ticket.status() != core::io_status::done)
+            {
+                LOG_ERR("world: %s could not be read: %s", label(index, hlod).c_str(), slot.ticket.error().c_str());
+                slot.ticket = {};
+                state = cell_state::failed;
+                return;
+            }
+            auto parsed = std::make_shared<parse_slot>();
+            slot.parse = parsed;
+            jobs.dispatch(
+                [parsed, bytes = std::make_shared<std::vector<std::byte>>(slot.ticket.take_bytes())]
+                {
+                    const std::string_view text{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
+                    parsed->document = scene_document::parse(text, &parsed->error);
+                    parsed->done.store(true, std::memory_order_release);
+                });
+            slot.ticket = {};
+            state = cell_state::parsing;
+        }
+        else if (state == cell_state::parsing && slot.parse->done.load(std::memory_order_acquire))
+        {
+            if (slot.parse->document)
+            {
+                state = cell_state::ready;
+                return;
+            }
+            LOG_ERR("world: %s could not be parsed: %s", label(index, hlod).c_str(), slot.parse->error.c_str());
+            slot.parse.reset();
+            state = cell_state::failed;
+        }
+    }
+
+    // Instantiates @p slot's parsed scene file as its additive scene. A cell's scene remembers its file, as a level
+    // does; an HLOD's does not, so a save game, which saves the scenes loaded from files, leaves it out.
+    scene& instantiate_slot(load_slot& slot, cell_state& state, bool from_file)
+    {
+        scene& target = scenes.load(slot.scene, load_mode::additive);
+        if (from_file)
+        {
+            target.set_source_path(slot.path);
+        }
+        instantiate(*slot.parse->document, target.root);
+        slot.parse.reset();
+        state = cell_state::loaded;
+        return target;
+    }
+
+    // Whether cell @p index can draw an HLOD: the cooked world names one and gives a distance to draw it at.
+    bool has_hlod(std::size_t index) const
+    {
+        return !layout->cells[index].hlod.empty() && layout->streaming.hlod_distance > 0.0f;
     }
 
     void clear_world()
@@ -155,11 +260,15 @@ struct runtime::world_streamer::state
         }
         for (std::size_t index = 0; index < work.size(); ++index)
         {
-            if (statuses[index].state == cell_state::loaded && scenes.find(work[index].scene) != nullptr)
+            for (auto [slot, state] : {std::pair{&work[index].cell, &statuses[index].state},
+                                       std::pair{&work[index].hlod, &statuses[index].hlod}})
             {
-                scenes.unload(work[index].scene);
+                if (*state == cell_state::loaded)
+                {
+                    unload(*slot, *state);
+                }
+                drop(*slot, *state);
             }
-            drop(index);
         }
         if (!persistent_scene.empty() && scenes.find(persistent_scene) != nullptr)
         {
@@ -186,7 +295,8 @@ struct runtime::world_streamer::state
         work.assign(next.cells.size(), cell_work{});
         for (std::size_t index = 0; index < next.cells.size(); ++index)
         {
-            work[index].scene = world_streamer::scene_name(next.cells[index]);
+            work[index].cell.scene = world_streamer::scene_name(next.cells[index]);
+            work[index].hlod.scene = world_streamer::hlod_scene_name(next.cells[index]);
         }
         LOG_INF("world: streaming %zu cells", next.cells.size());
         layout = std::move(next);
@@ -204,74 +314,11 @@ struct runtime::world_streamer::state
         return sources;
     }
 
-    // Starts reading cell @p index's scene file.
-    void start_read(std::size_t index)
-    {
-        const assets::world_cell& cell = layout->cells[index];
-        const std::optional<std::filesystem::path> path = resolve(cell.scene);
-        if (!path)
-        {
-            LOG_ERR("world: cell '%s' names the scene '%s', which the asset database does not know",
-                    cell.name.c_str(),
-                    cell.scene.c_str());
-            statuses[index].state = cell_state::failed;
-            return;
-        }
-        work[index].path = *path;
-        work[index].ticket = io.read({.path = *path});
-        statuses[index].state = cell_state::reading;
-    }
-
-    // Hands a read cell's bytes to the job pool to parse.
-    void start_parse(std::size_t index)
-    {
-        cell_work& cell = work[index];
-        if (cell.ticket.status() != core::io_status::done)
-        {
-            LOG_ERR("world: cell '%s' could not be read: %s",
-                    layout->cells[index].name.c_str(),
-                    cell.ticket.error().c_str());
-            cell.ticket = {};
-            statuses[index].state = cell_state::failed;
-            return;
-        }
-        auto slot = std::make_shared<parse_slot>();
-        cell.parse = slot;
-        jobs.dispatch(
-            [slot, bytes = std::make_shared<std::vector<std::byte>>(cell.ticket.take_bytes())]
-            {
-                const std::string_view text{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
-                slot->document = scene_document::parse(text, &slot->error);
-                slot->done.store(true, std::memory_order_release);
-            });
-        cell.ticket = {};
-        statuses[index].state = cell_state::parsing;
-    }
-
-    void instantiate_cell(std::size_t index)
-    {
-        cell_work& cell = work[index];
-        scene& target = scenes.load(cell.scene, load_mode::additive);
-        target.set_source_path(cell.path);
-        instantiate(*cell.parse->document, target.root);
-        // What the cell gave the nodes marked for save games, as a level loaded from its file records.
-        mark_save_baseline(target);
-        cell.parse.reset();
-        statuses[index].state = cell_state::loaded;
-        ++stats.cells_loaded;
-    }
-
-    // A cell on its way in: its read or parse under way, or parsed and waiting.
-    static bool in_flight(cell_state state) noexcept
-    {
-        return state == cell_state::reading || state == cell_state::parsing || state == cell_state::ready;
-    }
-
     // Whether the scenes the world loaded are still there. A single-mode
     // load elsewhere (a script's, a save game's) unloads every scene but
     // the persistent one: a cell it took is unloaded again, to stream back
-    // in while it is in range; without its persistent level, the world has
-    // ended. Returns false when it has.
+    // in while it is in range, as is an HLOD; without its persistent level,
+    // the world has ended. Returns false when it has.
     bool notice_lost_scenes()
     {
         if (!persistent_scene.empty() && scenes.find(persistent_scene) == nullptr)
@@ -283,10 +330,14 @@ struct runtime::world_streamer::state
         }
         for (std::size_t index = 0; index < statuses.size(); ++index)
         {
-            if (statuses[index].state == cell_state::loaded && scenes.find(work[index].scene) == nullptr)
+            if (statuses[index].state == cell_state::loaded && scenes.find(work[index].cell.scene) == nullptr)
             {
                 statuses[index].state = cell_state::unloaded;
                 ++stats.cells_unloaded;
+            }
+            if (statuses[index].hlod == cell_state::loaded && scenes.find(work[index].hlod.scene) == nullptr)
+            {
+                statuses[index].hlod = cell_state::unloaded;
             }
         }
         return true;
@@ -295,11 +346,7 @@ struct runtime::world_streamer::state
     // Unloads loaded cell @p index.
     void unload_cell(std::size_t index)
     {
-        if (scenes.find(work[index].scene) != nullptr)
-        {
-            scenes.unload(work[index].scene);
-        }
-        statuses[index].state = cell_state::unloaded;
+        unload(work[index].cell, statuses[index].state);
         ++stats.cells_unloaded;
     }
 
@@ -308,26 +355,8 @@ struct runtime::world_streamer::state
     {
         for (std::size_t index = 0; index < work.size(); ++index)
         {
-            cell_work& cell = work[index];
-            if (statuses[index].state == cell_state::reading && cell.ticket.ready())
-            {
-                start_parse(index);
-            }
-            else if (statuses[index].state == cell_state::parsing && cell.parse->done.load(std::memory_order_acquire))
-            {
-                if (cell.parse->document)
-                {
-                    statuses[index].state = cell_state::ready;
-                }
-                else
-                {
-                    LOG_ERR("world: cell '%s' could not be parsed: %s",
-                            layout->cells[index].name.c_str(),
-                            cell.parse->error.c_str());
-                    cell.parse.reset();
-                    statuses[index].state = cell_state::failed;
-                }
-            }
+            advance(work[index].cell, statuses[index].state, index, false);
+            advance(work[index].hlod, statuses[index].hlod, index, true);
         }
     }
 
@@ -335,8 +364,9 @@ struct runtime::world_streamer::state
     // is on its way in past the margin, unloads what is loaded past it
     // (the farthest first, the first always and more while the update is
     // within the budget), makes room at the cell limit for a cell within a
-    // source's radius by evicting the cell kept farthest outside one, and
-    // starts the reads of the cells within reach, nearest first.
+    // source's radius by evicting the cell kept farthest outside one,
+    // starts the reads of the cells within reach, nearest first, and
+    // does the same for the HLODs by the HLOD distance.
     void stream(clock::time_point start)
     {
         const std::vector<source> sources = gather_sources();
@@ -346,7 +376,8 @@ struct runtime::world_streamer::state
         advance_in_flight();
 
         // With no source anywhere (one destroyed and respawned, or disabled
-        // for a frame), the cells stay as they are rather than all unload.
+        // for a frame), the cells and their HLODs stay as they are rather
+        // than all unload.
         if (sources.empty())
         {
             for (cell_status& status : statuses)
@@ -356,15 +387,17 @@ struct runtime::world_streamer::state
             return;
         }
 
-        // How far each cell lies outside the nearest source's reach.
+        // How far each cell lies outside the nearest source's reach, and from the nearest source at all.
+        std::vector<float> nearest(count, std::numeric_limits<float>::infinity());
         for (std::size_t index = 0; index < count; ++index)
         {
             float gap = std::numeric_limits<float>::infinity();
             for (const source& from : sources)
             {
-                gap = std::min(gap,
-                               distance_to_box(from.position, layout->cells[index].min, layout->cells[index].max) -
-                                   from.radius);
+                const float distance =
+                    distance_to_box(from.position, layout->cells[index].min, layout->cells[index].max);
+                gap = std::min(gap, distance - from.radius);
+                nearest[index] = std::min(nearest[index], distance);
             }
             statuses[index].gap = gap;
         }
@@ -380,7 +413,7 @@ struct runtime::world_streamer::state
             const bool keep = status.gap <= settings.unload_margin;
             if (in_flight(status.state) && !keep)
             {
-                drop(index);
+                drop(work[index].cell, status.state);
             }
             else if (status.state == cell_state::loaded && !keep)
             {
@@ -431,7 +464,7 @@ struct runtime::world_streamer::state
                 const std::size_t index = kept[victim];
                 if (in_flight(statuses[index].state))
                 {
-                    drop(index);
+                    drop(work[index].cell, statuses[index].state);
                     --active;
                 }
                 else
@@ -441,15 +474,31 @@ struct runtime::world_streamer::state
             }
         }
 
-        // The unloads, within the budget after the first.
-        for (std::size_t position = 0; position < unloads.size(); ++position)
+        // The unloads, within the budget after the first. A cell that will draw its HLOD swaps to it in the same
+        // update: its HLOD, read and parsed while the cell was beyond its radius (stream_hlods), is instantiated as
+        // the cell goes, so the distance never shows a hole; while that HLOD is still being read or parsed, the
+        // cell waits to unload.
+        std::size_t done = 0;
+        for (const std::size_t index : unloads)
         {
-            if (position > 0 && milliseconds_since(start) >= static_cast<double>(settings.budget_ms))
+            if (done > 0 && milliseconds_since(start) >= static_cast<double>(settings.budget_ms))
             {
                 break;
             }
-            unload_cell(unloads[position]);
+            cell_state& hlod = statuses[index].hlod;
+            const bool draws_hlod =
+                has_hlod(index) && nearest[index] <= settings.hlod_distance + settings.unload_margin;
+            if (draws_hlod && (hlod == cell_state::reading || hlod == cell_state::parsing))
+            {
+                continue;
+            }
+            unload_cell(index);
+            if (draws_hlod && hlod == cell_state::ready)
+            {
+                instantiate_slot(work[index].hlod, hlod, false);
+            }
             --active;
+            ++done;
         }
 
         for (const std::size_t index : wanted)
@@ -458,37 +507,157 @@ struct runtime::world_streamer::state
             {
                 break;
             }
-            start_read(index);
+            start_read(work[index].cell, statuses[index].state, layout->cells[index].scene, index, false);
             if (statuses[index].state == cell_state::reading)
+            {
+                ++active;
+            }
+        }
+
+        stream_hlods(nearest);
+    }
+
+    // The HLODs: one shows while its cell is not loaded and a source is within the HLOD distance of its box, and
+    // goes past that distance and the margin, or once its cell is loaded (hide_covered_hlods). While a cell is
+    // loaded but beyond every source's radius, its HLOD is read and parsed ahead, left ready for the update the
+    // cell unloads in to swap it in (stream). No more than the world's max_loaded_hlods are drawn, ready or
+    // loading: the nearest first, and at that limit one within the distance takes the place of the one kept
+    // farthest by the margin alone, never of one within the distance. An HLOD is a node, so its unloads are not
+    // budgeted.
+    void stream_hlods(const std::vector<float>& nearest)
+    {
+        const assets::world_streaming_settings& settings = layout->streaming;
+        const std::size_t count = layout->cells.size();
+        std::uint32_t active = 0;
+        std::vector<std::size_t> wanted;
+        std::vector<std::size_t> kept;
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            if (!has_hlod(index))
+            {
+                continue;
+            }
+            cell_state& hlod = statuses[index].hlod;
+            const bool cell_loaded = statuses[index].state == cell_state::loaded;
+            const bool within = nearest[index] <= settings.hlod_distance;
+            // A loaded cell within a source's radius stays; its HLOD is neither drawn nor read ahead.
+            const bool keep = nearest[index] <= settings.hlod_distance + settings.unload_margin &&
+                              (!cell_loaded || statuses[index].gap > 0.0f);
+            if (hlod == cell_state::loaded && (!keep || cell_loaded))
+            {
+                unload(work[index].hlod, hlod);
+            }
+            else if (in_flight(hlod) && !keep)
+            {
+                drop(work[index].hlod, hlod);
+            }
+            if (hlod == cell_state::loaded || in_flight(hlod))
+            {
+                ++active;
+                if (!within)
+                {
+                    kept.push_back(index);
+                }
+            }
+            else if (hlod == cell_state::unloaded && keep && within)
+            {
+                wanted.push_back(index);
+            }
+        }
+        std::stable_sort(
+            wanted.begin(), wanted.end(), [&nearest](std::size_t a, std::size_t b) { return nearest[a] < nearest[b]; });
+        std::stable_sort(
+            kept.begin(), kept.end(), [&nearest](std::size_t a, std::size_t b) { return nearest[a] > nearest[b]; });
+        std::size_t victim = 0;
+        for (const std::size_t index : wanted)
+        {
+            if (active >= settings.max_loaded_hlods)
+            {
+                if (victim == kept.size())
+                {
+                    break;
+                }
+                const std::size_t evicted = kept[victim++];
+                cell_state& state = statuses[evicted].hlod;
+                if (state == cell_state::loaded)
+                {
+                    unload(work[evicted].hlod, state);
+                }
+                else
+                {
+                    drop(work[evicted].hlod, state);
+                }
+                --active;
+            }
+            start_read(work[index].hlod, statuses[index].hlod, layout->cells[index].hlod, index, true);
+            if (statuses[index].hlod == cell_state::reading)
             {
                 ++active;
             }
         }
     }
 
-    // The budgeted part: instantiating the parsed cells, nearest first, the first always.
+    // The budgeted part: instantiating what is parsed, the cells nearest first and then the HLODs nearest first,
+    // the first of them always.
     void instantiate_ready(clock::time_point start)
     {
-        std::vector<std::size_t> ready;
+        std::vector<std::size_t> cells;
+        std::vector<std::size_t> hlods;
         for (std::size_t index = 0; index < statuses.size(); ++index)
         {
             if (statuses[index].state == cell_state::ready)
             {
-                ready.push_back(index);
+                cells.push_back(index);
+            }
+            if (statuses[index].hlod == cell_state::ready)
+            {
+                hlods.push_back(index);
             }
         }
-        std::stable_sort(ready.begin(),
-                         ready.end(),
-                         [this](std::size_t a, std::size_t b) { return statuses[a].gap < statuses[b].gap; });
+        const auto nearest_first = [this](std::size_t a, std::size_t b) { return statuses[a].gap < statuses[b].gap; };
+        std::stable_sort(cells.begin(), cells.end(), nearest_first);
+        std::stable_sort(hlods.begin(), hlods.end(), nearest_first);
         bool first = true;
-        for (const std::size_t index : ready)
+        const auto within_budget = [&]()
+        { return first || milliseconds_since(start) < static_cast<double>(layout->streaming.budget_ms); };
+        for (const std::size_t index : cells)
         {
-            if (!first && milliseconds_since(start) >= static_cast<double>(layout->streaming.budget_ms))
+            if (!within_budget())
             {
-                break;
+                return;
             }
-            instantiate_cell(index);
+            scene& target = instantiate_slot(work[index].cell, statuses[index].state, true);
+            // What the cell gave the nodes marked for save games, as a level loaded from its file records.
+            mark_save_baseline(target);
+            ++stats.cells_loaded;
             first = false;
+        }
+        for (const std::size_t index : hlods)
+        {
+            // A cell loaded, this update or before, draws itself: its HLOD stays ready for when it unloads.
+            if (statuses[index].state == cell_state::loaded)
+            {
+                continue;
+            }
+            if (!within_budget())
+            {
+                return;
+            }
+            instantiate_slot(work[index].hlod, statuses[index].hlod, false);
+            first = false;
+        }
+    }
+
+    // A loaded cell draws itself: its HLOD goes in the update the cell came in, so the two never draw together
+    // past it and nothing is left uncovered meanwhile. An HLOD read ahead for the cell stays (stream_hlods).
+    void hide_covered_hlods()
+    {
+        for (std::size_t index = 0; index < statuses.size(); ++index)
+        {
+            if (statuses[index].state == cell_state::loaded && statuses[index].hlod == cell_state::loaded)
+            {
+                unload(work[index].hlod, statuses[index].hlod);
+            }
         }
     }
 
@@ -496,19 +665,24 @@ struct runtime::world_streamer::state
     {
         stats.loaded = 0;
         stats.pending = 0;
+        stats.hlods = 0;
         for (const cell_status& status : statuses)
         {
             if (status.state == cell_state::loaded)
             {
                 ++stats.loaded;
             }
-            else if (status.state == cell_state::reading || status.state == cell_state::parsing ||
-                     status.state == cell_state::ready)
+            else if (in_flight(status.state))
             {
                 ++stats.pending;
             }
+            if (status.hlod == cell_state::loaded)
+            {
+                ++stats.hlods;
+            }
         }
         stats.peak_loaded = std::max(stats.peak_loaded, stats.loaded);
+        stats.peak_hlods = std::max(stats.peak_hlods, stats.hlods);
     }
 };
 
@@ -519,10 +693,11 @@ runtime::world_streamer::world_streamer(scene_manager& scenes, core::async_io& i
 
 runtime::world_streamer::~world_streamer()
 {
-    // The cells' reads are cancelled; a parse still running owns its slot and finishes into it.
+    // The reads are cancelled; a parse still running owns its slot and finishes into it.
     for (std::size_t index = 0; index < m_state->work.size(); ++index)
     {
-        m_state->drop(index);
+        state::drop(m_state->work[index].cell, m_state->statuses[index].state);
+        state::drop(m_state->work[index].hlod, m_state->statuses[index].hlod);
     }
 }
 
@@ -585,6 +760,11 @@ core::string_id runtime::world_streamer::scene_name(const assets::world_cell& ce
     return core::string_id{"world:" + cell.name};
 }
 
+core::string_id runtime::world_streamer::hlod_scene_name(const assets::world_cell& cell)
+{
+    return core::string_id{"world:hlod:" + cell.name};
+}
+
 void runtime::world_streamer::update()
 {
     state& self = *m_state;
@@ -613,6 +793,7 @@ void runtime::world_streamer::update()
     }
     self.stream(start);
     self.instantiate_ready(start);
+    self.hide_covered_hlods();
     self.count();
     self.stats.last_ms = milliseconds_since(start);
     self.stats.peak_ms = std::max(self.stats.peak_ms, self.stats.last_ms);

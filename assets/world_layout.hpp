@@ -14,7 +14,8 @@
  *     "version": 1,
  *     "persistent_level": "scenes/world.scene.json",
  *     "cell_size": 64.0,
- *     "streaming": { "unload_margin": 8.0, "max_loaded_cells": 32, "budget_ms": 2.0, "hlod_distance": 512.0 },
+ *     "streaming": { "unload_margin": 8.0, "max_loaded_cells": 32, "budget_ms": 2.0,
+ *                    "hlod_distance": 512.0, "max_loaded_hlods": 64 },
  *     "cells": [
  *         { "name": "0_0", "scene": "4f0c...", "bounds": { "min": [0, 0, 0], "max": [64, 64, 16] },
  *           "hlod": "worlds/main.hlod/0_0.scene.json" }
@@ -63,6 +64,8 @@ namespace assets
         float budget_ms{2.0f};
         /** @brief How far from a source a cell out of reach draws its HLOD, in metres; 0 for none. */
         float hlod_distance{0.0f};
+        /** @brief The most HLODs drawn or loading at once; the nearest win. */
+        std::uint32_t max_loaded_hlods{64};
     };
 
     /** @brief A world: its persistent level, its grid's cell size and its cells. */

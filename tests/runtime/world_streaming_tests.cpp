@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -11,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <assets/asset_database.hpp>
 #include <assets/world_layout.hpp>
@@ -21,6 +23,7 @@
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
+#include <runtime/save_game.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/world_streaming.hpp>
@@ -497,4 +500,249 @@ TEST_CASE("world streaming: while no streaming source exists the cells stay as t
     CHECK(fixture.state(0) == cell_state::loaded);
     CHECK(fixture.state(1) == cell_state::loaded);
     CHECK(fixture.world().stats().cells_unloaded == 0);
+}
+
+namespace
+{
+    std::string hlod_path(int index)
+    {
+        return "world/row.hlod/c" + std::to_string(index) + ".scene.json";
+    }
+
+    // The row as the cook gives it HLODs: each cell names a scene of one node, drawn within 12 m of a source.
+    assets::world_layout cooked_row_layout(const tests::temporary_directory& directory)
+    {
+        assets::world_layout layout = row_layout(cell_path);
+        layout.streaming.hlod_distance = 12.0f;
+        for (int index = 0; index < 4; ++index)
+        {
+            directory.write_file(hlod_path(index),
+                                 R"({"format": "alphaengine.scene", "version": 3, "nodes": [{"id": 1, "name": "hlod",
+                "parent": null, "active": true,
+                "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}}]})");
+            layout.cells[static_cast<std::size_t>(index)].hlod = hlod_path(index);
+        }
+        return layout;
+    }
+
+    bool hlod_shown(streaming_fixture& fixture, int index)
+    {
+        return fixture.engine.scenes->find(core::string_id{"world:hlod:c" + std::to_string(index)}) != nullptr;
+    }
+} // namespace
+
+TEST_CASE("world streaming: a cell's HLOD shows exactly while the cell is out of reach but within the HLOD distance")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.world().load_world(cooked_row_layout(directory));
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 1.0f);
+    fixture.settle();
+    for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 1); ++frame)
+    {
+        fixture.frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+
+    // Cell 0 is loaded and draws itself; cell 1 is 5 m away, within 12 m; cells 2 and 3 are 15 and 25 m away.
+    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK_FALSE(hlod_shown(fixture, 0));
+    CHECK(hlod_shown(fixture, 1));
+    CHECK(fixture.world().cells()[1].hlod == cell_state::loaded);
+    CHECK_FALSE(hlod_shown(fixture, 2));
+    CHECK_FALSE(hlod_shown(fixture, 3));
+    CHECK(fixture.world().stats().hlods == 1);
+
+    // Into cell 1: its HLOD stays while the cell is on its way in and goes in the update the cell comes in.
+    fixture.move_to(core::math::vec3{15.0f, 5.0f, 5.0f});
+    for (int frame = 0; frame < 2000 && fixture.state(1) != cell_state::loaded; ++frame)
+    {
+        fixture.frame();
+        CHECK(hlod_shown(fixture, 1) == (fixture.state(1) != cell_state::loaded));
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(fixture.state(1) == cell_state::loaded);
+    CHECK_FALSE(hlod_shown(fixture, 1));
+    fixture.settle();
+    for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 2); ++frame)
+    {
+        fixture.frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    // Cell 0 is kept by the margin and still draws itself; cell 2 is now 5 m away; cell 3 is 15 m away.
+    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK_FALSE(hlod_shown(fixture, 0));
+    CHECK(hlod_shown(fixture, 2));
+    CHECK_FALSE(hlod_shown(fixture, 3));
+
+    // Far from every cell, past the HLOD distance and the margin: nothing is drawn.
+    fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
+    for (int frame = 0; frame < 20; ++frame)
+    {
+        fixture.frame();
+    }
+    CHECK(fixture.world().stats().hlods == 0);
+    CHECK(fixture.world().stats().loaded == 0);
+}
+
+TEST_CASE("world streaming: an uncooked world, which names no HLOD, draws none")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    assets::world_layout layout = row_layout(cell_path);
+    layout.streaming.hlod_distance = 100.0f;
+    fixture.world().load_world(std::move(layout));
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 1.0f);
+    fixture.settle();
+    for (int frame = 0; frame < 20; ++frame)
+    {
+        fixture.frame();
+    }
+    CHECK(fixture.world().stats().hlods == 0);
+    for (int index = 0; index < 4; ++index)
+    {
+        CHECK_FALSE(hlod_shown(fixture, index));
+        CHECK(fixture.world().cells()[static_cast<std::size_t>(index)].hlod == cell_state::unloaded);
+    }
+}
+
+TEST_CASE("world streaming: no more HLODs than the world's limit draw, the nearest first, margin-kept ones evicted")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    assets::world_layout layout = cooked_row_layout(directory);
+    layout.streaming.hlod_distance = 22.0f;
+    layout.streaming.unload_margin = 30.0f;
+    layout.streaming.max_loaded_hlods = 1;
+    fixture.world().load_world(std::move(layout));
+
+    // 20 m off the row, out of every cell's reach: over cell 1, cells 0, 1 and 2 are within 22 m (20, 20.6 and
+    // 20.6 m), and only the nearest, cell 1's, draws.
+    fixture.move_to(core::math::vec3{15.0f, 30.0f, 5.0f}, 1.0f);
+    fixture.frame();
+    for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 1); ++frame)
+    {
+        fixture.frame();
+        CHECK(fixture.world().stats().hlods <= 1);
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    CHECK(hlod_shown(fixture, 1));
+    CHECK_FALSE(hlod_shown(fixture, 0));
+    CHECK_FALSE(hlod_shown(fixture, 2));
+    CHECK(fixture.world().stats().loaded == 0);
+
+    // Over cell 3: cell 1 is 25 m away, past the distance but kept by the 30 m margin; cell 3's HLOD, within the
+    // distance, takes its place at the limit.
+    fixture.move_to(core::math::vec3{35.0f, 30.0f, 5.0f});
+    for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 3); ++frame)
+    {
+        fixture.frame();
+        CHECK(fixture.world().stats().hlods <= 1);
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    CHECK(hlod_shown(fixture, 3));
+    CHECK_FALSE(hlod_shown(fixture, 1));
+    CHECK(fixture.world().stats().peak_hlods == 1);
+}
+
+namespace
+{
+    // How far the source at @p x on the row's middle line is from cell @p index's box.
+    float distance_to_cell(float x, int index)
+    {
+        const float low = 10.0f * static_cast<float>(index);
+        return std::max({0.0f, low - x, x - (low + 10.0f)});
+    }
+
+    // Walks the source from x = 5 to x = 70 half a metre a frame and checks, every frame, that a cell drawn once,
+    // by itself or by its HLOD, stays drawn while it is within the HLOD distance.
+    void walk_out(streaming_fixture& fixture, float hlod_distance)
+    {
+        bool covered[4] = {false, false, false, false};
+        for (int step = 0; step <= 130; ++step)
+        {
+            const float x = 5.0f + 0.5f * static_cast<float>(step);
+            fixture.move_to(core::math::vec3{x, 5.0f, 5.0f});
+            fixture.frame();
+            for (int index = 0; index < 4; ++index)
+            {
+                const bool drawn =
+                    fixture.state(static_cast<std::size_t>(index)) == cell_state::loaded || hlod_shown(fixture, index);
+                if (distance_to_cell(x, index) <= hlod_distance && covered[index])
+                {
+                    CAPTURE(x);
+                    CAPTURE(index);
+                    CHECK(drawn);
+                }
+                covered[index] = drawn;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+    }
+} // namespace
+
+TEST_CASE("world streaming: a cell left behind swaps to its HLOD in one update, leaving no hole")
+{
+    for (const bool at_limit : {false, true})
+    {
+        CAPTURE(at_limit);
+        tests::temporary_directory directory;
+        write_row(directory);
+        streaming_fixture fixture;
+        core::default_vfs().mount_directory(directory.path(), {}, false);
+        assets::world_layout layout = cooked_row_layout(directory);
+        layout.streaming.hlod_distance = 40.0f;
+        if (at_limit)
+        {
+            // Every cell behind stays within the margin: only eviction at the limit of 2 unloads one.
+            layout.streaming.max_loaded_cells = 2;
+            layout.streaming.unload_margin = 30.0f;
+        }
+        fixture.world().load_world(std::move(layout));
+        fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 1.0f);
+        fixture.frame();
+        for (int frame = 0; frame < 2000 && fixture.world().stats().hlods < 3; ++frame)
+        {
+            fixture.frame();
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        REQUIRE(fixture.world().stats().hlods == 3);
+        walk_out(fixture, 40.0f);
+        CHECK(fixture.world().stats().cells_unloaded >= 2);
+    }
+}
+
+TEST_CASE("world streaming: a save game holds the world's cells but not their HLODs")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
+    fixture.world().load_world(cooked_row_layout(directory));
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 1.0f);
+    fixture.settle();
+    for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 1); ++frame)
+    {
+        fixture.frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(hlod_shown(fixture, 1));
+
+    const std::optional<runtime::save_document> save = fixture.engine.saves->capture();
+    fixture.engine.saves->quit();
+    REQUIRE(save.has_value());
+    const std::vector<std::string> levels = save->levels();
+    CHECK(std::find(levels.begin(), levels.end(), cell_path(0)) != levels.end());
+    for (const std::string& level : levels)
+    {
+        CAPTURE(level);
+        CHECK(level.find(".hlod/") == std::string::npos);
+    }
 }
