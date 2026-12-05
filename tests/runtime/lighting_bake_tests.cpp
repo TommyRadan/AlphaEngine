@@ -19,6 +19,7 @@
 #include <core/math/vec4.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/lighting_bake.hpp>
 #include <runtime/node.hpp>
@@ -242,6 +243,52 @@ TEST_CASE("lighting bake: a node is matched in the scene file as a save numbers 
     REQUIRE(core::os::write_file(file, broken_text.data(), broken_text.size()));
     CHECK_FALSE(runtime::write_baked_lightmaps(scene, file, error, true, touched));
     CHECK(error.find("box") != std::string::npos);
+}
+
+TEST_CASE("lighting bake: an irradiance volume's baked field goes into the scene file with the meshes")
+{
+    tests::temporary_directory directory;
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    runtime::scene scene;
+    runtime::node& probes = scene.create_node(core::string_id{"probes"});
+    probes.add_component(runtime::irradiance_volume_component{});
+    runtime::node& old_probes = scene.create_node(core::string_id{"old_probes"});
+    old_probes.add_component(runtime::irradiance_volume_component{});
+    auto earlier = std::make_shared<runtime::irradiance_volume_asset>();
+    earlier->path = "lightmaps/level_volume_3.irradiance.ktx2";
+    old_probes.get_component<runtime::irradiance_volume_component>()->set_baked(earlier);
+    const std::filesystem::path file = directory.path() / "level.scene.json";
+    REQUIRE(runtime::save_scene(scene).write(file));
+
+    auto baked = std::make_shared<runtime::irradiance_volume_asset>();
+    baked->path = "lightmaps/level_volume_0.irradiance.ktx2";
+    probes.get_component<runtime::irradiance_volume_component>()->set_baked(baked);
+    old_probes.get_component<runtime::irradiance_volume_component>()->set_baked(nullptr);
+    std::string error;
+    const std::vector<const runtime::node*> touched{&probes, &old_probes};
+    REQUIRE(runtime::write_baked_lightmaps(scene, file, error, true, touched));
+    REQUIRE(runtime::write_baked_lightmaps(scene, file, error, false, touched));
+    const nlohmann::json written = read_json(file);
+    const auto volume_fields = [&](const std::string& name) -> nlohmann::json
+    {
+        for (const nlohmann::json& entry : written["nodes"])
+        {
+            if (entry.value("name", std::string{}) == name)
+            {
+                for (const nlohmann::json& component : entry["components"])
+                {
+                    if (component["type"] == "irradiance_volume")
+                    {
+                        return component["fields"];
+                    }
+                }
+            }
+        }
+        return nullptr;
+    };
+    CHECK(volume_fields("probes")["baked"] == "lightmaps/level_volume_0.irradiance.ktx2");
+    CHECK(volume_fields("old_probes")["baked"] == "");
+    CHECK(volume_fields("probes").contains("spacing"));
 }
 
 TEST_CASE("lighting bake: a mesh's model is found by its canonical key, under a relative content root too")
