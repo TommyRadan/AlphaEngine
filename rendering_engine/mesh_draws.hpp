@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -29,6 +30,8 @@
 
 namespace rendering_engine
 {
+    class baked_lighting;
+
     namespace gpu
     {
         struct device;
@@ -154,9 +157,14 @@ namespace rendering_engine
          *        proxies and rebuilds the draw lists, one entry per proxy.
          *        The proxies' culling boxes are read as they are, so the
          *        world's spatial index is brought up to date first
-         *        (@ref render_world::update_spatial_index).
+         *        (@ref render_world::update_spatial_index). A draw's record
+         *        places its lightmap where @p baked_lighting, updated for the
+         *        frame first, says it is.
          */
-        void build(render_world& world, gpu::device& device, const lod_view& lod);
+        void build(render_world& world,
+                   gpu::device& device,
+                   const lod_view& lod,
+                   const baked_lighting* baked_lighting = nullptr);
 
         /**
          * @brief This frame's draws for the scene, depth pre-pass and shadow
@@ -216,6 +224,9 @@ namespace rendering_engine
             // whether the world reported the proxy changed since.
             bool record_built{false};
             bool record_stale{false};
+
+            // Where the record last placed the proxy's lightmap, or none.
+            std::optional<baked_lighting_placement> lightmap;
         };
 
         // Brings @p resources up to date with an instanced proxy's snapshot;

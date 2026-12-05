@@ -24,7 +24,7 @@ namespace
 
 TEST_CASE("draw data: the record keeps the std430 layout per_draw.hlsli reads")
 {
-    CHECK(sizeof(gpu_draw_data) == 208);
+    CHECK(sizeof(gpu_draw_data) == 240);
     CHECK(offsetof(gpu_draw_data, model) == 0);
     CHECK(offsetof(gpu_draw_data, normal) == 64);
     CHECK(offsetof(gpu_draw_data, previous_model) == 128);

@@ -177,6 +177,9 @@ namespace rendering_engine
             // The lit materials blend the decals of their fragment's cluster
             // from it, while a decal needs it.
             io.read_optional(frame_resources::decal_atlas, gpu::resource_state::shader_read);
+            // The lit materials read their diffuse ambient from the lightmaps,
+            // while a drawn mesh names one.
+            io.read_optional(frame_resources::baked_lighting);
             // The lit materials trace their reflections through the view's
             // reflection history, on a frame the screen-space reflection
             // pass published it.
@@ -247,12 +250,13 @@ namespace rendering_engine
 
         // (Re)builds @p state's per-frame group when it does not exist yet
         // or a shadow map, a light cluster or decal buffer, the ambient
-        // occlusion, the probes, the decal atlas or the reflection history
-        // differs from the one it was built with; a null shadow binds
-        // nothing for that kind, an invalid @p ambient_occlusion the pass's
-        // texel of no occlusion, null @p reflection_probes no probes, an
-        // invalid @p decal_atlas the pass's empty array, and a null
-        // @p reflections the texel of no history.
+        // occlusion, the probes, the decal atlas, the reflection history or
+        // the baked lighting differs from the one it was built with; a null
+        // shadow binds nothing for that kind, an invalid
+        // @p ambient_occlusion the pass's texel of no occlusion, null
+        // @p reflection_probes no probes, an invalid @p decal_atlas the
+        // pass's empty array, a null @p reflections the texel of no history
+        // and a null @p baked_lighting the pass's empty pages and data.
         // Called by @ref prepare.
         void update_frame_bind_groups(view_state& state,
                                       const light_cluster_data& clusters,
@@ -261,7 +265,8 @@ namespace rendering_engine
                                       gpu::texture ambient_occlusion,
                                       const reflection_probe_data* reflection_probes,
                                       gpu::texture decal_atlas,
-                                      const screen_space_reflection_data* reflections);
+                                      const screen_space_reflection_data* reflections,
+                                      const baked_lighting_data* baked_lighting);
 
         // Uploads this frame's view_globals (and its unjittered overlay
         // twin), lights and shadow blocks into the device's upload buffer,
@@ -356,6 +361,10 @@ namespace rendering_engine
         // What the per-frame group binds as the decal atlas before any
         // decal needed one: a one-layer array no cluster's decal names.
         gpu::texture m_no_decal_atlas{};
+        // The lightmap pages and baked lighting data bound while the renderer
+        // publishes none.
+        gpu::texture m_no_lightmaps{};
+        gpu::buffer m_no_baked_data{};
 
         // The history texel the per-frame group binds on a frame no
         // screen-space reflection pass publishes its history, when the

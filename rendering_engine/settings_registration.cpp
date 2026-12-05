@@ -286,6 +286,19 @@ namespace rendering_engine
             .with_cli("--decal-atlas-size")
             .with_help("  --decal-atlas-size <n>   texels across a layer of the decal atlas, 64 to 2048\n");
         graphics_section
+            .add_count("lightmap_page_size",
+                       &graphics_settings::lightmap_page_size,
+                       graphics_settings::min_lightmap_page_size,
+                       graphics_settings::max_lightmap_page_size)
+            .with_env("ALPHAENGINE_LIGHTMAP_PAGE_SIZE")
+            .with_cli("--lightmap-page-size")
+            .with_help("  --lightmap-page-size <n> texels across a page of the lightmap array, 64 to 4096\n");
+        graphics_section
+            .add_count("lightmap_pages", &graphics_settings::lightmap_pages, 1, graphics_settings::max_lightmap_pages)
+            .with_env("ALPHAENGINE_LIGHTMAP_PAGES")
+            .with_cli("--lightmap-pages")
+            .with_help("  --lightmap-pages <n>     most lightmaps drawn at once\n");
+        graphics_section
             .add_number(
                 "lod_error_pixels", &graphics_settings::lod_error_pixels, 0.0f, graphics_settings::max_lod_error_pixels)
             .with_env("ALPHAENGINE_LOD_ERROR_PIXELS")
@@ -314,7 +327,8 @@ namespace rendering_engine
                         "render_scale=%.3f depth_prepass=%s "
                         "gpu_culling=%s anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u "
                         "local_light_budget=%u lod_error_pixels=%.2f split_submit=%s async_compute=%s "
-                        "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u",
+                        "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
+                        "lightmap_page_size=%u lightmap_pages=%u",
                         graphics_backend_name(s.backend),
                         d3d12_adapter_name(s.adapter),
                         debug_layer_mode_name(s.debug_layer),
@@ -332,7 +346,9 @@ namespace rendering_engine
                         s.reflection_probe_resolution,
                         s.reflection_probe_budget,
                         s.decal_budget,
-                        s.decal_atlas_size);
+                        s.decal_atlas_size,
+                        s.lightmap_page_size,
+                        s.lightmap_pages);
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);

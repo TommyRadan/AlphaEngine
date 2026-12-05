@@ -19,6 +19,7 @@
 #include <assets/vertex.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
+#include <core/math/vec2.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/resources/mesh_arena.hpp>
 
@@ -86,6 +87,13 @@ namespace rendering_engine
         // indices from @ref first_index (copied from
         // @c assets::mesh_data::lods); empty for geometry with one level.
         std::vector<assets::mesh_lod> lods;
+
+        // The geometry's lightmap UVs, one per vertex (copied from
+        // @c assets::mesh_data::lightmap_uvs), kept on the CPU: the renderer
+        // copies them into its baked lighting data when a lightmap first
+        // draws the geometry (lighting/baked_lighting.hpp). Empty for
+        // geometry without them.
+        std::vector<core::math::vec2> lightmap_uvs;
 
         // Bytes per vertex in @ref vertex_buffer; carried so consumers set their
         // draw-item vertex stride without assuming a fixed vertex format.

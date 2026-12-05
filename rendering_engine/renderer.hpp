@@ -49,6 +49,7 @@ namespace rendering_engine
     struct grid_material;
     struct ui_material;
     struct temporal_upscaler;
+    class baked_lighting;
     class reflection_probe_atlas;
 
     namespace debug_draw
@@ -584,6 +585,10 @@ namespace rendering_engine
         // reflection_probe_atlas.hpp), built in @ref init and released in
         // @ref quit with the passes that bind its textures.
         std::unique_ptr<reflection_probe_atlas> m_reflection_probes;
+
+        // The lightmaps and lightmap UVs the frame's meshes are drawn with
+        // (lighting/baked_lighting.hpp), updated before the draws are built.
+        std::unique_ptr<baked_lighting> m_baked_lighting;
 
         // The colour-grading LUT loaded for @ref m_grading_lut_path (null
         // when that is empty, failed to load or is not a strip LUT), and
