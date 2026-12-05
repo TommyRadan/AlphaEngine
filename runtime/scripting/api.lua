@@ -269,6 +269,8 @@ function node:camera() end
 function node:decal() end
 ---@return reflection_probe?
 function node:reflection_probe() end
+---@return irradiance_volume?
+function node:irradiance_volume() end
 ---@return rigidbody?
 function node:rigidbody() end
 ---@return character_controller?
@@ -573,6 +575,13 @@ function reflection_probe:capture() end
 ---@return boolean ok
 ---@return string? error why it was not written (before the probe is first captured, say)
 function reflection_probe:save_capture(path) end
+
+--- A box of baked irradiance probes at its node, which lights what moves through it (scene:bake_lighting bakes it).
+---@class irradiance_volume
+---@field size vec3 the box the next bake places probes through, along the node's axes
+---@field spacing number about how far apart the next bake places the probes
+---@field baked string path of the .irradiance.ktx2 it lights with; assigning loads it, "" clears it
+local irradiance_volume = {}
 
 ---@class camera
 ---@field priority integer

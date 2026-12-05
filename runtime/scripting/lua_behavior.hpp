@@ -342,7 +342,11 @@
  *   @c .probe.ktx2 it takes in place of capturing; assigning one loads it,
  *   an error when it does not load, and @c "" clears it), @c capture() and
  *   @c save_capture(path) (writes the current capture: true, or false and
- *   the reason); a rigidbody: @c mass, @c linear_velocity,
+ *   the reason); an irradiance volume (@c node:irradiance_volume()):
+ *   @c size and @c spacing (the box and the probes' spacing the next bake
+ *   uses) and @c baked (the path of the @c .irradiance.ktx2 it lights with;
+ *   assigning one loads it, an error when it does not load, and @c ""
+ *   clears it); a rigidbody: @c mass, @c linear_velocity,
  *   @c angular_velocity, @c sleeping, @c add_force(f),
  *   @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),

@@ -45,6 +45,7 @@
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -253,6 +254,16 @@ namespace
         runtime::reflection_probe_component& resolve() const
         {
             return component_of<runtime::reflection_probe_component>(owner, "reflection_probe");
+        }
+    };
+
+    struct irradiance_volume_ref
+    {
+        node_ref owner;
+
+        runtime::irradiance_volume_component& resolve() const
+        {
+            return component_of<runtime::irradiance_volume_component>(owner, "irradiance_volume");
         }
     };
 
@@ -552,6 +563,43 @@ namespace
                     return {true, sol::nullopt};
                 }
                 return {false, error};
+            });
+    }
+
+    void bind_irradiance_volume(sol::table& types)
+    {
+        sol::usertype<irradiance_volume_ref> type =
+            types.new_usertype<irradiance_volume_ref>("irradiance_volume", sol::no_constructor);
+        type["size"] = sol::property([](const irradiance_volume_ref& self) { return self.resolve().size(); },
+                                     [](const irradiance_volume_ref& self, const math::vec3& size)
+                                     { self.resolve().set_size(size); });
+        type["spacing"] =
+            sol::property([](const irradiance_volume_ref& self) { return self.resolve().spacing(); },
+                          [](const irradiance_volume_ref& self, float value) { self.resolve().set_spacing(value); });
+        // The baked volume's path, or "" before it is baked; assigning a
+        // path loads it, an error when it does not load.
+        type["baked"] = sol::property(
+            [](const irradiance_volume_ref& self)
+            {
+                const runtime::irradiance_volume_component& component = self.resolve();
+                return component.baked() != nullptr ? component.baked()->path : std::string{};
+            },
+            [](const irradiance_volume_ref& self, const std::string& path)
+            {
+                if (path.empty())
+                {
+                    self.resolve().set_baked(nullptr);
+                    return;
+                }
+                runtime::node& target = self.owner.resolve();
+                std::shared_ptr<const runtime::irradiance_volume_asset> baked =
+                    runtime::load_irradiance_volume(path, runtime::services_of(target));
+                if (baked == nullptr)
+                {
+                    raise("the irradiance volume of node '" + label(target) + "' could not load '" + path +
+                          "' (the log has the reason)");
+                }
+                self.resolve().set_baked(std::move(baked));
             });
     }
 
@@ -1074,6 +1122,10 @@ namespace
             type.lua_state(),
             [](const node_ref& self)
             { return component_ref<runtime::reflection_probe_component, reflection_probe_ref>(self); });
+        type["irradiance_volume"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self)
+            { return component_ref<runtime::irradiance_volume_component, irradiance_volume_ref>(self); });
 #if ALPHA_WITH_PHYSICS
         type["rigidbody"] = runtime::scripting::function_member(
             type.lua_state(),
@@ -1472,6 +1524,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_camera(types);
     bind_decal(types);
     bind_reflection_probe(types);
+    bind_irradiance_volume(types);
 #if ALPHA_WITH_PHYSICS
     bind_rigidbody(types);
     bind_character_controller(types);
