@@ -64,9 +64,22 @@
  *                                                              "state": {...}}]}]}]
  *         }
  *     ],
+ *     "world": {
+ *         "reference": "worlds/main.world.json",
+ *         "persistent": {"nodes": [...], "removed": [...], "spawned": [...]},
+ *         "cells": {"3_4": {"nodes": [], "removed": ["crate"], "spawned": []}}
+ *     },
  *     "data": {"inventory": "sword,shield"}
  * }
  * @endcode
+ * The optional @c "world" is the streamed world loaded when the save was
+ * taken (runtime/world_streaming.hpp): its world file by @c "reference" (a
+ * path or GUID; a world loaded from a layout in memory is written whole as
+ * @c "layout" instead), the difference its persistent level holds, and the
+ * difference of every cell that has one, loaded or not, each in the form a
+ * level's entry holds without its @c level and @c active. The world's
+ * persistent level and cells are not saved as levels.
+ *
  * An object entry with @c "added" was not on the node in the level; a node
  * entry with @c "marker" is a level node marked at run time. A spawned
  * subtree's script states name their node by its place in the subtree,
@@ -78,8 +91,10 @@
  * **Loading** loads the levels again — the first as a single load, which
  * unloads every scene but the persistent one, the rest additively —
  * then destroys the removed nodes, applies the differences, builds the
- * spawned subtrees, makes the saved active scene the active one and hands
- * each section its data. A script's restored properties and its
+ * spawned subtrees, makes the saved active scene the active one, loads the
+ * saved world again, if any, with the differences of its persistent level
+ * and cells (applied as each loads; with no level saved, the world's load
+ * stands in for the single load), and hands each section its data. A script's restored properties and its
  * @c on_load run right after its @c on_start, on the update after the
  * load, so its start does not reset them. A node the save names that the
  * level no longer has, and a field the type no longer has, are skipped
@@ -164,6 +179,31 @@ namespace runtime
     ALPHA_API void mark_save_baseline(scene& target);
 
     /**
+     * @brief What @p target holds that differs from its baseline
+     *        (@ref mark_save_baseline), as a save writes a level's
+     *        difference without its @c level and @c active: compact JSON
+     *        text of @c nodes, @c removed and @c spawned, each script's
+     *        @c on_save state included. @c std::nullopt, logged, when a
+     *        script's @c on_save fails; @ref scene_state_empty tells a
+     *        difference with nothing in it.
+     *
+     * The world streamer keeps a cell's this way as the cell unloads.
+     */
+    ALPHA_API std::optional<std::string> capture_scene_state(scene& target);
+
+    /** @brief Whether @p state, from @ref capture_scene_state, holds no difference. */
+    ALPHA_API bool scene_state_empty(std::string_view state);
+
+    /**
+     * @brief Applies @p state, from @ref capture_scene_state, to @p target,
+     *        built again from its file with its baseline marked: as a
+     *        save's load applies a level's difference, the scripts' states
+     *        handed the game data version @p game_version. False, logged,
+     *        when @p state is not such a difference.
+     */
+    ALPHA_API bool apply_scene_state(scene& target, std::string_view state, std::int64_t game_version);
+
+    /**
      * @brief A save game in memory: parsed (and migrated) once, then applied.
      *
      * Cheap to copy (the parsed document is shared and immutable).
@@ -191,6 +231,9 @@ namespace runtime
 
         /** @brief The level file of each scene the save holds, in load order. */
         std::vector<std::string> levels() const;
+
+        /** @brief The streamed world the save holds, as its @c "world" object's JSON text; nullopt for none. */
+        std::optional<std::string> world() const;
 
         /** @brief The data of the custom section @p name, or @c std::nullopt when the save has none. */
         std::optional<std::string> section(std::string_view name) const;
