@@ -21,6 +21,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -714,6 +715,72 @@ namespace
         type["pitch"] =
             sol::property([](const audio_source_ref& self) { return self.resolve().pitch(); },
                           [](const audio_source_ref& self, float pitch) { self.resolve().set_pitch(pitch); });
+        type["min_distance"] = sol::property(
+            [](const audio_source_ref& self) { return self.resolve().configuration().min_distance; },
+            [](const audio_source_ref& self, float value)
+            {
+                runtime::audio_source_component& source = self.resolve();
+                source.set_attenuation(value, source.configuration().max_distance, source.configuration().rolloff);
+            });
+        type["max_distance"] = sol::property(
+            [](const audio_source_ref& self) { return self.resolve().configuration().max_distance; },
+            [](const audio_source_ref& self, float value)
+            {
+                runtime::audio_source_component& source = self.resolve();
+                source.set_attenuation(source.configuration().min_distance, value, source.configuration().rolloff);
+            });
+        type["rolloff"] = sol::property(
+            [](const audio_source_ref& self) { return self.resolve().configuration().rolloff; },
+            [](const audio_source_ref& self, float value)
+            {
+                runtime::audio_source_component& source = self.resolve();
+                source.set_attenuation(source.configuration().min_distance, source.configuration().max_distance, value);
+            });
+        type["curve"] = sol::property(
+            [](const audio_source_ref& self)
+            { return std::string{core::to_string(self.resolve().configuration().curve)}; },
+            [](const audio_source_ref& self, const std::string& name)
+            {
+                const std::optional<core::audio_distance_curve> curve = core::audio_distance_curve_from_string(name);
+                if (!curve)
+                {
+                    raise("an audio source's curve is linear, inverse, exponential or custom, not '" + name + "'");
+                }
+                runtime::audio_source_component& source = self.resolve();
+                source.set_distance_curve(*curve, source.configuration().curve_points);
+            });
+        type["curve_points"] = sol::property(
+            [](const audio_source_ref& self, sol::this_state state)
+            {
+                sol::state_view lua{state};
+                sol::table points = lua.create_table();
+                for (const core::audio_curve_point& point : self.resolve().configuration().curve_points)
+                {
+                    points.add(math::vec2{point.distance, point.gain});
+                }
+                return points;
+            },
+            [](const audio_source_ref& self, const sol::table& points)
+            {
+                std::vector<core::audio_curve_point> curve;
+                curve.reserve(points.size());
+                for (std::size_t index = 1; index <= points.size(); ++index)
+                {
+                    const sol::optional<math::vec2> point = points[index];
+                    if (!point)
+                    {
+                        raise("an audio source's curve points are vec2s: the distance and the gain");
+                    }
+                    curve.push_back({point->x, point->y});
+                }
+                if (curve.size() > core::k_max_audio_curve_points)
+                {
+                    raise("an audio source's curve has at most " + std::to_string(core::k_max_audio_curve_points) +
+                          " points");
+                }
+                runtime::audio_source_component& source = self.resolve();
+                source.set_distance_curve(source.configuration().curve, std::move(curve));
+            });
     }
 #endif
 
