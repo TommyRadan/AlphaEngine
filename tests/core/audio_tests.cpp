@@ -599,3 +599,65 @@ TEST_CASE("audio effects on buses: a chain takes a few effects, on a known bus")
     CHECK(left == std::vector<core::audio_effect_id>{ids[0], ids[2], ids[3]});
     CHECK(mixer.add_effect(core::audio_buses::ui, params) != 0);
 }
+
+TEST_CASE("audio: a spatial voice is turned down by its distance curve")
+{
+    // The level of a spatial voice at @p distance straight ahead of the listener, with @p attenuation.
+    const auto level = [](float distance, const core::audio_attenuation& attenuation)
+    {
+        fixture audio;
+        const core::audio::listener_token listener = audio.mixer->attach_listener();
+        audio.mixer->set_listener_transform(listener, {0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f});
+        core::audio_play_params params = params_for(make_clip(4096), true);
+        params.spatial = true;
+        params.position = {0.0f, 0.0f, distance};
+        params.curve = attenuation.curve;
+        params.min_distance = attenuation.min_distance;
+        params.max_distance = attenuation.max_distance;
+        params.rolloff = attenuation.rolloff;
+        params.curve_points.assign(attenuation.points.begin(), attenuation.points.begin() + attenuation.point_count);
+        audio.mixer->play(params);
+        audio.mixer->update(0.0);
+        return audio.pull(8)[0];
+    };
+
+    core::audio_attenuation inverse;
+    inverse.curve = core::audio_distance_curve::inverse;
+    inverse.min_distance = 1.0f;
+    inverse.max_distance = 100.0f;
+    const float near_level = level(0.5f, inverse);
+    REQUIRE(near_level > 0.0f);
+    CHECK(level(10.0f, inverse) / near_level == doctest::Approx(0.1f));
+
+    core::audio_attenuation custom;
+    custom.curve = core::audio_distance_curve::custom;
+    custom.points[0] = {0.0f, 1.0f};
+    custom.points[1] = {8.0f, 0.25f};
+    custom.point_count = 2;
+    CHECK(level(4.0f, custom) / near_level == doctest::Approx(0.625f));
+}
+
+TEST_CASE("audio: a playing voice takes a new distance curve")
+{
+    fixture audio;
+    const core::audio::listener_token listener = audio.mixer->attach_listener();
+    audio.mixer->set_listener_transform(listener, {0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f});
+    core::audio_play_params params = params_for(make_clip(4096), true);
+    params.spatial = true;
+    params.position = {0.0f, 0.0f, 25.0f};
+    params.min_distance = 1.0f;
+    params.max_distance = 50.0f;
+    const core::audio_voice_id voice = audio.mixer->play(params);
+    audio.mixer->update(0.0);
+    const float linear = audio.pull(8)[0];
+
+    core::audio_attenuation exponential;
+    exponential.curve = core::audio_distance_curve::exponential;
+    exponential.min_distance = 1.0f;
+    exponential.max_distance = 50.0f;
+    exponential.rolloff = 1.0f;
+    audio.mixer->set_attenuation(voice, exponential);
+    const float after = audio.pull(8)[0];
+    // Linear at 25 of 1..50 is 25/49 of full gain; exponential at 25 is 1/25.
+    CHECK(after / linear == doctest::Approx((1.0f / 25.0f) / (25.0f / 49.0f)));
+}
