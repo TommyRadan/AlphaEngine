@@ -14,6 +14,8 @@
 #include <thread>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include <assets/asset_database.hpp>
 #include <assets/world_layout.hpp>
 #include <core/math/vec3.hpp>
@@ -718,7 +720,7 @@ TEST_CASE("world streaming: a cell left behind swaps to its HLOD in one update, 
     }
 }
 
-TEST_CASE("world streaming: a save game holds the world's cells but not their HLODs")
+TEST_CASE("world streaming: a save game never holds an HLOD")
 {
     tests::temporary_directory directory;
     write_row(directory);
@@ -738,11 +740,162 @@ TEST_CASE("world streaming: a save game holds the world's cells but not their HL
     const std::optional<runtime::save_document> save = fixture.engine.saves->capture();
     fixture.engine.saves->quit();
     REQUIRE(save.has_value());
-    const std::vector<std::string> levels = save->levels();
-    CHECK(std::find(levels.begin(), levels.end(), cell_path(0)) != levels.end());
-    for (const std::string& level : levels)
+    // Neither as a level nor as a cell's state: an HLOD is only ever named by the world's layout.
+    CHECK(save->levels().empty());
+    REQUIRE(save->world().has_value());
+    const nlohmann::json world = nlohmann::json::parse(*save->world());
+    CHECK(world["cells"].empty());
+    CHECK_FALSE(world.contains("hlods"));
+}
+
+namespace
+{
+    // The row with a crate a save marks in cell 0 and a persistent level whose sky a save marks.
+    void write_saved_row(const tests::temporary_directory& directory)
     {
-        CAPTURE(level);
-        CHECK(level.find(".hlod/") == std::string::npos);
+        write_row(directory);
+        directory.write_file(cell_path(0), R"({"format": "alphaengine.scene", "version": 3, "nodes": [
+            {"id": 1, "name": "cell_0", "parent": null, "active": true,
+             "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}},
+            {"id": 2, "name": "crate", "parent": null, "active": true,
+             "transform": {"position": [5, 5, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+             "components": [{"type": "save", "fields": {}}]}]})");
+        directory.write_file("world/level.scene.json", R"({"format": "alphaengine.scene", "version": 3, "nodes": [
+            {"id": 1, "name": "sky", "parent": null, "active": true,
+             "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+             "components": [{"type": "save", "fields": {}}]}]})");
     }
+
+    runtime::scene* cell_scene_of(streaming_fixture& fixture, int index)
+    {
+        return fixture.engine.scenes->find(core::string_id{"world:c" + std::to_string(index)});
+    }
+
+    // Runs frames until cell @p index is in @p wanted, a bounded wait on the I/O thread and the job pool.
+    void wait_for(streaming_fixture& fixture, int index, cell_state wanted)
+    {
+        fixture.frame();
+        for (int frame = 0; frame < 2000 && fixture.state(static_cast<std::size_t>(index)) != wanted; ++frame)
+        {
+            fixture.frame();
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        REQUIRE(fixture.state(static_cast<std::size_t>(index)) == wanted);
+    }
+} // namespace
+
+TEST_CASE("world streaming: a node destroyed in a cell stays destroyed after the cell unloads and loads again")
+{
+    tests::temporary_directory directory;
+    write_saved_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    wait_for(fixture, 0, cell_state::loaded);
+    runtime::scene* cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    runtime::node* crate = cell->find(core::string_id{"crate"});
+    REQUIRE(crate != nullptr);
+    cell->destroy_node(*crate);
+    fixture.frame();
+
+    fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
+    wait_for(fixture, 0, cell_state::unloaded);
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
+    wait_for(fixture, 0, cell_state::loaded);
+    cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    CHECK(cell->find(core::string_id{"cell_0"}) != nullptr);
+    CHECK(cell->find(core::string_id{"crate"}) == nullptr);
+}
+
+TEST_CASE("world streaming: a save holds the world, which a restore streams again with its cells' and level's state")
+{
+    tests::temporary_directory directory;
+    write_saved_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    wait_for(fixture, 0, cell_state::loaded);
+
+    // The crate destroyed in cell 0, the persistent level's sky moved.
+    runtime::scene* cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    cell->destroy_node(*cell->find(core::string_id{"crate"}));
+    runtime::scene* level = fixture.engine.scenes->find(core::string_id{"level"});
+    REQUIRE(level != nullptr);
+    level->find(core::string_id{"sky"})->transform.set_position(core::math::vec3{0.0f, 0.0f, 42.0f});
+    fixture.frame();
+
+    const std::optional<runtime::save_document> save = fixture.engine.saves->capture();
+    REQUIRE(save.has_value());
+    // The world, not its level and cells, is what the save holds.
+    CHECK(save->levels().empty());
+    REQUIRE(save->world().has_value());
+    CHECK(save->world()->find("world/row.world.json") != std::string::npos);
+
+    // Gone, then restored: the same world streams the cells around the source, with their state.
+    fixture.world().unload_world();
+    fixture.frame();
+    REQUIRE_FALSE(fixture.world().has_world());
+    REQUIRE(fixture.engine.saves->restore(*save));
+    CHECK(fixture.world().has_world());
+    wait_for(fixture, 0, cell_state::loaded);
+    REQUIRE(fixture.world().layout() != nullptr);
+    CHECK(fixture.world().layout()->cells.size() == 4);
+    cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    CHECK(cell->find(core::string_id{"crate"}) == nullptr);
+    CHECK(cell->find(core::string_id{"cell_0"}) != nullptr);
+    level = fixture.engine.scenes->find(core::string_id{"level"});
+    REQUIRE(level != nullptr);
+    CHECK(level->find(core::string_id{"sky"})->transform.get_position().z == doctest::Approx(42.0f));
+
+    // Nothing of the world is loaded as a plain scene: every scene but the persistent one is the world's.
+    for (std::size_t index = 0; index < fixture.engine.scenes->scene_count(); ++index)
+    {
+        runtime::scene& loaded = fixture.engine.scenes->scene_at(index);
+        if (&loaded != &fixture.engine.scenes->persistent_scene())
+        {
+            CAPTURE(fixture.engine.scenes->name_of(loaded).c_str());
+            CHECK(fixture.world().owns(loaded));
+        }
+    }
+    CHECK(fixture.engine.scenes->find(core::string_id{"cell_0"}) == nullptr);
+    fixture.engine.saves->quit();
+}
+
+TEST_CASE("world streaming: a world loaded from a layout in memory is saved whole and restored")
+{
+    tests::temporary_directory directory;
+    write_saved_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
+    fixture.world().load_world(row_layout(cell_path));
+    wait_for(fixture, 0, cell_state::loaded);
+    runtime::scene* cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    cell->destroy_node(*cell->find(core::string_id{"crate"}));
+    fixture.frame();
+    // Walked away: the cell's state is kept while it is unloaded, and saved from there.
+    fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
+    wait_for(fixture, 0, cell_state::unloaded);
+
+    const std::optional<runtime::save_document> save = fixture.engine.saves->capture();
+    REQUIRE(save.has_value());
+    REQUIRE(save->world().has_value());
+    CHECK(save->world()->find("\"layout\"") != std::string::npos);
+    CHECK(save->world()->find("crate") != std::string::npos);
+
+    fixture.world().unload_world();
+    fixture.frame();
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
+    REQUIRE(fixture.engine.saves->restore(*save));
+    wait_for(fixture, 0, cell_state::loaded);
+    cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    CHECK(cell->find(core::string_id{"crate"}) == nullptr);
+    fixture.engine.saves->quit();
 }

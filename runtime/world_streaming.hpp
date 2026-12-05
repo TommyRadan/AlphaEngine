@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@ namespace core
 
 namespace runtime
 {
+    struct scene;
     struct scene_manager;
 
     /** @brief Where one cell of a streamed world stands. */
@@ -125,6 +127,21 @@ namespace runtime
      * all (a player destroyed and respawned, say), the cells and their HLODs
      * stay as they are rather than all unloading.
      *
+     * **What a cell holds persists.** A cell unloads keeping what its nodes
+     * that a @c save_component marks differ from its file, as a save game
+     * writes a level's difference (runtime/save_game.hpp:
+     * @c capture_scene_state), and loads again with it applied
+     * (@c apply_scene_state), so a crate destroyed or a door opened stays
+     * so when the walker comes back; loading another world forgets it. A
+     * save game holds the loaded world in place of its persistent level and
+     * cells as levels: its world file (or its layout, for one loaded from a
+     * layout in memory), the difference its persistent level holds and the
+     * difference of every cell that has one, loaded or not
+     * (@ref capture_state); a restore loads that world again through
+     * @ref restore_state, which applies the persistent level's as it loads
+     * and each cell's as the cell loads around the restored sources. A cell
+     * a single-mode load elsewhere took loses what it held.
+     *
      * That main-thread work runs in the @c "world_streaming" profiler zone,
      * and @ref stats reports its time. A cell scene's assets resolve through
      * the asset database by GUID or by path, from loose content or a cooked
@@ -169,6 +186,30 @@ namespace runtime
 
         /** @brief The name of the scene @p cell's HLOD loads as: @c "world:hlod:<cell>". */
         static core::string_id hlod_scene_name(const assets::world_cell& cell);
+
+        /** @brief Whether @p target is the loaded world's persistent level, a cell's scene or an HLOD's. */
+        bool owns(const scene& target) const;
+
+        /**
+         * @brief The world loaded (or asked for) as a save game holds it
+         *        (runtime/save_game.hpp): its world file by reference, or its
+         *        layout when it was loaded from one in memory, the difference
+         *        its persistent level holds and the difference of every cell
+         *        that has one, loaded or not, as compact JSON text;
+         *        @c std::nullopt without a world, or, logged, when a script's
+         *        @c on_save fails.
+         */
+        std::optional<std::string> capture_state();
+
+        /**
+         * @brief Loads the world @p saved, from @ref capture_state, in place
+         *        of any world, at the next update, with the differences it
+         *        holds: its persistent level's applied as it loads, each
+         *        cell's as the cell loads, the scripts' states handed the game
+         *        data version @p game_version. False, logged, when @p saved
+         *        names no world that can be read.
+         */
+        bool restore_state(std::string_view saved, std::int64_t game_version);
 
         /** @brief Runs a frame of streaming (see the class notes). Not from inside a scene walk. */
         void update();
