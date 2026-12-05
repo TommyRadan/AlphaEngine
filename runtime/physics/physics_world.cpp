@@ -41,6 +41,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Body/MotionProperties.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 #include <Jolt/Physics/Collision/CastResult.h>
@@ -3296,6 +3297,19 @@ namespace runtime::physics
                 diag_quat("body2 rotation", second->GetRotation());
                 diag_vec("body2 position", second->GetPosition());
                 diag_vec("body2 com", second->GetCenterOfMassPosition());
+                {
+                    const JPH::MotionProperties* motion = second->GetMotionPropertiesUnchecked();
+                    if (motion != nullptr)
+                    {
+                        LOG_ERR("DIAG   body2 inverse mass %.6f", motion->GetInverseMass());
+                        diag_vec("body2 inverse inertia diagonal", motion->GetInverseInertiaDiagonal());
+                        diag_quat("body2 inertia rotation", motion->GetInertiaRotation());
+                        const JPH::Mat44 inv = second->GetInverseInertia();
+                        diag_vec("body2 world inverse inertia x", inv.GetAxisX());
+                        diag_vec("body2 world inverse inertia y", inv.GetAxisY());
+                        diag_vec("body2 world inverse inertia z", inv.GetAxisZ());
+                    }
+                }
                 diag_settings("engine", *creation, record.constraint->GetSubType());
                 const JPH::Ref<JPH::ConstraintSettings> readback = record.constraint->GetConstraintSettings();
                 diag_settings("jolt", *readback, record.constraint->GetSubType());
@@ -3470,6 +3484,7 @@ namespace runtime::physics
                     JPH::BodyInterface& bodies = system->GetBodyInterface();
                     const JPH::Vec3 angular = bodies.GetAngularVelocity(record.body2);
                     const JPH::Vec3 linear = bodies.GetLinearVelocity(record.body2);
+                    diag_quat("step body2 rotation", bodies.GetRotation(record.body2));
                     LOG_ERR(
                         "DIAG step %d '%s': position %.4f anchors (%.4f, %.4f, %.4f) (%.4f, %.4f, %.4f) "
                         "axis1 (%.4f, %.4f, %.4f) axis2 (%.4f, %.4f, %.4f) w (%.4f, %.4f, %.4f) v (%.4f, %.4f, %.4f) "
@@ -4029,6 +4044,30 @@ namespace runtime::physics
             count += !entry->released && entry->character != nullptr ? 1 : 0;
         }
         return count;
+    }
+
+    void world::diag_body(const runtime::node& owner, const char* label) const
+    {
+        const auto it = m_impl->by_owner.find(&owner);
+        if (it == m_impl->by_owner.end() || it->second->body.IsInvalid())
+        {
+            LOG_ERR("DIAG body %s: none", label);
+            return;
+        }
+        const JPH::BodyInterface& bodies = m_impl->system->GetBodyInterface();
+        const JPH::BodyID id = it->second->body;
+        LOG_ERR("DIAG body %s:", label);
+        diag_quat("rotation", bodies.GetRotation(id));
+        diag_vec("angular velocity", bodies.GetAngularVelocity(id));
+        diag_vec("position", bodies.GetPosition(id));
+        JPH::BodyLockRead lock{m_impl->system->GetBodyLockInterface(), id};
+        if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked() != nullptr)
+        {
+            const JPH::MotionProperties* motion = lock.GetBody().GetMotionPropertiesUnchecked();
+            LOG_ERR("DIAG   inverse mass %.6f", motion->GetInverseMass());
+            diag_vec("inverse inertia diagonal", motion->GetInverseInertiaDiagonal());
+            diag_quat("inertia rotation", motion->GetInertiaRotation());
+        }
     }
 
     std::size_t world::joint_count() const noexcept

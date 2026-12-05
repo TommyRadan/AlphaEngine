@@ -350,6 +350,9 @@ namespace runtime::physics
         /** @brief Number of joints currently in the simulation. */
         std::size_t joint_count() const noexcept;
 
+        /** @brief DIAG: logs @p owner's body. */
+        void diag_body(const runtime::node& owner, const char* label) const;
+
         /**
          * @brief Appends the debug wireframe — every collider, character and
          *        joint plus the last step's contact points — as line-segment

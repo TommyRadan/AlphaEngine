@@ -160,6 +160,27 @@ namespace
     }
 } // namespace
 
+TEST_CASE("joints: DIAG a free body spins the way its angular velocity says")
+{
+    joint_fixture fixture;
+    fixture.world.set_gravity(math::vec3{});
+    runtime::node& slab = fixture.add_body(math::vec3{0.6f, 0.0f, 1.0f}, math::vec3{0.5f, 0.05f, 0.9f}, 20.0f);
+    fixture.step(k_step_seconds);
+    fixture.world.diag_body(slab, "free after 1 step");
+    fixture.body(0).angular_velocity = math::vec3{0.0f, 0.0f, -3.0f};
+    fixture.body(0).velocity_dirty = true;
+    for (int i = 0; i < 5; ++i)
+    {
+        fixture.world.step(k_step_seconds);
+        fixture.world.diag_body(slab, "free spinning");
+    }
+    fixture.world.interpolate(1.0f);
+    const math::quat q = slab.transform.get_quaternion();
+    MESSAGE("DIAG free node rotation w ", q.w, " x ", q.x, " y ", q.y, " z ", q.z);
+    // Five steps at -3 rad/s about +Z: -0.25 rad.
+    CHECK(q.z == doctest::Approx(std::sin(-0.125f)).epsilon(0.01));
+}
+
 TEST_CASE("joints: a hinged door swings about its hinge and stops at its limits")
 {
     joint_fixture fixture;
