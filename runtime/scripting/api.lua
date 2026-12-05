@@ -412,7 +412,7 @@ function component:valid() end
 -- set_morph_weight(target, weight); an animator set_graph(path), has_graph(), set_float(name, v),
 -- set_int(name, v), set_bool(name, v), set_trigger(name), reset_trigger(name), parameter(name),
 -- state(layer), set_state(name, layer, fade), layer_weight(layer), set_layer_weight(layer, w),
--- set_root_motion(target, mode) and root_motion(); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
+-- set_root_motion(target, mode), root_motion() and set_ik_target(name, target, weight); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
 -- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
 -- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a joint
 -- position() and is_simulated(); a navigation agent set_destination(v), stop(), destination() (nil
@@ -487,6 +487,12 @@ function animator:set_layer_weight(layer, weight) end
 ---@param target node?
 ---@param mode "transform"|"character_controller"|"none"?
 function animator:set_root_motion(target, mode) end
+--- Aims the graph's IK solver at a world position or a node, reached by weight (1 by default); nil
+--- turns it off (a foot-placement solver goes back to the ground).
+---@param name string
+---@param target vec3|node?
+---@param weight number?
+function animator:set_ik_target(name, target, weight) end
 --- The latest step's root motion in the target's local frame: how far it moved and turned.
 ---@return vec3 translation
 ---@return quat rotation
