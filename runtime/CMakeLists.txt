@@ -19,6 +19,8 @@ target_sources(alpha_world PRIVATE
     game_module_library.hpp
     gltf_instantiate.cpp
     gltf_instantiate.hpp
+    lighting_bake.cpp
+    lighting_bake.hpp
     localization.cpp
     localization.hpp
     module_objects.cpp
