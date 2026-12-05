@@ -245,6 +245,81 @@ namespace runtime::animation
         }
     };
 
+    /** @brief Which solver an @ref ik_setting runs. */
+    enum class ik_kind : uint8_t
+    {
+        // The two joints above ik_setting::joint reach its target (an arm, a leg).
+        two_bone,
+        // ik_setting::joint turns its forward axis at the target (a head, an aim).
+        look_at,
+        // The chain from ik_setting::root down to ik_setting::joint reaches the target (FABRIK).
+        fabrik,
+    };
+
+    /**
+     * @brief Where a two-bone chain's tip stands on the ground: a ray cast
+     *        down through the physics world at the tip each step, and the
+     *        tip moved by how far the ground under it lies above or below
+     *        the character's own floor (so a foot keeps its animated swing),
+     *        turned to the ground's slope when @ref align is set.
+     */
+    struct ik_ground
+    {
+        bool enabled{false};
+        // How far above and below the tip the ray reaches, in metres.
+        float ray_up{0.5f};
+        float ray_down{0.75f};
+        // Whether the tip turns to lie along the ground's slope.
+        bool align{true};
+        // The collision layers the ray sees (the character's own left out).
+        uint32_t layer_mask{0xffffffffu};
+    };
+
+    /**
+     * @brief One inverse-kinematics solver the graph runs after its pose
+     *        (and root motion), in the order the graph lists them, towards a
+     *        target game code sets by name each step.
+     */
+    struct ik_setting
+    {
+        std::string name;
+        ik_kind kind{ik_kind::two_bone};
+        // The joint that reaches (two_bone, fabrik) or turns (look_at).
+        std::string joint;
+        // fabrik: the top of the chain.
+        std::string root;
+        // two_bone: the model-space direction the chain bends towards (a
+        // knee's forward), when has_bend.
+        bool has_bend{false};
+        core::math::vec3 bend{0.0f, 0.0f, 1.0f};
+        // look_at: the joint's local axis that points at the target, and
+        // how far from the pose it may turn, in radians.
+        core::math::vec3 forward{0.0f, 0.0f, 1.0f};
+        float max_angle{1.5707964f};
+        // fabrik: passes and the distance to stop within.
+        int iterations{10};
+        float tolerance{0.001f};
+        // two_bone: foot placement.
+        ik_ground ground;
+    };
+
+    /**
+     * @brief How foot placement keeps a character's feet on uneven ground:
+     *        the pelvis lowered by as much as the lowest foot's ground lies
+     *        below the character's floor (at most @ref max_drop), so a leg
+     *        can reach down a step, the offsets eased towards each step's at
+     *        @ref speed per second.
+     */
+    struct foot_placement_settings
+    {
+        // The joint lowered (the hips); empty: none.
+        std::string pelvis;
+        float max_drop{0.5f};
+        float speed{12.0f};
+        // The up axis in the skeleton's model space: glTF's +Y by default.
+        core::math::vec3 up{0.0f, 1.0f, 0.0f};
+    };
+
     /**
      * @brief An animation graph: immutable once built, shared (as a
      *        @c shared_ptr<const animation_graph>) by every character that
@@ -291,7 +366,15 @@ namespace runtime::animation
      * its @c "joint" and may give @c "translation" (@c "horizontal", the
      * default, @c "all" or @c "none"), @c "rotation" (@c "yaw", the
      * default, or @c "none") and @c "up" (@c [x, y, z], by default
-     * @c [0, 1, 0]).
+     * @c [0, 1, 0]). An optional @c "ik" array lists the solvers (see
+     * @ref ik_setting), each with a @c "name", a @c "type" (@c "two_bone",
+     * @c "look_at" or @c "fabrik") and a @c "joint" (and a @c "root" for
+     * FABRIK), and as the type takes a @c "bend" direction, a
+     * @c "forward" axis, a @c "max_angle" in degrees, @c "iterations",
+     * @c "tolerance", and a @c "ground" object (@c "ray_up", @c "ray_down",
+     * @c "align", @c "layer_mask") for foot placement; an optional
+     * @c "foot_placement" object gives the @c "pelvis" joint, its
+     * @c "max_drop", the easing @c "speed" and the @c "up" axis.
      */
     struct ALPHA_API animation_graph
     {
@@ -299,6 +382,11 @@ namespace runtime::animation
         std::vector<graph_motion> motions;
         std::vector<graph_layer> layers;
         root_motion_settings root_motion;
+        std::vector<ik_setting> ik;
+        foot_placement_settings foot_placement;
+
+        /** @brief The IK solver named @p name, or @ref no_graph_index. */
+        std::size_t find_ik(std::string_view name) const noexcept;
 
         /** @brief The parameter named @p name, or @ref no_graph_index. */
         std::size_t find_parameter(std::string_view name) const noexcept;

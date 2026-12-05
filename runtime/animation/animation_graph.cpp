@@ -303,6 +303,106 @@ namespace runtime::animation
                 fail(where + " has the unknown interruption '" + name + "'");
             }
 
+            static core::math::vec3 vector_of(const json& value, const std::string& where)
+            {
+                if (!value.is_array() || value.size() != 3)
+                {
+                    fail(where + " is not [x, y, z]");
+                }
+                const core::math::vec3 v{
+                    number_of(value[0], where), number_of(value[1], where), number_of(value[2], where)};
+                if (core::math::length(v) <= 1e-6f)
+                {
+                    fail(where + " has no direction");
+                }
+                return core::math::normalize(v);
+            }
+
+            void read_ik(const json& entry)
+            {
+                ik_setting ik;
+                ik.name = string_of(member(entry, "name", "an IK solver"), "an IK solver's name");
+                const std::string where = "IK solver '" + ik.name + "'";
+                if (graph.find_ik(ik.name) != no_graph_index)
+                {
+                    fail(where + " is declared twice");
+                }
+                const std::string type = string_of(member(entry, "type", where), where + "'s type");
+                if (type == "two_bone")
+                {
+                    ik.kind = ik_kind::two_bone;
+                }
+                else if (type == "look_at")
+                {
+                    ik.kind = ik_kind::look_at;
+                }
+                else if (type == "fabrik")
+                {
+                    ik.kind = ik_kind::fabrik;
+                    ik.root = string_of(member(entry, "root", where), where + "'s root");
+                }
+                else
+                {
+                    fail(where + " has the unknown type '" + type + "'");
+                }
+                ik.joint = string_of(member(entry, "joint", where), where + "'s joint");
+                if (entry.contains("bend"))
+                {
+                    ik.has_bend = true;
+                    ik.bend = vector_of(entry["bend"], where + "'s bend");
+                }
+                if (entry.contains("forward"))
+                {
+                    ik.forward = vector_of(entry["forward"], where + "'s forward");
+                }
+                if (entry.contains("max_angle"))
+                {
+                    ik.max_angle = number_of(entry["max_angle"], where + "'s max_angle") * 0.017453292f;
+                }
+                if (entry.contains("iterations"))
+                {
+                    ik.iterations = static_cast<int>(number_of(entry["iterations"], where + "'s iterations"));
+                }
+                ik.tolerance = number_or(entry, "tolerance", ik.tolerance, where);
+                if (const auto ground = entry.find("ground"); ground != entry.end())
+                {
+                    if (ik.kind != ik_kind::two_bone || !ground->is_object())
+                    {
+                        fail(where + "'s ground is an object, and only a two-bone chain stands on the ground");
+                    }
+                    ik.ground.enabled = true;
+                    ik.ground.ray_up = number_or(*ground, "ray_up", ik.ground.ray_up, where + "'s ground");
+                    ik.ground.ray_down = number_or(*ground, "ray_down", ik.ground.ray_down, where + "'s ground");
+                    ik.ground.align = bool_or(*ground, "align", ik.ground.align, where + "'s ground");
+                    if (ground->contains("layer_mask"))
+                    {
+                        ik.ground.layer_mask =
+                            static_cast<uint32_t>(number_of((*ground)["layer_mask"], where + "'s ground layer_mask"));
+                    }
+                }
+                graph.ik.push_back(std::move(ik));
+            }
+
+            void read_foot_placement(const json& entry)
+            {
+                const std::string where = "the graph's foot_placement";
+                if (!entry.is_object())
+                {
+                    fail(where + " is not an object");
+                }
+                foot_placement_settings& feet = graph.foot_placement;
+                if (entry.contains("pelvis"))
+                {
+                    feet.pelvis = string_of(entry["pelvis"], where + "'s pelvis");
+                }
+                feet.max_drop = number_or(entry, "max_drop", feet.max_drop, where);
+                feet.speed = number_or(entry, "speed", feet.speed, where);
+                if (entry.contains("up"))
+                {
+                    feet.up = vector_of(entry["up"], where + "'s up");
+                }
+            }
+
             void read_root_motion(const json& entry)
             {
                 const std::string where = "the graph's root_motion";
@@ -501,6 +601,18 @@ namespace runtime::animation
         return no_graph_index;
     }
 
+    std::size_t animation_graph::find_ik(std::string_view name) const noexcept
+    {
+        for (std::size_t i = 0; i < ik.size(); ++i)
+        {
+            if (ik[i].name == name)
+            {
+                return i;
+            }
+        }
+        return no_graph_index;
+    }
+
     std::size_t animation_graph::find_layer(std::string_view name) const noexcept
     {
         for (std::size_t l = 0; l < layers.size(); ++l)
@@ -638,6 +750,14 @@ namespace runtime::animation
             if (const auto root = document.find("root_motion"); root != document.end())
             {
                 in.read_root_motion(*root);
+            }
+            for (const json& entry : array_of(document, "ik", "the graph"))
+            {
+                in.read_ik(entry);
+            }
+            if (const auto feet = document.find("foot_placement"); feet != document.end())
+            {
+                in.read_foot_placement(*feet);
             }
             const json& layers = array_of(document, "layers", "the graph");
             if (layers.empty())
