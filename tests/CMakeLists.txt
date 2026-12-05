@@ -22,6 +22,7 @@ target_sources(alpha_tests PRIVATE
     assets/asset_database_tests.cpp
     assets/behavior_tree_tests.cpp
     assets/cook_tests.cpp
+    assets/cooked_model_material_tests.cpp
     assets/string_table_tests.cpp
     assets/text_shaping_tests.cpp
     assets/world_layout_tests.cpp
