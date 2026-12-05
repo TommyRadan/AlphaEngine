@@ -20,6 +20,7 @@ target_sources(alpha_tests PRIVATE
     module/linked_module_library.cpp
     assets/gltf_importer_tests.cpp
     assets/asset_database_tests.cpp
+    assets/bvh_tests.cpp
     assets/cook_tests.cpp
     assets/string_table_tests.cpp
     assets/text_shaping_tests.cpp
