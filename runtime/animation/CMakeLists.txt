@@ -8,6 +8,8 @@ target_sources(alpha_world PRIVATE
     animation_graph.hpp
     graph_instance.cpp
     graph_instance.hpp
+    ik.cpp
+    ik.hpp
     skeleton.cpp
     skeleton.hpp
 )
