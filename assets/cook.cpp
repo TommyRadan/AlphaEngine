@@ -21,6 +21,7 @@
 
 #include <alpha/config.hpp>
 #include <assets/asset_database.hpp>
+#include <assets/behavior_tree.hpp>
 #include <assets/color.hpp>
 #include <assets/cooked_model.hpp>
 #include <assets/engine_content.hpp>
@@ -237,10 +238,27 @@ namespace assets
         }
 
         // Whether @p file, an asset of @p importer copied as it is, reads as
-        // one; logs the reason when it does not. A physics material is
-        // parsed (with the engine's physics); every other asset passes.
+        // one; logs the reason when it does not. A behaviour tree is parsed,
+        // and a physics material (with the engine's physics); every other
+        // asset passes.
         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
         {
+            if (importer == "behavior_tree")
+            {
+                std::string text;
+                std::string error;
+                if (!core::os::read_text_file(file, text))
+                {
+                    LOG_ERR("cook: %s cannot be read", label.c_str());
+                    return false;
+                }
+                if (!parse_behavior_tree(text, label, &error).has_value())
+                {
+                    LOG_ERR("cook: %s is not a behaviour tree: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+                return true;
+            }
 #if ALPHA_WITH_PHYSICS
             if (importer == "physics_material")
             {
@@ -257,10 +275,6 @@ namespace assets
                     return false;
                 }
             }
-#else
-            (void)file;
-            (void)label;
-            (void)importer;
 #endif
             return true;
         }
