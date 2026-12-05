@@ -905,6 +905,10 @@ if(ALPHAENGINE_WITH_PHYSICS)
         SYSTEM
     )
     FetchContent_MakeAvailable(JoltPhysics)
+    # DIAG: build Jolt with the engine's floating-point model on MSVC.
+    if(MSVC)
+        target_compile_options(Jolt PRIVATE /fp:precise)
+    endif()
     # Jolt publishes its configuration as usage requirements: JPH_* defines
     # that must be identical in every translation unit that includes a Jolt
     # header (Jolt checks them against the library in RegisterTypes) plus the
