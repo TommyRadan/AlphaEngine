@@ -93,6 +93,46 @@
                     }
                 }
             ]
+        },
+        {
+            "id": 3,
+            "name": "baked_probe",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [
+                    3,
+                    0,
+                    1
+                ],
+                "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                ]
+            },
+            "components": [
+                {
+                    "type": "reflection_probe",
+                    "fields": {
+                        "size": [
+                            12.0,
+                            12.0,
+                            6.0
+                        ],
+                        "blend_distance": 0.5,
+                        "intensity": 1.0,
+                        "priority": 1,
+                        "baked_capture": "captures/sky.probe.ktx2"
+                    }
+                }
+            ]
         }
     ]
 }
