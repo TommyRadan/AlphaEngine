@@ -267,6 +267,8 @@ function node:light() end
 function node:camera() end
 ---@return decal?
 function node:decal() end
+---@return reflection_probe?
+function node:reflection_probe() end
 ---@return rigidbody?
 function node:rigidbody() end
 ---@return character_controller?
@@ -525,6 +527,22 @@ function animator:root_motion() end
 ---@field albedo_map string path; assigning loads it, "" clears it
 ---@field normal_map string path; assigning loads it, "" clears it
 ---@field surface_map string path (glTF ORM: G roughness, B metalness); assigning loads it
+
+--- A local reflection probe: the scene captured around its node, which the lit materials inside its box reflect.
+---@class reflection_probe
+---@field size vec3 the box's size along the node's axes
+---@field blend_distance number how far inside the box's faces it fades in
+---@field intensity number
+---@field priority integer higher blends first where boxes overlap
+---@field baked_capture string path of a .probe.ktx2 taken in place of capturing; assigning loads it, "" clears it
+local reflection_probe = {}
+--- Has the probe captured again, as after a change to the scene it reflects.
+function reflection_probe:capture() end
+--- Writes the probe's current capture to a .probe.ktx2 file.
+---@param path string
+---@return boolean ok
+---@return string? error why it was not written (before the probe is first captured, say)
+function reflection_probe:save_capture(path) end
 
 ---@class camera
 ---@field priority integer
