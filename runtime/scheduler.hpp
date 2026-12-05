@@ -143,6 +143,7 @@ namespace runtime
         inline constexpr int scene_update = 0;             ///< Every scene's @c on_update, in hierarchy order.
         inline constexpr int navigation = 500;          ///< The navigation mesh's changed tiles and the crowd's agents.
         inline constexpr int navigation_debug = 510;    ///< The navigation mesh's debug drawing (tools builds).
+        inline constexpr int world_streaming = 1050;    ///< The streamed world's cells (runtime/world_streaming.hpp).
         inline constexpr int script_scene_loads = 1100; ///< The scene loads scripts asked for, after the drain.
         inline constexpr int save_games = 1150;     ///< Finished save game writes and reads (runtime/save_game.hpp).
         inline constexpr int script_garbage = 1200; ///< A step of the Lua collector, after the frame's scripts.
