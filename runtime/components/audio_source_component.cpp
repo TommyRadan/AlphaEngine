@@ -6,6 +6,7 @@
 #include <runtime/components/audio_source_component.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -108,6 +109,8 @@ void runtime::audio_source_component::play()
     params.curve_points = m_config.curve_points;
     params.bus = bus_of(*audio, m_config.bus);
     m_voice = audio->play(params);
+    // A new voice starts open: hand it the occlusion again.
+    m_posted_occlusion = -1.0f;
 }
 
 void runtime::audio_source_component::set_bus(std::string bus)
@@ -224,4 +227,48 @@ core::audio_attenuation runtime::audio_source_component::attenuation() const
         static_cast<std::uint32_t>(std::min(m_config.curve_points.size(), core::k_max_audio_curve_points));
     std::copy_n(m_config.curve_points.begin(), result.point_count, result.points.begin());
     return core::sanitize(result);
+}
+
+runtime::occlusion_shaping runtime::shape_occlusion(float amount, float gain_db, float cutoff) noexcept
+{
+    const float share = std::isfinite(amount) ? std::clamp(amount, 0.0f, 1.0f) : 0.0f;
+    occlusion_shaping shaping;
+    shaping.gain = std::pow(10.0f, std::min(gain_db, 0.0f) * share / 20.0f);
+    const float open = core::audio::k_open_cutoff;
+    const float closed = std::clamp(cutoff, 10.0f, open);
+    shaping.cutoff = std::exp(std::log(open) + (std::log(closed) - std::log(open)) * share);
+    return shaping;
+}
+
+void runtime::audio_source_component::set_occlusion(
+    bool enabled, float gain_db, float cutoff, float radius, std::uint32_t layers, float ease_seconds) noexcept
+{
+    m_config.occlusion = enabled;
+    m_config.occlusion_gain_db = gain_db;
+    m_config.occlusion_cutoff = cutoff;
+    m_config.occlusion_radius = radius;
+    m_config.occlusion_layers = layers;
+    m_config.occlusion_time = ease_seconds;
+}
+
+void runtime::audio_source_component::apply_occlusion(float target, float delta_seconds)
+{
+    const float goal = m_config.occlusion && std::isfinite(target) ? std::clamp(target, 0.0f, 1.0f) : 0.0f;
+    const float time = m_config.occlusion_time;
+    const float step =
+        time > 0.0f && std::isfinite(delta_seconds) ? 1.0f - std::exp(-std::max(delta_seconds, 0.0f) / time) : 1.0f;
+    m_occlusion += (goal - m_occlusion) * step;
+    // Close enough to where it is heading, it lands there, so an open source ends exactly open.
+    if (std::abs(goal - m_occlusion) < 1e-3f)
+    {
+        m_occlusion = goal;
+    }
+    if (!m_voice.valid() || m_audio == nullptr || std::abs(m_occlusion - m_posted_occlusion) < 1e-4f)
+    {
+        return;
+    }
+    const occlusion_shaping shaping =
+        shape_occlusion(m_occlusion, m_config.occlusion_gain_db, m_config.occlusion_cutoff);
+    m_audio->set_occlusion(m_voice, shaping.gain, shaping.cutoff);
+    m_posted_occlusion = m_occlusion;
 }

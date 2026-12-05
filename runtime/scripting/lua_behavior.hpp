@@ -341,7 +341,10 @@
  *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve
  *   (@c "linear", @c "inverse", @c "exponential" or @c "custom") and
  *   @c curve_points (a custom curve's, at most eight @c vec2s of a
- *   distance and a gain).
+ *   distance and a gain); @c occlusion, @c occlusion_gain_db,
+ *   @c occlusion_cutoff, @c occlusion_radius, @c occlusion_layers,
+ *   @c occlusion_time and the read-only @c occlusion_amount (0 open to 1,
+ *   from the physics rays).
  * - @c input — @c is_action_down(name), @c was_action_pressed(name),
  *   @c was_action_released(name), @c get_axis(name) (player 0), @c mouse_position(),
  *   @c mouse_delta(), @c mouse_wheel_delta(), over the actions and axes

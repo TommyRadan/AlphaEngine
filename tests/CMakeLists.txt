@@ -149,6 +149,12 @@ if(ALPHAENGINE_WITH_PHYSICS)
         runtime/physics_world_tests.cpp
     )
 endif()
+# Audio occlusion casts its rays through the physics world.
+if(ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_tests PRIVATE
+        runtime/audio_occlusion_tests.cpp
+    )
+endif()
 # The behaviour and camera tests run Lua behaviours beside native ones.
 if(ALPHAENGINE_WITH_SCRIPTING)
     target_sources(alpha_tests PRIVATE
