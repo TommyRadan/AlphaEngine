@@ -12,6 +12,7 @@
 #include <system_error>
 #include <utility>
 
+#include <assets/material_graph.hpp>
 #include <core/hash.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -223,6 +224,13 @@ namespace assets
         if (ends_with(".world.json"))
         {
             return "world";
+        }
+        // A graph is named by its exact ending, as the path of the shader
+        // generated from it is (material_graph_shader_path), so the
+        // importer matches it the same way.
+        if (file_name.ends_with(material_graph_extension))
+        {
+            return "material_graph";
         }
         struct claim
         {

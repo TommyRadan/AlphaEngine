@@ -32,6 +32,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/lit_shading.hlsli
     include/lit_vertex.hlsli
     include/local_reflections.hlsli
+    include/material_graph.hlsli
+    include/material_graph_stages.hlsli
     include/per_draw.hlsli
     include/per_frame.hlsli
     include/per_material.hlsli

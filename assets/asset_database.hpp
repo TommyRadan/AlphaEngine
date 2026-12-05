@@ -128,7 +128,9 @@ namespace assets
      * @c behavior_tree (.btree.json, assets/behavior_tree.hpp),
      * @c animation_graph (.animgraph.json,
      * runtime/animation/animation_graph.hpp), @c world (.world.json, a
-     * streamed world's layout, assets/world_layout.hpp), @c script (.lua),
+     * streamed world's layout, assets/world_layout.hpp), @c material_graph
+     * (.matgraph.json, in lower case alone, assets/material_graph.hpp),
+     * @c script (.lua),
      * @c audio (.wav .ogg .opus .mp3 .flac), @c font (.ttf .otf), @c shader
      * (.hlsl .hlsli), @c navmesh (.navmesh, a baked navigation mesh,
      * assets/navmesh_data.hpp), @c reflection_capture (.probe.ktx2, a

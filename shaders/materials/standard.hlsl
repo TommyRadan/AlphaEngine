@@ -3,7 +3,7 @@
 
 // PBR metal/roughness surface: the base colour, metalness, roughness,
 // occlusion, shading normal and emissive of the material's parameters and
-// maps, lit by the lighting the lit surfaces share
+// maps, lit by the lighting the material graphs share
 // (include/lit_shading.hlsli: decals, direct lights with their shadows,
 // image-based ambient from the environment tables when one is attached,
 // the draw's lightmap where it has one, ambient occlusion, emissive and

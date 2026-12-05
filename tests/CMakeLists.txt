@@ -30,6 +30,7 @@ target_sources(alpha_tests PRIVATE
     assets/ktx2_layout_tests.cpp
     assets/lightmap_tests.cpp
     assets/lightmap_uv_tests.cpp
+    assets/material_graph_tests.cpp
     assets/mesh_generators_tests.cpp
     assets/mesh_optimize_tests.cpp
     assets/morph_targets_tests.cpp
