@@ -1,0 +1,51 @@
+{
+    "format": "alphaengine.material_graph",
+    "version": 1,
+    "name": "consumer_standard",
+    "nodes": [
+        { "id": "base_color", "type": "parameter", "name": "base_color", "value_type": "float4", "default": [1, 1, 1, 1] },
+        { "id": "tint", "type": "instance_tint" },
+        { "id": "tinted", "type": "multiply", "inputs": { "a": "base_color", "b": "tint" } },
+        { "id": "albedo_map", "type": "texture", "slot": "albedo_map", "keyword": "USE_ALBEDO_MAP" },
+        { "id": "albedo", "type": "keyword_switch", "keyword": "USE_ALBEDO_MAP", "inputs": { "on": "albedo_map", "off": 1.0 } },
+        { "id": "base", "type": "multiply", "inputs": { "a": "tinted", "b": "albedo" } },
+
+        { "id": "metalness", "type": "parameter", "name": "metalness", "value_type": "float", "default": 0.0 },
+        { "id": "metalness_map", "type": "texture", "slot": "metalness_map", "keyword": "USE_METALLIC_MAP" },
+        { "id": "metalness_scale", "type": "keyword_switch", "keyword": "USE_METALLIC_MAP", "inputs": { "on": "metalness_map.r", "off": 1.0 } },
+        { "id": "metal", "type": "multiply", "inputs": { "a": "metalness", "b": "metalness_scale" } },
+
+        { "id": "roughness", "type": "parameter", "name": "roughness", "value_type": "float", "default": 1.0 },
+        { "id": "roughness_map", "type": "texture", "slot": "roughness_map", "keyword": "USE_ROUGHNESS_MAP" },
+        { "id": "roughness_scale", "type": "keyword_switch", "keyword": "USE_ROUGHNESS_MAP", "inputs": { "on": "roughness_map.r", "off": 1.0 } },
+        { "id": "rough", "type": "multiply", "inputs": { "a": "roughness", "b": "roughness_scale" } },
+
+        { "id": "occlusion_strength", "type": "parameter", "name": "occlusion_strength", "value_type": "float", "default": 1.0 },
+        { "id": "occlusion_map", "type": "texture", "slot": "occlusion_map", "keyword": "USE_OCCLUSION_MAP" },
+        { "id": "occlusion_sample", "type": "keyword_switch", "keyword": "USE_OCCLUSION_MAP", "inputs": { "on": "occlusion_map.r", "off": 1.0 } },
+        { "id": "occlusion", "type": "lerp", "inputs": { "a": 1.0, "b": "occlusion_sample", "t": "occlusion_strength" } },
+
+        { "id": "normal_map", "type": "texture", "slot": "normal_map", "keyword": "USE_NORMAL_MAP" },
+        { "id": "normal_scaled", "type": "multiply", "inputs": { "a": "normal_map.xyz", "b": 2.0 } },
+        { "id": "tangent_normal", "type": "subtract", "inputs": { "a": "normal_scaled", "b": 1.0 } },
+        { "id": "mapped_normal", "type": "normal_map", "inputs": { "normal": "tangent_normal" } },
+        { "id": "surface_normal", "type": "world_normal" },
+        { "id": "normal", "type": "keyword_switch", "keyword": "USE_NORMAL_MAP", "inputs": { "on": "mapped_normal", "off": "surface_normal" } },
+
+        { "id": "emissive", "type": "parameter", "name": "emissive", "value_type": "float3", "default": [0, 0, 0] },
+        { "id": "emissive_intensity", "type": "parameter", "name": "emissive_intensity", "value_type": "float", "default": 1.0 },
+        { "id": "emission", "type": "multiply", "inputs": { "a": "emissive", "b": "emissive_intensity" } },
+        { "id": "emissive_map", "type": "texture", "slot": "emissive_map", "keyword": "USE_EMISSIVE_MAP" },
+        { "id": "emissive_scale", "type": "keyword_switch", "keyword": "USE_EMISSIVE_MAP", "inputs": { "on": "emissive_map.rgb", "off": 1.0 } },
+        { "id": "glow", "type": "multiply", "inputs": { "a": "emission", "b": "emissive_scale" } }
+    ],
+    "output": {
+        "base_color": "base.rgb",
+        "opacity": "base.a",
+        "metalness": "metal",
+        "roughness": "rough",
+        "normal": "normal",
+        "emissive": "glow",
+        "occlusion": "occlusion"
+    }
+}

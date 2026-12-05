@@ -838,7 +838,8 @@ jobs:
             run_args: --backend metal
             games: lua native
           # A tools configuration, with the tool built on the tools
-          # contract beside the games.
+          # contract beside the games, and the native game's material graph
+          # held to the standard material it reproduces.
           - name: linux-gcc-tools
             os: ubuntu-24.04
             generator: Ninja
@@ -846,6 +847,7 @@ jobs:
             launcher: xvfb-run -a
             configuration: Development
             tool: true
+            material_graph_parity: true
             games: lua native
           # The same against the shared engine: the tool links and runs on
           # what the library exports, which fails the link on a function a
@@ -1110,6 +1112,43 @@ jobs:
           fi
           grep -q 'Start-up failed: the startup scene scenes/missing.scene.json could not be loaded' consumer-failing.log
 
+      # The native game's material graph reproduces the standard material:
+      # a capture of its spheres and its lightmapped crate matches, pixel for
+      # pixel and statistic for statistic, one of the same spheres and crate
+      # drawn with standard materials of the same values
+      # (--consumer-standard-reference, whose variants the game's manifest
+      # leaves out, so in a tools configuration, which compiles them at run
+      # time). The clock takes a fixed step per frame, and lavapipe renders
+      # the same image run to run.
+      - name: Compare the material graph with the standard material
+        if: matrix.material_graph_parity
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          directory="build-consumer/bin/native_game/${{ matrix.configuration_dir }}"
+          for mode in graph standard; do
+            arguments=()
+            if [ "${mode}" = standard ]; then
+              arguments=(--consumer-standard-reference)
+            fi
+            ${{ matrix.launcher }} "${directory}/alpha_consumer_native" "${arguments[@]}" ${{ matrix.run_args }} \
+              --width 640 --height 360 --frames 120 --frame-time 0.0166667 --fail-on-error \
+              --screenshot "material-graph-${mode}.png" --stats-out "material-graph-${mode}.jsonl" 2>&1 \
+              | tee "material-graph-${mode}.log"
+          done
+          python3 scripts/compare_capture.py image material-graph-graph.png material-graph-standard.png \
+            --tolerance 0 --max-differing 0 --diff material-graph-difference.png
+          python3 scripts/compare_capture.py stats material-graph-graph.jsonl material-graph-standard.jsonl
+
+      - name: Upload the material graph captures
+        if: failure() && matrix.material_graph_parity
+        uses: actions/upload-artifact@v4
+        with:
+          name: material-graph-captures-${{ matrix.name }}
+          path: material-graph-*
+          if-no-files-found: ignore
+
       # The tool's unit tests, linked through the tools API alone, and the
       # tool's executable on the Lua game, whose tool draws an ImGui window
       # through the overlay renderer over every frame, logs the project the
@@ -1152,15 +1191,17 @@ jobs:
           grep -qE 'Consumer tool drew [1-9][0-9]* ImGui frames through the overlay' consumer-tool.log
           # The tool opts in to projects whose game modules its executable
           # lacks, as an editor does: on the native game's project it skips
-          # the game's module and its plugin's, which the tool does not name,
+          # the game's modules and its plugin's, which the tool does not name,
           # with a warning, not an error, and starts.
           ${{ matrix.launcher }} "${directory}/alpha_consumer_tool${suffix}" ${{ matrix.run_args }} \
             --project build-consumer/bin/native_game \
             --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee consumer-tool-native.log
-          grep -q "\[WRN\].*Project 'Consumer native game' names game modules this executable does not have, which it skips: consumer_native, consumer_greeter " consumer-tool-native.log
+          grep -q "\[WRN\].*Project 'Consumer native game' names game modules this executable does not have, which it skips: consumer_native, consumer_greeter, consumer_material_graph " \
+            consumer-tool-native.log
           grep -q "Consumer tool on project 'Consumer native game' (command line" consumer-tool-native.log
           grep -q "Consumer tool: the application skipped the project's game module 'consumer_native'" consumer-tool-native.log
           grep -q "Consumer tool: the application skipped the project's game module 'consumer_greeter'" consumer-tool-native.log
+          grep -q "Consumer tool: the application skipped the project's game module 'consumer_material_graph'" consumer-tool-native.log
           grep -q 'Consumer tool saw 60 frames in play mode' consumer-tool-native.log
           # The project beside the native game names its plugin's module
           # library, which the native game links in with the static engine
