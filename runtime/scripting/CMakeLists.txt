@@ -23,6 +23,7 @@ target_sources(alpha_world PRIVATE
     script_host.cpp
     script_host.hpp
     script_leaf.hpp
+    streaming_bindings.cpp
     ui_bindings.cpp
     world_bindings.cpp
 )
