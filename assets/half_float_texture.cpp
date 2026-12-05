@@ -111,7 +111,8 @@ namespace assets
         return true;
     }
 
-    std::vector<std::byte> encode_half_float_texture(const half_float_texture& texture)
+    std::vector<std::byte> encode_half_float_texture(const half_float_texture& texture,
+                                                     std::span<const ktx2_key_value> key_values)
     {
         std::string error;
         if (!valid_half_float_texture(texture, error))
@@ -185,6 +186,38 @@ namespace assets
         out.put_at<std::uint32_t>(index_at, static_cast<std::uint32_t>(dfd_at));
         out.put_at<std::uint32_t>(index_at + 4, static_cast<std::uint32_t>(dfd_length));
 
+        // Key/value data: each entry its length, the key and the value, each
+        // ending in a NUL, padded to 4 bytes, in the order of their keys.
+        if (!key_values.empty())
+        {
+            std::vector<const ktx2_key_value*> sorted;
+            for (const ktx2_key_value& entry : key_values)
+            {
+                sorted.push_back(&entry);
+            }
+            std::sort(sorted.begin(),
+                      sorted.end(),
+                      [](const ktx2_key_value* a, const ktx2_key_value* b) { return a->key < b->key; });
+            const std::size_t kvd_at = out.bytes.size();
+            for (const ktx2_key_value* entry : sorted)
+            {
+                out.put<std::uint32_t>(static_cast<std::uint32_t>(entry->key.size() + entry->value.size() + 2));
+                for (const char c : entry->key)
+                {
+                    out.put(c);
+                }
+                out.put('\0');
+                for (const char c : entry->value)
+                {
+                    out.put(c);
+                }
+                out.put('\0');
+                out.pad_to(4);
+            }
+            out.put_at<std::uint32_t>(index_at + 8, static_cast<std::uint32_t>(kvd_at));
+            out.put_at<std::uint32_t>(index_at + 12, static_cast<std::uint32_t>(out.bytes.size() - kvd_at));
+        }
+
         // Level data, the smallest level first, each at an 8-byte boundary
         // (the texel size).
         for (std::uint32_t i = level_count; i-- > 0;)
@@ -240,6 +273,56 @@ namespace assets
             return std::nullopt;
         }
         return texture;
+    }
+
+    std::optional<std::string> read_ktx2_value(std::span<const std::byte> bytes, std::string_view key)
+    {
+        // The index's key/value data offset and length follow the 12-byte
+        // identifier, the 36 bytes of header fields and the data format
+        // descriptor's offset and length.
+        constexpr std::size_t kvd_field = 12 + 36 + 8;
+        if (bytes.size() < kvd_field + 8 ||
+            !std::equal(k_identifier.begin(),
+                        k_identifier.end(),
+                        bytes.begin(),
+                        [](std::uint8_t a, std::byte b) { return a == static_cast<std::uint8_t>(b); }))
+        {
+            return std::nullopt;
+        }
+        std::uint32_t offset = 0;
+        std::uint32_t length = 0;
+        std::memcpy(&offset, bytes.data() + kvd_field, sizeof(offset));
+        std::memcpy(&length, bytes.data() + kvd_field + 4, sizeof(length));
+        if (offset > bytes.size() || bytes.size() - offset < length)
+        {
+            return std::nullopt;
+        }
+        std::size_t at = offset;
+        const std::size_t end = static_cast<std::size_t>(offset) + length;
+        while (end - at >= 4)
+        {
+            std::uint32_t entry = 0;
+            std::memcpy(&entry, bytes.data() + at, sizeof(entry));
+            at += 4;
+            if (entry > end - at)
+            {
+                return std::nullopt;
+            }
+            const auto* text = reinterpret_cast<const char*>(bytes.data() + at);
+            const std::string_view whole{text, entry};
+            const std::size_t split = whole.find('\0');
+            if (split != std::string_view::npos && whole.substr(0, split) == key)
+            {
+                std::string_view value = whole.substr(split + 1);
+                if (!value.empty() && value.back() == '\0')
+                {
+                    value.remove_suffix(1);
+                }
+                return std::string{value};
+            }
+            at += (entry + 3u) & ~std::size_t{3};
+        }
+        return std::nullopt;
     }
 
     bool has_compound_extension(const std::filesystem::path& path, std::string_view suffix)
