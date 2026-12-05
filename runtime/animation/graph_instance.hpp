@@ -179,6 +179,47 @@ namespace runtime::animation
         /** @brief The joint root motion is taken from, or @ref no_joint. */
         std::size_t root_motion_joint() const noexcept;
 
+        /** @brief The graph's IK solvers (@ref animation_graph::ik), and the one named @p name or @ref no_graph_index.
+         */
+        std::size_t ik_count() const noexcept;
+        std::size_t find_ik(std::string_view name) const noexcept;
+
+        /** @brief The joint IK solver @p ik moves the target of, or @ref no_joint (an unknown solver, a joint the
+         * skeleton lacks). */
+        std::size_t ik_joint(std::size_t ik) const noexcept;
+
+        /**
+         * @brief Gives IK solver @p ik a target in the skeleton's model space,
+         *        reached by @p weight (0..1, 0 turning it off). False for an
+         *        unknown solver. Every evaluation from then on runs it.
+         */
+        bool set_ik_target(std::size_t ik, const core::math::vec3& target, float weight = 1.0f) noexcept;
+
+        /** @brief The weight IK solver @p ik runs at; 0 for an unknown one. */
+        float ik_weight(std::size_t ik) const noexcept;
+
+        /**
+         * @brief Gives a two-bone solver whose ground aligns the model-space
+         *        normal of the ground its tip stands on (null: none), which
+         *        the tip turns its up axis to (@ref foot_placement_settings::up).
+         */
+        bool set_ik_normal(std::size_t ik, const core::math::vec3* normal) noexcept;
+
+        /**
+         * @brief Where IK solver @p ik's joint stood in the latest
+         *        evaluation before any IK or pelvis offset moved it, in model
+         *        space; null for an unknown solver or before the first.
+         */
+        const core::math::trs* ik_source(std::size_t ik) const noexcept;
+
+        /**
+         * @brief Moves the pelvis (@ref foot_placement_settings::pelvis) by
+         *        @p offset in model space before the IK runs; nothing without
+         *        a pelvis.
+         */
+        void set_pelvis_offset(const core::math::vec3& offset) noexcept;
+        const core::math::vec3& pelvis_offset() const noexcept;
+
         /**
          * @brief Writes the graph's pose into @p pose, resized to the
          *        skeleton's joints: the bind pose where no layer reaches.
@@ -240,6 +281,7 @@ namespace runtime::animation
         root_delta motion_root_delta(std::size_t motion, float from, float to) const;
         root_delta segment_delta(const animation_clip& clip, float from_time, float to_time) const;
         void measure_root_motion();
+        void apply_ik(std::vector<core::math::trs>& pose);
         float motion_length(std::size_t motion) const;
         bool motion_loops(std::size_t motion) const;
         void motion_weights(std::size_t motion, std::vector<float>& out) const;
@@ -263,6 +305,24 @@ namespace runtime::animation
         std::vector<graph_transition_event> m_taken;
         std::size_t m_root_joint{no_joint};
         core::math::trs m_root_motion{};
+
+        // Per IK solver: its joints, its target, and where its joint stood
+        // before the IK in the latest evaluation.
+        struct ik_state
+        {
+            std::size_t joint{no_joint};
+            std::size_t root{no_joint};
+            core::math::vec3 target{0.0f, 0.0f, 0.0f};
+            float weight{0.0f};
+            bool has_normal{false};
+            core::math::vec3 normal{0.0f, 1.0f, 0.0f};
+            core::math::trs source{};
+        };
+        std::vector<ik_state> m_ik;
+        bool m_has_ik_sources{false};
+        std::size_t m_pelvis{no_joint};
+        core::math::vec3 m_pelvis_offset{0.0f, 0.0f, 0.0f};
+        std::vector<core::math::trs> m_model;
 
         // Scratch reused across evaluations.
         std::vector<clip_sample> m_samples;

@@ -86,6 +86,31 @@ namespace
         CHECK(actual.z == doctest::Approx(expected.z).epsilon(epsilon));
     }
 
+    std::shared_ptr<const runtime::animation::animation_graph> parse(const std::string& text)
+    {
+        std::string error;
+        auto graph = runtime::animation::parse_animation_graph(text, &error);
+        INFO(error);
+        REQUIRE(graph != nullptr);
+        return graph;
+    }
+
+    // A leg graph that holds the bind pose, with a two-bone solver on the foot
+    // (on the ground when @p ground) and the pelvis as foot placement's.
+    std::shared_ptr<const runtime::animation::animation_graph> leg_graph(bool ground)
+    {
+        return parse(std::string{R"({
+            "layers": [ { "name": "base", "states": [ { "name": "stand", "motion": "stand" } ] } ],
+            "ik": [ { "name": "foot", "type": "two_bone", "joint": "foot", "bend": [ 0, 0, 1 ])"} +
+                     (ground ? R"(, "ground": { "ray_up": 0.5, "ray_down": 0.5 })" : "") + R"( } ],
+            "foot_placement": { "pelvis": "pelvis", "max_drop": 0.3, "speed": 100000 }
+        })");
+    }
+
+    std::vector<std::shared_ptr<const animation_clip>> stand()
+    {
+        return {std::make_shared<const animation_clip>("stand", std::vector<runtime::animation::joint_track>{})};
+    }
 } // namespace
 
 TEST_CASE("ik: the shortest turn between two directions, and a pose composed into model space")
@@ -158,4 +183,76 @@ TEST_CASE("ik: a FABRIK chain reaches a target in reach, and points straight at 
     check_vec(position(*rig, far, 3), math::vec3{0.0f, 0.0f, 3.0f}, 1e-2);
 
     CHECK_FALSE(runtime::animation::solve_fabrik(*rig, pose, 3, 0, target, 10, 1e-3f, 1.0f));
+}
+
+TEST_CASE("ik: a graph runs its solvers on the pose towards the targets it is given, after the pelvis moves")
+{
+    graph_instance instance{leg_graph(false), make_leg(), stand()};
+    REQUIRE(instance.ik_count() == 1);
+    const std::size_t solver = instance.find_ik("foot");
+    REQUIRE(solver == 0);
+    CHECK(instance.ik_joint(solver) == foot);
+
+    std::vector<math::trs> pose;
+    instance.evaluate(pose);
+    REQUIRE(instance.ik_source(solver) != nullptr);
+    check_vec(instance.ik_source(solver)->translation, math::vec3{0.0f, 0.0f, 0.0f});
+
+    REQUIRE(instance.set_ik_target(solver, math::vec3{0.0f, 0.3f, 0.2f}));
+    instance.set_pelvis_offset(math::vec3{0.0f, -0.1f, 0.0f});
+    instance.evaluate(pose);
+    const auto rig = make_leg();
+    check_vec(position(*rig, pose, pelvis), math::vec3{0.0f, 0.9f, 0.0f});
+    check_vec(position(*rig, pose, foot), math::vec3{0.0f, 0.3f, 0.2f});
+    // The source is where the foot stood before the pelvis or the IK moved it.
+    check_vec(instance.ik_source(solver)->translation, math::vec3{0.0f, 0.0f, 0.0f});
+
+    instance.set_ik_target(solver, math::vec3{0.0f, 0.3f, 0.2f}, 0.0f);
+    instance.set_pelvis_offset(math::vec3{0.0f, 0.0f, 0.0f});
+    instance.evaluate(pose);
+    check_vec(position(*rig, pose, foot), math::vec3{0.0f, 0.0f, 0.0f});
+    CHECK_FALSE(instance.set_ik_target(4, math::vec3{0.0f, 0.0f, 0.0f}));
+}
+
+TEST_CASE("ik: the solvers and foot placement read from the data form, and a malformed one is refused")
+{
+    const auto graph = parse(R"({
+        "layers": [ { "name": "base", "states": [ { "name": "stand", "motion": "stand" } ] } ],
+        "ik": [ { "name": "look", "type": "look_at", "joint": "head", "forward": [ 0, 0, 2 ], "max_angle": 90 },
+                { "name": "tail", "type": "fabrik", "root": "tail0", "joint": "tail3", "iterations": 5, "tolerance": 0.01 },
+                { "name": "foot_l", "type": "two_bone", "joint": "foot_l",
+                  "ground": { "ray_up": 0.4, "ray_down": 0.6, "align": false, "layer_mask": 3 } } ],
+        "foot_placement": { "pelvis": "hips", "max_drop": 0.25, "speed": 8, "up": [ 0, 0, 1 ] }
+    })");
+    REQUIRE(graph->ik.size() == 3);
+    CHECK(graph->ik[0].kind == runtime::animation::ik_kind::look_at);
+    check_vec(graph->ik[0].forward, math::vec3{0.0f, 0.0f, 1.0f});
+    CHECK(graph->ik[0].max_angle == doctest::Approx(core::math::half_pi));
+    CHECK(graph->ik[1].root == "tail0");
+    CHECK(graph->ik[1].iterations == 5);
+    CHECK(graph->ik[2].ground.enabled);
+    CHECK(graph->ik[2].ground.ray_up == doctest::Approx(0.4f));
+    CHECK_FALSE(graph->ik[2].ground.align);
+    CHECK(graph->ik[2].ground.layer_mask == 3u);
+    CHECK(graph->find_ik("tail") == 1);
+    CHECK(graph->foot_placement.pelvis == "hips");
+    CHECK(graph->foot_placement.max_drop == doctest::Approx(0.25f));
+    check_vec(graph->foot_placement.up, math::vec3{0.0f, 0.0f, 1.0f});
+
+    const auto refused = [](const std::string& ik)
+    {
+        std::string error;
+        CHECK(runtime::animation::parse_animation_graph(
+                  R"({ "layers": [ { "name": "base", "states": [ { "name": "s", "motion": "stand" } ] } ], "ik": [ )" +
+                      ik + " ] }",
+                  &error) == nullptr);
+        return error;
+    };
+    CHECK(refused(R"({ "name": "a", "type": "ccd", "joint": "j" })").find("ccd") != std::string::npos);
+    CHECK(refused(R"({ "name": "a", "type": "fabrik", "joint": "j" })").find("root") != std::string::npos);
+    CHECK(refused(R"({ "name": "a", "type": "look_at", "joint": "j", "ground": {} })").find("ground") !=
+          std::string::npos);
+    CHECK(
+        refused(R"({ "name": "a", "type": "look_at", "joint": "j" }, { "name": "a", "type": "look_at", "joint": "j" })")
+            .find("twice") != std::string::npos);
 }

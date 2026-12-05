@@ -11,6 +11,7 @@
 #include <utility>
 
 #include <core/log.hpp>
+#include <runtime/animation/ik.hpp>
 
 namespace runtime::animation
 {
@@ -105,6 +106,30 @@ namespace runtime::animation
                         m_graph->root_motion.joint.c_str());
             }
         }
+        const auto joint_named = [this](const std::string& name, const char* what)
+        {
+            const std::size_t joint = m_skeleton ? m_skeleton->find_joint(name) : no_joint;
+            if (joint == no_joint)
+            {
+                LOG_WRN("animation graph: its %s joint '%s' is not in the skeleton", what, name.c_str());
+            }
+            return joint;
+        };
+        m_ik.resize(m_graph->ik.size());
+        for (std::size_t i = 0; i < m_ik.size(); ++i)
+        {
+            const ik_setting& setting = m_graph->ik[i];
+            m_ik[i].joint = joint_named(setting.joint, "IK");
+            if (setting.kind == ik_kind::fabrik)
+            {
+                m_ik[i].root = joint_named(setting.root, "IK chain root");
+            }
+        }
+        if (!m_graph->foot_placement.pelvis.empty())
+        {
+            m_pelvis = joint_named(m_graph->foot_placement.pelvis, "pelvis");
+        }
+
         m_layers.resize(m_graph->layers.size());
         for (std::size_t l = 0; l < m_layers.size(); ++l)
         {
@@ -717,6 +742,67 @@ namespace runtime::animation
         return m_taken;
     }
 
+    std::size_t graph_instance::ik_count() const noexcept
+    {
+        return m_ik.size();
+    }
+
+    std::size_t graph_instance::find_ik(std::string_view name) const noexcept
+    {
+        return m_graph ? m_graph->find_ik(name) : no_graph_index;
+    }
+
+    std::size_t graph_instance::ik_joint(std::size_t ik) const noexcept
+    {
+        return ik < m_ik.size() ? m_ik[ik].joint : no_joint;
+    }
+
+    bool graph_instance::set_ik_target(std::size_t ik, const math::vec3& target, float weight) noexcept
+    {
+        if (ik >= m_ik.size())
+        {
+            return false;
+        }
+        m_ik[ik].target = target;
+        m_ik[ik].weight = std::clamp(weight, 0.0f, 1.0f);
+        return true;
+    }
+
+    float graph_instance::ik_weight(std::size_t ik) const noexcept
+    {
+        return ik < m_ik.size() ? m_ik[ik].weight : 0.0f;
+    }
+
+    bool graph_instance::set_ik_normal(std::size_t ik, const math::vec3* normal) noexcept
+    {
+        if (ik >= m_ik.size())
+        {
+            return false;
+        }
+        m_ik[ik].has_normal = false;
+        if (normal != nullptr && math::length(*normal) > weight_epsilon)
+        {
+            m_ik[ik].has_normal = true;
+            m_ik[ik].normal = math::normalize(*normal);
+        }
+        return true;
+    }
+
+    const math::trs* graph_instance::ik_source(std::size_t ik) const noexcept
+    {
+        return ik < m_ik.size() && m_has_ik_sources ? &m_ik[ik].source : nullptr;
+    }
+
+    void graph_instance::set_pelvis_offset(const math::vec3& offset) noexcept
+    {
+        m_pelvis_offset = offset;
+    }
+
+    const math::vec3& graph_instance::pelvis_offset() const noexcept
+    {
+        return m_pelvis_offset;
+    }
+
     const math::trs& graph_instance::root_motion() const noexcept
     {
         return m_root_motion;
@@ -1056,6 +1142,82 @@ namespace runtime::animation
             {
                 root.rotation = math::normalize(twist_about(bind.rotation, settings.up) *
                                                 math::inverse(twist_about(root.rotation, settings.up)) * root.rotation);
+            }
+        }
+
+        apply_ik(pose);
+    }
+
+    void graph_instance::apply_ik(std::vector<math::trs>& pose)
+    {
+        const std::size_t count = pose.size();
+        if (m_ik.empty() && m_pelvis >= count)
+        {
+            return;
+        }
+        // Where the IK joints stand before anything moves them: what foot
+        // placement measures the ground from.
+        model_pose(*m_skeleton, pose, m_model);
+        for (ik_state& ik : m_ik)
+        {
+            ik.source = ik.joint < count ? m_model[ik.joint] : math::trs{};
+        }
+        m_has_ik_sources = true;
+
+        if (m_pelvis < count && math::length(m_pelvis_offset) > weight_epsilon)
+        {
+            const std::size_t parent = m_skeleton->joints()[m_pelvis].parent;
+            const math::trs above = parent == no_joint ? math::trs{} : m_model[parent];
+            const math::vec3 local = math::inverse(above.rotation) * m_pelvis_offset;
+            pose[m_pelvis].translation += local / above.scale;
+        }
+
+        for (std::size_t i = 0; i < m_ik.size(); ++i)
+        {
+            const ik_state& ik = m_ik[i];
+            const ik_setting& setting = m_graph->ik[i];
+            if (ik.weight <= 0.0f || ik.joint >= count)
+            {
+                continue;
+            }
+            switch (setting.kind)
+            {
+            case ik_kind::two_bone:
+                if (solve_two_bone(*m_skeleton,
+                                   pose,
+                                   ik.joint,
+                                   ik.target,
+                                   setting.has_bend ? &setting.bend : nullptr,
+                                   ik.weight) &&
+                    setting.ground.align && ik.has_normal)
+                {
+                    // Lay the tip along the ground's slope: its up turned
+                    // to the ground's normal.
+                    model_pose(*m_skeleton, pose, m_model);
+                    const math::quat turn = rotation_between(m_graph->foot_placement.up, ik.normal);
+                    const std::size_t parent = m_skeleton->joints()[ik.joint].parent;
+                    const math::quat above = parent == no_joint ? math::quat{} : m_model[parent].rotation;
+                    const math::quat aligned =
+                        math::normalize(math::inverse(above) * turn * m_model[ik.joint].rotation);
+                    pose[ik.joint].rotation = math::slerp(pose[ik.joint].rotation, aligned, ik.weight);
+                }
+                break;
+            case ik_kind::look_at:
+                solve_look_at(*m_skeleton, pose, ik.joint, ik.target, setting.forward, setting.max_angle, ik.weight);
+                break;
+            case ik_kind::fabrik:
+                if (ik.root < count)
+                {
+                    solve_fabrik(*m_skeleton,
+                                 pose,
+                                 ik.root,
+                                 ik.joint,
+                                 ik.target,
+                                 setting.iterations,
+                                 setting.tolerance,
+                                 ik.weight);
+                }
+                break;
             }
         }
     }
