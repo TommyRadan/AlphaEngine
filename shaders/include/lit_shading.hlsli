@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// The lighting of the lit surfaces, such as the standard material
-// (materials/standard.hlsl), over what their own code works out of a
+// The lighting of the lit surfaces, the standard material
+// (materials/standard.hlsl) and the material graphs
+// (include/material_graph.hlsli), over what their own code works out of a
 // fragment, its lit_surface: the decals of the fragment's light cluster
 // blended into its albedo, normal, roughness and metalness
 // (include/decals.hlsli), then Cook-Torrance direct lighting for the

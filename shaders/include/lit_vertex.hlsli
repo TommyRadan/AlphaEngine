@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// The vertex stage of the lit surfaces, such as the standard material
-// (materials/standard.hlsl), which run the same lighting
+// The vertex stage of the lit surfaces, the standard material
+// (materials/standard.hlsl) and the material graphs
+// (include/material_graph.hlsli), which run the same lighting
 // (include/lit_shading.hlsli) over what it hands the fragment stage: the
 // world position, normal and tangent frame, the texture coordinate, the
 // camera position and the draw's baked lighting coordinate

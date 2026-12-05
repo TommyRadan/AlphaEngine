@@ -37,6 +37,8 @@ target_sources(alpha_assets PRIVATE
     lightmap.hpp
     lightmap_uv.cpp
     lightmap_uv.hpp
+    material_graph.cpp
+    material_graph.hpp
     mesh_data.cpp
     mesh_data.hpp
     mesh_generators.cpp
