@@ -154,9 +154,10 @@ namespace runtime
         inline constexpr int transform_propagation = 0; ///< Every scene settles its world matrices.
 
         // stage::audio
-        inline constexpr int audio_poses = -100;    ///< Listener and source poses are handed to the mixer.
-        inline constexpr int audio_occlusion = -50; ///< Each spatial source's occlusion, from physics raycasts.
-        inline constexpr int audio_sync = 0;        ///< The time scale and the listener pose go to the mixer's thread.
+        inline constexpr int audio_poses = -100;       ///< Listener and source poses are handed to the mixer.
+        inline constexpr int audio_occlusion = -50;    ///< Each spatial source's occlusion, from physics raycasts.
+        inline constexpr int audio_reverb_zones = -25; ///< The buses' reverbs, from the zones around the listener.
+        inline constexpr int audio_sync = 0; ///< The time scale and the listener pose go to the mixer's thread.
 
         // stage::render_extract
         inline constexpr int overlay = -100;         ///< The tools (runtime/tool.hpp) begin their frame.

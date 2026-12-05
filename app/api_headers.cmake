@@ -189,6 +189,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/component.hpp
     runtime/components/animator_component.hpp
     runtime/components/audio_listener_component.hpp
+    runtime/components/audio_reverb_zone_component.hpp
     runtime/components/audio_source_component.hpp
     runtime/components/behavior_component.hpp
     runtime/components/camera_component.hpp

@@ -12,7 +12,7 @@
 #include <core/audio/audio.hpp>
 #include <core/math/math.hpp>
 #include <core/math/ray.hpp>
-#include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_world.hpp>
@@ -97,19 +97,7 @@ void runtime::update_audio_occlusion(scene_manager& scenes,
                                      float delta_seconds)
 {
     // The active listener's node: where the rays start, and a body that blocks none of them.
-    const std::uint32_t active = mixer.active_listener_token();
-    const node* listener = nullptr;
-    for (std::size_t index = 0; index < scenes.scene_count() && listener == nullptr; ++index)
-    {
-        scenes.scene_at(index).each_visited<audio_listener_component>(
-            [&listener, active](node& owner, audio_listener_component& component)
-            {
-                if (active != 0 && component.token() == active)
-                {
-                    listener = &owner;
-                }
-            });
-    }
+    const node* listener = active_listener_node(scenes, mixer);
 
     std::vector<const node*> ignore;
     for (std::size_t index = 0; index < scenes.scene_count(); ++index)

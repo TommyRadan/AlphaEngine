@@ -29,6 +29,7 @@
 #include <runtime/animation/skeleton.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
@@ -574,6 +575,26 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              n.add_component(runtime::audio_source_component{settings});
          }},
         {"audio listener", [](runtime::node& n) { n.add_component(runtime::audio_listener_component{}); }},
+        {"box reverb zone",
+         [](runtime::node& n)
+         {
+             runtime::audio_reverb_zone_component::config settings;
+             settings.half_extents = {3.0f, 4.0f, 2.5f};
+             settings.blend_distance = 1.5f;
+             settings.preset = runtime::reverb_preset::cave;
+             settings.bus = "music";
+             n.add_component(runtime::audio_reverb_zone_component{settings});
+         }},
+        {"custom sphere reverb zone",
+         [](runtime::node& n)
+         {
+             runtime::audio_reverb_zone_component::config settings;
+             settings.shape = runtime::reverb_zone_shape::sphere;
+             settings.radius = 7.0f;
+             settings.preset = runtime::reverb_preset::custom;
+             settings.custom = {0.6f, 0.4f, 0.2f};
+             n.add_component(runtime::audio_reverb_zone_component{settings});
+         }},
     };
 
     for (const auto& [name, build] : cases)

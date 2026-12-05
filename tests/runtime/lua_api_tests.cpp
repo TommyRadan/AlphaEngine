@@ -2190,3 +2190,28 @@ return occlusion
     CHECK(settings.occlusion_layers == 6u);
     CHECK(settings.occlusion_time == 0.5f);
 }
+
+TEST_CASE("lua: a script makes a reverb zone and reads its fields back")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* user = fixture.attach("user", "zone.lua", R"(
+local zone = { properties = { read_back = "", bad_preset = "" } }
+function zone:on_start()
+    local cave = self.node:scene():create_node("cave")
+    local component = cave:add_component("audio_reverb_zone", { shape = "sphere", radius = 6, preset = "cave",
+                                                                blend_distance = 3 })
+    self.read_back = component.shape .. " " .. component.radius .. " " .. component.preset .. " "
+                     .. component.blend_distance .. " " .. component.bus
+    local hall = self.node:scene():create_node("hall")
+    local ok, message = pcall(function() hall:add_component("audio_reverb_zone", { preset = "cathedral" }) end)
+    self.bad_preset = ok and "" or message
+end
+return zone
+)");
+    REQUIRE(user != nullptr);
+    fixture.frame();
+    CHECK_FALSE(user->has_failed());
+    CHECK(text(*user, "read_back") == "sphere 6.0 cave 3.0 effects");
+    INFO(text(*user, "bad_preset"));
+    CHECK(text(*user, "bad_preset").find("preset") != std::string::npos);
+}
