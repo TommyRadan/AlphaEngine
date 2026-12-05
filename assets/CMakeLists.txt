@@ -9,6 +9,8 @@
 target_sources(alpha_assets PRIVATE
     asset_database.cpp
     asset_database.hpp
+    behavior_tree.cpp
+    behavior_tree.hpp
     cache_key.hpp
     color.hpp
     cook.cpp
