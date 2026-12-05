@@ -26,6 +26,7 @@
 #include <rendering_engine/ui/label.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/graph_instance.hpp>
+#include <runtime/animation/ik.hpp>
 #include <runtime/animation/skeleton.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
@@ -1811,6 +1812,63 @@ return walker
     CHECK(flag(*script, "refused_target"));
     CHECK(number(*script, "moved") == doctest::Approx(0.5f));
     CHECK(body.transform.get_trs().translation.x == doctest::Approx(0.5f));
+}
+
+TEST_CASE("lua: an animator aims its graph's IK solver at a position or a node a script names")
+{
+    engine_fixture fixture;
+    const std::string graph = fixture.directory
+                                  .write_file("reacher.animgraph.json", R"({
+        "layers": [ { "name": "base", "states": [ { "name": "stand", "motion": "stand" } ] } ],
+        "ik": [ { "name": "hand", "type": "two_bone", "joint": "hand", "bend": [ 0, 0, 1 ] } ]
+    })")
+                                  .generic_string();
+
+    runtime::node& body = fixture.scene().create_node(core::string_id{"body"});
+    runtime::node& shoulder = fixture.scene().create_node(core::string_id{"shoulder"}, &body);
+    std::vector<runtime::animation::skeleton_joint> joints{
+        {.name = "shoulder"}, {.name = "elbow", .parent = 0}, {.name = "hand", .parent = 1}};
+    joints[1].bind_pose.translation = core::math::vec3{0.5f, 0.0f, 0.0f};
+    joints[2].bind_pose.translation = core::math::vec3{0.5f, 0.0f, 0.0f};
+    auto skeleton = std::make_shared<const runtime::animation::skeleton>(std::move(joints));
+    auto clip = std::make_shared<const runtime::animation::animation_clip>(
+        "stand", std::vector<runtime::animation::joint_track>{});
+    runtime::animator_component* animator =
+        shoulder.add_component(runtime::animator_component{std::move(skeleton), {std::move(clip)}});
+    REQUIRE(animator != nullptr);
+    animator->bind_node(0, shoulder);
+
+    const std::string path = fixture.directory
+                                 .write_file("reacher.lua", R"(
+local reacher = { properties = { refused_name = false, refused_kind = false } }
+function reacher:on_start()
+    local animator = self.node:get_component("animator")
+    animator:set_graph([[)" + graph + R"(]])
+    animator:set_ik_target("hand", vec3(0.6, 0.3, 0), 1)
+    self.refused_name = not pcall(function() animator:set_ik_target("foot", vec3(0, 0, 0)) end)
+    self.refused_kind = not pcall(function() animator:set_ik_target("hand", "there") end)
+end
+return reacher
+)")
+                                 .string();
+    runtime::lua_behavior* script =
+        runtime::add_behavior<runtime::lua_behavior>(shoulder, *fixture.engine.scripts, path);
+    REQUIRE(script != nullptr);
+
+    fixture.frame();
+    runtime::advance_animators(
+        *fixture.engine.scenes, fixture.engine.jobs.get(), fixture.engine.events.get(), 1.0 / 64.0);
+
+    CHECK_FALSE(script->has_failed());
+    CHECK(flag(*script, "refused_name"));
+    CHECK(flag(*script, "refused_kind"));
+    REQUIRE(animator->graph() != nullptr);
+    std::vector<core::math::trs> pose;
+    animator->graph()->evaluate(pose);
+    std::vector<core::math::trs> model;
+    runtime::animation::model_pose(*animator->skeleton(), pose, model);
+    CHECK(model[2].translation.x == doctest::Approx(0.6f).epsilon(1e-3));
+    CHECK(model[2].translation.y == doctest::Approx(0.3f).epsilon(1e-3));
 }
 
 TEST_CASE("lua: a mesh handle reports its morph targets and refuses a target the mesh lacks")

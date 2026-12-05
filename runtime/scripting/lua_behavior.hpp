@@ -285,7 +285,9 @@
  *   the default, or walking its character controller,
  *   @c "character_controller"; @c nil stops) and @c root_motion() (the
  *   latest step's movement and turn in the target's frame, a @c vec3 and a
- *   @c quat), a layer
+ *   @c quat) and @c set_ik_target(name, target, weight) (aims the graph's
+ *   IK solver at a world-space @c vec3 or a node, @c nil turning it off),
+ *   a layer
  *   named by its 1-based index or its name, the first when @c nil (an
  *   error for a parameter or layer the graph lacks, or with no graph
  *   set); for a rigidbody,

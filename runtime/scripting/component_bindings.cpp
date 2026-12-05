@@ -317,6 +317,34 @@ namespace
             }
             component.set_root_motion_target(target.as<node_ref>().resolve(), chosen);
         };
+        animator["set_ik_target"] = [](const component_ref& self,
+                                       const std::string& name,
+                                       const sol::object& target,
+                                       sol::optional<float> weight)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            const runtime::animation::graph_instance& graph = graph_of(self);
+            if (graph.find_ik(name) == runtime::animation::no_graph_index)
+            {
+                raise("the animation graph has no IK solver named '" + name + "'");
+            }
+            if (target.get_type() == sol::type::lua_nil || target.get_type() == sol::type::none)
+            {
+                component.clear_ik_target(name);
+            }
+            else if (target.is<node_ref>())
+            {
+                component.set_ik_target(name, target.as<node_ref>().resolve(), weight.value_or(1.0f));
+            }
+            else if (target.is<math::vec3>())
+            {
+                component.set_ik_target(name, target.as<math::vec3>(), weight.value_or(1.0f));
+            }
+            else
+            {
+                raise("an IK target is a node or a vec3, not a " + lua_type_name(target));
+            }
+        };
         animator["root_motion"] = [](const component_ref& self)
         {
             const math::trs moved = resolve_as<runtime::animator_component>(self).root_motion();
