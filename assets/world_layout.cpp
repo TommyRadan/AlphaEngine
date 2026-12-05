@@ -4,6 +4,7 @@
 #include <assets/world_layout.hpp>
 
 #include <cmath>
+#include <limits>
 #include <set>
 
 #include <nlohmann/json.hpp>
@@ -110,10 +111,15 @@ namespace assets
             const std::optional<double> margin = number_or(*streaming, "unload_margin", defaults.unload_margin);
             const std::optional<double> budget = number_or(*streaming, "budget_ms", defaults.budget_ms);
             const std::optional<double> limit = number_or(*streaming, "max_loaded_cells", defaults.max_loaded_cells);
-            if (!margin || *margin < 0.0 || !budget || *budget < 0.0 || !limit || *limit < 1.0)
+            const std::optional<double> hlod_distance = number_or(*streaming, "hlod_distance", defaults.hlod_distance);
+            constexpr double most = std::numeric_limits<std::uint32_t>::max();
+            if (!margin || *margin < 0.0 || !budget || *budget < 0.0 || !limit || *limit < 1.0 || *limit > most ||
+                !hlod_distance || *hlod_distance < 0.0)
             {
-                return fail("\"streaming\" holds a margin or budget below 0, or a cell limit below 1");
+                return fail("\"streaming\" holds a margin, budget or HLOD distance below 0, or a cell limit out of "
+                            "range");
             }
+            layout.streaming.hlod_distance = static_cast<float>(*hlod_distance);
             layout.streaming.unload_margin = static_cast<float>(*margin);
             layout.streaming.budget_ms = static_cast<float>(*budget);
             layout.streaming.max_loaded_cells = static_cast<std::uint32_t>(*limit);
@@ -136,6 +142,10 @@ namespace assets
                 return fail("a cell has no name or no scene");
             }
             cell.name = name->get<std::string>();
+            if (cell.name.find_first_of("/\\:") != std::string::npos || cell.name == "." || cell.name == "..")
+            {
+                return fail("the cell name '" + cell.name + "' holds a path separator or a ':'");
+            }
             cell.scene = scene->get<std::string>();
             if (!names.insert(cell.name).second)
             {
@@ -154,6 +164,14 @@ namespace assets
             }
             cell.min = *min;
             cell.max = *max;
+            if (const auto hlod = entry.find("hlod"); hlod != entry.end())
+            {
+                if (!hlod->is_string())
+                {
+                    return fail("the cell '" + cell.name + "' has an \"hlod\" that is not a string");
+                }
+                cell.hlod = hlod->get<std::string>();
+            }
             layout.cells.push_back(std::move(cell));
         }
         return layout;
@@ -175,12 +193,21 @@ namespace assets
         document["streaming"] = {{"unload_margin", layout.streaming.unload_margin},
                                  {"max_loaded_cells", layout.streaming.max_loaded_cells},
                                  {"budget_ms", layout.streaming.budget_ms}};
+        if (layout.streaming.hlod_distance > 0.0f)
+        {
+            document["streaming"]["hlod_distance"] = layout.streaming.hlod_distance;
+        }
         json cells = json::array();
         for (const world_cell& cell : layout.cells)
         {
-            cells.push_back({{"name", cell.name},
-                             {"scene", cell.scene},
-                             {"bounds", {{"min", write_vec3(cell.min)}, {"max", write_vec3(cell.max)}}}});
+            json entry = {{"name", cell.name},
+                          {"scene", cell.scene},
+                          {"bounds", {{"min", write_vec3(cell.min)}, {"max", write_vec3(cell.max)}}}};
+            if (!cell.hlod.empty())
+            {
+                entry["hlod"] = cell.hlod;
+            }
+            cells.push_back(std::move(entry));
         }
         document["cells"] = std::move(cells);
         return document.dump(4) + "\n";
