@@ -51,6 +51,7 @@
 #include <core/audio/audio_settings.hpp>
 #include <platform/audio_device.hpp>
 #include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
@@ -851,6 +852,12 @@ namespace runtime
                 each_visited<audio_source_component>(
                     *scenes, [](node& owner, audio_source_component& source) { source.sync(owner); });
             });
+        add(stage::audio,
+            "audio_reverb_zones",
+            order::audio_reverb_zones,
+            always,
+            [this, zones = std::make_shared<reverb_zone_mixer>()](const frame_time&)
+            { zones->update(*scenes, *audio); });
 #if ALPHA_WITH_PHYSICS
         add(stage::audio,
             "audio_occlusion",

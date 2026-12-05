@@ -93,6 +93,7 @@
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
@@ -1550,6 +1551,61 @@ namespace
                 });
 
         registry.register_component<runtime::audio_listener_component>("audio_listener");
+
+        using zone = runtime::audio_reverb_zone_component;
+        using runtime::reverb_preset;
+        using runtime::reverb_zone_shape;
+        const auto is_custom = [](const zone& z) { return z.configuration().preset == reverb_preset::custom; };
+        registry.register_component<zone>("audio_reverb_zone")
+            .field(
+                "shape",
+                [](const zone& z) { return z.configuration().shape; },
+                [](zone& z, reverb_zone_shape value) { z.configuration().shape = value; })
+            .enumerators({{"box", static_cast<int64_t>(reverb_zone_shape::box)},
+                          {"sphere", static_cast<int64_t>(reverb_zone_shape::sphere)}})
+            .field(
+                "half_extents",
+                [](const zone& z) { return z.configuration().half_extents; },
+                [](zone& z, const core::math::vec3& value) { z.configuration().half_extents = value; })
+            .when([](const zone& z) { return z.configuration().shape == reverb_zone_shape::box; })
+            .field(
+                "radius",
+                [](const zone& z) { return z.configuration().radius; },
+                [](zone& z, float value) { z.configuration().radius = value; })
+            .when([](const zone& z) { return z.configuration().shape == reverb_zone_shape::sphere; })
+            .field(
+                "blend_distance",
+                [](const zone& z) { return z.configuration().blend_distance; },
+                [](zone& z, float value) { z.configuration().blend_distance = value; })
+            .field(
+                "preset",
+                [](const zone& z) { return z.configuration().preset; },
+                [](zone& z, reverb_preset value) { z.configuration().preset = value; })
+            .enumerators({{"room", static_cast<int64_t>(reverb_preset::room)},
+                          {"hall", static_cast<int64_t>(reverb_preset::hall)},
+                          {"cave", static_cast<int64_t>(reverb_preset::cave)},
+                          {"arena", static_cast<int64_t>(reverb_preset::arena)},
+                          {"bathroom", static_cast<int64_t>(reverb_preset::bathroom)},
+                          {"custom", static_cast<int64_t>(reverb_preset::custom)}})
+            .field(
+                "room_size",
+                [](const zone& z) { return z.configuration().custom.room_size; },
+                [](zone& z, float value) { z.configuration().custom.room_size = value; })
+            .when(is_custom)
+            .field(
+                "damping",
+                [](const zone& z) { return z.configuration().custom.damping; },
+                [](zone& z, float value) { z.configuration().custom.damping = value; })
+            .when(is_custom)
+            .field(
+                "mix",
+                [](const zone& z) { return z.configuration().custom.mix; },
+                [](zone& z, float value) { z.configuration().custom.mix = value; })
+            .when(is_custom)
+            .field(
+                "bus",
+                [](const zone& z) { return z.configuration().bus; },
+                [](zone& z, const std::string& value) { z.configuration().bus = value; });
     }
 #endif
 

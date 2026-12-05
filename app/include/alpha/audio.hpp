@@ -4,7 +4,7 @@
 /**
  * @file audio.hpp
  * @brief Sound: the @c core::audio mixer, its clips and buses (volume, mute, effects, ducking, snapshots), the
- *        audio settings, distance attenuation, and the audio source and listener components.
+ *        audio settings, distance attenuation, and the audio source, listener and reverb zone components.
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -27,6 +27,7 @@
 #include <core/audio/audio_settings.hpp>
 #include <core/audio/audio_types.hpp>
 #include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 
 namespace alpha
@@ -49,5 +50,9 @@ namespace alpha
     using core::audio_voice_id;
     namespace audio_buses = core::audio_buses;
     using runtime::audio_listener_component;
+    using runtime::audio_reverb_zone_component;
     using runtime::audio_source_component;
+    using runtime::reverb_preset;
+    using runtime::reverb_settings;
+    using runtime::reverb_zone_shape;
 } // namespace alpha

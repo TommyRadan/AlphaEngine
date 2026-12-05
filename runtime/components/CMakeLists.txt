@@ -34,6 +34,8 @@ if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_world PRIVATE
         audio_listener_component.cpp
         audio_listener_component.hpp
+        audio_reverb_zone_component.cpp
+        audio_reverb_zone_component.hpp
         audio_source_component.cpp
         audio_source_component.hpp
     )

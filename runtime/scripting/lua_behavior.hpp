@@ -250,7 +250,7 @@
  *   scene file uses: @c "light", @c "camera", @c "decal", @c "mesh",
  *   @c "rigidbody",
  *   @c "collider", @c "character_controller", @c "joint",
- *   @c "audio_source", ... and
+ *   @c "audio_source", @c "audio_reverb_zone", ... and
  *   any a game module
  *   registers), with the registered fields @p fields names set before it
  *   attaches, and returns a handle to it (an error when the node already
