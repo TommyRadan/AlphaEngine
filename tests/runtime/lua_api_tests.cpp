@@ -2098,3 +2098,38 @@ return curve
     CHECK(attenuation.point_count == 3);
     CHECK(core::attenuation_gain(attenuation, 6.0f) == doctest::Approx(0.75f));
 }
+
+TEST_CASE("lua: a script sets how an audio source is occluded and reads how occluded it is")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* user = fixture.attach("user", "occlusion.lua", R"(
+local occlusion = { properties = { read_back = "", amount = -1 } }
+function occlusion:on_start()
+    local holder = self.node:scene():create_node("speaker")
+    holder:add_component("audio_source", { spatial = true })
+    local source = holder:audio_source()
+    source.occlusion_gain_db = -20
+    source.occlusion_cutoff = 500
+    source.occlusion_radius = 0.75
+    source.occlusion_layers = 6
+    source.occlusion_time = 0.5
+    source.occlusion = false
+    self.read_back = tostring(source.occlusion) .. " " .. source.occlusion_gain_db .. " " .. source.occlusion_cutoff
+                     .. " " .. source.occlusion_radius .. " " .. source.occlusion_layers .. " " .. source.occlusion_time
+    self.amount = source.occlusion_amount
+end
+return occlusion
+)");
+    REQUIRE(user != nullptr);
+    fixture.frame();
+    CHECK_FALSE(user->has_failed());
+    CHECK(text(*user, "read_back") == "false -20.0 500.0 0.75 6 0.5");
+    CHECK(number(*user, "amount") == 0.0f);
+
+    runtime::node* speaker = fixture.scene().find(core::string_id{"speaker"});
+    REQUIRE(speaker != nullptr);
+    const auto& settings = speaker->get_component<runtime::audio_source_component>()->configuration();
+    CHECK_FALSE(settings.occlusion);
+    CHECK(settings.occlusion_layers == 6u);
+    CHECK(settings.occlusion_time == 0.5f);
+}

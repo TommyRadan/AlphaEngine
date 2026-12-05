@@ -69,6 +69,12 @@ namespace runtime
             return m_token != 0;
         }
 
+        /** @brief The listener registration this component holds (a @c core::audio::listener_token); 0 for none. */
+        std::uint32_t token() const noexcept
+        {
+            return m_token;
+        }
+
     private:
         // The mixer of the engine whose scene the owner belongs to, taken in
         // on_attach; null before that, or without one.

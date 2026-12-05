@@ -1189,6 +1189,12 @@ namespace core
         return nullptr;
     }
 
+    audio::listener_token audio::active_listener_token() const noexcept
+    {
+        const listener_record* listener = active_listener();
+        return listener != nullptr ? listener->token : 0;
+    }
+
     void audio::post_listener_pose()
     {
         listener_pose pose;

@@ -615,6 +615,13 @@ function joint:set_motor(mode, target) end
 ---@field rolloff number how fast the linear, inverse and exponential curves fall
 ---@field curve "linear"|"inverse"|"exponential"|"custom" the shape of the gain's fall with distance
 ---@field curve_points vec2[] a custom curve's points, at most 8: the distance in x, the gain in y
+---@field occlusion boolean whether bodies between the listener and a spatial source muffle it (physics builds)
+---@field occlusion_gain_db number the gain when fully occluded, in decibels, -12 by default
+---@field occlusion_cutoff number the low-pass cutoff when fully occluded, in Hz, 800 by default
+---@field occlusion_radius number how far off the source the four outer occlusion rays aim, in metres
+---@field occlusion_layers integer the mask of collision layers whose bodies occlude
+---@field occlusion_time number seconds to ease most of the way to a new occlusion
+---@field occlusion_amount number read only: how occluded the source is now, 0 (open) to 1
 local audio_source = {}
 function audio_source:play() end
 function audio_source:stop() end

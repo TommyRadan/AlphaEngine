@@ -1395,6 +1395,25 @@ namespace
         return source.is_spatial();
     }
 
+    bool is_occluded(const audio_source_component& source)
+    {
+        return source.is_spatial() && source.configuration().occlusion;
+    }
+
+    // Sets @p source's occlusion fields to its settings with @p edit applied.
+    template<typename Edit>
+    void edit_occlusion(audio_source_component& source, Edit edit)
+    {
+        source_config settings = source.configuration();
+        edit(settings);
+        source.set_occlusion(settings.occlusion,
+                             settings.occlusion_gain_db,
+                             settings.occlusion_cutoff,
+                             settings.occlusion_radius,
+                             settings.occlusion_layers,
+                             settings.occlusion_time);
+    }
+
     std::vector<core::math::vec3> curve_points_of(const audio_source_component& source)
     {
         std::vector<core::math::vec3> points;
@@ -1483,6 +1502,45 @@ namespace
             .field("curve_points", curve_points_of, set_curve_points)
             .when([](const audio_source_component& source)
                   { return source.is_spatial() && source.configuration().curve == core::audio_distance_curve::custom; })
+            .field(
+                "occlusion",
+                [](const audio_source_component& source) { return source.configuration().occlusion; },
+                [](audio_source_component& source, bool value)
+                { edit_occlusion(source, [value](source_config& c) { c.occlusion = value; }); })
+            .when(is_spatial)
+            .field(
+                "occlusion_gain_db",
+                [](const audio_source_component& source) { return source.configuration().occlusion_gain_db; },
+                [](audio_source_component& source, float value)
+                { edit_occlusion(source, [value](source_config& c) { c.occlusion_gain_db = value; }); })
+            .when(is_occluded)
+            .field(
+                "occlusion_cutoff",
+                [](const audio_source_component& source) { return source.configuration().occlusion_cutoff; },
+                [](audio_source_component& source, float value)
+                { edit_occlusion(source, [value](source_config& c) { c.occlusion_cutoff = value; }); })
+            .when(is_occluded)
+            .field(
+                "occlusion_radius",
+                [](const audio_source_component& source) { return source.configuration().occlusion_radius; },
+                [](audio_source_component& source, float value)
+                { edit_occlusion(source, [value](source_config& c) { c.occlusion_radius = value; }); })
+            .when(is_occluded)
+            .field(
+                "occlusion_layers",
+                [](const audio_source_component& source)
+                { return static_cast<int64_t>(source.configuration().occlusion_layers); },
+                [](audio_source_component& source, int64_t value) {
+                    edit_occlusion(
+                        source, [value](source_config& c) { c.occlusion_layers = static_cast<std::uint32_t>(value); });
+                })
+            .when(is_occluded)
+            .field(
+                "occlusion_time",
+                [](const audio_source_component& source) { return source.configuration().occlusion_time; },
+                [](audio_source_component& source, float value)
+                { edit_occlusion(source, [value](source_config& c) { c.occlusion_time = value; }); })
+            .when(is_occluded)
             .placeholder_reason(
                 [](const audio_source_component& source) -> std::string
                 {

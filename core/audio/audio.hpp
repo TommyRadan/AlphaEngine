@@ -365,6 +365,9 @@ namespace core
         /** @brief Registers a new listener candidate, enabled, at the origin. Always succeeds. */
         listener_token attach_listener();
 
+        /** @brief The listener the mix hears from: the most recently attached enabled one; 0 for none. */
+        listener_token active_listener_token() const noexcept;
+
         /** @brief Removes the listener named by @p token. No-op if unknown. */
         void detach_listener(listener_token token);
 

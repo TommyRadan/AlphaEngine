@@ -24,6 +24,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -697,6 +698,34 @@ namespace
 #endif
 
 #if ALPHA_WITH_AUDIO
+    // Sets @p source's occlusion fields to its settings with @p edit applied.
+    template<typename Edit>
+    void edit_occlusion(runtime::audio_source_component& source, Edit edit)
+    {
+        runtime::audio_source_component::config settings = source.configuration();
+        edit(settings);
+        source.set_occlusion(settings.occlusion,
+                             settings.occlusion_gain_db,
+                             settings.occlusion_cutoff,
+                             settings.occlusion_radius,
+                             settings.occlusion_layers,
+                             settings.occlusion_time);
+    }
+
+    // Binds the occlusion setting @p Field of an audio source's config as the property @p name of @p type.
+    template<auto Field>
+    void bind_occlusion_field(sol::usertype<audio_source_ref>& type, const char* name)
+    {
+        using value_type =
+            std::remove_cvref_t<decltype(std::declval<runtime::audio_source_component::config>().*Field)>;
+        type[name] =
+            sol::property([](const audio_source_ref& self) { return self.resolve().configuration().*Field; },
+                          [](const audio_source_ref& self, value_type value) {
+                              edit_occlusion(self.resolve(),
+                                             [value](runtime::audio_source_component::config& c) { c.*Field = value; });
+                          });
+    }
+
     void bind_audio_source(sol::table& types)
     {
         sol::usertype<audio_source_ref> type =
@@ -781,6 +810,15 @@ namespace
                 runtime::audio_source_component& source = self.resolve();
                 source.set_distance_curve(source.configuration().curve, std::move(curve));
             });
+        using config = runtime::audio_source_component::config;
+        bind_occlusion_field<&config::occlusion>(type, "occlusion");
+        bind_occlusion_field<&config::occlusion_gain_db>(type, "occlusion_gain_db");
+        bind_occlusion_field<&config::occlusion_cutoff>(type, "occlusion_cutoff");
+        bind_occlusion_field<&config::occlusion_radius>(type, "occlusion_radius");
+        bind_occlusion_field<&config::occlusion_layers>(type, "occlusion_layers");
+        bind_occlusion_field<&config::occlusion_time>(type, "occlusion_time");
+        type["occlusion_amount"] =
+            sol::readonly_property([](const audio_source_ref& self) { return self.resolve().occlusion_amount(); });
     }
 #endif
 
