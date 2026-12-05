@@ -90,6 +90,28 @@ namespace rendering_engine
         // Scalar multiplier on the emissive colour.
         void set_emissive_intensity(float intensity);
 
+        /** @brief The base colour (@ref set_base_color). */
+        const assets::color& base_color() const noexcept
+        {
+            return m_base_color;
+        }
+
+        /** @brief The emissive colour (@ref set_emissive) and its multiplier (@ref set_emissive_intensity). */
+        const assets::color& emissive() const noexcept
+        {
+            return m_emissive;
+        }
+        float emissive_intensity() const noexcept
+        {
+            return m_emissive_intensity;
+        }
+
+        /** @brief The metalness (@ref set_metalness). */
+        float metalness() const noexcept
+        {
+            return m_metalness;
+        }
+
         // Each set_*_map takes the colour space the image was authored
         // in and uploads the matching RGBA8 format (@ref rgba8_format):
         // colour maps default to sRGB so the sampler decodes them to
