@@ -150,6 +150,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         runtime/character_controller_tests.cpp
         runtime/joint_tests.cpp
         runtime/navigation_tests.cpp
+        runtime/perception_tests.cpp
         runtime/physics_fixture.hpp
         runtime/physics_layers_tests.cpp
         runtime/physics_material_world_tests.cpp

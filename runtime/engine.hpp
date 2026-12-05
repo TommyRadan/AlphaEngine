@@ -96,6 +96,10 @@ namespace runtime::navigation
 {
     struct world;
 }
+namespace runtime::ai
+{
+    struct perception_world;
+}
 
 namespace runtime
 {
@@ -286,6 +290,8 @@ namespace runtime
         // and the crowd of agents. Outlives the scenes, so their navigation
         // components leave it.
         std::unique_ptr<runtime::navigation::world> navigation;
+        // What AI agents see and hear, and the noises gameplay makes.
+        std::unique_ptr<runtime::ai::perception_world> perception;
 #endif
         // The Lua state scripted behaviours run in. Outlives the scenes, so
         // every scripted behaviour is gone before the state closes.

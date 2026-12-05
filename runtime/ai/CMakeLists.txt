@@ -9,3 +9,12 @@ target_sources(alpha_world PRIVATE
     blackboard.cpp
     blackboard.hpp
 )
+
+# Perception, whose lines of sight are the physics world's raycasts: with
+# the engine's physics.
+if(ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_world PRIVATE
+        perception.cpp
+        perception.hpp
+    )
+endif()

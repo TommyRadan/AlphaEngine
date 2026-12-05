@@ -5,8 +5,10 @@
  * @file ai_bindings.cpp
  * @brief The @c blackboard handle a script reads and writes a behaviour
  *        tree's blackboard through, and the behaviour tree leaves written
- *        in Lua (runtime/scripting/script_leaf.hpp). A @c behavior_tree
- *        component's methods are with the other components'
+ *        in Lua (runtime/scripting/script_leaf.hpp), and, with the
+ *        engine's physics, the @c perception table (noises and the seers'
+ *        debug drawing). The @c behavior_tree and @c perception
+ *        components' methods are with the other components'
  *        (component_bindings.cpp).
  */
 
@@ -24,9 +26,13 @@
 #include <variant>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <core/log.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/engine_services.hpp>
+#if ALPHA_WITH_PHYSICS
+#include <runtime/ai/perception.hpp>
+#endif
 #include <runtime/node.hpp>
 
 namespace
@@ -417,6 +423,36 @@ std::unique_ptr<runtime::ai::task> runtime::scripting::make_script_leaf(const en
 
 void runtime::scripting::bind_ai(script_host::state& host)
 {
+#if ALPHA_WITH_PHYSICS
+    // perception: the noises gameplay makes, and the seers' debug drawing.
+    const script_host::state* owner = &host;
+    sol::table perception = host.lua.create_named_table("perception");
+    const auto world_of = [owner]() -> ai::perception_world&
+    {
+        if (owner->services == nullptr || owner->services->perception == nullptr)
+        {
+            raise("there is no perception in this engine");
+        }
+        return *owner->services->perception;
+    };
+    perception["noise"] = [world_of](const core::math::vec3& position, float radius, const sol::object& source)
+    {
+        node* made_by = nullptr;
+        if (source.valid() && source.get_type() != sol::type::lua_nil && source.get_type() != sol::type::none)
+        {
+            if (!source.is<node_ref>())
+            {
+                raise("perception.noise: the source is a node, not a " +
+                      std::string{sol::type_name(source.lua_state(), source.get_type())});
+            }
+            made_by = &source.as<node_ref>().resolve();
+        }
+        world_of().emit_noise(position, radius, made_by);
+    };
+    perception["set_debug_draw"] = [world_of](bool enabled) { world_of().set_debug_draw(enabled); };
+    perception["debug_draw"] = [world_of]() { return world_of().debug_draw(); };
+#endif
+
     sol::table types = host.lua.registry()["alphaengine.script_types"];
     sol::usertype<blackboard_ref> type = types.new_usertype<blackboard_ref>("blackboard", sol::no_constructor);
     lua_State* lua = type.lua_state();

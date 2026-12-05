@@ -60,6 +60,10 @@ namespace runtime::navigation
 {
     struct world;
 }
+namespace runtime::ai
+{
+    struct perception_world;
+}
 
 namespace runtime
 {
@@ -110,6 +114,8 @@ namespace runtime
         physics::world* physics{nullptr};
         /** @brief Navigation meshes, path queries and the crowd of agents; with the engine's physics. */
         navigation::world* navigation{nullptr};
+        /** @brief What AI agents see and hear, and the noises gameplay makes (with the engine's physics). */
+        ai::perception_world* perception{nullptr};
         /** @brief The Lua state scripted behaviours run in. */
         script_host* scripts{nullptr};
         /** @brief Every scene: the persistent one plus whatever is loaded. */
