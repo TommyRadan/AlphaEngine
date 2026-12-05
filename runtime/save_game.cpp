@@ -37,6 +37,7 @@
 #include <runtime/scene_assets.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
+#include <runtime/world_streaming.hpp>
 
 #if ALPHA_WITH_SCRIPTING
 #include <runtime/scripting/lua_behavior.hpp>
@@ -1073,6 +1074,16 @@ namespace runtime
                 {
                     return false;
                 }
+                return state_entry(entry, where);
+            }
+
+            // A scene's difference: its nodes, removed keys and spawned subtrees.
+            bool state_entry(const json& entry, const std::string& where)
+            {
+                if (!entry.is_object())
+                {
+                    return fail(where, "is not an object");
+                }
                 for (const char* list : {"nodes", "removed", "spawned"})
                 {
                     if (!entry.contains(list) || !entry[list].is_array())
@@ -1129,6 +1140,46 @@ namespace runtime
                     if (!scene_entry(entry, "scenes[" + std::to_string(index++) + "]"))
                     {
                         return false;
+                    }
+                }
+                if (const auto world = save.find("world"); world != save.end())
+                {
+                    return world_entry(*world);
+                }
+                return true;
+            }
+
+            bool world_entry(const json& world)
+            {
+                if (!world.is_object())
+                {
+                    return fail("world", "is not an object");
+                }
+                const auto reference = world.find("reference");
+                const auto layout = world.find("layout");
+                if ((reference == world.end()) == (layout == world.end()) ||
+                    (reference != world.end() && !reference->is_string()) ||
+                    (layout != world.end() && !layout->is_object()))
+                {
+                    return fail("world", "names neither a world file by \"reference\" nor a \"layout\"");
+                }
+                if (const auto persistent = world.find("persistent");
+                    persistent != world.end() && !state_entry(*persistent, "world.persistent"))
+                {
+                    return false;
+                }
+                if (const auto cells = world.find("cells"); cells != world.end())
+                {
+                    if (!cells->is_object())
+                    {
+                        return fail("world.cells", "is not an object");
+                    }
+                    for (auto it = cells->begin(); it != cells->end(); ++it)
+                    {
+                        if (!state_entry(it.value(), "world.cells." + it.key()))
+                        {
+                            return false;
+                        }
                     }
                 }
                 return true;
@@ -1253,6 +1304,57 @@ namespace runtime
         target.set_level_nodes(std::move(nodes));
     }
 
+    std::optional<std::string> capture_scene_state(scene& target)
+    {
+        capture_state state{target.services(), {}};
+        json entry = capture_scene(target, false, state);
+        if (!state.error.empty())
+        {
+            LOG_ERR("save: %s; the state of scene '%s' is not kept",
+                    state.error.c_str(),
+                    core::os::path_to_utf8(target.source_path()).c_str());
+            return std::nullopt;
+        }
+        json difference = json::object();
+        for (const char* list : {"nodes", "removed", "spawned"})
+        {
+            difference[list] = std::move(entry[list]);
+        }
+        return difference.dump();
+    }
+
+    bool scene_state_empty(std::string_view state)
+    {
+        const json difference = json::parse(state, nullptr, false);
+        if (!difference.is_object())
+        {
+            return false;
+        }
+        for (const char* list : {"nodes", "removed", "spawned"})
+        {
+            if (const auto found = difference.find(list); found != difference.end() && !found->empty())
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool apply_scene_state(scene& target, std::string_view state, std::int64_t game_version)
+    {
+        const json difference = json::parse(state, nullptr, false);
+        checker check;
+        if (difference.is_discarded() || !check.state_entry(difference, "the scene's state"))
+        {
+            LOG_ERR("save load: the state kept for scene '%s' is not a scene's difference: %s",
+                    core::os::path_to_utf8(target.source_path()).c_str(),
+                    check.error.empty() ? "not JSON" : check.error.c_str());
+            return false;
+        }
+        apply_scene(target, difference, target.services(), game_version);
+        return true;
+    }
+
     save_document::save_document(std::shared_ptr<const contents> data) : m_data{std::move(data)} {}
 
     std::optional<save_document> save_document::parse(std::string_view text, std::string* error)
@@ -1326,6 +1428,17 @@ namespace runtime
             levels.push_back(entry["level"]["path"].get<std::string>());
         }
         return levels;
+    }
+
+    std::optional<std::string> save_document::world() const
+    {
+        const json& document = m_data->document;
+        const auto world = document.find("world");
+        if (world == document.end())
+        {
+            return std::nullopt;
+        }
+        return world->dump();
     }
 
     std::optional<std::string> save_document::section(std::string_view name) const
@@ -1423,7 +1536,9 @@ namespace runtime
             for (std::size_t i = 0; i < manager.scene_count(); ++i)
             {
                 scene& target = manager.scene_at(i);
-                if (&target == &manager.persistent_scene() || target.source_path().empty())
+                // A streamed world's persistent level and cells are saved with the world below.
+                if (&target == &manager.persistent_scene() || target.source_path().empty() ||
+                    (m_services->world != nullptr && m_services->world->owns(target)))
                 {
                     continue;
                 }
@@ -1440,6 +1555,21 @@ namespace runtime
             return std::nullopt;
         }
         document["scenes"] = std::move(scenes);
+        if (m_services != nullptr && m_services->world != nullptr && m_services->world->has_world())
+        {
+            const std::optional<std::string> world = m_services->world->capture_state();
+            if (!world)
+            {
+                const std::string reason = "the streamed world's state could not be captured";
+                LOG_ERR("save: %s; nothing is saved", reason.c_str());
+                if (error != nullptr)
+                {
+                    *error = reason;
+                }
+                return std::nullopt;
+            }
+            document["world"] = json::parse(*world);
+        }
         json data = json::object();
         for (const auto& [name, held] : m_sections)
         {
@@ -1502,13 +1632,41 @@ namespace runtime
                 active = loaded;
             }
         }
-        if (first)
+        const auto world = document.find("world");
+        if (first && world == document.end())
         {
             return fail("the save holds no level");
         }
         if (active != nullptr)
         {
             scenes.set_active_scene(*active);
+        }
+        if (world != document.end())
+        {
+            if (m_services->world == nullptr)
+            {
+                return fail("the save holds a streamed world, and there is no world streamer to load it");
+            }
+            // With no level saved, the world's load stands in for the single load: what else is loaded goes.
+            if (first)
+            {
+                std::vector<core::string_id> loaded;
+                for (std::size_t index = 0; index < scenes.scene_count(); ++index)
+                {
+                    if (&scenes.scene_at(index) != &scenes.persistent_scene())
+                    {
+                        loaded.push_back(scenes.name_of(scenes.scene_at(index)));
+                    }
+                }
+                for (const core::string_id& name : loaded)
+                {
+                    scenes.unload(name);
+                }
+            }
+            if (!m_services->world->restore_state(world->dump(), game_version))
+            {
+                return fail("the saved streamed world did not load");
+            }
         }
         if (const auto data = document.find("data"); data != document.end())
         {
