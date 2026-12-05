@@ -118,6 +118,26 @@ namespace rendering_engine::gpu::backend::d3d12
             std::copy(offsets.begin(), offsets.end(), binding.offsets.begin());
             return true;
         }
+
+        // Discards every plane of the subresource @p mip / @p layer of @p tex,
+        // indexed as the state tracker indexes it. A render target or depth
+        // buffer placed in memory its heap did not zero must be cleared,
+        // copied to or discarded before its first draw, so a pass that does
+        // not care what an attachment held opens it with a discard.
+        void discard_attachment(ID3D12GraphicsCommandList* list, const d3d12_texture& tex, uint32_t mip, uint32_t layer)
+        {
+            if (tex.resource == nullptr)
+            {
+                return;
+            }
+            for (uint32_t plane = 0; plane < tex.planes; ++plane)
+            {
+                D3D12_DISCARD_REGION region{};
+                region.FirstSubresource = mip + layer * tex.mip_levels + plane * tex.mip_levels * tex.array_layers;
+                region.NumSubresources = 1;
+                list->DiscardResource(tex.resource, &region);
+            }
+        }
     } // namespace
 
     // -- Command encoder ----------------------------------------------------
@@ -282,6 +302,30 @@ namespace rendering_engine::gpu::backend::d3d12
                                        static_cast<UINT8>(descriptor.depth.clear_stencil),
                                        0,
                                        nullptr);
+        }
+        // The swapchain's buffers are DXGI's and its depth buffer a committed
+        // resource of a zeroed heap, which need no discard.
+        if (!target->is_swapchain)
+        {
+            for (size_t i = 0; i < target->color.size() && i < max_color_attachments; ++i)
+            {
+                const d3d12_attachment& attachment = target->color[i];
+                if (descriptor.color[i].load != load_op::dont_care)
+                {
+                    continue;
+                }
+                if (const d3d12_texture* tex = m_device.lookup_texture(attachment.tex))
+                {
+                    discard_attachment(cmd, *tex, attachment.mip_level, attachment.layer);
+                }
+            }
+            if (use_depth && descriptor.depth.load == load_op::dont_care)
+            {
+                if (const d3d12_texture* tex = m_device.lookup_texture(target->depth.tex))
+                {
+                    discard_attachment(cmd, *tex, target->depth.mip_level, target->depth.layer);
+                }
+            }
         }
         auto pass = std::make_unique<d3d12_render_pass_encoder>(
             m_device, this, cmd, targets, formats, width, height, descriptor.parallel);
