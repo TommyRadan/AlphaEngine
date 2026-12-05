@@ -155,8 +155,8 @@ void runtime::scripting::bind_scenes(script_host::state& host)
         [owner](const scene_ref& self, bool enabled) { scenes_of(*owner).set_enabled(self.resolve(), enabled); });
 
     // Bakes the scene's lightmaps now, on the GPU (runtime/lighting_bake.hpp),
-    // with the options a table names; returns the lightmaps written, or nil
-    // and the reason.
+    // with the options a table names; returns the lightmaps written, then the
+    // irradiance volumes, or nil and the reason.
     scene_type["bake_lighting"] = runtime::scripting::function_member(
         lua,
         [](const scene_ref& self,
@@ -244,6 +244,10 @@ void runtime::scripting::bind_scenes(script_host::state& host)
             }
             sol::table written = view.create_table();
             for (const std::string& path : baked->lightmaps)
+            {
+                written.add(path);
+            }
+            for (const std::string& path : baked->volumes)
             {
                 written.add(path);
             }

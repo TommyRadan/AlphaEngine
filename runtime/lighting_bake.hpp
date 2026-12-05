@@ -33,16 +33,27 @@
  * run time. A standard material gives its surfaces its base and emissive
  * colours (without its maps); any other material a mid grey.
  *
+ * Every active irradiance volume (runtime/components/irradiance_volume_component.hpp)
+ * in the scene and outside a prefab instance is baked with them: a grid of
+ * probes through its box, each measuring the light arriving about every
+ * direction of its octahedral tile, as a lightmap texel does, and the mean
+ * and mean squared distance to the surfaces along each, out to twice the
+ * widest spacing of any volume (assets/irradiance_volume.hpp), written as a
+ * @c .irradiance.ktx2 asset beside the lightmaps (@c <name>_volume_<n>).
+ *
  * Every mesh then draws with its lightmap (mesh_component::set_lightmap),
- * and the scene, saved, carries the lightmaps by reference; a mesh this bake
- * leaves out that still names a page of the same name (an inactive, moving
- * or blended one, outside a prefab instance) loses it. Every page is
+ * every volume lights with its probes (irradiance_volume_component::set_baked),
+ * and the scene, saved, carries both by reference; a mesh this bake leaves
+ * out that still names a page of the same name (an inactive, moving or
+ * blended one, outside a prefab instance) loses it, as does a volume left
+ * out that names a volume of the same name. Every page and volume is
  * finished before any file is touched, written beside its final name and
- * moved in (runtime/staged_files.hpp), with the page it replaces kept aside
+ * moved in (runtime/staged_files.hpp), with the file it replaces kept aside
  * until the bake, and the scene file when one is given, are done; a failure
- * puts every page back, removes the metas of pages that did not exist and
- * gives each mesh back the lightmap it had. The pages kept aside and the
- * higher pages of a larger earlier bake go last. The same scene, options
+ * puts every file back, removes the metas of files that did not exist and
+ * gives each mesh back the lightmap it had and each volume its probes. The
+ * files kept aside and the higher pages and volumes of a larger earlier
+ * bake go last. The same scene, options
  * and seed write the same lightmaps on the same device, driver and build
  * configuration. The bake logs its progress every tenth of the way.
  */
@@ -116,23 +127,29 @@ namespace runtime
     {
         /** @brief The lightmaps written, as the content root names them. */
         std::vector<std::string> lightmaps;
+        /** @brief The irradiance volumes written, as the content root names them. */
+        std::vector<std::string> volumes;
+        /** @brief The probes of those volumes, in all. */
+        std::size_t probes{0};
         /** @brief The meshes baked, and the texels they cover. */
         std::size_t meshes{0};
         std::size_t texels{0};
         /** @brief The meshes left out that lost a page of an earlier bake of the same name. */
         std::size_t cleared{0};
+        /** @brief The volumes left out that lost a volume of an earlier bake of the same name. */
+        std::size_t volumes_cleared{0};
     };
 
     /**
-     * @brief Bakes @p scene's lightmaps; see the file comment. Returns what
+     * @brief Bakes @p scene's lightmaps and irradiance volumes; see the file comment. Returns what
      *        it wrote, or @c std::nullopt with the reason in @p error: no
      *        engine behind the scene, no content root to write into, a
      *        resolution that is not a power of two or is larger than a
      *        lightmap page, a directory or name outside the content root, no
-     *        mesh to bake, a model that cannot be read, a device that cannot
+     *        mesh or volume to bake, a model that cannot be read, a device that cannot
      *        bake, a file that cannot be written, a scene file without a match
      *        for a node, or a progress callback that stopped it. A failure
-     *        leaves the pages as they were.
+     *        leaves the pages and volumes as they were.
      */
     ALPHA_API std::optional<lighting_bake_result>
     bake_lighting(scene& scene, const lighting_bake_options& options, std::string& error);
@@ -140,15 +157,18 @@ namespace runtime
     /**
      * @brief Writes the lightmap fields of @p scene's meshes (@c lightmap and
      *        @c lightmap_scale_offset of a node's @c mesh component, an empty
-     *        reference where the mesh has none) into the scene file @p file,
+     *        reference where the mesh has none) and its irradiance volumes
+     *        (@c baked of a node's @c irradiance_volume component) into the
+     *        scene file @p file,
      *        read again from disk, and nothing else of the scene, so what the
      *        game or a tool changed since the file was read stays out of it.
      *        Only the nodes of @p touched are written, or every node with a
-     *        mesh when it is empty. A node is matched by its path of names
+     *        mesh or a volume when it is empty. A node is matched by its path of names
      *        from the root, each with its index among the siblings of the
-     *        same name that a save writes as entries, and its mesh by its
-     *        type; prefab instances are left as they are. The file is written beside itself and moved over it, so
-     *        a failed write leaves it as it was. With @p check_only, only
+     *        same name that a save writes as entries, and its mesh and volume
+     *        by their types; prefab instances are left as they are. The file
+     *        is written beside itself and moved over it, so a failed write
+     *        leaves it as it was. With @p check_only, only
      *        checks that each of those nodes has its match, writing nothing.
      *        False, with the reason in @p error, when the file cannot be read,
      *        parsed or written, a node of @p touched is one a save leaves out
