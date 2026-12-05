@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -22,7 +23,9 @@
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
+#include <assets/mesh_generators.hpp>
 #include <assets/texture_decode.hpp>
+#include <assets/world_layout.hpp>
 #include <core/log.hpp>
 #include <core/math/curve.hpp>
 #include <core/math/mat4.hpp>
@@ -30,6 +33,7 @@
 #include <core/math/vec3.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/archive.hpp>
+#include <core/vfs/directory_mount.hpp>
 #include <core/vfs/vfs.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -452,6 +456,25 @@ TEST_CASE("cook: an asset that does not cook is reported, and the rest still coo
     CHECK_FALSE(assets::cook_project(source.path() / "no_project.json", output.path(), &missing));
 }
 
+TEST_CASE("cook: a world with no HLOD distance, which draws no HLOD, gets none")
+{
+    tests::temporary_directory source;
+    source.write_file("world/a.scene.json", R"({"format": "alphaengine.scene", "version": 3, "nodes": [
+        {"id": 1, "name": "rock", "parent": null, "active": true, "components": [{"type": "mesh", "fields": {
+            "mesh": "box:1x1x1:1x1x1:position_uv_normal_tangent"}}]}]})");
+    source.write_file("world/row.world.json", R"({"format": "alphaengine.world", "version": 1, "cells": [
+        {"name": "a", "scene": "world/a.scene.json", "bounds": {"min": [0, 0, 0], "max": [1, 1, 1]}}]})");
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(source.path(), output.path());
+    }
+    CHECK(report.ok());
+    CHECK(report.hlods == 0);
+    CHECK_FALSE(std::filesystem::exists(output.path() / "world/row.hlod"));
+}
+
 TEST_CASE("cook: a world file is checked and copied, and one that is not a world is reported")
 {
     tests::temporary_directory source;
@@ -468,6 +491,102 @@ TEST_CASE("cook: a world file is checked and copied, and one that is not a world
     CHECK(report.failed == std::vector<std::string>{"worlds/bad.world.json"});
     CHECK(std::filesystem::exists(output.path() / "worlds/good.world.json"));
     CHECK_FALSE(std::filesystem::exists(output.path() / "worlds/bad.world.json"));
+}
+
+TEST_CASE("cook: a world's cells get HLODs with fewer triangles than their meshes, loose or in an archive")
+{
+    tests::temporary_directory source;
+    const std::string sphere =
+        assets::mesh_generators::cache_key(assets::mesh_generators::sphere{.stacks = 16, .slices = 32});
+    const auto mesh_node = [&sphere](int id, float x)
+    {
+        return R"({"id": )" + std::to_string(id) + R"(, "name": "rock", "parent": null, "active": true,
+            "transform": {"position": [)" +
+               std::to_string(x) + R"(, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "mesh", "fields": {"mesh": ")" +
+               sphere + R"(", "material": {"type": "standard", "fields": {"base_color": [0, 1, 0, 1]}}}}]})";
+    };
+    source.write_file("content/world/a.scene.json",
+                      R"({"format": "alphaengine.scene", "version": 3, "nodes": [)" + mesh_node(1, 2.0f) + "," +
+                          mesh_node(2, 6.0f) + "]}");
+    source.write_file("content/world/b.scene.json", R"({"format": "alphaengine.scene", "version": 3, "nodes": []})");
+    source.write_file("content/world/row.world.json", R"({"format": "alphaengine.world", "version": 1,
+        "streaming": {"hlod_distance": 100}, "cells": [
+        {"name": "a", "scene": "world/a.scene.json", "bounds": {"min": [0, -2, -2], "max": [10, 2, 2]}},
+        {"name": "b", "scene": "world/b.scene.json", "bounds": {"min": [10, -2, -2], "max": [20, 2, 2]}}]})");
+    source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "World"})");
+    const std::size_t source_triangles =
+        2 * (assets::mesh_generators::generate_from_cache_key(sphere)->indices.size() / 3);
+
+    std::optional<std::string> first_model;
+    for (const bool archive : {false, true})
+    {
+        CAPTURE(archive);
+        tests::temporary_directory output;
+        assets::cook_report report;
+        {
+            const tests::scoped_log_level quiet{core::logging::verbosity::error};
+            REQUIRE(
+                assets::cook_project(source.path(), output.path(), &report, assets::cook_options{.archive = archive}));
+        }
+        REQUIRE(report.ok());
+        CHECK(report.hlods == 1);
+
+        // Whatever the cooked content is, the files are read through a mount of it, as the engine reads them.
+        const std::filesystem::path content = output.path() / (archive ? "content.apak" : "content");
+        std::unique_ptr<core::vfs_mount> mount;
+        if (archive)
+        {
+            mount = std::make_unique<core::archive_mount>(content);
+        }
+        else
+        {
+            mount = std::make_unique<core::directory_mount>(content);
+        }
+        const auto read = [&mount](const std::string& path)
+        {
+            std::vector<std::byte> bytes;
+            std::string error;
+            INFO(path, ": ", error);
+            REQUIRE(mount->read(path, bytes, error));
+            return std::string{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+        };
+
+        const std::optional<assets::world_layout> world = assets::parse_world_layout(read("world/row.world.json"));
+        REQUIRE(world.has_value());
+        CHECK(world->streaming.hlod_distance == doctest::Approx(100.0f));
+        REQUIRE(world->cells.size() == 2);
+        // The HLOD's files are named by a GUID, never by the cell's name.
+        const std::string hlod = world->cells[0].hlod;
+        REQUIRE(hlod.starts_with("world/row.hlod/"));
+        REQUIRE(hlod.ends_with(".scene.json"));
+        CHECK(hlod.find("/a.") == std::string::npos);
+        CHECK(world->cells[1].hlod.empty());
+        const std::string glb = hlod.substr(0, hlod.size() - std::string_view{".scene.json"}.size()) + ".glb";
+        CHECK(read(hlod).find("gltf:" + glb + "#mesh0/prim0") != std::string::npos);
+
+        // The manifest maps the HLOD's source path, which no file holds, to its cooked model.
+        assets::asset_database cooked{content, false};
+        {
+            const tests::scoped_log_level quiet{core::logging::verbosity::error};
+            cooked.scan();
+        }
+        const std::optional<std::string> model = cooked.cooked_path_of(glb);
+        REQUIRE(model.has_value());
+        CHECK_FALSE(mount->exists(glb));
+        const assets::gltf_document document =
+            assets::read_cooked_model(read(*model), glb, [](const std::string&) { return std::nullopt; });
+        REQUIRE(document.primitives.size() == 1);
+        CHECK(document.primitives[0].geometry.indices.size() / 3 < source_triangles);
+        CHECK(document.primitives[0].key.ends_with("#mesh0/prim0"));
+
+        // Every cook of the same content names the same model.
+        if (first_model)
+        {
+            CHECK(*first_model == *model);
+        }
+        first_model = model;
+    }
 }
 
 namespace

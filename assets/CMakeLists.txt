@@ -21,6 +21,8 @@ target_sources(alpha_assets PRIVATE
     gltf_importer.hpp
     glyph_cache.cpp
     glyph_cache.hpp
+    hlod_build.cpp
+    hlod_build.hpp
     image.cpp
     image.hpp
     ktx2_layout.cpp

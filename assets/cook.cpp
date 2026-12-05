@@ -5,9 +5,13 @@
 
 #include <assets/cook.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
+#include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -25,8 +29,11 @@
 #include <assets/cooked_model.hpp>
 #include <assets/engine_content.hpp>
 #include <assets/gltf_importer.hpp>
+#include <assets/hlod_build.hpp>
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
+#include <assets/mesh_data.hpp>
+#include <assets/mesh_generators.hpp>
 #include <assets/mesh_optimize.hpp>
 #include <assets/reflection_capture.hpp>
 #include <assets/string_table.hpp>
@@ -39,7 +46,9 @@
 #if ALPHA_WITH_AUDIO
 #include <assets/audio_encode.hpp>
 #endif
+#include <core/guid.hpp>
 #include <core/log.hpp>
+#include <core/math/vec4.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/archive.hpp>
 
@@ -238,9 +247,10 @@ namespace assets
         }
 
         // Whether @p file, an asset of @p importer copied as it is, reads as
-        // one; logs the reason when it does not. A world and a physics
-        // material (with the engine's physics) are parsed; every other
-        // asset passes.
+        // one; logs the reason when it does not. A world (an engine's or a
+        // plugin's, which is copied rather than given HLODs) and a physics
+        // material (with the engine's physics) are parsed; every other asset
+        // passes.
         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
         {
             if (importer == "world")
@@ -275,9 +285,6 @@ namespace assets
                     return false;
                 }
             }
-#else
-            (void)file;
-            (void)label;
 #endif
             return true;
         }
@@ -329,6 +336,289 @@ namespace assets
                 return {};
             }
             return bytes;
+        }
+
+        // A GUID made from @p text alone, so a cook of the same content gives the same one.
+        core::guid stable_guid(std::string_view text)
+        {
+            // Two FNV-1a hashes of the text from different offset bases, as the GUID's two halves.
+            const auto fnv = [text](std::uint64_t hash)
+            {
+                for (const char c : text)
+                {
+                    hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
+                }
+                return hash;
+            };
+            char hex[33];
+            std::snprintf(hex,
+                          sizeof(hex),
+                          "%016llx%016llx",
+                          static_cast<unsigned long long>(fnv(0xcbf29ce484222325ull)),
+                          static_cast<unsigned long long>(fnv(0x84222325cbf29ce4ull)));
+            return core::guid::parse(hex).value_or(core::guid{});
+        }
+
+        // The mean linear colour of the texture file at @p file; nullopt when it cannot be decoded.
+        std::optional<core::math::vec4> mean_color(const std::filesystem::path& file)
+        {
+            try
+            {
+                const decoded_texture decoded =
+                    decode_texture_file(file, color_space::srgb, compressed_format_support{});
+                if (decoded.has_levels())
+                {
+                    return std::nullopt;
+                }
+                const image& pixels = decoded.image;
+                const std::size_t count = static_cast<std::size_t>(pixels.get_width()) * pixels.get_height();
+                if (count == 0)
+                {
+                    return std::nullopt;
+                }
+                const auto linear = [](std::uint8_t value)
+                {
+                    const double c = value / 255.0;
+                    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+                };
+                double sum[4] = {0.0, 0.0, 0.0, 0.0};
+                for (std::size_t index = 0; index < count; ++index)
+                {
+                    const color& texel = pixels.get_pixels()[index];
+                    sum[0] += linear(texel.r);
+                    sum[1] += linear(texel.g);
+                    sum[2] += linear(texel.b);
+                    sum[3] += texel.a / 255.0;
+                }
+                const auto n = static_cast<double>(count);
+                return core::math::vec4{static_cast<float>(sum[0] / n),
+                                        static_cast<float>(sum[1] / n),
+                                        static_cast<float>(sum[2] / n),
+                                        static_cast<float>(sum[3] / n)};
+            }
+            catch (const std::exception&)
+            {
+                return std::nullopt; // the decoder logged why
+            }
+        }
+
+        // What cooking a world gives: its cooked file's text, the records of the HLOD models it wrote and how many.
+        struct cooked_world
+        {
+            std::string text;
+            std::vector<asset_record> records;
+            std::size_t hlods{0};
+        };
+
+        // Cooks the world @p world, read from @p file: builds each cell's HLOD (assets/hlod_build.hpp) from its
+        // scene's static meshes and writes, under @p output_root, the HLOD as a cooked model and a scene of one
+        // node drawing it, which the cooked world's cell names as its "hlod". Each HLOD's files are named by a GUID
+        // made from the world's and the cell's names, never by the cell's name itself. A world with no HLOD
+        // distance draws no HLOD, so it gets none; a cell with nothing to merge, or whose scene cannot be read,
+        // gets none (the latter warned about). Nullopt, logged, when the world does not parse or an HLOD cannot be
+        // written, with what it wrote removed.
+        std::optional<cooked_world> cook_world(const std::filesystem::path& file,
+                                               const asset_record& world,
+                                               const asset_database& database,
+                                               const std::filesystem::path& source_root,
+                                               const std::filesystem::path& output_root)
+        {
+            const std::string& label = world.path;
+            std::string text;
+            std::string error;
+            if (!core::os::read_text_file(file, text))
+            {
+                LOG_ERR("cook: %s cannot be read", label.c_str());
+                return std::nullopt;
+            }
+            std::optional<world_layout> layout = parse_world_layout(text, &error);
+            if (!layout)
+            {
+                LOG_ERR("cook: %s is not a world: %s", label.c_str(), error.c_str());
+                return std::nullopt;
+            }
+            cooked_world cooked;
+            if (layout->streaming.hlod_distance <= 0.0f)
+            {
+                LOG_INF("cook: %s has no HLOD distance, so its cells get no HLOD", label.c_str());
+                cooked.text = to_json(*layout);
+                return cooked;
+            }
+            const auto source_of = [&](const std::string& path)
+            { return database.source_path(path).value_or(source_root / core::os::utf8_path(path)); };
+            // The path a reference given by @p guid names its file by now, or @p path when the database does not
+            // know the GUID: a renamed asset is still found.
+            const auto current_path = [&](const std::string& path, const std::string& guid)
+            {
+                if (const std::optional<core::guid> id = core::guid::parse(guid))
+                {
+                    if (std::optional<std::string> now = database.path_of(*id))
+                    {
+                        return *now;
+                    }
+                }
+                return path;
+            };
+
+            // The geometry every reference names, kept once for the whole world; a model is imported once and
+            // only its primitives' geometry kept.
+            std::map<std::string, std::optional<mesh_data>> geometry;
+            std::set<std::string> imported;
+            const hlod_mesh_loader load_mesh = [&](const std::string& reference,
+                                                   const std::string& guid) -> const mesh_data*
+            {
+                constexpr std::string_view gltf_prefix = "gltf:";
+                const std::size_t hash = reference.rfind('#');
+                if (!reference.starts_with(gltf_prefix) || hash == std::string::npos)
+                {
+                    auto [entry, inserted] = geometry.try_emplace(reference);
+                    if (inserted)
+                    {
+                        entry->second = mesh_generators::generate_from_cache_key(reference);
+                    }
+                    return entry->second ? &*entry->second : nullptr;
+                }
+                const std::string model =
+                    current_path(reference.substr(gltf_prefix.size(), hash - gltf_prefix.size()), guid);
+                const std::string fragment = reference.substr(hash);
+                if (imported.insert(model).second)
+                {
+                    try
+                    {
+                        gltf_document document = import_gltf(source_of(model));
+                        for (gltf_primitive& primitive : document.primitives)
+                        {
+                            const std::size_t at = primitive.key.rfind('#');
+                            if (at != std::string::npos)
+                            {
+                                geometry[model + primitive.key.substr(at)] = std::move(primitive.geometry);
+                            }
+                        }
+                    }
+                    catch (const std::exception& failure)
+                    {
+                        LOG_WRN("cook: %s names the model %s, which could not be imported: %s",
+                                label.c_str(),
+                                model.c_str(),
+                                failure.what());
+                    }
+                }
+                const auto found = geometry.find(model + fragment);
+                return found != geometry.end() && found->second ? &*found->second : nullptr;
+            };
+            const hlod_color_loader load_color = [&](const std::string& path, const std::string& guid)
+            { return mean_color(source_of(current_path(path, guid))); };
+
+            std::vector<std::filesystem::path> written;
+            const auto give_up = [&written]() -> std::optional<cooked_world>
+            {
+                std::error_code ignored;
+                for (const std::filesystem::path& path : written)
+                {
+                    std::filesystem::remove(path, ignored);
+                }
+                return std::nullopt;
+            };
+            const std::string stem = label.substr(0, label.size() - k_world_extension.size());
+            for (world_cell& cell : layout->cells)
+            {
+                const std::string scene = current_path(cell.scene, cell.scene);
+                std::string scene_text;
+                if (scene.empty() || core::guid::parse(scene) ||
+                    !core::os::read_text_file(source_of(scene), scene_text))
+                {
+                    LOG_WRN("cook: %s: the scene of cell '%s' cannot be read; it gets no HLOD",
+                            label.c_str(),
+                            cell.name.c_str());
+                    continue;
+                }
+                std::optional<cell_hlod> hlod = build_cell_hlod(scene_text, load_mesh, load_color, {}, &error);
+                if (!hlod)
+                {
+                    if (!error.empty())
+                    {
+                        LOG_WRN(
+                            "cook: %s: cell '%s' gets no HLOD: %s", label.c_str(), cell.name.c_str(), error.c_str());
+                        error.clear();
+                    }
+                    continue;
+                }
+
+                // The HLOD's model has no source file: it is named for a source path no file holds,
+                // <world>.hlod/<guid>.glb, which only the manifest knows, mapping it to the cooked model written
+                // below. It ends in .glb because the engine loads a model by its source path and claims .glb for
+                // glTF models: the asset cache reads the cooked file the manifest maps a model's path to, so the
+                // HLOD scene's "gltf:<path>#mesh0/prim0" loads like any cooked model's mesh, keyed by that path.
+                const core::guid id = stable_guid(world.guid.to_string() + "/" + cell.name);
+                const std::string name = stem + ".hlod/" + id.to_string();
+                const std::string model = name + ".glb";
+                const std::string scene_file = name + ".scene.json";
+                if (database.find(model) != nullptr || database.find(scene_file) != nullptr)
+                {
+                    LOG_ERR("cook: %s: the HLOD of cell '%s' would be written over the content's own %s",
+                            label.c_str(),
+                            cell.name.c_str(),
+                            name.c_str());
+                    return give_up();
+                }
+                gltf_document document;
+                document.identity = "gltf:" + model;
+                gltf_primitive primitive;
+                primitive.key = document.identity + "#mesh0/prim0";
+                primitive.geometry = std::move(hlod->mesh);
+                document.primitives.push_back(std::move(primitive));
+                gltf_node node;
+                node.name = cell.name;
+                node.primitives.push_back(0);
+                document.nodes.push_back(std::move(node));
+                document.root_nodes.push_back(0);
+                const std::vector<std::byte> bytes = write_cooked_model(document, source_root);
+                asset_record record;
+                record.guid = id;
+                record.path = model;
+                record.importer = "model";
+                record.cooked = std::string{k_cooked_directory} + "/" + record.guid.to_string() + ".amodel";
+                written.push_back(output_root / core::os::utf8_path(record.cooked));
+                if (!write_bytes(written.back(), bytes.data(), bytes.size()))
+                {
+                    LOG_ERR("cook: %s: the HLOD of cell '%s' could not be written", label.c_str(), cell.name.c_str());
+                    return give_up();
+                }
+
+                const core::math::vec4& color = hlod->base_color;
+                const nlohmann::ordered_json hlod_scene = {
+                    {"format", "alphaengine.scene"},
+                    {"version", 3},
+                    {"nodes",
+                     nlohmann::ordered_json::array(
+                         {{{"id", 1},
+                           {"name", "hlod:" + cell.name},
+                           {"parent", nullptr},
+                           {"active", true},
+                           {"transform", {{"position", {0, 0, 0}}, {"rotation", {1, 0, 0, 0}}, {"scale", {1, 1, 1}}}},
+                           {"components",
+                            nlohmann::ordered_json::array({{{"type", "mesh"},
+                                                            {"fields",
+                                                             {{"mesh", "gltf:" + model + "#mesh0/prim0"},
+                                                              {"material",
+                                                               {{"type", "standard"},
+                                                                {"fields",
+                                                                 {{"base_color", {color.x, color.y, color.z, color.w}},
+                                                                  {"roughness", 1.0}}}}}}}}})}}})}};
+                const std::string scene_bytes = hlod_scene.dump(4) + "\n";
+                written.push_back(output_root / core::os::utf8_path(scene_file));
+                if (!write_bytes(written.back(), scene_bytes.data(), scene_bytes.size()))
+                {
+                    LOG_ERR(
+                        "cook: %s: the HLOD scene of cell '%s' could not be written", label.c_str(), cell.name.c_str());
+                    return give_up();
+                }
+                cell.hlod = scene_file;
+                cooked.records.push_back(std::move(record));
+                ++cooked.hlods;
+            }
+            cooked.text = to_json(*layout);
+            return cooked;
         }
 
         // Whether assets of @p importer can name other assets in their bytes.
@@ -551,6 +841,8 @@ namespace assets
             std::string game_path;
         };
         std::vector<overridden_asset> overridden;
+        // The HLOD models the worlds' cells were given, recorded once every asset is cooked.
+        std::vector<asset_record> hlod_records;
         for (std::size_t index = 0; index < records.size(); ++index)
         {
             asset_record& record = records[index];
@@ -641,6 +933,22 @@ namespace assets
                     record.cooked = cooked;
                     ++report.audio;
                 }
+                else if (record.importer == "world" && from == nullptr)
+                {
+                    std::optional<cooked_world> world = cook_world(file, record, database, source_root, output_root);
+                    if (!world || !write_bytes(output_root / core::os::utf8_path(record.path),
+                                               world->text.data(),
+                                               world->text.size()))
+                    {
+                        report.failed.push_back(record.path);
+                        continue;
+                    }
+                    report.hlods += world->hlods;
+                    hlod_records.insert(hlod_records.end(),
+                                        std::make_move_iterator(world->records.begin()),
+                                        std::make_move_iterator(world->records.end()));
+                    ++report.copied;
+                }
                 else
                 {
                     if (!check_asset(file, label, record.importer))
@@ -672,6 +980,9 @@ namespace assets
             }
         }
 
+        records.insert(
+            records.end(), std::make_move_iterator(hlod_records.begin()), std::make_move_iterator(hlod_records.end()));
+
         std::unordered_map<std::string, std::string> cooked_by_path;
         for (const asset_record& record : records)
         {
@@ -690,7 +1001,7 @@ namespace assets
             report.failed.emplace_back(asset_manifest_name);
         }
         LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes, "
-                "%zu reflection probe captures and %zu other assets "
+                "%zu reflection probe captures, %zu world cell HLODs and %zu other assets "
                 "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
                 report.models,
@@ -698,6 +1009,7 @@ namespace assets
                 report.string_tables,
                 report.navmeshes,
                 report.reflection_captures,
+                report.hlods,
                 report.copied,
                 report.engine_assets.size(),
                 report.plugin_assets.size(),
