@@ -29,10 +29,12 @@ tier compiles.
 the project file itself): its manifest is variants.json there, and its
 content root the one project.json names (content/ beside it by default).
 A variant of a shader under the content root's shaders/ goes to the
-game's manifest; so does a variant of a built-in shader, unless --engine
-is given (as in the engine's own tree, whose maintainers keep its
-manifest), which sends those to the engine's. Without --game every record
-must be of a built-in shader, and goes to the engine's manifest.
+game's manifest (a material graph's generated shader, <name>.matgraph.hlsl,
+is under it when its graph, <name>.matgraph.json, is); so does a variant
+of a built-in shader, unless --engine is given (as in the engine's own
+tree, whose maintainers keep its manifest), which sends those to the
+engine's. Without --game every record must be of a built-in shader, and
+goes to the engine's manifest.
 
 --check changes nothing and exits 1, naming them, when a recorded variant
 is in neither manifest: what a Release build of the same game would fail
@@ -63,6 +65,9 @@ IN_SOURCE_TREE = (ENGINE_SHADERS / "variants.json").is_file()
 ENGINE_MANIFEST = ENGINE_SHADERS / "variants.json" if IN_SOURCE_TREE else SCRIPTS_DIR.parent / "variants.json"
 # The built-in shader the build generates rather than keeps under shaders/.
 GENERATED_SHADERS = {"include/bindings.hlsli"}
+# The endings of the shaders the engine generates from a content asset, and
+# the ending of that asset in their place (a material graph's).
+GENERATED_FROM_CONTENT = {".matgraph.hlsl": ".matgraph.json"}
 BY_INDEX = "AE_MATERIAL_BY_INDEX"
 
 
@@ -130,9 +135,17 @@ def write_manifest(path, variants):
         file.write('{\n  "variants": [\n' + lines + "\n  ]\n}\n")
 
 
+def content_file(path):
+    """The file under a content root's shaders/ that the shader path is served from."""
+    for ending, source_ending in GENERATED_FROM_CONTENT.items():
+        if path.endswith(ending) and len(path) > len(ending):
+            return path[: -len(ending)] + source_ending
+    return path
+
+
 def is_built_in(path, the_game):
     """Whether the engine serves path itself: a shader of its own the game's content does not override."""
-    if the_game is not None and (the_game.shaders / path).is_file():
+    if the_game is not None and (the_game.shaders / content_file(path)).is_file():
         return False
     if not IN_SOURCE_TREE:
         return True

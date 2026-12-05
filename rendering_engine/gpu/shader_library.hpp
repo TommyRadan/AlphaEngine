@@ -36,6 +36,16 @@
  * The generated @c include/bindings.hlsli, which mirrors the C++ binding
  * table, always comes from the embedded registry.
  *
+ * A **generated** asset shader is one whose text the engine writes from
+ * another asset, as it writes a material graph's
+ * (assets/material_graph.hpp): served at its own path from the asset it is
+ * generated from, its origin is @c asset, and an edit of that asset
+ * reloads it as an edit of the shader would. A source that does not
+ * generate makes @ref source throw, naming it and the reason;
+ * @ref contains and @ref origin only look for the source, and generate
+ * nothing. The engine registers the generators itself
+ * (shader_library_generators.hpp).
+ *
  * A file read from the VFS or the override root is kept until
  * @ref refresh drops it, which the tools-build hot reload
  * (shader_hot_reload.hpp) does for every file it sees change, so the next
@@ -117,8 +127,9 @@ namespace rendering_engine::gpu::shader_library
      * @brief The paths looked up so far whose asset shader changed since
      *        the previous call (or since the lookup, for the first call
      *        after it): edited (a new modification time), removed, or
-     *        added where the lookup found none. Each is reported once per
-     *        change; the caller @ref refresh es the ones it acts on.
+     *        added where the lookup found none; for a generated shader,
+     *        its source. Each is reported once per change; the caller
+     *        @ref refresh es the ones it acts on.
      *
      * Polls the VFS for every path the library has been asked about, so
      * call it at a modest rate (the hot reload does, about once a second).

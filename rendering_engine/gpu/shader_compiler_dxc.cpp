@@ -428,11 +428,28 @@ namespace rendering_engine::gpu::detail
                 }
                 *include_source = nullptr;
                 const std::string path = library_path(filename);
-                if (path.empty() || !shader_library::contains(path))
+                // No exception may cross into the compiler: a source that
+                // cannot be read (a generated one whose generator fails)
+                // fails the include, and its reason leads the diagnostics.
+                std::string_view text;
+                try
                 {
+                    if (path.empty() || !shader_library::contains(path))
+                    {
+                        return E_FAIL;
+                    }
+                    text = shader_library::source(path);
+                }
+                catch (const std::exception& thrown)
+                {
+                    add_failure(thrown.what());
                     return E_FAIL;
                 }
-                const std::string_view text = shader_library::source(path);
+                catch (...)
+                {
+                    add_failure("'" + path + "' could not be read");
+                    return E_FAIL;
+                }
                 IDxcBlobEncoding* blob = nullptr;
                 const HRESULT result =
                     m_utils.CreateBlob(text.data(), static_cast<UINT32>(text.size()), DXC_CP_UTF8, &blob);
@@ -476,9 +493,26 @@ namespace rendering_engine::gpu::detail
                 return --m_references;
             }
 
+            // Why the includes that could not be read failed, a line each.
+            const std::string& failures() const
+            {
+                return m_failures;
+            }
+
         private:
+            // The compiler may ask for one include more than once.
+            void add_failure(const std::string& reason)
+            {
+                const std::string line = reason + "\n";
+                if (m_failures.find(line) == std::string::npos)
+                {
+                    m_failures += line;
+                }
+            }
+
             IDxcUtils& m_utils;
             std::atomic<ULONG> m_references{1};
+            std::string m_failures;
         };
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
@@ -592,7 +626,7 @@ namespace rendering_engine::gpu::detail
             dxc_run run;
             if (FAILED(compiled) || !result)
             {
-                run.diagnostics = "DXC could not run the compile";
+                run.diagnostics = includes.failures() + "DXC could not run the compile";
                 return run;
             }
             com_ptr<IDxcBlobUtf8> errors;
@@ -600,7 +634,7 @@ namespace rendering_engine::gpu::detail
             {
                 result->GetOutput(DXC_OUT_ERRORS, __uuidof(IDxcBlobUtf8), errors.put(), nullptr);
             }
-            run.diagnostics = blob_text(errors.get());
+            run.diagnostics = includes.failures() + blob_text(errors.get());
             HRESULT status = S_OK;
             result->GetStatus(&status);
             if (FAILED(status))

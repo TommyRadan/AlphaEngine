@@ -294,7 +294,9 @@ target_sources(alpha_cook PRIVATE assets/cook_main.cpp)
 # shaderc_main.cpp): it compiles the shader variants the engine's
 # shaders/variants.json and a game's variants.json list into the table a
 # game built without runtime shader compilation links (see
-# shaders/CMakeLists.txt and alpha_add_game()).
+# shaders/CMakeLists.txt and alpha_add_game()). It links the CPU asset
+# module beside the RHI to generate the shaders of a game's material
+# graphs (assets/material_graph.hpp) as the engine serves them.
 add_executable(alpha_shaderc)
 target_sources(alpha_shaderc PRIVATE rendering_engine/gpu/shaderc_main.cpp)
 
@@ -335,7 +337,7 @@ if(ALPHAENGINE_BUILD_TESTS)
     target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app)
 endif()
 target_link_libraries(alpha_cook PRIVATE alpha_assets)
-target_link_libraries(alpha_shaderc PRIVATE alpha_rhi)
+target_link_libraries(alpha_shaderc PRIVATE alpha_rhi alpha_assets)
 # The table holds each variant in the code the build's backends read
 # (cmake/features.cmake): SPIR-V for Vulkan and for Metal, which
 # translates it, and DXIL for Direct3D 12.

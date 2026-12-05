@@ -3,17 +3,24 @@
 
 #include <rendering_engine/material_library.hpp>
 
+#include <algorithm>
 #include <cassert>
 #include <exception>
+#include <optional>
 #include <utility>
 #include <vector>
 
+#include <assets/material_graph.hpp>
 #include <core/log.hpp>
+#include <core/vfs/vfs.hpp>
+#include <rendering_engine/gpu/shader_library.hpp>
+#include <rendering_engine/gpu/shader_library_generators.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/line_material.hpp>
+#include <rendering_engine/materials/material_graph_template.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/materials/phong_material.hpp>
 #include <rendering_engine/materials/point_cloud_material.hpp>
@@ -69,6 +76,15 @@ void rendering_engine::material_library::init(gpu::device& device,
     m_device = &device;
     m_scene_frame_layout = scene_frame_layout;
 
+    // A material graph's shader is generated from the graph by the shader
+    // library, so a template, a hot reload and the precompiled variants'
+    // keys all read the same text. The generator refers to this library,
+    // so quit removes it.
+    gpu::shader_library::register_generator(assets::material_graph_shader_extension,
+                                            assets::material_graph_extension,
+                                            [this](std::string_view graph_path, std::string_view text)
+                                            { return generate_graph_source(graph_path, text); });
+
     // Every built-in template is registered by name, as a game's are, so
     // create_material makes an instance of any of them.
     add_template(m_basic_material->get_template_handle(), make_instance<basic_material>);
@@ -88,6 +104,11 @@ void rendering_engine::material_library::init(gpu::device& device,
 
 void rendering_engine::material_library::quit()
 {
+    if (m_device != nullptr)
+    {
+        gpu::shader_library::register_generator(
+            assets::material_graph_shader_extension, assets::material_graph_extension, {});
+    }
     // The instances own pipelines that reference the device; release them
     // before the device tears its pools down.
     m_ui_material.reset();
@@ -110,10 +131,13 @@ void rendering_engine::material_library::quit()
     m_device = nullptr;
 }
 
-bool rendering_engine::material_library::add_template(std::shared_ptr<material_template> tmpl, instance_factory create)
+bool rendering_engine::material_library::add_template(std::shared_ptr<material_template> tmpl,
+                                                      instance_factory create,
+                                                      std::string graph)
 {
     const std::string name = tmpl->name();
-    return m_templates.try_emplace(name, registered_template{std::move(tmpl), std::move(create)}).second;
+    return m_templates.try_emplace(name, registered_template{std::move(tmpl), std::move(create), std::move(graph)})
+        .second;
 }
 
 std::shared_ptr<rendering_engine::material_template>
@@ -190,6 +214,101 @@ rendering_engine::material_library::register_template(material_template_descript
 }
 
 std::shared_ptr<rendering_engine::material_template>
+rendering_engine::material_library::register_graph(std::string_view graph_path)
+{
+    const std::string path = material_graph_path(graph_path);
+    if (m_device == nullptr)
+    {
+        LOG_ERR("material_library: cannot register the material graph '%s' before the renderer is initialised",
+                std::string{graph_path}.c_str());
+        return nullptr;
+    }
+    if (path.empty())
+    {
+        LOG_ERR("material_library: cannot register the material graph '%s': it is not a path under shaders/",
+                std::string{graph_path}.c_str());
+        return nullptr;
+    }
+    for (const auto& [name, entry] : m_templates)
+    {
+        if (entry.graph == path)
+        {
+            return entry.tmpl;
+        }
+    }
+    const std::string shader_path = assets::material_graph_shader_path(path);
+    if (shader_path.empty())
+    {
+        LOG_ERR("material_library: cannot register the material graph '%s': its name does not end in %s",
+                path.c_str(),
+                std::string{assets::material_graph_extension}.c_str());
+        return nullptr;
+    }
+    std::string text;
+    std::string error;
+    const std::string virtual_path = std::string{gpu::shader_library::asset_directory} + path;
+    if (!core::default_vfs().read_text_file(virtual_path, text, &error))
+    {
+        LOG_ERR("material_library: cannot read the material graph '%s': %s", virtual_path.c_str(), error.c_str());
+        return nullptr;
+    }
+    const std::optional<assets::material_graph_shader> shader = assets::generate_material_graph(text, path, error);
+    if (!shader)
+    {
+        LOG_ERR("material_library: cannot register the material graph '%s': %s", path.c_str(), error.c_str());
+        return nullptr;
+    }
+
+    std::shared_ptr<material_template> tmpl =
+        register_template(material_graph_template(*shader, shader_path, m_scene_frame_layout));
+    if (tmpl != nullptr)
+    {
+        registered_template& entry = m_templates.find(tmpl->name())->second;
+        entry.graph = path;
+        entry.generated = std::make_shared<assets::material_graph_shader>(*shader);
+    }
+    return tmpl;
+}
+
+std::string rendering_engine::material_library::generate_graph_source(std::string_view graph_path,
+                                                                      std::string_view text)
+{
+    const auto registered = std::find_if(m_templates.begin(),
+                                         m_templates.end(),
+                                         [graph_path](const auto& named) { return named.second.graph == graph_path; });
+    if (registered == m_templates.end() || registered->second.generated == nullptr)
+    {
+        // Not registered yet: register_graph compiles the template's
+        // shaders before it records the graph.
+        return assets::material_graph_shader_source(graph_path, text);
+    }
+    return reload_material_graph_source(graph_path, text, registered->first, *registered->second.generated);
+}
+
+void rendering_engine::material_library::apply_graph_environment(material& instance,
+                                                                 const environment_probe* environment)
+{
+    namespace names = assets::material_graph_environment;
+    // x says whether an environment is bound; y, its intensity, is the
+    // instance's own.
+    core::math::vec4 switches = instance.parameter(names::parameter).value_or(core::math::vec4{0.0f, 1.0f, 0.0f, 0.0f});
+    switches.x = environment != nullptr ? 1.0f : 0.0f;
+    (void)instance.set_vector(names::parameter, switches);
+    if (environment != nullptr)
+    {
+        (void)instance.set_texture(names::irradiance, environment->irradiance());
+        (void)instance.set_texture(names::prefiltered, environment->prefiltered());
+        (void)instance.set_texture(names::brdf_table, environment->brdf_lut());
+    }
+    else
+    {
+        (void)instance.clear_texture(names::irradiance);
+        (void)instance.clear_texture(names::prefiltered);
+        (void)instance.clear_texture(names::brdf_table);
+    }
+}
+
+std::shared_ptr<rendering_engine::material_template>
 rendering_engine::material_library::find_template(std::string_view name) const
 {
     const auto found = m_templates.find(name);
@@ -219,6 +338,10 @@ rendering_engine::material_library::create_material(std::string_view template_na
     if (found->second.tmpl == m_standard_template && m_environment != nullptr)
     {
         static_cast<standard_material*>(instance.get())->set_environment(*m_environment);
+    }
+    if (!found->second.graph.empty() && m_environment != nullptr)
+    {
+        apply_graph_environment(*instance, m_environment);
     }
     return instance;
 }
@@ -274,23 +397,36 @@ void rendering_engine::material_library::set_environment(const environment_probe
     // ambient. Every instance of the standard template is a
     // standard_material: that is the only type constructed over it.
     m_environment = environment;
-    if (m_standard_template == nullptr)
+    if (m_standard_template != nullptr)
     {
-        return;
-    }
-    // Copy the list: set_environment rebuilds the instance's bind group
-    // but never registers or drops an instance, so this is only caution.
-    const std::vector<material*> instances = m_standard_template->instances();
-    for (material* instance : instances)
-    {
-        auto* standard = static_cast<standard_material*>(instance);
-        if (environment != nullptr)
+        // Copy the list: set_environment rebuilds the instance's bind group
+        // but never registers or drops an instance, so this is only caution.
+        const std::vector<material*> instances = m_standard_template->instances();
+        for (material* instance : instances)
         {
-            standard->set_environment(*environment);
+            auto* standard = static_cast<standard_material*>(instance);
+            if (environment != nullptr)
+            {
+                standard->set_environment(*environment);
+            }
+            else
+            {
+                standard->clear_environment();
+            }
         }
-        else
+    }
+    // The instances of the material graphs' templates take it through the
+    // environment's declarations.
+    for (const auto& [name, entry] : m_templates)
+    {
+        if (entry.graph.empty())
         {
-            standard->clear_environment();
+            continue;
+        }
+        const std::vector<material*> instances = entry.tmpl->instances();
+        for (material* instance : instances)
+        {
+            apply_graph_environment(*instance, environment);
         }
     }
 }
