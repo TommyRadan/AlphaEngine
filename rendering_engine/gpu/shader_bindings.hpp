@@ -100,14 +100,22 @@ namespace rendering_engine::gpu::shader_bindings
 
     // Set 1 of the volumetric fog raymarch, whose set 0 is the scene
     // pass's per-frame group: its parameters block and the scene depth
-    // it reconstructs world positions from. 24 is spent by the joint
-    // palette above, so these resume at 25.
-    constexpr uint32_t volumetric_fog_params = 25;
-    constexpr uint32_t volumetric_fog_depth = 26;
+    // it reconstructs world positions from. Its set 1 stands where a 3D
+    // pipeline's draw-data group stands and the raymarch binds no draw
+    // records, so it takes that group's numbers, which no set 0 holds.
+    constexpr uint32_t volumetric_fog_params = 1;
+    constexpr uint32_t volumetric_fog_depth = 24;
+
+    // Set 0, owned by the scene pass: the baked lighting the lit materials
+    // read their diffuse ambient from (include/baked_lighting.hlsli): the
+    // texture array of lightmap pages, and a byte buffer of the data its
+    // draws index (each lightmapped mesh's lightmap UVs).
+    constexpr uint32_t baked_lighting_atlas = 25;
+    constexpr uint32_t baked_lighting_data = 26;
 
     // Set 0, owned by the scene pass: the storage buffer of the view's
     // local (point and spot) lights, which the lights block counts. 25 and
-    // 26 are spent by the volumetric fog above, so this resumes at 27.
+    // 26 are spent by the baked lighting above, so this resumes at 27.
     constexpr uint32_t local_lights = 27;
 
     // Set 0, published by the light cluster pass and bound by the scene
