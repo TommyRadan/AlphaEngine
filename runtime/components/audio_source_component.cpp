@@ -5,6 +5,8 @@
 
 #include <runtime/components/audio_source_component.hpp>
 
+#include <algorithm>
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -102,6 +104,8 @@ void runtime::audio_source_component::play()
     params.min_distance = m_config.min_distance;
     params.max_distance = m_config.max_distance;
     params.rolloff = m_config.rolloff;
+    params.curve = m_config.curve;
+    params.curve_points = m_config.curve_points;
     params.bus = bus_of(*audio, m_config.bus);
     m_voice = audio->play(params);
 }
@@ -186,7 +190,38 @@ void runtime::audio_source_component::set_attenuation(float min_distance, float 
     {
         if (core::audio* audio = m_audio)
         {
-            audio->set_attenuation(m_voice, min_distance, max_distance, rolloff);
+            audio->set_attenuation(m_voice, attenuation());
         }
     }
+}
+
+void runtime::audio_source_component::set_distance_curve(core::audio_distance_curve curve,
+                                                         std::vector<core::audio_curve_point> points)
+{
+    if (points.size() > core::k_max_audio_curve_points)
+    {
+        points.resize(core::k_max_audio_curve_points);
+    }
+    m_config.curve = curve;
+    m_config.curve_points = std::move(points);
+    if (m_voice.valid())
+    {
+        if (core::audio* audio = m_audio)
+        {
+            audio->set_attenuation(m_voice, attenuation());
+        }
+    }
+}
+
+core::audio_attenuation runtime::audio_source_component::attenuation() const
+{
+    core::audio_attenuation result;
+    result.curve = m_config.curve;
+    result.min_distance = m_config.min_distance;
+    result.max_distance = m_config.max_distance;
+    result.rolloff = m_config.rolloff;
+    result.point_count =
+        static_cast<std::uint32_t>(std::min(m_config.curve_points.size(), core::k_max_audio_curve_points));
+    std::copy_n(m_config.curve_points.begin(), result.point_count, result.points.begin());
+    return core::sanitize(result);
 }
