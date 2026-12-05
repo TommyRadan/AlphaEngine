@@ -16,6 +16,8 @@ target_sources(alpha_render PRIVATE
     light_clusters.hpp
     light_selection.cpp
     light_selection.hpp
+    lightmap_baker.cpp
+    lightmap_baker.hpp
     packed_lights.cpp
     packed_lights.hpp
     point_light.cpp
