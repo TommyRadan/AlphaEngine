@@ -26,6 +26,7 @@ target_sources(alpha_tests PRIVATE
     assets/text_shaping_tests.cpp
     assets/world_layout_tests.cpp
     assets/glyph_cache_tests.cpp
+    assets/hlod_build_tests.cpp
     assets/ktx2_layout_tests.cpp
     assets/lightmap_uv_tests.cpp
     assets/mesh_generators_tests.cpp
@@ -113,6 +114,7 @@ target_sources(alpha_tests PRIVATE
     runtime/decal_component_tests.cpp
     runtime/localization_tests.cpp
     runtime/game_module_tests.cpp
+    runtime/hlod_scene_tests.cpp
     runtime/ik_tests.cpp
     runtime/module_objects_tests.cpp
     runtime/module_state_tests.cpp
