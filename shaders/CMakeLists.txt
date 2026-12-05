@@ -29,6 +29,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/ibl_common.hlsli
     include/light_clusters.hlsli
     include/lights.hlsli
+    include/lit_shading.hlsli
+    include/lit_vertex.hlsli
     include/local_reflections.hlsli
     include/per_draw.hlsli
     include/per_frame.hlsli
