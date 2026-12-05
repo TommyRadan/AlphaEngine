@@ -57,6 +57,7 @@
     {"path": "passes/light_clusters.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/lightmap_bake.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/lightmap_bake.hlsl", "stage": "compute", "defines": [["BAKE_RESOLVE", ""]]},
+    {"path": "passes/lightmap_bake.hlsl", "stage": "compute", "defines": [["BAKE_DISTANCE", ""]]},
     {"path": "passes/morph.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/motion_blur.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/object_velocity.hlsl", "stage": "fragment", "defines": []},
