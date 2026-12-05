@@ -112,7 +112,12 @@ namespace runtime
      *   @c std::shared_ptr made in the image's code (@c std::make_shared,
      *   or from a @c std::unique_ptr) is released by that code, whatever
      *   type it points to, so a module takes shared materials from the
-     *   engine (@c rendering_engine::material_library::create_shared_material).
+     *   engine (@c rendering_engine::material_library::create_shared_material);
+     * - the task objects of each behaviour tree component's instance, by
+     *   their type (or a condition's callable): those made from the image's
+     *   code are first stopped and dropped (@c ai::tree_instance::drop_tasks),
+     *   to be made again from the next build's registrations, so only one
+     *   whose tree is ticking is left.
      *
      * A mesh component's plain material pointer is not looked into: what it
      * points to may have gone with the objects taken out, and a module
@@ -123,7 +128,9 @@ namespace runtime
      * Not looked into, and the module's to give back with the objects that
      * hold it: a completion handed to the asset cache or the I/O thread, a
      * job on the job pool, a callback a tool or another module keeps, and
-     * anything the module keeps outside the engine. A reload refuses to
+     * anything the module keeps outside the engine. The tasks and conditions
+     * the image registered (@c ai::leaf_registry) are not looked into: what
+     * unloads the image drops them (@c ai::leaf_registry::forget). A reload refuses to
      * unload an image something still runs.
      */
     std::vector<std::string> code_left_in_image(const engine_services& services,

@@ -1197,6 +1197,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
     FetchContent_MakeAvailable(sol2)
 
     set(ALPHAENGINE_SCRIPTING_SOURCES
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/ai_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/asset_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/component_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/event_bindings.cpp

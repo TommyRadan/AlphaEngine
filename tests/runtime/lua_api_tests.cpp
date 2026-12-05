@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include <assets/behavior_tree.hpp>
 #include <assets/string_table.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_attenuation.hpp>
@@ -31,6 +32,7 @@
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
@@ -2170,6 +2172,236 @@ return effects
     // The room is clamped at its largest.
     CHECK(mixer.effect_params(chain[0])->room_size == doctest::Approx(std::min(0.8f + frames * 0.05f, 1.0f)));
     CHECK(mixer.bus_effects(core::audio_buses::ui).empty());
+}
+
+TEST_CASE("lua: behaviour tree leaves written in Lua run, read their arguments and share the blackboard")
+{
+    engine_fixture fixture;
+    const std::string walk = core::os::generic_path_to_utf8(fixture.directory.write_file("walk.lua", R"(
+local walk = {}
+function walk:start(ctx)
+    self.steps = 0
+    ctx.blackboard:set("walking", true)
+    return "running"
+end
+function walk:update(dt, ctx)
+    self.steps = self.steps + 1
+    ctx.blackboard:set("steps", self.steps)
+    ctx.blackboard:set("dt", dt)
+    if self.steps >= ctx.args.limit then
+        return "success"
+    end
+    return "running"
+end
+function walk:stop(ctx)
+    ctx.blackboard:set("stopped", ctx.node.name)
+end
+return walk
+)"));
+    const std::string alert = core::os::generic_path_to_utf8(fixture.directory.write_file("alert.lua", R"(
+local alert = {}
+function alert:check(ctx)
+    return ctx.blackboard:has("alert") and ctx.blackboard:get("alert")
+end
+return alert
+)"));
+    const std::string broken = core::os::generic_path_to_utf8(fixture.directory.write_file(
+        "broken.lua", "local broken = {}\nfunction broken:start(ctx) error('nope') end\nreturn broken\n"));
+    std::string error;
+    const std::optional<assets::behavior_tree> tree = assets::parse_behavior_tree(
+        R"({"format": "alphaengine.behavior_tree", "version": 1, "root": {"type": "selector", "name": "root", "children": [
+            {"type": "reactive_sequence", "name": "react", "children": [
+                {"type": "condition", "script": ")" +
+            alert + R"("},
+                {"type": "task", "task": "set", "args": {"key": "mode", "value": "chase"}}
+            ]},
+            {"type": "task", "name": "walk", "script": ")" +
+            walk + R"(", "args": {"limit": 10}}
+        ]}})",
+        "test",
+        &error);
+    REQUIRE_MESSAGE(tree.has_value(), error);
+
+    runtime::lua_behavior* probe = fixture.attach("guard", "probe.lua", R"(
+local probe = { properties = { status = "", path = "", steps = 0, raised = false } }
+function probe:on_update(dt)
+    local tree = self.node:get_component("behavior_tree")
+    if tree == nil then return end
+    local board = tree:blackboard()
+    self.status = tree:status()
+    self.steps = board:get("steps") or 0
+    if self.steps == 1 then
+        self.path = table.concat(tree:active_path(), "/")
+    end
+    if self.steps >= 2 and not self.raised then
+        board:set("alert", true)
+        board:set("who", self.node)
+        self.raised = true
+    end
+end
+return probe
+)");
+    REQUIRE(probe != nullptr);
+    runtime::node& guard = *fixture.scene().find(core::string_id{"guard"});
+    auto* component =
+        guard.add_component(runtime::behavior_tree_component{std::make_shared<const assets::behavior_tree>(*tree)});
+    REQUIRE(component != nullptr);
+    for (int frame = 0; frame < 6; ++frame)
+    {
+        fixture.frame();
+        runtime::tick_behavior_trees(*fixture.engine.scenes, 0.25f);
+    }
+    CHECK_FALSE(probe->has_failed());
+    CHECK(text(*probe, "path") == "root/walk");
+    CHECK(flag(*probe, "raised"));
+    const runtime::ai::blackboard& board = *component->board();
+    CHECK(board.get_bool("walking"));
+    CHECK(board.get_number("steps") == doctest::Approx(2.0));
+    CHECK(board.get_number("dt") == doctest::Approx(0.25));
+    CHECK(board.get_string("mode") == "chase");
+    CHECK(board.get_string("stopped") == "guard");
+    CHECK(board.get_node("who") == &guard);
+    CHECK(text(*probe, "status") == "success");
+
+    // A leaf whose script raises an error fails, and goes on failing.
+    const std::optional<assets::behavior_tree> failing = assets::parse_behavior_tree(
+        R"({"format": "alphaengine.behavior_tree", "version": 1, "root": {"type": "task", "script": ")" + broken +
+            R"("}})",
+        "test",
+        &error);
+    REQUIRE(failing.has_value());
+    component->set_tree(std::make_shared<const assets::behavior_tree>(*failing));
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    runtime::tick_behavior_trees(*fixture.engine.scenes, 0.25f);
+    CHECK(component->instance()->last_status() == runtime::ai::status::failure);
+    runtime::tick_behavior_trees(*fixture.engine.scenes, 0.25f);
+    CHECK(component->instance()->last_status() == runtime::ai::status::failure);
+}
+
+TEST_CASE("lua: a Lua leaf fails rather than throws, follows its script's reloads and lets go as the host quits")
+{
+    engine_fixture fixture;
+    const auto tree_of = [](const std::string& root)
+    {
+        std::string error;
+        const std::optional<assets::behavior_tree> tree = assets::parse_behavior_tree(
+            R"({"format": "alphaengine.behavior_tree", "version": 1, "root": )" + root + "}", "test", &error);
+        REQUIRE_MESSAGE(tree.has_value(), error);
+        return std::make_shared<const assets::behavior_tree>(*tree);
+    };
+    const auto leaf = [&fixture](const std::string& type, const std::string& file, const std::string& text)
+    {
+        const std::string path = core::os::generic_path_to_utf8(fixture.directory.write_file(file, text));
+        return std::pair{path, R"({"type": ")" + type + R"(", "script": ")" + path + R"("})"};
+    };
+    runtime::node& guard = fixture.scene().create_node(core::string_id{"guard"});
+    auto* component = guard.add_component(runtime::behavior_tree_component{});
+    REQUIRE(component != nullptr);
+    const auto tick = [&]()
+    {
+        runtime::tick_behavior_trees(*fixture.engine.scenes, 0.25f);
+        return component->instance()->last_status();
+    };
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+
+    // A hook lookup that raises an error fails the leaf.
+    const auto [trap_path, trap] =
+        leaf("task", "trap.lua", "return setmetatable({}, { __index = function(t, key) error('no ' .. key) end })\n");
+    component->set_tree(tree_of(trap));
+    CHECK(tick() == runtime::ai::status::failure);
+
+    // A condition answers by a boolean or "success" / "failure"; anything else fails it.
+    const auto [answer_path, answer] =
+        leaf("condition", "answer.lua", "local c = {}\nfunction c:check(ctx) return ctx.args.say end\nreturn c\n");
+    const auto condition_saying = [&](const std::string& said)
+    { return tree_of(R"({"type": "condition", "script": ")" + answer_path + R"(", "args": {"say": )" + said + "}}"); };
+    component->set_tree(condition_saying(R"("failure")"));
+    CHECK(tick() == runtime::ai::status::failure);
+    component->set_tree(condition_saying(R"("success")"));
+    CHECK(tick() == runtime::ai::status::success);
+    component->set_tree(condition_saying("true"));
+    CHECK(tick() == runtime::ai::status::success);
+    component->set_tree(condition_saying("3"));
+    CHECK(tick() == runtime::ai::status::failure);
+
+    // A reload reaches a running leaf: its new code, and a property it adds.
+    const auto [step_path, step] = leaf("task", "step.lua", R"(
+local step = { properties = { speed = 2 } }
+function step:start(ctx)
+    ctx.blackboard:set("version", 1)
+    ctx.blackboard:set("speed", self.speed)
+    ctx.blackboard:set("no_global", blackboard == nil)
+    return "success"
+end
+return step
+)");
+    component->set_tree(tree_of(step));
+    CHECK(tick() == runtime::ai::status::success);
+    CHECK(component->board()->get_number("version") == doctest::Approx(1.0));
+    // The handle type is not a global.
+    CHECK(component->board()->get_bool("no_global"));
+    fixture.directory.write_file("step.lua", R"(
+local step = { properties = { speed = 2, extra = 7 } }
+function step:start(ctx)
+    ctx.blackboard:set("version", 2)
+    ctx.blackboard:set("extra", self.extra)
+    return "success"
+end
+return step
+)");
+    REQUIRE(fixture.engine.scripts->reload(step_path));
+    CHECK(tick() == runtime::ai::status::success);
+    CHECK(component->board()->get_number("version") == doctest::Approx(2.0));
+    CHECK(component->board()->get_number("extra") == doctest::Approx(7.0));
+
+    // An error fails it until a reload fixes the script.
+    fixture.directory.write_file("step.lua",
+                                 "local step = {}\nfunction step:start(ctx) error('boom') end\nreturn step\n");
+    REQUIRE(fixture.engine.scripts->reload(step_path));
+    CHECK(tick() == runtime::ai::status::failure);
+    CHECK(tick() == runtime::ai::status::failure);
+    fixture.directory.write_file("step.lua",
+                                 "local step = {}\nfunction step:start(ctx) return true end\nreturn step\n");
+    REQUIRE(fixture.engine.scripts->reload(step_path));
+    CHECK(tick() == runtime::ai::status::success);
+
+    // A script that did not load at first use runs once it does.
+    const auto [late_path, late] = leaf("task", "late.lua", "this is not Lua");
+    component->set_tree(tree_of(late));
+    CHECK(tick() == runtime::ai::status::failure);
+    fixture.directory.write_file("late.lua",
+                                 "local late = {}\nfunction late:start(ctx) return 'success' end\nreturn late\n");
+    REQUIRE(fixture.engine.scripts->reload(late_path));
+    CHECK(tick() == runtime::ai::status::success);
+
+    // A leaf that halts or disables its own tree has it done as the tick ends.
+    const auto [halt_path, halt] = leaf("task", "halt.lua", R"(
+local leaf = {}
+function leaf:start(ctx)
+    local tree = ctx.node:get_component("behavior_tree")
+    if ctx.args.disable then tree.enabled = false else tree:halt() end
+    return "running"
+end
+function leaf:stop(ctx)
+    ctx.blackboard:set("stopped", (ctx.blackboard:get("stopped") or 0) + 1)
+end
+return leaf
+)");
+    component->set_tree(tree_of(R"({"type": "task", "script": ")" + halt_path + R"("})"));
+    CHECK(tick() == runtime::ai::status::running);
+    CHECK(component->board()->get_number("stopped") == doctest::Approx(1.0));
+    CHECK(component->instance()->active_path().empty());
+    component->set_tree(tree_of(R"({"type": "task", "script": ")" + halt_path + R"(", "args": {"disable": true}})"));
+    tick();
+    CHECK(component->board()->get_number("stopped") == doctest::Approx(1.0));
+    CHECK_FALSE(component->enabled());
+    component->set_enabled(true);
+
+    // The host's shutdown detaches the leaves: they fail from then on.
+    component->set_tree(tree_of(step));
+    CHECK(tick() == runtime::ai::status::success);
+    fixture.engine.scripts->quit();
+    CHECK(tick() == runtime::ai::status::failure);
 }
 
 TEST_CASE("lua: a script bakes the navigation mesh to a file a navmesh component reads, and is refused without one")

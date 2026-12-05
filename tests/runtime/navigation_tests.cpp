@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <assets/asset_database.hpp>
+#include <assets/behavior_tree.hpp>
 #include <assets/cook.hpp>
 #include <assets/navmesh_data.hpp>
 #include <core/log.hpp>
@@ -22,6 +23,7 @@
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
@@ -445,4 +447,48 @@ TEST_CASE("navigation: a baked mesh in cooked content loads from its cooked file
     REQUIRE(loaded != nullptr);
     CHECK(loaded->path == "level.navmesh");
     CHECK(assets::navmesh::write_baked_mesh(loaded->mesh) == bytes);
+}
+
+TEST_CASE("navigation: a behaviour tree's move_to walks its agent to a blackboard position and succeeds there")
+{
+    navigation_fixture fixture;
+    fixture.add_ground();
+    add_wall_with_door(fixture);
+    fixture.build();
+
+    runtime::node& walker = fixture.scene().create_node(core::string_id{"walker"});
+    walker.transform.set_position(math::vec3{-5.0f, 0.0f, 0.0f});
+    REQUIRE(walker.add_component(runtime::nav_agent_component{}) != nullptr);
+    std::string error;
+    const std::optional<assets::behavior_tree> tree = assets::parse_behavior_tree(
+        R"({"format": "alphaengine.behavior_tree", "version": 1, "blackboard": {"goal": [5, 0, 0]},
+            "root": {"type": "task", "task": "move_to", "args": {"key": "goal"}}})",
+        "test",
+        &error);
+    REQUIRE_MESSAGE(tree.has_value(), error);
+    auto* brain =
+        walker.add_component(runtime::behavior_tree_component{std::make_shared<const assets::behavior_tree>(*tree)});
+    REQUIRE(brain != nullptr);
+    fixture.step(1);
+
+    runtime::ai::status last = runtime::ai::status::idle;
+    for (int frame = 0; frame < 32 * 8 && last != runtime::ai::status::success; ++frame)
+    {
+        runtime::tick_behavior_trees(fixture.scenes, k_step);
+        last = brain->instance()->last_status();
+        fixture.step(1);
+    }
+    CHECK(last == runtime::ai::status::success);
+    CHECK(distance_2d(walker.world_position(), math::vec3{5.0f, 0.0f, 0.0f}) < 1.0f);
+
+    // Without a position to go to, it fails; stopping it stops the agent.
+    brain->board()->erase("goal");
+    runtime::tick_behavior_trees(fixture.scenes, k_step);
+    CHECK(brain->instance()->last_status() == runtime::ai::status::failure);
+    auto* agent = walker.get_component<runtime::nav_agent_component>();
+    brain->board()->set("goal", math::vec3{-5.0f, 0.0f, 0.0f});
+    runtime::tick_behavior_trees(fixture.scenes, k_step);
+    CHECK(agent->has_destination());
+    brain->halt();
+    CHECK_FALSE(agent->has_destination());
 }

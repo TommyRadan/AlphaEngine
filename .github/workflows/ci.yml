@@ -1055,6 +1055,8 @@ jobs:
           else
             grep -q "Module library 'ConsumerGreeterLibrary' linked into the executable" consumer-native.log
           fi
+          # The native game's behaviour tree ran the game's own task.
+          grep -q "consumer behaviour tree: the game's task ran" consumer-native.log
           # The plugin's content belongs to the executable, not to the
           # project beside it: run on the game's source project, which
           # names no plugin directory, it is mounted all the same.

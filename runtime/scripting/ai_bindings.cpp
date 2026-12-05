@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file ai_bindings.cpp
+ * @brief The @c blackboard handle a script reads and writes a behaviour
+ *        tree's blackboard through, and the behaviour tree leaves written
+ *        in Lua (runtime/scripting/script_leaf.hpp). A @c behavior_tree
+ *        component's methods are with the other components'
+ *        (component_bindings.cpp).
+ */
+
+#define LOG_CATEGORY "script"
+
+#include <runtime/scripting/lua_state.hpp>
+#include <runtime/scripting/script_leaf.hpp>
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include <core/log.hpp>
+#include <core/math/vec3.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/node.hpp>
+
+namespace
+{
+    using runtime::scripting::raise;
+
+    // What a hook answered, as a status; @p fallback for nil. A condition
+    // (@p condition) answers success or failure only.
+    runtime::ai::status status_of(const sol::object& answer, runtime::ai::status fallback, bool condition, bool& valid)
+    {
+        valid = true;
+        if (!answer.valid() || answer.get_type() == sol::type::lua_nil || answer.get_type() == sol::type::none)
+        {
+            return fallback;
+        }
+        if (answer.get_type() == sol::type::boolean)
+        {
+            return answer.as<bool>() ? runtime::ai::status::success : runtime::ai::status::failure;
+        }
+        if (answer.get_type() == sol::type::string)
+        {
+            const std::string text = answer.as<std::string>();
+            if (text == "running" && !condition)
+            {
+                return runtime::ai::status::running;
+            }
+            if (text == "success")
+            {
+                return runtime::ai::status::success;
+            }
+            if (text == "failure")
+            {
+                return runtime::ai::status::failure;
+            }
+        }
+        valid = false;
+        return runtime::ai::status::failure;
+    }
+
+    // Pushes the @c ctx table a leaf's hooks receive for @p task: its node,
+    // its blackboard and the leaf's arguments.
+    void push_context(lua_State* state, runtime::ai::task_context& task)
+    {
+        const sol::state_view lua{state};
+        lua_createtable(state, 0, 3);
+        sol::stack::push(state, runtime::scripting::make_node_ref(task.owner));
+        lua_setfield(state, -2, "node");
+        sol::stack::push(state, runtime::scripting::blackboard_ref{task.board.weak_self()});
+        lua_setfield(state, -2, "blackboard");
+        lua_createtable(state, 0, static_cast<int>(task.leaf.args.size()));
+        for (const auto& [name, value] : task.leaf.args)
+        {
+            runtime::scripting::blackboard_value_to_lua(lua, runtime::ai::to_blackboard_value(value)).push(state);
+            lua_setfield(state, -2, name.c_str());
+        }
+        lua_setfield(state, -2, "args");
+    }
+
+    // Called as leaf_hook(self, hook, ctx, task[, dt]) inside the protected
+    // call, so that a failing lookup, or building ctx, is caught too: answers
+    // false when self has no hook of that name; else, with ctx built from
+    // the task (a light user data pointing at the task_context) when it is
+    // nil, calls self[hook](self[, dt], ctx) and answers true, the hook's
+    // first result and ctx.
+    int leaf_hook(lua_State* state)
+    {
+        const bool timed = lua_gettop(state) >= 5;
+        lua_pushvalue(state, 2);
+        lua_gettable(state, 1);
+        if (lua_isnil(state, -1))
+        {
+            lua_pushboolean(state, 0);
+            return 1;
+        }
+        if (lua_isfunction(state, -1) == 0)
+        {
+            return luaL_error(state, "'%s' is a %s, not a function", lua_tostring(state, 2), luaL_typename(state, -1));
+        }
+        if (lua_isnil(state, 3))
+        {
+            push_context(state, *static_cast<runtime::ai::task_context*>(lua_touserdata(state, 4)));
+            lua_replace(state, 3);
+        }
+        lua_pushvalue(state, 1);
+        int arguments = 1;
+        if (timed)
+        {
+            lua_pushvalue(state, 5);
+            ++arguments;
+        }
+        lua_pushvalue(state, 3);
+        ++arguments;
+        lua_call(state, arguments, 1);
+        lua_pushboolean(state, 1);
+        lua_insert(state, -2);
+        lua_pushvalue(state, 3);
+        return 3;
+    }
+
+    // A task or condition leaf whose hooks a Lua script implements, listed
+    // with its script's users (re-bound on reload, detached on shutdown).
+    struct script_leaf final : runtime::ai::task, runtime::scripting::script_user
+    {
+        runtime::script_host::state* host{nullptr};
+        runtime::scripting::script_class* script{nullptr};
+        bool condition{false};
+        // Invalid until the script has loaded.
+        sol::table self;
+        // The ctx table, made at the first call.
+        sol::object context;
+        // leaf_hook, as a Lua function.
+        sol::object caller;
+        // A hook raised an error or answered something else than a status:
+        // the leaf fails until the script reloads, as a behaviour stops.
+        bool failed{false};
+
+        script_leaf(runtime::script_host::state& state, runtime::scripting::script_class& loaded, bool is_condition)
+            : host{&state}, script{&loaded}, condition{is_condition}
+        {
+            lua_State* raw = host->lua.lua_state();
+            lua_pushcfunction(raw, &leaf_hook);
+            caller = sol::object{raw, -1};
+            lua_pop(raw, 1);
+            if (script->loaded)
+            {
+                self = host->make_self(*script);
+            }
+            script->users.push_back(this);
+        }
+
+        ~script_leaf() override
+        {
+            if (script != nullptr)
+            {
+                std::erase(script->users, static_cast<runtime::scripting::script_user*>(this));
+            }
+        }
+
+        script_leaf(const script_leaf&) = delete;
+        script_leaf& operator=(const script_leaf&) = delete;
+        script_leaf(script_leaf&&) = delete;
+        script_leaf& operator=(script_leaf&&) = delete;
+
+        void rebind(const std::vector<runtime::scripting::script_property>& previous) override
+        {
+            failed = false;
+            if (!self.valid())
+            {
+                self = host->make_self(*script);
+                return;
+            }
+            host->refresh_properties(self, *script, previous);
+        }
+
+        void detach() override
+        {
+            self = sol::table{};
+            context = sol::object{};
+            caller = sol::object{};
+            script = nullptr;
+            host = nullptr;
+        }
+
+        // Whether its hooks can run: the host is up, the script loaded and
+        // no error stopped it.
+        bool usable() const
+        {
+            return !failed && host != nullptr && self.valid();
+        }
+
+        // Calls @p hook, when the script defines it, with self, then
+        // @p delta_seconds when non-null, then ctx; false when it raised an
+        // error (logged). @p defined says whether it is defined.
+        bool call(runtime::ai::task_context& task,
+                  const char* hook,
+                  const double* delta_seconds,
+                  sol::object& answer,
+                  bool& defined)
+        {
+            sol::state& lua = host->lua;
+            lua_State* raw = lua.lua_state();
+            lua_pushlightuserdata(raw, &task);
+            const sol::object frame{raw, -1};
+            lua_pop(raw, 1);
+            const sol::object nil = sol::make_object(lua, sol::lua_nil);
+            const std::array<sol::object, 5> args{self,
+                                                  sol::make_object(lua, hook),
+                                                  context.valid() ? context : nil,
+                                                  frame,
+                                                  delta_seconds != nullptr ? sol::make_object(lua, *delta_seconds)
+                                                                           : nil};
+            std::array<sol::object, 3> results;
+            std::string error;
+            const std::size_t passed = delta_seconds != nullptr ? 5 : 4;
+            if (!host->call_function(caller, std::span<const sol::object>{args.data(), passed}, error, results))
+            {
+                LOG_ERR("behaviour tree of '%s': %s of '%s' failed: %s",
+                        task.owner.name().c_str(),
+                        hook,
+                        script->path.c_str(),
+                        error.c_str());
+                failed = true;
+                defined = false;
+                answer = nil;
+                return false;
+            }
+            defined = results[0].get_type() == sol::type::boolean && results[0].as<bool>();
+            answer = defined ? results[1] : nil;
+            if (defined && !context.valid() && results[2].get_type() == sol::type::table)
+            {
+                context = results[2];
+            }
+            return true;
+        }
+
+        runtime::ai::status answer_of(runtime::ai::task_context& task,
+                                      const char* hook,
+                                      const sol::object& answer,
+                                      runtime::ai::status fallback)
+        {
+            bool valid = true;
+            const runtime::ai::status result = status_of(answer, fallback, condition, valid);
+            if (!valid)
+            {
+                LOG_ERR("behaviour tree of '%s': %s of '%s' answered %s",
+                        task.owner.name().c_str(),
+                        hook,
+                        script->path.c_str(),
+                        condition ? "neither a boolean, \"success\" nor \"failure\""
+                                  : "neither \"running\", \"success\", \"failure\" nor a boolean");
+                failed = true;
+            }
+            return result;
+        }
+
+        runtime::ai::status start(runtime::ai::task_context& task) override
+        {
+            if (!usable())
+            {
+                return runtime::ai::status::failure;
+            }
+            sol::object answer;
+            bool defined = false;
+            if (condition)
+            {
+                if (!call(task, "check", nullptr, answer, defined))
+                {
+                    return runtime::ai::status::failure;
+                }
+                if (!defined)
+                {
+                    LOG_ERR("behaviour tree of '%s': the condition '%s' has no check",
+                            task.owner.name().c_str(),
+                            script->path.c_str());
+                    failed = true;
+                    return runtime::ai::status::failure;
+                }
+                return answer_of(task, "check", answer, runtime::ai::status::failure);
+            }
+            if (!call(task, "start", nullptr, answer, defined))
+            {
+                return runtime::ai::status::failure;
+            }
+            if (!defined)
+            {
+                // Without start, the task runs from its first update.
+                return update(task);
+            }
+            return answer_of(task, "start", answer, runtime::ai::status::running);
+        }
+
+        runtime::ai::status update(runtime::ai::task_context& task) override
+        {
+            if (!usable())
+            {
+                return runtime::ai::status::failure;
+            }
+            if (condition)
+            {
+                return start(task);
+            }
+            sol::object answer;
+            bool defined = false;
+            const double delta = static_cast<double>(task.delta_seconds);
+            if (!call(task, "update", &delta, answer, defined))
+            {
+                return runtime::ai::status::failure;
+            }
+            if (!defined)
+            {
+                return runtime::ai::status::success;
+            }
+            return answer_of(task, "update", answer, runtime::ai::status::running);
+        }
+
+        void stop(runtime::ai::task_context& task) override
+        {
+            if (!usable() || condition)
+            {
+                return;
+            }
+            sol::object answer;
+            bool defined = false;
+            call(task, "stop", nullptr, answer, defined);
+        }
+    };
+} // namespace
+
+runtime::ai::blackboard& runtime::scripting::blackboard_ref::resolve() const
+{
+    const std::shared_ptr<ai::blackboard* const> held = board.lock();
+    if (!held)
+    {
+        raise("the blackboard is gone: its behaviour tree was replaced or destroyed");
+    }
+    return **held;
+}
+
+sol::object runtime::scripting::blackboard_value_to_lua(const sol::state_view& lua, const ai::blackboard_value& value)
+{
+    return std::visit(
+        [&lua](const auto& held) -> sol::object
+        {
+            using held_type = std::decay_t<decltype(held)>;
+            if constexpr (std::is_same_v<held_type, std::monostate>)
+            {
+                return sol::make_object(lua, sol::lua_nil);
+            }
+            else if constexpr (std::is_same_v<held_type, node_handle>)
+            {
+                node* target = held.get();
+                return target != nullptr ? sol::make_object(lua, make_node_ref(*target))
+                                         : sol::make_object(lua, sol::lua_nil);
+            }
+            else
+            {
+                return sol::make_object(lua, held);
+            }
+        },
+        value);
+}
+
+runtime::ai::blackboard_value runtime::scripting::blackboard_value_from_lua(const sol::object& value)
+{
+    switch (value.get_type())
+    {
+    case sol::type::none:
+    case sol::type::lua_nil:
+        return std::monostate{};
+    case sol::type::boolean:
+        return value.as<bool>();
+    case sol::type::number:
+        return value.as<double>();
+    case sol::type::string:
+        return value.as<std::string>();
+    default:
+        break;
+    }
+    if (value.is<core::math::vec3>())
+    {
+        return value.as<core::math::vec3>();
+    }
+    if (value.is<node_ref>())
+    {
+        return value.as<node_ref>().resolve().handle();
+    }
+    raise("a blackboard holds nil, a boolean, a number, a string, a vec3 or a node, not a " +
+          std::string{sol::type_name(value.lua_state(), value.get_type())});
+}
+
+std::unique_ptr<runtime::ai::task> runtime::scripting::make_script_leaf(const engine_services* services,
+                                                                        const assets::behavior_tree_node& leaf,
+                                                                        bool condition,
+                                                                        std::string& error)
+{
+    script_host::state* host =
+        services != nullptr && services->scripts != nullptr ? services->scripts->get_state() : nullptr;
+    if (host == nullptr)
+    {
+        error = "there is no script host";
+        return nullptr;
+    }
+    // A script that does not load yet (logged) makes a leaf that fails
+    // until it does: hot reload re-binds it then.
+    script_class& script = host->acquire(leaf.script);
+    return std::make_unique<script_leaf>(*host, script, condition);
+}
+
+void runtime::scripting::bind_ai(script_host::state& host)
+{
+    sol::table types = host.lua.registry()["alphaengine.script_types"];
+    sol::usertype<blackboard_ref> type = types.new_usertype<blackboard_ref>("blackboard", sol::no_constructor);
+    lua_State* lua = type.lua_state();
+    // board:get(key): the value under key, or nil.
+    type["get"] = function_member(lua,
+                                  [](const blackboard_ref& self, const std::string& key, sol::this_state state)
+                                  {
+                                      const ai::blackboard& board = self.resolve();
+                                      const ai::blackboard_value* value = board.find(key);
+                                      return value != nullptr ? blackboard_value_to_lua(sol::state_view{state}, *value)
+                                                              : sol::make_object(sol::state_view{state}, sol::lua_nil);
+                                  });
+    // board:set(key, value): sets key; nil erases it.
+    type["set"] = function_member(lua,
+                                  [](const blackboard_ref& self, const std::string& key, const sol::object& value)
+                                  { self.resolve().set(key, blackboard_value_from_lua(value)); });
+    // board:has(key): whether key holds something (a node that still exists).
+    type["has"] = function_member(
+        lua, [](const blackboard_ref& self, const std::string& key) { return self.resolve().has(key); });
+    // board:clear(key): erases key; with no key, every key.
+    type["clear"] = function_member(lua,
+                                    [](const blackboard_ref& self, sol::optional<std::string> key)
+                                    {
+                                        ai::blackboard& board = self.resolve();
+                                        if (key.has_value())
+                                        {
+                                            board.erase(*key);
+                                        }
+                                        else
+                                        {
+                                            board.clear();
+                                        }
+                                    });
+    // board:keys(): the keys, in order.
+    type["keys"] = function_member(lua,
+                                   [](const blackboard_ref& self, sol::this_state state)
+                                   {
+                                       sol::state_view view{state};
+                                       sol::table keys = view.create_table();
+                                       for (const auto& [key, value] : self.resolve().entries())
+                                       {
+                                           keys.add(key);
+                                       }
+                                       return keys;
+                                   });
+}

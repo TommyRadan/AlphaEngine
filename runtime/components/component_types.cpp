@@ -54,6 +54,8 @@
  *   degrees. A connected node game code set directly is saved as its name.
  * - @c "audio_source": the clip as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
+ * - @c "behavior_tree": the tree as an asset reference (a @c .btree.json)
+ *   and whether it runs; its blackboard and running nodes are not saved.
  * - @c "save": marks its node as part of save games, with its save key and
  *   whether the pose and the active flag are saved
  *   (runtime/components/save_component.hpp).
@@ -96,6 +98,7 @@
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
@@ -1017,6 +1020,45 @@ namespace
             [](decal_component& c, bool value) { c.settings().enabled = value; });
     }
 
+    // A behaviour tree field's value: the tree and the asset reference a
+    // scene file saves for it.
+    struct behavior_tree_asset
+    {
+        std::shared_ptr<const assets::behavior_tree> tree;
+        std::string reference;
+    };
+
+    void register_behavior_tree(runtime::type_registry& registry)
+    {
+        using component = runtime::behavior_tree_component;
+        registry.register_component<component>("behavior_tree")
+            .field(
+                "tree",
+                [](const component& c) { return behavior_tree_asset{c.tree(), c.reference()}; },
+                [](component& c, const behavior_tree_asset& value) { c.set_tree(value.tree, value.reference); },
+                [](const behavior_tree_asset& value)
+                { return value.tree != nullptr ? value.reference : std::string{}; },
+                [](const std::string& reference,
+                   const runtime::engine_services* services) -> std::optional<behavior_tree_asset>
+                {
+                    if (reference.empty())
+                    {
+                        return behavior_tree_asset{};
+                    }
+                    std::string error;
+                    std::shared_ptr<const assets::behavior_tree> tree = runtime::ai::load_behavior_tree(
+                        reference, services != nullptr ? services->asset_database : nullptr, &error);
+                    if (tree == nullptr)
+                    {
+                        LOG_WRN("runtime::behavior_tree_component: %s", error.c_str());
+                        return std::nullopt;
+                    }
+                    return behavior_tree_asset{std::move(tree), reference};
+                })
+            .asset("behavior_tree")
+            .field("enabled", &component::enabled, &component::set_enabled);
+    }
+
     void register_mesh(runtime::type_registry& registry)
     {
         registry.register_component<mesh_component>("mesh")
@@ -1678,6 +1720,7 @@ void runtime::register_component_types(type_registry& registry)
     register_reflection_probe(registry);
     register_decal(registry);
     register_mesh(registry);
+    register_behavior_tree(registry);
     // The components of the optional features the build has; a scene
     // file's component of one it lacks loads as a placeholder.
 #if ALPHA_WITH_PHYSICS

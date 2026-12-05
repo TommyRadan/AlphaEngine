@@ -9,8 +9,9 @@
  *        executable offers it from game.cpp; the module is also built into the game module library
  *        ConsumerGameplay, which offers it from library.cpp (../../module_game/), and which a tools build on the
  *        shared engine reloads when it is rebuilt: the turning behaviour is registered by name with its angle, so a
- *        reload keeps it. It includes the whole public API, which compiles against the API's include directory
- *        alone.
+ *        reload keeps it. The sphere runs a behaviour tree built in code, a repeat over a task of the game's own
+ *        (@c consumer_count), registered as the module's code loads, so a reload registers the next build's. It
+ *        includes the whole public API, which compiles against the API's include directory alone.
  */
 
 #include <alpha/alpha.hpp>
@@ -54,6 +55,47 @@ namespace
         }
     };
 
+    /**
+     * @brief The game's behaviour tree task @c consumer_count: adds its @c step argument to the blackboard's
+     *        @c runs and succeeds, logging its first run.
+     */
+    struct count_task final : runtime::ai::task
+    {
+        runtime::ai::status start(runtime::ai::task_context& context) override
+        {
+            return update(context);
+        }
+
+        runtime::ai::status update(runtime::ai::task_context& context) override
+        {
+            const double step = context.arg_number("step", 1.0);
+            const double runs = context.board.get_number("runs") + step;
+            context.board.set("runs", runs);
+            if (runs == step)
+            {
+                LOG_INF("consumer behaviour tree: the game's task ran");
+            }
+            return runtime::ai::status::success;
+        }
+    };
+
+    /** @brief A tree of two nodes: a repeat, for ever, over @c consumer_count. */
+    std::shared_ptr<const alpha::behavior_tree> count_tree()
+    {
+        alpha::behavior_tree_node root;
+        root.type = alpha::behavior_node_type::repeat;
+        root.name = "root";
+        root.children = {1};
+        alpha::behavior_tree_node count;
+        count.type = alpha::behavior_node_type::task;
+        count.name = "count";
+        count.leaf = "consumer_count";
+        count.args["step"] = 1.0;
+        auto tree = std::make_shared<alpha::behavior_tree>();
+        tree->nodes = {std::move(root), std::move(count)};
+        return tree;
+    }
+
     /** @brief The "consumer_glow" material type: one colour parameter, its shader in the game's content. */
     rendering_engine::material_template_descriptor glow_descriptor()
     {
@@ -72,6 +114,9 @@ namespace
 REFLECT_TYPES()
 {
     registry.register_behavior<turn>("consumer_turn").field("angle", &turn::angle);
+    // Registered as the module's code loads: the engine drops it as a module library holding it unloads.
+    alpha::ai::register_task("consumer_count",
+                             [](const alpha::behavior_tree_node&) { return std::make_unique<count_task>(); });
 }
 
 GAME_MODULE(consumer_native)
@@ -86,6 +131,7 @@ GAME_MODULE(consumer_native)
     sphere.add_component(
         runtime::mesh_component{material, services.assets->get_or_create_mesh(assets::mesh_generators::sphere{})});
     runtime::add_behavior<turn>(sphere);
+    sphere.add_component(alpha::behavior_tree_component{count_tree()});
 
     rendering_engine::material_library& materials = services.renderer->materials();
     if (materials.register_template(glow_descriptor()) != nullptr)

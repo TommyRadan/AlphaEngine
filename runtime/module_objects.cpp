@@ -22,6 +22,7 @@
 #include <rendering_engine/renderer.hpp>
 #include <runtime/component.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -391,6 +392,23 @@ namespace runtime
                                            { check_object(owner, camera.get(), "camera"); });
             current.each<ui_element_component>([&](node& owner, ui_element_component& element)
                                                { check_object(owner, element.get(), "UI element"); });
+            // A tree's tasks made from the image's code are stopped and
+            // dropped, to be made again from the next build's registrations;
+            // one that cannot be (its tree is ticking) holds the image.
+            current.each<behavior_tree_component>(
+                [&](node& owner, behavior_tree_component& tree)
+                {
+                    ai::tree_instance* instance = tree.instance();
+                    if (instance == nullptr)
+                    {
+                        return;
+                    }
+                    instance->drop_tasks(owner, &services, in_image);
+                    if (instance->holds_code(in_image))
+                    {
+                        left.push_back("a task of the behaviour tree of node '" + label_of(owner) + "'");
+                    }
+                });
         }
         return left;
     }
