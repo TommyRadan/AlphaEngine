@@ -133,6 +133,61 @@
                     }
                 }
             ]
+        },
+        {
+            "id": 4,
+            "name": "lightmapped_crate",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [
+                    1.0,
+                    -2.6,
+                    0.0
+                ],
+                "rotation": [
+                    1,
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                ]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "guid": "460e43a16ab63b6888d58d93b58ada9f",
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "roughness": 0.8,
+                                "albedo_map": {
+                                    "guid": "565deb8baa92d732dc917b9885db32cb",
+                                    "path": "textures/crate.png"
+                                }
+                            }
+                        },
+                        "lightmap": {
+                            "guid": "8a76f729f48036e02df0a40c7f005393",
+                            "path": "lightmaps/crate.lightmap.ktx2"
+                        },
+                        "lightmap_scale_offset": [
+                            1.0,
+                            1.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            ]
         }
     ]
 }
