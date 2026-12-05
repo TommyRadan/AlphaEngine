@@ -47,9 +47,25 @@ namespace rendering_engine
         core::math::vec3 emissive{0.0f, 0.0f, 0.0f};
     };
 
+    /** @brief What @ref lightmap_baker::trace measures at each texel. */
+    enum class lightmap_trace_quantity : uint8_t
+    {
+        /** @brief The light arriving over the texel's hemisphere, cosine-weighted: irradiance over pi. */
+        irradiance,
+        /**
+         * @brief How far the surfaces around the texel's point lie in a lobe
+         *        about its normal: the mean distance and the mean squared
+         *        distance, no further than @ref lightmap_trace_options::reach
+         *        (an irradiance probe's visibility, assets/irradiance_volume.hpp).
+         */
+        distance,
+    };
+
     /** @brief How @ref lightmap_baker::trace traces. */
     struct lightmap_trace_options
     {
+        /** @brief What each texel's paths measure. */
+        lightmap_trace_quantity quantity{lightmap_trace_quantity::irradiance};
         /** @brief Paths traced per texel in all. */
         uint32_t samples{256};
         /** @brief Paths traced per texel in each pass, at most 64. */
@@ -68,6 +84,14 @@ namespace rendering_engine
          *        place of @ref sky; invalid for none.
          */
         gpu::texture sky_cube{};
+        /** @brief With @ref lightmap_trace_quantity::distance, the furthest distance a ray measures. */
+        float reach{1.0f};
+        /**
+         * @brief With @ref lightmap_trace_quantity::distance, the power of the
+         *        cosine its rays are spread by about the normal: the higher, the
+         *        narrower the lobe.
+         */
+        float lobe_power{50.0f};
     };
 
     /**
@@ -90,6 +114,8 @@ namespace rendering_engine
          * @brief The light arriving at each of @p texels (irradiance over pi,
          *        one per texel, in order) through @p triangles, lit by
          *        @p lights (ambient ones ignored: the sky stands for them), or
+         *        with @ref lightmap_trace_quantity::distance each one's mean
+         *        and mean squared distance to them (x and y, z 0), or
          *        @c std::nullopt with the reason in @p error when the device
          *        cannot bake or @p progress stopped it. Runs outside a frame.
          */
@@ -107,10 +133,12 @@ namespace rendering_engine
         gpu::device* m_device;
         gpu::shader_module m_trace_shader{};
         gpu::shader_module m_resolve_shader{};
+        gpu::shader_module m_distance_shader{};
         gpu::bind_group_layout m_trace_layout{};
         gpu::bind_group_layout m_resolve_layout{};
         gpu::pipeline m_trace_pipeline{};
         gpu::pipeline m_resolve_pipeline{};
+        gpu::pipeline m_distance_pipeline{};
         gpu::texture m_no_sky{};
     };
 } // namespace rendering_engine
