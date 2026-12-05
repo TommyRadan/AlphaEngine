@@ -101,6 +101,8 @@ namespace runtime::navigation
         /** @brief Where the agent is asked to go; valid with @ref has_destination. */
         core::math::vec3 destination{};
         bool has_destination{false};
+        /** @brief How many times a destination was set or the agent stopped. */
+        std::uint64_t destination_changes{0};
         /** @brief A destination asked for since the world last read it. */
         bool destination_dirty{false};
         /** @brief The settings changed since the world last read them. */

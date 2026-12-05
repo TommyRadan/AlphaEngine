@@ -127,6 +127,8 @@ namespace runtime::ai
         struct move_to_task final : task
         {
             core::math::vec3 heading{};
+            // The agent's destination count right after this task last sent it.
+            std::uint64_t sent{0};
             bool warned_key{false};
             bool warned_agent{false};
 
@@ -152,6 +154,7 @@ namespace runtime::ai
                 }
                 heading = *goal;
                 agent->set_destination(heading);
+                sent = agent->destination_changes();
                 return status::running;
             }
 
@@ -161,7 +164,7 @@ namespace runtime::ai
                 const std::optional<core::math::vec3> goal = context.board.get_position(context.arg_string("key"));
                 if (agent == nullptr || !goal.has_value())
                 {
-                    if (agent != nullptr)
+                    if (agent != nullptr && agent->destination_changes() == sent)
                     {
                         agent->stop();
                     }
@@ -172,14 +175,20 @@ namespace runtime::ai
                 {
                     heading = *goal;
                     agent->set_destination(heading);
+                    sent = agent->destination_changes();
                     return status::running;
                 }
                 return agent->arrived() ? status::success : status::running;
             }
 
+            // Stops the agent only while it still walks where this task
+            // sent it: a task that took over in the same tick (a selector
+            // switching branches) has sent it on by the time this one is
+            // stopped, even to the same place.
             void stop(task_context& context) override
             {
-                if (runtime::nav_agent_component* agent = context.owner.get_component<runtime::nav_agent_component>())
+                runtime::nav_agent_component* agent = context.owner.get_component<runtime::nav_agent_component>();
+                if (agent != nullptr && agent->destination_changes() == sent)
                 {
                     agent->stop();
                 }

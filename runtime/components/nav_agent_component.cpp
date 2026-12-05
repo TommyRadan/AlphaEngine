@@ -130,6 +130,7 @@ namespace runtime
     {
         m_state->destination = destination;
         m_state->has_destination = true;
+        ++m_state->destination_changes;
         m_state->destination_dirty = true;
         m_state->arrived = false;
     }
@@ -137,6 +138,7 @@ namespace runtime
     void nav_agent_component::stop()
     {
         m_state->has_destination = false;
+        ++m_state->destination_changes;
         m_state->destination_dirty = true;
         m_state->arrived = false;
     }
@@ -149,6 +151,11 @@ namespace runtime
     bool nav_agent_component::has_destination() const noexcept
     {
         return m_state->has_destination;
+    }
+
+    std::uint64_t nav_agent_component::destination_changes() const noexcept
+    {
+        return m_state->destination_changes;
     }
 
     bool nav_agent_component::arrived() const noexcept
