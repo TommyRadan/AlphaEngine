@@ -220,6 +220,26 @@ namespace rendering_engine
          */
         unsigned int decal_atlas_size{512};
 
+        /** @brief Bounds of @ref lightmap_page_size. */
+        static constexpr unsigned int min_lightmap_page_size = 64;
+        static constexpr unsigned int max_lightmap_page_size = 4096;
+
+        /**
+         * @brief The width and height, in texels, of a page of the lightmap array every drawn lightmap is uploaded
+         *        into (@c rendering_engine::baked_lighting), rounded down to a power of two: the largest lightmap the
+         *        renderer draws. Read once during rendering-engine init.
+         */
+        unsigned int lightmap_page_size{1024};
+
+        /** @brief Upper bound of @ref lightmap_pages. */
+        static constexpr unsigned int max_lightmap_pages = 64;
+
+        /**
+         * @brief The most lightmaps drawn at once, 1 to @ref max_lightmap_pages: the pages of the lightmap array,
+         *        created when a drawn mesh first names a lightmap. Read once during rendering-engine init.
+         */
+        unsigned int lightmap_pages{4};
+
         /** @brief Upper bound of @ref lod_error_pixels. */
         static constexpr float max_lod_error_pixels = 64.0f;
 

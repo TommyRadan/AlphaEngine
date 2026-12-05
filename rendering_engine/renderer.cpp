@@ -25,6 +25,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
 #include <rendering_engine/graphics_settings.hpp>
+#include <rendering_engine/lighting/baked_lighting.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/reflection_probe_atlas.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
@@ -292,6 +293,9 @@ void rendering_engine::renderer::init(const render_services& services)
     m_local_light_budget = std::max(graphics.local_light_budget, 1u);
     auto scene = std::make_unique<scene_pass>(
         device, services.jobs, &m_render_stats, parallel_draw_threshold, m_local_light_budget, graphics.gpu_culling);
+    // The lightmaps the meshes are drawn with, in pages of the configured
+    // size, at most the configured number of them.
+    m_baked_lighting = std::make_unique<baked_lighting>(device, graphics.lightmap_page_size, graphics.lightmap_pages);
     // A view draws at most the budget's decals, whose maps the atlas holds
     // in layers of the configured size.
     m_decals = std::make_unique<decal_state>(device, graphics.decal_atlas_size);
@@ -455,6 +459,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::grading_lut.name);
     m_passes.import_external(frame_resources::reflection_probes.name);
     m_passes.import_external(frame_resources::decal_atlas.name);
+    m_passes.import_external(frame_resources::baked_lighting.name);
     rebuild_pass_list();
 
 #if defined(ALPHAENGINE_TOOLS)
@@ -514,6 +519,7 @@ void rendering_engine::renderer::quit()
     m_primary_view = view_key{};
     m_passes.clear();
     m_reflection_probes.reset();
+    m_baked_lighting.reset();
     m_pass_list_changed = false;
     m_overlay = nullptr;
     m_frame_lights.clear();
@@ -664,7 +670,11 @@ void rendering_engine::renderer::render()
     const lod_view lod = make_lod_view(m_world.camera(m_world.active_camera()),
                                        static_cast<float>(m_target_height),
                                        m_services.graphics != nullptr ? m_services.graphics->lod_error_pixels : 0.0f);
-    m_mesh_draws.build(m_world, gpu, lod);
+    if (m_baked_lighting != nullptr)
+    {
+        m_baked_lighting->update(m_world);
+    }
+    m_mesh_draws.build(m_world, gpu, lod, m_baked_lighting.get());
     m_ui_draws.build(m_world, gpu);
 
     // Capture what every view of the frame shares once, so passes cannot
@@ -1025,6 +1035,12 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     if (m_decals->atlas.capacity() != 0)
     {
         store.publish(frame_resources::decal_atlas, m_decals->atlas.texture());
+    }
+    if (const baked_lighting_data baked =
+            m_baked_lighting != nullptr ? m_baked_lighting->data() : baked_lighting_data{};
+        baked.atlas.valid())
+    {
+        store.publish(frame_resources::baked_lighting, baked);
     }
 }
 

@@ -14,6 +14,7 @@
 #include <optional>
 #include <vector>
 
+#include <assets/lightmap.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
@@ -105,6 +106,12 @@ namespace rendering_engine
         // Whether the geometry's vertex format is checked against the
         // material's before anything is drawn (see @ref validate_vertex_format).
         bool check_format{true};
+
+        // The baked lightmap the mesh is drawn with, or null, and the scale
+        // (xy) and offset (zw) that place its geometry's lightmap UVs in it
+        // (lighting/baked_lighting.hpp).
+        std::shared_ptr<const assets::lightmap> lightmap;
+        core::math::vec4 lightmap_scale_offset{1.0f, 1.0f, 0.0f, 0.0f};
 
         // Labels the proxy in log lines.
         const char* name{"mesh"};

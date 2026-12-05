@@ -35,6 +35,7 @@
 
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
+#include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
@@ -55,12 +56,43 @@ namespace rendering_engine
         // The draw moved since the previous frame: its previous model
         // matrix or its previous palette differs from the current one.
         inline constexpr uint32_t moved = 1u << 1;
+        // The draw reads its diffuse ambient from a lightmap, which the
+        // record's lightmap fields place (lighting/baked_lighting.hpp).
+        inline constexpr uint32_t lightmapped = 1u << 2;
         // The bits from here up hold the slot of the draw's material in its
         // template's record table (material::record_slot), which a template
         // drawing by index reads its instance's record at.
         inline constexpr uint32_t material_shift = 8;
         inline constexpr uint32_t max_material_slot = (1u << (32 - material_shift)) - 1;
     } // namespace draw_data_flags
+
+    /**
+     * @brief Where a draw finds its baked lighting, as its draw record carries
+     *        it (lighting/baked_lighting.hpp).
+     */
+    struct baked_lighting_placement
+    {
+        /** @brief The page of the lightmap array the draw's lightmap is in. */
+        uint32_t page{0};
+        /** @brief The page's last mip level the lightmap fills; the draw samples no smaller one. */
+        uint32_t max_level{0};
+        /**
+         * @brief What the draw adds to its vertex index to find its lightmap
+         *        UV, in UVs, in the baked lighting data: where its geometry's
+         *        run starts, less the base vertex where the device's vertex
+         *        index includes it.
+         */
+        uint32_t uv_base{0};
+        /** @brief The lightmap UV's scale (xy) and offset (zw) onto the page, the proxy's own folded in. */
+        core::math::vec4 scale_offset{1.0f, 1.0f, 0.0f, 0.0f};
+        /**
+         * @brief The share of the page's side the lightmap fills, from its
+         *        corner: the draw keeps its samples inside that square.
+         */
+        float fill{1.0f};
+
+        friend bool operator==(const baked_lighting_placement&, const baked_lighting_placement&) = default;
+    };
 
     /**
      * @brief One draw's record in the draw-data buffer, in the std430
@@ -73,7 +105,8 @@ namespace rendering_engine
      * @ref joint_count matrices start; a draw without a previous palette
      * repeats its current one. @ref flags holds the @ref draw_data_flags
      * bits below @c material_shift and the draw's material slot above
-     * (@ref draw_material_slot). 208 bytes, a multiple of 16, so the array
+     * (@ref draw_material_slot); the lightmap fields place a lightmapped draw's
+     * lightmap. 240 bytes, a multiple of 16, so the array
      * has no padding between records.
      */
     struct gpu_draw_data
@@ -85,9 +118,19 @@ namespace rendering_engine
         uint32_t previous_first_joint{0};
         uint32_t joint_count{0};
         uint32_t flags{0};
+        // A lightmapped draw's lightmap UV scale (xy) and offset (zw) onto
+        // its page, its page and the last mip level the lightmap fills, what
+        // it adds to its vertex index to find its lightmap UV in the baked
+        // lighting data, and the share of the page the lightmap fills
+        // (@ref baked_lighting_placement).
+        core::math::vec4 lightmap_scale_offset{1.0f, 1.0f, 0.0f, 0.0f};
+        uint32_t lightmap_page{0};
+        uint32_t lightmap_max_level{0};
+        uint32_t lightmap_uv_base{0};
+        float lightmap_fill{1.0f};
     };
 
-    static_assert(sizeof(gpu_draw_data) == 208, "a draw record is three mat4s and a uvec4");
+    static_assert(sizeof(gpu_draw_data) == 240, "a draw record is three mat4s, a uvec4, a vec4 and a uvec4");
     static_assert(sizeof(gpu_draw_data) % 16 == 0, "draw records must pack in a std430 array");
 
     // std430 stride of one joint-palette entry: a column-major mat4.

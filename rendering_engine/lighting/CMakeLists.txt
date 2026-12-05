@@ -4,6 +4,8 @@
 target_sources(alpha_render PRIVATE
     ambient_light.cpp
     ambient_light.hpp
+    baked_lighting.cpp
+    baked_lighting.hpp
     directional_light.cpp
     directional_light.hpp
     environment_probe.cpp

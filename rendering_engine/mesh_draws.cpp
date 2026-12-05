@@ -9,6 +9,7 @@
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
+#include <rendering_engine/lighting/baked_lighting.hpp>
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
@@ -27,7 +28,28 @@ namespace
 
 namespace rendering_engine
 {
-    void mesh_draw_builder::build(render_world& world, gpu::device& device, const lod_view& lod)
+    namespace
+    {
+        // Points @p record at its lightmap, or marks it drawn without one.
+        void set_draw_lightmap(gpu_draw_data& record, const std::optional<baked_lighting_placement>& lightmap)
+        {
+            if (!lightmap.has_value())
+            {
+                return;
+            }
+            record.flags |= draw_data_flags::lightmapped;
+            record.lightmap_scale_offset = lightmap->scale_offset;
+            record.lightmap_page = lightmap->page;
+            record.lightmap_max_level = lightmap->max_level;
+            record.lightmap_uv_base = lightmap->uv_base;
+            record.lightmap_fill = lightmap->fill;
+        }
+    } // namespace
+
+    void mesh_draw_builder::build(render_world& world,
+                                  gpu::device& device,
+                                  const lod_view& lod,
+                                  const baked_lighting* baked_lighting)
     {
         const std::span<const mesh_proxy> proxies = world.meshes();
         m_scene_draws.clear();
@@ -89,14 +111,23 @@ namespace rendering_engine
             // class note); a skinned one only for a draw, below, since its
             // palettes go into this frame's joint buffer.
             const uint32_t slot = handle.index;
-            const bool rebuild = !resources.record_built || resources.record_stale || all_changed ||
+            // Where its lightmap is this frame; the record follows it when the
+            // baked lighting moved it (a page or a UV run taken again).
+            const std::optional<baked_lighting_placement> lightmap =
+                baked_lighting != nullptr ? baked_lighting->placement(proxy) : std::nullopt;
+            const bool changed = !resources.record_built || resources.record_stale || all_changed ||
                                  (m_records.at(slot).flags & draw_data_flags::moved) != 0;
-            draw.changed = rebuild;
+            const bool rebuild = changed || resources.lightmap != lightmap;
+            resources.lightmap = lightmap;
+            // A record rebuilt for its lightmap alone draws the same
+            // geometry, so what caches the draw (a shadow tile) keeps it.
+            draw.changed = changed;
             if (rebuild && !skinned)
             {
                 const core::math::mat4& previous_world = proxy.has_history ? proxy.previous_world : proxy.world;
                 gpu_draw_data record = make_draw_data(proxy.world, proxy.normal, previous_world);
                 set_draw_material_slot(record, material_slot);
+                set_draw_lightmap(record, lightmap);
                 m_records.write(slot, record);
                 resources.record_built = true;
                 resources.record_stale = false;

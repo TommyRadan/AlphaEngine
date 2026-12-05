@@ -29,6 +29,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/half_float_texture.hpp
     assets/image.hpp
     assets/ktx2_layout.hpp
+    assets/lightmap.hpp
     assets/mesh_data.hpp
     assets/mesh_generators.hpp
     assets/navmesh_build.hpp

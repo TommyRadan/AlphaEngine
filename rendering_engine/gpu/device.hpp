@@ -117,6 +117,12 @@ namespace rendering_engine::gpu
         // sampler tables a shader indexes, through
         // @c device::bindless_bind_group. Vulkan's descriptor indexing.
         bool bindless{false};
+        // A vertex stage's vertex index (SV_VertexID) of an indexed draw
+        // counts the draw's base vertex, as Vulkan's and Metal's do;
+        // Direct3D 12's is the index alone. A shader that indexes a buffer
+        // by it takes the difference into account (the baked lighting's
+        // lightmap UVs, lighting/baked_lighting.hpp).
+        bool vertex_index_includes_base_vertex{true};
     };
 
     // Numeric limits of the device, filled beside @ref device_features.

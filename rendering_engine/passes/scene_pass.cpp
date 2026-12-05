@@ -97,6 +97,11 @@ namespace rendering_engine
         constexpr uint32_t decals_binding = gpu::shader_bindings::decals;
         constexpr uint32_t decal_atlas_binding = gpu::shader_bindings::decal_atlas;
 
+        // The renderer's baked lighting: the lightmap pages and the data the
+        // lit materials' draws index (include/baked_lighting.hlsli).
+        constexpr uint32_t baked_lighting_atlas_binding = gpu::shader_bindings::baked_lighting_atlas;
+        constexpr uint32_t baked_lighting_data_binding = gpu::shader_bindings::baked_lighting_data;
+
         // The screen-space reflection pass's history; its settings ride in
         // the view_globals block.
         constexpr uint32_t reflection_history_binding = gpu::shader_bindings::screen_space_reflection_history;
@@ -167,6 +172,7 @@ namespace rendering_engine
         gpu::texture bound_ambient_occlusion{};
         reflection_probe_data bound_probes{};
         gpu::texture bound_decal_atlas{};
+        baked_lighting_data bound_baked{};
         light_cluster_data bound_clusters{};
         gpu::texture bound_reflection_history{};
 
@@ -239,6 +245,10 @@ namespace rendering_engine
         decal_atlas_entry.dimension = gpu::texture_dimension::d2_array;
         frame_layout_descriptor.entries.push_back(decal_atlas_entry);
         frame_layout_descriptor.entries.push_back({reflection_history_binding, gpu::binding_kind::texture});
+        gpu::bind_group_layout_entry lightmap_entry{baked_lighting_atlas_binding, gpu::binding_kind::texture};
+        lightmap_entry.dimension = gpu::texture_dimension::d2_array;
+        frame_layout_descriptor.entries.push_back(lightmap_entry);
+        frame_layout_descriptor.entries.push_back({baked_lighting_data_binding, gpu::binding_kind::storage_buffer});
         m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor);
 
         // What the tiles binding reads on a frame no local shadow pass
@@ -287,6 +297,26 @@ namespace rendering_engine
         gpu.write_texture(m_no_decal_atlas, no_decal.data(), no_decal.size());
         gpu.set_debug_name(m_no_decal_atlas, "scene no decal atlas");
 
+        // The baked lighting's stand-ins, never read: no draw record is
+        // lightmapped before the renderer publishes the pages and the data.
+        gpu::texture_descriptor no_lightmap_descriptor{};
+        no_lightmap_descriptor.dimension = gpu::texture_dimension::d2_array;
+        no_lightmap_descriptor.format = gpu::texture_format::rgba8_unorm;
+        no_lightmap_descriptor.width = 1;
+        no_lightmap_descriptor.height = 1;
+        no_lightmap_descriptor.array_layers = 1;
+        m_no_lightmaps = gpu.create_texture(no_lightmap_descriptor);
+        const std::array<uint8_t, 4> no_lightmap{0, 0, 0, 0};
+        gpu.write_texture(m_no_lightmaps, no_lightmap.data(), no_lightmap.size());
+        gpu.set_debug_name(m_no_lightmaps, "scene no lightmaps");
+        const std::array<float, 4> no_baked_data{};
+        gpu::buffer_descriptor no_baked_data_descriptor{};
+        no_baked_data_descriptor.size = sizeof(no_baked_data);
+        no_baked_data_descriptor.usage = gpu::buffer_usage_storage;
+        no_baked_data_descriptor.initial_data = no_baked_data.data();
+        m_no_baked_data = gpu.create_buffer(no_baked_data_descriptor);
+        gpu.set_debug_name(m_no_baked_data, "scene no baked lighting data");
+
         // A texel of no colour, bound while the view_globals block's
         // reflection settings trace nothing.
         gpu::texture_descriptor no_history_descriptor{};
@@ -327,6 +357,16 @@ namespace rendering_engine
             gpu.destroy(m_no_reflection_history);
             m_no_reflection_history = {};
         }
+        if (m_no_lightmaps.valid())
+        {
+            gpu.destroy(m_no_lightmaps);
+            m_no_lightmaps = {};
+        }
+        if (m_no_baked_data.valid())
+        {
+            gpu.destroy(m_no_baked_data);
+            m_no_baked_data = {};
+        }
         if (m_frame_layout.valid())
         {
             gpu.destroy(m_frame_layout);
@@ -346,7 +386,8 @@ namespace rendering_engine
                                               gpu::texture ambient_occlusion,
                                               const reflection_probe_data* reflection_probes,
                                               gpu::texture decal_atlas,
-                                              const screen_space_reflection_data* reflections)
+                                              const screen_space_reflection_data* reflections,
+                                              const baked_lighting_data* baked_lighting)
     {
         // The shadow maps (and the directional comparison sampler) this
         // pass binds are owned by the shadow passes and reach it through
@@ -367,7 +408,13 @@ namespace rendering_engine
         const gpu::texture decal_array = decal_atlas.valid() ? decal_atlas : m_no_decal_atlas;
         const gpu::texture reflection_history =
             reflections != nullptr && reflections->history.valid() ? reflections->history : m_no_reflection_history;
+        baked_lighting_data baked = baked_lighting != nullptr ? *baked_lighting : baked_lighting_data{};
+        if (!baked.atlas.valid() || !baked.data.valid())
+        {
+            baked = baked_lighting_data{m_no_lightmaps, m_no_baked_data};
+        }
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
+            baked.atlas == state.bound_baked.atlas && baked.data == state.bound_baked.data &&
             decal_array == state.bound_decal_atlas && clusters.decals == state.bound_clusters.decals &&
             reflection_history == state.bound_reflection_history && probes.probes == state.bound_probes.probes &&
             probes.atlas == state.bound_probes.atlas &&
@@ -496,6 +543,14 @@ namespace rendering_engine
         history_slot.texture_value = reflection_history;
         frame_bind_group_descriptor.entries.push_back(history_slot);
 
+        gpu::binding_value lightmap_slot{};
+        lightmap_slot.binding = baked_lighting_atlas_binding;
+        lightmap_slot.kind = gpu::binding_kind::texture;
+        lightmap_slot.texture_value = baked.atlas;
+        frame_bind_group_descriptor.entries.push_back(lightmap_slot);
+        frame_bind_group_descriptor.entries.push_back(
+            cluster_slot(baked_lighting_data_binding, gpu::binding_kind::storage_buffer, baked.data));
+
         state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
         state.bound_shadow_map = shadow_map;
@@ -505,6 +560,7 @@ namespace rendering_engine
         state.bound_ambient_occlusion = occlusion;
         state.bound_probes = probes;
         state.bound_decal_atlas = decal_array;
+        state.bound_baked = baked;
         state.bound_clusters = clusters;
         state.bound_reflection_history = reflection_history;
     }
@@ -647,7 +703,8 @@ namespace rendering_engine
                                  resources.get(frame_resources::ambient_occlusion),
                                  resources.find(frame_resources::reflection_probes),
                                  resources.get(frame_resources::decal_atlas),
-                                 resources.find(frame_resources::screen_space_reflections));
+                                 resources.find(frame_resources::screen_space_reflections),
+                                 resources.find(frame_resources::baked_lighting));
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
         m_pyramid = state.pyramid.get();

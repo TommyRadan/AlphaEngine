@@ -178,6 +178,9 @@ namespace rendering_engine::gpu::backend::d3d12
         m_features.depth_bias_clamp = true;
         m_features.independent_blend = true;
         m_features.compute_prefilter = true;
+        // SV_VertexID of an indexed draw is the index read, without
+        // BaseVertexLocation.
+        m_features.vertex_index_includes_base_vertex = false;
         m_features.debug_labels = true;
         UINT64 frequency = 0;
         if (m_queue && SUCCEEDED(m_queue->GetTimestampFrequency(&frequency)) && frequency != 0)
