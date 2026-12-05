@@ -15,6 +15,8 @@
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 
+#include <nlohmann/json.hpp>
+
 #include <xatlas.h>
 
 namespace assets
@@ -152,5 +154,45 @@ namespace assets
         }
         mesh.lightmap_uvs = std::move(uvs);
         return true;
+    }
+
+    std::optional<model_lightmap_settings> read_model_lightmap_settings(const nlohmann::json& settings,
+                                                                        std::string& error)
+    {
+        constexpr int64_t max_resolution = 16384;
+        const nlohmann::json enabled = settings.value("lightmap", nlohmann::json(false));
+        const nlohmann::json resolution = settings.value("lightmap_resolution", nlohmann::json(64));
+        if (!enabled.is_boolean() || !resolution.is_number_integer() || resolution.get<int64_t>() <= 0 ||
+            resolution.get<int64_t>() > max_resolution)
+        {
+            error = "\"lightmap\" is not true or false, or \"lightmap_resolution\" is not a whole number of texels "
+                    "from 1 to 16384";
+            return std::nullopt;
+        }
+        model_lightmap_settings read;
+        read.enabled = enabled.get<bool>();
+        read.unwrap.resolution = resolution.get<uint32_t>();
+        return read;
+    }
+
+    std::optional<std::size_t> complete_lightmap_uvs(std::vector<gltf_primitive>& primitives,
+                                                     const lightmap_uv_options& options,
+                                                     std::string& error)
+    {
+        std::size_t generated = 0;
+        for (gltf_primitive& primitive : primitives)
+        {
+            if (!primitive.geometry.lightmap_uvs.empty())
+            {
+                continue;
+            }
+            if (!generate_lightmap_uvs(primitive.geometry, options))
+            {
+                error = "could not generate the lightmap UVs of " + primitive.key;
+                return std::nullopt;
+            }
+            ++generated;
+        }
+        return generated;
     }
 } // namespace assets
