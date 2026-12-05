@@ -95,6 +95,7 @@ namespace rendering_engine
 
         asset->vertex_stride = data.vertex_stride;
         asset->format = format;
+        asset->lightmap_uvs = data.lightmap_uvs;
         asset->vertex_count = static_cast<uint32_t>(data.vertex_bytes.size() / data.vertex_stride);
 
         // Object-space bounds for frustum culling: trust the builder's box

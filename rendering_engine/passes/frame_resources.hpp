@@ -262,6 +262,22 @@ namespace rendering_engine
     };
 
     /**
+     * @brief The frame's baked lighting (see @c lighting/baked_lighting.hpp):
+     *        the lightmap pages and the data the lit materials read them
+     *        through.
+     */
+    struct baked_lighting_data
+    {
+        // The lightmap pages: a 2D array of RGBA16F, a lightmap per layer at
+        // its corner, with its levels.
+        gpu::texture atlas{};
+
+        // The bytes the draws index: every lightmapped geometry's lightmap
+        // UVs, two floats each.
+        gpu::buffer data{};
+    };
+
+    /**
      * @brief Records this frame's scene colour and depth into the view's
      *        reflection history, for the next frame's screen-space
      *        reflections to trace.
@@ -409,6 +425,11 @@ namespace rendering_engine
         // normal, surface), published by the renderer while a decal needs
         // it, drawn before any pass records; the scene pass binds it.
         inline constexpr resource_key<gpu::texture> decal_atlas{"decal_atlas"};
+
+        // The baked lighting's lightmap pages and data
+        // (lighting/baked_lighting.hpp), published by the renderer while a
+        // drawn mesh names a lightmap; the scene pass binds them.
+        inline constexpr resource_key<baked_lighting_data> baked_lighting{"baked_lighting"};
 
         // The shadow passes' maps and fits, which the scene pass binds and
         // uploads for the lit materials.

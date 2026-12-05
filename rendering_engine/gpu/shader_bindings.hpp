@@ -8,7 +8,14 @@
  * Every resource a scene pipeline can see has a binding number that is
  * unique across all of its descriptor sets, not just within one, so a
  * number names the same resource in every shader and set that declares
- * it. Vulkan itself only requires uniqueness within a set.
+ * it. Vulkan itself only requires uniqueness within a set, and Direct3D 12
+ * and Metal give each set a register space or argument buffer of its own.
+ * The exceptions are a pass's own sets that stand in for a scene set
+ * (the volumetric fog raymarch's set 1, where 1 and 24 name its own
+ * resources in place of the draw records and joint palettes) or that no
+ * scene set is bound beside (the light cluster kernel's, the culling and
+ * morph kernels', the lightmap bake's), whose numbers name their own
+ * resources.
  *
  * This header is the single owner of that table. The build generates
  * @c shaders/include/bindings.hlsli from it (see
@@ -81,6 +88,11 @@ namespace rendering_engine::gpu::shader_bindings
     // (include/per_draw.hlsli), the last of the sixteen every device has, so
     // a material's own varyings keep the ones below it.
     constexpr uint32_t material_slot_location = 15;
+
+    // Not a binding either: the varying location a lit material hands its
+    // baked lighting coordinates from the vertex to the fragment stage at
+    // (include/baked_lighting.hlsli), the one below the material slot's.
+    constexpr uint32_t baked_lighting_location = 14;
 
     // Set 0 as well: the local-light shadow tiles (a storage buffer, one
     // entry per tile) and the depth atlas they are rendered into, at 22 and

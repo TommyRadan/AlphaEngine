@@ -20,6 +20,7 @@
 #include "include/shadows.hlsli"
 #include "include/fog.hlsli"
 #include "include/ambient_occlusion.hlsli"
+#include "include/baked_lighting.hlsli"
 
 struct vertex_input
 {
@@ -27,6 +28,7 @@ struct vertex_input
     [[vk::location(1)]] float2 uv : TEXCOORD0;
     [[vk::location(2)]] float3 normal : NORMAL;
     uint instance : SV_InstanceID;
+    BAKED_LIGHTING_VERTEX_INPUT
 };
 
 struct vertex_output
@@ -39,6 +41,7 @@ struct vertex_output
     [[vk::location(1)]] float3 worldNormal : WORLD_NORMAL;
     [[vk::location(2)]] float2 texCoord : TEXCOORD0;
     [[vk::location(3)]] float3 cameraPosition : CAMERA_POSITION;
+    BAKED_LIGHTING_VARYING
 };
 
 // A constant buffer: float4 diffuseColor at 0, float4 specular (rgb
@@ -66,6 +69,7 @@ vertex_output vs_main(vertex_input input)
     output.texCoord = input.uv;
     output.cameraPosition = u_frame.cameraPosition.xyz;
     output.position = mul(u_frame.viewProjectionMatrix, world);
+    baked_lighting_vertex(draw, input, output);
     return output;
 }
 
@@ -82,9 +86,11 @@ float4 ps_main(vertex_output input) : SV_Target0
     float3 specularColor = u_material.specular.rgb;
     float shininess = max(u_material.specular.a, 1.0);
 
-    // The screen-space occlusion darkens the ambient term alone.
-    float3 result =
-        u_lights.ambient.rgb * diffuseAlbedo * scene_ambient_occlusion(input.position, input.worldPosition);
+    // The draw's lightmap, where it has one, stands in for the flat
+    // ambient; the screen-space occlusion darkens the ambient term alone.
+    float3 ambient =
+        scene_diffuse_irradiance(input.worldPosition, N, BAKED_LIGHTING_COORD(input), u_lights.ambient.rgb);
+    float3 result = ambient * diffuseAlbedo * scene_ambient_occlusion(input.position, input.worldPosition);
 
     for (int i = 0; i < u_lights.counts.x; ++i)
     {

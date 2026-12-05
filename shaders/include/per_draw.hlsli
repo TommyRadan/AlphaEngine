@@ -26,6 +26,11 @@
 //   (y) palettes start in the joint buffer and how many matrices each has
 //   (z); w holds the flags (renderables/draw_data.hpp, draw_data_flags) in
 //   its low bits and the draw's material slot above them.
+// - lightmapScaleOffset and lightmap place a lightmapped draw's lightmap
+//   (include/baked_lighting.hlsli): its UV's scale and offset onto its
+//   page, and the page (x), the last mip level the lightmap fills (y), what
+//   the draw adds to its vertex index to find its lightmap UV (z) and the
+//   share of the page the lightmap fills, as float bits (w).
 //
 // SKINNED declares skin_matrix(), which blends the four joints a vertex
 // names by its weights from the draw's current palette, and
@@ -43,6 +48,8 @@ struct DrawData
     float4x4 normalMatrix;
     float4x4 previousModelMatrix;
     uint4 joints;
+    float4 lightmapScaleOffset;
+    uint4 lightmap;
 };
 
 struct DrawIndex

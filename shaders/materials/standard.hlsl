@@ -51,6 +51,7 @@
 #include "include/fog.hlsli"
 #include "include/brdf.hlsli"
 #include "include/ambient_occlusion.hlsli"
+#include "include/baked_lighting.hlsli"
 #include "include/local_reflections.hlsli"
 #include "include/screen_space_reflections.hlsli"
 #ifdef AE_MATERIAL_BY_INDEX
@@ -83,6 +84,7 @@ struct vertex_input
     [[vk::location(10)]] float4 instanceTint : INSTANCE_TINT;
 #endif
     uint instance : SV_InstanceID;
+    BAKED_LIGHTING_VERTEX_INPUT
 };
 
 struct vertex_output
@@ -107,6 +109,7 @@ struct vertex_output
     // index to find itself.
     [[vk::location(BINDING_MATERIAL_SLOT_LOCATION)]] nointerpolation uint ae_material_slot : AE_MATERIAL_SLOT;
 #endif
+    BAKED_LIGHTING_VARYING
 };
 
 #ifdef INSTANCED
@@ -182,6 +185,7 @@ vertex_output vs_main(vertex_input input)
 #ifdef AE_MATERIAL_BY_INDEX
     output.ae_material_slot = draw_material_slot(draw);
 #endif
+    baked_lighting_vertex(draw, input, output);
     return output;
 }
 
@@ -319,13 +323,23 @@ float specular_aa_roughness(float3 N, float roughness)
 // Image-based ambient: diffuse irradiance plus prefiltered specular
 // weighted by the split-sum environment BRDF. The prefiltered cube
 // is the skybox mip chain, so perceptual roughness selects the LOD.
-float3 ibl_ambient(float3 worldPosition, float3 N, float3 V, float3 albedo, float metalness, float roughness, float3 F0)
+float3 ibl_ambient(float3 worldPosition,
+                   float3 N,
+                   float3 V,
+                   float3 albedo,
+                   float metalness,
+                   float roughness,
+                   float3 F0,
+                   float4 bakedCoord)
 {
     float nDotV = max(dot(N, V), 0.0);
     float3 F = fresnel_schlick_roughness(nDotV, F0, roughness);
     float3 kD = (1.0 - F) * (1.0 - metalness);
 
-    float3 irradiance = irradianceMap.Sample(irradianceMap_sampler, N).rgb;
+    // The draw's lightmap, where it has one, stands in for the
+    // environment's irradiance.
+    float3 irradiance = scene_diffuse_irradiance(
+        worldPosition, N, bakedCoord, irradianceMap.Sample(irradianceMap_sampler, N).rgb);
     float3 diffuse = irradiance * albedo;
 
     float3 R = reflect(-V, N);
@@ -486,14 +500,16 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     float3 ambient;
     if (u_material.iblParams.x > 0.5)
     {
-        ambient = ibl_ambient(input.worldPosition, N, V, albedo, metalness, roughness, F0);
+        ambient =
+            ibl_ambient(input.worldPosition, N, V, albedo, metalness, roughness, F0, BAKED_LIGHTING_COORD(input));
     }
     else
     {
         // Flat ambient fallback when no environment is attached;
         // pure metals reflect nothing without one, so the ambient
         // diffuse fades out as metalness rises.
-        ambient = u_lights.ambient.rgb * albedo * (1.0 - metalness);
+        ambient = scene_diffuse_irradiance(input.worldPosition, N, BAKED_LIGHTING_COORD(input), u_lights.ambient.rgb) *
+                  albedo * (1.0 - metalness);
     }
     // The material's own occlusion and the screen's both stand for what
     // hides the environment from the surface, so the stronger one applies
