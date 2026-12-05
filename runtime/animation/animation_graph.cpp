@@ -303,6 +303,69 @@ namespace runtime::animation
                 fail(where + " has the unknown interruption '" + name + "'");
             }
 
+            void read_root_motion(const json& entry)
+            {
+                const std::string where = "the graph's root_motion";
+                if (!entry.is_object())
+                {
+                    fail(where + " is not an object");
+                }
+                root_motion_settings& root = graph.root_motion;
+                root.joint = string_of(member(entry, "joint", where), where + "'s joint");
+                if (entry.contains("translation"))
+                {
+                    const std::string mode = string_of(entry["translation"], where + "'s translation");
+                    if (mode == "horizontal")
+                    {
+                        root.translation = root_translation::horizontal;
+                    }
+                    else if (mode == "all")
+                    {
+                        root.translation = root_translation::all;
+                    }
+                    else if (mode == "none")
+                    {
+                        root.translation = root_translation::none;
+                    }
+                    else
+                    {
+                        fail(where + " has the unknown translation '" + mode + "'");
+                    }
+                }
+                if (entry.contains("rotation"))
+                {
+                    const std::string mode = string_of(entry["rotation"], where + "'s rotation");
+                    if (mode == "yaw")
+                    {
+                        root.rotation = root_rotation::yaw;
+                    }
+                    else if (mode == "none")
+                    {
+                        root.rotation = root_rotation::none;
+                    }
+                    else
+                    {
+                        fail(where + " has the unknown rotation '" + mode + "'");
+                    }
+                }
+                if (entry.contains("up"))
+                {
+                    const json& up = entry["up"];
+                    if (!up.is_array() || up.size() != 3)
+                    {
+                        fail(where + "'s up is not [x, y, z]");
+                    }
+                    const core::math::vec3 axis{number_of(up[0], where + "'s up"),
+                                                number_of(up[1], where + "'s up"),
+                                                number_of(up[2], where + "'s up")};
+                    if (core::math::length(axis) <= 1e-6f)
+                    {
+                        fail(where + "'s up has no direction");
+                    }
+                    root.up = core::math::normalize(axis);
+                }
+            }
+
             void read_layer(const json& entry)
             {
                 graph_layer layer;
@@ -572,6 +635,10 @@ namespace runtime::animation
         try
         {
             in.read_parameters(document);
+            if (const auto root = document.find("root_motion"); root != document.end())
+            {
+                in.read_root_motion(*root);
+            }
             const json& layers = array_of(document, "layers", "the graph");
             if (layers.empty())
             {

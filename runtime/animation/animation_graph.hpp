@@ -198,6 +198,53 @@ namespace runtime::animation
         std::vector<joint_mask_entry> mask;
     };
 
+    /** @brief Which part of the root joint's movement root motion takes out of the pose. */
+    enum class root_translation : uint8_t
+    {
+        // None: the joint keeps all of its movement.
+        none,
+        // Across the plane square to root_motion_settings::up; the joint keeps its height.
+        horizontal,
+        // All of it.
+        all,
+    };
+
+    /** @brief Which part of the root joint's turning root motion takes out of the pose. */
+    enum class root_rotation : uint8_t
+    {
+        // None: the joint keeps all of its turning.
+        none,
+        // The turn about root_motion_settings::up.
+        yaw,
+    };
+
+    /**
+     * @brief Root motion: the movement of one joint (the hips, or a root
+     *        bone the clips move) that the graph takes out of the pose and
+     *        hands to whatever moves the character, so the character's
+     *        feet do not slide however fast its blended clips walk.
+     *
+     * Each step the graph measures how far the joint moved over the clips it
+     * played, through every blend, cross-fade and layer as the pose is
+     * blended (@ref graph_instance::root_motion), and holds the joint at its
+     * bind pose in what it takes out. Directions are in the joint's parent
+     * space (the skeleton's model space for a root joint).
+     */
+    struct root_motion_settings
+    {
+        // The joint's name; empty: no root motion.
+        std::string joint;
+        root_translation translation{root_translation::horizontal};
+        root_rotation rotation{root_rotation::yaw};
+        // The up axis in the joint's parent space: glTF's +Y by default.
+        core::math::vec3 up{0.0f, 1.0f, 0.0f};
+
+        bool enabled() const noexcept
+        {
+            return !joint.empty() && (translation != root_translation::none || rotation != root_rotation::none);
+        }
+    };
+
     /**
      * @brief An animation graph: immutable once built, shared (as a
      *        @c shared_ptr<const animation_graph>) by every character that
@@ -239,13 +286,19 @@ namespace runtime::animation
      * @c "not_equals", @c "true" or @c "false" (by default @c "true"), with
      * a @c "value" for the first four. An @c "interruption" is @c "none"
      * (the default), @c "source", @c "destination",
-     * @c "source_then_destination" or @c "destination_then_source".
+     * @c "source_then_destination" or @c "destination_then_source". An
+     * optional @c "root_motion" object (see @ref root_motion_settings) names
+     * its @c "joint" and may give @c "translation" (@c "horizontal", the
+     * default, @c "all" or @c "none"), @c "rotation" (@c "yaw", the
+     * default, or @c "none") and @c "up" (@c [x, y, z], by default
+     * @c [0, 1, 0]).
      */
     struct ALPHA_API animation_graph
     {
         std::vector<graph_parameter> parameters;
         std::vector<graph_motion> motions;
         std::vector<graph_layer> layers;
+        root_motion_settings root_motion;
 
         /** @brief The parameter named @p name, or @ref no_graph_index. */
         std::size_t find_parameter(std::string_view name) const noexcept;
