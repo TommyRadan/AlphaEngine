@@ -204,6 +204,10 @@ namespace assets
         {
             return "reflection_capture";
         }
+        if (ends_with(".lightmap.ktx2"))
+        {
+            return "lightmap";
+        }
         if (ends_with(".navmesh"))
         {
             return "navmesh";
@@ -259,7 +263,8 @@ namespace assets
         else if (importer == "model")
         {
             settings["scale"] = 1.0;
-            // Whether the cook gives the model's meshes lightmap UVs.
+            // Whether the model's meshes get lightmap UVs, from the cook and a
+            // tools build's loose import alike.
             settings["lightmap"] = false;
         }
         else if (importer == "audio")

@@ -27,6 +27,7 @@
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
+#include <assets/lightmap.hpp>
 #include <assets/lightmap_uv.hpp>
 #include <assets/mesh_optimize.hpp>
 #include <assets/reflection_capture.hpp>
@@ -339,6 +340,25 @@ namespace assets
             return bytes;
         }
 
+        // The baked lightmap at @p source, checked as it is read and shipped
+        // as it is; empty on failure.
+        std::vector<std::byte> cook_lightmap(const std::filesystem::path& source, const std::string& label)
+        {
+            std::vector<std::byte> bytes;
+            std::string error;
+            if (!core::os::read_file(source, bytes, &error))
+            {
+                LOG_ERR("cook: could not read %s: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            if (!decode_half_float_texture(bytes, error).has_value())
+            {
+                LOG_ERR("cook: %s is not a lightmap: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            return bytes;
+        }
+
         // Whether assets of @p importer can name other assets in their bytes.
         bool can_reference(const std::string& importer)
         {
@@ -578,7 +598,8 @@ namespace assets
             try
             {
                 if (record.importer == "texture" || record.importer == "model" || record.importer == "strings" ||
-                    record.importer == "reflection_capture" || (alpha::config::physics && record.importer == "navmesh"))
+                    record.importer == "reflection_capture" || record.importer == "lightmap" ||
+                    (alpha::config::physics && record.importer == "navmesh"))
                 {
                     std::vector<std::byte> bytes;
                     std::string_view extension;
@@ -611,6 +632,12 @@ namespace assets
                         bytes = cook_reflection_capture(file, label);
                         extension = ".probe.ktx2";
                         count = &report.reflection_captures;
+                    }
+                    else if (record.importer == "lightmap")
+                    {
+                        bytes = cook_lightmap(file, label);
+                        extension = ".lightmap.ktx2";
+                        count = &report.lightmaps;
                     }
                     else
                     {
@@ -699,7 +726,7 @@ namespace assets
             report.failed.emplace_back(asset_manifest_name);
         }
         LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes, "
-                "%zu reflection probe captures and %zu other assets "
+                "%zu reflection probe captures, %zu lightmaps and %zu other assets "
                 "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
                 report.models,
@@ -707,6 +734,7 @@ namespace assets
                 report.string_tables,
                 report.navmeshes,
                 report.reflection_captures,
+                report.lightmaps,
                 report.copied,
                 report.engine_assets.size(),
                 report.plugin_assets.size(),
