@@ -200,6 +200,10 @@ namespace assets
         {
             return "physics_material";
         }
+        if (ends_with(".btree.json"))
+        {
+            return "behavior_tree";
+        }
         if (ends_with(".probe.ktx2"))
         {
             return "reflection_capture";
