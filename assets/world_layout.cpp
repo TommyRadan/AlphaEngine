@@ -112,13 +112,16 @@ namespace assets
             const std::optional<double> budget = number_or(*streaming, "budget_ms", defaults.budget_ms);
             const std::optional<double> limit = number_or(*streaming, "max_loaded_cells", defaults.max_loaded_cells);
             const std::optional<double> hlod_distance = number_or(*streaming, "hlod_distance", defaults.hlod_distance);
+            const std::optional<double> hlod_limit =
+                number_or(*streaming, "max_loaded_hlods", defaults.max_loaded_hlods);
             constexpr double most = std::numeric_limits<std::uint32_t>::max();
             if (!margin || *margin < 0.0 || !budget || *budget < 0.0 || !limit || *limit < 1.0 || *limit > most ||
-                !hlod_distance || *hlod_distance < 0.0)
+                !hlod_distance || *hlod_distance < 0.0 || !hlod_limit || *hlod_limit < 1.0 || *hlod_limit > most)
             {
-                return fail("\"streaming\" holds a margin, budget or HLOD distance below 0, or a cell limit out of "
-                            "range");
+                return fail("\"streaming\" holds a margin, budget or HLOD distance below 0, or a cell or HLOD limit "
+                            "out of range");
             }
+            layout.streaming.max_loaded_hlods = static_cast<std::uint32_t>(*hlod_limit);
             layout.streaming.hlod_distance = static_cast<float>(*hlod_distance);
             layout.streaming.unload_margin = static_cast<float>(*margin);
             layout.streaming.budget_ms = static_cast<float>(*budget);
@@ -196,6 +199,7 @@ namespace assets
         if (layout.streaming.hlod_distance > 0.0f)
         {
             document["streaming"]["hlod_distance"] = layout.streaming.hlod_distance;
+            document["streaming"]["max_loaded_hlods"] = layout.streaming.max_loaded_hlods;
         }
         json cells = json::array();
         for (const world_cell& cell : layout.cells)

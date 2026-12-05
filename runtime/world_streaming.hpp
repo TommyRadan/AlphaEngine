@@ -49,11 +49,16 @@ namespace runtime
     /** @brief The name of @p state as a tool or a script reads it ("unloaded", ...). */
     ALPHA_API std::string_view to_string(cell_state state) noexcept;
 
-    /** @brief One cell's state, and how far it lies outside the nearest source's radius (0 or less: within it). */
+    /**
+     * @brief One cell's state, its HLOD's, and how far it lies outside the
+     *        nearest source's radius (0 or less: within it).
+     */
     struct cell_status
     {
         cell_state state{cell_state::unloaded};
         float gap{0.0f};
+        /** @brief Its HLOD scene's state; @c unloaded for a cell of a world that names none (an uncooked one). */
+        cell_state hlod{cell_state::unloaded};
     };
 
     /** @brief What the streamer did, for the statistics and the sample's checks. */
@@ -65,7 +70,9 @@ namespace runtime
         double peak_ms{0.0};
         std::uint32_t loaded{0};  ///< cells loaded now
         std::uint32_t pending{0}; ///< cells reading, parsing or ready now
+        std::uint32_t hlods{0};   ///< HLODs drawn now
         std::uint32_t peak_loaded{0};
+        std::uint32_t peak_hlods{0};     ///< the most HLODs drawn at once since the world loaded
         std::uint64_t cells_loaded{0};   ///< cells instantiated since the world loaded
         std::uint64_t cells_unloaded{0}; ///< cells unloaded since the world loaded
     };
@@ -93,14 +100,30 @@ namespace runtime
      *   and the world's @c unload_margin away from, the farthest first, and
      *   drops a pending one (its read cancelled, its parse discarded);
      * - instantiates parsed cells, nearest first, each as an additive scene
-     *   named @c "world:<cell>".
+     *   named @c "world:<cell>";
+     * - for a world the cook gave HLODs (a cell's @c hlod and the world's
+     *   @c hlod_distance, assets/hlod_build.hpp), loads a cell's HLOD scene
+     *   the same way, as @c "world:hlod:<cell>", while the cell is not
+     *   loaded and a source is within the HLOD distance of its box, and
+     *   unloads it once every source is past that distance and the margin.
+     *   While a cell is loaded but beyond every radius, its HLOD is read and
+     *   parsed ahead and left ready; the update that unloads the cell
+     *   instantiates it (a cell whose HLOD is still on its way waits to
+     *   unload), and the update a cell comes in unloads its HLOD, so the
+     *   distance never shows a hole and the two never draw together past
+     *   that update. HLODs count toward their own limit, the world's
+     *   @c max_loaded_hlods, rather than the cells': kept the same way,
+     *   nearest first, with the one kept farthest by the margin alone
+     *   evicted at it. An HLOD scene remembers no file, so a save game
+     *   leaves it out; an uncooked world names none and draws none.
      *
      * Both unloads and instantiations are budgeted: the first of each runs
      * every update, and more only while the update has spent less than the
-     * world's @c budget_ms; a cell waiting to unload counts toward the limit
-     * until it goes. While no streaming source exists at all (a player
-     * destroyed and respawned, say), the cells stay as they are rather than
-     * all unloading.
+     * world's @c budget_ms (the HLODs instantiate after the cells, and
+     * unload at once, being a node each); a cell waiting to unload counts
+     * toward the limit until it goes. While no streaming source exists at
+     * all (a player destroyed and respawned, say), the cells and their HLODs
+     * stay as they are rather than all unloading.
      *
      * That main-thread work runs in the @c "world_streaming" profiler zone,
      * and @ref stats reports its time. A cell scene's assets resolve through
@@ -141,8 +164,11 @@ namespace runtime
         /** @brief Each cell's state, in the layout's order; empty without a world. */
         std::span<const cell_status> cells() const noexcept;
 
-        /** @brief The name of the scene cell @p index loads as. */
+        /** @brief The name of the scene @p cell loads as. */
         static core::string_id scene_name(const assets::world_cell& cell);
+
+        /** @brief The name of the scene @p cell's HLOD loads as: @c "world:hlod:<cell>". */
+        static core::string_id hlod_scene_name(const assets::world_cell& cell);
 
         /** @brief Runs a frame of streaming (see the class notes). Not from inside a scene walk. */
         void update();
