@@ -165,6 +165,21 @@ namespace runtime::animation
         std::span<const graph_transition_event> transitions_taken() const noexcept;
 
         /**
+         * @brief The root motion the latest @ref advance measured, in the
+         *        root joint's parent space: how far the character moved
+         *        (@c translation) and turned (@c rotation) over the step, the
+         *        movement expressed in the frame the pose shows the joint in
+         *        (its bind pose's yaw), blended over every clip, cross-fade
+         *        and layer the way the pose is. Identity when the graph has
+         *        no root motion (@ref animation_graph::root_motion) or its
+         *        joint is not in the skeleton; a scale of 1 always.
+         */
+        const core::math::trs& root_motion() const noexcept;
+
+        /** @brief The joint root motion is taken from, or @ref no_joint. */
+        std::size_t root_motion_joint() const noexcept;
+
+        /**
          * @brief Writes the graph's pose into @p pose, resized to the
          *        skeleton's joints: the bind pose where no layer reaches.
          */
@@ -212,6 +227,19 @@ namespace runtime::animation
             float weight{0.0f};
         };
 
+        // A movement of the root joint over part of a step: translation in
+        // the frame of the joint's yaw where it starts, and the yaw turned.
+        struct root_delta
+        {
+            core::math::vec3 translation{0.0f, 0.0f, 0.0f};
+            core::math::quat rotation{};
+        };
+
+        core::math::trs root_local(const animation_clip& clip, float time) const;
+        root_delta clip_root_delta(std::size_t motion, float from, float to) const;
+        root_delta motion_root_delta(std::size_t motion, float from, float to) const;
+        root_delta segment_delta(const animation_clip& clip, float from_time, float to_time) const;
+        void measure_root_motion();
         float motion_length(std::size_t motion) const;
         bool motion_loops(std::size_t motion) const;
         void motion_weights(std::size_t motion, std::vector<float>& out) const;
@@ -233,6 +261,8 @@ namespace runtime::animation
         std::vector<float> m_parameters;
         std::vector<layer_state> m_layers;
         std::vector<graph_transition_event> m_taken;
+        std::size_t m_root_joint{no_joint};
+        core::math::trs m_root_motion{};
 
         // Scratch reused across evaluations.
         std::vector<clip_sample> m_samples;

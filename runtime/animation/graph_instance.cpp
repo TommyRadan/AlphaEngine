@@ -32,6 +32,22 @@ namespace runtime::animation
         {
             return value - std::floor(value);
         }
+
+        // The part of @p q that turns about @p axis (a unit vector): the
+        // projection of its vector part onto the axis, so that
+        // q == twist * (inverse(twist) * q) with the twist about the axis
+        // in the frame q rotates into.
+        math::quat twist_about(const math::quat& q, const math::vec3& axis)
+        {
+            const float along = q.x * axis.x + q.y * axis.y + q.z * axis.z;
+            const math::quat twist{q.w, axis.x * along, axis.y * along, axis.z * along};
+            const float length_squared = math::dot(twist, twist);
+            if (length_squared <= weight_epsilon)
+            {
+                return math::quat{};
+            }
+            return math::normalize(twist);
+        }
     } // namespace
 
     graph_instance::graph_instance(std::shared_ptr<const animation_graph> graph,
@@ -80,6 +96,15 @@ namespace runtime::animation
         }
 
         const std::size_t joint_count = m_skeleton ? m_skeleton->joint_count() : 0;
+        if (m_graph->root_motion.enabled())
+        {
+            m_root_joint = m_skeleton ? m_skeleton->find_joint(m_graph->root_motion.joint) : no_joint;
+            if (m_root_joint == no_joint)
+            {
+                LOG_WRN("animation graph: its root motion joint '%s' is not in the skeleton; it takes no root motion",
+                        m_graph->root_motion.joint.c_str());
+            }
+        }
         m_layers.resize(m_graph->layers.size());
         for (std::size_t l = 0; l < m_layers.size(); ++l)
         {
@@ -641,7 +666,16 @@ namespace runtime::animation
                 layer.transition = no_graph_index;
                 layer.source = no_graph_index;
             }
+        }
 
+        // Measured over the step the states just played, before a
+        // transition replaces any of them.
+        measure_root_motion();
+
+        for (std::size_t l = 0; l < m_layers.size(); ++l)
+        {
+            const graph_layer& source = m_graph->layers[l];
+            layer_state& layer = m_layers[l];
             const std::size_t current = layer.active.back().state;
             if (layer.transition == no_graph_index)
             {
@@ -681,6 +715,210 @@ namespace runtime::animation
     std::span<const graph_transition_event> graph_instance::transitions_taken() const noexcept
     {
         return m_taken;
+    }
+
+    const math::trs& graph_instance::root_motion() const noexcept
+    {
+        return m_root_motion;
+    }
+
+    std::size_t graph_instance::root_motion_joint() const noexcept
+    {
+        return m_root_joint;
+    }
+
+    math::trs graph_instance::root_local(const animation_clip& clip, float time) const
+    {
+        math::trs local = m_skeleton->joints()[m_root_joint].bind_pose;
+        for (const joint_track& track : clip.tracks())
+        {
+            if (track.joint != m_root_joint)
+            {
+                continue;
+            }
+            if (!track.translation.empty())
+            {
+                local.translation = track.translation.sample(time);
+            }
+            if (!track.rotation.empty())
+            {
+                local.rotation = track.rotation.sample(time);
+            }
+        }
+        return local;
+    }
+
+    graph_instance::root_delta
+    graph_instance::segment_delta(const animation_clip& clip, float from_time, float to_time) const
+    {
+        const root_motion_settings& settings = m_graph->root_motion;
+        const math::trs from = root_local(clip, from_time);
+        const math::trs to = root_local(clip, to_time);
+        root_delta delta;
+        math::vec3 moved = to.translation - from.translation;
+        if (settings.rotation == root_rotation::yaw)
+        {
+            const math::quat from_yaw = twist_about(from.rotation, settings.up);
+            const math::quat to_yaw = twist_about(to.rotation, settings.up);
+            delta.rotation = math::normalize(math::inverse(from_yaw) * to_yaw);
+            moved = math::inverse(from_yaw) * moved;
+        }
+        switch (settings.translation)
+        {
+        case root_translation::none:
+            moved = math::vec3{0.0f, 0.0f, 0.0f};
+            break;
+        case root_translation::horizontal:
+            moved -= settings.up * math::dot(moved, settings.up);
+            break;
+        case root_translation::all:
+            break;
+        }
+        delta.translation = moved;
+        return delta;
+    }
+
+    graph_instance::root_delta graph_instance::clip_root_delta(std::size_t motion, float from, float to) const
+    {
+        const graph_motion& m = m_graph->motions[motion];
+        const animation_clip* clip = m_motion_clips[motion];
+        const float duration = clip != nullptr ? clip->duration() : 0.0f;
+        if (duration <= 0.0f)
+        {
+            return {};
+        }
+        // The clip time a normalised phase (0..1 through one pass) samples.
+        const auto time_at = [&m, duration](float phase) { return (m.speed < 0.0f ? 1.0f - phase : phase) * duration; };
+        if (!m.loop)
+        {
+            return segment_delta(*clip, time_at(std::clamp(from, 0.0f, 1.0f)), time_at(std::clamp(to, 0.0f, 1.0f)));
+        }
+
+        // A loop: each pass that ends inside the step adds its movement to
+        // the loop's end, and the next carries on from the loop's start in
+        // the frame the previous one ended in.
+        constexpr int max_passes = 4;
+        const auto compose = [](const root_delta& first, const root_delta& second)
+        {
+            return root_delta{first.translation + first.rotation * second.translation,
+                              math::normalize(first.rotation * second.rotation)};
+        };
+        root_delta total;
+        float at = from;
+        for (int pass = 0; pass < max_passes && std::floor(at) < std::floor(to); ++pass)
+        {
+            total = compose(total, segment_delta(*clip, time_at(fraction(at)), time_at(1.0f)));
+            at = std::floor(at) + 1.0f;
+        }
+        return compose(total, segment_delta(*clip, time_at(fraction(at)), time_at(fraction(to))));
+    }
+
+    graph_instance::root_delta graph_instance::motion_root_delta(std::size_t motion, float from, float to) const
+    {
+        if (to < from)
+        {
+            // Played backwards: the movement forwards, undone.
+            const root_delta forward = motion_root_delta(motion, to, from);
+            const math::quat back = math::inverse(forward.rotation);
+            return root_delta{-(back * forward.translation), back};
+        }
+        const graph_motion& m = m_graph->motions[motion];
+        if (m.kind == motion_kind::clip)
+        {
+            return clip_root_delta(motion, from, to);
+        }
+        std::vector<float> weights;
+        motion_weights(motion, weights);
+        math::vec3 translation{0.0f, 0.0f, 0.0f};
+        math::quat rotation{0.0f, 0.0f, 0.0f, 0.0f};
+        for (std::size_t c = 0; c < m.children.size(); ++c)
+        {
+            if (weights[c] <= 0.0f)
+            {
+                continue;
+            }
+            const root_delta child = motion_root_delta(m.children[c].motion, from, to);
+            translation += child.translation * weights[c];
+            const math::quat turn = math::dot(rotation, child.rotation) < 0.0f ? -child.rotation : child.rotation;
+            rotation = rotation + turn * weights[c];
+        }
+        root_delta blended;
+        blended.translation = translation;
+        if (math::dot(rotation, rotation) > weight_epsilon)
+        {
+            blended.rotation = math::normalize(rotation);
+        }
+        return blended;
+    }
+
+    void graph_instance::measure_root_motion()
+    {
+        m_root_motion = math::trs{};
+        if (m_root_joint == no_joint)
+        {
+            return;
+        }
+        math::vec3 total_translation{0.0f, 0.0f, 0.0f};
+        math::quat total_rotation{};
+        for (std::size_t l = 0; l < m_layers.size(); ++l)
+        {
+            const layer_state& layer = m_layers[l];
+            const float factor =
+                layer.weight *
+                (layer.mask.empty() || m_root_joint >= layer.mask.size() ? 1.0f : layer.mask[m_root_joint]);
+            if (factor <= 0.0f || layer.active.empty())
+            {
+                continue;
+            }
+            // The layer's movement: its active states', by their share.
+            float total = 0.0f;
+            for (const active_state& active : layer.active)
+            {
+                total += active.weight;
+            }
+            const std::vector<graph_state>& states = m_graph->layers[l].states;
+            math::vec3 translation{0.0f, 0.0f, 0.0f};
+            math::quat rotation{0.0f, 0.0f, 0.0f, 0.0f};
+            for (const active_state& active : layer.active)
+            {
+                const float share =
+                    total > weight_epsilon ? active.weight / total : (&active == &layer.active.back() ? 1.0f : 0.0f);
+                if (share <= 0.0f)
+                {
+                    continue;
+                }
+                const root_delta delta =
+                    motion_root_delta(states[active.state].motion, active.previous_time, active.time);
+                translation += delta.translation * share;
+                const math::quat turn = math::dot(rotation, delta.rotation) < 0.0f ? -delta.rotation : delta.rotation;
+                rotation = rotation + turn * share;
+            }
+            const math::quat layer_rotation =
+                math::dot(rotation, rotation) > weight_epsilon ? math::normalize(rotation) : math::quat{};
+
+            if (m_graph->layers[l].blend == layer_blend::override_pose)
+            {
+                total_translation = math::lerp(total_translation, translation, std::min(factor, 1.0f));
+                total_rotation = math::slerp(total_rotation, layer_rotation, std::min(factor, 1.0f));
+            }
+            else
+            {
+                const math::quat scaled = math::slerp(math::quat{}, layer_rotation, factor);
+                total_translation += total_rotation * (translation * factor);
+                total_rotation = math::normalize(total_rotation * scaled);
+            }
+        }
+
+        // From the frame of the clips' yaw into the frame the pose shows the
+        // joint in: its bind pose's yaw.
+        const root_motion_settings& settings = m_graph->root_motion;
+        if (settings.rotation == root_rotation::yaw)
+        {
+            const math::quat bind_yaw = twist_about(m_skeleton->joints()[m_root_joint].bind_pose.rotation, settings.up);
+            total_translation = bind_yaw * total_translation;
+        }
+        m_root_motion.translation = total_translation;
+        m_root_motion.rotation = total_rotation;
     }
 
     void graph_instance::evaluate(std::vector<math::trs>& pose)
@@ -792,6 +1030,32 @@ namespace runtime::animation
                 pose[j].scale = math::vec3{scaled(pose[j].scale.x, bind.scale.x, local.scale.x),
                                            scaled(pose[j].scale.y, bind.scale.y, local.scale.y),
                                            scaled(pose[j].scale.z, bind.scale.z, local.scale.z)};
+            }
+        }
+
+        // Root motion moves the character instead of the joint: hold the
+        // joint at its bind pose in what root motion takes.
+        if (m_root_joint < count)
+        {
+            const root_motion_settings& settings = m_graph->root_motion;
+            const math::trs& bind = joints[m_root_joint].bind_pose;
+            math::trs& root = pose[m_root_joint];
+            const math::vec3 moved = root.translation - bind.translation;
+            switch (settings.translation)
+            {
+            case root_translation::none:
+                break;
+            case root_translation::horizontal:
+                root.translation = bind.translation + settings.up * math::dot(moved, settings.up);
+                break;
+            case root_translation::all:
+                root.translation = bind.translation;
+                break;
+            }
+            if (settings.rotation == root_rotation::yaw)
+            {
+                root.rotation = math::normalize(twist_about(bind.rotation, settings.up) *
+                                                math::inverse(twist_about(root.rotation, settings.up)) * root.rotation);
             }
         }
     }
