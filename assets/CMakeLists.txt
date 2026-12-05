@@ -45,6 +45,8 @@ target_sources(alpha_assets PRIVATE
     skin_bounds.hpp
     string_table.cpp
     string_table.hpp
+    world_layout.cpp
+    world_layout.hpp
     tangent.cpp
     tangent.hpp
     text_shaping.cpp
