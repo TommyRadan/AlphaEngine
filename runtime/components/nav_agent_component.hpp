@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include <core/export.hpp>
@@ -74,6 +75,13 @@ namespace runtime
         /** @brief The destination; meaningful with @ref has_destination. */
         core::math::vec3 destination() const noexcept;
         bool has_destination() const noexcept;
+        /**
+         * @brief Counts the calls to @ref set_destination and @ref stop: what
+         *        code that sent the agent somewhere compares with the count
+         *        it saw then, to tell whether something else has sent or
+         *        stopped it since (a behaviour tree's @c move_to).
+         */
+        std::uint64_t destination_changes() const noexcept;
         /** @brief Whether it reached its destination, within its radius. */
         bool arrived() const noexcept;
         /** @brief Its velocity at the last navigation update, in metres a second. */

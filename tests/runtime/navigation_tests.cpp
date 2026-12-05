@@ -492,3 +492,42 @@ TEST_CASE("navigation: a behaviour tree's move_to walks its agent to a blackboar
     brain->halt();
     CHECK_FALSE(agent->has_destination());
 }
+
+TEST_CASE("navigation: a move_to stopped as another takes over in the same tick leaves the other's destination")
+{
+    navigation_fixture fixture;
+    runtime::node& walker = fixture.scene().create_node(core::string_id{"walker"});
+    REQUIRE(walker.add_component(runtime::nav_agent_component{}) != nullptr);
+    // A selector that walks to "a" until "alert" is set, then to "b"; the
+    // two goals are the same place, as a guard's chase and its search of
+    // where it last saw a target that stands still are.
+    std::string error;
+    const std::optional<assets::behavior_tree> tree = assets::parse_behavior_tree(
+        R"({"format": "alphaengine.behavior_tree", "version": 1, "blackboard": {"a": [5, 0, 0], "b": [5, 0, 0]},
+            "root": {"type": "selector", "children": [
+                {"type": "reactive_sequence", "children": [
+                    {"type": "condition", "condition": "is_set", "args": {"key": "alert"}},
+                    {"type": "task", "task": "move_to", "args": {"key": "b"}}]},
+                {"type": "task", "task": "move_to", "args": {"key": "a"}}]}})",
+        "test",
+        &error);
+    REQUIRE_MESSAGE(tree.has_value(), error);
+    auto* brain =
+        walker.add_component(runtime::behavior_tree_component{std::make_shared<const assets::behavior_tree>(*tree)});
+    REQUIRE(brain != nullptr);
+    auto* agent = walker.get_component<runtime::nav_agent_component>();
+    runtime::tick_behavior_trees(fixture.scenes, k_step);
+    REQUIRE(agent->has_destination());
+
+    brain->board()->set("alert", true);
+    runtime::tick_behavior_trees(fixture.scenes, k_step);
+    CHECK(agent->has_destination());
+    CHECK(distance_2d(agent->destination(), math::vec3{5.0f, 0.0f, 0.0f}) < 1e-4f);
+
+    // Elsewhere: the agent walks to the new goal.
+    brain->board()->erase("alert");
+    brain->board()->set("a", math::vec3{-5.0f, 0.0f, 0.0f});
+    runtime::tick_behavior_trees(fixture.scenes, k_step);
+    CHECK(agent->has_destination());
+    CHECK(distance_2d(agent->destination(), math::vec3{-5.0f, 0.0f, 0.0f}) < 1e-4f);
+}
