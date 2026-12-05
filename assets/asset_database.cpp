@@ -216,6 +216,10 @@ namespace assets
         {
             return "animation_graph";
         }
+        if (ends_with(".world.json"))
+        {
+            return "world";
+        }
         struct claim
         {
             std::string_view extension;
