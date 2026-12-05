@@ -1072,6 +1072,45 @@ function localization.locales() end
 function localization.set_locale(locale) end
 
 -------------------------------------------------------------------------------
+-- The streamed world.
+-------------------------------------------------------------------------------
+
+---@class world_cell
+---@field name string the cell's name in the world file
+---@field scene string the name of the scene it loads as ("world:<name>")
+---@field state "unloaded"|"reading"|"parsing"|"ready"|"loaded"|"failed"
+---@field gap number how far it lies outside the nearest streaming source's radius (0 or less: within it)
+---@field min vec3 its box's lowest corner
+---@field max vec3 its box's highest corner
+
+---@class world_stats
+---@field ms number the main-thread milliseconds the streamer's last update took
+---@field peak_ms number the most an update took since the world loaded
+---@field loaded integer cells loaded now
+---@field pending integer cells reading, parsing or waiting to be instantiated now
+---@field peak_loaded integer the most cells loaded at once since the world loaded
+---@field cells_loaded integer cells instantiated since the world loaded
+---@field cells_unloaded integer cells unloaded since the world loaded
+
+world = {}
+--- Loads the world file a GUID or path names, in place of any world, at the next update; false (logged) when it
+--- cannot be read or parsed.
+---@param reference string
+---@return boolean
+function world.load(reference) end
+--- Unloads the world's cells and persistent level at the next update.
+function world.unload() end
+--- Whether a world is loaded or asked for.
+---@return boolean
+function world.loaded() end
+--- Every cell of the loaded world, in its order.
+---@return world_cell[]
+function world.cells() end
+--- What the streamer did.
+---@return world_stats
+function world.stats() end
+
+-------------------------------------------------------------------------------
 -- Navigation.
 -------------------------------------------------------------------------------
 

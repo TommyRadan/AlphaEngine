@@ -1329,7 +1329,7 @@ local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
-                       "assets", "materials", "log", "localization" }
+                       "assets", "materials", "log", "localization", "world" }
 
 function checker:on_start()
     local problems = {}
@@ -1337,7 +1337,7 @@ function checker:on_start()
                       physics = physics, audio = audio, events = events, scenes = scenes, saves = saves,
                       navigation = navigation, prefab = prefab, assets = assets, materials = materials, engine = engine,
                       render = render, log = log,
-                      localization = localization }
+                      localization = localization, world = world }
     local known = {}
     for _, entry in ipairs(declared_functions) do
         local owner, name = entry[1], entry[2]
