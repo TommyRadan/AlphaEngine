@@ -9,8 +9,15 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
 
+#include <nlohmann/json_fwd.hpp>
+
+#include <assets/gltf_importer.hpp>
 #include <assets/mesh_data.hpp>
 
 namespace assets
@@ -49,4 +56,37 @@ namespace assets
      * afterwards.
      */
     bool generate_lightmap_uvs(mesh_data& mesh, const lightmap_uv_options& options = {});
+
+    /** @brief What a model's meta asks of its lightmap UVs. */
+    struct model_lightmap_settings
+    {
+        /** @brief Whether the model's meshes get lightmap UVs (the meta's @c lightmap). */
+        bool enabled{false};
+        /** @brief How generated ones are laid out (the meta's @c lightmap_resolution, 64 by default). */
+        lightmap_uv_options unwrap{};
+    };
+
+    /**
+     * @brief The lightmap settings of a model's import @p settings (its
+     *        meta's @c settings object), or @c std::nullopt with the reason
+     *        in @p error when @c lightmap is not a boolean or
+     *        @c lightmap_resolution not a whole number from 1 to 16384.
+     */
+    std::optional<model_lightmap_settings> read_model_lightmap_settings(const nlohmann::json& settings,
+                                                                        std::string& error);
+
+    /**
+     * @brief Gives every primitive of @p primitives that has no lightmap UVs
+     *        generated ones (@ref generate_lightmap_uvs), as the cook and a
+     *        tools build's loose import of a model whose meta asks for them
+     *        both do, before anything reorders the vertices. Returns how many
+     *        it generated, or @c std::nullopt with the primitive named in
+     *        @p error when one cannot be unwrapped, the primitives before it
+     *        then holding UVs: the cook refuses the whole model and a loose
+     *        import drops every primitive's, so a model has lightmap UVs on
+     *        all its primitives or none.
+     */
+    std::optional<std::size_t> complete_lightmap_uvs(std::vector<gltf_primitive>& primitives,
+                                                     const lightmap_uv_options& options,
+                                                     std::string& error);
 } // namespace assets
