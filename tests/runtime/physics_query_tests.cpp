@@ -9,6 +9,7 @@
 
 #include <core/math/constants.hpp>
 #include <core/math/quat.hpp>
+#include <core/math/ray.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_world.hpp>
@@ -159,4 +160,31 @@ TEST_CASE("physics query: a world that is not up answers no shape cast")
     physics::world world;
     CHECK_FALSE(world.sphere_cast(k_start, 0.25f, k_along_x, 20.0f).has_value());
     CHECK(world.overlap_capsule(math::vec3{}, 0.25f, 1.0f, math::quat{}).empty());
+}
+
+TEST_CASE("physics query: a raycast passes through the bodies of the nodes it is told to ignore")
+{
+    query_fixture fixture;
+    const math::ray ray{k_start, k_along_x};
+    const std::optional<physics::raycast_hit> first = fixture.world.raycast(ray, 20.0f);
+    REQUIRE(first.has_value());
+    CHECK(first->node == fixture.boxes[0]);
+
+    // Ignoring the first box, the ray goes on to the second, which a ray starting inside the first reaches too.
+    const runtime::node* first_box[] = {fixture.boxes[0]};
+    const std::optional<physics::raycast_hit> second =
+        fixture.world.raycast(ray, 20.0f, false, physics::world::all_layers, first_box);
+    REQUIRE(second.has_value());
+    CHECK(second->node == fixture.boxes[1]);
+    CHECK(second->distance == doctest::Approx(7.5f).epsilon(0.01));
+    const math::ray from_inside{math::vec3{0.0f, 0.0f, 0.0f}, k_along_x};
+    const std::optional<physics::raycast_hit> out =
+        fixture.world.raycast(from_inside, 20.0f, false, physics::world::all_layers, first_box);
+    REQUIRE(out.has_value());
+    CHECK(out->node == fixture.boxes[1]);
+
+    // Both solid boxes ignored, and the trigger left out, nothing is hit; the mask still applies with an ignore list.
+    const runtime::node* both[] = {fixture.boxes[0], fixture.boxes[1]};
+    CHECK_FALSE(fixture.world.raycast(ray, 20.0f, false, physics::world::all_layers, both).has_value());
+    CHECK_FALSE(fixture.world.raycast(ray, 20.0f, false, 1u << 0, first_box).has_value());
 }

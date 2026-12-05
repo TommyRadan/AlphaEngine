@@ -3784,6 +3784,15 @@ namespace runtime::physics
                                               bool include_triggers,
                                               std::uint32_t layer_mask) const
     {
+        return raycast(ray, max_distance, include_triggers, layer_mask, {});
+    }
+
+    std::optional<raycast_hit> world::raycast(const core::math::ray& ray,
+                                              float max_distance,
+                                              bool include_triggers,
+                                              std::uint32_t layer_mask,
+                                              std::span<const runtime::node* const> ignore) const
+    {
         const impl& self = *m_impl;
         const float length = math::length(ray.direction);
         if (!self.initialized || !(max_distance > 0.0f) || !std::isfinite(max_distance) || !(length > 0.0f) ||
@@ -3794,8 +3803,37 @@ namespace runtime::physics
         const math::vec3 direction = ray.direction / length;
         const JPH::RRayCast cast{to_jolt_position(ray.origin), to_jolt(direction * max_distance)};
         JPH::RayCastResult result;
+        // Leaves out triggers unless asked for them, and the bodies of the nodes in ignore.
+        struct ray_body_filter final : JPH::BodyFilter
+        {
+            ray_body_filter(const impl& world, bool triggers, std::span<const runtime::node* const> nodes)
+                : m_world{world}, m_triggers{triggers}, m_ignore{nodes}
+            {
+            }
+
+            bool ShouldCollide(const JPH::BodyID& id) const override
+            {
+                if (m_ignore.empty())
+                {
+                    return true;
+                }
+                const runtime::node* owner = m_world.owner_of(raw_id(id));
+                return std::find(m_ignore.begin(), m_ignore.end(), owner) == m_ignore.end();
+            }
+
+            bool ShouldCollideLocked(const JPH::Body& body) const override
+            {
+                return m_triggers || !body.IsSensor();
+            }
+
+        private:
+            const impl& m_world;
+            bool m_triggers;
+            std::span<const runtime::node* const> m_ignore;
+        };
+
         const layer_mask_filter layer_filter{layer_mask};
-        const trigger_body_filter body_filter{include_triggers};
+        const ray_body_filter body_filter{self, include_triggers, ignore};
         if (!self.system->GetNarrowPhaseQuery().CastRay(
                 cast, result, JPH::BroadPhaseLayerFilter{}, layer_filter, body_filter))
         {
