@@ -543,7 +543,7 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 # The third-party libraries. Each is fetched from source with
 # FetchContent and pinned, under the FetchContent name its declaration
 # below gives (SDL3, glm, json, vma, d3d12ma, imgui, imguizmo,
-# JoltPhysics, ktx, meshoptimizer, harfbuzz, lua, sol2, doctest; dxc in
+# JoltPhysics, ktx, meshoptimizer, xatlas, harfbuzz, lua, sol2, doctest; dxc in
 # cmake/dxc.cmake, metal_cpp and spirv_cross in cmake/metal.cmake, ogg,
 # vorbis and opus in cmake/audio_codecs.cmake), and
 # declared SYSTEM, so its headers are system headers to the engine and to
@@ -558,7 +558,7 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 #     glm::glm-header-only,
 #     nlohmann_json::nlohmann_json, GPUOpen::VulkanMemoryAllocator,
 #     doctest::doctest, Ogg::ogg, Vorbis::vorbis, Vorbis::vorbisenc,
-#     Opus::opus; Jolt, ktx_read, meshoptimizer and harfbuzz as the
+#     Opus::opus; Jolt, ktx_read, meshoptimizer, xatlas and harfbuzz as the
 #     libraries' own builds name them);
 #   - FETCHCONTENT_SOURCE_DIR_<NAME> (the name upper-cased) points the
 #     engine's own declaration at a local checkout, for an offline build.
@@ -1050,6 +1050,26 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(meshoptimizer)
 set_property(DIRECTORY ${meshoptimizer_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
 target_link_libraries(alpha_assets PRIVATE meshoptimizer)
+
+# xatlas — the cook step's lightmap UV generation (assets/lightmap_uv.hpp):
+# it cuts a mesh into charts and packs them into one square. It has no
+# CMake project of its own (SOURCE_SUBDIR names a directory with no
+# CMakeLists.txt); its one implementation file is built here as a small
+# static library, outside the first-party warning settings, and linked
+# privately: only the assets module calls it. It has no release tags, so
+# it is pinned by commit.
+FetchContent_Declare(
+    xatlas
+    GIT_REPOSITORY https://github.com/jpcy/xatlas.git
+    GIT_TAG f700c7790aaa030e794b52ba7791a05c085faf0c
+    SOURCE_SUBDIR no-cmake
+    SYSTEM
+)
+FetchContent_MakeAvailable(xatlas)
+add_library(xatlas STATIC ${xatlas_SOURCE_DIR}/source/xatlas/xatlas.cpp)
+target_include_directories(xatlas SYSTEM PUBLIC $<BUILD_INTERFACE:${xatlas_SOURCE_DIR}/source/xatlas>)
+target_link_libraries(xatlas PRIVATE Threads::Threads)
+target_link_libraries(alpha_assets PRIVATE xatlas)
 
 # Ogg Vorbis and Opus — the audio codecs core/audio decodes and the cook
 # step encodes (see cmake/audio_codecs.cmake), only for the engine's audio.
