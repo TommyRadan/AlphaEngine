@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -660,4 +661,49 @@ TEST_CASE("audio: a playing voice takes a new distance curve")
     const float after = audio.pull(8)[0];
     // Linear at 25 of 1..50 is 25/49 of full gain; exponential at 25 is 1/25.
     CHECK(after / linear == doctest::Approx((1.0f / 25.0f) / (25.0f / 49.0f)));
+}
+
+TEST_CASE("audio: an occluded voice is turned down and muffled, eased over a few blocks")
+{
+    // A clip at the Nyquist frequency: left and right flip sign every frame, which a low-pass all but removes.
+    auto clip = std::make_shared<core::audio_clip>();
+    clip->frame_count = 48000;
+    clip->samples.resize(static_cast<std::size_t>(clip->frame_count) * k_channels);
+    for (std::size_t i = 0; i < clip->frame_count; ++i)
+    {
+        const float sign = i % 2 == 0 ? 1.0f : -1.0f;
+        clip->samples[i * 2 + 0] = 0.5f * sign;
+        clip->samples[i * 2 + 1] = 0.5f * sign;
+    }
+    const auto peak = [](const std::vector<float>& block)
+    {
+        float value = 0.0f;
+        for (const float sample : block)
+        {
+            value = std::max(value, std::abs(sample));
+        }
+        return value;
+    };
+
+    fixture audio;
+    const core::audio_voice_id voice = audio.mixer->play(params_for(clip, true));
+    // Open, the voice plays as it is.
+    CHECK(peak(audio.pull(core::audio::k_block_frames)) == doctest::Approx(0.5f));
+
+    // Only quieter: half the gain once eased, and no jump on the way.
+    audio.mixer->set_occlusion(voice, 0.5f, core::audio::k_open_cutoff);
+    const std::vector<float> easing = audio.pull(core::audio::k_block_frames);
+    CHECK(std::abs(easing[0]) > 0.49f);
+    audio.pull(24000); // ten time constants
+    CHECK(peak(audio.pull(core::audio::k_block_frames)) == doctest::Approx(0.25f).epsilon(0.01));
+
+    // Muffled: a low-pass at 500 Hz takes the Nyquist tone down by far more than the gain.
+    audio.mixer->set_occlusion(voice, 1.0f, 500.0f);
+    audio.pull(24000); // ten time constants
+    CHECK(peak(audio.pull(core::audio::k_block_frames)) < 0.05f);
+
+    // Open again, it comes back.
+    audio.mixer->set_occlusion(voice, 1.0f, core::audio::k_open_cutoff);
+    audio.pull(24000); // ten time constants
+    CHECK(peak(audio.pull(core::audio::k_block_frames)) == doctest::Approx(0.5f).epsilon(0.01));
 }

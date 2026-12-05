@@ -209,6 +209,16 @@ namespace core
         void set_attenuation(audio_voice_id id, const audio_attenuation& attenuation);
 
         /**
+         * @brief Muffles voice @p id, as a wall between it and the listener
+         *        does: scales it by @p gain (0 to 1) and low-passes it at
+         *        @p cutoff_hz (@ref k_open_cutoff or more leaves it open).
+         *        The mix eases both to the new values over
+         *        @ref k_occlusion_ease_seconds, so a change does not click; a
+         *        voice starts open.
+         */
+        void set_occlusion(audio_voice_id id, float gain, float cutoff_hz);
+
+        /**
          * @brief Sets the game time scale every voice plays at (see the class
          *        notes): 1 plays voices as they are, 0 pauses every one of
          *        them. A negative scale is taken as 0.
@@ -396,6 +406,10 @@ namespace core
         static constexpr std::size_t k_max_bus_effects = 4;
         /** @brief The frames the mix renders at a time; a bus's gain ramps across one. */
         static constexpr std::size_t k_block_frames = 256;
+        /** @brief The low-pass cutoff, in Hz, at and above which an occluded voice's filter is open. */
+        static constexpr float k_open_cutoff = 20000.0f;
+        /** @brief The time constant, in seconds, a voice's occlusion gain and cutoff ease to new values over. */
+        static constexpr float k_occlusion_ease_seconds = 0.05f;
 
     private:
         // --- Commands: the main thread's side of the hand-over ---------
@@ -410,6 +424,7 @@ namespace core
             set_pan,
             set_position,
             set_attenuation,
+            set_occlusion,
             set_time_scale,
             set_listener,
             set_voice_bus,
@@ -437,6 +452,8 @@ namespace core
             float pitch{1.0f};               // play, set_pitch
             float pan{0.0f};                 // play, set_pan
             audio_attenuation attenuation{}; // play, set_attenuation
+            float occlusion_gain{1.0f};      // set_occlusion
+            float occlusion_cutoff{0.0f};    // set_occlusion
             float time_scale{1.0f};          // set_time_scale
             audio_bus_id bus{0};             // play, set_voice_bus, add_bus, set_bus_volume, set_bus_muted
             audio_bus_id parent{0};          // add_bus
@@ -525,6 +542,32 @@ namespace core
             core::math::vec3 position{};
             audio_attenuation attenuation{};
             audio_bus_id bus{0};
+            // The occlusion the main thread asked for, the gain and cutoff
+            // (its natural log) the mix has eased to so far, and the low-pass
+            // filter's state per channel.
+            float occlusion_gain_target{1.0f};
+            float occlusion_cutoff_target{k_open_cutoff};
+            float occlusion_gain{1.0f};
+            float occlusion_log_cutoff{9.9034876f}; // ln(k_open_cutoff)
+            std::array<float, 2> filter_state{};
+            // This block's shaping: the gain ramps from one to the other
+            // across its frames, and the filter's coefficient (1: open).
+            float shaping_from{1.0f};
+            float shaping_to{1.0f};
+            float filter_coefficient{1.0f};
+            std::size_t shaping_frames{1};
+
+            // Low-passes and scales frame @p frame of this block's (@p left,
+            // @p right) of the voice by its occlusion.
+            void shape(float& left, float& right, std::size_t frame) noexcept
+            {
+                filter_state[0] += filter_coefficient * (left - filter_state[0]);
+                filter_state[1] += filter_coefficient * (right - filter_state[1]);
+                const float gain = shaping_from + (shaping_to - shaping_from) * static_cast<float>(frame + 1) /
+                                                      static_cast<float>(shaping_frames);
+                left = filter_state[0] * gain;
+                right = filter_state[1] * gain;
+            }
         };
 
         // One bus as the mix sees it: where it goes, its volume, the gain it
@@ -644,6 +687,8 @@ namespace core
                         float right_gain,
                         float* out,
                         std::size_t frame_count) noexcept;
+        // Eases voice @p v's occlusion by a block of @p frame_count frames and sets that block's shaping.
+        void ease_occlusion(voice& v, std::size_t frame_count) noexcept;
         // Ends voice @p v (slot @p index) and reports it to the main thread.
         void finish(voice& v, std::size_t index) noexcept;
 
