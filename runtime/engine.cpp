@@ -59,6 +59,9 @@
 #include <runtime/physics/physics_settings.hpp>
 #include <runtime/physics/physics_world.hpp>
 #endif
+#if ALPHA_WITH_AUDIO && ALPHA_WITH_PHYSICS
+#include <runtime/components/audio_occlusion.hpp>
+#endif
 #if ALPHA_WITH_SCRIPTING
 #include <runtime/scripting/script_host.hpp>
 #endif
@@ -848,6 +851,14 @@ namespace runtime
                 each_visited<audio_source_component>(
                     *scenes, [](node& owner, audio_source_component& source) { source.sync(owner); });
             });
+#if ALPHA_WITH_PHYSICS
+        add(stage::audio,
+            "audio_occlusion",
+            order::audio_occlusion,
+            always,
+            [this](const frame_time& frame)
+            { update_audio_occlusion(*scenes, *physics, *audio, static_cast<float>(frame.unscaled_delta)); });
+#endif
         add(stage::audio,
             "audio_sync",
             order::audio_sync,

@@ -38,6 +38,13 @@ if(ALPHAENGINE_WITH_AUDIO)
         audio_source_component.hpp
     )
 endif()
+# Audio occlusion casts its rays through the physics world.
+if(ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_world PRIVATE
+        audio_occlusion.cpp
+        audio_occlusion.hpp
+    )
+endif()
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_world PRIVATE
         character_controller_component.cpp

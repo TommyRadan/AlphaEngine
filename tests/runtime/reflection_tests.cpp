@@ -553,6 +553,26 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              settings.curve_points = {{0.0f, 1.0f}, {5.0f, 0.5f}, {20.0f, 0.0f}};
              n.add_component(runtime::audio_source_component{settings});
          }},
+        {"occluded audio source",
+         [](runtime::node& n)
+         {
+             runtime::audio_source_component::config settings;
+             settings.spatial = true;
+             settings.occlusion_gain_db = -18.0f;
+             settings.occlusion_cutoff = 600.0f;
+             settings.occlusion_radius = 0.5f;
+             settings.occlusion_layers = 0x0fu;
+             settings.occlusion_time = 0.25f;
+             n.add_component(runtime::audio_source_component{settings});
+         }},
+        {"unoccluded audio source",
+         [](runtime::node& n)
+         {
+             runtime::audio_source_component::config settings;
+             settings.spatial = true;
+             settings.occlusion = false;
+             n.add_component(runtime::audio_source_component{settings});
+         }},
         {"audio listener", [](runtime::node& n) { n.add_component(runtime::audio_listener_component{}); }},
     };
 

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,6 +27,21 @@ namespace core
 namespace runtime
 {
     struct node;
+
+    /** @brief The gain and low-pass cutoff an occlusion gives a voice (@c core::audio::set_occlusion). */
+    struct occlusion_shaping
+    {
+        float gain{1.0f};
+        float cutoff{20000.0f};
+    };
+
+    /**
+     * @brief The shaping of a voice @p amount occluded (0 to 1), when fully
+     *        occluded it is @p gain_db quieter and low-passed at @p cutoff:
+     *        the gain falls evenly in decibels and the cutoff evenly in
+     *        octaves from open as the amount grows.
+     */
+    ALPHA_API occlusion_shaping shape_occlusion(float amount, float gain_db, float cutoff) noexcept;
 
     /**
      * @brief Gives a node a sound source: a clip plus how it plays.
@@ -65,6 +81,15 @@ namespace runtime
             // the falloff's shape (core::audio_attenuation)
             core::audio_distance_curve curve{core::audio_distance_curve::linear};
             std::vector<core::audio_curve_point> curve_points; // a custom curve's, by distance
+
+            // Occlusion (runtime/components/audio_occlusion.hpp), in a build with physics: how far the bodies
+            // between the listener and a spatial source muffle it.
+            bool occlusion{true};                        // whether bodies in the way muffle the source
+            float occlusion_gain_db{-12.0f};             // the gain when fully occluded, in decibels (0 or less)
+            float occlusion_cutoff{800.0f};              // the low-pass cutoff when fully occluded, in Hz
+            float occlusion_radius{0.3f};                // how far off the source the four outer rays aim, in metres
+            std::uint32_t occlusion_layers{0xffffffffu}; // the collision layers whose bodies occlude
+            float occlusion_time{0.15f};                 // seconds to ease most of the way to a new occlusion
 
             std::string bus{"master"}; // the mixer bus the source plays into, by name (core::audio::find_bus)
         };
@@ -175,6 +200,31 @@ namespace runtime
         /** @brief The distance attenuation a voice of this source plays with, as the mixer takes it. */
         core::audio_attenuation attenuation() const;
 
+        /** @brief Changes how the source is occluded (the @c occlusion fields of @ref config); takes effect next frame.
+         */
+        void set_occlusion(
+            bool enabled, float gain_db, float cutoff, float radius, std::uint32_t layers, float ease_seconds) noexcept;
+
+        /**
+         * @brief Eases the source's occlusion towards @p target (0: open, 1:
+         *        every ray blocked) by @p delta_seconds and hands the gain
+         *        and cutoff it gives to the playing voice. Run by the engine's
+         *        audio stage (@c runtime::update_audio_occlusion).
+         */
+        void apply_occlusion(float target, float delta_seconds);
+
+        /** @brief How occluded the source is now, 0 (open) to 1, as the last @ref apply_occlusion eased it. */
+        float occlusion_amount() const noexcept
+        {
+            return m_occlusion;
+        }
+
+        /** @brief The node position the last @ref sync took, which a spatial voice plays at. */
+        const core::math::vec3& position() const noexcept
+        {
+            return m_position;
+        }
+
         /** @brief Every setting at once, as the component was built with it and changed since. */
         const config& configuration() const noexcept
         {
@@ -188,5 +238,8 @@ namespace runtime
         core::audio* m_audio{nullptr};
         core::audio_voice_id m_voice;
         core::math::vec3 m_position;
+        // The occlusion eased to so far, and the one last handed to the voice (-1 for none yet).
+        float m_occlusion{0.0f};
+        float m_posted_occlusion{-1.0f};
     };
 } // namespace runtime
