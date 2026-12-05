@@ -3,7 +3,7 @@
     "version": 1,
     "name": "Consumer native game",
     "startup_scene": "scenes/main.scene.json",
-    "modules": ["consumer_native", "consumer_greeter"],
+    "modules": ["consumer_native", "consumer_greeter", "consumer_material_graph"],
     "settings": {
         "consumer_greeter": { "message": "hello from the native game's project" },
         "post": { "ambient_occlusion": true, "screen_space_reflections": true },
