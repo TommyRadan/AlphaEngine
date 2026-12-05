@@ -1080,6 +1080,7 @@ function localization.set_locale(locale) end
 ---@field name string the cell's name in the world file
 ---@field scene string the name of the scene it loads as ("world:<name>")
 ---@field state "unloaded"|"reading"|"parsing"|"ready"|"loaded"|"failed"
+---@field hlod "unloaded"|"reading"|"parsing"|"ready"|"loaded"|"failed" its HLOD's state ("loaded": drawn)
 ---@field gap number how far it lies outside the nearest streaming source's radius (0 or less: within it)
 ---@field min vec3 its box's lowest corner
 ---@field max vec3 its box's highest corner
@@ -1089,6 +1090,8 @@ function localization.set_locale(locale) end
 ---@field peak_ms number the most an update took since the world loaded
 ---@field loaded integer cells loaded now
 ---@field pending integer cells reading, parsing or waiting to be instantiated now
+---@field hlods integer HLODs drawn now
+---@field peak_hlods integer the most HLODs drawn at once since the world loaded
 ---@field peak_loaded integer the most cells loaded at once since the world loaded
 ---@field cells_loaded integer cells instantiated since the world loaded
 ---@field cells_unloaded integer cells unloaded since the world loaded

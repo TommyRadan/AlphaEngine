@@ -25,8 +25,8 @@ the draw, those compiled while a frame recorded, and the last frame that
 compiled one) and the device memory of the last frame (render targets
 and the transient heaps they share, every other texture, mesh buffers and
 other buffers), the texture streamer's largest resident bytes against
-its budget, and the streamed world's most cells loaded and its longest
-frame of main-thread work.
+its budget, and the streamed world's most cells loaded and HLODs drawn
+and its longest frame of main-thread work.
 
 dir: compares every *.png and *.jsonl the two directories share.
 
@@ -250,7 +250,8 @@ def compare_stats(a_path, b_path):
             return "no streamed world"
         peak_ms = max(w.get("ms", 0.0) for w in lines)
         peak_loaded = max(w.get("loaded", 0) for w in lines)
-        return f"at most {peak_loaded} cells loaded, at most {peak_ms:.3f} ms a frame"
+        peak_hlods = max(w.get("hlods", 0) for w in lines)
+        return f"at most {peak_loaded} cells loaded and {peak_hlods} HLODs drawn, at most {peak_ms:.3f} ms a frame"
 
     print(f"       world streaming    A {world(a)}   B {world(b)}")
     return ok
