@@ -13,7 +13,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +41,22 @@ namespace runtime
 
     /** @brief "No clip" / "no state" for the lookups below. */
     inline constexpr std::size_t no_clip = static_cast<std::size_t>(-1);
+
+    /** @brief Where a ray down through the world met the ground: the world-space point and normal. */
+    struct ground_hit
+    {
+        core::math::vec3 point{0.0f, 0.0f, 0.0f};
+        core::math::vec3 normal{0.0f, 0.0f, 1.0f};
+    };
+
+    /**
+     * @brief Casts a ray from @c origin along the unit @c direction for
+     *        @c distance metres against the collision layers @c layer_mask
+     *        names, and gives where it met the ground; what foot placement
+     *        asks the physics world (@ref animator_component::prepare_ik).
+     */
+    using ground_query = std::function<std::optional<ground_hit>(
+        const core::math::vec3& origin, const core::math::vec3& direction, float distance, std::uint32_t layer_mask)>;
 
     /** @brief Where an animator puts the root motion its graph measures. */
     enum class root_motion_mode : uint8_t
@@ -242,6 +260,35 @@ namespace runtime
         /** @brief Stops handing root motion to a target. */
         void clear_root_motion_target();
 
+        /**
+         * @brief Aims the graph's IK solver @p name (@ref animation::ik_setting)
+         *        at the world-space @p position, reached by @p weight (0..1);
+         *        false without a graph or such a solver. Kept until changed.
+         */
+        bool set_ik_target(std::string_view name, const core::math::vec3& position, float weight = 1.0f);
+
+        /** @brief Aims IK solver @p name at @p target's position, followed every step. */
+        bool set_ik_target(std::string_view name, node& target, float weight = 1.0f);
+
+        /** @brief Turns IK solver @p name off (a foot-placement solver goes back to the ground). */
+        bool clear_ik_target(std::string_view name);
+
+        /**
+         * @brief Hands the graph its IK targets for the coming step, in the
+         *        skeleton's model space: the world positions and nodes set
+         *        with @ref set_ik_target, and for each two-bone solver that
+         *        stands on the ground (@ref animation::ik_ground) and has no
+         *        target of its own, the ground @p query finds under its tip,
+         *        with the pelvis lowered for the lowest foot
+         *        (@ref animation::foot_placement_settings), each eased over
+         *        @p delta_seconds. The skeleton's model space meets the world
+         *        through the node its root is bound to (@ref bind_node): its
+         *        parent's world matrix and the pre-rotation it is bound with.
+         *        Main thread only: run by @ref advance_animators before the
+         *        animators advance, with the physics world's ray casts.
+         */
+        void prepare_ik(const ground_query& query, double delta_seconds);
+
         /** @brief The root motion target's mode; @ref root_motion_mode::none without one. */
         root_motion_mode root_motion_target_mode() const noexcept;
 
@@ -365,8 +412,11 @@ namespace runtime
 
     /**
      * @brief Advances every animator the latest walk of each of @p scenes'
-     *        scenes reached by @p delta_seconds, on @p jobs, one animator
-     *        per job (inline without a pool), then, back on the calling
+     *        scenes reached by @p delta_seconds, after handing each its IK
+     *        targets on the calling thread
+     *        (@ref animator_component::prepare_ik, the ground found through
+     *        the scene's physics world), on @p jobs, one animator per job
+     *        (inline without a pool), then, back on the calling
      *        thread and in walk order, applies each one's root motion
      *        (@ref animator_component::apply_root_motion) and emits each
      *        transition their graphs took as an

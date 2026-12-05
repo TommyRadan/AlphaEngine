@@ -256,3 +256,99 @@ TEST_CASE("ik: the solvers and foot placement read from the data form, and a mal
         refused(R"({ "name": "a", "type": "look_at", "joint": "j" }, { "name": "a", "type": "look_at", "joint": "j" })")
             .find("twice") != std::string::npos);
 }
+
+TEST_CASE("ik: foot placement stands a foot on the ground under it and lowers the pelvis for a step down")
+{
+    runtime::scene scene;
+    scene.init();
+    runtime::node& character = scene.create_node(core::string_id{"character"});
+    runtime::node& hips = scene.create_node(core::string_id{"hips"}, &character);
+    runtime::animator_component animator{make_leg(), stand()};
+    animator.bind_node(pelvis, hips);
+    REQUIRE(animator.set_graph(leg_graph(true)));
+
+    const auto rig = make_leg();
+    float ground_height = -0.2f;
+    math::vec3 ground_normal{0.0f, 1.0f, 0.0f};
+    std::optional<math::vec3> asked_origin;
+    const runtime::ground_query ground = [&](const math::vec3& origin,
+                                             const math::vec3& direction,
+                                             float distance,
+                                             std::uint32_t) -> std::optional<runtime::ground_hit>
+    {
+        asked_origin = origin;
+        const float travel = origin.y - ground_height;
+        if (direction.y >= 0.0f || travel > distance)
+        {
+            return std::nullopt;
+        }
+        return runtime::ground_hit{math::vec3{origin.x, ground_height, origin.z}, ground_normal};
+    };
+
+    // A step down: the foot follows the ground and the pelvis comes down to let it.
+    animator.prepare_ik(ground, 1.0 / 60.0);
+    REQUIRE(asked_origin.has_value());
+    check_vec(*asked_origin, math::vec3{0.0f, 0.5f, 0.0f});
+    animator.advance(1.0 / 60.0);
+    std::vector<math::trs> pose;
+    animator.graph()->evaluate(pose);
+    check_vec(position(*rig, pose, foot), math::vec3{0.0f, -0.2f, 0.0f}, 1e-2);
+    check_vec(animator.graph()->pelvis_offset(), math::vec3{0.0f, -0.2f, 0.0f});
+
+    // A step up: the foot rises, the pelvis stays.
+    ground_height = 0.1f;
+    animator.prepare_ik(ground, 1.0 / 60.0);
+    animator.graph()->evaluate(pose);
+    check_vec(position(*rig, pose, foot), math::vec3{0.0f, 0.1f, 0.0f}, 1e-2);
+    check_vec(animator.graph()->pelvis_offset(), math::vec3{0.0f, 0.0f, 0.0f});
+
+    // A slope: the foot lies along it.
+    ground_height = 0.0f;
+    ground_normal = math::normalize(math::vec3{0.0f, 1.0f, 0.5f});
+    animator.prepare_ik(ground, 1.0 / 60.0);
+    animator.graph()->evaluate(pose);
+    std::vector<math::trs> model;
+    runtime::animation::model_pose(*rig, pose, model);
+    check_vec(model[foot].rotation * math::vec3{0.0f, 1.0f, 0.0f}, ground_normal, 1e-2);
+
+    // Nothing under the foot: it eases back to its animated place.
+    ground_height = -5.0f;
+    animator.prepare_ik(ground, 1.0 / 60.0);
+    animator.graph()->evaluate(pose);
+    check_vec(position(*rig, pose, foot), math::vec3{0.0f, 0.0f, 0.0f}, 1e-2);
+    scene.quit();
+}
+
+TEST_CASE("ik: an animator aims a solver at a world position or a node through the skeleton's place in the world")
+{
+    runtime::scene scene;
+    scene.init();
+    runtime::node& character = scene.create_node(core::string_id{"character"});
+    character.transform.set_trs(math::trs{.translation = math::vec3{5.0f, 0.0f, 0.0f}});
+    runtime::node& hips = scene.create_node(core::string_id{"hips"}, &character);
+    runtime::node& goal = scene.create_node(core::string_id{"goal"});
+    goal.transform.set_trs(math::trs{.translation = math::vec3{5.0f, 0.4f, 0.1f}});
+
+    runtime::animator_component animator{make_leg(), stand()};
+    animator.bind_node(pelvis, hips);
+    REQUIRE(animator.set_graph(leg_graph(false)));
+    CHECK_FALSE(animator.set_ik_target("hand", math::vec3{0.0f, 0.0f, 0.0f}));
+
+    const auto rig = make_leg();
+    std::vector<math::trs> pose;
+    REQUIRE(animator.set_ik_target("foot", math::vec3{5.0f, 0.3f, 0.2f}));
+    animator.prepare_ik({}, 1.0 / 60.0);
+    animator.graph()->evaluate(pose);
+    check_vec(position(*rig, pose, foot), math::vec3{0.0f, 0.3f, 0.2f});
+
+    REQUIRE(animator.set_ik_target("foot", goal));
+    animator.prepare_ik({}, 1.0 / 60.0);
+    animator.graph()->evaluate(pose);
+    check_vec(position(*rig, pose, foot), math::vec3{0.0f, 0.4f, 0.1f});
+
+    REQUIRE(animator.clear_ik_target("foot"));
+    animator.prepare_ik({}, 1.0 / 60.0);
+    animator.graph()->evaluate(pose);
+    check_vec(position(*rig, pose, foot), math::vec3{0.0f, 0.0f, 0.0f});
+    scene.quit();
+}
