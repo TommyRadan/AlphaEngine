@@ -654,6 +654,21 @@ namespace core
         }
     }
 
+    void audio::set_occlusion(audio_voice_id id, float gain, float cutoff_hz)
+    {
+        if (resolve(id) != nullptr)
+        {
+            command change;
+            change.kind = command_kind::set_occlusion;
+            change.index = id.index;
+            change.generation = id.generation;
+            change.occlusion_gain = std::isfinite(gain) ? std::clamp(gain, 0.0f, 1.0f) : 1.0f;
+            change.occlusion_cutoff =
+                std::isfinite(cutoff_hz) ? std::clamp(cutoff_hz, 10.0f, k_open_cutoff) : k_open_cutoff;
+            post(change);
+        }
+    }
+
     void audio::set_attenuation(audio_voice_id id, const audio_attenuation& attenuation)
     {
         if (resolve(id) != nullptr)
@@ -1329,6 +1344,11 @@ namespace core
             v.position = change.position;
             v.attenuation = change.attenuation;
             v.bus = change.bus;
+            v.occlusion_gain_target = 1.0f;
+            v.occlusion_cutoff_target = k_open_cutoff;
+            v.occlusion_gain = 1.0f;
+            v.occlusion_log_cutoff = std::log(k_open_cutoff);
+            v.filter_state = {};
             return;
         }
 
@@ -1362,6 +1382,10 @@ namespace core
             break;
         case command_kind::set_attenuation:
             v.attenuation = change.attenuation;
+            break;
+        case command_kind::set_occlusion:
+            v.occlusion_gain_target = change.occlusion_gain;
+            v.occlusion_cutoff_target = change.occlusion_cutoff;
             break;
         case command_kind::set_voice_bus:
             v.bus = change.bus;
@@ -1453,11 +1477,32 @@ namespace core
                 stream.read(base + 1, l1, r1);
             }
             const float frac = static_cast<float>(v.cursor - static_cast<double>(base));
-            out[i * 2 + 0] += (l0 + (l1 - l0) * frac) * left_gain;
-            out[i * 2 + 1] += (r0 + (r1 - r0) * frac) * right_gain;
+            float left = l0 + (l1 - l0) * frac;
+            float right = r0 + (r1 - r0) * frac;
+            v.shape(left, right, i);
+            out[i * 2 + 0] += left * left_gain;
+            out[i * 2 + 1] += right * right_gain;
             v.cursor += step;
         }
         stream.release(static_cast<std::uint64_t>(v.cursor));
+    }
+
+    void audio::ease_occlusion(voice& v, std::size_t frame_count) noexcept
+    {
+        const float block_seconds = static_cast<float>(frame_count) / static_cast<float>(k_mixer_sample_rate);
+        const float step = 1.0f - std::exp(-block_seconds / k_occlusion_ease_seconds);
+        v.shaping_from = v.occlusion_gain;
+        v.occlusion_gain += (v.occlusion_gain_target - v.occlusion_gain) * step;
+        v.shaping_to = v.occlusion_gain;
+        v.shaping_frames = std::max<std::size_t>(frame_count, 1);
+        // The cutoff eases evenly in octaves, through its logarithm.
+        v.occlusion_log_cutoff += (std::log(v.occlusion_cutoff_target) - v.occlusion_log_cutoff) * step;
+        const float cutoff = std::exp(v.occlusion_log_cutoff);
+        // A one-pole low-pass, -3 dB at the cutoff; open at and above k_open_cutoff.
+        v.filter_coefficient =
+            cutoff >= k_open_cutoff * 0.999f
+                ? 1.0f
+                : 1.0f - std::exp(-core::math::two_pi * cutoff / static_cast<float>(k_mixer_sample_rate));
     }
 
     void audio::mix_frames(float* out, std::size_t frame_count) noexcept
@@ -1506,6 +1551,7 @@ namespace core
             pan_gains(v.gain, v.pan, left_gain, right_gain);
         }
 
+        ease_occlusion(v, frame_count);
         if (v.stream != nullptr)
         {
             mix_stream(v, index, rate, left_gain, right_gain, out, frame_count);
@@ -1527,8 +1573,9 @@ namespace core
             const float frac = static_cast<float>(v.cursor - static_cast<double>(base));
             const std::size_t next = base + 1 < clip_frames ? base + 1 : (v.loop ? 0 : base);
 
-            const float l = samples[base * 2 + 0] + (samples[next * 2 + 0] - samples[base * 2 + 0]) * frac;
-            const float r = samples[base * 2 + 1] + (samples[next * 2 + 1] - samples[base * 2 + 1]) * frac;
+            float l = samples[base * 2 + 0] + (samples[next * 2 + 0] - samples[base * 2 + 0]) * frac;
+            float r = samples[base * 2 + 1] + (samples[next * 2 + 1] - samples[base * 2 + 1]) * frac;
+            v.shape(l, r, i);
 
             out[i * 2 + 0] += l * left_gain;
             out[i * 2 + 1] += r * right_gain;
