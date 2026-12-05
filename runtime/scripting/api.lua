@@ -418,7 +418,27 @@ function component:valid() end
 -- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
 -- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a joint
 -- position() and is_simulated(); a navigation agent set_destination(v), stop(), destination() (nil
--- without one), arrived(), velocity() and on_mesh(); an audio source play(), stop() and is_playing().
+-- without one), arrived(), velocity() and on_mesh(); a behaviour tree blackboard(), status(),
+-- active_path() and halt(); an audio source play(), stop() and is_playing().
+
+--- A behaviour tree's blackboard (a behaviour tree component's blackboard(), a Lua leaf's ctx.blackboard).
+---@class blackboard
+local blackboard = {}
+---@param key string
+---@return boolean|number|string|vec3|node|nil
+function blackboard:get(key) end
+--- Sets a key; nil erases it.
+---@param key string
+---@param value boolean|number|string|vec3|node|nil
+function blackboard:set(key, value) end
+---@param key string
+---@return boolean
+function blackboard:has(key) end
+--- Erases a key; with no key, every key.
+---@param key string?
+function blackboard:clear(key) end
+---@return string[]
+function blackboard:keys() end
 
 --- A mesh component's morph targets (blend shapes), each named by its 1-based index or its name.
 ---@class mesh: component

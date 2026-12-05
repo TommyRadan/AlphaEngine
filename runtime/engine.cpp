@@ -36,6 +36,7 @@
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/animator_component.hpp>
+#include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
 #include <runtime/localization.hpp>
@@ -797,6 +798,13 @@ namespace runtime
             [this](const frame_time& frame) { physics->interpolate(static_cast<float>(frame.alpha)); });
 #endif
         add(stage::update, "scene_update", order::scene_update, game, [this](const frame_time&) { scenes->update(); });
+        // Every behaviour tree, after the scripts' updates and before the
+        // navigation steps the agents the trees send, on game time.
+        add(stage::update,
+            "behavior_trees",
+            order::behavior_trees,
+            game,
+            [this](const frame_time& frame) { tick_behavior_trees(*scenes, static_cast<float>(frame.delta)); });
 #if ALPHA_WITH_PHYSICS
         // The navigation mesh's changed tiles and the crowd, after the
         // frame's scripts asked their agents where to go, on game time;

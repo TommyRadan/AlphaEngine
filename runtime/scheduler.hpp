@@ -141,7 +141,8 @@ namespace runtime
         inline constexpr int script_reload = -200;         ///< Tools builds: changed scripts are reloaded.
         inline constexpr int gltf_spawn = -100;            ///< Pending @c instantiate_gltf_when_ready spawns.
         inline constexpr int scene_update = 0;             ///< Every scene's @c on_update, in hierarchy order.
-        inline constexpr int navigation = 500;          ///< The navigation mesh's changed tiles and the crowd's agents.
+        inline constexpr int behavior_trees = 490; ///< Every behaviour tree's tick, before navigation steps the agents.
+        inline constexpr int navigation = 500;     ///< The navigation mesh's changed tiles and the crowd's agents.
         inline constexpr int navigation_debug = 510;    ///< The navigation mesh's debug drawing (tools builds).
         inline constexpr int script_scene_loads = 1100; ///< The scene loads scripts asked for, after the drain.
         inline constexpr int save_games = 1150;     ///< Finished save game writes and reads (runtime/save_game.hpp).

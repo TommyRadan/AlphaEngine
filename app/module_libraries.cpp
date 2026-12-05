@@ -18,6 +18,7 @@
 #include <app/linked_module_libraries.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <runtime/ai/behavior_tree.hpp>
 #include <runtime/component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/game_module.hpp>
@@ -472,6 +473,9 @@ namespace app
         // hands its own.
         const platform::dynamic_library& handle = loaded.handle;
         runtime::forget_component_types([&handle](const std::type_info& type) { return handle.contains(&type); });
+        // The behaviour tree tasks and conditions its code registered.
+        runtime::ai::leaf_registry::instance().forget([&handle](const void* address)
+                                                      { return handle.contains(address); });
         loaded.handle.close();
         if (!keep_copy)
         {

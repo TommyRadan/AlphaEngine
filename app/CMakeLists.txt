@@ -7,6 +7,7 @@ target_sources(alpha_app PRIVATE
     game_settings.cpp
     game_settings.hpp
     include/alpha/alpha.hpp
+    include/alpha/ai.hpp
     include/alpha/application.hpp
     include/alpha/assets.hpp
     include/alpha/audio.hpp

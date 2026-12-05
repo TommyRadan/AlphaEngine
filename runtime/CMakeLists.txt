@@ -49,6 +49,7 @@ target_sources(alpha_world PRIVATE
     ui_instance.hpp
 )
 
+add_subdirectory(ai)
 add_subdirectory(animation)
 add_subdirectory(components)
 # The optional features (cmake/features.cmake).

@@ -2,6 +2,7 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_world PRIVATE
+    ai_bindings.cpp
     asset_bindings.cpp
     component_bindings.cpp
     debug_protocol.cpp
@@ -21,6 +22,7 @@ target_sources(alpha_world PRIVATE
     script_debugger.hpp
     script_host.cpp
     script_host.hpp
+    script_leaf.hpp
     ui_bindings.cpp
     world_bindings.cpp
 )
