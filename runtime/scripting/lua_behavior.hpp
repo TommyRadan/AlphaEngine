@@ -120,7 +120,14 @@
  *   @c find(name), @c valid(); @c name (the name the scene manager loaded
  *   it under), @c source (the VFS path of the file it was loaded from, or
  *   @c nil) and @c enabled (assignable: a disabled scene draws and updates
- *   nothing, see @c scene_manager::set_enabled).
+ *   nothing, see @c scene_manager::set_enabled), and
+ *   @c bake_lighting([options]), which bakes its lightmaps on the GPU
+ *   (@c runtime::bake_lighting; @c directory, @c name, @c resolution,
+ *   @c texels_per_unit, @c samples, @c samples_per_pass, @c bounces,
+ *   @c seed, each count bounded) and returns the lightmaps written, or
+ *   @c nil and the reason; it blocks the frame until it is done, logging its
+ *   progress, and the next frame's delta is clamped to the clock's
+ *   @c max_delta_time.
  * - @c scenes — @c load(path_or_guid[, { additive = true }]) loads a scene
  *   file, named by its VFS path or its GUID, once the frame's update is
  *   done (a load replaces scenes, which may be mid-walk when it is asked
