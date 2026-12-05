@@ -30,6 +30,7 @@ target_sources(alpha_tests PRIVATE
     assets/glyph_cache_tests.cpp
     assets/hlod_build_tests.cpp
     assets/ktx2_layout_tests.cpp
+    assets/lightmap_bake_tests.cpp
     assets/lightmap_tests.cpp
     assets/lightmap_uv_tests.cpp
     assets/material_graph_tests.cpp
