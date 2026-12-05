@@ -166,14 +166,16 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
 
         // The streamed world, while one is loaded: the main-thread time its
         // update took (its "world_streaming" profiler zone), the cells
-        // loaded and on their way in, and the cells loaded and unloaded
-        // since it loaded.
+        // loaded and on their way in, the HLODs drawn, and the cells loaded
+        // and unloaded since it loaded.
         if (world != nullptr && world->layout() != nullptr)
         {
             const world_streaming_stats& cells = world->stats();
             line["world"] = {{"ms", cells.last_ms},
                              {"loaded", cells.loaded},
                              {"pending", cells.pending},
+                             {"hlods", cells.hlods},
+                             {"peak_hlods", cells.peak_hlods},
                              {"cells_loaded", cells.cells_loaded},
                              {"cells_unloaded", cells.cells_unloaded}};
         }
