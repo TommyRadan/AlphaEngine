@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <set>
+#include <vector>
+
+#include <assets/lightmap_uv.hpp>
+#include <assets/mesh_data.hpp>
+#include <assets/mesh_generators.hpp>
+#include <assets/mesh_optimize.hpp>
+#include <core/math/vec2.hpp>
+#include <core/math/vec3.hpp>
+
+namespace
+{
+    using corner = std::array<float, 3>;
+
+    corner position_of(const assets::mesh_data& mesh, uint32_t vertex)
+    {
+        corner position{};
+        std::memcpy(
+            position.data(), mesh.vertex_bytes.data() + std::size_t{vertex} * mesh.vertex_stride, sizeof(float) * 3);
+        return position;
+    }
+
+    // The positions each triangle draws, in drawing order.
+    std::vector<std::array<corner, 3>> drawn_triangles(const assets::mesh_data& mesh)
+    {
+        std::vector<std::array<corner, 3>> triangles;
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+        {
+            triangles.push_back({position_of(mesh, mesh.indices[i]),
+                                 position_of(mesh, mesh.indices[i + 1]),
+                                 position_of(mesh, mesh.indices[i + 2])});
+        }
+        return triangles;
+    }
+
+    float edge(const core::math::vec2& a, const core::math::vec2& b, const core::math::vec2& p)
+    {
+        return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    }
+
+    // The most triangles covering one sample of a @p grid x @p grid lattice of
+    // the unit square, counting only samples strictly inside a triangle, so
+    // two triangles of one chart that share an edge never count twice.
+    int most_coverage(const assets::mesh_data& mesh, int grid)
+    {
+        std::vector<int> coverage(static_cast<std::size_t>(grid) * grid, 0);
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+        {
+            const core::math::vec2 a = mesh.lightmap_uvs[mesh.indices[i]];
+            const core::math::vec2 b = mesh.lightmap_uvs[mesh.indices[i + 1]];
+            const core::math::vec2 c = mesh.lightmap_uvs[mesh.indices[i + 2]];
+            const float area = edge(a, b, c);
+            if (area == 0.0f)
+            {
+                continue;
+            }
+            for (int y = 0; y < grid; ++y)
+            {
+                for (int x = 0; x < grid; ++x)
+                {
+                    const core::math::vec2 p{(static_cast<float>(x) + 0.5f) / static_cast<float>(grid),
+                                             (static_cast<float>(y) + 0.5f) / static_cast<float>(grid)};
+                    const float wa = edge(b, c, p) / area;
+                    const float wb = edge(c, a, p) / area;
+                    const float wc = edge(a, b, p) / area;
+                    constexpr float inside = 1e-4f;
+                    if (wa > inside && wb > inside && wc > inside)
+                    {
+                        ++coverage[static_cast<std::size_t>(y) * grid + x];
+                    }
+                }
+            }
+        }
+        return *std::max_element(coverage.begin(), coverage.end());
+    }
+
+    std::size_t vertex_count(const assets::mesh_data& mesh)
+    {
+        return mesh.vertex_bytes.size() / mesh.vertex_stride;
+    }
+} // namespace
+
+TEST_CASE("lightmap uv: a box unwraps into charts inside the unit square that do not overlap")
+{
+    const assets::mesh_data original =
+        assets::mesh_generators::generate(assets::mesh_generators::box{2.0f, 1.0f, 3.0f});
+    assets::mesh_data mesh = original;
+    REQUIRE(assets::generate_lightmap_uvs(mesh));
+
+    REQUIRE(mesh.lightmap_uvs.size() == vertex_count(mesh));
+    CHECK(vertex_count(mesh) >= vertex_count(original));
+    for (const core::math::vec2& uv : mesh.lightmap_uvs)
+    {
+        CHECK(uv.x >= 0.0f);
+        CHECK(uv.x <= 1.0f);
+        CHECK(uv.y >= 0.0f);
+        CHECK(uv.y <= 1.0f);
+    }
+    CHECK(most_coverage(mesh, 256) == 1);
+    // The split vertices are copies, so the mesh draws the same triangles.
+    CHECK(drawn_triangles(mesh) == drawn_triangles(original));
+    CHECK(mesh.vertex_stride == original.vertex_stride);
+    CHECK(mesh.format == original.format);
+}
+
+TEST_CASE("lightmap uv: the same mesh unwraps to the same UVs every time")
+{
+    const assets::mesh_data original =
+        assets::mesh_generators::generate(assets::mesh_generators::torus{1.0f, 0.4f, 16, 32});
+    assets::mesh_data first = original;
+    assets::mesh_data second = original;
+    REQUIRE(assets::generate_lightmap_uvs(first));
+    REQUIRE(assets::generate_lightmap_uvs(second));
+    CHECK(first.vertex_bytes == second.vertex_bytes);
+    CHECK(first.indices == second.indices);
+    REQUIRE(first.lightmap_uvs.size() == second.lightmap_uvs.size());
+    CHECK(std::memcmp(first.lightmap_uvs.data(),
+                      second.lightmap_uvs.data(),
+                      first.lightmap_uvs.size() * sizeof(core::math::vec2)) == 0);
+    CHECK(most_coverage(first, 256) == 1);
+}
+
+TEST_CASE("lightmap uv: geometry it cannot unwrap is left as it is")
+{
+    assets::mesh_data unindexed = assets::mesh_generators::generate(assets::mesh_generators::box{});
+    unindexed.indices.clear();
+    CHECK_FALSE(assets::generate_lightmap_uvs(unindexed));
+    CHECK(unindexed.lightmap_uvs.empty());
+
+    assets::mesh_data with_levels = assets::mesh_generators::generate(assets::mesh_generators::sphere{16, 32});
+    REQUIRE(assets::generate_lods(with_levels) >= 2);
+    const std::vector<std::byte> before = with_levels.vertex_bytes;
+    CHECK_FALSE(assets::generate_lightmap_uvs(with_levels));
+    CHECK(with_levels.vertex_bytes == before);
+    CHECK(with_levels.lightmap_uvs.empty());
+}
+
+TEST_CASE("lightmap uv: morph target offsets follow the vertices they were split from")
+{
+    assets::mesh_data mesh = assets::mesh_generators::generate(assets::mesh_generators::box{});
+    // Each vertex's offset is its own position, so a split vertex is easy to
+    // check against the copy it came from.
+    assets::morph_target target;
+    target.name = "grow";
+    for (uint32_t vertex = 0; vertex < vertex_count(mesh); ++vertex)
+    {
+        const corner position = position_of(mesh, vertex);
+        target.positions.emplace_back(position[0], position[1], position[2]);
+    }
+    mesh.morph_targets.push_back(target);
+    REQUIRE(assets::generate_lightmap_uvs(mesh));
+    REQUIRE(mesh.morph_targets[0].positions.size() == vertex_count(mesh));
+    for (uint32_t vertex = 0; vertex < vertex_count(mesh); ++vertex)
+    {
+        const corner position = position_of(mesh, vertex);
+        const core::math::vec3 offset = mesh.morph_targets[0].positions[vertex];
+        CHECK(offset.x == position[0]);
+        CHECK(offset.y == position[1]);
+        CHECK(offset.z == position[2]);
+    }
+    CHECK(mesh.morph_targets[0].normals.empty());
+}
+
+TEST_CASE("lightmap uv: optimising a mesh moves its lightmap UVs with their vertices")
+{
+    assets::mesh_data mesh = assets::mesh_generators::generate(assets::mesh_generators::sphere{12, 24});
+    REQUIRE(assets::generate_lightmap_uvs(mesh));
+    // Every corner of every triangle, as its position and lightmap UV.
+    const auto corners = [](const assets::mesh_data& geometry)
+    {
+        std::multiset<std::array<float, 5>> result;
+        for (const uint32_t index : geometry.indices)
+        {
+            const corner position = position_of(geometry, index);
+            const core::math::vec2 uv = geometry.lightmap_uvs[index];
+            result.insert({position[0], position[1], position[2], uv.x, uv.y});
+        }
+        return result;
+    };
+    const auto before = corners(mesh);
+    REQUIRE(assets::optimize_mesh(mesh));
+    CHECK(mesh.lightmap_uvs.size() == vertex_count(mesh));
+    CHECK(corners(mesh) == before);
+}
