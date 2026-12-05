@@ -25,6 +25,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/color.hpp
     assets/gltf_importer.hpp
     assets/glyph_cache.hpp
+    assets/half_float_texture.hpp
     assets/image.hpp
     assets/ktx2_layout.hpp
     assets/mesh_data.hpp
