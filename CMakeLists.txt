@@ -858,6 +858,13 @@ endif()
 #   dxc), the debug renderer, the profiler, object streams and floating-
 #   point exceptions off — the engine uses none of them and draws its
 #   debug geometry itself;
+# - on MSVC, the engine's floating-point model (/fp:precise) in place of
+#   the /fp:fast Jolt's own build sets: the engine's physics translation
+#   unit includes Jolt's inline math, which the linker shares between the
+#   two, so both sides are built on one model. With Jolt on /fp:fast and the
+#   engine on /fp:precise, MSVC's optimised builds integrate a body's
+#   rotation against its angular velocity (the spin test in
+#   tests/runtime/physics_world_tests.cpp holds the direction);
 # - x86 instruction sets capped at SSE4.2 (x86-64-v2). Jolt defaults to
 #   AVX2 + FMA + F16C + LZCNT/TZCNT, which would make the executable
 #   require a Haswell-class CPU; inline functions shared between the
@@ -905,6 +912,11 @@ if(ALPHAENGINE_WITH_PHYSICS)
         SYSTEM
     )
     FetchContent_MakeAvailable(JoltPhysics)
+    # Jolt's own build appends /fp:fast for MSVC; the option given last wins,
+    # so this puts Jolt on the engine's floating-point model (see above).
+    if(MSVC)
+        target_compile_options(Jolt PRIVATE /fp:precise)
+    endif()
     # Jolt publishes its configuration as usage requirements: JPH_* defines
     # that must be identical in every translation unit that includes a Jolt
     # header (Jolt checks them against the library in RegisterTypes) plus the
