@@ -14,15 +14,18 @@
  *     "version": 1,
  *     "persistent_level": "scenes/world.scene.json",
  *     "cell_size": 64.0,
- *     "streaming": { "unload_margin": 8.0, "max_loaded_cells": 32, "budget_ms": 2.0 },
+ *     "streaming": { "unload_margin": 8.0, "max_loaded_cells": 32, "budget_ms": 2.0, "hlod_distance": 512.0 },
  *     "cells": [
- *         { "name": "0_0", "scene": "4f0c...", "bounds": { "min": [0, 0, 0], "max": [64, 64, 16] } }
+ *         { "name": "0_0", "scene": "4f0c...", "bounds": { "min": [0, 0, 0], "max": [64, 64, 16] },
+ *           "hlod": "worlds/main.hlod/0_0.scene.json" }
  *     ]
  * }
  * @endcode
  * A scene is named by GUID (32 hex digits) or by path, as a project's
  * startup scene is; @c persistent_level, @c cell_size and @c streaming are
- * optional.
+ * optional. A cell's @c hlod, the scene that draws its simplified stand-in
+ * (assets/hlod_build.hpp), is what the cook writes into the world it cooks;
+ * a source world names none.
  */
 
 #pragma once
@@ -41,10 +44,11 @@ namespace assets
     /** @brief One cell of a world: a scene file and the box it covers. */
     struct world_cell
     {
-        std::string name;  ///< unique within the world
+        std::string name;  ///< unique within the world; no path separator or ':' (it names a scene)
         std::string scene; ///< the cell's scene file, by GUID or path
         core::math::vec3 min{};
         core::math::vec3 max{};
+        std::string hlod; ///< the scene drawing the cell's HLOD, by path; empty for none (an uncooked world)
     };
 
     /** @brief How a world streams its cells. */
@@ -57,6 +61,8 @@ namespace assets
         /** @brief The main-thread milliseconds an update spends unloading and instantiating cells, after the first of
          * each. */
         float budget_ms{2.0f};
+        /** @brief How far from a source a cell out of reach draws its HLOD, in metres; 0 for none. */
+        float hlod_distance{0.0f};
     };
 
     /** @brief A world: its persistent level, its grid's cell size and its cells. */

@@ -47,6 +47,19 @@
  *   are, checked as they are read (its version, every tile there and
  *   Detour's), with a warning when it was baked from a scene the content
  *   does not have; without the engine's physics it is copied;
+ * - every **world** of the game's (@c .world.json, assets/world_layout.hpp)
+ *   at its own path, once it parses, and, when it gives an HLOD distance,
+ *   with each cell given an HLOD (assets/hlod_build.hpp) built from its
+ *   scene's static meshes: the merged, simplified mesh as a cooked model,
+ *   @c cooked/<guid>.amodel, which the manifest lists for the source path
+ *   @c <world>.hlod/<guid>.glb no file holds, and a scene of one node
+ *   drawing it in the cell's colour, @c <world>.hlod/<guid>.scene.json,
+ *   which the cooked world names as the cell's @c hlod (@c <world> is the
+ *   world's path without @c .world.json, and the GUID is made from the
+ *   world's and the cell's names, so a cook of the same content gives the
+ *   same files); a cell with nothing to merge gets none, and a cook that
+ *   would write over a file of the content fails; an engine's or a
+ *   plugin's world is checked and copied as it is;
  * - every **baked reflection probe capture** (@c .probe.ktx2,
  *   assets/reflection_capture.hpp) as @c cooked/<guid>.probe.ktx2: its
  *   bytes as they are, checked as they are read;
@@ -114,10 +127,12 @@ namespace assets
         std::size_t navmeshes{0};
         /** @brief Baked reflection probe captures checked and shipped. */
         std::size_t reflection_captures{0};
+        /** @brief The worlds' cells given an HLOD (assets/hlod_build.hpp), each a cooked model and a scene. */
+        std::size_t hlods{0};
         std::size_t copied{0};
-        /** @brief The engine's assets the cook kept (counted in the seven above too), in path order. */
+        /** @brief The engine's assets the cook kept (counted in the counts above too), in path order. */
         std::vector<std::string> engine_assets;
-        /** @brief The plugins' assets the cook kept (counted in the seven above too), in path order. */
+        /** @brief The plugins' assets the cook kept (counted in the counts above too), in path order. */
         std::vector<std::string> plugin_assets;
         /** @brief Source paths that could not be cooked, each with its reason logged. */
         std::vector<std::string> failed;
