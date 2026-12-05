@@ -200,6 +200,10 @@ namespace assets
         {
             return "physics_material";
         }
+        if (ends_with(".probe.ktx2"))
+        {
+            return "reflection_capture";
+        }
         if (ends_with(".navmesh"))
         {
             return "navmesh";

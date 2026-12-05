@@ -129,7 +129,9 @@ namespace assets
      * runtime/animation/animation_graph.hpp), @c script (.lua),
      * @c audio (.wav .ogg .opus .mp3 .flac), @c font (.ttf .otf), @c shader
      * (.hlsl .hlsli), @c navmesh (.navmesh, a baked navigation mesh,
-     * assets/navmesh_data.hpp).
+     * assets/navmesh_data.hpp), @c reflection_capture (.probe.ktx2, a
+     * reflection probe's baked capture, assets/reflection_capture.hpp, which
+     * no @c texture claims).
      */
     ALPHA_API std::string importer_for(std::string_view file_name);
 
