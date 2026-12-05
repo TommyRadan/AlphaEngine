@@ -454,6 +454,24 @@ TEST_CASE("cook: an asset that does not cook is reported, and the rest still coo
     CHECK_FALSE(assets::cook_project(source.path() / "no_project.json", output.path(), &missing));
 }
 
+TEST_CASE("cook: a world file is checked and copied, and one that is not a world is reported")
+{
+    tests::temporary_directory source;
+    source.write_file("worlds/good.world.json",
+                      R"({"format": "alphaengine.world", "version": 1, "cells": [
+                          {"name": "a", "scene": "a.scene.json", "bounds": {"min": [0, 0, 0], "max": [1, 1, 1]}}]})");
+    source.write_file("worlds/bad.world.json", R"({"format": "alphaengine.world", "version": 1})");
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        report = assets::cook_content(source.path(), output.path());
+    }
+    CHECK(report.failed == std::vector<std::string>{"worlds/bad.world.json"});
+    CHECK(std::filesystem::exists(output.path() / "worlds/good.world.json"));
+    CHECK_FALSE(std::filesystem::exists(output.path() / "worlds/bad.world.json"));
+}
+
 namespace
 {
     // An engine content root with metas: a font, a script the font-less game uses by GUID, a script that script
