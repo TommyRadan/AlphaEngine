@@ -19,6 +19,8 @@
 #include <vector>
 
 #include <alpha/config.hpp>
+#include <nlohmann/json.hpp>
+
 #include <assets/asset_database.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/half_float_texture.hpp>
@@ -48,6 +50,7 @@
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/scene_serializer.hpp>
 #include <runtime/staged_files.hpp>
 
 namespace runtime
@@ -335,9 +338,119 @@ namespace runtime
             };
         }
 
+        // The first mesh component of a scene entry: a node holds one mesh,
+        // and a load gathers a node's behaviours into one component, so its
+        // place in the list is not kept.
+        nlohmann::ordered_json* mesh_of(nlohmann::ordered_json& entry)
+        {
+            const auto components = entry.find("components");
+            if (components == entry.end() || !components->is_array())
+            {
+                return nullptr;
+            }
+            for (nlohmann::ordered_json& component : *components)
+            {
+                if (component.is_object() && component.value("type", std::string{}) == "mesh")
+                {
+                    return &component;
+                }
+            }
+            return nullptr;
+        }
+
+        // Whether a save of the scene writes @p child as an entry of its own
+        // under its parent: not when its destroy is pending, nor when it is a
+        // node of the prefab instance its parent is the root of, which the
+        // instance's entry stands for (runtime/scene_serializer.cpp).
+        bool saved_as_entry(const node& child)
+        {
+            if (child.is_destroy_pending())
+            {
+                return false;
+            }
+            const node* parent = child.parent();
+            return parent == nullptr || !parent->has_component<prefab_instance_component>() ||
+                   !child.has_component<prefab_node_component>();
+        }
+
+        // @p target's path of names from the root, each with its index among
+        // the siblings of the same name before it that a save writes as
+        // entries: the key entries_by_path gives its entry in a save of its
+        // scene. A node the save leaves out has no entry under its key.
+        std::string node_path(const node& target)
+        {
+            std::vector<const node*> chain;
+            for (const node* at = &target; at != nullptr && at->parent() != nullptr; at = at->parent())
+            {
+                chain.push_back(at);
+            }
+            std::string path;
+            for (auto at = chain.rbegin(); at != chain.rend(); ++at)
+            {
+                const node& self = **at;
+                int index = 0;
+                for (const node* sibling : self.parent()->children())
+                {
+                    if (sibling == &self)
+                    {
+                        break;
+                    }
+                    if (sibling != nullptr && sibling->name() == self.name() && saved_as_entry(*sibling))
+                    {
+                        ++index;
+                    }
+                }
+                path += "/";
+                path += std::string{self.name().view()};
+                path += "#";
+                path += std::to_string(index);
+            }
+            return path;
+        }
+
         // Each node entry of a scene document by its path of names from the
         // root, each with its index among the siblings of the same name; a
         // prefab instance's entry stands for itself only.
+        std::map<std::string, nlohmann::ordered_json*> entries_by_path(nlohmann::ordered_json& document)
+        {
+            std::map<std::string, nlohmann::ordered_json*> by_path;
+            nlohmann::ordered_json* nodes = document.contains("nodes") ? &document["nodes"] : nullptr;
+            if (nodes == nullptr || !nodes->is_array())
+            {
+                return by_path;
+            }
+            std::map<int64_t, std::string> path_of_id;
+            std::map<std::string, int> seen;
+            for (nlohmann::ordered_json& entry : *nodes)
+            {
+                if (!entry.is_object())
+                {
+                    continue;
+                }
+                std::string parent_path;
+                if (const auto parent = entry.find("parent"); parent != entry.end() && parent->is_number_integer())
+                {
+                    if (const auto up = path_of_id.find(parent->get<int64_t>()); up != path_of_id.end())
+                    {
+                        parent_path = up->second;
+                    }
+                }
+                const std::string name = entry.value("name", std::string{});
+                std::string base = parent_path;
+                base += "/";
+                base += name;
+                const int index = seen[base]++;
+                std::string path = base;
+                path += "#";
+                path += std::to_string(index);
+                if (const auto id = entry.find("id"); id != entry.end() && id->is_number_integer())
+                {
+                    path_of_id[id->get<int64_t>()] = path;
+                }
+                by_path[path] = &entry;
+            }
+            return by_path;
+        }
     } // namespace
 
     std::optional<lighting_bake_result>
@@ -351,8 +464,7 @@ namespace runtime
         }
         if (services->asset_database == nullptr || services->asset_database->cooked())
         {
-            error = "there is no content root to write lightmaps into (cooked content "
-                    "cannot be baked)";
+            error = "there is no content root to write lightmaps into (cooked content cannot be baked)";
             return std::nullopt;
         }
         if (options.resolution == 0 || (options.resolution & (options.resolution - 1)) != 0)
@@ -372,8 +484,7 @@ namespace runtime
         if (!stays_inside(options.directory) || !stays_inside(options.name) ||
             options.name.find_first_of("/\\") != std::string::npos)
         {
-            error = "the lightmaps' directory must be a relative path under the "
-                    "content root and their name a plain "
+            error = "the lightmaps' directory must be a relative path under the content root and their name a plain "
                     "file name";
             return std::nullopt;
         }
@@ -405,8 +516,7 @@ namespace runtime
                 mesh.component = &component;
                 if (!fill_geometry(*entry->second, key, owner.world_matrix(), mesh))
                 {
-                    LOG_WRN("bake_lighting: node '%s' draws %s, which its model gives no "
-                            "lightmap UVs; left out",
+                    LOG_WRN("bake_lighting: node '%s' draws %s, which its model gives no lightmap UVs; left out",
                             std::string{owner.name().view()}.c_str(),
                             key.c_str());
                     return;
@@ -421,8 +531,7 @@ namespace runtime
         }
         if (meshes.empty())
         {
-            error = "the scene has no active, still, opaque mesh of a model with "
-                    "lightmap UVs (a model whose meta sets "
+            error = "the scene has no active, still, opaque mesh of a model with lightmap UVs (a model whose meta sets "
                     "\"lightmap\")";
             return std::nullopt;
         }
@@ -483,8 +592,7 @@ namespace runtime
                                  : trace.sky_cube.valid()                                  ? "the environment's"
                                                                                            : "the ambient light";
 
-        LOG_INF("bake_lighting: tracing %zu texels of %zu meshes (%zu triangles, %zu "
-                "lights) into %u lightmaps, the "
+        LOG_INF("bake_lighting: tracing %zu texels of %zu meshes (%zu triangles, %zu lights) into %u lightmaps, the "
                 "sky %s",
                 texels.size(),
                 meshes.size(),
@@ -538,6 +646,7 @@ namespace runtime
         // page they name is laid out again or goes. Prefab instances' meshes
         // are left as they are, since their prefab owns their fields.
         std::vector<mesh_component*> left_out;
+        std::vector<const node*> touched;
         scene.each<mesh_component>(
             [&](node& owner, mesh_component& component)
             {
@@ -545,6 +654,7 @@ namespace runtime
                                 meshes.end(),
                                 [&](const baked_mesh& mesh) { return mesh.component == &component; }))
                 {
+                    touched.push_back(&owner);
                     return;
                 }
                 const std::shared_ptr<const lightmap_asset>& held = component.lightmap();
@@ -561,8 +671,16 @@ namespace runtime
                                 [](char c) { return c >= '0' && c <= '9'; }))
                 {
                     left_out.push_back(&component);
+                    touched.push_back(&owner);
                 }
             });
+
+        // The scene file, when one takes the result, must hold every node
+        // this changes before any file is touched.
+        if (!options.scene_file.empty() && !write_baked_lightmaps(scene, options.scene_file, error, true, touched))
+        {
+            return std::nullopt;
+        }
 
         // The pages written beside their final names and moved in, the pages
         // they replace kept aside until the bake is done (staged_files).
@@ -593,7 +711,7 @@ namespace runtime
         }
         // A failure from here on, an exception too, puts every page back,
         // removes the metas the scan gave pages that had none before, and
-        // gives every baked or cleared mesh back the lightmap it had.
+        // gives every touched mesh back the lightmap it had.
         struct held_lightmap
         {
             mesh_component* component;
@@ -667,6 +785,11 @@ namespace runtime
                 component->set_lightmap(nullptr);
                 component->set_lightmap_scale_offset(math::vec4{1.0f, 1.0f, 0.0f, 0.0f});
             }
+            if (!options.scene_file.empty() && !write_baked_lightmaps(scene, options.scene_file, error, false, touched))
+            {
+                undo(error);
+                return std::nullopt;
+            }
         }
         catch (const std::exception& failure)
         {
@@ -693,12 +816,124 @@ namespace runtime
         }
         services->asset_database->scan();
         result.cleared = left_out.size();
-        LOG_INF("bake_lighting: wrote %zu lightmaps for %zu meshes; %zu meshes lost "
-                "a page of an earlier bake",
+        LOG_INF("bake_lighting: wrote %zu lightmaps for %zu meshes; %zu meshes lost a page of an earlier bake",
                 result.lightmaps.size(),
                 result.meshes,
                 result.cleared);
         return result;
+    }
+
+    bool write_baked_lightmaps(scene& scene,
+                               const std::filesystem::path& file,
+                               std::string& error,
+                               bool check_only,
+                               std::span<const node* const> touched)
+    {
+        std::vector<std::byte> bytes;
+        if (!core::os::read_file(file, bytes, &error))
+        {
+            error = "could not read " + core::os::path_to_utf8(file) + ": " + error;
+            return false;
+        }
+        nlohmann::ordered_json original =
+            nlohmann::ordered_json::parse(reinterpret_cast<const char*>(bytes.data()),
+                                          reinterpret_cast<const char*>(bytes.data() + bytes.size()),
+                                          nullptr,
+                                          false);
+        nlohmann::ordered_json live = nlohmann::ordered_json::parse(save_scene(scene).to_string(), nullptr, false);
+        if (original.is_discarded() || live.is_discarded())
+        {
+            error = core::os::path_to_utf8(file) + " is not a scene document";
+            return false;
+        }
+        std::set<std::string> only;
+        for (const node* target : touched)
+        {
+            only.insert(node_path(*target));
+        }
+        std::map<std::string, nlohmann::ordered_json*> in_file = entries_by_path(original);
+        const std::map<std::string, nlohmann::ordered_json*> baked = entries_by_path(live);
+        // A node the bake changes that a save leaves out would be missed.
+        for (const std::string& path : only)
+        {
+            if (!baked.contains(path))
+            {
+                error = "node " + path + " is not in a save of its scene, so " + core::os::path_to_utf8(file) +
+                        " cannot take its lightmap";
+                return false;
+            }
+        }
+        for (const auto& [path, entry] : baked)
+        {
+            if (!only.empty() && !only.contains(path))
+            {
+                continue;
+            }
+            const nlohmann::ordered_json* component = mesh_of(*entry);
+            if (component == nullptr)
+            {
+                continue;
+            }
+            const auto target = in_file.find(path);
+            nlohmann::ordered_json* written = target != in_file.end() ? mesh_of(*target->second) : nullptr;
+            if (written == nullptr || (written->contains("fields") && !(*written)["fields"].is_object()))
+            {
+                error = "the mesh of node " + path + " has no match in " + core::os::path_to_utf8(file);
+                return false;
+            }
+            if (check_only)
+            {
+                continue;
+            }
+            const nlohmann::ordered_json& fields = component->contains("fields") ? (*component)["fields"] : *component;
+            nlohmann::ordered_json& written_fields = written->contains("fields") ? (*written)["fields"] : *written;
+            for (const char* key : {"lightmap", "lightmap_scale_offset"})
+            {
+                if (fields.contains(key))
+                {
+                    written_fields[key] = fields[key];
+                }
+                else
+                {
+                    written_fields.erase(key);
+                }
+            }
+        }
+        if (check_only)
+        {
+            return true;
+        }
+        // Through the scene document, so the file keeps the format a save
+        // writes, and beside the file then moved over it, so a failed write
+        // leaves the scene as it was.
+        std::optional<scene_document> document = scene_document::parse(original.dump(), &error);
+        if (!document.has_value())
+        {
+            return false;
+        }
+        const std::string text = document->to_string();
+        std::filesystem::path fresh = file;
+        fresh += ".new";
+        std::error_code ignored;
+        if (!core::os::write_file(fresh, text.data(), text.size(), &error))
+        {
+            error = "could not write " + core::os::path_to_utf8(fresh) + ": " + error;
+            // A write that failed part way leaves what it wrote.
+            if (std::filesystem::is_regular_file(fresh, ignored))
+            {
+                std::filesystem::remove(fresh, ignored);
+            }
+            return false;
+        }
+        std::error_code moved;
+        std::filesystem::rename(fresh, file, moved);
+        if (moved)
+        {
+            error = "could not replace " + core::os::path_to_utf8(file) + ": " + moved.message();
+            std::filesystem::remove(fresh, ignored);
+            return false;
+        }
+        return true;
     }
 
     model_index::model_index(const assets::asset_database& database)

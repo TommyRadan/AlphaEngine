@@ -90,6 +90,26 @@ namespace runtime
                 .with_cli("--bake-navmesh-check", core::settings_cli_style::presence)
                 .with_help("  --bake-navmesh-check     check the --bake-navmesh file instead of writing it: an error "
                            "when it is out of date\n");
+            diagnostics_section.add_text("bake_lighting", &diagnostics_settings::bake_lighting_directory)
+                .with_env("ALPHAENGINE_BAKE_LIGHTING")
+                .with_cli("--bake-lighting")
+                .with_help("  --bake-lighting <dir>    bake the startup scene's lightmaps into dir under the content "
+                           "root before the first frame, write them into its file, and exit\n");
+            diagnostics_section
+                .add_count("bake_lighting_resolution", &diagnostics_settings::bake_lighting_resolution, 16, 4096)
+                .with_env("ALPHAENGINE_BAKE_LIGHTING_RESOLUTION")
+                .with_cli("--bake-lighting-resolution")
+                .with_help("  --bake-lighting-resolution <n>  texels across each baked lightmap (a power of two)\n");
+            diagnostics_section
+                .add_count("bake_lighting_samples", &diagnostics_settings::bake_lighting_samples, 1, 65536)
+                .with_env("ALPHAENGINE_BAKE_LIGHTING_SAMPLES")
+                .with_cli("--bake-lighting-samples")
+                .with_help("  --bake-lighting-samples <n>  paths traced per lightmap texel\n");
+            diagnostics_section
+                .add_count("bake_lighting_seed", &diagnostics_settings::bake_lighting_seed, 0, 4'294'967'295u)
+                .with_env("ALPHAENGINE_BAKE_LIGHTING_SEED")
+                .with_cli("--bake-lighting-seed")
+                .with_help("  --bake-lighting-seed <n> the bake's seed: the same seed bakes the same lightmaps\n");
             diagnostics_section.set_log_resolved(
                 [](const diagnostics_settings& s)
                 {
