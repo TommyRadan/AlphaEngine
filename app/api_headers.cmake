@@ -185,6 +185,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/view_resources.hpp
     runtime/ai/behavior_tree.hpp
     runtime/ai/blackboard.hpp
+    runtime/ai/perception.hpp
     runtime/animation/animation_clip.hpp
     runtime/animation/animation_graph.hpp
     runtime/animation/graph_instance.hpp
@@ -207,6 +208,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/nav_agent_component.hpp
     runtime/components/nav_link_component.hpp
     runtime/components/navmesh_component.hpp
+    runtime/components/perception_component.hpp
     runtime/components/reflection_probe_component.hpp
     runtime/components/renderable_component.hpp
     runtime/components/rigidbody_component.hpp

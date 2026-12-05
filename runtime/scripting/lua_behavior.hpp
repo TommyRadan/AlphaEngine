@@ -305,7 +305,12 @@
  *   a node; an error once the tree is replaced or gone), @c status() (what
  *   the root answered last: @c "idle", @c "running", @c "success" or
  *   @c "failure"), @c active_path() (the running nodes' names, the root
- *   first) and @c halt(); a behaviour tree's leaves written in Lua are
+ *   first) and @c halt(); for perception (@c "perception", with the
+ *   engine's physics), @c target() (the nearest node it sees, or @c nil),
+ *   @c sees(node), @c visible() (the nodes it sees), @c last_seen() and
+ *   @c heard() (where it last saw the target it saw last and heard a
+ *   noise it remembers, or @c nil), @c heard_source() (what made that
+ *   noise, or @c nil) and @c forget(); a behaviour tree's leaves written in Lua are
  *   runtime/scripting/script_leaf.hpp's; for an audio
  *   source, @c play(),
  *   @c stop() and @c is_playing(). A value of the wrong kind, a field the
@@ -422,6 +427,13 @@
  *   returns its tile count; an error when there is no mesh or the file is
  *   not written). An agent is a node with a @c "nav_agent" component,
  *   driven through its handle's methods (above).
+ * - @c perception — with the engine's physics, AI perception
+ *   (runtime/ai/perception.hpp): @c noise(position, radius[, source])
+ *   makes a noise the @c "perception" components within @p radius (and
+ *   their hearing range) hear at their next update, not heard by
+ *   @p source's own (a node; another value is an error);
+ *   @c set_debug_draw(enabled) and @c debug_draw() (the seers' views and
+ *   hearing, in tools builds).
  * - @c events — @c on(name, function) subscribes @p function to the event
  *   @p name and returns the subscription's id; it is called from a hook, and
  *   the subscription belongs to that behaviour, so it goes when the

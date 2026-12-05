@@ -62,6 +62,8 @@ if(ALPHAENGINE_WITH_PHYSICS)
         nav_link_component.hpp
         navmesh_component.cpp
         navmesh_component.hpp
+        perception_component.cpp
+        perception_component.hpp
         rigidbody_component.cpp
         rigidbody_component.hpp
     )
