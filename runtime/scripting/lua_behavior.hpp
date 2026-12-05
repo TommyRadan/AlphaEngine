@@ -316,7 +316,13 @@
  *   @c fade_distance_start, @c fade_distance_end, @c enabled, and
  *   @c albedo_map, @c normal_map and @c surface_map (the paths they were
  *   loaded from; assigning one loads it through the scene's asset cache,
- *   an error when it does not load, and @c "" clears it); a rigidbody: @c mass, @c linear_velocity,
+ *   an error when it does not load, and @c "" clears it); a reflection
+ *   probe (@c node:reflection_probe()): @c size, @c blend_distance,
+ *   @c intensity, @c priority, @c baked_capture (the path of the
+ *   @c .probe.ktx2 it takes in place of capturing; assigning one loads it,
+ *   an error when it does not load, and @c "" clears it), @c capture() and
+ *   @c save_capture(path) (writes the current capture: true, or false and
+ *   the reason); a rigidbody: @c mass, @c linear_velocity,
  *   @c angular_velocity, @c sleeping, @c add_force(f),
  *   @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),

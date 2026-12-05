@@ -34,6 +34,7 @@
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
+#include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine.hpp>
@@ -448,6 +449,49 @@ return painter
     CHECK(settings.color.w == doctest::Approx(0.5f));
     CHECK(settings.angle_fade_end == doctest::Approx(85.0f));
     CHECK(settings.fade_distance_end == doctest::Approx(30.0f));
+}
+
+TEST_CASE("lua: a script adds a reflection probe and drives it through its handle")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* builder = fixture.attach("builder", "builder.lua", R"(
+local builder = { properties = { none = false, width = 0, bad_capture = false, saved = true, reason = "",
+                                 baked = "x" } }
+function builder:on_start()
+    local room = self.node:scene():create_node("room")
+    self.none = room:reflection_probe() == nil
+    room:add_component("reflection_probe", { size = vec3(6, 4, 3), priority = 2 })
+    local probe = room:reflection_probe()
+    self.width = probe.size.x
+    probe.blend_distance = 0.75
+    probe.intensity = 2
+    probe:capture()
+    self.bad_capture = not pcall(function() probe.baked_capture = "no/such/room.probe.ktx2" end)
+    self.baked = probe.baked_capture
+    -- No renderer here, so there is no capture to save.
+    self.saved, self.reason = probe:save_capture("room.probe.ktx2")
+end
+return builder
+)");
+    REQUIRE(builder != nullptr);
+
+    fixture.frame();
+
+    CHECK_FALSE(builder->has_failed());
+    CHECK(flag(*builder, "none"));
+    CHECK(number(*builder, "width") == doctest::Approx(6.0f));
+    CHECK(flag(*builder, "bad_capture"));
+    CHECK(text(*builder, "baked").empty());
+    CHECK_FALSE(flag(*builder, "saved"));
+    CHECK_FALSE(text(*builder, "reason").empty());
+
+    runtime::node* room = fixture.scene().find(core::string_id{"room"});
+    REQUIRE(room != nullptr);
+    const auto* probe = room->get_component<runtime::reflection_probe_component>();
+    REQUIRE(probe != nullptr);
+    CHECK(probe->priority() == 2);
+    CHECK(probe->blend_distance() == doctest::Approx(0.75f));
+    CHECK(probe->intensity() == doctest::Approx(2.0f));
 }
 
 TEST_CASE("lua: a component handle reports the end of its component, and using it then is an error")

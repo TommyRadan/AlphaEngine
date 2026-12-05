@@ -3,6 +3,15 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
+#include <filesystem>
+#include <memory>
+#include <vector>
+
+#include <assets/reflection_capture.hpp>
+#include <core/log.hpp>
+#include <core/os/os.hpp>
+
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
@@ -12,7 +21,9 @@
 #include <runtime/render_extraction.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/scene_serializer.hpp>
 #include <runtime/scripting/script_host.hpp>
+#include <tests/support/test_support.hpp>
 
 // A reflection probe component keeps its proxy in its scene's world and
 // moves the proxy's revision, which has the renderer capture it again, on
@@ -118,4 +129,65 @@ TEST_CASE("reflection probe component: the proxy follows the node and the settin
         fixture.scene().apply_deferred();
         CHECK(world.reflection_probe(handle) == nullptr);
     }
+}
+
+TEST_CASE("reflection probe component: a baked capture reaches the proxy and travels in the scene file by path")
+{
+    // A 4-texel capture with its chain, written where the VFS reads an
+    // absolute path.
+    assets::reflection_capture capture;
+    for (std::uint32_t size = 4; size >= 1; size /= 2)
+    {
+        assets::reflection_capture_level level;
+        level.size = size;
+        level.texels.assign(static_cast<std::size_t>(size) * size * 4, static_cast<std::uint16_t>(0x3C00u + size));
+        capture.levels.push_back(std::move(level));
+    }
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.path() / "room.probe.ktx2";
+    const std::vector<std::byte> bytes = assets::encode_reflection_capture(capture);
+    REQUIRE(core::os::write_file(file, bytes.data(), bytes.size()));
+    const std::string path = core::os::path_to_utf8(file);
+
+    const std::shared_ptr<const runtime::reflection_capture_asset> loaded =
+        runtime::load_reflection_capture(path, nullptr);
+    REQUIRE(loaded != nullptr);
+    CHECK(loaded->path == path);
+    CHECK(loaded->capture.levels.size() == 3);
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        CHECK(runtime::load_reflection_capture(core::os::path_to_utf8(directory.path() / "none.probe.ktx2"), nullptr) ==
+              nullptr);
+    }
+
+    engine_fixture fixture;
+    runtime::node& room = fixture.scene().create_node(core::string_id{"room"});
+    room.add_component(runtime::reflection_probe_component{});
+    auto& probe = *room.get_component<runtime::reflection_probe_component>();
+    probe.set_baked_capture(loaded);
+    fixture.frame();
+    const rendering_engine::reflection_probe_proxy* proxy = fixture.scene().world()->reflection_probe(probe.proxy());
+    REQUIRE(proxy != nullptr);
+    REQUIRE(proxy->capture != nullptr);
+    CHECK(proxy->capture.get() == &loaded->capture);
+
+    // Saved and loaded back, the probe reads the same file.
+    const std::filesystem::path scene_file = directory.path() / "room.scene.json";
+    REQUIRE(runtime::save_scene(fixture.scene(), scene_file));
+    runtime::scene* reloaded = runtime::load_scene(*fixture.engine.scenes, scene_file);
+    REQUIRE(reloaded != nullptr);
+    runtime::node* copy = reloaded->find(core::string_id{"room"});
+    REQUIRE(copy != nullptr);
+    const auto* copied = copy->get_component<runtime::reflection_probe_component>();
+    REQUIRE(copied != nullptr);
+    REQUIRE(copied->baked_capture() != nullptr);
+    CHECK(copied->baked_capture()->path == path);
+    CHECK(copied->baked_capture()->capture.levels.size() == 3);
+
+    // Looked up again: the reloaded scene's probe may have moved the proxies.
+    probe.set_baked_capture(nullptr);
+    fixture.frame();
+    proxy = fixture.scene().world()->reflection_probe(probe.proxy());
+    REQUIRE(proxy != nullptr);
+    CHECK(proxy->capture == nullptr);
 }
