@@ -19,6 +19,8 @@ target_sources(alpha_world PRIVATE
     game_module_library.hpp
     gltf_instantiate.cpp
     gltf_instantiate.hpp
+    lighting_bake.cpp
+    lighting_bake.hpp
     localization.cpp
     localization.hpp
     module_objects.cpp
@@ -43,6 +45,8 @@ target_sources(alpha_world PRIVATE
     scene_serializer.hpp
     scheduler.cpp
     scheduler.hpp
+    staged_files.cpp
+    staged_files.hpp
     tool.cpp
     tool.hpp
     ui_instance.cpp
