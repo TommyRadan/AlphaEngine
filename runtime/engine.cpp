@@ -46,6 +46,7 @@
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/tool.hpp>
+#include <runtime/world_streaming.hpp>
 
 #if ALPHA_WITH_AUDIO
 #include <core/audio/audio.hpp>
@@ -359,6 +360,8 @@ namespace runtime
         localization->set_event_bus(events.get());
         localization->set_scenes(scenes.get());
         m_services.localization = localization.get();
+        world = std::make_unique<runtime::world_streamer>(*scenes, *io, *jobs);
+        m_services.world = world.get();
     }
 
     engine::~engine()
@@ -368,6 +371,7 @@ namespace runtime
         // go first.
         m_tools.reset();
         m_tool_context.reset();
+        world.reset();
         localization.reset();
         saves.reset();
         scenes.reset();
@@ -578,6 +582,7 @@ namespace runtime
         scripts->init(m_services);
 #endif
         scenes->init();
+        world->set_asset_database(asset_database.get());
         saves->init(m_services, save_directory(platform::pref_path("AlphaEngine", "AlphaEngine"), project().name));
 
         // Every subsystem the frame runs is up: schedule it.
@@ -614,6 +619,10 @@ namespace runtime
         // The saves in flight finish first: a write reaches its slot, and a
         // read is applied to the scenes, which are still up.
         saves->quit();
+        // The streamed world's cells go with the scenes below; its reads
+        // in flight are cancelled first.
+        world->unload_world();
+        world->update();
         // Scenes first: freeing their nodes unwinds every component's
         // renderer, light and camera registration and releases its GPU
         // buffers, which needs the renderer and the asset cache still up.
@@ -785,6 +794,14 @@ namespace runtime
             order::deferred_commands,
             always,
             [this](const frame_time&) { scenes->apply_deferred(); });
+        // The streamed world's cells, after the drain, so no scene walk is
+        // under way, and paused or not, so a paused game still finishes
+        // loading what is around it.
+        add(stage::update,
+            "world_streaming",
+            order::world_streaming,
+            always,
+            [this](const frame_time&) { world->update(); });
 
         // The frame update: place the simulated nodes between the last two
         // physics steps, so they move smoothly at the render rate (not while
@@ -956,8 +973,14 @@ namespace runtime
             ++m_frames_rendered;
             if (m_capture)
             {
-                m_capture->after_frame(
-                    m_frames_rendered, *renderer, assets->streaming(), *systems, *time, render_ms, m_services.scripts);
+                m_capture->after_frame(m_frames_rendered,
+                                       *renderer,
+                                       assets->streaming(),
+                                       *systems,
+                                       *time,
+                                       render_ms,
+                                       m_services.scripts,
+                                       world.get());
             }
             const unsigned int frame_limit = settings->diagnostics.frame_limit;
             if (frame_limit != 0 && m_frames_rendered >= frame_limit)

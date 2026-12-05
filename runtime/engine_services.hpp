@@ -51,6 +51,7 @@ namespace runtime
     struct scene_manager;
     struct scheduler;
     struct script_host;
+    class world_streamer;
 } // namespace runtime
 namespace runtime::physics
 {
@@ -118,6 +119,8 @@ namespace runtime
         save_games* saves{nullptr};
         /** @brief The game's text in every locale, and the locale shown (runtime/localization.hpp). */
         runtime::localization* localization{nullptr};
+        /** @brief The streamed world's cells around the streaming sources (runtime/world_streaming.hpp). */
+        world_streamer* world{nullptr};
     };
 
     /**

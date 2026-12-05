@@ -27,6 +27,7 @@ target_sources(alpha_world PRIVATE
     renderable_component.cpp
     renderable_component.hpp
     save_component.hpp
+    streaming_source_component.hpp
     ui_element_component.cpp
     ui_element_component.hpp
 )

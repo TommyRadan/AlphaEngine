@@ -16,15 +16,17 @@ writes a PNG of the per-pixel difference, amplified.
 
 stats: every field of every frame except "timing", "pipelines",
 "memory", "streaming" (which follows when the I/O thread's reads land)
-and "scripting" (the Lua state's memory, which the collector moves)
+"scripting" (the Lua state's memory, which the collector moves) and
+"world" (the streamed world's cells, which follow the I/O thread too)
 must be equal; the timing is summarised side by side instead
 (mean CPU render time, mean CPU time of the scheduler stages, mean GPU
 frame time), and so are the pipeline compiles (variants compiled ahead of
 the draw, those compiled while a frame recorded, and the last frame that
 compiled one) and the device memory of the last frame (render targets
 and the transient heaps they share, every other texture, mesh buffers and
-other buffers), and the texture streamer's largest resident bytes against
-its budget.
+other buffers), the texture streamer's largest resident bytes against
+its budget, and the streamed world's most cells loaded and its longest
+frame of main-thread work.
 
 dir: compares every *.png and *.jsonl the two directories share.
 
@@ -141,7 +143,7 @@ def compare_images(a_path, b_path, tolerance, max_differing, diff_path=None):
 
 
 # Per-frame fields that are reported side by side rather than compared.
-UNCOMPARED = ("timing", "pipelines", "memory", "streaming", "scripting")
+UNCOMPARED = ("timing", "pipelines", "memory", "streaming", "scripting", "world")
 
 
 def load_stats(path):
@@ -241,6 +243,16 @@ def compare_stats(a_path, b_path):
         return f"{lines[-1].get('textures', 0)} textures, at most {peak:.2f} of {budget:.0f} MiB resident"
 
     print(f"       texture streaming  A {streaming(a)}   B {streaming(b)}")
+
+    def world(frames):
+        lines = [f.get("world") for f in frames if f.get("world")]
+        if not lines:
+            return "no streamed world"
+        peak_ms = max(w.get("ms", 0.0) for w in lines)
+        peak_loaded = max(w.get("loaded", 0) for w in lines)
+        return f"at most {peak_loaded} cells loaded, at most {peak_ms:.3f} ms a frame"
+
+    print(f"       world streaming    A {world(a)}   B {world(b)}")
     return ok
 
 

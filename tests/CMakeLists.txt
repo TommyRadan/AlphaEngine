@@ -129,6 +129,7 @@ target_sources(alpha_tests PRIVATE
     runtime/tool_tests.cpp
     runtime/transform_hierarchy_tests.cpp
     runtime/ui_instance_tests.cpp
+    runtime/world_streaming_tests.cpp
 )
 
 # The tests of the optional features the build has (cmake/features.cmake).

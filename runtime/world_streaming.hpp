@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file world_streaming.hpp
+ * @brief Streams a world's cells in and out as additive scenes around the
+ *        streaming sources: read on the I/O thread, parsed on the job pool,
+ *        instantiated on the main thread within a per-frame budget.
+ */
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include <assets/world_layout.hpp>
+#include <core/export.hpp>
+#include <core/string_id.hpp>
+
+namespace assets
+{
+    struct asset_database;
+} // namespace assets
+
+namespace core
+{
+    class async_io;
+    struct job_pool;
+} // namespace core
+
+namespace runtime
+{
+    struct scene_manager;
+
+    /** @brief Where one cell of a streamed world stands. */
+    enum class cell_state : std::uint8_t
+    {
+        unloaded, ///< not in memory
+        reading,  ///< its scene file is being read on the I/O thread
+        parsing,  ///< its scene file is being parsed on the job pool
+        ready,    ///< parsed, waiting for the main thread to instantiate it
+        loaded,   ///< an additive scene of the scene manager
+        failed,   ///< its scene file could not be read or parsed (logged); not tried again until the world reloads
+    };
+
+    /** @brief The name of @p state as a tool or a script reads it ("unloaded", ...). */
+    ALPHA_API std::string_view to_string(cell_state state) noexcept;
+
+    /** @brief One cell's state, and how far it lies outside the nearest source's radius (0 or less: within it). */
+    struct cell_status
+    {
+        cell_state state{cell_state::unloaded};
+        float gap{0.0f};
+    };
+
+    /** @brief What the streamer did, for the statistics and the sample's checks. */
+    struct world_streaming_stats
+    {
+        /** @brief The main-thread milliseconds the last @ref world_streamer::update took (its profiler zone). */
+        double last_ms{0.0};
+        /** @brief The most any update took since the world loaded. */
+        double peak_ms{0.0};
+        std::uint32_t loaded{0};  ///< cells loaded now
+        std::uint32_t pending{0}; ///< cells reading, parsing or ready now
+        std::uint32_t peak_loaded{0};
+        std::uint64_t cells_loaded{0};   ///< cells instantiated since the world loaded
+        std::uint64_t cells_unloaded{0}; ///< cells unloaded since the world loaded
+    };
+
+    /**
+     * @brief Streams a world (@c assets::world_layout) around the
+     *        @c streaming_source_component nodes of every loaded scene.
+     *
+     * Owned by @ref runtime::engine as @c engine::world, run once a frame in
+     * the update stage (@ref update). @ref load_world reads a world file,
+     * loads its persistent level as an additive scene beside what is
+     * loaded, and from then on each update:
+     *
+     * - unloads a cell that lost its scene to a single-mode load elsewhere
+     *   (a script's, a save game's), so it streams in again while in range;
+     *   when that load took the persistent level, the world ends there, as
+     *   though @ref unload_world had been called;
+     * - starts reading, on the I/O thread, the scene file of each unloaded
+     *   cell whose box comes within a source's radius, nearest first, while
+     *   fewer than the world's @c max_loaded_cells are loaded or pending;
+     *   at that limit it makes room by evicting the cell kept farthest
+     *   outside every radius by the margin alone, never one within a radius;
+     * - hands each read file to the job pool to parse;
+     * - unloads each loaded cell every source is now more than its radius
+     *   and the world's @c unload_margin away from, the farthest first, and
+     *   drops a pending one (its read cancelled, its parse discarded);
+     * - instantiates parsed cells, nearest first, each as an additive scene
+     *   named @c "world:<cell>".
+     *
+     * Both unloads and instantiations are budgeted: the first of each runs
+     * every update, and more only while the update has spent less than the
+     * world's @c budget_ms; a cell waiting to unload counts toward the limit
+     * until it goes. While no streaming source exists at all (a player
+     * destroyed and respawned, say), the cells stay as they are rather than
+     * all unloading.
+     *
+     * That main-thread work runs in the @c "world_streaming" profiler zone,
+     * and @ref stats reports its time. A cell scene's assets resolve through
+     * the asset database by GUID or by path, from loose content or a cooked
+     * archive alike.
+     */
+    class ALPHA_API world_streamer
+    {
+    public:
+        world_streamer(scene_manager& scenes, core::async_io& io, core::job_pool& jobs);
+        ~world_streamer();
+        world_streamer(const world_streamer&) = delete;
+        world_streamer& operator=(const world_streamer&) = delete;
+
+        /** @brief The database GUID references resolve through; null for paths only. */
+        void set_asset_database(const assets::asset_database* database) noexcept;
+
+        /**
+         * @brief Loads the world file @p reference names (a GUID or a VFS
+         *        path), in place of any world loaded, at the next
+         *        @ref update; false, with an error logged, when it cannot be
+         *        read or parsed.
+         */
+        bool load_world(std::string_view reference);
+
+        /** @brief @ref load_world of a layout in memory, its references resolved as a file's are. */
+        void load_world(assets::world_layout layout);
+
+        /** @brief Unloads the world's cells and persistent level at the next @ref update. */
+        void unload_world();
+
+        /** @brief Whether a world is loaded (or asked for). */
+        bool has_world() const noexcept;
+
+        /** @brief The loaded world's layout, or null. */
+        const assets::world_layout* layout() const noexcept;
+
+        /** @brief Each cell's state, in the layout's order; empty without a world. */
+        std::span<const cell_status> cells() const noexcept;
+
+        /** @brief The name of the scene cell @p index loads as. */
+        static core::string_id scene_name(const assets::world_cell& cell);
+
+        /** @brief Runs a frame of streaming (see the class notes). Not from inside a scene walk. */
+        void update();
+
+        const world_streaming_stats& stats() const noexcept;
+
+    private:
+        struct state;
+        std::unique_ptr<state> m_state;
+    };
+} // namespace runtime
