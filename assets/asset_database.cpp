@@ -259,6 +259,8 @@ namespace assets
         else if (importer == "model")
         {
             settings["scale"] = 1.0;
+            // Whether the cook gives the model's meshes lightmap UVs.
+            settings["lightmap"] = false;
         }
         else if (importer == "audio")
         {

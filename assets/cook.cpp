@@ -27,6 +27,7 @@
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
+#include <assets/lightmap_uv.hpp>
 #include <assets/mesh_optimize.hpp>
 #include <assets/reflection_capture.hpp>
 #include <assets/string_table.hpp>
@@ -113,7 +114,8 @@ namespace assets
                                           const std::filesystem::path& source_root,
                                           std::string_view path_prefix,
                                           const std::string& label,
-                                          const nlohmann::json& settings)
+                                          const nlohmann::json& settings,
+                                          std::size_t& lightmapped)
         {
             const nlohmann::json scale = settings.value("scale", nlohmann::json(1.0));
             if (!scale.is_number() || scale.get<double>() != 1.0)
@@ -121,13 +123,36 @@ namespace assets
                 LOG_WRN("cook: %s: a model scale other than 1 is not applied yet; cooked at its own scale",
                         label.c_str());
             }
-            gltf_document document = import_gltf(source);
+            // A model whose meta asks for lightmap UVs takes them from the
+            // file's TEXCOORD_1, else has them generated, before anything
+            // reorders its vertices or builds levels that share them.
+            const nlohmann::json lightmap = settings.value("lightmap", nlohmann::json(false));
+            const nlohmann::json resolution = settings.value("lightmap_resolution", nlohmann::json(64));
+            if (!lightmap.is_boolean() || !resolution.is_number_integer() || resolution.get<int64_t>() <= 0 ||
+                resolution.get<int64_t>() > 16384)
+            {
+                throw std::runtime_error{"\"lightmap\" is not true or false, or \"lightmap_resolution\" is not a "
+                                         "whole number of texels from 1 to 16384"};
+            }
+            gltf_import_options import_options;
+            import_options.lightmap_uvs = lightmap.get<bool>();
+            gltf_document document = import_gltf(source, import_options);
             // Every primitive is reordered for the GPU and given its levels of
             // detail, unless the meta turns either off.
             const bool optimize = settings.value("optimize", true);
             const bool lods = settings.value("lods", true);
+            lightmap_uv_options unwrap;
+            unwrap.resolution = resolution.get<uint32_t>();
             for (gltf_primitive& primitive : document.primitives)
             {
+                if (import_options.lightmap_uvs && primitive.geometry.lightmap_uvs.empty())
+                {
+                    if (!generate_lightmap_uvs(primitive.geometry, unwrap))
+                    {
+                        throw std::runtime_error{"could not generate the lightmap UVs of " + primitive.key};
+                    }
+                    ++lightmapped;
+                }
                 if (optimize)
                 {
                     optimize_mesh(primitive.geometry);
@@ -570,7 +595,8 @@ namespace assets
                                            from != nullptr ? from->root : source_root,
                                            from != nullptr ? std::string_view{from->prefix} : std::string_view{},
                                            label,
-                                           record.settings);
+                                           record.settings,
+                                           report.lightmapped_meshes);
                         extension = ".amodel";
                         count = &report.models;
                     }
@@ -687,6 +713,10 @@ namespace assets
                 core::os::path_to_utf8(source_root).c_str(),
                 core::os::path_to_utf8(output_root).c_str(),
                 report.ok() ? "" : " (some failed)");
+        if (report.lightmapped_meshes > 0)
+        {
+            LOG_INF("cook: %zu meshes given generated lightmap UVs", report.lightmapped_meshes);
+        }
         return report;
     }
 

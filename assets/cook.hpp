@@ -20,7 +20,10 @@
  *   by path, so they load from their own cooked textures, each primitive
  *   reordered for the GPU and given its levels of detail
  *   (assets/mesh_optimize.hpp) unless its meta sets @c optimize or @c lods
- *   to false;
+ *   to false, and, when its meta sets @c lightmap to true, given lightmap
+ *   UVs first: the file's @c TEXCOORD_1, else generated
+ *   (assets/lightmap_uv.hpp) for a lightmap of about
+ *   @c lightmap_resolution texels a side (64 by default);
  * - every **audio** asset whose meta's @c format is @c "vorbis" or
  *   @c "opus" encoded to that format (assets/audio_encode.hpp):
  *   @c cooked/<guid>.ogg, Ogg Vorbis at the meta's @c quality (-0.1 to 1,
@@ -117,6 +120,8 @@ namespace assets
         std::vector<std::string> plugin_assets;
         /** @brief Source paths that could not be cooked, each with its reason logged. */
         std::vector<std::string> failed;
+        /** @brief The models' meshes the cook generated lightmap UVs for, a part of their models' work. */
+        std::size_t lightmapped_meshes{0};
 
         /** @brief Whether every asset was cooked. */
         bool ok() const noexcept

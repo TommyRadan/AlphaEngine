@@ -42,6 +42,11 @@ namespace assets
         // ship none. Off, such primitives get a constant placeholder
         // tangent, which is only acceptable when no normal map reads it.
         bool generate_missing_tangents{true};
+
+        // Import each primitive's TEXCOORD_1 as its lightmap UVs
+        // (@ref mesh_data::lightmap_uvs), when it has one inside [0, 1]. Off
+        // by default: a second set of UVs is as often a detail map's.
+        bool lightmap_uvs{false};
     };
 
     /**

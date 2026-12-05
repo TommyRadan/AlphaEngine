@@ -445,6 +445,43 @@ namespace assets
             return targets;
         }
 
+        // The primitive's TEXCOORD_1 as lightmap UVs, one per output vertex
+        // (@p sources names the file vertex each was built from); empty, with
+        // a warning, when the channel is unreadable or leaves [0, 1], which a
+        // lightmap's UVs never do, and silently when there is none.
+        std::vector<math::vec2> read_lightmap_uvs(const cgltf_primitive& primitive,
+                                                  const std::vector<uint32_t>& sources,
+                                                  std::size_t vertex_count,
+                                                  const std::string& label)
+        {
+            const cgltf_accessor* texcoord = cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, 1);
+            if (texcoord == nullptr)
+            {
+                return {};
+            }
+            std::vector<float> values;
+            if (texcoord->count != vertex_count || !unpack_floats(*texcoord, 2, values, "TEXCOORD_1", label))
+            {
+                return {};
+            }
+            for (const float value : values)
+            {
+                if (!(value >= 0.0f && value <= 1.0f))
+                {
+                    LOG_WRN("gltf: the TEXCOORD_1 of %s leaves [0, 1], so it is not a lightmap's; not imported",
+                            label.c_str());
+                    return {};
+                }
+            }
+            std::vector<math::vec2> uvs;
+            uvs.reserve(sources.size());
+            for (const uint32_t source : sources)
+            {
+                uvs.push_back(read_vec2(values, source));
+            }
+            return uvs;
+        }
+
         // Builds the vertex_position_uv_normal_tangent records (with the skin
         // channels, vertex_position_uv_normal_tangent_skin, when the
         // primitive has JOINTS_0 and WEIGHTS_0) and 32-bit indices of one
@@ -598,6 +635,10 @@ namespace assets
             mesh_data geometry =
                 has_skin ? mesh_data::from_vertices(with_skin(records, sources, joints, weights), std::move(indices))
                          : mesh_data::from_vertices(records, std::move(indices));
+            if (options.lightmap_uvs)
+            {
+                geometry.lightmap_uvs = read_lightmap_uvs(primitive, sources, vertex_count, label);
+            }
             if (primitive.targets_count > 0)
             {
                 geometry.morph_targets = read_morph_targets(

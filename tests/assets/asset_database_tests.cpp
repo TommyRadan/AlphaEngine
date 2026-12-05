@@ -68,7 +68,7 @@ TEST_CASE("asset database: importers are chosen by extension, and only asset fil
 
     CHECK(assets::default_import_settings("texture") ==
           nlohmann::json{{"color_space", "srgb"}, {"mipmaps", true}, {"compression", "none"}});
-    CHECK(assets::default_import_settings("model") == nlohmann::json{{"scale", 1.0}});
+    CHECK(assets::default_import_settings("model") == nlohmann::json{{"scale", 1.0}, {"lightmap", false}});
     CHECK(assets::default_import_settings("audio") == nlohmann::json{{"format", "source"}});
     CHECK(assets::default_import_settings("script") == nlohmann::json::object());
 }
