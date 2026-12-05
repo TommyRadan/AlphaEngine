@@ -17,6 +17,7 @@
 #include <rendering_engine/resources/texture_streamer.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/scheduler.hpp>
+#include <runtime/world_streaming.hpp>
 
 #if ALPHA_WITH_SCRIPTING
 #include <runtime/scripting/script_host.hpp>
@@ -68,7 +69,8 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                                          const scheduler& systems,
                                          const core::time& clock,
                                          double render_ms,
-                                         [[maybe_unused]] const script_host* scripts)
+                                         [[maybe_unused]] const script_host* scripts,
+                                         const world_streamer* world)
 {
     if (m_stats.is_open())
     {
@@ -161,6 +163,20 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
             line["scripting"] = {{"bytes", script_memory.bytes}, {"allocations", script_memory.allocations}};
         }
 #endif
+
+        // The streamed world, while one is loaded: the main-thread time its
+        // update took (its "world_streaming" profiler zone), the cells
+        // loaded and on their way in, and the cells loaded and unloaded
+        // since it loaded.
+        if (world != nullptr && world->layout() != nullptr)
+        {
+            const world_streaming_stats& cells = world->stats();
+            line["world"] = {{"ms", cells.last_ms},
+                             {"loaded", cells.loaded},
+                             {"pending", cells.pending},
+                             {"cells_loaded", cells.cells_loaded},
+                             {"cells_unloaded", cells.cells_unloaded}};
+        }
 
         nlohmann::json stages = nlohmann::json::object();
         const auto& stage_timings = systems.stage_timings();

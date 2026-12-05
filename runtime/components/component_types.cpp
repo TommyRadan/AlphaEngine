@@ -59,6 +59,8 @@
  * - @c "save": marks its node as part of save games, with its save key and
  *   whether the pose and the active flag are saved
  *   (runtime/components/save_component.hpp).
+ * - @c "streaming_source": the radius, in metres, a streamed world loads
+ *   its cells within (runtime/components/streaming_source_component.hpp).
  */
 
 #include <runtime/components/component_types.hpp>
@@ -115,6 +117,7 @@
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/save_component.hpp>
+#include <runtime/components/streaming_source_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
@@ -1752,4 +1755,7 @@ void runtime::register_component_types(type_registry& registry)
         .field("id", &runtime::save_component::id)
         .field("transform", &runtime::save_component::transform)
         .field("active", &runtime::save_component::active);
+
+    registry.register_component<runtime::streaming_source_component>("streaming_source")
+        .field("radius", &runtime::streaming_source_component::radius);
 }
