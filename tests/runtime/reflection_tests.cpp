@@ -535,6 +535,24 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              settings.rolloff = 0.5f;
              n.add_component(runtime::audio_source_component{settings});
          }},
+        {"inverse-curve audio source",
+         [](runtime::node& n)
+         {
+             runtime::audio_source_component::config settings;
+             settings.spatial = true;
+             settings.curve = core::audio_distance_curve::inverse;
+             settings.rolloff = 2.0f;
+             n.add_component(runtime::audio_source_component{settings});
+         }},
+        {"custom-curve audio source",
+         [](runtime::node& n)
+         {
+             runtime::audio_source_component::config settings;
+             settings.spatial = true;
+             settings.curve = core::audio_distance_curve::custom;
+             settings.curve_points = {{0.0f, 1.0f}, {5.0f, 0.5f}, {20.0f, 0.0f}};
+             n.add_component(runtime::audio_source_component{settings});
+         }},
         {"audio listener", [](runtime::node& n) { n.add_component(runtime::audio_listener_component{}); }},
     };
 

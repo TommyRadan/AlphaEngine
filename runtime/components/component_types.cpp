@@ -1395,6 +1395,28 @@ namespace
         return source.is_spatial();
     }
 
+    std::vector<core::math::vec3> curve_points_of(const audio_source_component& source)
+    {
+        std::vector<core::math::vec3> points;
+        points.reserve(source.configuration().curve_points.size());
+        for (const core::audio_curve_point& point : source.configuration().curve_points)
+        {
+            points.emplace_back(point.distance, point.gain, 0.0f);
+        }
+        return points;
+    }
+
+    void set_curve_points(audio_source_component& source, const std::vector<core::math::vec3>& points)
+    {
+        std::vector<core::audio_curve_point> curve;
+        curve.reserve(points.size());
+        for (const core::math::vec3& point : points)
+        {
+            curve.push_back({point.x, point.y});
+        }
+        source.set_distance_curve(source.configuration().curve, std::move(curve));
+    }
+
     void register_audio(runtime::type_registry& registry)
     {
         registry.register_component<audio_source_component>("audio_source")
@@ -1447,6 +1469,20 @@ namespace
                     source.set_attenuation(settings.min_distance, settings.max_distance, value);
                 })
             .when(is_spatial)
+            .field(
+                "curve",
+                [](const audio_source_component& source) { return source.configuration().curve; },
+                [](audio_source_component& source, core::audio_distance_curve value)
+                { source.set_distance_curve(value, source.configuration().curve_points); })
+            .enumerators({{"linear", static_cast<int64_t>(core::audio_distance_curve::linear)},
+                          {"inverse", static_cast<int64_t>(core::audio_distance_curve::inverse)},
+                          {"exponential", static_cast<int64_t>(core::audio_distance_curve::exponential)},
+                          {"custom", static_cast<int64_t>(core::audio_distance_curve::custom)}})
+            .when(is_spatial)
+            // Each point of a custom curve as a vec3: the distance in x, the gain in y, z unused.
+            .field("curve_points", curve_points_of, set_curve_points)
+            .when([](const audio_source_component& source)
+                  { return source.is_spatial() && source.configuration().curve == core::audio_distance_curve::custom; })
             .placeholder_reason(
                 [](const audio_source_component& source) -> std::string
                 {

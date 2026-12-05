@@ -338,7 +338,10 @@
  *   @c rotation (read only), @c set_limits(min, max),
  *   @c set_motor(mode[, target]); an audio source: @c play(), @c stop(),
  *   @c playing, @c gain, @c pitch, @c bus (the mixer bus it plays into,
- *   by name).
+ *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve
+ *   (@c "linear", @c "inverse", @c "exponential" or @c "custom") and
+ *   @c curve_points (a custom curve's, at most eight @c vec2s of a
+ *   distance and a gain).
  * - @c input — @c is_action_down(name), @c was_action_pressed(name),
  *   @c was_action_released(name), @c get_axis(name) (player 0), @c mouse_position(),
  *   @c mouse_delta(), @c mouse_wheel_delta(), over the actions and axes

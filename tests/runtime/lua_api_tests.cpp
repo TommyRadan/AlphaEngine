@@ -16,6 +16,7 @@
 
 #include <assets/string_table.hpp>
 #include <core/audio/audio.hpp>
+#include <core/audio/audio_attenuation.hpp>
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/os/os.hpp>
@@ -27,6 +28,7 @@
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/animation/skeleton.hpp>
 #include <runtime/components/animator_component.hpp>
+#include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
@@ -2051,4 +2053,48 @@ return baker
     const std::shared_ptr<const runtime::baked_navmesh> baked = runtime::load_baked_navmesh(file, nullptr, &error);
     REQUIRE(baked != nullptr);
     CHECK(static_cast<float>(baked->mesh.tiles.size()) == number(*baker, "tiles"));
+}
+
+TEST_CASE("lua: a script gives an audio source a distance curve")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* user = fixture.attach("user", "curve.lua", R"(
+local curve = { properties = { read_back = "", points = 0, last_gain = 0, bad_curve = "", bad_point = "" } }
+function curve:on_start()
+    local holder = self.node:scene():create_node("speaker")
+    local source = holder:add_component("audio_source", { spatial = true })
+    source = holder:audio_source()
+    source.min_distance = 2
+    source.max_distance = 30
+    source.rolloff = 0.5
+    source.curve = "custom"
+    source.curve_points = { vec2(2, 1), vec2(10, 0.5), vec2(30, 0) }
+    self.read_back = source.curve .. " " .. source.min_distance .. " " .. source.max_distance .. " " .. source.rolloff
+    self.points = #source.curve_points
+    self.last_gain = source.curve_points[2].y
+    local ok, message = pcall(function() source.curve = "logarithmic" end)
+    self.bad_curve = ok and "" or message
+    ok, message = pcall(function() source.curve_points = { 4 } end)
+    self.bad_point = ok and "" or message
+    self.holder = holder
+end
+return curve
+)");
+    REQUIRE(user != nullptr);
+    fixture.frame();
+    CHECK_FALSE(user->has_failed());
+    CHECK(text(*user, "read_back") == "custom 2.0 30.0 0.5");
+    CHECK(number(*user, "points") == 3.0f);
+    CHECK(number(*user, "last_gain") == 0.5f);
+    CHECK(text(*user, "bad_curve").find("logarithmic") != std::string::npos);
+    CHECK(text(*user, "bad_point").find("vec2") != std::string::npos);
+
+    runtime::node* speaker = fixture.scene().find(core::string_id{"speaker"});
+    REQUIRE(speaker != nullptr);
+    const auto* source = speaker->get_component<runtime::audio_source_component>();
+    REQUIRE(source != nullptr);
+    const core::audio_attenuation attenuation = source->attenuation();
+    CHECK(attenuation.curve == core::audio_distance_curve::custom);
+    CHECK(attenuation.point_count == 3);
+    CHECK(core::attenuation_gain(attenuation, 6.0f) == doctest::Approx(0.75f));
 }

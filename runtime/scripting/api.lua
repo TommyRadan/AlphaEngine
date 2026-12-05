@@ -610,6 +610,11 @@ function joint:set_motor(mode, target) end
 ---@field gain number
 ---@field pitch number
 ---@field bus string the mixer bus it plays into, by name
+---@field min_distance number a spatial source's full gain at or inside this distance
+---@field max_distance number where the linear curve reaches silence and the others stop falling
+---@field rolloff number how fast the linear, inverse and exponential curves fall
+---@field curve "linear"|"inverse"|"exponential"|"custom" the shape of the gain's fall with distance
+---@field curve_points vec2[] a custom curve's points, at most 8: the distance in x, the gain in y
 local audio_source = {}
 function audio_source:play() end
 function audio_source:stop() end

@@ -10,7 +10,9 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
+#include <core/audio/audio_attenuation.hpp>
 #include <core/audio/audio_types.hpp>
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
@@ -60,6 +62,9 @@ namespace runtime
             float min_distance{1.0f};  // full volume at or inside this distance
             float max_distance{50.0f}; // silent at or beyond this distance
             float rolloff{1.0f};       // shapes the falloff curve between the two distances; 1 is linear
+            // the falloff's shape (core::audio_attenuation)
+            core::audio_distance_curve curve{core::audio_distance_curve::linear};
+            std::vector<core::audio_curve_point> curve_points; // a custom curve's, by distance
 
             std::string bus{"master"}; // the mixer bus the source plays into, by name (core::audio::find_bus)
         };
@@ -154,8 +159,21 @@ namespace runtime
             return m_config.spatial;
         }
 
-        /** @brief Changes the distance-attenuation curve, live if a voice is currently playing. */
+        /**
+         * @brief Changes the distances and rolloff of the distance curve,
+         *        live if a voice is currently playing; the curve keeps its shape.
+         */
         void set_attenuation(float min_distance, float max_distance, float rolloff);
+
+        /**
+         * @brief Changes the distance curve's shape and, for a custom one, its
+         *        points (at most @c core::k_max_audio_curve_points, the rest
+         *        dropped), live if a voice is currently playing.
+         */
+        void set_distance_curve(core::audio_distance_curve curve, std::vector<core::audio_curve_point> points = {});
+
+        /** @brief The distance attenuation a voice of this source plays with, as the mixer takes it. */
+        core::audio_attenuation attenuation() const;
 
         /** @brief Every setting at once, as the component was built with it and changed since. */
         const config& configuration() const noexcept
