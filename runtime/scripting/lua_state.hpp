@@ -42,6 +42,7 @@ extern "C"
 #include <core/guid.hpp>
 #include <core/os/directory_watcher.hpp>
 #include <core/subscription.hpp>
+#include <runtime/ai/blackboard.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scheduler.hpp>
@@ -212,6 +213,32 @@ namespace runtime
          */
         std::uint32_t hook_bit(std::string_view hook) noexcept;
 
+        /**
+         * @brief What runs a script besides its behaviours (a behaviour tree
+         *        leaf, runtime/scripting/script_leaf.hpp): listed in its
+         *        @ref script_class::users, re-bound when the script reloads
+         *        and detached when the host goes down.
+         */
+        struct script_user
+        {
+            /**
+             * @brief The script loaded again (or for the first time);
+             *        @p previous is the properties it declared before.
+             */
+            virtual void rebind(const std::vector<script_property>& previous) = 0;
+
+            /** @brief The host goes down: let go of the Lua state, and stay idle from then on. */
+            virtual void detach() = 0;
+
+        protected:
+            script_user() = default;
+            ~script_user() = default;
+            script_user(const script_user&) = default;
+            script_user& operator=(const script_user&) = default;
+            script_user(script_user&&) = default;
+            script_user& operator=(script_user&&) = default;
+        };
+
         /** @brief One loaded script, shared by every behaviour running it. */
         struct script_class
         {
@@ -237,6 +264,8 @@ namespace runtime
             std::uint32_t hooks{0};
             /** @brief Every behaviour running the script (loaded or waiting for it to load). */
             std::vector<lua_behavior*> behaviors;
+            /** @brief Everything else running the script (loaded or waiting for it to load). */
+            std::vector<script_user*> users;
             bool loaded{false};
 
             /** @brief The property named @p name, or @c nullptr. */
@@ -369,6 +398,28 @@ namespace runtime
         /** @brief The Lua value of @p text, JSON in the form @ref to_json_text writes; nil when it is not JSON. */
         sol::object from_json_text(sol::state_view lua, std::string_view text);
 
+        /**
+         * @brief A behaviour tree's blackboard as a script holds it: a weak
+         *        reference, an error to use once the blackboard is gone
+         *        (runtime/ai/blackboard.hpp).
+         */
+        struct blackboard_ref
+        {
+            std::weak_ptr<ai::blackboard* const> board;
+
+            /** @brief The blackboard; @ref raise when it is gone. */
+            ai::blackboard& resolve() const;
+        };
+
+        /** @brief @p value as Lua sees it: nil, a boolean, a number, a string, a @c vec3 or a node. */
+        sol::object blackboard_value_to_lua(const sol::state_view& lua, const ai::blackboard_value& value);
+
+        /** @brief @p value as a blackboard holds it; @ref raise for a Lua value it cannot hold. */
+        ai::blackboard_value blackboard_value_from_lua(const sol::object& value);
+
+        /** @brief The @c blackboard handle type and the behaviour tree leaves written in Lua. */
+        void bind_ai(script_host::state& host);
+
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);
 
@@ -495,11 +546,26 @@ namespace runtime
          */
         bool load(scripting::script_class& script);
 
-        /** @brief Loads @p script again and re-binds every behaviour running it. */
-        void reload(scripting::script_class& script);
+        /**
+         * @brief Loads @p script again and re-binds every behaviour, and every
+         *        other user, running it; false when it did not load.
+         */
+        bool reload(scripting::script_class& script);
 
         /** @brief A fresh @c self for @p script: its metatable set, the property defaults copied in. */
         sol::table make_self(const scripting::script_class& script);
+
+        /**
+         * @brief Brings the properties of @p self, a @c self of @p script,
+         *        to the script's declaration after a reload, @p previous
+         *        being the one before: a property still declared with the
+         *        same kind keeps its value, a new one starts at its default,
+         *        one no longer declared is cleared. Everything else in
+         *        @p self stays.
+         */
+        void refresh_properties(sol::table& self,
+                                const scripting::script_class& script,
+                                const std::vector<scripting::script_property>& previous);
 
         /**
          * @brief Calls @c self[hook](self[, *delta_time], args...) when @p self
@@ -521,6 +587,15 @@ namespace runtime
                            std::span<const sol::object> args,
                            std::string& error,
                            sol::object* result = nullptr);
+
+        /**
+         * @brief Calls @p function(args...) as the other overload does, its
+         *        first @c results.size() return values going to @p results.
+         */
+        bool call_function(const sol::object& function,
+                           std::span<const sol::object> args,
+                           std::string& error,
+                           std::span<sol::object> results);
 
         /**
          * @brief Runs the hook @p hook of @p behavior's script (with

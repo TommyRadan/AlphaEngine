@@ -372,9 +372,13 @@ void runtime::script_host::state::rebind(lua_behavior& behavior,
         return;
     }
 
-    // Everything in self stays, except that the properties follow the new
-    // declaration: one still declared with the same kind keeps its value, a
-    // new one starts at its default, one no longer declared is cleared.
+    refresh_properties(bound.self, script, previous);
+}
+
+void runtime::script_host::state::refresh_properties(sol::table& self,
+                                                     const scripting::script_class& script,
+                                                     const std::vector<scripting::script_property>& previous)
+{
     for (const scripting::script_property& property : script.properties)
     {
         const auto before = std::find_if(previous.begin(),
@@ -382,17 +386,17 @@ void runtime::script_host::state::rebind(lua_behavior& behavior,
                                          [&](const scripting::script_property& old)
                                          { return old.name == property.name && old.kind == property.kind; });
         const bool kept =
-            before != previous.end() && bound.self.raw_get<sol::object>(property.name).get_type() != sol::type::lua_nil;
+            before != previous.end() && self.raw_get<sol::object>(property.name).get_type() != sol::type::lua_nil;
         if (!kept)
         {
-            bound.self.raw_set(property.name, scripting::copy_value(lua, property.initial));
+            self.raw_set(property.name, scripting::copy_value(lua, property.initial));
         }
     }
     for (const scripting::script_property& old : previous)
     {
         if (script.find_property(old.name) == nullptr)
         {
-            bound.self.raw_set(old.name, sol::lua_nil);
+            self.raw_set(old.name, sol::lua_nil);
         }
     }
 }

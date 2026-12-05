@@ -24,6 +24,7 @@
  * - alpha/rendering.hpp — the renderer, materials, lights, cameras, fog, renderables
  * - alpha/ui.hpp — panels, labels and the window
  * - alpha/localization.hpp — string tables, the locale and text looked up by key
+ * - alpha/ai.hpp — behaviour trees: the tree asset and component, the blackboard, tasks and conditions
  * - alpha/render_passes.hpp — render passes of a game's own
  * - alpha/debug_draw.hpp — immediate-mode debug geometry
  * - alpha/scripting.hpp — Lua behaviours (with @c ALPHA_WITH_SCRIPTING)
@@ -61,6 +62,7 @@
 
 #include <alpha/config.hpp>
 
+#include <alpha/ai.hpp>
 #include <alpha/application.hpp>
 #include <alpha/assets.hpp>
 #include <alpha/components.hpp>

@@ -298,7 +298,15 @@
  *   @c is_grounded(); for a joint, @c position() and
  *   @c is_simulated(); for a navigation agent (@c "nav_agent"),
  *   @c set_destination(v), @c stop(), @c destination() (@c nil without
- *   one), @c arrived(), @c velocity() and @c on_mesh(); for an audio
+ *   one), @c arrived(), @c velocity() and @c on_mesh(); for a behaviour
+ *   tree (@c "behavior_tree"), @c blackboard() (its blackboard: @c get(key),
+ *   @c set(key, value) — @c nil erases — @c has(key), @c clear([key]) and
+ *   @c keys(), each value nil, a boolean, a number, a string, a @c vec3 or
+ *   a node; an error once the tree is replaced or gone), @c status() (what
+ *   the root answered last: @c "idle", @c "running", @c "success" or
+ *   @c "failure"), @c active_path() (the running nodes' names, the root
+ *   first) and @c halt(); a behaviour tree's leaves written in Lua are
+ *   runtime/scripting/script_leaf.hpp's; for an audio
  *   source, @c play(),
  *   @c stop() and @c is_playing(). A value of the wrong kind, a field the
  *   type does not have and a field that does not apply to the component

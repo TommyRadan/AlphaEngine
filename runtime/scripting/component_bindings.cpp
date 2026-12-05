@@ -36,6 +36,7 @@
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/components/animator_component.hpp>
+#include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -381,6 +382,42 @@ namespace
             component.set_morph_weight(morph_target_of(component, target), weight);
         };
         methods["mesh"] = mesh;
+
+        // A behaviour tree: its blackboard, what its root answered, its
+        // running nodes, and a halt.
+        sol::table tree = lua.create_table();
+        tree["blackboard"] = [](const component_ref& self)
+        {
+            runtime::ai::blackboard* board = resolve_as<runtime::behavior_tree_component>(self).board();
+            if (board == nullptr)
+            {
+                raise("the behaviour tree component runs no tree");
+            }
+            return runtime::scripting::blackboard_ref{board->weak_self()};
+        };
+        tree["status"] = [](const component_ref& self) -> std::string
+        {
+            const runtime::ai::tree_instance* instance = resolve_as<runtime::behavior_tree_component>(self).instance();
+            return std::string{
+                runtime::ai::status_name(instance != nullptr ? instance->last_status() : runtime::ai::status::idle)};
+        };
+        tree["active_path"] = [](const component_ref& self, sol::this_state state)
+        {
+            sol::state_view view{state};
+            sol::table path = view.create_table();
+            const runtime::ai::tree_instance* instance = resolve_as<runtime::behavior_tree_component>(self).instance();
+            if (instance != nullptr)
+            {
+                for (const std::uint32_t index : instance->active_path())
+                {
+                    const assets::behavior_tree_node& node = instance->tree().nodes[index];
+                    path.add(node.name.empty() ? std::string{assets::behavior_node_type_name(node.type)} : node.name);
+                }
+            }
+            return path;
+        };
+        tree["halt"] = [](const component_ref& self) { resolve_as<runtime::behavior_tree_component>(self).halt(); };
+        methods["behavior_tree"] = tree;
 
         bind_animator_methods(methods, lua);
 
