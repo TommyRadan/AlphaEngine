@@ -21,6 +21,11 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 
+namespace assets
+{
+    struct material_graph_shader;
+}
+
 namespace rendering_engine
 {
     struct environment_probe;
@@ -110,6 +115,43 @@ namespace rendering_engine
          */
         std::shared_ptr<material_template> register_template(material_template_descriptor descriptor);
 
+        /**
+         * @brief Registers the material template the material graph at
+         *        @p graph_path generates (assets/material_graph.hpp) and
+         *        returns it, or the template registered from that graph
+         *        already.
+         *
+         * @p graph_path is the graph's path under the content's @c shaders/
+         * directory, ending in @c .matgraph.json, in any spelling of it
+         * (@c game/../game/rust.matgraph.json registers
+         * @c game/rust.matgraph.json once). The template
+         * (@ref material_graph_template) is named after the graph's @c name
+         * and declares its parameters, texture slots and keywords; its
+         * shaders are the graph's generated source, which the shader library
+         * serves as @c <path>.matgraph.hlsl, so a game's manifest of shader
+         * variants lists them under that path. It
+         * draws as the standard material does, over the same vertex
+         * formats (with tangents, skinned and instanced variants) and
+         * lights; its instances are plain @ref material s, which start with
+         * the @c HAS_TANGENTS keyword set (clear it for a mesh without
+         * tangents), take the parameters and textures the graph names, and
+         * pick up the environment @ref set_environment applies, through
+         * the environment's declarations the generator adds. In a tools
+         * build an edit of the graph reloads its shaders. The template's
+         * name and declarations stay those it was registered with: an edit
+         * that changes a parameter, a texture slot or a keyword (one added
+         * or removed, a type, a default, a slot's dimension or keyword) is
+         * not applied, and its shaders keep the last source whose
+         * declarations match, with a warning to restart, until the graph
+         * registers again, in the next run.
+         *
+         * @return The template, or null — with the reason logged — when the
+         *         graph cannot be read or does not generate, another
+         *         template has its name, its shaders do not compile, or the
+         *         library is not initialised.
+         */
+        std::shared_ptr<material_template> register_graph(std::string_view graph_path);
+
         /** @brief The registered template named @p name, or null. */
         std::shared_ptr<material_template> find_template(std::string_view name) const;
 
@@ -121,9 +163,10 @@ namespace rendering_engine
          *        owned by the caller: the template's own instance type
          *        (@c phong_material for @c "phong", ...), or a plain
          *        @ref material for a game-defined template, at the
-         *        template's defaults. A standard instance picks up the
-         *        current environment. Null when no such template is
-         *        registered. The instance must not outlive the library.
+         *        template's defaults. A standard instance, and an instance
+         *        of a material graph's template, picks up the current
+         *        environment. Null when no such template is registered. The
+         *        instance must not outlive the library.
          */
         std::unique_ptr<material> create_material(std::string_view template_name);
 
@@ -214,7 +257,8 @@ namespace rendering_engine
         /**
          * @brief Points every live @ref standard_material instance — the
          *        built-in one and each one made by
-         *        @ref create_standard_material, whenever it was created — at
+         *        @ref create_standard_material, whenever it was created —
+         *        and every instance of a material graph's template at
          *        @p environment, or back to flat ambient for @c nullptr.
          */
         void set_environment(const environment_probe* environment);
@@ -293,21 +337,39 @@ namespace rendering_engine
     private:
         using instance_factory = std::function<std::unique_ptr<material>(std::shared_ptr<material_template>)>;
 
-        // One registered template and how its instances are made.
+        // One registered template and how its instances are made; for a
+        // material graph's, the graph's path, whose instances take the
+        // environment through the generator's declarations, and what the
+        // graph generates that the template matches: the declarations it
+        // registered with and the source the shader library last served.
         struct registered_template
         {
             std::shared_ptr<material_template> tmpl;
             instance_factory create;
+            std::string graph;
+            std::shared_ptr<assets::material_graph_shader> generated;
         };
 
         // Registers @p tmpl under its name; false when the name is taken.
-        bool add_template(std::shared_ptr<material_template> tmpl, instance_factory create);
+        bool add_template(std::shared_ptr<material_template> tmpl, instance_factory create, std::string graph = {});
+
+        // The shader library's generator of a material graph's source, the
+        // graph at @p graph_path with the text @p text: for a registered
+        // graph, @ref reload_material_graph_source, which serves an edit
+        // whose declarations differ from its template's as the last source
+        // that matches. Throws, naming the graph, when it does not generate.
+        std::string generate_graph_source(std::string_view graph_path, std::string_view text);
+
+        // Binds @p environment (or none) to an instance of a material
+        // graph's template, through the environment's declarations.
+        static void apply_graph_environment(material& instance, const environment_probe* environment);
 
         gpu::device* m_device{nullptr};
         gpu::bind_group_layout m_scene_frame_layout{};
 
         // The environment set_environment last applied, which a standard
-        // instance made by create_material picks up.
+        // instance, or a material graph's, made by create_material picks
+        // up.
         const environment_probe* m_environment{nullptr};
 
         // Every registered template, by name. Declared before the

@@ -104,9 +104,12 @@
  * environment's maps and its switch are declarations the generator adds
  * to the graph's own (@ref material_graph_environment), which the
  * material library binds on every instance, so a graph has six texture
- * slots of its own. The generated source of the graph
- * @c <path>.matgraph.json is named @c <path>.matgraph.hlsl
- * (@ref material_graph_shader_path).
+ * slots of its own. The shader library serves the generated source of
+ * the graph @c <path>.matgraph.json as the shader @c <path>.matgraph.hlsl
+ * (@ref material_graph_shader_path), which the material library's
+ * @c register_graph registers a template over; a game's manifest of
+ * shader variants lists its variants under that path, so they are
+ * precompiled like any other.
  */
 
 #pragma once
@@ -131,7 +134,7 @@ namespace assets
     /** @brief The end of a material graph's file name. */
     inline constexpr std::string_view material_graph_extension = ".matgraph.json";
 
-    /** @brief The end of the path a material graph's generated source is named by. */
+    /** @brief The end of the shader library path a material graph's generated source is served at. */
     inline constexpr std::string_view material_graph_shader_extension = ".matgraph.hlsl";
 
     /** @brief The most texture slots a graph may declare of its own, beside the environment's. */
@@ -253,15 +256,16 @@ namespace assets
 
     /**
      * @brief The generated source of the material graph @p text at @p path,
-     *        labelled with @p path as @ref generate_material_graph labels it.
+     *        for the shader library (the generator it serves
+     *        @c .matgraph.hlsl paths with).
      * @throws std::runtime_error naming @p path and the reason when the graph
      *         does not generate.
      */
     ALPHA_API std::string material_graph_shader_source(std::string_view path, std::string_view text);
 
     /**
-     * @brief The path the source generated from the graph at @p graph_path
-     *        is named by: its @c .matgraph.json ending made
+     * @brief The shader library path the source of the graph at @p graph_path
+     *        is served at: its @c .matgraph.json ending made
      *        @c .matgraph.hlsl; empty when it has no such ending.
      */
     ALPHA_API std::string material_graph_shader_path(std::string_view graph_path);

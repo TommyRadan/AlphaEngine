@@ -184,7 +184,10 @@ namespace rendering_engine::gpu
      * Found by the same textual scan the cache key uses, so it may list a
      * file an @c #if leaves out but never misses one the preprocessor
      * would pull in: a conservative answer to "does an edit of this file
-     * affect that shader", which is what the debug hot reload asks.
+     * affect that shader", which is what the debug hot reload asks. Never
+     * throws: when a file's source cannot be read (a generated source whose
+     * generator fails, such as a broken material graph), the answer is
+     * @p path alone, and the compile of @p path reports why.
      */
     ALPHA_API std::vector<std::string> shader_dependencies(std::string_view path);
 

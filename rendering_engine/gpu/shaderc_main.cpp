@@ -23,7 +23,8 @@
  * variant the engine's lacks; a variant both list is compiled once. Each
  * is compiled through @ref compile_library_shader, so a path resolves as
  * it does in the engine: an asset shader under a mounted content root's
- * @c shaders/ first (@c --content, which may repeat), then the copy
+ * @c shaders/ first (@c --content, which may repeat), a material graph's
+ * generated source among them (assets/material_graph.hpp), then the copy
  * embedded at build time; and each is keyed by
  * @ref precompiled_shader_key, the key the engine looks it up by; a DXIL
  * variant's code is its container followed by DXC's reflection of it
@@ -65,9 +66,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <assets/material_graph.hpp>
 #include <core/log.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/gpu/shader_library_generators.hpp>
 #if defined(ALPHAENGINE_SHADERC_DXIL)
 #include <rendering_engine/gpu/shader_compiler_dxc.hpp>
 #include <rendering_engine/gpu/shader_dxil_reflection.hpp>
@@ -366,6 +369,11 @@ int main(int argc, char** argv)
     {
         core::default_vfs().mount_directory(root);
     }
+    // The engine generates a material graph's source the same way, so the
+    // variants' keys match the ones it looks them up by.
+    gpu::shader_library::register_generator(assets::material_graph_shader_extension,
+                                            assets::material_graph_extension,
+                                            assets::material_graph_shader_source);
     gpu::set_runtime_shader_compilation(true);
 
     std::vector<compiled_variant> compiled;

@@ -2,6 +2,7 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 #include <rendering_engine/gpu/shader_library.hpp>
+#include <rendering_engine/gpu/shader_library_generators.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -88,8 +89,19 @@ namespace rendering_engine::gpu::shader_library
             friend bool operator==(const asset_stamp& a, const asset_stamp& b) = default;
         };
 
+        // A generator register_generator added: the shader ending it serves,
+        // the ending of the asset it generates from in its place, and the
+        // generator.
+        struct generator_entry
+        {
+            std::string shader_ending;
+            std::string source_ending;
+            shader_generator generate;
+        };
+
         struct library_state
         {
+            std::vector<generator_entry> generators;
             file_map asset_files;
             std::vector<file_map::node_type> retired;
             // Every path looked up for an asset, so changed_asset_paths can
@@ -109,10 +121,37 @@ namespace rendering_engine::gpu::shader_library
             return instance;
         }
 
+        // The generator that serves path, or null.
+        const generator_entry* find_generator(std::string_view path)
+        {
+            for (const generator_entry& entry : state().generators)
+            {
+                if (path.size() > entry.shader_ending.size() && path.ends_with(entry.shader_ending))
+                {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
+        // The library path of the asset path's text comes from: its own,
+        // or, for a generated shader, its source's.
+        std::string asset_file(std::string_view path)
+        {
+            const generator_entry* generator = find_generator(path);
+            if (generator == nullptr)
+            {
+                return std::string{path};
+            }
+            std::string source{path.substr(0, path.size() - generator->shader_ending.size())};
+            source += generator->source_ending;
+            return source;
+        }
+
         std::string asset_path(std::string_view path)
         {
             std::string virtual_path{asset_directory};
-            virtual_path += path;
+            virtual_path += asset_file(path);
             return virtual_path;
         }
 
@@ -129,8 +168,9 @@ namespace rendering_engine::gpu::shader_library
         }
 
         // The asset shader's text for path, or nullptr when no mount holds
-        // shaders/<path>. A file that a mount holds but cannot be read is
-        // logged and treated as absent.
+        // shaders/<path> (or, for a generated shader, its source). A file
+        // that a mount holds but cannot be read is logged and treated as
+        // absent; a source that does not generate throws.
         const std::string* asset_source(std::string_view path)
         {
             if (is_generated(path))
@@ -160,10 +200,21 @@ namespace rendering_engine::gpu::shader_library
                 LOG_WRN("Shader library: cannot read the asset shader '%s' (%s)", virtual_path.c_str(), error.c_str());
                 return nullptr;
             }
-            LOG_DBG("Shader library: '%.*s' is the asset shader '%s'",
-                    static_cast<int>(path.size()),
-                    path.data(),
-                    virtual_path.c_str());
+            if (const generator_entry* generator = find_generator(path); generator != nullptr)
+            {
+                text = generator->generate(asset_file(path), text);
+                LOG_DBG("Shader library: '%.*s' is generated from the asset '%s'",
+                        static_cast<int>(path.size()),
+                        path.data(),
+                        virtual_path.c_str());
+            }
+            else
+            {
+                LOG_DBG("Shader library: '%.*s' is the asset shader '%s'",
+                        static_cast<int>(path.size()),
+                        path.data(),
+                        virtual_path.c_str());
+            }
             return &library.asset_files.emplace(std::string{path}, std::move(text)).first->second;
         }
 
@@ -288,7 +339,39 @@ namespace rendering_engine::gpu::shader_library
 
     shader_origin origin(std::string_view path)
     {
+        // A generated shader's source is looked for, not generated.
+        if (!is_generated(path) && find_generator(path) != nullptr && stamp_asset(asset_path(path)).present)
+        {
+            return shader_origin::asset;
+        }
         return resolve(path).from;
+    }
+
+    void register_generator(std::string_view shader_ending, std::string_view source_ending, shader_generator generate)
+    {
+        library_state& library = state();
+        auto& generators = library.generators;
+        generators.erase(std::remove_if(generators.begin(),
+                                        generators.end(),
+                                        [shader_ending](const generator_entry& entry)
+                                        { return entry.shader_ending == shader_ending; }),
+                         generators.end());
+        if (generate)
+        {
+            generators.push_back({std::string{shader_ending}, std::string{source_ending}, std::move(generate)});
+        }
+        // The text read for such a path came from another generator, or
+        // from a file of the shader's own name.
+        for (auto file = library.asset_files.begin(); file != library.asset_files.end();)
+        {
+            const std::string& path = file->first;
+            const auto next = std::next(file);
+            if (path.size() > shader_ending.size() && std::string_view{path}.ends_with(shader_ending))
+            {
+                library.retired.push_back(library.asset_files.extract(file));
+            }
+            file = next;
+        }
     }
 
     std::vector<std::string_view> embedded_paths()

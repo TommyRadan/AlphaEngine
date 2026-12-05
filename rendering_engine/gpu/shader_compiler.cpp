@@ -656,13 +656,23 @@ namespace rendering_engine::gpu
     std::vector<std::string> shader_dependencies(std::string_view path)
     {
         std::vector<std::string> files{std::string{path}};
-        if (!shader_library::contains(path))
+        // A generated source that does not generate (a material graph saved
+        // broken) throws when read; its compile reports why, and until it
+        // generates the shader depends on its own path alone.
+        try
         {
-            return files;
+            if (!shader_library::contains(path))
+            {
+                return files;
+            }
+            std::vector<std::string> includes;
+            visit_includes(shader_library::source(path), includes, [](std::string_view, std::string_view) {});
+            files.insert(files.end(), includes.begin(), includes.end());
         }
-        std::vector<std::string> includes;
-        visit_includes(shader_library::source(path), includes, [](std::string_view, std::string_view) {});
-        files.insert(files.end(), includes.begin(), includes.end());
+        catch (const std::exception&)
+        {
+            return {std::string{path}};
+        }
         return files;
     }
 

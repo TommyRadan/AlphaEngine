@@ -12,6 +12,8 @@ target_sources(alpha_render PRIVATE
     line_material.hpp
     material.cpp
     material.hpp
+    material_graph_template.cpp
+    material_graph_template.hpp
     material_parameters.cpp
     material_parameters.hpp
     material_records.cpp
