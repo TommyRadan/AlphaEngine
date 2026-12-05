@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -343,4 +344,75 @@ TEST_CASE("physics: what Jolt allocates is charged to the physics tag and return
         world.quit();
     }
     CHECK(core::memory::stats(core::memory::tag::physics).bytes == before);
+}
+
+TEST_CASE("physics: a free body spins the way its angular velocity says")
+{
+    core::event_bus events;
+    core::job_pool jobs;
+    runtime::scene scene;
+    scene.init();
+    runtime::physics::world world;
+    world.init(&events, jobs);
+    world.set_gravity(core::math::vec3{});
+
+    // A box given each spin in turn from rest, unturned: 16 steps of 1/64 s at the angular velocity turn it by
+    // a quarter of the velocity's magnitude in radians, about the velocity's axis, in its direction.
+    struct spin_case
+    {
+        core::math::vec3 angular_velocity;
+        core::math::vec3 axis;
+        float radians_per_second;
+    };
+    const std::vector<spin_case> spins{
+        {core::math::vec3{0.0f, 0.0f, -3.0f}, core::math::vec3{0.0f, 0.0f, 1.0f}, -3.0f},
+        {core::math::vec3{0.0f, 0.0f, 2.0f}, core::math::vec3{0.0f, 0.0f, 1.0f}, 2.0f},
+        {core::math::vec3{1.5f, 0.0f, 0.0f}, core::math::vec3{1.0f, 0.0f, 0.0f}, 1.5f},
+        {core::math::vec3{0.0f, -2.5f, 0.0f}, core::math::vec3{0.0f, 1.0f, 0.0f}, -2.5f},
+    };
+    std::deque<runtime::physics::rigidbody_state> rigidbodies;
+    std::deque<runtime::physics::collider_state> colliders;
+    for (const spin_case& spin : spins)
+    {
+        runtime::node& box = scene.create_node();
+        box.transform.set_position(core::math::vec3{0.0f, 0.0f, 5.0f});
+        runtime::physics::collider_state& shape = colliders.emplace_back();
+        shape.settings.fit_to_mesh = false;
+        shape.settings.half_extents = core::math::vec3{0.5f, 0.2f, 0.1f};
+        runtime::physics::rigidbody_state& body = rigidbodies.emplace_back();
+        body.settings.linear_damping = 0.0f;
+        body.settings.angular_damping = 0.0f;
+        body.angular_velocity = spin.angular_velocity;
+        body.velocity_dirty = true;
+        world.attach(box, shape);
+        world.attach(box, body);
+
+        constexpr int k_steps = 16;
+        for (int i = 0; i < k_steps; ++i)
+        {
+            world.step(k_step_seconds);
+        }
+        world.interpolate(1.0f);
+
+        const float angle = spin.radians_per_second * static_cast<float>(k_steps * k_step_seconds);
+        // q and -q are the same rotation; take the one with w >= 0.
+        core::math::quat turned = box.transform.get_quaternion();
+        if (turned.w < 0.0f)
+        {
+            turned = core::math::quat{-turned.w, -turned.x, -turned.y, -turned.z};
+        }
+        const core::math::vec3 turned_axis{turned.x, turned.y, turned.z};
+        // The rotation's axis part points along the spin axis times sin(angle / 2): its sign is the spin's.
+        CHECK(core::math::dot(turned_axis, spin.axis) * angle > 0.0f);
+        CHECK(core::math::dot(turned_axis, spin.axis) == doctest::Approx(std::sin(0.5f * angle)).epsilon(0.01));
+        CHECK(turned.w == doctest::Approx(std::cos(0.5f * angle)).epsilon(0.01));
+
+        world.detach(body);
+        world.detach(shape);
+        scene.destroy_node(box);
+        scene.apply_deferred();
+    }
+
+    world.quit();
+    scene.quit();
 }
