@@ -141,6 +141,8 @@ namespace rendering_engine
         reflection_probe_proxy_handle probe{};
         uint64_t revision{0};
         bool enabled{true};
+        // Whether the probe's layer takes a baked capture, never captured.
+        bool baked{false};
     };
 
     /**
@@ -154,6 +156,11 @@ namespace rendering_engine
      * a layer and whenever its revision moves; while it is captured again
      * its earlier capture stays in its layer, which the last face replaces.
      * A probe whose revision moves mid-capture starts over.
+     *
+     * A baked probe holds a layer as any other but is never captured: its
+     * layer is ready once the atlas has uploaded the capture
+     * (@ref baked_uploaded), whatever its revision, until it stops being
+     * baked, when it is captured as usual.
      */
     class ALPHA_API reflection_probe_schedule
     {
@@ -169,6 +176,9 @@ namespace rendering_engine
 
         /** @brief Marks @p capture rendered; after the last face the probe is ready. */
         void captured(const reflection_probe_capture& capture);
+
+        /** @brief Marks baked @p probe's layer as holding its capture. */
+        void baked_uploaded(reflection_probe_proxy_handle probe);
 
         /** @brief The layer @p probe holds, or none. */
         std::optional<uint32_t> layer_of(reflection_probe_proxy_handle probe) const noexcept;
@@ -194,6 +204,8 @@ namespace rendering_engine
             uint32_t next_face{0};
             // The revision the capture under way started at.
             uint64_t capturing_revision{0};
+            // Whether the probe takes a baked capture instead.
+            bool baked{false};
         };
 
         // One per atlas layer; an invalid probe marks a free layer.

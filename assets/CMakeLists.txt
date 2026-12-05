@@ -37,6 +37,8 @@ target_sources(alpha_assets PRIVATE
     morph_targets.hpp
     png_encode.cpp
     png_encode.hpp
+    reflection_capture.cpp
+    reflection_capture.hpp
     sdf_font.cpp
     sdf_font.hpp
     skin_bounds.cpp

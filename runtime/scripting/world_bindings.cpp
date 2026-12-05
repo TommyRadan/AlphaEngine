@@ -24,6 +24,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -45,6 +46,7 @@
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
+#include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -241,6 +243,16 @@ namespace
                 raise("the decal of node '" + label(target) + "' could not load the map '" + path +
                       "' (the log has the reason)");
             }
+        }
+    };
+
+    struct reflection_probe_ref
+    {
+        node_ref owner;
+
+        runtime::reflection_probe_component& resolve() const
+        {
+            return component_of<runtime::reflection_probe_component>(owner, "reflection_probe");
         }
     };
 
@@ -480,6 +492,67 @@ namespace
         type["cut"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const camera_ref& self) { component_of<runtime::camera_component>(self.owner, "camera").cut(); });
+    }
+
+    void bind_reflection_probe(sol::table& types)
+    {
+        using probe = runtime::reflection_probe_component;
+        sol::usertype<reflection_probe_ref> type =
+            types.new_usertype<reflection_probe_ref>("reflection_probe", sol::no_constructor);
+        type["size"] = sol::property([](const reflection_probe_ref& self) { return self.resolve().size(); },
+                                     [](const reflection_probe_ref& self, const math::vec3& size)
+                                     { self.resolve().set_size(size); });
+        type["blend_distance"] = sol::property(
+            [](const reflection_probe_ref& self) { return self.resolve().blend_distance(); },
+            [](const reflection_probe_ref& self, float value) { self.resolve().set_blend_distance(value); });
+        type["intensity"] =
+            sol::property([](const reflection_probe_ref& self) { return self.resolve().intensity(); },
+                          [](const reflection_probe_ref& self, float value) { self.resolve().set_intensity(value); });
+        type["priority"] =
+            sol::property([](const reflection_probe_ref& self) { return self.resolve().priority(); },
+                          [](const reflection_probe_ref& self, int value) { self.resolve().set_priority(value); });
+        // The baked capture's path, or "" for a probe captured at run time;
+        // assigning a path loads it, an error when it does not load.
+        type["baked_capture"] = sol::property(
+            [](const reflection_probe_ref& self)
+            {
+                const probe& component = self.resolve();
+                return component.baked_capture() != nullptr ? component.baked_capture()->path : std::string{};
+            },
+            [](const reflection_probe_ref& self, const std::string& path)
+            {
+                if (path.empty())
+                {
+                    self.resolve().set_baked_capture(nullptr);
+                    return;
+                }
+                runtime::node& target = self.owner.resolve();
+                std::shared_ptr<const runtime::reflection_capture_asset> capture =
+                    runtime::load_reflection_capture(path, runtime::services_of(target));
+                if (capture == nullptr)
+                {
+                    raise("the reflection probe of node '" + label(target) + "' could not load the capture '" + path +
+                          "' (the log has the reason)");
+                }
+                self.resolve().set_baked_capture(std::move(capture));
+            });
+        // Has the probe captured again (runtime::reflection_probe_component::capture).
+        type["capture"] = runtime::scripting::function_member(
+            type.lua_state(), [](const reflection_probe_ref& self) { self.resolve().capture(); });
+        // Writes the probe's current capture to a .probe.ktx2 file: true, or
+        // false and the reason (before the probe is first captured, say).
+        type["save_capture"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const reflection_probe_ref& self,
+               const std::string& path) -> std::tuple<bool, sol::optional<std::string>>
+            {
+                std::string error;
+                if (self.resolve().save_capture(self.owner.resolve(), path, error))
+                {
+                    return {true, sol::nullopt};
+                }
+                return {false, error};
+            });
     }
 
 #if ALPHA_WITH_PHYSICS
@@ -997,6 +1070,10 @@ namespace
         type["decal"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::decal_component, decal_ref>(self); });
+        type["reflection_probe"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self)
+            { return component_ref<runtime::reflection_probe_component, reflection_probe_ref>(self); });
 #if ALPHA_WITH_PHYSICS
         type["rigidbody"] = runtime::scripting::function_member(
             type.lua_state(),
@@ -1394,6 +1471,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_light(types);
     bind_camera(types);
     bind_decal(types);
+    bind_reflection_probe(types);
 #if ALPHA_WITH_PHYSICS
     bind_rigidbody(types);
     bind_character_controller(types);

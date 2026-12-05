@@ -9,7 +9,10 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
+#include <string>
 
+#include <assets/reflection_capture.hpp>
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/render_proxies.hpp>
@@ -22,6 +25,24 @@ namespace rendering_engine
 namespace runtime
 {
     struct node;
+    struct engine_services;
+
+    /** @brief A baked capture (a @c .probe.ktx2 asset) as a probe holds it: the file it came from and its levels. */
+    struct reflection_capture_asset
+    {
+        /** @brief The VFS path it was read from, which a scene file names it by. */
+        std::string path;
+        assets::reflection_capture capture;
+    };
+
+    /**
+     * @brief Reads the baked capture at @p path, a VFS path under the
+     *        content root, or the cooked file @p services' asset database
+     *        names for it; null, with the reason logged, when there is none
+     *        or it is not one.
+     */
+    ALPHA_API std::shared_ptr<const reflection_capture_asset> load_reflection_capture(const std::string& path,
+                                                                                      const engine_services* services);
 
     /**
      * @brief Gives a node a local reflection probe: the scene captured around
@@ -43,6 +64,11 @@ namespace runtime
      * a setting changes, or @ref capture asks, keeping its earlier capture
      * in use until the new one is in. A disabled node's probe is neither
      * captured nor blended.
+     *
+     * With a @ref baked_capture the probe is not captured at all: the
+     * renderer takes the baked levels in its place, from the first frame,
+     * and keeps them as the node moves. A tool bakes one with
+     * @ref save_capture once the probe is captured.
      */
     struct ALPHA_API reflection_probe_component
     {
@@ -99,6 +125,24 @@ namespace runtime
         /** @brief Has the probe captured again, as after a change to the scene it reflects. */
         void capture() noexcept;
 
+        /** @brief The baked capture the probe takes in place of capturing, or null; null by default. */
+        const std::shared_ptr<const reflection_capture_asset>& baked_capture() const noexcept
+        {
+            return m_baked;
+        }
+
+        /** @brief Sets @ref baked_capture; null has the probe captured at run time. */
+        void set_baked_capture(std::shared_ptr<const reflection_capture_asset> capture) noexcept;
+
+        /**
+         * @brief Writes the probe's current capture, read back from the
+         *        renderer of @p owner's engine, as a @c .probe.ktx2 file at
+         *        @p path through the VFS; false, with the reason in @p error,
+         *        before the probe is captured or when the file cannot be
+         *        written. Waits for the GPU: a tool's call, not a frame's.
+         */
+        bool save_capture(const node& owner, const std::string& path, std::string& error) const;
+
         /** @brief The probe's proxy in its scene's world; invalid until attached. */
         rendering_engine::reflection_probe_proxy_handle proxy() const noexcept
         {
@@ -114,6 +158,8 @@ namespace runtime
 
         // Moved by every change a capture follows; written into the proxy.
         uint64_t m_revision{1};
+
+        std::shared_ptr<const reflection_capture_asset> m_baked{};
 
         rendering_engine::render_world* m_world{nullptr};
         rendering_engine::reflection_probe_proxy_handle m_proxy{};

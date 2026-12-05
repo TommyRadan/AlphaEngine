@@ -43,6 +43,9 @@
  *   are, checked as they are read (its version, every tile there and
  *   Detour's), with a warning when it was baked from a scene the content
  *   does not have; without the engine's physics it is copied;
+ * - every **baked reflection probe capture** (@c .probe.ktx2,
+ *   assets/reflection_capture.hpp) as @c cooked/<guid>.probe.ktx2: its
+ *   bytes as they are, checked as they are read;
  * - an asset manifest, @c asset_manifest.json, listing every asset by GUID
  *   with its source path, importer, settings and cooked file
  *   (assets/asset_database.hpp), which the engine's asset database reads in
@@ -105,10 +108,12 @@ namespace assets
         std::size_t string_tables{0};
         /** @brief Baked navigation meshes checked and shipped, with the engine's physics. */
         std::size_t navmeshes{0};
+        /** @brief Baked reflection probe captures checked and shipped. */
+        std::size_t reflection_captures{0};
         std::size_t copied{0};
-        /** @brief The engine's assets the cook kept (counted in the six above too), in path order. */
+        /** @brief The engine's assets the cook kept (counted in the seven above too), in path order. */
         std::vector<std::string> engine_assets;
-        /** @brief The plugins' assets the cook kept (counted in the six above too), in path order. */
+        /** @brief The plugins' assets the cook kept (counted in the seven above too), in path order. */
         std::vector<std::string> plugin_assets;
         /** @brief Source paths that could not be cooked, each with its reason logged. */
         std::vector<std::string> failed;

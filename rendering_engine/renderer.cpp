@@ -1175,6 +1175,16 @@ void rendering_engine::renderer::set_overlay(gpu::overlay_renderer* overlay)
     m_overlay = overlay;
 }
 
+std::optional<assets::reflection_capture>
+rendering_engine::renderer::read_reflection_probe_capture(reflection_probe_proxy_handle probe) const
+{
+    if (m_reflection_probes == nullptr)
+    {
+        return std::nullopt;
+    }
+    return m_reflection_probes->read_capture(probe);
+}
+
 rendering_engine::pass* rendering_engine::renderer::add_pass(std::unique_ptr<pass> p, const pass_placement& placement)
 {
     assert(!m_in_frame && "renderer::add_pass must not run while a frame is being recorded");

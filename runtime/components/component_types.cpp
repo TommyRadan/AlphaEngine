@@ -881,7 +881,29 @@ namespace
                 [](probe& c, const math::vec3& value) { c.set_size(value); })
             .field("blend_distance", &probe::blend_distance, &probe::set_blend_distance)
             .field("intensity", &probe::intensity, &probe::set_intensity)
-            .field("priority", &probe::priority, &probe::set_priority);
+            .field("priority", &probe::priority, &probe::set_priority)
+            .field(
+                "baked_capture",
+                &probe::baked_capture,
+                &probe::set_baked_capture,
+                [](const std::shared_ptr<const runtime::reflection_capture_asset>& capture)
+                { return capture != nullptr ? runtime::file_reference(capture->path) : std::string{}; },
+                [](const std::string& reference, const runtime::engine_services* services)
+                    -> std::optional<std::shared_ptr<const runtime::reflection_capture_asset>>
+                {
+                    if (reference.empty())
+                    {
+                        return std::shared_ptr<const runtime::reflection_capture_asset>{};
+                    }
+                    std::shared_ptr<const runtime::reflection_capture_asset> capture =
+                        runtime::load_reflection_capture(reference, services);
+                    if (capture == nullptr)
+                    {
+                        return std::nullopt;
+                    }
+                    return capture;
+                })
+            .asset("reflection_capture");
     }
 
     void register_light(runtime::type_registry& registry)

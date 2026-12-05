@@ -5,9 +5,12 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 
+#include <assets/reflection_capture.hpp>
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -112,6 +115,16 @@ namespace rendering_engine
         /** @brief What every view's passes read (@ref frame_resources::reflection_probes). */
         reflection_probe_data data() const noexcept;
 
+        /**
+         * @brief @p probe's capture as its layer holds it, read back from the
+         *        device (waiting for the work that wrote it): the atlas's
+         *        levels, the sharpest first, ready for
+         *        @c assets::encode_reflection_capture. None while the probe
+         *        holds no layer or its layer no capture yet. For tools, not
+         *        the frame loop.
+         */
+        std::optional<assets::reflection_capture> read_capture(reflection_probe_proxy_handle probe) const;
+
     private:
         struct pipeline_set
         {
@@ -119,6 +132,14 @@ namespace rendering_engine
             gpu::bind_group_layout layout{};
             gpu::pipeline pipeline{};
         };
+
+        // Whether @p probe's baked capture fits the atlas (warned about
+        // once when it does not).
+        bool takes_capture(const reflection_probe_proxy& probe);
+
+        // Uploads each baked probe's capture into its layer when the layer
+        // does not hold it yet.
+        void upload_baked(const render_world& world);
 
         void release_pipeline(pipeline_set& set);
         void release_store_group();
@@ -155,5 +176,10 @@ namespace rendering_engine
         gpu::texture m_store_source{};
         std::vector<gpu::bind_group> m_downsample_groups;
         std::vector<gpu::bind_group> m_prefilter_groups;
+
+        // The baked capture each layer holds, if any, and the captures
+        // already warned about as not fitting.
+        std::vector<std::shared_ptr<const assets::reflection_capture>> m_layer_captures;
+        std::unordered_set<const assets::reflection_capture*> m_misfits;
     };
 } // namespace rendering_engine

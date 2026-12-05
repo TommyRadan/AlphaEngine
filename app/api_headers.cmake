@@ -32,6 +32,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/navmesh_build.hpp
     assets/navmesh_data.hpp
     assets/physics_material.hpp
+    assets/reflection_capture.hpp
     assets/sdf_font.hpp
     assets/string_table.hpp
     assets/tangent.hpp
