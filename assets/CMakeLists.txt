@@ -33,6 +33,8 @@ target_sources(alpha_assets PRIVATE
     ktx2_writer.hpp
     lightmap.cpp
     lightmap.hpp
+    lightmap_bake.cpp
+    lightmap_bake.hpp
     lightmap_uv.cpp
     lightmap_uv.hpp
     mesh_data.cpp
