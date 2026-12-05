@@ -40,6 +40,19 @@ namespace runtime
     /** @brief "No clip" / "no state" for the lookups below. */
     inline constexpr std::size_t no_clip = static_cast<std::size_t>(-1);
 
+    /** @brief Where an animator puts the root motion its graph measures. */
+    enum class root_motion_mode : uint8_t
+    {
+        // Nowhere: the character stays where it is.
+        none,
+        // Moves and turns the target node's local transform.
+        transform,
+        // Walks the target's character_controller_component at the speed
+        // the root moved (its vertical part left to the controller's
+        // gravity), and turns the target node.
+        character_controller,
+    };
+
     /** @brief What a clip does when it reaches its end. */
     enum class playback : uint8_t
     {
@@ -209,6 +222,44 @@ namespace runtime
         /** @brief The transitions the graph took in the latest @ref advance; empty without a graph. */
         std::span<const animation::graph_transition_event> graph_transitions() const noexcept;
 
+        /**
+         * @brief Hands the root motion the graph measures each fixed step
+         *        (@ref animation::graph_instance::root_motion) to @p target,
+         *        the node the model hangs under (the parent its glTF was
+         *        instantiated beneath, say), as @p mode says.
+         *
+         * The movement, measured in the root joint's parent space, reaches
+         * the target's local frame through the root joint's ancestors' bind
+         * rotations and the pre-rotation its root node is bound with
+         * (@ref bind_node), so a glTF model's +Y-up root motion walks the
+         * engine's +Z-up target forwards. A transform target moves at the
+         * fixed rate; a character controller is interpolated by the physics
+         * world. With @ref root_motion_mode::none, or a target destroyed
+         * since, nothing moves. Applied by @ref apply_root_motion.
+         */
+        void set_root_motion_target(node& target, root_motion_mode mode);
+
+        /** @brief Stops handing root motion to a target. */
+        void clear_root_motion_target();
+
+        /** @brief The root motion target's mode; @ref root_motion_mode::none without one. */
+        root_motion_mode root_motion_target_mode() const noexcept;
+
+        /**
+         * @brief The root motion of the latest step in the target's local
+         *        frame (what @ref apply_root_motion moved or turned it by);
+         *        identity without a graph that measures root motion.
+         */
+        core::math::trs root_motion() const;
+
+        /**
+         * @brief Applies the latest step's root motion to the target, over a
+         *        step of @p delta_seconds (a character controller's speed is
+         *        the movement over it). Main thread only: run by
+         *        @ref advance_animators after every animator has advanced.
+         */
+        void apply_root_motion(double delta_seconds);
+
         const std::shared_ptr<const animation::skeleton>& skeleton() const noexcept;
         const std::vector<std::shared_ptr<const animation::animation_clip>>& clips() const noexcept;
 
@@ -316,9 +367,11 @@ namespace runtime
      * @brief Advances every animator the latest walk of each of @p scenes'
      *        scenes reached by @p delta_seconds, on @p jobs, one animator
      *        per job (inline without a pool), then, back on the calling
-     *        thread and in walk order, emits each transition their graphs
-     *        took as an @ref animation_transition_event on @p events (none
-     *        without a bus). The engine runs it once per fixed step, in the
+     *        thread and in walk order, applies each one's root motion
+     *        (@ref animator_component::apply_root_motion) and emits each
+     *        transition their graphs took as an
+     *        @ref animation_transition_event on @p events (none without a
+     *        bus). The engine runs it once per fixed step, in the
      *        @c post_physics stage.
      */
     ALPHA_API void

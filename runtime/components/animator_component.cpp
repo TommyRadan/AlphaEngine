@@ -11,6 +11,11 @@
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <runtime/components/mesh_component.hpp>
+
+#include <alpha/config.hpp>
+#if ALPHA_WITH_PHYSICS
+#include <runtime/components/character_controller_component.hpp>
+#endif
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
@@ -122,6 +127,11 @@ namespace runtime
 
         std::vector<layer> layers;
         std::vector<node_binding> node_bindings;
+
+        // Where root motion goes, and what it moved the target by last.
+        node_handle root_target;
+        root_motion_mode root_mode{root_motion_mode::none};
+        math::trs applied_root_motion{};
         std::vector<skin_binding> skin_bindings;
         std::vector<morph_binding> morph_bindings;
         std::vector<machine_state> states;
@@ -672,6 +682,100 @@ namespace runtime
         return m_impl && m_impl->graph.is_valid() ? &m_impl->graph : nullptr;
     }
 
+    void animator_component::set_root_motion_target(node& target, root_motion_mode mode)
+    {
+        m_impl->root_target = target.handle();
+        m_impl->root_mode = mode;
+    }
+
+    void animator_component::clear_root_motion_target()
+    {
+        m_impl->root_target = node_handle{};
+        m_impl->root_mode = root_motion_mode::none;
+    }
+
+    root_motion_mode animator_component::root_motion_target_mode() const noexcept
+    {
+        return m_impl && m_impl->root_target.get() != nullptr ? m_impl->root_mode : root_motion_mode::none;
+    }
+
+    core::math::trs animator_component::root_motion() const
+    {
+        return m_impl ? m_impl->applied_root_motion : core::math::trs{};
+    }
+
+    void animator_component::apply_root_motion(double delta_seconds)
+    {
+        if (!m_impl)
+        {
+            return;
+        }
+        impl& state = *m_impl;
+        state.applied_root_motion = math::trs{};
+        const std::size_t joint = state.graph.root_motion_joint();
+        if (!state.graph.is_valid() || !state.skeleton || joint == no_joint)
+        {
+            return;
+        }
+
+        // From the root joint's parent space to the target's local frame:
+        // the joint's ancestors' bind rotations, then the pre-rotation the
+        // skeleton's root is bound to its node with.
+        const std::vector<animation::skeleton_joint>& joints = state.skeleton->joints();
+        math::quat into_target{};
+        std::size_t ancestor = joints[joint].parent;
+        std::size_t top = joint;
+        for (std::size_t depth = 0; ancestor != no_joint && depth < joints.size(); ++depth)
+        {
+            into_target = joints[ancestor].bind_pose.rotation * into_target;
+            top = ancestor;
+            ancestor = joints[ancestor].parent;
+        }
+        for (const node_binding& binding : state.node_bindings)
+        {
+            if (binding.joint == top)
+            {
+                into_target = binding.pre_rotation * into_target;
+                break;
+            }
+        }
+        const math::trs& measured = state.graph.root_motion();
+        math::trs local;
+        local.translation = into_target * measured.translation;
+        local.rotation = math::normalize(into_target * measured.rotation * math::inverse(into_target));
+        state.applied_root_motion = local;
+
+        node* target = state.root_target.get();
+        if (target == nullptr || state.root_mode == root_motion_mode::none)
+        {
+            return;
+        }
+        math::trs pose = target->transform.get_trs();
+        if (state.root_mode == root_motion_mode::transform)
+        {
+            pose.translation += pose.rotation * (pose.scale * local.translation);
+            pose.rotation = math::normalize(pose.rotation * local.rotation);
+            target->transform.set_trs(pose);
+            return;
+        }
+#if ALPHA_WITH_PHYSICS
+        // The controller owns the position: walk it at the speed the root
+        // moved, in world space, and turn the node.
+        if (auto* controller = target->get_component<character_controller_component>();
+            controller != nullptr && delta_seconds > 0.0)
+        {
+            const math::vec4 world = target->world_matrix() *
+                                     math::vec4{local.translation.x, local.translation.y, local.translation.z, 0.0f};
+            const float inverse_step = static_cast<float>(1.0 / delta_seconds);
+            controller->move(math::vec3{world.x, world.y, world.z} * inverse_step);
+        }
+#else
+        (void)delta_seconds;
+#endif
+        pose.rotation = math::normalize(pose.rotation * local.rotation);
+        target->transform.set_trs(pose);
+    }
+
     std::span<const animation::graph_transition_event> animator_component::graph_transitions() const noexcept
     {
         if (!m_impl || !m_impl->graph.is_valid())
@@ -883,6 +987,11 @@ namespace runtime
             {
                 step(i);
             }
+        }
+
+        for (const entry& stepped : animators)
+        {
+            stepped.animator->apply_root_motion(delta_seconds);
         }
 
         if (events == nullptr)

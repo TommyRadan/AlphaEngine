@@ -247,3 +247,64 @@ TEST_CASE("root motion: the settings read from the data form, and a malformed on
     CHECK(refused(R"({ "joint": "hips", "rotation": "roll" })").find("roll") != std::string::npos);
     CHECK(refused(R"({ "joint": "hips", "up": [ 0, 0, 0 ] })").find("direction") != std::string::npos);
 }
+
+TEST_CASE("root motion: an animator moves and turns its target's transform, from glTF's up into the engine's")
+{
+    runtime::scene scene;
+    scene.init();
+    runtime::node& target = scene.create_node(core::string_id{"character"});
+    runtime::node& model = scene.create_node(core::string_id{"hips"}, &target);
+
+    const float quarter = core::math::half_pi;
+    runtime::animator_component animator{
+        make_skeleton(),
+        {move("arc", math::vec3{0.0f, 1.0f, 0.0f}, math::vec3{2.0f, 1.0f, 0.0f}, 1.0f, 0.0f, quarter)}};
+    // The +Y-up to +Z-up turn a glTF root is bound with.
+    const math::quat gltf_to_engine{std::sqrt(0.5f), std::sqrt(0.5f), 0.0f, 0.0f};
+    animator.bind_node(0, model, gltf_to_engine);
+    REQUIRE(animator.set_graph(single(R"({ "clip": "arc", "loop": false })")));
+    animator.set_root_motion_target(target, runtime::root_motion_mode::transform);
+    CHECK(animator.root_motion_target_mode() == runtime::root_motion_mode::transform);
+
+    animator.advance(0.25);
+    animator.apply_root_motion(0.25);
+    const math::trs moved = target.transform.get_trs();
+    check_vec(moved.translation, math::vec3{0.5f, 0.0f, 0.0f});
+    // A turn about glTF's +Y is a turn about the engine's +Z.
+    const math::vec3 forward = moved.rotation * math::vec3{1.0f, 0.0f, 0.0f};
+    CHECK(std::atan2(forward.y, forward.x) == doctest::Approx(quarter * 0.25f).epsilon(1e-3));
+    check_vec(animator.root_motion().translation, math::vec3{0.5f, 0.0f, 0.0f});
+
+    // Without a target the root motion is measured but goes nowhere.
+    animator.clear_root_motion_target();
+    animator.advance(0.25);
+    animator.apply_root_motion(0.25);
+    check_vec(target.transform.get_trs().translation, math::vec3{0.5f, 0.0f, 0.0f});
+    CHECK(animator.root_motion_target_mode() == runtime::root_motion_mode::none);
+    scene.quit();
+}
+
+#if ALPHA_WITH_PHYSICS
+TEST_CASE("root motion: an animator walks its target's character controller at the speed the root moved")
+{
+    runtime::scene scene;
+    scene.init();
+    runtime::node& target = scene.create_node(core::string_id{"character"});
+    runtime::character_controller_component* controller =
+        target.add_component(runtime::character_controller_component{});
+    REQUIRE(controller != nullptr);
+    runtime::node& model = scene.create_node(core::string_id{"hips"}, &target);
+
+    runtime::animator_component animator{make_skeleton(), {walk()}};
+    animator.bind_node(0, model, math::quat{std::sqrt(0.5f), std::sqrt(0.5f), 0.0f, 0.0f});
+    REQUIRE(animator.set_graph(single(R"("walk")")));
+    animator.set_root_motion_target(target, runtime::root_motion_mode::character_controller);
+
+    animator.advance(0.25);
+    animator.apply_root_motion(0.25);
+    check_vec(controller->move_velocity(), math::vec3{2.0f, 0.0f, 0.0f});
+    // The controller places the node; root motion does not move it.
+    check_vec(target.transform.get_trs().translation, math::vec3{0.0f, 0.0f, 0.0f});
+    scene.quit();
+}
+#endif
