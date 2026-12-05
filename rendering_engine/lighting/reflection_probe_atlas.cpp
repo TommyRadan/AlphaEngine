@@ -151,7 +151,8 @@ namespace rendering_engine
         m_probes = gpu.create_buffer(probes_descriptor);
         gpu.set_debug_name(m_probes, "reflection probes");
 
-        const auto make_texture = [&](gpu::texture_dimension dimension, uint32_t array_layers, uint32_t mips)
+        const auto make_texture =
+            [&](gpu::texture_dimension dimension, uint32_t array_layers, uint32_t mips, gpu::texture_usage usage)
         {
             gpu::texture_descriptor descriptor{};
             descriptor.dimension = dimension;
@@ -160,7 +161,7 @@ namespace rendering_engine
             descriptor.height = m_resolution;
             descriptor.array_layers = array_layers;
             descriptor.mip_level_count = mips;
-            descriptor.usage = gpu::texture_usage_sampled | gpu::texture_usage_storage;
+            descriptor.usage = usage;
             descriptor.min_filter = gpu::filter_mode::linear;
             descriptor.mag_filter = gpu::filter_mode::linear;
             descriptor.mipmap_filter = gpu::mipmap_mode::linear;
@@ -169,7 +170,14 @@ namespace rendering_engine
             descriptor.address_w = gpu::address_mode::clamp_edge;
             return gpu.create_texture(descriptor);
         };
-        m_atlas = make_texture(gpu::texture_dimension::d2_array, m_schedule.layers(), m_atlas_mips);
+        // The atlas also takes baked captures by upload and gives captures
+        // back to a tool by readback.
+        m_atlas = make_texture(gpu::texture_dimension::d2_array,
+                               m_schedule.layers(),
+                               m_atlas_mips,
+                               gpu::texture_usage_sampled | gpu::texture_usage_storage | gpu::texture_usage_copy_src |
+                                   gpu::texture_usage_copy_dst);
+        m_layer_captures.resize(m_schedule.layers());
         if (m_atlas.valid())
         {
             gpu.set_debug_name(m_atlas, "reflection probe atlas");
@@ -180,7 +188,8 @@ namespace rendering_engine
             LOG_INF("reflection probes: the device has no compute; no probe is captured");
             return;
         }
-        m_cube = make_texture(gpu::texture_dimension::cube, 6, m_cube_mips);
+        m_cube = make_texture(
+            gpu::texture_dimension::cube, 6, m_cube_mips, gpu::texture_usage_sampled | gpu::texture_usage_storage);
         if (!m_atlas.valid() || !m_cube.valid())
         {
             LOG_ERR("reflection probes: could not create the %ux%u atlas and capture cube", m_resolution, m_resolution);
@@ -320,10 +329,13 @@ namespace rendering_engine
         states.reserve(probes.size());
         for (std::size_t position = 0; position < probes.size(); ++position)
         {
-            states.push_back(
-                {world.reflection_probe_at(position), probes[position].revision, probes[position].enabled});
+            states.push_back({world.reflection_probe_at(position),
+                              probes[position].revision,
+                              probes[position].enabled,
+                              takes_capture(probes[position])});
         }
         m_schedule.update(states);
+        upload_baked(world);
 
         m_entries.clear();
         for (std::size_t position = 0; position < probes.size(); ++position)
@@ -375,6 +387,97 @@ namespace rendering_engine
         camera.frustum = core::math::frustum::from_view_projection(m_capture_view_projection);
         camera.culling_mask = layer_all & ~layer_editor;
         m_capture_camera = camera;
+    }
+
+    bool reflection_probe_atlas::takes_capture(const reflection_probe_proxy& probe)
+    {
+        if (probe.capture == nullptr || !m_atlas.valid())
+        {
+            return false;
+        }
+        if (probe.capture->base_level_for(m_resolution, m_atlas_mips).has_value())
+        {
+            return true;
+        }
+        if (m_misfits.insert(probe.capture.get()).second)
+        {
+            LOG_WRN("reflection probes: a baked capture %u texels across with %zu levels does not fit an atlas of "
+                    "%u texels and %u levels; the probe is captured at run time",
+                    probe.capture->resolution(),
+                    probe.capture->levels.size(),
+                    m_resolution,
+                    m_atlas_mips);
+        }
+        return false;
+    }
+
+    void reflection_probe_atlas::upload_baked(const render_world& world)
+    {
+        const std::span<const reflection_probe_proxy> probes = world.reflection_probes();
+        for (std::size_t position = 0; position < probes.size(); ++position)
+        {
+            const reflection_probe_proxy& probe = probes[position];
+            const reflection_probe_proxy_handle handle = world.reflection_probe_at(position);
+            const std::optional<uint32_t> layer = m_schedule.layer_of(handle);
+            if (!layer.has_value() || !takes_capture(probe))
+            {
+                continue;
+            }
+            // A layer already holding this capture keeps it.
+            if (m_layer_captures[*layer] == probe.capture && m_schedule.ready(handle))
+            {
+                continue;
+            }
+            const std::size_t base = *probe.capture->base_level_for(m_resolution, m_atlas_mips);
+            bool written = true;
+            for (uint32_t mip = 0; mip < m_atlas_mips && written; ++mip)
+            {
+                const assets::reflection_capture_level& level = probe.capture->levels[base + mip];
+                gpu::texture_write_region region{};
+                region.mip_level = mip;
+                region.layer = *layer;
+                region.width = level.size;
+                region.height = level.size;
+                written = m_device->write_texture_region(
+                    m_atlas, region, level.texels.data(), level.texels.size() * sizeof(std::uint16_t));
+            }
+            if (!written)
+            {
+                LOG_ERR("reflection probes: could not upload a baked capture into layer %u", *layer);
+                continue;
+            }
+            m_layer_captures[*layer] = probe.capture;
+            m_schedule.baked_uploaded(handle);
+        }
+    }
+
+    std::optional<assets::reflection_capture>
+    reflection_probe_atlas::read_capture(reflection_probe_proxy_handle probe) const
+    {
+        const std::optional<uint32_t> layer = m_schedule.layer_of(probe);
+        if (!layer.has_value() || !m_schedule.ready(probe) || !m_atlas.valid())
+        {
+            return std::nullopt;
+        }
+        assets::reflection_capture capture;
+        for (uint32_t mip = 0; mip < m_atlas_mips; ++mip)
+        {
+            assets::reflection_capture_level level;
+            level.size = std::max(m_resolution >> mip, 1u);
+            level.texels.resize(static_cast<std::size_t>(level.size) * level.size * 4);
+            gpu::texture_copy_region region{};
+            region.mip_level = mip;
+            region.layer = *layer;
+            region.width = level.size;
+            region.height = level.size;
+            if (!m_device->read_texture(
+                    m_atlas, region, level.texels.data(), level.texels.size() * sizeof(std::uint16_t)))
+            {
+                return std::nullopt;
+            }
+            capture.levels.push_back(std::move(level));
+        }
+        return capture;
     }
 
     void reflection_probe_atlas::upload()

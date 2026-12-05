@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -209,6 +210,15 @@ namespace rendering_engine
         {
             return m_world;
         }
+
+        /**
+         * @brief The capture reflection probe @p probe holds, read back from
+         *        the GPU, for a tool to bake (@c assets::encode_reflection_capture);
+         *        none before the probe is captured, or on a device without
+         *        the probes. Waits for the GPU, so it is no frame-loop call.
+         */
+        std::optional<assets::reflection_capture>
+        read_reflection_probe_capture(reflection_probe_proxy_handle probe) const;
 
         /** @brief The ordered pass list, to look at (@ref add_pass and its kin change it). */
         const pass_list& passes() const noexcept

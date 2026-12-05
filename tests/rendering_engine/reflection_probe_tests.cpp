@@ -220,3 +220,55 @@ TEST_CASE("reflection probes: the render world keeps probe proxies by handle")
     CHECK(world.reflection_probe(probe) == nullptr);
     CHECK(world.reflection_probes().empty());
 }
+
+TEST_CASE("reflection probes: a baked probe holds a layer, is never captured and is ready once uploaded")
+{
+    rendering_engine::reflection_probe_schedule schedule{2};
+    const std::vector<rendering_engine::reflection_probe_state> baked{{handle(0), 1, true, true},
+                                                                      {handle(1), 1, true, false}};
+    schedule.update(baked);
+    CHECK(schedule.layer_of(handle(0)) == 0u);
+    CHECK_FALSE(schedule.ready(handle(0)));
+
+    // Only the probe without a capture is captured.
+    CHECK(capture_one_probe(schedule) == handle(1));
+    CHECK_FALSE(schedule.next().has_value());
+    schedule.baked_uploaded(handle(0));
+    CHECK(schedule.ready(handle(0)));
+    // A run-time probe is not made ready by an upload.
+    schedule.baked_uploaded(handle(1));
+
+    SUBCASE("a baked probe that moves keeps its capture")
+    {
+        const std::vector<rendering_engine::reflection_probe_state> moved{{handle(0), 2, true, true},
+                                                                          {handle(1), 1, true, false}};
+        schedule.update(moved);
+        CHECK(schedule.ready(handle(0)));
+        CHECK_FALSE(schedule.next().has_value());
+    }
+
+    SUBCASE("a probe that loses its capture is captured at run time")
+    {
+        const std::vector<rendering_engine::reflection_probe_state> unbaked{{handle(0), 1, true, false},
+                                                                            {handle(1), 1, true, false}};
+        schedule.update(unbaked);
+        CHECK_FALSE(schedule.ready(handle(0)));
+        CHECK(capture_one_probe(schedule) == handle(0));
+        CHECK(schedule.ready(handle(0)));
+    }
+
+    SUBCASE("a probe that gains a capture mid-capture stops being captured")
+    {
+        const std::vector<rendering_engine::reflection_probe_state> moved{{handle(0), 1, true, true},
+                                                                          {handle(1), 2, true, false}};
+        schedule.update(moved);
+        schedule.captured(*schedule.next());
+        const std::vector<rendering_engine::reflection_probe_state> now_baked{{handle(0), 1, true, true},
+                                                                              {handle(1), 2, true, true}};
+        schedule.update(now_baked);
+        CHECK_FALSE(schedule.next().has_value());
+        CHECK_FALSE(schedule.ready(handle(1)));
+        schedule.baked_uploaded(handle(1));
+        CHECK(schedule.ready(handle(1)));
+    }
+}

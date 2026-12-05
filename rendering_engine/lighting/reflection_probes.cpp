@@ -201,6 +201,19 @@ namespace rendering_engine
                 continue;
             }
             held.revision = found->revision;
+            if (held.baked != found->baked)
+            {
+                // Its layer holds neither kind of capture until the new one
+                // is uploaded or captured.
+                held.baked = found->baked;
+                held.ready = false;
+                held.next_face = 0;
+                if (m_current == layer)
+                {
+                    m_current.reset();
+                }
+                continue;
+            }
             // A probe that moved mid-capture starts over.
             if (m_current == layer && held.capturing_revision != held.revision)
             {
@@ -225,6 +238,7 @@ namespace rendering_engine
             *free = slot{};
             free->probe = state.probe;
             free->revision = state.revision;
+            free->baked = state.baked;
         }
     }
 
@@ -236,7 +250,7 @@ namespace rendering_engine
             for (std::size_t candidate = 0; candidate < m_layers.size(); ++candidate)
             {
                 const slot& held = m_layers[candidate];
-                if (held.probe.valid() && (!held.ready || held.captured_revision != held.revision))
+                if (held.probe.valid() && !held.baked && (!held.ready || held.captured_revision != held.revision))
                 {
                     layer = static_cast<uint32_t>(candidate);
                     break;
@@ -278,6 +292,15 @@ namespace rendering_engine
             held.captured_revision = held.capturing_revision;
             held.next_face = 0;
             m_current.reset();
+        }
+    }
+
+    void reflection_probe_schedule::baked_uploaded(reflection_probe_proxy_handle probe)
+    {
+        const std::optional<uint32_t> layer = layer_of(probe);
+        if (layer.has_value() && m_layers[*layer].baked)
+        {
+            m_layers[*layer].ready = true;
         }
     }
 
