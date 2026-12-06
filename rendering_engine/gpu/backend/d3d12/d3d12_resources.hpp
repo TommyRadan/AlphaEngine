@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -143,6 +144,11 @@ namespace rendering_engine::gpu::backend::d3d12
         // The stage reads the instance index (SV_InstanceID, which the
         // compile turns into an instance-rate attribute).
         bool instance_index{false};
+        // A vertex stage's input signature: the location of every attribute
+        // it declares (gpu::dxil_input_locations), which a pipeline's input
+        // layout names; none when the container holds no input signature,
+        // and the input layout then names every attribute of the layouts.
+        std::optional<std::vector<uint32_t>> input_locations;
     };
 
     /**
