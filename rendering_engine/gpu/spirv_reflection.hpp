@@ -3,8 +3,9 @@
 
 /**
  * @file spirv_reflection.hpp
- * @brief What a SPIR-V module binds, read from the module itself, and the
- *        check of a pipeline's declared bind-group layouts against it.
+ * @brief What a SPIR-V module binds and the locations of its stage inputs,
+ *        read from the module itself, and the check of a pipeline's
+ *        declared bind-group layouts against what it binds.
  *
  * A pipeline names its bind-group layouts by hand, beside the shaders it
  * is built from; nothing but this check ties the two together. A backend
@@ -56,20 +57,33 @@ namespace rendering_engine::gpu
         std::string name;
     };
 
-    /** @brief What a module binds: its resources and the bytes of push constants it reads. */
+    /**
+     * @brief What a module binds, the bytes of push constants it reads and
+     *        the locations of its stage inputs.
+     */
     struct shader_reflection
     {
         std::vector<reflected_binding> bindings;
         /** @brief The end of the push-constant block's last member; 0 when it has none. */
         uint32_t push_constant_bytes{0};
+        /**
+         * @brief Every location an entry point of the module takes a stage
+         *        input at, ascending: for a vertex stage, the vertex
+         *        attributes it reads. An input that spans several locations
+         *        (a matrix, an array) lists each of them; a built-in has none.
+         */
+        std::vector<uint32_t> input_locations;
     };
 
     /**
-     * @brief Reflects the resources a SPIR-V module declares.
+     * @brief Reflects the resources a SPIR-V module declares and the stage
+     *        inputs its entry points take.
      *
      * Every variable decorated with a descriptor set and binding is listed,
      * whether or not the entry point reaches it (a compiler drops the ones
-     * it does not; a module that keeps one asks for its slot anyway).
+     * it does not; a module that keeps one asks for its slot anyway). An
+     * input is listed when an entry point's interface names it, as the
+     * stage's input interface is what reads its attributes.
      * @return The reflection, or nothing when @p spirv is not a well-formed
      *         SPIR-V module.
      */

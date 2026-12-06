@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace rendering_engine::gpu
@@ -17,6 +18,7 @@ namespace rendering_engine::gpu
         // The opcodes, decorations and storage classes the reflection
         // reads (the SPIR-V specification's numbering).
         constexpr uint32_t op_name = 5;
+        constexpr uint32_t op_entry_point = 15;
         constexpr uint32_t op_type_int = 21;
         constexpr uint32_t op_type_float = 22;
         constexpr uint32_t op_type_vector = 23;
@@ -37,11 +39,13 @@ namespace rendering_engine::gpu
         constexpr uint32_t decoration_buffer_block = 3;
         constexpr uint32_t decoration_array_stride = 6;
         constexpr uint32_t decoration_matrix_stride = 7;
+        constexpr uint32_t decoration_location = 30;
         constexpr uint32_t decoration_binding = 33;
         constexpr uint32_t decoration_descriptor_set = 34;
         constexpr uint32_t decoration_offset = 35;
 
         constexpr uint32_t storage_uniform_constant = 0;
+        constexpr uint32_t storage_input = 1;
         constexpr uint32_t storage_uniform = 2;
         constexpr uint32_t storage_push_constant = 9;
         constexpr uint32_t storage_storage_buffer = 12;
@@ -61,6 +65,9 @@ namespace rendering_engine::gpu
             std::unordered_map<uint32_t, uint32_t> sets;
             std::unordered_map<uint32_t, uint32_t> bindings;
             std::unordered_map<uint32_t, uint32_t> array_strides;
+            std::unordered_map<uint32_t, uint32_t> locations;
+            // Every variable an entry point's interface names.
+            std::unordered_set<uint32_t> interface_variables;
             std::unordered_map<uint32_t, bool> blocks;
             std::unordered_map<uint32_t, bool> buffer_blocks;
             // (struct id, member) -> offset / matrix stride
@@ -97,6 +104,58 @@ namespace rendering_engine::gpu
         {
             const auto found = module.types.find(id);
             return found == module.types.end() ? nullptr : &found->second;
+        }
+
+        // The number of consecutive locations a stage input of type id takes:
+        // one per vector or scalar (two for a 64-bit vector of three or four
+        // components), one per column of a matrix, and the element's count
+        // per element of an array.
+        uint32_t location_count(const module_info& module, uint32_t id, int depth = 0)
+        {
+            const type_info* type = find_type(module, id);
+            if (type == nullptr || depth > 16)
+            {
+                return 1;
+            }
+            switch (type->opcode)
+            {
+            case op_type_vector:
+            {
+                if (type->operands.size() < 2)
+                {
+                    return 1;
+                }
+                const type_info* component = find_type(module, type->operands[0]);
+                const bool wide = component != nullptr && !component->operands.empty() && component->operands[0] == 64;
+                return wide && type->operands[1] > 2 ? 2 : 1;
+            }
+            case op_type_matrix:
+                return type->operands.size() < 2
+                           ? 1
+                           : type->operands[1] * location_count(module, type->operands[0], depth + 1);
+            case op_type_array:
+            {
+                if (type->operands.size() < 2)
+                {
+                    return 1;
+                }
+                const auto length = module.constants.find(type->operands[1]);
+                return length == module.constants.end()
+                           ? 1
+                           : length->second * location_count(module, type->operands[0], depth + 1);
+            }
+            case op_type_struct:
+            {
+                uint32_t count = 0;
+                for (const uint32_t member : type->operands)
+                {
+                    count += location_count(module, member, depth + 1);
+                }
+                return count;
+            }
+            default:
+                return 1;
+            }
         }
 
         // The type under any arrays of it: a binding's resource type.
@@ -204,6 +263,27 @@ namespace rendering_engine::gpu
                         module.names[operands[0]] = literal_string(operands.subspan(1));
                     }
                     break;
+                case op_entry_point:
+                {
+                    // Execution model, entry point id, the name (a literal
+                    // string ending in the word that holds its terminating
+                    // zero), then the interface's variables.
+                    std::size_t operand = 2;
+                    while (operand < operands.size())
+                    {
+                        const uint32_t name_word = operands[operand++];
+                        if ((name_word & 0xFFu) == 0 || (name_word & 0xFF00u) == 0 || (name_word & 0xFF0000u) == 0 ||
+                            (name_word & 0xFF000000u) == 0)
+                        {
+                            break;
+                        }
+                    }
+                    for (; operand < operands.size(); ++operand)
+                    {
+                        module.interface_variables.insert(operands[operand]);
+                    }
+                    break;
+                }
                 case op_type_int:
                 case op_type_float:
                 case op_type_vector:
@@ -252,6 +332,10 @@ namespace rendering_engine::gpu
                         else if (decoration == decoration_array_stride)
                         {
                             module.array_strides[target] = value;
+                        }
+                        else if (decoration == decoration_location)
+                        {
+                            module.locations[target] = value;
                         }
                         else if (decoration == decoration_block)
                         {
@@ -415,6 +499,20 @@ namespace rendering_engine::gpu
                 continue;
             }
 
+            if (storage_class == storage_input)
+            {
+                const auto location = module.locations.find(variable);
+                if (location != module.locations.end() && module.interface_variables.contains(variable))
+                {
+                    const uint32_t count = location_count(module, pointer->operands[1]);
+                    for (uint32_t i = 0; i < count; ++i)
+                    {
+                        reflection.input_locations.push_back(location->second + i);
+                    }
+                }
+                continue;
+            }
+
             const auto set = module.sets.find(variable);
             const auto binding = module.bindings.find(variable);
             if (set == module.sets.end() || binding == module.bindings.end())
@@ -467,6 +565,10 @@ namespace rendering_engine::gpu
                   reflection.bindings.end(),
                   [](const reflected_binding& a, const reflected_binding& b)
                   { return a.group != b.group ? a.group < b.group : a.binding < b.binding; });
+        std::sort(reflection.input_locations.begin(), reflection.input_locations.end());
+        reflection.input_locations.erase(
+            std::unique(reflection.input_locations.begin(), reflection.input_locations.end()),
+            reflection.input_locations.end());
         return reflection;
     }
 
