@@ -129,7 +129,7 @@ namespace runtime
      *
      * **What a cell holds persists.** A cell unloads keeping what its nodes
      * that a @c save_component marks differ from its file, as a save game
-     * writes a level's difference (runtime/save_game.hpp:
+     * writes a level's difference (runtime/scene_state.hpp:
      * @c capture_scene_state), and loads again with it applied
      * (@c apply_scene_state), so a crate destroyed or a door opened stays
      * so when the walker comes back; loading another world forgets it. A
