@@ -41,6 +41,7 @@ target_sources(alpha_world PRIVATE
     scene_manager.hpp
     scene_serializer.cpp
     scene_serializer.hpp
+    scene_state.hpp
     scheduler.cpp
     scheduler.hpp
     tool.cpp
