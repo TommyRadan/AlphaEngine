@@ -38,6 +38,8 @@ target_sources(alpha_rhi PRIVATE
     shader_library.cpp
     shader_library.hpp
     shader_library_generators.hpp
+    slab_allocator.cpp
+    slab_allocator.hpp
     spirv_reflection.cpp
     spirv_reflection.hpp
     staging_pages.cpp
