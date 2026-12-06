@@ -86,6 +86,28 @@ namespace
             {tangent_location, 4, gpu::scalar_type::float32, offsetof(tangent_vertex, tangent)});
         return layout;
     }
+
+    // The index of refraction as set_ior holds it: 1 or more, 1.5 for a
+    // value that is not finite.
+    float held_ior(float ior)
+    {
+        return std::isfinite(ior) ? std::max(ior, 1.0f) : 1.5f;
+    }
+
+    // The specular factor as set_specular_factor holds it: 0 to 1, 1 for a
+    // value that is not finite.
+    float held_specular_factor(float factor)
+    {
+        return std::isfinite(factor) ? std::clamp(factor, 0.0f, 1.0f) : 1.0f;
+    }
+
+    // The specular colour as set_specular_color holds it: each component 0
+    // or more, 1 for one that is not finite.
+    core::math::vec3 held_specular_color(const core::math::vec3& color)
+    {
+        const auto component = [](float value) { return std::isfinite(value) ? std::max(value, 0.0f) : 1.0f; };
+        return core::math::vec3{component(color.x), component(color.y), component(color.z)};
+    }
 } // namespace
 
 namespace rendering_engine
@@ -261,6 +283,21 @@ namespace rendering_engine
         upload_params();
     }
 
+    void standard_material::set_surface(const surface_values& values)
+    {
+        m_base_color = values.base_color;
+        m_metalness = values.metalness;
+        m_roughness = values.roughness;
+        m_emissive = values.emissive;
+        m_emissive_intensity = values.emissive_intensity;
+        m_occlusion_strength = values.occlusion_strength;
+        m_ibl_intensity = values.ibl_intensity;
+        m_ior = held_ior(values.ior);
+        m_specular_factor = held_specular_factor(values.specular_factor);
+        m_specular_color = held_specular_color(values.specular_color);
+        upload_params();
+    }
+
     void standard_material::set_albedo_map(const assets::image& image, assets::color_space space)
     {
         set_slot_image(m_albedo_map, image, space);
@@ -359,7 +396,7 @@ namespace rendering_engine
 
     void standard_material::set_ior(float ior)
     {
-        m_ior = std::isfinite(ior) ? std::max(ior, 1.0f) : 1.5f;
+        m_ior = held_ior(ior);
         upload_params();
     }
 
@@ -376,7 +413,7 @@ namespace rendering_engine
 
     void standard_material::set_specular_factor(float factor)
     {
-        m_specular_factor = std::isfinite(factor) ? std::clamp(factor, 0.0f, 1.0f) : 1.0f;
+        m_specular_factor = held_specular_factor(factor);
         upload_params();
     }
 
@@ -387,8 +424,7 @@ namespace rendering_engine
 
     void standard_material::set_specular_color(const core::math::vec3& color)
     {
-        const auto component = [](float value) { return std::isfinite(value) ? std::max(value, 0.0f) : 1.0f; };
-        m_specular_color = core::math::vec3{component(color.x), component(color.y), component(color.z)};
+        m_specular_color = held_specular_color(color);
         upload_params();
     }
 
@@ -793,6 +829,7 @@ namespace rendering_engine
 
     void standard_material::upload_params()
     {
+        static_assert(param_count == material_param_count, "m_uploaded holds the whole parameter block");
         std::array<float, material_param_count> payload{};
         payload[0] = static_cast<float>(m_base_color.r) / 255.0f;
         payload[1] = static_cast<float>(m_base_color.g) / 255.0f;
@@ -817,7 +854,11 @@ namespace rendering_engine
         payload[18] = m_specular_color.z;
         payload[19] = m_specular_factor;
 
-        device().write_buffer(m_material_ubo, payload.data(), material_ubo_size, 0);
+        if (m_uploaded != payload)
+        {
+            device().write_buffer(m_material_ubo, payload.data(), material_ubo_size, 0);
+            m_uploaded = payload;
+        }
 
         if (!get_template().draws_by_index())
         {
