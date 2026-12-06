@@ -12,7 +12,9 @@
  * state per set of attachment formats, as the Vulkan backend builds a
  * variant: ahead of the draw for the formats the descriptor names, or for
  * each pre-warmed set a material pipeline fits, else when a pass first
- * binds it.
+ * binds it. Its vertex descriptor declares the attributes of its vertex
+ * buffer layouts at the locations the vertex stage's SPIR-V reads
+ * (vertex_input.hpp), each buffer keeping its stride.
  *
  * The pipeline cache is a Metal binary archive in the shader cache
  * directory (@ref gpu::shader_cache_directory, so @c ALPHAENGINE_SHADER_CACHE
@@ -44,6 +46,8 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_translate.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/gpu/spirv_reflection.hpp>
+#include <rendering_engine/gpu/vertex_input.hpp>
 
 namespace rendering_engine::gpu::backend::metal
 {
@@ -103,6 +107,21 @@ namespace rendering_engine::gpu::backend::metal
             face->setDepthStencilPassOperation(to_mtl_stencil_operation(state.pass_op));
             face->setReadMask(stencil.read_mask);
             face->setWriteMask(stencil.write_mask);
+        }
+
+        // The vertex buffers a pipeline over @p vertex declares in its vertex
+        // descriptor: the descriptor's, with the attributes the module's
+        // SPIR-V reads (every one, when it cannot be reflected).
+        vertex_input_selection vertex_input_of(const pipeline_descriptor& descriptor, const mtl_shader_module& vertex)
+        {
+            const std::optional<shader_reflection> reflection = reflect_spirv(vertex.spirv);
+            if (!reflection.has_value())
+            {
+                vertex_input_selection all;
+                all.buffers = descriptor.vertex_buffers;
+                return all;
+            }
+            return select_vertex_input(descriptor.vertex_buffers, reflection->input_locations);
         }
 
         // Whether a vertex buffer slot of @p descriptor leaves its stride to
@@ -368,9 +387,18 @@ namespace rendering_engine::gpu::backend::metal
             LOG_ERR("metal: create_pipeline: more bind groups or vertex buffers than Metal takes");
             return {};
         }
+        vertex_input_selection input = vertex_input_of(descriptor, *vertex);
+        if (!input.problems.empty())
+        {
+            LOG_ERR("metal: create_pipeline: the vertex buffer layouts do not match the vertex shader; the pipeline "
+                    "is not created:\n%s",
+                    input.problems.c_str());
+            return {};
+        }
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
         mtl_pipeline record{};
         record.descriptor = descriptor;
+        record.vertex_input = std::move(input.buffers);
         for (size_t i = 0; i < descriptor.bind_group_layouts.size(); ++i)
         {
             if (const mtl_bind_group_layout* layout = m_bind_group_layouts.lookup(descriptor.bind_group_layouts[i].id);
@@ -478,12 +506,17 @@ namespace rendering_engine::gpu::backend::metal
         state->setRasterSampleCount(std::max(formats.sample_count, 1u));
         state->setInputPrimitiveTopology(to_mtl_topology_class(descriptor.topology));
 
-        if (!descriptor.vertex_buffers.empty())
+        if (!record.vertex_input.empty())
         {
             MTL::VertexDescriptor* const vertex = MTL::VertexDescriptor::vertexDescriptor();
-            for (size_t slot = 0; slot < descriptor.vertex_buffers.size(); ++slot)
+            for (size_t slot = 0; slot < record.vertex_input.size(); ++slot)
             {
-                const vertex_buffer_layout& buffer_layout = descriptor.vertex_buffers[slot];
+                const vertex_buffer_layout& buffer_layout = record.vertex_input[slot];
+                // A slot the vertex function reads nothing from needs no layout.
+                if (buffer_layout.attributes.empty())
+                {
+                    continue;
+                }
                 const auto index = static_cast<NS::UInteger>(vertex_buffer_base_index + slot);
                 MTL::VertexBufferLayoutDescriptor* const layout = vertex->layouts()->object(index);
                 layout->setStride(strides[slot]);
@@ -748,6 +781,7 @@ namespace rendering_engine::gpu::backend::metal
             uint32_t vertex_buffer_indices{0};
             uint32_t fragment_buffer_indices{0};
             uint32_t compute_buffer_indices{0};
+            std::vector<vertex_buffer_layout> vertex_input;
         };
         std::vector<rebuilt> pipelines;
         bool ok = true;
@@ -796,6 +830,17 @@ namespace rendering_engine::gpu::backend::metal
                 }
                 else
                 {
+                    vertex_input_selection input =
+                        vertex_input_of(record.descriptor, *module_of(record.descriptor.vertex_shader));
+                    if (!input.problems.empty())
+                    {
+                        LOG_ERR("metal: a reloaded vertex shader does not match its pipeline's vertex buffer "
+                                "layouts:\n%s",
+                                input.problems.c_str());
+                        ok = false;
+                        return;
+                    }
+                    entry.vertex_input = std::move(input.buffers);
                     entry.vertex = make_function(*module_of(record.descriptor.vertex_shader), record.groups, &info);
                     entry.vertex_buffer_indices = info.buffer_indices;
                     if (record.descriptor.fragment_shader.valid())
@@ -845,6 +890,7 @@ namespace rendering_engine::gpu::backend::metal
             record.fragment = entry.fragment;
             record.vertex_buffer_indices = entry.vertex_buffer_indices;
             record.fragment_buffer_indices = entry.fragment_buffer_indices;
+            record.vertex_input = std::move(entry.vertex_input);
             for (mtl_pipeline_variant& variant : variants)
             {
                 release_deferred(variant.state);

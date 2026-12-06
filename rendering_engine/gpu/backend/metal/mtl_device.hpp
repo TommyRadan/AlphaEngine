@@ -163,6 +163,10 @@ namespace rendering_engine::gpu::backend::metal
     {
         bool compute{false};
         pipeline_descriptor descriptor{};
+        // The vertex buffers the vertex descriptor declares: the
+        // descriptor's, one per slot with its stride and step, holding the
+        // attributes the vertex function reads (gpu::select_vertex_input).
+        std::vector<vertex_buffer_layout> vertex_input;
         // The argument layout of each bind group, captured at creation.
         std::array<std::optional<argument_layout>, max_bind_groups> groups{};
         MTL::Function* vertex{nullptr};
