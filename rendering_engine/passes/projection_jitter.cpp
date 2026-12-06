@@ -3,6 +3,9 @@
 
 #include <rendering_engine/passes/projection_jitter.hpp>
 
+#include <algorithm>
+#include <limits>
+
 namespace rendering_engine
 {
     float halton(uint32_t index, uint32_t base)
@@ -31,6 +34,26 @@ namespace rendering_engine
         const float x = (halton(sample, 2u) - 0.5f) * 2.0f / static_cast<float>(width);
         const float y = (halton(sample, 3u) - 0.5f) * 2.0f / static_cast<float>(height);
         return core::math::vec2{x, y};
+    }
+
+    uint32_t upscaler_jitter_phase_count(uint32_t render_width, uint32_t display_width)
+    {
+        if (render_width == 0 || display_width == 0)
+        {
+            return 1;
+        }
+        // The reference's int32_t(8.0f * pow(display / render, 2.0f)): the
+        // square of a float rounds once, as pow's does, and 8 scales it
+        // exactly, so the count is the reference's to the last case. It
+        // is clamped before it is truncated, since a float outside the
+        // integer's range does not convert.
+        const float ratio = static_cast<float>(display_width) / static_cast<float>(render_width);
+        const float phases = 8.0f * ratio * ratio;
+        if (!(phases >= 1.0f))
+        {
+            return 1;
+        }
+        return static_cast<uint32_t>(std::min(phases, static_cast<float>(std::numeric_limits<int32_t>::max())));
     }
 
     core::math::mat4 jitter_projection(const core::math::mat4& projection, const core::math::vec2& jitter_ndc)
