@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,12 @@ namespace tests
      * @ref pipeline_errors. Nothing is drawn: a command encoder, a
      * swapchain or an overlay renderer is never made. The device reports no
      * optional feature, so a template on it does not draw by index.
+     *
+     * With @ref set_runs_compute, it stands in for a device that computes:
+     * a command encoder records compute passes, counting their dispatches,
+     * and a texture reads back as zeros, so work that dispatches and reads
+     * its results (a lighting bake) runs through to its end, with every
+     * result zero.
      */
     class null_device final : public rendering_engine::gpu::device
     {
@@ -50,16 +57,45 @@ namespace tests
         /** @brief The descriptor of the live pipeline @p handle, or null. */
         const rendering_engine::gpu::pipeline_descriptor* find_pipeline(rendering_engine::gpu::pipeline handle) const;
 
-        /** @brief The live pipelines, by handle. */
+        /** @brief The live pipelines, compute ones included. */
         std::size_t pipeline_count() const noexcept
         {
-            return m_pipelines.size();
+            return m_pipelines.size() + m_compute_pipelines.size();
         }
 
         /** @brief Why each pipeline that was refused was refused, in order. */
         const std::vector<std::string>& pipeline_errors() const noexcept
         {
             return m_pipeline_errors;
+        }
+
+        /**
+         * @brief Whether the device reports compute, a command encoder
+         *        records compute passes and a texture reads back as zeros (off
+         *        by default: no compute, no encoder and no readback).
+         */
+        void set_runs_compute(bool runs) noexcept
+        {
+            m_runs_compute = runs;
+            m_features.compute = runs;
+        }
+
+        /** @brief The compute dispatches recorded since the device was made. */
+        std::size_t dispatch_count() const noexcept
+        {
+            return m_dispatches;
+        }
+
+        /** @brief The command encoders submitted since the device was made. */
+        std::size_t submit_count() const noexcept
+        {
+            return m_submits;
+        }
+
+        /** @brief The live textures. */
+        std::size_t texture_count() const noexcept
+        {
+            return m_textures.size();
         }
 
         /** @brief The defining layout of the live bind-group layout @p handle, or null. */
@@ -183,6 +219,11 @@ namespace tests
         std::map<uint64_t, rendering_engine::gpu::bind_group_layout_descriptor> m_layouts;
         std::map<uint64_t, rendering_engine::gpu::pipeline_descriptor> m_pipelines;
         std::vector<std::string> m_pipeline_errors;
+        std::map<uint64_t, rendering_engine::gpu::texture_descriptor> m_textures;
+        std::set<uint64_t> m_compute_pipelines;
+        bool m_runs_compute{false};
+        std::size_t m_dispatches{0};
+        std::size_t m_submits{0};
         rendering_engine::gpu::buffer m_upload_buffer{};
         std::size_t m_upload_cursor{0};
     };

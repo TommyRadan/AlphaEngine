@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -16,6 +17,76 @@ namespace tests
     {
         // The alignment the null device gives an upload slice, the strictest a backend asks for.
         constexpr std::size_t upload_alignment = 256;
+
+        // A compute pass that only counts its dispatches.
+        class counting_compute_pass final : public gpu::compute_pass_encoder
+        {
+        public:
+            explicit counting_compute_pass(std::size_t& dispatches) : m_dispatches{dispatches} {}
+
+            void set_pipeline(gpu::pipeline /*pipeline_handle*/) override {}
+            void set_bind_group(uint32_t /*group*/,
+                                gpu::bind_group /*bind_group_handle*/,
+                                std::span<const uint32_t> /*dynamic_offsets*/) override
+            {
+            }
+            void dispatch(uint32_t /*group_count_x*/, uint32_t /*group_count_y*/, uint32_t /*group_count_z*/) override
+            {
+                ++m_dispatches;
+            }
+            void end() override {}
+
+        private:
+            std::size_t& m_dispatches;
+        };
+
+        // A command encoder that records compute passes and nothing else: a render pass is never begun.
+        class compute_encoder final : public gpu::command_encoder
+        {
+        public:
+            explicit compute_encoder(std::size_t& dispatches) : m_dispatches{dispatches} {}
+
+            std::unique_ptr<gpu::render_pass_encoder>
+            begin_render_pass(const gpu::render_pass_descriptor& /*descriptor*/) override
+            {
+                return nullptr;
+            }
+            std::unique_ptr<gpu::compute_pass_encoder> begin_compute_pass() override
+            {
+                return std::make_unique<counting_compute_pass>(m_dispatches);
+            }
+            void copy_buffer_to_buffer(gpu::buffer /*src*/,
+                                       size_t /*src_offset*/,
+                                       gpu::buffer /*dst*/,
+                                       size_t /*dst_offset*/,
+                                       size_t /*size*/) override
+            {
+            }
+            void
+            clear_buffer(gpu::buffer /*buffer_handle*/, size_t /*offset*/, size_t /*size*/, uint32_t /*value*/) override
+            {
+            }
+            void enter_states(std::span<const gpu::texture_state_use> /*uses*/) override {}
+            void copy_buffer_to_texture(gpu::buffer /*src*/,
+                                        size_t /*src_offset*/,
+                                        gpu::texture /*dst*/,
+                                        const gpu::texture_copy_region& /*region*/) override
+            {
+            }
+            void copy_texture_to_buffer(gpu::texture /*src*/,
+                                        const gpu::texture_copy_region& /*region*/,
+                                        gpu::buffer /*dst*/,
+                                        size_t /*dst_offset*/) override
+            {
+            }
+            void push_debug_group(const char* /*name*/) override {}
+            void pop_debug_group() override {}
+            void reset_queries(gpu::query_set /*set*/, uint32_t /*first*/, uint32_t /*count*/) override {}
+            void write_timestamp(gpu::query_set /*set*/, uint32_t /*index*/) override {}
+
+        private:
+            std::size_t& m_dispatches;
+        };
     } // namespace
 
     null_device::null_device()
@@ -68,9 +139,11 @@ namespace tests
         return handle;
     }
 
-    gpu::texture null_device::create_texture(const gpu::texture_descriptor& /*descriptor*/)
+    gpu::texture null_device::create_texture(const gpu::texture_descriptor& descriptor)
     {
-        return gpu::texture{next_id()};
+        const gpu::texture handle{next_id()};
+        m_textures[handle.id] = descriptor;
+        return handle;
     }
 
     gpu::texture_memory_requirements null_device::texture_memory(const gpu::texture_descriptor& /*descriptor*/)
@@ -170,7 +243,9 @@ namespace tests
             m_pipeline_errors.push_back(std::move(problems));
             return {};
         }
-        return gpu::pipeline{next_id()};
+        const gpu::pipeline handle{next_id()};
+        m_compute_pipelines.insert(handle.id);
+        return handle;
     }
 
     void null_device::prewarm_attachment_formats(const gpu::attachment_formats& /*formats*/) {}
@@ -200,7 +275,10 @@ namespace tests
         }
     }
 
-    void null_device::destroy(gpu::texture /*handle*/) {}
+    void null_device::destroy(gpu::texture handle)
+    {
+        m_textures.erase(handle.id);
+    }
 
     void null_device::destroy(gpu::sampler /*handle*/) {}
 
@@ -217,6 +295,7 @@ namespace tests
     void null_device::destroy(gpu::pipeline handle)
     {
         m_pipelines.erase(handle.id);
+        m_compute_pipelines.erase(handle.id);
     }
 
     void null_device::destroy(gpu::bind_group /*handle*/) {}
@@ -273,12 +352,17 @@ namespace tests
         return true;
     }
 
-    bool null_device::read_texture(gpu::texture /*texture_handle*/,
+    bool null_device::read_texture(gpu::texture texture_handle,
                                    const gpu::texture_copy_region& /*region*/,
-                                   void* /*out*/,
-                                   size_t /*size*/)
+                                   void* out,
+                                   size_t size)
     {
-        return false;
+        if (!m_runs_compute || !m_textures.contains(texture_handle.id))
+        {
+            return false;
+        }
+        std::memset(out, 0, size);
+        return true;
     }
 
     void null_device::write_texture_3d(gpu::texture /*texture_handle*/, const void* /*data*/, size_t /*size*/) {}
@@ -353,8 +437,18 @@ namespace tests
 
     std::unique_ptr<gpu::command_encoder> null_device::create_command_encoder()
     {
-        return nullptr;
+        if (!m_runs_compute)
+        {
+            return nullptr;
+        }
+        return std::make_unique<compute_encoder>(m_dispatches);
     }
 
-    void null_device::submit(std::unique_ptr<gpu::command_encoder> /*encoder*/) {}
+    void null_device::submit(std::unique_ptr<gpu::command_encoder> encoder)
+    {
+        if (encoder != nullptr)
+        {
+            ++m_submits;
+        }
+    }
 } // namespace tests

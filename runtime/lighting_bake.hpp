@@ -158,8 +158,20 @@ namespace runtime
      * again before it writes anything, so a node destroyed meanwhile fails
      * the bake rather than leaving it a stale pointer. A bake that fails, is
      * cancelled or is dropped before its last step leaves every file and
-     * component as it was. The scene must outlive the job, and the steps run
-     * outside a frame, on the thread that runs the frames.
+     * component as it was. The scene must outlive the job.
+     *
+     * @ref start and @ref step submit work of their own to the device the
+     * frames render with, so they run on the thread that runs the frames
+     * and outside the renderer's recording of one (@c renderer::in_frame,
+     * which they assert): a tool calls them before the frame renders (as
+     * it builds its panels, say), or between frames. Each step waits for
+     * the dispatches it submits, so nothing of the bake is in flight
+     * between steps. The buffers and pipelines the job holds across frames
+     * are its own (the baker compiles its shaders itself), so neither a
+     * resize of the window's targets nor the shader library's hot reload
+     * touches them, and how a bake is split into steps decides only how
+     * far each step gets, never what it computes: the same options bake
+     * the same bytes in one step or a dispatch at a time.
      */
     class ALPHA_API lighting_bake_job
     {
@@ -189,14 +201,18 @@ namespace runtime
         lighting_bake_job& operator=(const lighting_bake_job&) = delete;
 
         /**
-         * @brief Traces until about @p budget has passed (at least one
-         *        dispatch), or, once the light is traced, writes and assigns
-         *        the result; nothing once the job has finished or failed.
-         *        Returns where the job stands.
+         * @brief Traces until about @p budget has passed, and at least one
+         *        dispatch (so a budget of zero runs exactly one), or, once the
+         *        light is traced, writes and assigns the result; nothing once
+         *        the job has finished or failed. Returns where the job stands.
          */
         status step(std::chrono::steady_clock::duration budget);
 
-        /** @brief Stops the job at its next step, which fails it with nothing written. */
+        /**
+         * @brief Stops a running job: it fails at once with nothing written
+         *        and lets go of its GPU resources, which the device frees once
+         *        no frame can still read them.
+         */
         void cancel() noexcept;
 
         /** @brief Where the job stands. */

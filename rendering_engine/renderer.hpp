@@ -430,6 +430,16 @@ namespace rendering_engine
         const gpu_profiler& get_gpu_profiler() const;
 
         /**
+         * @brief Whether @ref render is recording a frame now: work of its
+         *        own a caller submits to the device (a lighting bake's
+         *        step, say) runs only while it is not.
+         */
+        bool in_frame() const noexcept
+        {
+            return m_in_frame;
+        }
+
+        /**
          * @brief Pixel width and height of the output (the LDR target,
          *        @ref ldr_color_texture), the drawable size the targets were
          *        last built for; 0 before @ref init.
