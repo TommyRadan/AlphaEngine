@@ -32,6 +32,7 @@
 #include <assets/gltf_importer.hpp>
 #include <assets/hlod_build.hpp>
 #include <assets/image.hpp>
+#include <assets/irradiance_volume.hpp>
 #include <assets/ktx2_writer.hpp>
 #include <assets/lightmap.hpp>
 #include <assets/lightmap_uv.hpp>
@@ -677,6 +678,25 @@ namespace assets
             return bytes;
         }
 
+        // The baked irradiance volume at @p source, checked as it is read and
+        // shipped as it is; empty on failure.
+        std::vector<std::byte> cook_irradiance_volume(const std::filesystem::path& source, const std::string& label)
+        {
+            std::vector<std::byte> bytes;
+            std::string error;
+            if (!core::os::read_file(source, bytes, &error))
+            {
+                LOG_ERR("cook: could not read %s: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            if (!decode_irradiance_volume(bytes, error).has_value())
+            {
+                LOG_ERR("cook: %s is not an irradiance volume: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            return bytes;
+        }
+
         // Whether assets of @p importer can name other assets in their bytes.
         bool can_reference(const std::string& importer)
         {
@@ -919,7 +939,7 @@ namespace assets
             {
                 if (record.importer == "texture" || record.importer == "model" || record.importer == "strings" ||
                     record.importer == "reflection_capture" || record.importer == "lightmap" ||
-                    (alpha::config::physics && record.importer == "navmesh"))
+                    record.importer == "irradiance_volume" || (alpha::config::physics && record.importer == "navmesh"))
                 {
                     std::vector<std::byte> bytes;
                     std::string_view extension;
@@ -958,6 +978,12 @@ namespace assets
                         bytes = cook_lightmap(file, label);
                         extension = ".lightmap.ktx2";
                         count = &report.lightmaps;
+                    }
+                    else if (record.importer == "irradiance_volume")
+                    {
+                        bytes = cook_irradiance_volume(file, label);
+                        extension = ".irradiance.ktx2";
+                        count = &report.irradiance_volumes;
                     }
                     else
                     {
@@ -1065,7 +1091,8 @@ namespace assets
             report.failed.emplace_back(asset_manifest_name);
         }
         LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes, "
-                "%zu reflection probe captures, %zu world cell HLODs, %zu lightmaps and %zu other assets "
+                "%zu reflection probe captures, %zu world cell HLODs, %zu lightmaps, %zu irradiance volumes "
+                "and %zu other assets "
                 "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
                 report.models,
@@ -1075,6 +1102,7 @@ namespace assets
                 report.reflection_captures,
                 report.hlods,
                 report.lightmaps,
+                report.irradiance_volumes,
                 report.copied,
                 report.engine_assets.size(),
                 report.plugin_assets.size(),

@@ -641,6 +641,11 @@ void rendering_engine::renderer::render()
     // returns, however it returns.
     const world_frame_scope world_frame{m_world};
 
+    // A material graph edited to new declarations registers its template
+    // again here, with the frame open and no pass recording yet, so every
+    // pass draws its instances through the new template.
+    m_materials.apply_graph_edits();
+
     // Standard materials sampling shared texture assets rebuild their
     // bind group when an asset's texture was replaced since (an
     // asynchronous load resolved in asset_cache::pump, or a debug hot

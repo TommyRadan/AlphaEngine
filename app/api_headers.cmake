@@ -29,6 +29,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/half_float_texture.hpp
     assets/image.hpp
     assets/ktx2_layout.hpp
+    assets/irradiance_volume.hpp
     assets/lightmap.hpp
     assets/mesh_data.hpp
     assets/mesh_generators.hpp
@@ -211,6 +212,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/nav_link_component.hpp
     runtime/components/navmesh_component.hpp
     runtime/components/perception_component.hpp
+    runtime/components/irradiance_volume_component.hpp
     runtime/components/reflection_probe_component.hpp
     runtime/components/renderable_component.hpp
     runtime/components/rigidbody_component.hpp

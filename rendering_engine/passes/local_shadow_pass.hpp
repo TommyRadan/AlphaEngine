@@ -180,12 +180,14 @@ namespace rendering_engine
         // signatures fold in (shadow_caster_signature).
         std::array<uint64_t, 6> caster_words(std::size_t item) const noexcept;
 
-        // Adds a tile holding @p view_projection, its entry in the tiles
-        // buffer (with @p far_plane) and its culling view.
+        // Adds a tile holding @p view_projection, its light block in the
+        // frame @p ctx describes, its entry in the tiles buffer (with
+        // @p far_plane) and its culling view.
         void add_tile(const shadow_atlas_tile& tile,
                       const core::math::mat4& view_projection,
                       float far_plane,
-                      caster_pipelines& pipelines);
+                      caster_pipelines& pipelines,
+                      const frame_context& ctx);
 
         // The device this pass creates its resources on and releases them
         // through; handed in by the renderer and outlives the pass.

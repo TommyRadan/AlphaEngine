@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -137,13 +138,14 @@ namespace rendering_engine
          * tangents), take the parameters and textures the graph names, and
          * pick up the environment @ref set_environment applies, through
          * the environment's declarations the generator adds. In a tools
-         * build an edit of the graph reloads its shaders. The template's
-         * name and declarations stay those it was registered with: an edit
-         * that changes a parameter, a texture slot or a keyword (one added
-         * or removed, a type, a default, a slot's dimension or keyword) is
-         * not applied, and its shaders keep the last source whose
-         * declarations match, with a warning to restart, until the graph
-         * registers again, in the next run.
+         * build an edit of the graph reloads its shaders, and an edit that
+         * changes a parameter, a texture slot or a keyword (one added or
+         * removed, a type, a default, a slot's dimension or keyword)
+         * registers the template again in place before the next frame
+         * records (@ref apply_graph_edits): its live instances take the new
+         * declarations, keeping their values, textures and keywords where
+         * the edit keeps them (material_template::redeclare). The
+         * template's name stays the one it was registered with.
          *
          * @return The template, or null — with the reason logged — when the
          *         graph cannot be read or does not generate, another
@@ -151,6 +153,12 @@ namespace rendering_engine
          *         library is not initialised.
          */
         std::shared_ptr<material_template> register_graph(std::string_view graph_path);
+
+        /** @brief Whether @ref init has brought the library up on a device that @ref quit has not taken it from. */
+        bool is_initialized() const noexcept
+        {
+            return m_device != nullptr;
+        }
 
         /** @brief The registered template named @p name, or null. */
         std::shared_ptr<material_template> find_template(std::string_view name) const;
@@ -264,6 +272,20 @@ namespace rendering_engine
         void set_environment(const environment_probe* environment);
 
         /**
+         * @brief Registers again, in place, the template of every material
+         *        graph whose edit changed its declarations since the last
+         *        call (@ref register_graph), and logs each: the shader library
+         *        then serves the edit's source, the template takes its
+         *        declarations (material_template::redeclare) and its live
+         *        instances are carried over to them and the environment, and
+         *        its pre-warm list compiles again. An edit the template cannot
+         *        take is logged as an error, and the template keeps the last
+         *        declarations it took. The renderer calls it once per frame,
+         *        with the frame open and before any pass records.
+         */
+        void apply_graph_edits();
+
+        /**
          * @brief Lets every standard material that samples shared texture
          *        assets rebuild its bind group when an asset's texture was
          *        replaced (an asynchronous load resolved, or a debug hot
@@ -341,13 +363,16 @@ namespace rendering_engine
         // material graph's, the graph's path, whose instances take the
         // environment through the generator's declarations, and what the
         // graph generates that the template matches: the declarations it
-        // registered with and the source the shader library last served.
+        // registered with and the source the shader library last served, and
+        // an edit whose declarations differ, which @ref apply_graph_edits
+        // registers the template again with.
         struct registered_template
         {
             std::shared_ptr<material_template> tmpl;
             instance_factory create;
             std::string graph;
             std::shared_ptr<assets::material_graph_shader> generated;
+            std::shared_ptr<std::optional<assets::material_graph_shader>> pending;
         };
 
         // Registers @p tmpl under its name; false when the name is taken.
@@ -357,7 +382,8 @@ namespace rendering_engine
         // graph at @p graph_path with the text @p text: for a registered
         // graph, @ref reload_material_graph_source, which serves an edit
         // whose declarations differ from its template's as the last source
-        // that matches. Throws, naming the graph, when it does not generate.
+        // that matches and keeps it for @ref apply_graph_edits. Throws,
+        // naming the graph, when it does not generate.
         std::string generate_graph_source(std::string_view graph_path, std::string_view text);
 
         // Binds @p environment (or none) to an instance of a material

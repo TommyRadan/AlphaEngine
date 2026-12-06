@@ -186,8 +186,8 @@ namespace rendering_engine
         // depth the lit materials sample.
         m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/shadow.hlsl", gpu::shader_stage::vertex);
 
-        // Light-frame layout (slot 0): a tile's view-projection block,
-        // uploaded every frame and bound by offset.
+        // Light-frame layout (slot 0): a tile's light block
+        // (shadow_light_block), uploaded every frame and bound by offset.
         gpu::bind_group_layout_entry light_entry{light_frame_binding, gpu::binding_kind::uniform_buffer};
         light_entry.has_dynamic_offset = true;
         gpu::bind_group_layout_descriptor light_layout{};
@@ -202,7 +202,7 @@ namespace rendering_engine
         light_slot.binding = light_frame_binding;
         light_slot.kind = gpu::binding_kind::uniform_buffer;
         light_slot.buffer_value = gpu.upload_buffer();
-        light_slot.size = sizeof(math::mat4);
+        light_slot.size = sizeof(shadow_light_block);
         light_bind_group_descriptor.entries.push_back(light_slot);
         m_light_bind_group = gpu.create_bind_group(light_bind_group_descriptor);
 
@@ -374,7 +374,8 @@ namespace rendering_engine
     void local_shadow_pass::add_tile(const shadow_atlas_tile& tile,
                                      const core::math::mat4& view_projection,
                                      float far_plane,
-                                     caster_pipelines& pipelines)
+                                     caster_pipelines& pipelines,
+                                     const frame_context& ctx)
     {
         const float texel = 1.0f / static_cast<float>(m_atlas_size);
 
@@ -382,7 +383,8 @@ namespace rendering_engine
         view.tile = tile;
         view.view_projection = view_projection;
         view.frustum = math::frustum::from_view_projection(view_projection);
-        view.light_offset = gpu::upload(*m_device, view_projection.data(), sizeof(math::mat4)).dynamic_offset();
+        const shadow_light_block block = make_shadow_light_block(view_projection, ctx);
+        view.light_offset = gpu::upload(*m_device, &block, sizeof(block)).dynamic_offset();
         view.pipelines = &pipelines;
 
         gpu_shadow_tile entry{};
@@ -482,7 +484,8 @@ namespace rendering_engine
                 {
                     const face_basis& basis = face_bases[static_cast<std::size_t>(face)];
                     const math::mat4 view = math::look_at(light.position, light.position + basis.dir, basis.up);
-                    add_tile(grant.tiles[static_cast<std::size_t>(face)], projection * view, far, m_point_pipelines);
+                    add_tile(
+                        grant.tiles[static_cast<std::size_t>(face)], projection * view, far, m_point_pipelines, ctx);
                 }
                 state.lights[state.light_count++] = {casters[i]->index, first_tile};
                 continue;
@@ -497,7 +500,7 @@ namespace rendering_engine
             const float outer = std::clamp(light.outer_angle, min_outer_angle, max_outer_angle);
             const math::mat4 view = math::look_at(light.position, light.position + dir, up);
             const math::mat4 projection = math::perspective(outer * 2.0f, 1.0f, light_near, far);
-            add_tile(grant.tiles[0], projection * view, far, m_spot_pipelines);
+            add_tile(grant.tiles[0], projection * view, far, m_spot_pipelines, ctx);
             state.lights[state.light_count++] = {point_count + casters[i]->index, first_tile};
         }
 

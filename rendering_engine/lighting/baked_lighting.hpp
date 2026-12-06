@@ -26,6 +26,14 @@
  * page, inset by half a texel of the level it samples
  * (@ref clamp_lightmap_uv), so it never reads a texel outside the lightmap.
  *
+ * The world's irradiance volumes (@ref irradiance_volume_proxy,
+ * assets/irradiance_volume.hpp) take pages of the same array: a volume's
+ * probe tiles fill a page's corner as a lightmap does, and the buffer
+ * holds, after the UVs, one record per volume with a page
+ * (@ref pack_irradiance_volume), which a draw without a lightmap samples
+ * for its diffuse ambient. Its first element is a header: the volumes'
+ * count and where their records start.
+ *
  * A proxy is drawn with its lightmap only when it can be: placed (not
  * instanced), neither skinned nor morphed, its geometry carrying one
  * lightmap UV per vertex, and its lightmap a power of two at most a page
@@ -35,6 +43,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -45,8 +54,10 @@
 #include <utility>
 #include <vector>
 
+#include <assets/irradiance_volume.hpp>
 #include <assets/lightmap.hpp>
 #include <core/export.hpp>
+#include <core/math/mat4.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -58,6 +69,7 @@ namespace rendering_engine
     struct render_world;
     struct mesh_asset;
     struct mesh_proxy;
+    struct irradiance_volume_proxy;
 
     /**
      * @brief The last level of a page a lightmap fills: its smallest level
@@ -91,6 +103,20 @@ namespace rendering_engine
      */
     ALPHA_API core::math::vec2
     clamp_lightmap_uv(const core::math::vec2& uv, float level, float fill, uint32_t page_size) noexcept;
+
+    /** @brief The floats of one irradiance volume's record in the baked lighting data. */
+    inline constexpr std::size_t irradiance_volume_record_floats = 24;
+
+    /**
+     * @brief The record include/baked_lighting.hlsli samples a volume through:
+     *        the three rows of the inverse of @p world without its scale
+     *        (world to the volume's local space, 0-11), its probe counts (12-14) and @p page (15) and
+     *        its atlas's tiles across (16), each as the bits of a float, its
+     *        box's size (17-19) and how far a sampled point moves off its
+     *        surface, a fifth of the probes' smallest spacing (20).
+     */
+    ALPHA_API std::array<float, irradiance_volume_record_floats> pack_irradiance_volume(
+        const core::math::mat4& world, const assets::irradiance_volume& volume, uint32_t page) noexcept;
 
     /**
      * @brief Which page each lightmap takes, frame to frame: a lightmap keeps
@@ -152,7 +178,7 @@ namespace rendering_engine
 
         /**
          * @brief Takes in what the world's proxies are drawn with this frame:
-         *        uploads each newly named lightmap into a free page, making the
+         *        uploads each newly named lightmap or volume into a free page, making the
          *        array deeper when it must, writes the UV buffer again when the
          *        set of lightmapped geometry changed, and frees what no proxy
          *        names any more. Runs with the frame open, before the draws are
@@ -203,6 +229,8 @@ namespace rendering_engine
         std::unordered_map<const assets::lightmap*, std::shared_ptr<const assets::lightmap>> m_held;
         std::vector<uv_run> m_runs;
         std::unordered_map<const mesh_asset*, uint32_t> m_run_of;
+        // The records of the volumes the buffer holds, as last written.
+        std::vector<float> m_volume_records;
         std::unordered_set<const void*> m_warned;
     };
 } // namespace rendering_engine

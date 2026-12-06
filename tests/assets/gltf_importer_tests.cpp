@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
@@ -78,6 +79,19 @@ namespace
     "materials": )" +
                 materials_json + "\n}";
         return text;
+    }
+
+    // Whether the log ring holds a message from the glTF importer holding @p text.
+    bool logged(std::string_view text)
+    {
+        for (const core::logging::record& message : core::logging::recent_messages())
+        {
+            if (message.text.find("gltf:") != std::string::npos && message.text.find(text) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Whether the log ring holds a warning from the glTF importer.
@@ -188,6 +202,8 @@ TEST_CASE("gltf importer: alpha mode, alpha cutoff and double-sided are carried 
         {"name": "stone"}
     ])"));
 
+    // The suite logs at error; the check needs warnings to reach the ring.
+    const tests::scoped_log_level loud{core::logging::verbosity::warn};
     core::logging::clear_recent_messages();
     const assets::gltf_document document = assets::import_gltf(file);
     CHECK_FALSE(importer_warned());
@@ -210,4 +226,136 @@ TEST_CASE("gltf importer: alpha mode, alpha cutoff and double-sided are carried 
     const assets::gltf_material& stone = document.materials[3];
     CHECK(stone.alpha_mode == assets::gltf_alpha_mode::opaque);
     CHECK_FALSE(stone.double_sided);
+}
+
+TEST_CASE("gltf importer: the KHR_materials extensions are read, their colour textures sRGB and the rest linear")
+{
+    tests::temporary_directory directory;
+    directory.write_file("pixel.png", pixel_png());
+    std::string text = triangle_with_materials_gltf(R"([
+        {"name": "car_paint", "extensions": {
+            "KHR_materials_clearcoat": {"clearcoatFactor": 0.8, "clearcoatTexture": {"index": 1},
+                                        "clearcoatRoughnessFactor": 0.1, "clearcoatRoughnessTexture": {"index": 1},
+                                        "clearcoatNormalTexture": {"index": 1, "scale": 0.5}},
+            "KHR_materials_specular": {"specularFactor": 0.7, "specularTexture": {"index": 1},
+                                       "specularColorFactor": [1.0, 0.9, 0.8], "specularColorTexture": {"index": 0}},
+            "KHR_materials_ior": {"ior": 1.45}}},
+        {"name": "velvet", "extensions": {
+            "KHR_materials_sheen": {"sheenColorFactor": [0.9, 0.2, 0.3], "sheenColorTexture": {"index": 0},
+                                    "sheenRoughnessFactor": 0.6, "sheenRoughnessTexture": {"index": 1}},
+            "KHR_materials_anisotropy": {"anisotropyStrength": 0.5, "anisotropyRotation": 1.25,
+                                         "anisotropyTexture": {"index": 1}}}},
+        {"name": "glass", "extensions": {
+            "KHR_materials_transmission": {"transmissionFactor": 1.0, "transmissionTexture": {"index": 1}},
+            "KHR_materials_volume": {"thicknessFactor": 0.2, "thicknessTexture": {"index": 1},
+                                     "attenuationDistance": 0.5, "attenuationColor": [0.6, 0.8, 0.9]}}},
+        {"name": "clear_glass", "extensions": {"KHR_materials_volume": {"thicknessFactor": 1.0}}},
+        {"name": "plain"}
+    ])");
+    text.erase(text.rfind('}'));
+    text += R"(,
+    "extensionsUsed": ["KHR_materials_clearcoat", "KHR_materials_specular", "KHR_materials_ior",
+                       "KHR_materials_sheen", "KHR_materials_anisotropy", "KHR_materials_transmission",
+                       "KHR_materials_volume"],
+    "images": [{"uri": "pixel.png"}],
+    "textures": [{"source": 0}, {"source": 0}]
+})";
+    const std::filesystem::path file = directory.write_file("extensions.gltf", text);
+
+    // At info, so the warnings and the note about what is not drawn reach the ring.
+    const tests::scoped_log_level loud{core::logging::verbosity::info};
+    core::logging::clear_recent_messages();
+    const assets::gltf_document document = assets::import_gltf(file);
+    CHECK_FALSE(importer_warned());
+    CHECK(logged("material 'car_paint' of"));
+    // The specular and the ior are drawn, so only the clear coat is noted.
+    CHECK(logged("uses KHR_materials_clearcoat, read but not drawn"));
+    CHECK(logged("material 'velvet' of"));
+    CHECK_FALSE(logged("material 'plain' of"));
+    REQUIRE(document.materials.size() == 5);
+    REQUIRE(document.textures.size() == 2);
+    CHECK(document.textures[0].space == assets::color_space::srgb);
+    CHECK(document.textures[1].space == assets::color_space::linear);
+
+    const assets::gltf_material& paint = document.materials[0];
+    REQUIRE(paint.clearcoat.has_value());
+    CHECK(paint.clearcoat->factor == doctest::Approx(0.8f));
+    CHECK(paint.clearcoat->texture == 1);
+    CHECK(paint.clearcoat->roughness_factor == doctest::Approx(0.1f));
+    CHECK(paint.clearcoat->roughness_texture == 1);
+    CHECK(paint.clearcoat->normal_texture == 1);
+    CHECK(paint.clearcoat->normal_scale == doctest::Approx(0.5f));
+    REQUIRE(paint.specular.has_value());
+    CHECK(paint.specular->factor == doctest::Approx(0.7f));
+    CHECK(paint.specular->texture == 1);
+    CHECK(paint.specular->color_factor.y == doctest::Approx(0.9f));
+    CHECK(paint.specular->color_texture == 0);
+    REQUIRE(paint.ior.has_value());
+    CHECK(*paint.ior == doctest::Approx(1.45f));
+    CHECK_FALSE(paint.sheen.has_value());
+
+    const assets::gltf_material& velvet = document.materials[1];
+    REQUIRE(velvet.sheen.has_value());
+    CHECK(velvet.sheen->color_factor.x == doctest::Approx(0.9f));
+    CHECK(velvet.sheen->color_texture == 0);
+    CHECK(velvet.sheen->roughness_factor == doctest::Approx(0.6f));
+    CHECK(velvet.sheen->roughness_texture == 1);
+    REQUIRE(velvet.anisotropy.has_value());
+    CHECK(velvet.anisotropy->strength == doctest::Approx(0.5f));
+    CHECK(velvet.anisotropy->rotation == doctest::Approx(1.25f));
+    CHECK(velvet.anisotropy->texture == 1);
+
+    const assets::gltf_material& glass = document.materials[2];
+    REQUIRE(glass.transmission.has_value());
+    CHECK(glass.transmission->factor == doctest::Approx(1.0f));
+    CHECK(glass.transmission->texture == 1);
+    REQUIRE(glass.volume.has_value());
+    CHECK(glass.volume->thickness_factor == doctest::Approx(0.2f));
+    CHECK(glass.volume->thickness_texture == 1);
+    CHECK(glass.volume->attenuation_distance == doctest::Approx(0.5f));
+    CHECK(glass.volume->attenuation_color.z == doctest::Approx(0.9f));
+
+    // An absent attenuation distance is infinite.
+    REQUIRE(document.materials[3].volume.has_value());
+    CHECK(std::isinf(document.materials[3].volume->attenuation_distance));
+
+    const assets::gltf_material& plain = document.materials[4];
+    CHECK_FALSE(plain.clearcoat.has_value());
+    CHECK_FALSE(plain.sheen.has_value());
+    CHECK_FALSE(plain.anisotropy.has_value());
+    CHECK_FALSE(plain.specular.has_value());
+    CHECK_FALSE(plain.transmission.has_value());
+    CHECK_FALSE(plain.volume.has_value());
+    CHECK_FALSE(plain.ior.has_value());
+}
+
+TEST_CASE("gltf importer: an alpha-channel slot shares a colour texture without a warning, as the spec packs them")
+{
+    tests::temporary_directory directory;
+    directory.write_file("pixel.png", pixel_png());
+    // Sheen colour (RGB, sRGB) with sheen roughness (A), and specular colour
+    // (RGB, sRGB) with specular (A), each pair in one texture; a texture
+    // read for alpha alone loads linear.
+    std::string text = triangle_with_materials_gltf(R"([
+        {"name": "packed", "extensions": {
+            "KHR_materials_sheen": {"sheenColorFactor": [1, 1, 1], "sheenColorTexture": {"index": 0},
+                                    "sheenRoughnessTexture": {"index": 0}},
+            "KHR_materials_specular": {"specularColorTexture": {"index": 1}, "specularTexture": {"index": 1}}}},
+        {"name": "alpha_only", "extensions": {"KHR_materials_specular": {"specularTexture": {"index": 2}}}}
+    ])");
+    text.erase(text.rfind('}'));
+    text += R"(,
+    "images": [{"uri": "pixel.png"}],
+    "textures": [{"source": 0}, {"source": 0}, {"source": 0}]
+})";
+    const std::filesystem::path file = directory.write_file("packed.gltf", text);
+
+    const tests::scoped_log_level loud{core::logging::verbosity::warn};
+    core::logging::clear_recent_messages();
+    const assets::gltf_document document = assets::import_gltf(file);
+    CHECK_FALSE(importer_warned());
+    REQUIRE(document.textures.size() == 3);
+    CHECK(document.textures[0].space == assets::color_space::srgb);
+    CHECK(document.textures[1].space == assets::color_space::srgb);
+    CHECK(document.textures[2].space == assets::color_space::linear);
 }

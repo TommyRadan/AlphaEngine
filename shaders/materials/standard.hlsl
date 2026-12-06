@@ -26,6 +26,11 @@
 //                      USE_METALLIC_MAP / USE_ROUGHNESS_MAP and supplies
 //                      occlusion from R unless USE_OCCLUSION_MAP is set
 //   USE_EMISSIVE_MAP   emissive from emissiveMap
+//   USE_SPECULAR_MAP   the specular factor scaled by specularMap.a
+//                      (KHR_materials_specular's specularTexture)
+//   USE_SPECULAR_COLOR_MAP
+//                      the specular colour scaled by specularColorMap.rgb
+//                      (its specularColorTexture)
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -69,10 +74,11 @@ struct StandardRecord
     float4 emissive;
     float4 params;
     float4 iblParams;
+    float4 specular;
     // A texture (even) and a sampler (odd) index per map, in the order
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
-    // irradiance, prefiltered, BRDF table.
-    uint4 maps[5];
+    // irradiance, prefiltered, BRDF table, specular, specular colour.
+    uint4 maps[6];
 };
 
 [[vk::binding(BINDING_MATERIAL_RECORDS, 2)]] StructuredBuffer<StandardRecord> u_records;
@@ -109,15 +115,20 @@ uint map_index(uint component)
 #define prefilteredMap_sampler record_sampler(7u)
 #define brdfLut record_texture_2d(8u)
 #define brdfLut_sampler record_sampler(8u)
+#define specularMap record_texture_2d(9u)
+#define specularMap_sampler record_sampler(9u)
+#define specularColorMap record_texture_2d(10u)
+#define specularColorMap_sampler record_sampler(10u)
 #else
-// A constant buffer, four float4 rows, 64 bytes
+// A constant buffer, five float4 rows, 80 bytes
 // (standard_material::material_ubo_size).
 struct Material
 {
     float4 baseColor;
     float4 emissive;  // rgb colour, a intensity
     float4 params;    // x metalness, y roughness, z opacity, w occlusion strength
-    float4 iblParams; // x enabled, y intensity, z alpha cutoff (ALPHA_TEST)
+    float4 iblParams; // x enabled, y intensity, z alpha cutoff (ALPHA_TEST), w dielectric F0 from the ior
+    float4 specular;  // rgb specular colour (linear), a specular factor
 };
 
 [[vk::binding(BINDING_MATERIAL_PARAMS, 2)]] ConstantBuffer<Material> u_material;
@@ -143,6 +154,15 @@ MATERIAL_MAP(Texture2D, occlusionMap, BINDING_MATERIAL_OCCLUSION_MAP);
 MATERIAL_MAP(TextureCube, irradianceMap, BINDING_MATERIAL_IRRADIANCE_MAP);
 MATERIAL_MAP(TextureCube, prefilteredMap, BINDING_MATERIAL_PREFILTERED_MAP);
 MATERIAL_MAP(Texture2D, brdfLut, BINDING_MATERIAL_BRDF_LUT);
+
+// The glTF extension maps (standard_material.hpp): one sampler for all of
+// them, at the first extension slot's sampler binding, which holds the
+// sampler of the first extension map the material binds.
+[[vk::binding(BINDING_MATERIAL_SPECULAR_MAP, 2)]] Texture2D specularMap;
+[[vk::binding(BINDING_MATERIAL_SPECULAR_MAP + BINDING_SAMPLER_OFFSET, 2)]] SamplerState extensionMap_sampler;
+[[vk::binding(BINDING_MATERIAL_SPECULAR_COLOR_MAP, 2)]] Texture2D specularColorMap;
+#define specularMap_sampler extensionMap_sampler
+#define specularColorMap_sampler extensionMap_sampler
 #endif
 
 // The maps above are the environment's lit_shading reads (irradianceMap,
@@ -230,6 +250,18 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     surface.occlusion = occlusion;
     surface.normal = shading_normal(input, front_facing);
     surface.emissive = u_material.emissive.rgb * u_material.emissive.a;
+    // KHR_materials_specular over KHR_materials_ior: the index's F0 tinted
+    // by the specular colour, at most 1, and the specular factor.
+    float3 specularColor = u_material.specular.rgb;
+    float specularWeight = u_material.specular.a;
+#ifdef USE_SPECULAR_COLOR_MAP
+    specularColor *= specularColorMap.Sample(specularColorMap_sampler, input.texCoord).rgb;
+#endif
+#ifdef USE_SPECULAR_MAP
+    specularWeight *= specularMap.Sample(specularMap_sampler, input.texCoord).a;
+#endif
+    surface.dielectric_f0 = min(u_material.iblParams.w * specularColor, ((float3)(1.0)));
+    surface.specular_weight = specularWeight;
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
 #endif

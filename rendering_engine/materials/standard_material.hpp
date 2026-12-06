@@ -10,6 +10,7 @@
 #include <assets/color.hpp>
 #include <assets/image.hpp>
 #include <core/export.hpp>
+#include <core/math/vec3.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 #include <rendering_engine/materials/material.hpp>
@@ -90,6 +91,28 @@ namespace rendering_engine
         // Scalar multiplier on the emissive colour.
         void set_emissive_intensity(float intensity);
 
+        /** @brief The base colour (@ref set_base_color). */
+        const assets::color& base_color() const noexcept
+        {
+            return m_base_color;
+        }
+
+        /** @brief The emissive colour (@ref set_emissive) and its multiplier (@ref set_emissive_intensity). */
+        const assets::color& emissive() const noexcept
+        {
+            return m_emissive;
+        }
+        float emissive_intensity() const noexcept
+        {
+            return m_emissive_intensity;
+        }
+
+        /** @brief The metalness (@ref set_metalness). */
+        float metalness() const noexcept
+        {
+            return m_metalness;
+        }
+
         // Each set_*_map takes the colour space the image was authored
         // in and uploads the matching RGBA8 format (@ref rgba8_format):
         // colour maps default to sRGB so the sampler decodes them to
@@ -160,6 +183,42 @@ namespace rendering_engine
         // map's R) darkens the ambient term: 0 ignores it, 1 (the default)
         // applies it fully.
         void set_occlusion_strength(float strength);
+
+        // The dielectric specular (KHR_materials_ior, KHR_materials_specular):
+        // the index of refraction of the surface's dielectric part (1.5 by
+        // default, a reflectance of 0.04 at normal incidence; held at 1 or
+        // more), the linear colour that tints that reflectance (white by
+        // default; components above 1 brighten it, the result held at 1),
+        // and the factor that scales the dielectric specular as a whole, 0
+        // to 1 (1 by default). A metal's reflection takes none of them.
+        void set_ior(float ior);
+        float ior() const noexcept;
+        // The reflectance at normal incidence of a dielectric of index @p ior
+        // against air, ((ior - 1) / (ior + 1))^2, worked out in double so an
+        // index of 1.5 gives exactly 0.04f.
+        static float dielectric_f0(float ior) noexcept;
+        void set_specular_factor(float factor);
+        float specular_factor() const noexcept;
+        void set_specular_color(const core::math::vec3& color);
+        const core::math::vec3& specular_color() const noexcept;
+
+        // Bind KHR_materials_specular's maps: the specular map's alpha
+        // scales the specular factor (data: linear by default), the
+        // specular colour map's RGB tints the specular colour (colour:
+        // sRGB by default).
+        //
+        // These are the glTF extension maps, and they share one sampler:
+        // without the bindless tier, each is sampled through the sampling
+        // state of the first one bound, in the order specular, specular
+        // colour, so they take a single sampler binding between them; a
+        // later map whose own sampling state differs is still read with
+        // the first one's. With the bindless tier, each keeps its own.
+        void set_specular_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
+        void set_specular_map(std::shared_ptr<texture_asset> texture);
+        void clear_specular_map();
+        void set_specular_color_map(const assets::image& image, assets::color_space space = assets::color_space::srgb);
+        void set_specular_color_map(std::shared_ptr<texture_asset> texture);
+        void clear_specular_color_map();
 
         // Bind an emissive map; multiplied into the emissive term. Colour
         // data: sRGB by default.
@@ -267,6 +326,9 @@ namespace rendering_engine
         float m_roughness{1.0f};
         float m_emissive_intensity{1.0f};
         float m_occlusion_strength{1.0f};
+        float m_ior{1.5f};
+        float m_specular_factor{1.0f};
+        core::math::vec3 m_specular_color{1.0f, 1.0f, 1.0f};
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};
@@ -287,6 +349,11 @@ namespace rendering_engine
             bool bound() const;
         };
 
+        // The texture bound at the first extension slot: the first glTF
+        // extension map that is bound, in slot order, whose sampler every
+        // extension map is read through; none when no extension map is.
+        gpu::texture extension_sampler_carrier() const;
+
         // Drop whatever @p slot holds (freeing a private upload).
         void release_slot(map_slot& slot);
         void set_slot_image(map_slot& slot, const assets::image& image, assets::color_space space);
@@ -301,6 +368,8 @@ namespace rendering_engine
         map_slot m_emissive_map{};
         map_slot m_occlusion_map{};
         map_slot m_orm_map{};
+        map_slot m_specular_map{};
+        map_slot m_specular_color_map{};
 
         // Image-based-lighting source, or null for the flat ambient
         // fallback. Non-owning: the caller keeps the @ref environment

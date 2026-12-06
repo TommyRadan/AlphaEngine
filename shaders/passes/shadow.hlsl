@@ -8,15 +8,7 @@
 // for it.
 
 #include "include/per_draw.hlsli"
-
-// Pass-private: the light's view-projection numbers locally from 0 in
-// group 0.
-struct LightFrame
-{
-    float4x4 lightViewProj;
-};
-
-[[vk::binding(0, 0)]] ConstantBuffer<LightFrame> u_light;
+#include "include/shadow_light.hlsli"
 
 float4 vs_main([[vk::location(0)]] float3 position : POSITION, uint instance : SV_InstanceID) : SV_Position
 {

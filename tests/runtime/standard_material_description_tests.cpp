@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <string>
+#include <string_view>
+#include <variant>
+
+#include <core/math/vec3.hpp>
+#include <runtime/reflection.hpp>
+#include <runtime/scene_assets.hpp>
+
+// The standard material as a scene file describes it: its dielectric
+// specular among its fields, with the defaults that render as before.
+
+TEST_CASE("standard material description: the index of refraction and the specular factor and colour are fields")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    const runtime::standard_material_description description;
+    CHECK(description.ior == 1.5f);
+    CHECK(description.specular_factor == 1.0f);
+    CHECK(description.specular_color.x == 1.0f);
+
+    const runtime::field_info* ior = type->find_field("ior");
+    REQUIRE(ior != nullptr);
+    const runtime::field_value ior_value = ior->get(&description);
+    REQUIRE(std::holds_alternative<float>(ior_value));
+    CHECK(std::get<float>(ior_value) == 1.5f);
+
+    const runtime::field_info* factor = type->find_field("specular_factor");
+    REQUIRE(factor != nullptr);
+    runtime::standard_material_description changed;
+    CHECK(factor->set(&changed, runtime::field_value{0.25f}, nullptr));
+    CHECK(changed.specular_factor == 0.25f);
+
+    const runtime::field_info* color = type->find_field("specular_color");
+    REQUIRE(color != nullptr);
+    CHECK(color->set(&changed, runtime::field_value{core::math::vec3{1.0f, 0.5f, 2.0f}}, nullptr));
+    CHECK(changed.specular_color.z == 2.0f);
+}
+
+TEST_CASE("standard material description: the specular and specular colour maps are texture fields")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    for (const char* name : {"specular_map", "specular_color_map"})
+    {
+        CAPTURE(name);
+        const runtime::field_info* field = type->find_field(name);
+        REQUIRE(field != nullptr);
+        runtime::standard_material_description changed;
+        CHECK(field->set(&changed, runtime::field_value{std::string{"textures/specular.png"}}, nullptr));
+        const runtime::field_value value = field->get(&changed);
+        REQUIRE(std::holds_alternative<std::string>(value));
+        CHECK(std::get<std::string>(value) == "textures/specular.png");
+    }
+}

@@ -14,7 +14,8 @@
  *     @c g of every stage. Its members are the layout's slots in
  *     ascending binding order, one member each, a @c texture slot taking
  *     two (the texture, then its sampler, which the shader declares at
- *     @c sampler_binding(b)), so member @c k holds slot @c k's resource:
+ *     @c sampler_binding(b); one, for a texture without its own sampler),
+ *     so member @c k holds slot @c k's resource:
  *     a buffer's GPU address, a texture's or a sampler's resource ID,
  *     eight bytes each (@ref argument_member_size). Every shader of a
  *     pipeline declares every member of every group it reads, padding
@@ -82,7 +83,9 @@ namespace rendering_engine::gpu::backend::metal
         shader_stages stages{shader_stages_default};
         /// The member that holds the resource.
         uint32_t member{0};
-        /// A texture slot's sampler member, right after the texture's.
+        /// Whether a texture slot has a sampler member of its own (see bind_group_layout_entry::own_sampler).
+        bool has_sampler{false};
+        /// A texture slot's sampler member, right after the texture's, when it has one.
         uint32_t sampler_member{0};
         /// For a slot with a dynamic offset, its entry in the group's part of the offset table.
         bool dynamic_offset{false};
@@ -106,7 +109,8 @@ namespace rendering_engine::gpu::backend::metal
      *        dynamic offsets than @ref max_dynamic_offsets_per_group).
      *
      * A @c sampler entry takes no member of its own: it names the sampler
-     * of the texture slot at its binding.
+     * of the texture slot at its binding. A texture slot without its own
+     * sampler takes the texture's member alone.
      */
     std::optional<argument_layout> make_argument_layout(const bind_group_layout_descriptor& descriptor,
                                                         std::string& error);

@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -140,25 +141,14 @@ namespace assets
         std::size_t image{gltf_npos};
 
         // Colour for a texture sampled as base colour (in
-        // @ref gltf_import_options::base_color_space) or emissive (sRGB),
-        // linear for a data map; colour wins when a texture is, unusually,
-        // sampled both ways.
+        // @ref gltf_import_options::base_color_space) or as an sRGB colour
+        // (emissive, sheen colour, specular colour), linear for a data map;
+        // colour wins when a texture is, unusually, sampled both ways. A
+        // slot that reads alpha alone (sheen roughness, specular) shares a
+        // colour texture without conflict, sRGB leaving alpha linear.
         color_space space{color_space::srgb};
     };
 
-    /**
-     * @brief Everything the importer knows about one glTF material: its
-     *        factors and the textures of its slots.
-     *
-     * The factors are glTF's (linear, unquantised). The slots name entries
-     * of @ref gltf_document::textures; each is sampled in the colour space
-     * the slot implies (base colour in @ref base_color_space, emissive
-     * sRGB, the rest linear), which may differ from the texture's own
-     * @ref gltf_texture::space when a texture is sampled both ways. The
-     * packed metallic-roughness texture is glTF's R occlusion / G
-     * roughness / B metallic layout; its R channel is the occlusion only
-     * when @ref occlusion_texture samples the same image.
-     */
     // How a glTF material's alpha is read (the material's @c alphaMode):
     // ignored (@c opaque), compared with @ref gltf_material::alpha_cutoff
     // to cut the surface out (@c mask), or blended over what is behind it
@@ -170,6 +160,100 @@ namespace assets
         blend,
     };
 
+    /** @brief A glTF material's @c KHR_materials_clearcoat: a clear layer over it. */
+    struct gltf_clearcoat
+    {
+        /** @brief How much of the layer there is, 0 to 1 (@c clearcoatFactor). */
+        float factor{0.0f};
+        /** @brief Its R channel scales @ref factor (@c clearcoatTexture). */
+        std::size_t texture{gltf_npos};
+        /** @brief The layer's roughness (@c clearcoatRoughnessFactor). */
+        float roughness_factor{0.0f};
+        /** @brief Its G channel scales @ref roughness_factor (@c clearcoatRoughnessTexture). */
+        std::size_t roughness_texture{gltf_npos};
+        /** @brief The layer's own normal map (@c clearcoatNormalTexture). */
+        std::size_t normal_texture{gltf_npos};
+        /** @brief Scales the X and Y of @ref normal_texture's normals (its @c scale); 1 without one. */
+        float normal_scale{1.0f};
+    };
+
+    /** @brief A glTF material's @c KHR_materials_sheen: the back-scattering of cloth. */
+    struct gltf_sheen
+    {
+        /** @brief The sheen's colour, linear (@c sheenColorFactor); black for none. */
+        core::math::vec3 color_factor{0.0f, 0.0f, 0.0f};
+        /** @brief Its RGB scales @ref color_factor; sRGB (@c sheenColorTexture). */
+        std::size_t color_texture{gltf_npos};
+        /** @brief The sheen's roughness (@c sheenRoughnessFactor). */
+        float roughness_factor{0.0f};
+        /** @brief Its A channel scales @ref roughness_factor (@c sheenRoughnessTexture). */
+        std::size_t roughness_texture{gltf_npos};
+    };
+
+    /** @brief A glTF material's @c KHR_materials_anisotropy: specular stretched along a direction. */
+    struct gltf_anisotropy
+    {
+        /** @brief How far the highlight stretches, 0 to 1 (@c anisotropyStrength). */
+        float strength{0.0f};
+        /** @brief The direction's angle from the tangent, in radians, counter-clockwise (@c anisotropyRotation). */
+        float rotation{0.0f};
+        /**
+         * @brief RG: the direction in tangent space, mapped from [0, 1] to
+         *        [-1, 1]; B: scales @ref strength (@c anisotropyTexture).
+         */
+        std::size_t texture{gltf_npos};
+    };
+
+    /** @brief A glTF material's @c KHR_materials_specular: the strength and colour of its dielectric specular. */
+    struct gltf_specular
+    {
+        /** @brief Scales the dielectric specular (@c specularFactor). */
+        float factor{1.0f};
+        /** @brief Its A channel scales @ref factor (@c specularTexture). */
+        std::size_t texture{gltf_npos};
+        /** @brief Tints the dielectric specular at normal incidence, linear (@c specularColorFactor). */
+        core::math::vec3 color_factor{1.0f, 1.0f, 1.0f};
+        /** @brief Its RGB scales @ref color_factor; sRGB (@c specularColorTexture). */
+        std::size_t color_texture{gltf_npos};
+    };
+
+    /** @brief A glTF material's @c KHR_materials_transmission: light passing through a thin surface. */
+    struct gltf_transmission
+    {
+        /** @brief How much light passes through, 0 to 1 (@c transmissionFactor). */
+        float factor{0.0f};
+        /** @brief Its R channel scales @ref factor (@c transmissionTexture). */
+        std::size_t texture{gltf_npos};
+    };
+
+    /** @brief A glTF material's @c KHR_materials_volume: the medium inside a closed mesh. */
+    struct gltf_volume
+    {
+        /** @brief The volume's thickness under the surface, in the mesh's units (@c thicknessFactor). */
+        float thickness_factor{0.0f};
+        /** @brief Its G channel scales @ref thickness_factor (@c thicknessTexture). */
+        std::size_t thickness_texture{gltf_npos};
+        /** @brief How far light travels in the medium before it is tinted to @ref attenuation_color; infinite for none.
+         */
+        float attenuation_distance{std::numeric_limits<float>::infinity()};
+        /** @brief The colour white light turns after @ref attenuation_distance, linear (@c attenuationColor). */
+        core::math::vec3 attenuation_color{1.0f, 1.0f, 1.0f};
+    };
+
+    /**
+     * @brief Everything the importer knows about one glTF material: its
+     *        factors and the textures of its slots.
+     *
+     * The factors are glTF's (linear, unquantised). The slots name entries
+     * of @ref gltf_document::textures; each is sampled in the colour space
+     * the slot implies (base colour in @ref base_color_space, emissive and
+     * the extensions' colour slots sRGB, the rest linear), which may differ
+     * from the texture's own
+     * @ref gltf_texture::space when a texture is sampled both ways. The
+     * packed metallic-roughness texture is glTF's R occlusion / G
+     * roughness / B metallic layout; its R channel is the occlusion only
+     * when @ref occlusion_texture samples the same image.
+     */
     struct gltf_material
     {
         std::string name;
@@ -204,6 +288,22 @@ namespace assets
 
         // doubleSided: both faces are drawn, so back faces are not culled.
         bool double_sided{false};
+
+        // The KHR_materials_* extensions the importer reads, each set when
+        // the material uses it; their textures name entries of
+        // gltf_document::textures as the slots above do. A model's standard
+        // material draws the ior and the specular
+        // (rendering_engine/resources/gltf_model.cpp); the others it reads
+        // but does not draw.
+        std::optional<gltf_clearcoat> clearcoat;
+        std::optional<gltf_sheen> sheen;
+        std::optional<gltf_anisotropy> anisotropy;
+        std::optional<gltf_specular> specular;
+        std::optional<gltf_transmission> transmission;
+        std::optional<gltf_volume> volume;
+        // KHR_materials_ior: the index of refraction of its dielectric
+        // part; 1.5 when absent (an F0 of 0.04).
+        std::optional<float> ior;
     };
 
     /**

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <initializer_list>
 #include <span>
@@ -22,29 +23,32 @@
 
 namespace
 {
-    // std140 layout for the per-material params UBO, four vec4 rows:
+    // std140 layout for the per-material params UBO, five vec4 rows:
     //   0  baseColor   (rgb tint, a alpha)
     //   16 emissive    (rgb colour, a intensity)
     //   32 params      (x metalness, y roughness, z opacity, w occlusion strength)
-    //   48 iblParams   (x ibl enabled, y ibl intensity, z alpha cutoff)
-    // 64 bytes total. Which maps are sampled is a compile-time keyword,
+    //   48 iblParams   (x ibl enabled, y ibl intensity, z alpha cutoff,
+    //                   w dielectric F0 from the ior)
+    //   64 specular    (rgb specular colour, linear; a specular factor)
+    // 80 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
-    constexpr size_t material_ubo_size = 64;
+    constexpr size_t material_ubo_size = 80;
+    constexpr size_t material_param_count = material_ubo_size / sizeof(float);
 
     // The record standard.hlsl reads when the template draws by index
     // (StandardRecord): the params block above, then a texture and a
     // sampler index of the bindless tables per map, in the order of
     // record_maps, padded to a multiple of 16.
-    constexpr std::size_t record_map_count = 9;
+    constexpr std::size_t record_map_count = 11;
     // The two cube maps among them, the environment's.
     constexpr std::size_t irradiance_map = 6;
     constexpr std::size_t prefiltered_map = 7;
     struct standard_record
     {
-        std::array<float, 16> params{};
-        std::array<uint32_t, 20> maps{};
+        std::array<float, material_param_count> params{};
+        std::array<uint32_t, 24> maps{};
     };
-    static_assert(sizeof(standard_record) == 144, "a standard record is four vec4s and five uvec4s");
+    static_assert(sizeof(standard_record) == 176, "a standard record is five vec4s and six uvec4s");
     static_assert(2 * record_map_count <= std::tuple_size_v<decltype(standard_record::maps)>);
 
     // Attribute location of the tangent in the position+uv+normal+tangent
@@ -167,6 +171,14 @@ namespace rendering_engine
         prefiltered_entry.dimension = gpu::texture_dimension::cube;
         material_layout.entries.push_back(prefiltered_entry);
         material_layout.entries.push_back({gpu::shader_bindings::material_brdf_lut, gpu::binding_kind::texture});
+        // The glTF extension maps: the first brings the sampler they are
+        // all read through, the others none of their own (see
+        // set_specular_map), so they add one sampler binding between them.
+        material_layout.entries.push_back({gpu::shader_bindings::material_specular_map, gpu::binding_kind::texture});
+        gpu::bind_group_layout_entry specular_color_entry{gpu::shader_bindings::material_specular_color_map,
+                                                          gpu::binding_kind::texture};
+        specular_color_entry.own_sampler = false;
+        material_layout.entries.push_back(specular_color_entry);
 
         // Where the device has the bindless tier, every instance's params
         // and map indices live in the template's record table instead, so
@@ -202,6 +214,8 @@ namespace rendering_engine
         // Drop the bind group before the buffers / textures it
         // references.
         release_per_material_bind_group();
+        release_slot(m_specular_color_map);
+        release_slot(m_specular_map);
         release_slot(m_orm_map);
         release_slot(m_occlusion_map);
         release_slot(m_emissive_map);
@@ -342,6 +356,76 @@ namespace rendering_engine
         upload_params();
     }
 
+    void standard_material::set_ior(float ior)
+    {
+        m_ior = std::isfinite(ior) ? std::max(ior, 1.0f) : 1.5f;
+        upload_params();
+    }
+
+    float standard_material::ior() const noexcept
+    {
+        return m_ior;
+    }
+
+    float standard_material::dielectric_f0(float ior) noexcept
+    {
+        const double ratio = (static_cast<double>(ior) - 1.0) / (static_cast<double>(ior) + 1.0);
+        return static_cast<float>(ratio * ratio);
+    }
+
+    void standard_material::set_specular_factor(float factor)
+    {
+        m_specular_factor = std::isfinite(factor) ? std::clamp(factor, 0.0f, 1.0f) : 1.0f;
+        upload_params();
+    }
+
+    float standard_material::specular_factor() const noexcept
+    {
+        return m_specular_factor;
+    }
+
+    void standard_material::set_specular_color(const core::math::vec3& color)
+    {
+        const auto component = [](float value) { return std::isfinite(value) ? std::max(value, 0.0f) : 1.0f; };
+        m_specular_color = core::math::vec3{component(color.x), component(color.y), component(color.z)};
+        upload_params();
+    }
+
+    const core::math::vec3& standard_material::specular_color() const noexcept
+    {
+        return m_specular_color;
+    }
+
+    void standard_material::set_specular_map(const assets::image& image, assets::color_space space)
+    {
+        set_slot_image(m_specular_map, image, space);
+    }
+
+    void standard_material::set_specular_map(std::shared_ptr<texture_asset> texture)
+    {
+        set_slot_asset(m_specular_map, std::move(texture));
+    }
+
+    void standard_material::clear_specular_map()
+    {
+        clear_slot(m_specular_map);
+    }
+
+    void standard_material::set_specular_color_map(const assets::image& image, assets::color_space space)
+    {
+        set_slot_image(m_specular_color_map, image, space);
+    }
+
+    void standard_material::set_specular_color_map(std::shared_ptr<texture_asset> texture)
+    {
+        set_slot_asset(m_specular_color_map, std::move(texture));
+    }
+
+    void standard_material::clear_specular_color_map()
+    {
+        clear_slot(m_specular_color_map);
+    }
+
     void standard_material::set_emissive_map(const assets::image& image, assets::color_space space)
     {
         set_slot_image(m_emissive_map, image, space);
@@ -412,7 +496,9 @@ namespace rendering_engine
                                      &m_roughness_map,
                                      &m_emissive_map,
                                      &m_occlusion_map,
-                                     &m_orm_map})
+                                     &m_orm_map,
+                                     &m_specular_map,
+                                     &m_specular_color_map})
         {
             if (slot->asset != nullptr)
             {
@@ -423,13 +509,15 @@ namespace rendering_engine
 
     bool standard_material::refresh_texture_assets()
     {
-        const std::array<const map_slot*, 7> slots = {&m_albedo_map,
+        const std::array<const map_slot*, 9> slots = {&m_albedo_map,
                                                       &m_normal_map,
                                                       &m_metalness_map,
                                                       &m_roughness_map,
                                                       &m_emissive_map,
                                                       &m_occlusion_map,
-                                                      &m_orm_map};
+                                                      &m_orm_map,
+                                                      &m_specular_map,
+                                                      &m_specular_color_map};
         const bool stale = std::any_of(
             slots.begin(),
             slots.end(),
@@ -596,7 +684,27 @@ namespace rendering_engine
         {
             mask |= keyword_bit(material_keyword::use_emissive_map);
         }
+        if (m_specular_map.bound())
+        {
+            mask |= keyword_bit(material_keyword::use_specular_map);
+        }
+        if (m_specular_color_map.bound())
+        {
+            mask |= keyword_bit(material_keyword::use_specular_color_map);
+        }
         set_keywords(mask);
+    }
+
+    gpu::texture standard_material::extension_sampler_carrier() const
+    {
+        for (const map_slot* slot : {&m_specular_map, &m_specular_color_map})
+        {
+            if (slot->bound())
+            {
+                return slot->handle();
+            }
+        }
+        return gpu::texture{};
     }
 
     void standard_material::rebuild_bind_group()
@@ -616,7 +724,11 @@ namespace rendering_engine
         // The metalness slot carries the packed ORM map when one is
         // bound; the USE_ORM_MAP variant reads roughness, metalness and
         // (absent a separate occlusion map) occlusion from it.
-        const std::array<std::pair<uint32_t, gpu::texture>, 6> maps = {{
+        // The specular slot carries the extension maps' sampler: when the
+        // specular map is unbound it holds the first extension map that
+        // is bound, whose sampler the others are read through; its keyword
+        // is off then, so only that sampler is read from it.
+        const std::array<std::pair<uint32_t, gpu::texture>, 8> maps = {{
             {gpu::shader_bindings::material_albedo_map, m_albedo_map.handle()},
             {gpu::shader_bindings::material_normal_map, m_normal_map.handle()},
             {gpu::shader_bindings::material_metalness_map,
@@ -624,6 +736,8 @@ namespace rendering_engine
             {gpu::shader_bindings::material_roughness_map, m_roughness_map.handle()},
             {gpu::shader_bindings::material_emissive_map, m_emissive_map.handle()},
             {gpu::shader_bindings::material_occlusion_map, m_occlusion_map.handle()},
+            {gpu::shader_bindings::material_specular_map, extension_sampler_carrier()},
+            {gpu::shader_bindings::material_specular_color_map, m_specular_color_map.handle()},
         }};
         // Remember which texture of each shared asset the group now
         // samples, so refresh_texture_assets notices when it is replaced.
@@ -633,7 +747,9 @@ namespace rendering_engine
                                &m_roughness_map,
                                &m_emissive_map,
                                &m_occlusion_map,
-                               &m_orm_map})
+                               &m_orm_map,
+                               &m_specular_map,
+                               &m_specular_color_map})
         {
             slot->generation = slot->asset != nullptr ? slot->asset->generation : 0;
         }
@@ -675,7 +791,7 @@ namespace rendering_engine
 
     void standard_material::upload_params()
     {
-        std::array<float, 16> payload{};
+        std::array<float, material_param_count> payload{};
         payload[0] = static_cast<float>(m_base_color.r) / 255.0f;
         payload[1] = static_cast<float>(m_base_color.g) / 255.0f;
         payload[2] = static_cast<float>(m_base_color.b) / 255.0f;
@@ -693,6 +809,11 @@ namespace rendering_engine
         payload[12] = m_environment != nullptr ? 1.0f : 0.0f;
         payload[13] = m_ibl_intensity;
         payload[14] = m_alpha_cutoff;
+        payload[15] = dielectric_f0(m_ior);
+        payload[16] = m_specular_color.x;
+        payload[17] = m_specular_color.y;
+        payload[18] = m_specular_color.z;
+        payload[19] = m_specular_factor;
 
         device().write_buffer(m_material_ubo, payload.data(), material_ubo_size, 0);
 
@@ -715,6 +836,8 @@ namespace rendering_engine
             m_environment != nullptr ? m_environment->irradiance() : gpu::texture{},
             m_environment != nullptr ? m_environment->prefiltered() : gpu::texture{},
             m_environment != nullptr ? m_environment->brdf_lut() : gpu::texture{},
+            m_specular_map.handle(),
+            m_specular_color_map.handle(),
         };
         standard_record record{};
         record.params = payload;

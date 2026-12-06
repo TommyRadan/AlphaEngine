@@ -203,6 +203,138 @@ namespace assets
             return hash == std::string::npos ? key : key.substr(hash + 1);
         }
 
+        // Which of a material's KHR_materials_* extensions follow it, one bit each.
+        enum extension_bit : uint8_t
+        {
+            has_clearcoat = 1U << 0U,
+            has_sheen = 1U << 1U,
+            has_anisotropy = 1U << 2U,
+            has_specular = 1U << 3U,
+            has_transmission = 1U << 4U,
+            has_volume = 1U << 5U,
+            has_ior = 1U << 6U,
+        };
+
+        void write_extensions(writer& out, const gltf_material& material)
+        {
+            uint8_t present = 0;
+            present |= material.clearcoat ? has_clearcoat : 0;
+            present |= material.sheen ? has_sheen : 0;
+            present |= material.anisotropy ? has_anisotropy : 0;
+            present |= material.specular ? has_specular : 0;
+            present |= material.transmission ? has_transmission : 0;
+            present |= material.volume ? has_volume : 0;
+            present |= material.ior ? has_ior : 0;
+            out.put(present);
+            if (const auto& layer = material.clearcoat)
+            {
+                out.put(layer->factor);
+                out.index(layer->texture);
+                out.put(layer->roughness_factor);
+                out.index(layer->roughness_texture);
+                out.index(layer->normal_texture);
+                out.put(layer->normal_scale);
+            }
+            if (const auto& sheen = material.sheen)
+            {
+                out.put(sheen->color_factor);
+                out.index(sheen->color_texture);
+                out.put(sheen->roughness_factor);
+                out.index(sheen->roughness_texture);
+            }
+            if (const auto& anisotropy = material.anisotropy)
+            {
+                out.put(anisotropy->strength);
+                out.put(anisotropy->rotation);
+                out.index(anisotropy->texture);
+            }
+            if (const auto& specular = material.specular)
+            {
+                out.put(specular->factor);
+                out.index(specular->texture);
+                out.put(specular->color_factor);
+                out.index(specular->color_texture);
+            }
+            if (const auto& transmission = material.transmission)
+            {
+                out.put(transmission->factor);
+                out.index(transmission->texture);
+            }
+            if (const auto& volume = material.volume)
+            {
+                out.put(volume->thickness_factor);
+                out.index(volume->thickness_texture);
+                out.put(volume->attenuation_distance);
+                out.put(volume->attenuation_color);
+            }
+            if (material.ior)
+            {
+                out.put(*material.ior);
+            }
+        }
+
+        void read_extensions(reader& in, gltf_material& material)
+        {
+            const auto present = in.get<uint8_t>();
+            constexpr uint8_t known =
+                has_clearcoat | has_sheen | has_anisotropy | has_specular | has_transmission | has_volume | has_ior;
+            if ((present & static_cast<uint8_t>(~known)) != 0)
+            {
+                throw std::runtime_error{"a material names an extension this build does not know"};
+            }
+            if ((present & has_clearcoat) != 0)
+            {
+                gltf_clearcoat& layer = material.clearcoat.emplace();
+                layer.factor = in.get<float>();
+                layer.texture = in.index();
+                layer.roughness_factor = in.get<float>();
+                layer.roughness_texture = in.index();
+                layer.normal_texture = in.index();
+                layer.normal_scale = in.get<float>();
+            }
+            if ((present & has_sheen) != 0)
+            {
+                gltf_sheen& sheen = material.sheen.emplace();
+                sheen.color_factor = in.get<core::math::vec3>();
+                sheen.color_texture = in.index();
+                sheen.roughness_factor = in.get<float>();
+                sheen.roughness_texture = in.index();
+            }
+            if ((present & has_anisotropy) != 0)
+            {
+                gltf_anisotropy& anisotropy = material.anisotropy.emplace();
+                anisotropy.strength = in.get<float>();
+                anisotropy.rotation = in.get<float>();
+                anisotropy.texture = in.index();
+            }
+            if ((present & has_specular) != 0)
+            {
+                gltf_specular& specular = material.specular.emplace();
+                specular.factor = in.get<float>();
+                specular.texture = in.index();
+                specular.color_factor = in.get<core::math::vec3>();
+                specular.color_texture = in.index();
+            }
+            if ((present & has_transmission) != 0)
+            {
+                gltf_transmission& transmission = material.transmission.emplace();
+                transmission.factor = in.get<float>();
+                transmission.texture = in.index();
+            }
+            if ((present & has_volume) != 0)
+            {
+                gltf_volume& volume = material.volume.emplace();
+                volume.thickness_factor = in.get<float>();
+                volume.thickness_texture = in.index();
+                volume.attenuation_distance = in.get<float>();
+                volume.attenuation_color = in.get<core::math::vec3>();
+            }
+            if ((present & has_ior) != 0)
+            {
+                material.ior = in.get<float>();
+            }
+        }
+
         void write_material(writer& out, const gltf_material& material)
         {
             out.text(material.name);
@@ -221,9 +353,10 @@ namespace assets
             out.put<uint8_t>(static_cast<uint8_t>(material.alpha_mode));
             out.put(material.alpha_cutoff);
             out.put<uint8_t>(material.double_sided ? 1 : 0);
+            write_extensions(out, material);
         }
 
-        gltf_material read_material(reader& in)
+        gltf_material read_material(reader& in, uint32_t version)
         {
             gltf_material material;
             material.name = in.text();
@@ -242,6 +375,10 @@ namespace assets
             material.alpha_mode = static_cast<gltf_alpha_mode>(in.get<uint8_t>());
             material.alpha_cutoff = in.get<float>();
             material.double_sided = in.get<uint8_t>() != 0;
+            if (version >= 5)
+            {
+                read_extensions(in, material);
+            }
             return material;
         }
 
@@ -506,7 +643,7 @@ namespace assets
             document.materials.resize(in.count(1));
             for (gltf_material& material : document.materials)
             {
-                material = read_material(in);
+                material = read_material(in, version);
             }
 
             document.textures.resize(in.count(1));

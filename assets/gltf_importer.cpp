@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -808,12 +809,18 @@ namespace assets
                 }
             }
 
-            // Usage bits per texture, gathered from the materials: colour
-            // (base colour / emissive) wins over data when a texture is,
-            // unusually, used both ways.
+            // Usage bits per texture, gathered from the materials. Colour
+            // (base colour; emissive and the extensions' colour textures,
+            // sRGB) wins over data when a texture is, unusually, sampled
+            // both ways. A slot that reads the alpha channel alone (sheen
+            // roughness, specular) is data that shares an RGBA texture with
+            // a colour slot by design: sRGB leaves alpha linear, so it is
+            // loaded linear only where nothing samples it as colour, and
+            // never conflicts with colour.
             constexpr uint8_t used_as_base_color = 1;
-            constexpr uint8_t used_as_emissive = 2;
+            constexpr uint8_t used_as_srgb_color = 2;
             constexpr uint8_t used_as_data = 4;
+            constexpr uint8_t used_as_alpha_data = 8;
             std::vector<uint8_t> usage(ctx.data.textures_count, 0);
             const auto mark = [&](const cgltf_texture_view& view, uint8_t bit)
             {
@@ -830,9 +837,39 @@ namespace assets
                     mark(material.pbr_metallic_roughness.base_color_texture, used_as_base_color);
                     mark(material.pbr_metallic_roughness.metallic_roughness_texture, used_as_data);
                 }
-                mark(material.emissive_texture, used_as_emissive);
+                mark(material.emissive_texture, used_as_srgb_color);
                 mark(material.normal_texture, used_as_data);
                 mark(material.occlusion_texture, used_as_data);
+                // The extensions' colour textures are sRGB, as emissive is;
+                // the rest data.
+                if (material.has_clearcoat)
+                {
+                    mark(material.clearcoat.clearcoat_texture, used_as_data);
+                    mark(material.clearcoat.clearcoat_roughness_texture, used_as_data);
+                    mark(material.clearcoat.clearcoat_normal_texture, used_as_data);
+                }
+                if (material.has_sheen)
+                {
+                    mark(material.sheen.sheen_color_texture, used_as_srgb_color);
+                    mark(material.sheen.sheen_roughness_texture, used_as_alpha_data);
+                }
+                if (material.has_anisotropy)
+                {
+                    mark(material.anisotropy.anisotropy_texture, used_as_data);
+                }
+                if (material.has_specular)
+                {
+                    mark(material.specular.specular_texture, used_as_alpha_data);
+                    mark(material.specular.specular_color_texture, used_as_srgb_color);
+                }
+                if (material.has_transmission)
+                {
+                    mark(material.transmission.transmission_texture, used_as_data);
+                }
+                if (material.has_volume)
+                {
+                    mark(material.volume.thickness_texture, used_as_data);
+                }
             }
 
             document.textures.resize(ctx.data.textures_count);
@@ -845,11 +882,11 @@ namespace assets
                 {
                     imported.space = ctx.options.base_color_space;
                 }
-                else if ((usage[t] & used_as_emissive) != 0)
+                else if ((usage[t] & used_as_srgb_color) != 0)
                 {
                     imported.space = color_space::srgb;
                 }
-                else if ((usage[t] & used_as_data) != 0)
+                else if ((usage[t] & (used_as_data | used_as_alpha_data)) != 0)
                 {
                     imported.space = color_space::linear;
                 }
@@ -861,7 +898,7 @@ namespace assets
                         ctx.path_name());
                     continue;
                 }
-                if ((usage[t] & (used_as_base_color | used_as_emissive)) != 0 && (usage[t] & used_as_data) != 0)
+                if ((usage[t] & (used_as_base_color | used_as_srgb_color)) != 0 && (usage[t] & used_as_data) != 0)
                 {
                     LOG_WRN("gltf: texture %zu of '%s' is sampled both as colour and as data; loaded as colour",
                             t,
@@ -899,6 +936,100 @@ namespace assets
             return cgltf_texture_index(&ctx.data, view.texture);
         }
 
+        math::vec3 to_vec3(const cgltf_float (&value)[3])
+        {
+            return math::vec3{value[0], value[1], value[2]};
+        }
+
+        // The KHR_materials_* extensions @p material uses, into @p description.
+        void read_extensions(const import_context& ctx, const cgltf_material& material, gltf_material& description)
+        {
+            if (material.has_clearcoat)
+            {
+                const cgltf_clearcoat& read = material.clearcoat;
+                gltf_clearcoat& layer = description.clearcoat.emplace();
+                layer.factor = read.clearcoat_factor;
+                layer.texture = slot_texture(ctx, read.clearcoat_texture, "clearcoatTexture");
+                layer.roughness_factor = read.clearcoat_roughness_factor;
+                layer.roughness_texture =
+                    slot_texture(ctx, read.clearcoat_roughness_texture, "clearcoatRoughnessTexture");
+                layer.normal_texture = slot_texture(ctx, read.clearcoat_normal_texture, "clearcoatNormalTexture");
+                if (layer.normal_texture != gltf_npos)
+                {
+                    layer.normal_scale = read.clearcoat_normal_texture.scale;
+                }
+            }
+            if (material.has_sheen)
+            {
+                const cgltf_sheen& read = material.sheen;
+                gltf_sheen& sheen = description.sheen.emplace();
+                sheen.color_factor = to_vec3(read.sheen_color_factor);
+                sheen.color_texture = slot_texture(ctx, read.sheen_color_texture, "sheenColorTexture");
+                sheen.roughness_factor = read.sheen_roughness_factor;
+                sheen.roughness_texture = slot_texture(ctx, read.sheen_roughness_texture, "sheenRoughnessTexture");
+            }
+            if (material.has_anisotropy)
+            {
+                const cgltf_anisotropy& read = material.anisotropy;
+                gltf_anisotropy& anisotropy = description.anisotropy.emplace();
+                anisotropy.strength = read.anisotropy_strength;
+                anisotropy.rotation = read.anisotropy_rotation;
+                anisotropy.texture = slot_texture(ctx, read.anisotropy_texture, "anisotropyTexture");
+            }
+            if (material.has_specular)
+            {
+                const cgltf_specular& read = material.specular;
+                gltf_specular& specular = description.specular.emplace();
+                specular.factor = read.specular_factor;
+                specular.texture = slot_texture(ctx, read.specular_texture, "specularTexture");
+                specular.color_factor = to_vec3(read.specular_color_factor);
+                specular.color_texture = slot_texture(ctx, read.specular_color_texture, "specularColorTexture");
+            }
+            if (material.has_transmission)
+            {
+                const cgltf_transmission& read = material.transmission;
+                gltf_transmission& transmission = description.transmission.emplace();
+                transmission.factor = read.transmission_factor;
+                transmission.texture = slot_texture(ctx, read.transmission_texture, "transmissionTexture");
+            }
+            if (material.has_volume)
+            {
+                const cgltf_volume& read = material.volume;
+                gltf_volume& volume = description.volume.emplace();
+                volume.thickness_factor = read.thickness_factor;
+                volume.thickness_texture = slot_texture(ctx, read.thickness_texture, "thicknessTexture");
+                // cgltf gives the largest float for an absent distance.
+                volume.attenuation_distance = read.attenuation_distance >= std::numeric_limits<float>::max()
+                                                  ? std::numeric_limits<float>::infinity()
+                                                  : read.attenuation_distance;
+                volume.attenuation_color = to_vec3(read.attenuation_color);
+            }
+            if (material.has_ior)
+            {
+                description.ior = material.ior.ior;
+            }
+            std::string used;
+            const auto note = [&used](bool has, const char* name)
+            {
+                if (has)
+                {
+                    used.append(used.empty() ? "" : ", ").append(name);
+                }
+            };
+            note(material.has_clearcoat, "KHR_materials_clearcoat");
+            note(material.has_sheen, "KHR_materials_sheen");
+            note(material.has_anisotropy, "KHR_materials_anisotropy");
+            note(material.has_transmission, "KHR_materials_transmission");
+            note(material.has_volume, "KHR_materials_volume");
+            if (!used.empty())
+            {
+                LOG_INF("gltf: material '%s' of '%s' uses %s, read but not drawn",
+                        description.name.c_str(),
+                        ctx.path_name(),
+                        used.c_str());
+            }
+        }
+
         gltf_material describe_material(const import_context& ctx, const cgltf_material& material)
         {
             gltf_material description;
@@ -934,6 +1065,7 @@ namespace assets
             {
                 description.emissive_strength = material.emissive_strength.emissive_strength;
             }
+            read_extensions(ctx, material, description);
             description.normal_texture = slot_texture(ctx, material.normal_texture, "normalTexture");
             description.emissive_texture = slot_texture(ctx, material.emissive_texture, "emissiveTexture");
             // The occlusion texture is usually the metallic-roughness image

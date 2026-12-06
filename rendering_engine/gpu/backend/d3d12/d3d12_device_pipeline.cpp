@@ -9,7 +9,8 @@
  * d3d12_device_bind_group.cpp): per group, a CBV/SRV/UAV descriptor
  * table in register space @c g with every entry at its binding number, a
  * sampler table with each texture's sampler at the binding plus
- * @c sampler_binding_offset, and a root CBV per dynamic uniform buffer;
+ * @c sampler_binding_offset (none for a texture without its own sampler),
+ * and a root CBV per dynamic uniform buffer;
  * ahead of them, the push-constant block as root constants at
  * @c b0, space @ref push_constant_space. A graphics pipeline compiles one
  * pipeline state per set of attachment formats it is drawn into, when it
@@ -225,7 +226,10 @@ namespace rendering_engine::gpu::backend::d3d12
                 }
                 case binding_kind::texture:
                     add(views, D3D12_DESCRIPTOR_RANGE_TYPE_SRV, binding, slot.table_slot);
-                    add(samplers, D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, sampler_binding(binding), slot.sampler_slot);
+                    if (slot.sampler_slot != UINT32_MAX)
+                    {
+                        add(samplers, D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, sampler_binding(binding), slot.sampler_slot);
+                    }
                     break;
                 case binding_kind::storage_texture:
                     add(views, D3D12_DESCRIPTOR_RANGE_TYPE_UAV, binding, slot.table_slot);
