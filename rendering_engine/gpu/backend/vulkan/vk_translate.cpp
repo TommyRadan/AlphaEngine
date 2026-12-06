@@ -498,4 +498,49 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_IMAGE_ASPECT_COLOR_BIT;
         }
     }
+
+    VkDescriptorType to_vk_descriptor_type(binding_kind kind, bool dynamic_offset)
+    {
+        switch (kind)
+        {
+        case binding_kind::uniform_buffer:
+            return dynamic_offset ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        case binding_kind::storage_buffer:
+            return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        case binding_kind::storage_texture:
+            return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        case binding_kind::texture:
+            return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        case binding_kind::sampler:
+            return VK_DESCRIPTOR_TYPE_SAMPLER;
+        }
+        return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    }
+
+    std::vector<VkDescriptorSetLayoutBinding> to_vk_set_layout_bindings(const bind_group_layout_descriptor& descriptor)
+    {
+        std::vector<VkDescriptorSetLayoutBinding> bindings;
+        bindings.reserve(descriptor.entries.size());
+        for (const bind_group_layout_entry& entry : descriptor.entries)
+        {
+            if (entry.kind == binding_kind::sampler)
+            {
+                continue;
+            }
+            VkDescriptorSetLayoutBinding binding{};
+            binding.binding = entry.binding;
+            binding.descriptorType = to_vk_descriptor_type(entry.kind, entry.has_dynamic_offset);
+            binding.descriptorCount = 1;
+            binding.stageFlags = to_vk_stage_flags(entry.stages);
+            bindings.push_back(binding);
+            if (entry.kind == binding_kind::texture)
+            {
+                VkDescriptorSetLayoutBinding sampler = binding;
+                sampler.binding = sampler_binding(entry.binding);
+                sampler.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+                bindings.push_back(sampler);
+            }
+        }
+        return bindings;
+    }
 } // namespace rendering_engine::gpu::backend::vulkan

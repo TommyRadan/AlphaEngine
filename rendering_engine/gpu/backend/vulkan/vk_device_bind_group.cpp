@@ -44,34 +44,11 @@ namespace rendering_engine::gpu::backend::vulkan
     static_assert(shader_bindings::sampler_offset == sampler_binding_offset,
                   "the shaders' BINDING_SAMPLER_OFFSET must match gpu::sampler_binding_offset");
 
-    namespace
-    {
-        VkDescriptorType to_descriptor_type(binding_kind kind, bool dynamic_offset)
-        {
-            switch (kind)
-            {
-            case binding_kind::uniform_buffer:
-                return dynamic_offset ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-            case binding_kind::storage_buffer:
-                return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            case binding_kind::storage_texture:
-                return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-            case binding_kind::texture:
-                return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-            case binding_kind::sampler:
-                return VK_DESCRIPTOR_TYPE_SAMPLER;
-            }
-            return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        }
-    } // namespace
-
     bind_group_layout vk_device::create_bind_group_layout(const bind_group_layout_descriptor& descriptor)
     {
         vk_bind_group_layout record{};
         record.descriptor = descriptor;
 
-        std::vector<VkDescriptorSetLayoutBinding> bindings;
-        bindings.reserve(descriptor.entries.size());
         for (const auto& entry : descriptor.entries)
         {
             if (entry.binding >= max_binding_number)
@@ -82,26 +59,8 @@ namespace rendering_engine::gpu::backend::vulkan
                         max_binding_number);
                 throw std::runtime_error{"bind group layout binding out of range"};
             }
-            // A sampler entry declares nothing of its own: the texture
-            // slot at its binding already declares the sampler binding.
-            if (entry.kind == binding_kind::sampler)
-            {
-                continue;
-            }
-            VkDescriptorSetLayoutBinding b{};
-            b.binding = entry.binding;
-            b.descriptorType = to_descriptor_type(entry.kind, entry.has_dynamic_offset);
-            b.descriptorCount = 1;
-            b.stageFlags = to_vk_stage_flags(entry.stages);
-            bindings.push_back(b);
-            if (entry.kind == binding_kind::texture)
-            {
-                VkDescriptorSetLayoutBinding sampler_slot = b;
-                sampler_slot.binding = sampler_binding(entry.binding);
-                sampler_slot.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-                bindings.push_back(sampler_slot);
-            }
         }
+        const std::vector<VkDescriptorSetLayoutBinding> bindings = to_vk_set_layout_bindings(descriptor);
 
         VkDescriptorSetLayoutCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -292,7 +251,7 @@ namespace rendering_engine::gpu::backend::vulkan
                         }
                     }
                     buffer_infos.push_back(bi);
-                    w.descriptorType = to_descriptor_type(entry.kind, dynamic);
+                    w.descriptorType = to_vk_descriptor_type(entry.kind, dynamic);
                     w.pBufferInfo = &buffer_infos.back();
                     writes.push_back(w);
                     break;
