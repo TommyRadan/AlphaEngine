@@ -25,6 +25,7 @@
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
@@ -1142,6 +1143,7 @@ namespace runtime
 
         void load_component(load_state& state, node& owner, std::size_t position, const json& entry)
         {
+            PROFILE_SCOPE("scene: load component");
             const std::string label = "scene load: node '" + node_label(owner) + "'";
             if (!entry.is_object())
             {
@@ -1772,6 +1774,7 @@ namespace runtime
 
     std::vector<node*> instantiate(const scene_document& document, node& parent)
     {
+        PROFILE_SCOPE("scene: instantiate");
         std::vector<node*> roots;
         runtime::scene* scene = parent.scene();
         if (scene == nullptr)

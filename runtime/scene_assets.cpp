@@ -23,6 +23,7 @@
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/renderer.hpp>
@@ -404,6 +405,7 @@ namespace runtime
             }
         }
 
+        PROFILE_SCOPE("material: build standard");
         rendering_engine::material* raw = build(renderer, cache, description).release();
         // The deleter forgets the description before the material goes, so
         // a later material at the same address is never mistaken for it.

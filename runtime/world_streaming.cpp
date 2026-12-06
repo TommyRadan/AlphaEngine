@@ -235,6 +235,7 @@ struct runtime::world_streamer::state
     // does; an HLOD's does not, so a save game, which saves the scenes loaded from files, leaves it out.
     scene& instantiate_slot(load_slot& slot, cell_state& state, bool from_file)
     {
+        PROFILE_SCOPE("world_streaming: instantiate");
         scene& target = scenes.load(slot.scene, load_mode::additive);
         if (from_file)
         {
