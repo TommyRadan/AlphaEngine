@@ -157,7 +157,8 @@ namespace rendering_engine
         material_layout.entries.push_back({gpu::shader_bindings::material_occlusion_map, gpu::binding_kind::texture});
         // irradiance and prefiltered are samplerCube; flag them so a
         // backend that placeholders an unbound slot picks a cube, not a
-        // 2D, texture when no environment is attached. brdfLut is 2D.
+        // 2D, texture when no environment is attached. brdfLut, the shading
+        // tables, is 2D.
         gpu::bind_group_layout_entry irradiance_entry{gpu::shader_bindings::material_irradiance_map,
                                                       gpu::binding_kind::texture};
         irradiance_entry.dimension = gpu::texture_dimension::cube;
@@ -646,17 +647,18 @@ namespace rendering_engine
             bg_descriptor.entries.push_back(tex_slot);
         }
 
-        // IBL set: bind the environment's tables, or invalid handles when
+        // IBL set: bind the environment's cubes, or invalid handles when
         // none is attached. The iblParams flag gates the sampling, so the
         // dormant handles are never read — matching how the scene pass
-        // leaves the shadow map invalid until a caster exists.
+        // leaves the shadow map invalid until a caster exists. The shading
+        // tables (the BRDF table and the rect lights' LTC tables) are bound
+        // either way.
         const std::array<std::pair<uint32_t, gpu::texture>, 3> ibl_maps = {{
             {gpu::shader_bindings::material_irradiance_map,
              m_environment != nullptr ? m_environment->irradiance() : gpu::texture{}},
             {gpu::shader_bindings::material_prefiltered_map,
              m_environment != nullptr ? m_environment->prefiltered() : gpu::texture{}},
-            {gpu::shader_bindings::material_brdf_lut,
-             m_environment != nullptr ? m_environment->brdf_lut() : gpu::texture{}},
+            {gpu::shader_bindings::material_brdf_lut, get_template().shading_tables()},
         }};
         for (const auto& [binding, texture] : ibl_maps)
         {
@@ -714,7 +716,7 @@ namespace rendering_engine
             m_occlusion_map.handle(),
             m_environment != nullptr ? m_environment->irradiance() : gpu::texture{},
             m_environment != nullptr ? m_environment->prefiltered() : gpu::texture{},
-            m_environment != nullptr ? m_environment->brdf_lut() : gpu::texture{},
+            get_template().shading_tables(),
         };
         standard_record record{};
         record.params = payload;

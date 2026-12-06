@@ -33,6 +33,13 @@ namespace rendering_engine
      */
     ALPHA_API core::math::vec3 cube_face_direction(int face, float u, float v);
 
+    /**
+     * @brief The split-sum environment BRDF's scale and bias at @p n_dot_v
+     *        and @p roughness, integrated on the CPU as the probe's table is
+     *        where the device does not prefilter with compute.
+     */
+    ALPHA_API core::math::vec2 environment_brdf(float n_dot_v, float roughness);
+
     // The pre-integrated image-based-lighting set derived from a single
     // cube-map background — the payload of the scene's environment
     // (reflection) probe — fed into a standard material as its
