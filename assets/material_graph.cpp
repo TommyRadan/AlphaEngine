@@ -218,11 +218,13 @@ namespace assets
             {"normal", "normal", 3},
             {"emissive", "emissive", 3},
             {"occlusion", "occlusion", 1},
+            {"alpha_cutoff", "alpha_cutoff", 1},
         };
 
         struct parsed_graph
         {
             std::string name;
+            bool alpha_test{false};
             std::vector<graph_node> nodes;
             std::array<value_ref, std::size(output_slots)> outputs{};
         };
@@ -882,7 +884,10 @@ namespace assets
                 error = "it is not a JSON object";
                 return std::nullopt;
             }
-            if (!check_keys(document, {"format", "version", "name", "nodes", "output", "editor"}, "the graph", error))
+            if (!check_keys(document,
+                            {"format", "version", "name", "alpha_test", "nodes", "output", "editor"},
+                            "the graph",
+                            error))
             {
                 return std::nullopt;
             }
@@ -904,6 +909,15 @@ namespace assets
             {
                 error = "it has no valid name (an identifier, the template's name)";
                 return std::nullopt;
+            }
+            if (const auto alpha_test = document.find("alpha_test"); alpha_test != document.end())
+            {
+                if (!alpha_test->is_boolean())
+                {
+                    error = "its alpha_test is not true or false";
+                    return std::nullopt;
+                }
+                graph.alpha_test = alpha_test->get<bool>();
             }
 
             const json empty_array = json::array();
@@ -1748,7 +1762,7 @@ namespace assets
                 case node_type::camera_position:
                     return "input.cameraPosition";
                 case node_type::time:
-                    return "u_frame.time.x";
+                    return "graph_time()";
                 case node_type::instance_tint:
                     return "graph_instance_tint(input)";
                 case node_type::constant:
@@ -1789,6 +1803,7 @@ namespace assets
         }
         material_graph_shader shader;
         shader.name = graph->name;
+        shader.alpha_test = graph->alpha_test;
         if (!declare(*graph, shader, error))
         {
             return std::nullopt;

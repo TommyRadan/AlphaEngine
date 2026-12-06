@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -301,6 +302,8 @@ namespace rendering_engine
         gpu::bind_group m_per_material_bind_group{};
 
     private:
+        friend struct material_template;
+
         // One declared texture slot's binding.
         struct texture_binding
         {
@@ -308,6 +311,30 @@ namespace rendering_engine
             std::shared_ptr<texture_asset> asset;
             uint64_t generation{0};
         };
+
+        // What an instance holds under its template's declarations, kept
+        // while @c material_template::redeclare replaces them: the
+        // declarations, the parameter values, the texture bindings and the
+        // keyword set.
+        struct carried_declarations
+        {
+            material_parameter_layout layout;
+            std::vector<std::byte> values;
+            std::vector<material_texture_slot> textures;
+            std::vector<texture_binding> bindings;
+            std::vector<std::string> keywords;
+            uint32_t texture_keywords{0};
+            uint32_t keyword_set{0};
+        };
+
+        // Gives up what the template's declarations made the instance hold
+        // (its parameter buffer, bind group, record slot and pipelines) and
+        // returns its values, before the template replaces them.
+        carried_declarations release_declarations();
+
+        // Takes the template's new declarations, carrying @p carried over to
+        // them.
+        void adopt_declarations(carried_declarations carried);
 
         // The slot named @p name, or the slot count when there is none.
         std::size_t texture_slot_index(std::string_view name) const;

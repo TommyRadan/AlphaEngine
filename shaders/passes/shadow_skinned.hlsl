@@ -10,6 +10,7 @@
 
 #define SKINNED
 #include "include/per_draw.hlsli"
+#include "include/shadow_light.hlsli"
 
 // The skinned record's position, joint indices and weights, at the
 // locations the standard material's skinning variant reads them.
@@ -20,15 +21,6 @@ struct vertex_input
     [[vk::location(5)]] float4 weights : BLENDWEIGHT;
     uint instance : SV_InstanceID;
 };
-
-// Pass-private: the light's view-projection at binding 0 of group 0, as in
-// shadow.hlsl.
-struct LightFrame
-{
-    float4x4 lightViewProj;
-};
-
-[[vk::binding(0, 0)]] ConstantBuffer<LightFrame> u_light;
 
 float4 vs_main(vertex_input input) : SV_Position
 {

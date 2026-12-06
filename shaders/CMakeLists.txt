@@ -33,6 +33,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/lit_vertex.hlsli
     include/local_reflections.hlsli
     include/material_graph.hlsli
+    include/material_graph_caster.hlsli
     include/material_graph_stages.hlsli
     include/per_draw.hlsli
     include/per_frame.hlsli
@@ -41,6 +42,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/reprojection.hlsli
     include/screen_space_reflection_trace.hlsli
     include/screen_space_reflections.hlsli
+    include/shadow_light.hlsli
     include/shadows.hlsli
     include/texture_size.hlsli
     materials/basic.hlsl
@@ -75,6 +77,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/instance_cull.hlsl
     passes/light_cluster_heatmap.hlsl
     passes/light_clusters.hlsl
+    passes/lightmap_bake.hlsl
     passes/morph.hlsl
     passes/motion_blur.hlsl
     passes/object_velocity.hlsl

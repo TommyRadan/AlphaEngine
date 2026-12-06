@@ -3,12 +3,14 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/materials/material_parameters.hpp>
@@ -177,7 +179,8 @@ TEST_CASE("material parameters: the generated defines declare the block and the 
           "float4 tint; float speed; uint ae_pad_0; uint ae_pad_1; uint ae_pad_2;");
     const std::string textures = define_value(defines, "AE_MATERIAL_TEXTURES");
     CHECK(textures.find("[[vk::binding(4, 2)]] Texture2D ae_texture_albedo;") != std::string::npos);
-    CHECK(textures.find("[[vk::binding(36, 2)]] SamplerState ae_sampler_albedo;") != std::string::npos);
+    CHECK(textures.find("[[vk::binding(" + std::to_string(rendering_engine::gpu::sampler_binding(4)) +
+                        ", 2)]] SamplerState ae_sampler_albedo;") != std::string::npos);
 
     // The gap std140 / std430 leave before a float2 or a float3 is spelt out,
     // so a tighter packing lays the members out at the same offsets.
@@ -320,4 +323,78 @@ TEST_CASE("material parameters: a named vertex format gives the layout the built
 
     CHECK_FALSE(rendering_engine::material_vertex_layout(vertex_format::custom).has_value());
     CHECK_FALSE(rendering_engine::material_vertex_layout(vertex_format::position_uv_normal_tangent_skin).has_value());
+}
+
+TEST_CASE("material parameters: a redeclared instance keeps the values it wrote and follows the defaults it kept")
+{
+    namespace re = rendering_engine;
+    const re::material_parameter_layout from = re::layout_material_parameters({
+        {"tint", material_parameter_type::float4, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {"rust", material_parameter_type::float1, {0.3f, 0.0f, 0.0f, 0.0f}},
+        {"speed", material_parameter_type::float1, {2.0f, 0.0f, 0.0f, 0.0f}},
+        {"glow", material_parameter_type::float3, {0.0f, 0.0f, 0.0f, 0.0f}},
+    });
+    std::vector<std::byte> values = re::material_parameter_defaults(from);
+    const float written_tint[4] = {0.5f, 0.25f, 0.125f, 1.0f};
+    std::memcpy(values.data() + from.find("tint")->offset, written_tint, sizeof(written_tint));
+    const float written_glow[3] = {1.0f, 2.0f, 3.0f};
+    std::memcpy(values.data() + from.find("glow")->offset, written_glow, sizeof(written_glow));
+
+    // speed goes, rust keeps its default and the default changes, glow changes its type, scale is new, and the
+    // members move.
+    const re::material_parameter_layout to = re::layout_material_parameters({
+        {"scale", material_parameter_type::float2, {4.0f, 5.0f, 0.0f, 0.0f}},
+        {"rust", material_parameter_type::float1, {0.7f, 0.0f, 0.0f, 0.0f}},
+        {"glow", material_parameter_type::float4, {9.0f, 9.0f, 9.0f, 9.0f}},
+        {"tint", material_parameter_type::float4, {0.0f, 0.0f, 0.0f, 0.0f}},
+    });
+    const std::vector<std::byte> carried = re::carry_material_parameters(from, values, to);
+    REQUIRE(carried.size() == to.size);
+    const auto read = [&carried, &to](std::string_view name, std::size_t count)
+    {
+        std::vector<float> components(count);
+        std::memcpy(components.data(), carried.data() + to.find(name)->offset, count * sizeof(float));
+        return components;
+    };
+    CHECK(read("tint", 4) == std::vector<float>{0.5f, 0.25f, 0.125f, 1.0f});
+    CHECK(read("rust", 1) == std::vector<float>{0.7f});
+    CHECK(read("glow", 4) == std::vector<float>{9.0f, 9.0f, 9.0f, 9.0f});
+    CHECK(read("scale", 2) == std::vector<float>{4.0f, 5.0f});
+
+    // A block shorter than its layout (an instance of no parameters) carries nothing.
+    CHECK(re::carry_material_parameters(from, {}, to) == re::material_parameter_defaults(to));
+}
+
+TEST_CASE("material parameters: a redeclared instance keeps the textures of the slots that keep their name and kind")
+{
+    namespace re = rendering_engine;
+    const std::vector<material_texture_slot> from = {
+        {"albedo", re::gpu::texture_dimension::d2, "USE_ALBEDO_MAP"},
+        {"sky", re::gpu::texture_dimension::cube, ""},
+        {"rust", re::gpu::texture_dimension::d2, "RUSTED"},
+    };
+    const std::vector<material_texture_slot> to = {
+        {"rust", re::gpu::texture_dimension::d2, ""},
+        {"detail", re::gpu::texture_dimension::d2, ""},
+        {"sky", re::gpu::texture_dimension::d2, ""},
+        {"albedo", re::gpu::texture_dimension::d2, "USE_ALBEDO_MAP"},
+    };
+    CHECK(re::carry_material_textures(from, to) == std::vector<std::size_t>{2, 3, 3, 0});
+    CHECK(re::carry_material_textures(from, {}).empty());
+}
+
+TEST_CASE("material parameters: a redeclared instance keeps its keywords by name, but those its textures set")
+{
+    namespace re = rendering_engine;
+    const uint32_t albedo = re::keyword_bit(re::material_keyword::use_albedo_map);
+    const uint32_t tangents = re::keyword_bit(re::material_keyword::has_tangents);
+    const std::vector<std::string> from = {"SCROLL", "RUSTED", "WAVY"};
+    const uint32_t keywords =
+        albedo | tangents | re::template_keyword_bit(0) | re::template_keyword_bit(1) | re::template_keyword_bit(2);
+    // The albedo slot and the RUSTED slot set their keywords; the instance sets them again for the slots it keeps.
+    const uint32_t texture_keywords = albedo | re::template_keyword_bit(1);
+    const std::vector<std::string> to = {"WAVY", "GLOSSY", "SCROLL", "RUSTED"};
+    CHECK(re::carry_template_keywords(keywords, from, texture_keywords, to) ==
+          (tangents | re::template_keyword_bit(0) | re::template_keyword_bit(2)));
+    CHECK(re::carry_template_keywords(keywords, from, 0, {}) == (albedo | tangents));
 }

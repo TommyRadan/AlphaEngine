@@ -8,6 +8,8 @@
 // slot 1 (the same record materials/instanced.hlsl reads; the tint that
 // follows the matrix is not declared here), so there is no per-draw block.
 
+#include "include/shadow_light.hlsli"
+
 struct vertex_input
 {
     [[vk::location(0)]] float3 position : POSITION;
@@ -16,15 +18,6 @@ struct vertex_input
     [[vk::location(3)]] float4 model2 : MODEL2;
     [[vk::location(4)]] float4 model3 : MODEL3;
 };
-
-// Pass-private: the light's view-projection at binding 0 of group 0, as in
-// shadow.hlsl.
-struct LightFrame
-{
-    float4x4 lightViewProj;
-};
-
-[[vk::binding(0, 0)]] ConstantBuffer<LightFrame> u_light;
 
 float4 vs_main(vertex_input input) : SV_Position
 {

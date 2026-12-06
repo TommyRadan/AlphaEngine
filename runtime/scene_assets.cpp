@@ -4,6 +4,7 @@
 #include <runtime/scene_assets.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -13,17 +14,23 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 #include <assets/asset_database.hpp>
 #include <assets/cache_key.hpp>
 #include <assets/color.hpp>
 #include <assets/image.hpp>
+#include <assets/material_graph.hpp>
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <rendering_engine/gpu/shader_library.hpp>
+#include <rendering_engine/material_library.hpp>
+#include <rendering_engine/materials/material_graph_template.hpp>
+#include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
@@ -90,7 +97,7 @@ namespace runtime
         struct material_entry
         {
             std::weak_ptr<rendering_engine::material> instance;
-            standard_material_description description;
+            std::variant<standard_material_description, graph_material_description> description;
         };
 
         struct material_library
@@ -281,6 +288,250 @@ namespace runtime
                      [&target](auto&& map) { target.set_emissive_map(std::forward<decltype(map)>(map)); });
             return made;
         }
+
+        // Whether @p name is one of the declarations the generator adds to
+        // every graph for the environment, which the renderer binds.
+        bool environment_declaration(std::string_view name)
+        {
+            namespace names = assets::material_graph_environment;
+            return name == names::parameter || name == names::irradiance || name == names::prefiltered ||
+                   name == names::brdf_table;
+        }
+
+        // The value @p description gives the parameter @p parameter: its own, or the graph's default.
+        core::math::vec4 parameter_value(const graph_material_description& description,
+                                         const assets::material_graph_parameter& parameter)
+        {
+            if (const auto found = description.parameters.find(parameter.name); found != description.parameters.end())
+            {
+                return found->second;
+            }
+            const std::array<float, 4>& value = parameter.default_value;
+            return core::math::vec4{value[0], value[1], value[2], value[3]};
+        }
+
+        // The identity two graph descriptions share exactly when they
+        // describe the same instance: every declaration at the value it
+        // takes, its own or the graph's default.
+        std::string description_key(const graph_material_description& description)
+        {
+            using assets::cache_key_number;
+            std::string key = "graph";
+            auto number = [&key](auto value)
+            {
+                key += '|';
+                key += cache_key_number(value);
+            };
+            auto text = [&key](std::string_view value)
+            {
+                key += '|';
+                key += std::to_string(value.size());
+                key += ':';
+                key += value;
+            };
+            text(description.graph);
+            const rendering_engine::material_params& params = description.params;
+            number(params.transparent);
+            number(params.double_sided);
+            number(static_cast<int>(params.blending));
+            number(params.wireframe);
+            number(params.depth_test);
+            number(params.depth_write);
+            number(params.fog);
+            number(description.alpha_test);
+            number(description.tangents);
+            if (description.declarations == nullptr)
+            {
+                return key;
+            }
+            for (const assets::material_graph_parameter& parameter : description.declarations->parameters)
+            {
+                const core::math::vec4 value = parameter_value(description, parameter);
+                text(parameter.name);
+                number(value.x);
+                number(value.y);
+                number(value.z);
+                number(value.w);
+            }
+            for (const assets::material_graph_texture& slot : description.declarations->textures)
+            {
+                const auto found = description.textures.find(slot.name);
+                text(slot.name);
+                text(found != description.textures.end() ? found->second : std::string{});
+            }
+            for (const std::string& keyword : description.declarations->keywords)
+            {
+                const auto found = description.keywords.find(keyword);
+                text(keyword);
+                number(found != description.keywords.end() && found->second);
+            }
+            return key;
+        }
+
+        // The colour space the texture at @p path decodes in: its meta's, or sRGB.
+        assets::color_space texture_color_space(const assets::asset_database* database, const std::string& path)
+        {
+            const assets::asset_record* record = database != nullptr ? database->find(path) : nullptr;
+            if (record != nullptr && record->settings.is_object() &&
+                record->settings.value("color_space", std::string{"srgb"}) == "linear")
+            {
+                return assets::color_space::linear;
+            }
+            return assets::color_space::srgb;
+        }
+
+        std::unique_ptr<rendering_engine::material> build(rendering_engine::renderer& renderer,
+                                                          rendering_engine::asset_cache* cache,
+                                                          const assets::asset_database* database,
+                                                          const graph_material_description& description)
+        {
+            rendering_engine::material_library& materials = renderer.materials();
+            std::string error;
+            const std::shared_ptr<rendering_engine::material_template> graph_template =
+                register_material_graph(materials, description.graph, nullptr, error);
+            if (graph_template == nullptr)
+            {
+                LOG_WRN("scene assets: %s", error.c_str());
+                return nullptr;
+            }
+            std::unique_ptr<rendering_engine::material> made = materials.create_material(graph_template->name());
+            if (made == nullptr || description.declarations == nullptr)
+            {
+                return made;
+            }
+            rendering_engine::material& target = *made;
+            const std::string& name = graph_template->name();
+            target.set_params(description.params);
+            (void)target.set_keyword("HAS_TANGENTS", description.tangents);
+            (void)target.set_keyword("ALPHA_TEST", description.alpha_test);
+            for (const assets::material_graph_parameter& parameter : description.declarations->parameters)
+            {
+                if (environment_declaration(parameter.name) || !description.parameters.contains(parameter.name))
+                {
+                    continue;
+                }
+                const core::math::vec4 value = parameter_value(description, parameter);
+                bool written = false;
+                switch (parameter.components)
+                {
+                case 1:
+                    written = target.set_float(parameter.name, value.x);
+                    break;
+                case 2:
+                    written = target.set_vector(parameter.name, core::math::vec2{value.x, value.y});
+                    break;
+                case 3:
+                    written = target.set_vector(parameter.name, core::math::vec3{value.x, value.y, value.z});
+                    break;
+                default:
+                    written = target.set_vector(parameter.name, value);
+                    break;
+                }
+                if (!written)
+                {
+                    LOG_WRN("scene assets: the material template '%s' has no parameter '%s' of the graph '%s' "
+                            "(it was registered from an earlier version of the graph); left at its default",
+                            name.c_str(),
+                            parameter.name.c_str(),
+                            description.graph.c_str());
+                }
+            }
+            for (const auto& [slot, path] : description.textures)
+            {
+                if (path.empty())
+                {
+                    continue;
+                }
+                if (cache == nullptr)
+                {
+                    LOG_WRN("scene assets: no asset cache to load the texture '%s' of the material graph '%s' with; "
+                            "left unbound",
+                            path.c_str(),
+                            description.graph.c_str());
+                    continue;
+                }
+                try
+                {
+                    if (!target.set_texture(
+                            slot, cache->load_texture(core::os::utf8_path(path), texture_color_space(database, path))))
+                    {
+                        LOG_WRN("scene assets: the material template '%s' has no texture slot '%s'; left unbound",
+                                name.c_str(),
+                                slot.c_str());
+                    }
+                }
+                catch (const std::exception& problem)
+                {
+                    LOG_WRN("scene assets: the texture '%s' of the material graph '%s' could not be loaded (%s); left "
+                            "unbound",
+                            path.c_str(),
+                            description.graph.c_str(),
+                            problem.what());
+                }
+            }
+            for (const auto& [keyword, enabled] : description.keywords)
+            {
+                if (!target.set_keyword(keyword, enabled))
+                {
+                    LOG_WRN("scene assets: the material template '%s' has no keyword '%s'; ignored",
+                            name.c_str(),
+                            keyword.c_str());
+                }
+            }
+            return made;
+        }
+
+        // Shares the material @p raw, built from @p description under @p key,
+        // until its last holder lets go.
+        template<typename Description>
+        std::shared_ptr<rendering_engine::material>
+        keep(rendering_engine::material* raw, const std::string& key, const Description& description)
+        {
+            // The deleter forgets the description before the material goes, so
+            // a later material at the same address is never mistaken for it.
+            std::shared_ptr<rendering_engine::material> shared{raw,
+                                                               [](rendering_engine::material* doomed)
+                                                               {
+                                                                   forget(doomed);
+                                                                   delete doomed;
+                                                               }};
+            material_library& materials = library();
+            materials.by_key[key] = material_entry{shared, description};
+            materials.key_of[raw] = key;
+            return shared;
+        }
+
+        // The live material shared under @p key, or null.
+        std::shared_ptr<rendering_engine::material> find_live(const std::string& key)
+        {
+            material_library& materials = library();
+            if (auto found = materials.by_key.find(key); found != materials.by_key.end())
+            {
+                return found->second.instance.lock();
+            }
+            return nullptr;
+        }
+
+        // The description @p material was built from, when it is a @p Description.
+        template<typename Description>
+        const Description* find_description(const rendering_engine::material& material)
+        {
+            material_library& materials = library();
+            auto key = materials.key_of.find(&material);
+            if (key == materials.key_of.end())
+            {
+                return nullptr;
+            }
+            auto entry = materials.by_key.find(key->second);
+            return entry != materials.by_key.end() ? std::get_if<Description>(&entry->second.description) : nullptr;
+        }
+
+        // A graph's declarations kept for the text they were generated from.
+        struct generated_graph
+        {
+            std::string text;
+            std::shared_ptr<const assets::material_graph_shader> shader;
+        };
     } // namespace
 
     std::string file_reference(const std::string& canonical_key)
@@ -394,39 +645,139 @@ namespace runtime
                               const standard_material_description& description,
                               rendering_engine::asset_cache* cache)
     {
-        material_library& materials = library();
         const std::string key = description_key(description);
-        if (auto found = materials.by_key.find(key); found != materials.by_key.end())
+        if (std::shared_ptr<rendering_engine::material> live = find_live(key))
         {
-            if (auto live = found->second.instance.lock())
-            {
-                return live;
-            }
+            return live;
         }
-
-        rendering_engine::material* raw = build(renderer, cache, description).release();
-        // The deleter forgets the description before the material goes, so
-        // a later material at the same address is never mistaken for it.
-        std::shared_ptr<rendering_engine::material> shared{raw,
-                                                           [](rendering_engine::material* doomed)
-                                                           {
-                                                               forget(doomed);
-                                                               delete doomed;
-                                                           }};
-        materials.by_key[key] = material_entry{shared, description};
-        materials.key_of[raw] = key;
-        return shared;
+        return keep(build(renderer, cache, description).release(), key, description);
     }
 
     const standard_material_description* find_material_description(const rendering_engine::material& material)
     {
-        material_library& materials = library();
-        auto key = materials.key_of.find(&material);
-        if (key == materials.key_of.end())
+        return find_description<standard_material_description>(material);
+    }
+
+    std::string material_graph_reference(std::string_view reference)
+    {
+        const std::string_view directory = rendering_engine::gpu::shader_library::asset_directory;
+        if (!reference.starts_with(directory) || !reference.ends_with(assets::material_graph_extension))
+        {
+            return {};
+        }
+        const std::string path = rendering_engine::material_graph_path(reference.substr(directory.size()));
+        return path.empty() ? std::string{} : std::string{directory} + path;
+    }
+
+    std::shared_ptr<const assets::material_graph_shader> load_material_graph(std::string_view reference)
+    {
+        const std::string path = material_graph_reference(reference);
+        if (path.empty())
+        {
+            LOG_WRN("scene assets: '%s' is not a material graph under the content's shaders/ "
+                    "(shaders/<path>.matgraph.json)",
+                    std::string{reference}.c_str());
+            return nullptr;
+        }
+        std::string text;
+        std::string error;
+        if (!core::default_vfs().read_text_file(core::os::utf8_path(path), text, &error))
+        {
+            LOG_WRN("scene assets: the material graph '%s' could not be read: %s", path.c_str(), error.c_str());
+            return nullptr;
+        }
+        static std::unordered_map<std::string, generated_graph> generated;
+        generated_graph& kept = generated[path];
+        if (kept.shader != nullptr && kept.text == text)
+        {
+            return kept.shader;
+        }
+        const std::string_view label =
+            std::string_view{path}.substr(rendering_engine::gpu::shader_library::asset_directory.size());
+        std::optional<assets::material_graph_shader> shader = assets::generate_material_graph(text, label, error);
+        if (!shader.has_value())
+        {
+            LOG_WRN("scene assets: the material graph '%s' does not generate: %s", path.c_str(), error.c_str());
+            generated.erase(path);
+            return nullptr;
+        }
+        kept.text = std::move(text);
+        kept.shader = std::make_shared<const assets::material_graph_shader>(std::move(*shader));
+        return kept.shader;
+    }
+
+    std::shared_ptr<rendering_engine::material_template>
+    register_material_graph(rendering_engine::material_library& materials,
+                            std::string_view reference,
+                            const assets::asset_database* database,
+                            std::string& error)
+    {
+        std::string named{reference};
+        if (const std::optional<core::guid> id = core::guid::parse(reference))
+        {
+            const std::optional<std::string> path =
+                database != nullptr ? database->path_of(*id) : std::optional<std::string>{};
+            if (!path.has_value())
+            {
+                error = "there is no material graph with the GUID " + named;
+                return nullptr;
+            }
+            named = *path;
+        }
+        const std::string path = material_graph_reference(named);
+        if (path.empty())
+        {
+            error =
+                "'" + named + "' is not a material graph under the content's shaders/ (shaders/<path>.matgraph.json)";
+            return nullptr;
+        }
+        if (!core::default_vfs().exists(core::os::utf8_path(path)))
+        {
+            error = "there is no material graph '" + path + "'";
+            return nullptr;
+        }
+        std::shared_ptr<rendering_engine::material_template> registered = materials.register_graph(
+            std::string_view{path}.substr(rendering_engine::gpu::shader_library::asset_directory.size()));
+        if (registered == nullptr)
+        {
+            error = "the template of the material graph '" + path + "' did not register (the log says why)";
+        }
+        return registered;
+    }
+
+    bool set_material_graph(graph_material_description& description, std::string_view reference)
+    {
+        std::shared_ptr<const assets::material_graph_shader> declarations = load_material_graph(reference);
+        if (declarations == nullptr)
+        {
+            return false;
+        }
+        description.graph = material_graph_reference(reference);
+        description.alpha_test = declarations->alpha_test;
+        description.declarations = std::move(declarations);
+        return true;
+    }
+
+    std::shared_ptr<rendering_engine::material> acquire_graph_material(rendering_engine::renderer& renderer,
+                                                                       const graph_material_description& description,
+                                                                       rendering_engine::asset_cache* cache,
+                                                                       const assets::asset_database* database)
+    {
+        const std::string key = description_key(description);
+        if (std::shared_ptr<rendering_engine::material> live = find_live(key))
+        {
+            return live;
+        }
+        std::unique_ptr<rendering_engine::material> made = build(renderer, cache, database, description);
+        if (made == nullptr)
         {
             return nullptr;
         }
-        auto entry = materials.by_key.find(key->second);
-        return entry != materials.by_key.end() ? &entry->second.description : nullptr;
+        return keep(made.release(), key, description);
+    }
+
+    const graph_material_description* find_graph_material_description(const rendering_engine::material& material)
+    {
+        return find_description<graph_material_description>(material);
     }
 } // namespace runtime

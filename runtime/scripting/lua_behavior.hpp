@@ -120,7 +120,14 @@
  *   @c find(name), @c valid(); @c name (the name the scene manager loaded
  *   it under), @c source (the VFS path of the file it was loaded from, or
  *   @c nil) and @c enabled (assignable: a disabled scene draws and updates
- *   nothing, see @c scene_manager::set_enabled).
+ *   nothing, see @c scene_manager::set_enabled), and
+ *   @c bake_lighting([options]), which bakes its lightmaps and irradiance
+ *   volumes on the GPU (@c runtime::bake_lighting; @c directory, @c name,
+ *   @c resolution, @c texels_per_unit, @c samples, @c samples_per_pass,
+ *   @c bounces, @c seed, each count bounded) and returns the lightmaps
+ *   written, then the volumes, or @c nil and the reason; it blocks the frame until it is done, logging its
+ *   progress, and the next frame's delta is clamped to the clock's
+ *   @c max_delta_time.
  * - @c scenes — @c load(path_or_guid[, { additive = true }]) loads a scene
  *   file, named by its VFS path or its GUID, once the frame's update is
  *   done (a load replaces scenes, which may be mid-walk when it is asked
@@ -200,7 +207,11 @@
  *   registered material template named @p template (the built-in
  *   @c "standard", @c "phong", @c "basic", ..., or one a game registered),
  *   owned by the script and whatever mesh draws with it;
- *   @c templates() lists the names. A material handle has @c template;
+ *   @c from_graph(graph) one of the template of the material graph
+ *   @p graph names (its path under @c shaders/, @c "shaders/<path>.matgraph.json",
+ *   or its GUID), registering the template the first time
+ *   (runtime::register_material_graph; a graph that does not register is
+ *   an error); @c templates() lists the names. A material handle has @c template;
  *   @c set(name, value) (a parameter the template declares, or a built-in
  *   template's own setting — a standard material's @c base_color,
  *   @c metalness, @c roughness, @c emissive, @c emissive_intensity,
@@ -263,7 +274,10 @@
  *   the math types (a colour is a @c vec3 or @c vec4), an enumeration by
  *   its value's name, an object (a material) as a table naming its type
  *   under @c type, e.g.
- *   @c { type = "standard", base_color = vec4(1, 0, 0, 1) }; a field
+ *   @c { type = "standard", base_color = vec4(1, 0, 0, 1) }, or
+ *   @c { type = "graph", graph = "shaders/<path>.matgraph.json", tint = vec4(1, 0, 0, 1) },
+ *   whose fields beyond its type's own are the graph's declarations
+ *   (runtime::graph_material_description); a field
  *   that applies only before attaching (a light's @c kind, a mesh's
  *   @c mesh) can only be given to @c add_component. It also has
  *   @c type, @c node and @c valid(), and, for a mesh,
@@ -335,7 +349,11 @@
  *   @c .probe.ktx2 it takes in place of capturing; assigning one loads it,
  *   an error when it does not load, and @c "" clears it), @c capture() and
  *   @c save_capture(path) (writes the current capture: true, or false and
- *   the reason); a rigidbody: @c mass, @c linear_velocity,
+ *   the reason); an irradiance volume (@c node:irradiance_volume()):
+ *   @c size and @c spacing (the box and the probes' spacing the next bake
+ *   uses) and @c baked (the path of the @c .irradiance.ktx2 it lights with;
+ *   assigning one loads it, an error when it does not load, and @c ""
+ *   clears it); a rigidbody: @c mass, @c linear_velocity,
  *   @c angular_velocity, @c sleeping, @c add_force(f),
  *   @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),

@@ -19,21 +19,13 @@
 
 #include "include/bindings.hlsli"
 #include "include/per_draw.hlsli"
+#include "include/shadow_light.hlsli"
 
 struct vertex_output
 {
     float4 position : SV_Position;
     [[vk::location(0)]] float2 texCoord : TEXCOORD0;
 };
-
-// Pass-private: the light's view-projection numbers locally from 0 in
-// group 0.
-struct LightFrame
-{
-    float4x4 lightViewProj;
-};
-
-[[vk::binding(0, 0)]] ConstantBuffer<LightFrame> u_light;
 
 // The leading rows of standard.hlsl's Material block
 // (standard_material::material_ubo_size).
