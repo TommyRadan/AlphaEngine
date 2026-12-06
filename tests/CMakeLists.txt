@@ -21,13 +21,16 @@ target_sources(alpha_tests PRIVATE
     assets/gltf_importer_tests.cpp
     assets/asset_database_tests.cpp
     assets/behavior_tree_tests.cpp
+    assets/bvh_tests.cpp
     assets/cook_tests.cpp
+    assets/cooked_model_material_tests.cpp
     assets/string_table_tests.cpp
     assets/text_shaping_tests.cpp
     assets/world_layout_tests.cpp
     assets/glyph_cache_tests.cpp
     assets/hlod_build_tests.cpp
     assets/ktx2_layout_tests.cpp
+    assets/lightmap_bake_tests.cpp
     assets/lightmap_tests.cpp
     assets/lightmap_uv_tests.cpp
     assets/material_graph_tests.cpp
@@ -123,6 +126,7 @@ target_sources(alpha_tests PRIVATE
     runtime/ik_tests.cpp
     runtime/module_objects_tests.cpp
     runtime/module_state_tests.cpp
+    runtime/lighting_bake_tests.cpp
     runtime/mesh_lightmap_tests.cpp
     runtime/morph_weights_tests.cpp
     runtime/node_handle_tests.cpp

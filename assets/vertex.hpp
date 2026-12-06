@@ -125,6 +125,27 @@ namespace assets
         return 0;
     }
 
+    // Byte offset of the normal in a record of @p format, or -1 for a
+    // format that carries none (and for @c custom, whose layout is unknown).
+    constexpr std::ptrdiff_t vertex_normal_offset(vertex_format format)
+    {
+        switch (format)
+        {
+        case vertex_format::position_normal:
+            return offsetof(vertex_position_normal, normal);
+        case vertex_format::position_color_normal:
+            return offsetof(vertex_position_color_normal, normal);
+        case vertex_format::position_uv_normal:
+            return offsetof(vertex_position_uv_normal, normal);
+        case vertex_format::position_uv_normal_tangent:
+            return offsetof(vertex_position_uv_normal_tangent, normal);
+        case vertex_format::position_uv_normal_tangent_skin:
+            return offsetof(vertex_position_uv_normal_tangent_skin, normal);
+        default:
+            return -1;
+        }
+    }
+
     // Stable, human-readable name of @p format for log lines and cache keys.
     constexpr const char* vertex_format_name(vertex_format format)
     {

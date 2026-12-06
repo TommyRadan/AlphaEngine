@@ -1051,6 +1051,45 @@ jobs:
         shell: bash
         run: cmake --build build-consumer --config ${{ matrix.configuration || 'Release' }} --parallel 4
 
+      # The lightmap bake (runtime::bake_lighting) on lavapipe: a copy of the
+      # native game's content baked from the command line, baked again with
+      # the same seed, which writes the same bytes on the same device,
+      # driver and build configuration, and the baked scene then run.
+      - name: Bake lightmaps
+        if: matrix.name == 'linux-gcc-tools'
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
+          for copy in bake-1 bake-2; do
+            rm -rf "${copy}"
+            mkdir "${copy}"
+            cp tests/consumer/native_game/project.json "${copy}/"
+            cp -r tests/consumer/native_game/content "${copy}/"
+            # A floor under the crate (the crate's model, flattened), so the
+            # crate shadows it and the bake's light varies with the seed.
+            python3 - "${copy}/content/scenes/main.scene.json" <<'PY'
+          import copy, json, sys
+          path = sys.argv[1]
+          scene = json.load(open(path))
+          crate = next(n for n in scene["nodes"] if n["name"] == "lightmapped_crate")
+          floor = copy.deepcopy(crate)
+          floor["id"] = max(n["id"] for n in scene["nodes"]) + 1
+          floor["name"] = "floor"
+          floor["transform"]["position"] = [1.0, -2.6, -0.6]
+          floor["transform"]["scale"] = [6.0, 6.0, 0.1]
+          scene["nodes"].append(floor)
+          json.dump(scene, open(path, "w"), indent=4)
+          PY
+            ${{ matrix.launcher }} "${game}" --project "${copy}" --width 320 --height 180 --fail-on-error \
+              --bake-lighting lightmaps --bake-lighting-resolution 64 --bake-lighting-samples 32 2>&1 \
+              | tee "${copy}.log"
+          done
+          cmp bake-1/content/lightmaps/scenes_main_0.lightmap.ktx2 bake-2/content/lightmaps/scenes_main_0.lightmap.ktx2
+          grep -q '"path": "lightmaps/scenes_main_0.lightmap.ktx2"' bake-1/content/scenes/main.scene.json
+          ${{ matrix.launcher }} "${game}" --project bake-1 --width 640 --height 360 --frames 60 --fail-on-error 2>&1 \
+            | tee bake-run.log
       # Each game runs with no arguments: the project.json beside its
       # executable names the project and its content root.
       - name: Run
