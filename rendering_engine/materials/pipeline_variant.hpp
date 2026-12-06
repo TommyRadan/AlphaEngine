@@ -94,8 +94,11 @@ namespace rendering_engine
     // a material that has no normal map compiles a shader with no normal-
     // map sampling rather than branching on a uniform per fragment. The
     // bit positions are stable — they are part of the variant key and of
-    // the SPIR-V cache digest through the define text.
-    enum class material_keyword : uint32_t
+    // the SPIR-V cache digest through the define text. The engine's
+    // keywords take bits 0 to 31 of a 64-bit keyword mask, a template's own
+    // the 16 from bit 32 (@ref template_keyword_bit), and bits 48 to 63 are
+    // free.
+    enum class material_keyword : uint64_t
     {
         use_albedo_map = 1u << 0,
         use_normal_map = 1u << 1,
@@ -158,9 +161,9 @@ namespace rendering_engine
         use_specular_color_map = 1u << 14,
     };
 
-    constexpr uint32_t keyword_bit(material_keyword keyword)
+    constexpr uint64_t keyword_bit(material_keyword keyword)
     {
-        return static_cast<uint32_t>(keyword);
+        return static_cast<uint64_t>(keyword);
     }
 
     constexpr uint32_t material_keyword_count = 15;
@@ -226,7 +229,7 @@ namespace rendering_engine
     // The defines for every keyword set in @p mask, in bit order,
     // appended to @p base (a template's fixed defines). Each is a flag
     // (empty value), so a shader tests it with @c #ifdef.
-    ALPHA_API gpu::shader_defines keyword_defines(uint32_t mask, const gpu::shader_defines& base = {});
+    ALPHA_API gpu::shader_defines keyword_defines(uint64_t mask, const gpu::shader_defines& base = {});
 
     // Names one pipeline of a @ref material_template: the keyword set
     // the shaders were compiled with plus every piece of fixed-function
@@ -234,7 +237,7 @@ namespace rendering_engine
     // produce the same key share one pipeline object.
     struct ALPHA_API pipeline_variant_key
     {
-        uint32_t keywords{0};
+        uint64_t keywords{0};
         blend_mode blending{blend_mode::none};
         gpu::cull_mode cull{gpu::cull_mode::back};
         gpu::front_face front{gpu::front_face::counter_clockwise};
@@ -255,9 +258,11 @@ namespace rendering_engine
         // depth for every fragment.
         bool depth_only{false};
 
-        // The key as one 64-bit word: the keyword mask in the low 32
-        // bits, the fixed-function fields packed above it. Unique per
-        // distinct key, so it serves as the cache's hash key directly.
+        // The key as one 64-bit word: the keyword mask in the low 48
+        // bits (the engine's and a template's own keywords, which never
+        // reach the free bits above them), the fixed-function fields
+        // packed above it. Unique per distinct key, so it serves as the
+        // cache's hash key directly.
         uint64_t pack() const;
 
         friend bool operator==(const pipeline_variant_key& a, const pipeline_variant_key& b) = default;
@@ -273,7 +278,7 @@ namespace rendering_engine
     // pipeline. The key compares depth with @c less and has a fragment
     // stage.
     ALPHA_API pipeline_variant_key make_pipeline_variant_key(
-        const material_params& params, uint32_t keywords, gpu::front_face front = gpu::front_face::counter_clockwise);
+        const material_params& params, uint64_t keywords, gpu::front_face front = gpu::front_face::counter_clockwise);
 
     // The depth comparison the scene pass draws depth pre-passed geometry
     // with. @c less_equal rather than @c equal: the pre-pass and the scene

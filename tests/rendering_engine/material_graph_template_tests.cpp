@@ -258,7 +258,7 @@ TEST_CASE("material graph template: the generated shader compiles to SPIR-V and 
     using rendering_engine::material_keyword;
     const auto bits = [](std::initializer_list<material_keyword> keywords)
     {
-        uint32_t mask = 0;
+        uint64_t mask = 0;
         for (const material_keyword keyword : keywords)
         {
             mask |= rendering_engine::keyword_bit(keyword);
@@ -267,7 +267,7 @@ TEST_CASE("material graph template: the generated shader compiles to SPIR-V and 
     };
     struct variant
     {
-        uint32_t keywords;
+        uint64_t keywords;
         bool weathered;
     };
     const variant variants[] = {
@@ -336,11 +336,11 @@ TEST_CASE("material graph template: an alpha-tested graph's variants and its sha
 
     using rendering_engine::keyword_bit;
     using rendering_engine::material_keyword;
-    const uint32_t alpha = keyword_bit(material_keyword::alpha_test);
-    const uint32_t mapped = alpha | keyword_bit(material_keyword::has_tangents) |
+    const uint64_t alpha = keyword_bit(material_keyword::alpha_test);
+    const uint64_t mapped = alpha | keyword_bit(material_keyword::has_tangents) |
                             keyword_bit(material_keyword::use_albedo_map) |
                             keyword_bit(material_keyword::use_normal_map);
-    const uint32_t wire = alpha | keyword_bit(material_keyword::wireframe);
+    const uint64_t wire = alpha | keyword_bit(material_keyword::wireframe);
     const auto compiles = [](const gpu::shader_defines& defines)
     {
         for (const gpu::shader_stage stage : {gpu::shader_stage::vertex, gpu::shader_stage::fragment})
@@ -352,7 +352,7 @@ TEST_CASE("material graph template: an alpha-tested graph's variants and its sha
                     .empty());
         }
     };
-    for (const uint32_t keywords : {alpha, mapped, wire})
+    for (const uint64_t keywords : {alpha, mapped, wire})
     {
         CAPTURE(keywords);
         // The scene pass's variants, drawing by index or not.
@@ -361,7 +361,7 @@ TEST_CASE("material graph template: an alpha-tested graph's variants and its sha
         scene.emplace_back("AE_MATERIAL_BY_INDEX", "");
         compiles(scene);
         // The shadow caster of the same keywords, with the graph's own keyword too.
-        const uint32_t caster_keywords = rendering_engine::material_template::shadow_caster_keywords(keywords);
+        const uint64_t caster_keywords = rendering_engine::material_template::shadow_caster_keywords(keywords);
         CHECK((caster_keywords & keyword_bit(material_keyword::has_tangents)) == 0);
         CHECK((caster_keywords & keyword_bit(material_keyword::wireframe)) == 0);
         gpu::shader_defines caster =

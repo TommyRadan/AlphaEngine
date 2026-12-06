@@ -138,9 +138,9 @@ TEST_CASE("material parameters: invalid declarations are reported with the reaso
     CHECK(validate_material_declarations({}, {}, keywords).has_value());
 }
 
-TEST_CASE("material parameters: the template's own keywords take bits the engine keywords leave free")
+TEST_CASE("material parameters: the template's own keywords take the 16 bits above the engine's 32")
 {
-    uint32_t engine_mask = 0;
+    uint64_t engine_mask = 0;
     for (const rendering_engine::material_keyword keyword : rendering_engine::all_material_keywords)
     {
         engine_mask |= rendering_engine::keyword_bit(keyword);
@@ -149,7 +149,11 @@ TEST_CASE("material parameters: the template's own keywords take bits the engine
     {
         CHECK((rendering_engine::template_keyword_bit(i) & engine_mask) == 0);
     }
-    CHECK(rendering_engine::template_keyword_bit(rendering_engine::max_template_keywords - 1) == 0x80000000u);
+    // The engine's keywords stay in the low 32 bits; a template's own take
+    // bits 32 to 47, leaving the top 16 free.
+    CHECK(engine_mask < (uint64_t{1} << 32));
+    CHECK(rendering_engine::template_keyword_bit(0) == uint64_t{1} << 32);
+    CHECK(rendering_engine::template_keyword_bit(rendering_engine::max_template_keywords - 1) == uint64_t{1} << 47);
 }
 
 TEST_CASE("material parameters: texture slots take distinct material bindings below the sampler offset")
@@ -386,13 +390,13 @@ TEST_CASE("material parameters: a redeclared instance keeps the textures of the 
 TEST_CASE("material parameters: a redeclared instance keeps its keywords by name, but those its textures set")
 {
     namespace re = rendering_engine;
-    const uint32_t albedo = re::keyword_bit(re::material_keyword::use_albedo_map);
-    const uint32_t tangents = re::keyword_bit(re::material_keyword::has_tangents);
+    const uint64_t albedo = re::keyword_bit(re::material_keyword::use_albedo_map);
+    const uint64_t tangents = re::keyword_bit(re::material_keyword::has_tangents);
     const std::vector<std::string> from = {"SCROLL", "RUSTED", "WAVY"};
-    const uint32_t keywords =
+    const uint64_t keywords =
         albedo | tangents | re::template_keyword_bit(0) | re::template_keyword_bit(1) | re::template_keyword_bit(2);
     // The albedo slot and the RUSTED slot set their keywords; the instance sets them again for the slots it keeps.
-    const uint32_t texture_keywords = albedo | re::template_keyword_bit(1);
+    const uint64_t texture_keywords = albedo | re::template_keyword_bit(1);
     const std::vector<std::string> to = {"WAVY", "GLOSSY", "SCROLL", "RUSTED"};
     CHECK(re::carry_template_keywords(keywords, from, texture_keywords, to) ==
           (tangents | re::template_keyword_bit(0) | re::template_keyword_bit(2)));

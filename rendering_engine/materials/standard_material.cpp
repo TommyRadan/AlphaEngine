@@ -67,7 +67,7 @@ namespace
     constexpr uint32_t instance_tint_location = 10;
 
     // Every keyword the map set can turn on; the tangent flag joins them.
-    constexpr uint32_t keywords_default =
+    constexpr uint64_t keywords_default =
         rendering_engine::keyword_bit(rendering_engine::material_keyword::has_tangents);
 
     // Vertex-buffer layout matching the memory layout of
@@ -667,7 +667,7 @@ namespace rendering_engine
 
     void standard_material::update_keywords()
     {
-        uint32_t mask = 0;
+        uint64_t mask = 0;
         if (m_tangents)
         {
             mask |= keyword_bit(material_keyword::has_tangents);

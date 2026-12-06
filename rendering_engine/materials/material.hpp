@@ -137,7 +137,7 @@ namespace rendering_engine
         // @c variant_key().keywords, which also carries the bits derived
         // from the params (@c WIREFRAME, @c NO_FOG).
         const material_params& params() const;
-        uint32_t keywords() const;
+        uint64_t keywords() const;
 
         // Replace the whole parameter surface. Rebinds the pipeline when
         // the resulting key differs from the current one; always lets the
@@ -261,14 +261,14 @@ namespace rendering_engine
         // Binds the instance to @p tmpl's variant for @p params and
         // @p keywords (built on demand). The template must outlive the
         // instance's use; the shared handle keeps it alive.
-        material(std::shared_ptr<material_template> tmpl, const material_params& params, uint32_t keywords = 0);
+        material(std::shared_ptr<material_template> tmpl, const material_params& params, uint64_t keywords = 0);
 
         gpu::device& device() const;
 
         // Set or clear one keyword (or replace the whole set) and rebind
         // the variant if that changed the key.
         void set_keyword(material_keyword keyword, bool enabled);
-        void set_keywords(uint32_t keywords);
+        void set_keywords(uint64_t keywords);
 
         // Hook for subclasses whose parameter block mirrors part of the
         // base params (opacity): called after every params change, once
@@ -296,7 +296,7 @@ namespace rendering_engine
 
         std::shared_ptr<material_template> m_template;
         material_params m_params{};
-        uint32_t m_keywords{0};
+        uint64_t m_keywords{0};
 
         // Built by subclasses against the template's per-material layout.
         gpu::bind_group m_per_material_bind_group{};
@@ -323,8 +323,8 @@ namespace rendering_engine
             std::vector<material_texture_slot> textures;
             std::vector<texture_binding> bindings;
             std::vector<std::string> keywords;
-            uint32_t texture_keywords{0};
-            uint32_t keyword_set{0};
+            uint64_t texture_keywords{0};
+            uint64_t keyword_set{0};
         };
 
         // Gives up what the template's declarations made the instance hold
