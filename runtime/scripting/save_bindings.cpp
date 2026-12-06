@@ -344,6 +344,12 @@ bool runtime::lua_behavior::save_state(std::optional<std::string>& saved, std::s
 {
     saved.reset();
     instance& state = *m_instance;
+    if (!state.started && state.pending_state)
+    {
+        // A restored state the script has not been handed yet: on_save would answer for a fresh start.
+        saved = state.pending_state;
+        return true;
+    }
     if (state.host == nullptr || !is_loaded() || state.failed)
     {
         return true;
@@ -398,12 +404,34 @@ void runtime::lua_behavior::after_start(std::function<void()> action)
     state.after_start.push_back(std::move(action));
 }
 
+std::optional<std::int64_t> runtime::lua_behavior::pending_game_version() const noexcept
+{
+    const instance& state = *m_instance;
+    return !state.started && state.pending_state ? std::optional<std::int64_t>{state.pending_version} : std::nullopt;
+}
+
 void runtime::lua_behavior::restore_state(std::string saved, std::int64_t game_version)
 {
+    instance& state = *m_instance;
+    const bool queued = state.pending_state.has_value();
+    state.pending_state = std::move(saved);
+    state.pending_version = game_version;
+    if (queued)
+    {
+        // The action already waiting for the start hands over the latest state.
+        return;
+    }
     after_start(
-        [this, saved = std::move(saved), game_version]
+        [this]
         {
             instance& state = *m_instance;
+            if (!state.pending_state)
+            {
+                return;
+            }
+            const std::string saved = std::move(*state.pending_state);
+            const std::int64_t game_version = state.pending_version;
+            state.pending_state.reset();
             if (state.host == nullptr || !is_loaded() || state.failed)
             {
                 return;
