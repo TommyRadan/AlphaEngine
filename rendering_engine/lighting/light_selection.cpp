@@ -28,6 +28,7 @@ namespace rendering_engine
         directional.clear();
         point.clear();
         spot.clear();
+        rect.clear();
         directional_shadow_caster = -1;
         shadow_casters.clear();
         local_enabled = 0;
@@ -97,7 +98,11 @@ namespace rendering_engine
     float light_relevance(const light_proxy& light, const core::math::vec3& eye) noexcept
     {
         const float luminance = 0.2126f * light.color.x + 0.7152f * light.color.y + 0.0722f * light.color.z;
-        const float power = std::max(luminance, 0.0f) * std::max(light.intensity, 0.0f);
+        float power = std::max(luminance, 0.0f) * std::max(light.intensity, 0.0f);
+        if (light.type == light_type::rect)
+        {
+            power *= std::max(light.width, 0.0f) * std::max(light.height, 0.0f);
+        }
         if (light.range <= 0.0f)
         {
             return power;
@@ -142,6 +147,7 @@ namespace rendering_engine
                 break;
             case light_type::point:
             case light_type::spot:
+            case light_type::rect:
                 ++out.local_enabled;
                 if (frustum != nullptr && !local_light_in_view(*light, *frustum))
                 {
@@ -172,7 +178,9 @@ namespace rendering_engine
 
         for (const view_lights::candidate& kept : candidates)
         {
-            std::vector<const light_proxy*>& list = kept.light->type == light_type::point ? out.point : out.spot;
+            std::vector<const light_proxy*>& list = kept.light->type == light_type::point  ? out.point
+                                                    : kept.light->type == light_type::spot ? out.spot
+                                                                                           : out.rect;
             if (kept.light->cast_shadow)
             {
                 out.shadow_casters.push_back(
