@@ -16,6 +16,12 @@
  * those matrices (ltc_tables.hpp) are fitted by scripts/fit_ltc.py to the
  * BRDF its lit materials use for punctual lights (brdf.hlsli).
  *
+ * A disc and a tube follow Heitz and Hill ("Real-Time Line- and Disk-Light
+ * Shading with Linearly Transformed Cosines", 2017): the disc as an ellipse
+ * in the cosine's frame, integrated through the spherical cap of the same
+ * form factor, the tube as the rectangle of its axis and its diameter facing
+ * the point, with half a disc at each end.
+ *
  * These functions are what the shader computes, sample for sample, so the
  * unit tests check the shading against a direct numerical integration of
  * the BRDF over the light without a GPU.
@@ -104,6 +110,76 @@ namespace rendering_engine
                                            const ltc_rect& rect);
 
     /**
+     * @brief A disc light: its centre, its two radius axes (at right angles
+     *        and of the same length for a circle; any two for an ellipse)
+     *        and sidedness.
+     */
+    struct ltc_disc
+    {
+        core::math::vec3 center{0.0f, 0.0f, 0.0f};
+        core::math::vec3 half_x{0.5f, 0.0f, 0.0f};
+        core::math::vec3 half_y{0.0f, 0.5f, 0.0f};
+        /** @brief Emits from both faces; otherwise only along cross(half_x, half_y). */
+        bool two_sided{false};
+    };
+
+    /** @brief A tube light: a capsule, the segment center +- half_axis swept by a sphere of @c radius. */
+    struct ltc_tube
+    {
+        core::math::vec3 center{0.0f, 0.0f, 0.0f};
+        core::math::vec3 half_axis{0.5f, 0.0f, 0.0f};
+        float radius{0.05f};
+    };
+
+    /**
+     * @brief The integral, over the ellipse @p disc, of the clamped cosine
+     *        distribution transformed by the inverse of @p inverse, seen from
+     *        @p position with normal @p normal and view @p view (Heitz and
+     *        Hill, "Real-Time Line- and Disk-Light Shading with Linearly
+     *        Transformed Cosines", 2017): the ellipse, transformed into the
+     *        cosine's frame, subtends an elliptical cone, replaced by the
+     *        spherical cap of the same form factor about the cone's mean
+     *        direction, whose integral clipped to the horizon is Snyder's
+     *        closed form. Exact for a cap above the horizon seen along its
+     *        axis; within a few percent across the horizon. Nothing reaches a
+     *        point behind a one-sided disc.
+     */
+    ALPHA_API float integrate_ltc_disc(const core::math::vec3& position,
+                                       const core::math::vec3& normal,
+                                       const core::math::vec3& view,
+                                       const core::math::vec4& inverse,
+                                       const ltc_disc& disc);
+
+    /**
+     * @brief The integral, over @p tube, of the clamped cosine distribution
+     *        transformed by the inverse of @p inverse: the cylinder as the
+     *        line of its axis given the tube's diameter (Heitz and Hill 2017),
+     *        a rectangle at right angles to the plane through @p position and
+     *        the axis, which subtends what the cylinder does and is
+     *        integrated as a polygon, and each spherical cap as half a disc
+     *        of the tube's radius facing @p position.
+     */
+    ALPHA_API float integrate_ltc_tube(const core::math::vec3& position,
+                                       const core::math::vec3& normal,
+                                       const core::math::vec3& view,
+                                       const core::math::vec4& inverse,
+                                       const ltc_tube& tube);
+
+    /** @brief What @p disc gives a surface point, as shade_rect_light gives a rectangle's. */
+    ALPHA_API ltc_shading shade_disc_light(const core::math::vec3& position,
+                                           const core::math::vec3& normal,
+                                           const core::math::vec3& view,
+                                           float roughness,
+                                           const ltc_disc& disc);
+
+    /** @brief What @p tube gives a surface point, as shade_rect_light gives a rectangle's. */
+    ALPHA_API ltc_shading shade_tube_light(const core::math::vec3& position,
+                                           const core::math::vec3& normal,
+                                           const core::math::vec3& view,
+                                           float roughness,
+                                           const ltc_tube& tube);
+
+    /**
      * @brief The same integrals computed directly: the engine's GGX BRDF
      *        (brdf.hlsli, without Fresnel, and with Schlick's (1 - V.H)^5
      *        weight) and the clamped cosine times the light's emitting
@@ -116,5 +192,31 @@ namespace rendering_engine
                                                const core::math::vec3& view,
                                                float roughness,
                                                const ltc_rect& rect,
+                                               uint32_t steps);
+
+    /**
+     * @brief integrate_rect_light's integrals over @p disc, summed over the
+     *        points of a @p steps x @p steps grid across its bounding square
+     *        that lie inside it.
+     */
+    ALPHA_API ltc_shading integrate_disc_light(const core::math::vec3& position,
+                                               const core::math::vec3& normal,
+                                               const core::math::vec3& view,
+                                               float roughness,
+                                               const ltc_disc& disc,
+                                               uint32_t steps);
+
+    /**
+     * @brief integrate_rect_light's integrals over the surface of @p tube,
+     *        each surface element counted where it faces @p position (the
+     *        capsule is convex, so those are the ones it sees): @p steps
+     *        rings of 32 elements along the cylinder and 8 rings of 32 on
+     *        each cap.
+     */
+    ALPHA_API ltc_shading integrate_tube_light(const core::math::vec3& position,
+                                               const core::math::vec3& normal,
+                                               const core::math::vec3& view,
+                                               float roughness,
+                                               const ltc_tube& tube,
                                                uint32_t steps);
 } // namespace rendering_engine
