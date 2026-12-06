@@ -1100,6 +1100,8 @@ namespace
             .field("ior", &description::ior)
             .field("specular_factor", &description::specular_factor)
             .field("specular_color", &description::specular_color)
+            .field("clearcoat_factor", &description::clearcoat_factor)
+            .field("clearcoat_roughness", &description::clearcoat_roughness)
             .field("tangents", &description::tangents)
             .field("skinned", &description::skinned)
             .field("albedo_map", &description::albedo_map)

@@ -162,6 +162,14 @@ namespace
                 }
                 standard->set_specular_color(value.as<math::vec3>());
             }
+            else if (name == "clearcoat_factor")
+            {
+                standard->set_clearcoat_factor(number());
+            }
+            else if (name == "clearcoat_roughness")
+            {
+                standard->set_clearcoat_roughness(number());
+            }
             else if (name == "alpha_cutoff")
             {
                 standard->set_alpha_cutoff(number());

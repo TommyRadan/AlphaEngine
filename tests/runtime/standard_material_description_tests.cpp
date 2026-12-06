@@ -41,6 +41,26 @@ TEST_CASE("standard material description: the index of refraction and the specul
     CHECK(changed.specular_color.z == 2.0f);
 }
 
+TEST_CASE("standard material description: the clear coat's factor and roughness are fields, without a coat by default")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    const runtime::standard_material_description description;
+    CHECK(description.clearcoat_factor == 0.0f);
+    CHECK(description.clearcoat_roughness == 0.0f);
+    for (const char* name : {"clearcoat_factor", "clearcoat_roughness"})
+    {
+        CAPTURE(name);
+        const runtime::field_info* field = type->find_field(name);
+        REQUIRE(field != nullptr);
+        runtime::standard_material_description changed;
+        CHECK(field->set(&changed, runtime::field_value{0.5f}, nullptr));
+        const runtime::field_value value = field->get(&changed);
+        REQUIRE(std::holds_alternative<float>(value));
+        CHECK(std::get<float>(value) == 0.5f);
+    }
+}
+
 TEST_CASE("standard material description: the specular and specular colour maps are texture fields")
 {
     const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});

@@ -141,6 +141,10 @@ namespace runtime
         float ior{1.5f};
         float specular_factor{1.0f};
         core::math::vec3 specular_color{1.0f, 1.0f, 1.0f};
+        // The clear coat's factor and roughness, none by default
+        // (rendering_engine::standard_material::set_clearcoat_factor).
+        float clearcoat_factor{0.0f};
+        float clearcoat_roughness{0.0f};
         bool tangents{true};
         bool skinned{false};
         std::string albedo_map;

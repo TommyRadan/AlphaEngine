@@ -177,6 +177,8 @@ namespace runtime
             number(description.specular_color.x);
             number(description.specular_color.y);
             number(description.specular_color.z);
+            number(description.clearcoat_factor);
+            number(description.clearcoat_roughness);
             number(description.tangents);
             number(description.skinned);
             text(description.albedo_map);
@@ -258,7 +260,9 @@ namespace runtime
                                 .ibl_intensity = description.ibl_intensity,
                                 .ior = description.ior,
                                 .specular_factor = description.specular_factor,
-                                .specular_color = description.specular_color});
+                                .specular_color = description.specular_color,
+                                .clearcoat_factor = description.clearcoat_factor,
+                                .clearcoat_roughness = description.clearcoat_roughness});
             target.set_tangents(description.tangents);
             target.set_skinned(description.skinned);
             // Each binder takes an image or a shared texture, whichever bind_map hands it.
