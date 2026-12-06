@@ -54,6 +54,14 @@ struct lit_surface
     // The unit world-space shading normal, on the side being shaded.
     float3 normal;
     float3 emissive;
+    // The reflectance of its dielectric part at normal incidence: from its
+    // index of refraction, tinted by its specular colour and at most 1
+    // (KHR_materials_ior, KHR_materials_specular); 0.04 for an index of
+    // 1.5 and white.
+    float3 dielectric_f0;
+    // Scales its dielectric specular, F0 and f90 alike (specularFactor); 1
+    // leaves it.
+    float specular_weight;
 };
 
 // Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019,
@@ -123,11 +131,12 @@ float3 ibl_ambient(float3 worldPosition,
                    float metalness,
                    float roughness,
                    float3 F0,
+                   float f90,
                    float4 bakedCoord,
                    float intensity)
 {
     float nDotV = max(dot(N, V), 0.0);
-    float3 F = fresnel_schlick_roughness(nDotV, F0, roughness);
+    float3 F = fresnel_schlick_roughness(nDotV, F0, f90, roughness);
     float3 kD = (1.0 - F) * (1.0 - metalness);
 
     // The draw's lightmap, where it has one, stands in for the
@@ -150,7 +159,7 @@ float3 ibl_ambient(float3 worldPosition,
     // trace through the previous frame finds it.
     prefiltered = screen_space_reflections(worldPosition, R, roughness, prefiltered);
     float2 envBrdf = shading_table_brdf(nDotV, roughness);
-    float3 specular = prefiltered * (F * envBrdf.x + envBrdf.y);
+    float3 specular = prefiltered * (F * envBrdf.x + f90 * envBrdf.y);
 
     return (kD * diffuse + specular) * intensity;
 }
@@ -194,7 +203,10 @@ float3 shade_lit_surface(lit_surface surface,
     // clamp so it can only ever roughen further.
     roughness = specular_aa_roughness(N, roughness);
     float3 V = normalize(input.cameraPosition - input.worldPosition);
-    float3 F0 = lerp(((float3)(0.04)), albedo, metalness);
+    // A metal reflects its albedo, from F0 to 1; the dielectric part its
+    // own F0, both scaled by its specular weight.
+    float3 F0 = lerp(surface.dielectric_f0 * surface.specular_weight, albedo, metalness);
+    float f90 = lerp(surface.specular_weight, 1.0, metalness);
 
     float3 Lo = ((float3)(0.0));
 
@@ -203,7 +215,7 @@ float3 shade_lit_surface(lit_surface surface,
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
         float3 radiance = u_lights.directional[i].color.rgb;
         float shadow = directional_shadow(input.worldPosition, i, N, L);
-        Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0);
+        Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
     }
 
     // The LTC cell of the surface, for the rect lights.
@@ -214,7 +226,7 @@ float3 shade_lit_surface(lit_surface surface,
     {
         shading_table_ltc(roughness, nDotV, ltcInverse, ltcMagnitude);
     }
-    float3 rectKD = (((float3)(1.0)) - fresnel_schlick(nDotV, F0)) * (1.0 - metalness);
+    float3 rectKD = (((float3)(1.0)) - fresnel_schlick(nDotV, F0, f90)) * (1.0 - metalness);
 
     // The point, spot and rect lights of this fragment's cluster, in
     // packed order: its point lights first, then its spot lights, then its
@@ -237,7 +249,7 @@ float3 shade_lit_surface(lit_surface surface,
             float3 L = toLight / max(dist, 0.0001);
             float3 radiance = light.color.rgb * atten;
             float shadow = point_shadow(input.worldPosition, i, N, L);
-            Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0);
+            Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
         }
         else if (index >= u_lights.counts.y + u_lights.counts.z)
         {
@@ -255,7 +267,7 @@ float3 shade_lit_surface(lit_surface surface,
                                                            light.direction.w > 0.5,
                                                            ltcInverse,
                                                            ltcMagnitude);
-            float3 specular = F0 * rect.specular.x + (1.0 - F0) * rect.specular.y;
+            float3 specular = F0 * rect.specular.x + (f90 - F0) * rect.specular.y;
             Lo += light.color.rgb * window * (rectKD * albedo * rect.diffuse + specular);
         }
         else
@@ -269,7 +281,7 @@ float3 shade_lit_surface(lit_surface surface,
             }
             float3 radiance = light.color.rgb * atten;
             float shadow = spot_shadow(input.worldPosition, i, N, L);
-            Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0);
+            Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
         }
     }
 
@@ -277,7 +289,7 @@ float3 shade_lit_surface(lit_surface surface,
     if (ibl_enabled)
     {
         ambient = ibl_ambient(
-            input.worldPosition, N, V, albedo, metalness, roughness, F0, BAKED_LIGHTING_COORD(input), ibl_intensity);
+            input.worldPosition, N, V, albedo, metalness, roughness, F0, f90, BAKED_LIGHTING_COORD(input), ibl_intensity);
     }
     else
     {

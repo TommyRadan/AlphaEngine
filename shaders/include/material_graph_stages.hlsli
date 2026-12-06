@@ -71,6 +71,9 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     // shade as the other side of the surface, with the normal reversed.
     lit.normal = front_facing ? surface.normal : -surface.normal;
     lit.emissive = surface.emissive;
+    // A graph's dielectric reflects as an index of refraction of 1.5 does.
+    lit.dielectric_f0 = ((float3)(0.04));
+    lit.specular_weight = 1.0;
 
     float4 environment = material_param(environment);
     float3 color = shade_lit_surface(lit, input, front_facing, environment.x > 0.5, environment.y);

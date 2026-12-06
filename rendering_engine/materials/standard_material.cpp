@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <initializer_list>
 #include <span>
@@ -22,14 +23,17 @@
 
 namespace
 {
-    // std140 layout for the per-material params UBO, four vec4 rows:
+    // std140 layout for the per-material params UBO, five vec4 rows:
     //   0  baseColor   (rgb tint, a alpha)
     //   16 emissive    (rgb colour, a intensity)
     //   32 params      (x metalness, y roughness, z opacity, w occlusion strength)
-    //   48 iblParams   (x ibl enabled, y ibl intensity, z alpha cutoff)
-    // 64 bytes total. Which maps are sampled is a compile-time keyword,
+    //   48 iblParams   (x ibl enabled, y ibl intensity, z alpha cutoff,
+    //                   w dielectric F0 from the ior)
+    //   64 specular    (rgb specular colour, linear; a specular factor)
+    // 80 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
-    constexpr size_t material_ubo_size = 64;
+    constexpr size_t material_ubo_size = 80;
+    constexpr size_t material_param_count = material_ubo_size / sizeof(float);
 
     // The record standard.hlsl reads when the template draws by index
     // (StandardRecord): the params block above, then a texture and a
@@ -41,10 +45,10 @@ namespace
     constexpr std::size_t prefiltered_map = 7;
     struct standard_record
     {
-        std::array<float, 16> params{};
+        std::array<float, material_param_count> params{};
         std::array<uint32_t, 20> maps{};
     };
-    static_assert(sizeof(standard_record) == 144, "a standard record is four vec4s and five uvec4s");
+    static_assert(sizeof(standard_record) == 160, "a standard record is five vec4s and five uvec4s");
     static_assert(2 * record_map_count <= std::tuple_size_v<decltype(standard_record::maps)>);
 
     // Attribute location of the tangent in the position+uv+normal+tangent
@@ -341,6 +345,46 @@ namespace rendering_engine
     {
         m_occlusion_strength = strength;
         upload_params();
+    }
+
+    void standard_material::set_ior(float ior)
+    {
+        m_ior = std::isfinite(ior) ? std::max(ior, 1.0f) : 1.5f;
+        upload_params();
+    }
+
+    float standard_material::ior() const noexcept
+    {
+        return m_ior;
+    }
+
+    float standard_material::dielectric_f0(float ior) noexcept
+    {
+        const double ratio = (static_cast<double>(ior) - 1.0) / (static_cast<double>(ior) + 1.0);
+        return static_cast<float>(ratio * ratio);
+    }
+
+    void standard_material::set_specular_factor(float factor)
+    {
+        m_specular_factor = std::isfinite(factor) ? std::clamp(factor, 0.0f, 1.0f) : 1.0f;
+        upload_params();
+    }
+
+    float standard_material::specular_factor() const noexcept
+    {
+        return m_specular_factor;
+    }
+
+    void standard_material::set_specular_color(const core::math::vec3& color)
+    {
+        const auto component = [](float value) { return std::isfinite(value) ? std::max(value, 0.0f) : 1.0f; };
+        m_specular_color = core::math::vec3{component(color.x), component(color.y), component(color.z)};
+        upload_params();
+    }
+
+    const core::math::vec3& standard_material::specular_color() const noexcept
+    {
+        return m_specular_color;
     }
 
     void standard_material::set_emissive_map(const assets::image& image, assets::color_space space)
@@ -677,7 +721,7 @@ namespace rendering_engine
 
     void standard_material::upload_params()
     {
-        std::array<float, 16> payload{};
+        std::array<float, material_param_count> payload{};
         payload[0] = static_cast<float>(m_base_color.r) / 255.0f;
         payload[1] = static_cast<float>(m_base_color.g) / 255.0f;
         payload[2] = static_cast<float>(m_base_color.b) / 255.0f;
@@ -695,6 +739,11 @@ namespace rendering_engine
         payload[12] = m_environment != nullptr ? 1.0f : 0.0f;
         payload[13] = m_ibl_intensity;
         payload[14] = m_alpha_cutoff;
+        payload[15] = dielectric_f0(m_ior);
+        payload[16] = m_specular_color.x;
+        payload[17] = m_specular_color.y;
+        payload[18] = m_specular_color.z;
+        payload[19] = m_specular_factor;
 
         device().write_buffer(m_material_ubo, payload.data(), material_ubo_size, 0);
 

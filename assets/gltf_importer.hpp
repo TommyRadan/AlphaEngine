@@ -291,8 +291,10 @@ namespace assets
 
         // The KHR_materials_* extensions the importer reads, each set when
         // the material uses it; their textures name entries of
-        // gltf_document::textures as the slots above do. The renderer draws
-        // none of them (rendering_engine/resources/gltf_model.hpp).
+        // gltf_document::textures as the slots above do. A model's standard
+        // material draws the ior and the specular
+        // (rendering_engine/resources/gltf_model.cpp); the others it reads
+        // but does not draw.
         std::optional<gltf_clearcoat> clearcoat;
         std::optional<gltf_sheen> sheen;
         std::optional<gltf_anisotropy> anisotropy;
