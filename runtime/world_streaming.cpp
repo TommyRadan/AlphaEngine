@@ -104,6 +104,9 @@ struct runtime::saved_world::request
 
     assets::world_layout layout;
     std::string reference;
+    // The file @c reference resolves to, normalised (empty for a layout in memory): what tells the same world,
+    // however its reference is spelled (a GUID, a path with "./").
+    std::string source_file;
     std::optional<kept_state> persistent;
     std::unordered_map<std::string, kept_state> cells;
     // Whether the persistent level is made the active scene as it loads.
@@ -156,9 +159,11 @@ struct runtime::world_streamer::state
     std::optional<world_request> requested;
     bool unload_requested{false};
 
-    // The loaded world's file (empty for a layout in memory), and the difference each cell held as it unloaded
-    // (or as a save restored it), by cell name, applied as the cell loads again.
+    // The loaded world's file as its reference names it and as it resolves (both empty for a layout in memory),
+    // and the difference each cell held as it unloaded (or as a save restored it), by cell name, applied as the
+    // cell loads again.
     std::string reference;
+    std::string source_file;
     std::unordered_map<std::string, kept_state> cell_states;
 
     std::optional<assets::world_layout> layout;
@@ -323,7 +328,21 @@ struct runtime::world_streamer::state
         work.clear();
         stats = {};
         reference.clear();
+        source_file.clear();
         cell_states.clear();
+    }
+
+    // The normalised form of @p path, the file a world reference resolves to.
+    static std::string source_file_of(const std::filesystem::path& path)
+    {
+        return core::os::generic_path_to_utf8(path.lexically_normal());
+    }
+
+    // Whether a world is loaded and still whole: its persistent level not taken by a single-mode load elsewhere,
+    // which ends the world once the next update notices.
+    bool world_intact() const
+    {
+        return layout.has_value() && (persistent_scene.empty() || scenes.find(persistent_scene) != nullptr);
     }
 
     // The game data version a difference kept now is written in: the save games', or 1 without them.
@@ -405,6 +424,7 @@ struct runtime::world_streamer::state
             }
         }
         reference = std::move(request.reference);
+        source_file = std::move(request.source_file);
         cell_states = std::move(request.cells);
         for (auto kept = cell_states.begin(); kept != cell_states.end();)
         {
@@ -879,9 +899,10 @@ bool runtime::world_streamer::load_world(std::string_view reference)
         LOG_ERR("world: '%s' is not a world: %s", text.c_str(), error.c_str());
         return false;
     }
-    state::world_request request{.layout = std::move(*layout), .reference = text};
+    state::world_request request{
+        .layout = std::move(*layout), .reference = text, .source_file = state::source_file_of(*path)};
     state& self = *m_state;
-    if (self.requested && self.requested->reference == text)
+    if (self.requested && !self.requested->source_file.empty() && self.requested->source_file == request.source_file)
     {
         // The same world asked for again (a level's on_start loading the world a restore asked for): what it was
         // asked with stays.
@@ -890,9 +911,10 @@ bool runtime::world_streamer::load_world(std::string_view reference)
         request.persistent_active = self.requested->persistent_active;
         request.carry = self.requested->carry;
     }
-    else if (!self.requested && self.layout && !self.unload_requested && self.reference == text)
+    else if (!self.unload_requested && self.world_intact() && !self.source_file.empty() &&
+             self.source_file == request.source_file)
     {
-        // The loaded world loaded again: it starts again with what it holds.
+        // The loaded world loaded again, whatever else was asked for since: it starts again with what it holds.
         request.carry = true;
     }
     self.requested = std::move(request);
@@ -949,7 +971,8 @@ void runtime::world_streamer::update()
     {
         state::world_request next = std::move(*self.requested);
         self.requested.reset();
-        if (next.carry && self.layout && !next.reference.empty() && next.reference == self.reference)
+        // A world ended meanwhile (its persistent level taken by a single-mode load) starts afresh.
+        if (next.carry && self.world_intact() && !next.source_file.empty() && next.source_file == self.source_file)
         {
             self.carry_differences(next);
         }
@@ -1107,6 +1130,7 @@ std::optional<runtime::saved_world> runtime::world_streamer::prepare_restore(std
             LOG_ERR("world: cannot read the saved world '%s'", request.reference.c_str());
             return std::nullopt;
         }
+        request.source_file = state::source_file_of(*path);
         std::string error;
         std::optional<assets::world_layout> layout = assets::parse_world_layout(
             std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()}, &error);
