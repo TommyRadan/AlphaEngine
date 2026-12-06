@@ -1016,6 +1016,10 @@ namespace
             .field("orm_map", &description::orm_map)
             .asset("texture")
             .field("emissive_map", &description::emissive_map)
+            .asset("texture")
+            .field("specular_map", &description::specular_map)
+            .asset("texture")
+            .field("specular_color_map", &description::specular_color_map)
             .asset("texture");
 
         registry.register_object<phong_description>("phong")

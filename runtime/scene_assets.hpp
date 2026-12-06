@@ -150,6 +150,8 @@ namespace runtime
         std::string occlusion_map;
         std::string orm_map;
         std::string emissive_map;
+        std::string specular_map;
+        std::string specular_color_map;
     };
 
     /**
