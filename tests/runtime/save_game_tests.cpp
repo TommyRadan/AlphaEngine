@@ -634,6 +634,45 @@ return tally
 #endif
 
 #if ALPHA_WITH_SCRIPTING
+TEST_CASE("save games: a save taken before a restored script starts holds the properties it was restored with")
+{
+    engine_fixture fixture;
+    const std::filesystem::path script = fixture.directory.write_file("props.lua", R"(
+local props = { properties = { value = -1 } }
+
+return props
+)");
+    json level = json::parse(k_level);
+    level["nodes"].push_back(json{
+        {"id", 7},
+        {"name", "props"},
+        {"parent", nullptr},
+        {"active", true},
+        {"transform", {{"position", {0, 0, 0}}, {"rotation", {1, 0, 0, 0}}, {"scale", {1, 1, 1}}}},
+        {"components",
+         json::array({json{{"type", "save"}, {"fields", json::object()}},
+                      json{{"type", "lua_behavior"}, {"fields", {{"script", core::os::path_to_utf8(script)}}}}})}});
+    fixture.load_level(fixture.directory.write_file("level.scene.json", level.dump()));
+    fixture.frame();
+    const auto props = [&fixture]() -> runtime::lua_behavior&
+    {
+        auto* holder = child(fixture.level().root, "props").get_component<runtime::behavior_component>();
+        REQUIRE(holder != nullptr);
+        return *holder->get_as<runtime::lua_behavior>();
+    };
+    REQUIRE(props().set_property("value", 5.0f));
+    const runtime::save_document save = capture(fixture);
+
+    // Restored, then saved again before a frame has started the script.
+    REQUIRE(fixture.saves().restore(save));
+    const runtime::save_document again = capture(fixture);
+    REQUIRE(fixture.saves().restore(again));
+    fixture.frame();
+    CHECK(number_property(props(), "value") == 5.0f);
+}
+#endif
+
+#if ALPHA_WITH_SCRIPTING
 TEST_CASE("save games: a save taken before a restored script starts holds the state it waits to take")
 {
     engine_fixture fixture;
