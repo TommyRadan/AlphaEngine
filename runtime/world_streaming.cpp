@@ -34,6 +34,7 @@
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
+#include <runtime/scene_state.hpp>
 
 namespace
 {

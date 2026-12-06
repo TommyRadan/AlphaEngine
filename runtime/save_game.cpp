@@ -37,6 +37,7 @@
 #include <runtime/scene_assets.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
+#include <runtime/scene_state.hpp>
 #include <runtime/world_streaming.hpp>
 
 #if ALPHA_WITH_SCRIPTING
