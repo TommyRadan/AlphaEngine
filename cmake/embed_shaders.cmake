@@ -10,8 +10,9 @@
 #
 # The text is emitted as raw string literals. MSVC caps a single literal
 # at 16 KB (C2026), so longer files are split into adjacent literals the
-# compiler concatenates; the concatenated total is capped at 64 KB, so a
-# file past that is rejected outright.
+# compiler concatenates; the concatenated total is capped at 64 KB
+# (C1091), so a file past that is emitted as an array of character
+# literals instead, one per byte, which no literal limit applies to.
 #
 # Invoked as a script (cmake -P) with:
 #   -DSHADER_LIST=<path of a CMake file that sets SHADER_KEYS, the ;-list
@@ -43,8 +44,13 @@ string(APPEND out "#include <cstddef>\n\n")
 string(APPEND out "#include <rendering_engine/gpu/shader_library.hpp>\n\n")
 string(APPEND out "namespace rendering_engine::gpu::shader_library::detail\n{\n")
 string(APPEND out "    namespace\n    {\n")
-string(APPEND out "        constexpr shader_registry_entry entries[] = {\n")
 
+# Bytes per line of a character array, as hex digits for the pattern
+# that breaks the file's hex dump into lines.
+string(REPEAT "[0-9a-f]" 48 array_line_pattern)
+
+set(arrays "")
+set(entries "")
 math(EXPR last "${key_count} - 1")
 foreach(index RANGE ${last})
     list(GET SHADER_KEYS ${index} key)
@@ -58,7 +64,17 @@ foreach(index RANGE ${last})
     string(LENGTH "${content}" length)
 
     if(length GREATER max_size)
-        message(FATAL_ERROR "embed_shaders.cmake: '${key}' is ${length} bytes; the embedded literal limit is ${max_size}")
+        file(READ "${file}" hex HEX)
+        string(LENGTH "${hex}" hex_length)
+        math(EXPR length "${hex_length} / 2")
+        string(REGEX REPLACE "(${array_line_pattern})" "\\1\n" hex "${hex}")
+        string(REGEX REPLACE "([0-9a-f][0-9a-f])" "'\\\\x\\1'," bytes "${hex}")
+        string(REGEX REPLACE "\n$" "" bytes "${bytes}")
+        string(REPLACE "\n" "\n            " bytes "${bytes}")
+        string(APPEND arrays "        // ${key}\n")
+        string(APPEND arrays "        constexpr char text_${index}[] = {\n            ${bytes}\n        };\n\n")
+        string(APPEND entries "            {\"${key}\", text_${index}, ${length}},\n")
+        continue()
     endif()
 
     string(FIND "${content}" ")${delimiter}\"" collision)
@@ -66,9 +82,9 @@ foreach(index RANGE ${last})
         message(FATAL_ERROR "embed_shaders.cmake: '${key}' contains the raw-literal delimiter ')${delimiter}\"'")
     endif()
 
-    string(APPEND out "            {\"${key}\",\n")
+    string(APPEND entries "            {\"${key}\",\n")
     if(length EQUAL 0)
-        string(APPEND out "             \"\",\n")
+        string(APPEND entries "             \"\",\n")
     else()
         set(pos 0)
         while(pos LESS length)
@@ -79,14 +95,17 @@ foreach(index RANGE ${last})
                 set(take ${remaining})
             endif()
             string(SUBSTRING "${content}" ${pos} ${take} chunk)
-            string(APPEND out "             R\"${delimiter}(${chunk})${delimiter}\"\n")
+            string(APPEND entries "             R\"${delimiter}(${chunk})${delimiter}\"\n")
             math(EXPR pos "${pos} + ${take}")
         endwhile()
-        string(APPEND out "             ,\n")
+        string(APPEND entries "             ,\n")
     endif()
-    string(APPEND out "             ${length}},\n")
+    string(APPEND entries "             ${length}},\n")
 endforeach()
 
+string(APPEND out "${arrays}")
+string(APPEND out "        constexpr shader_registry_entry entries[] = {\n")
+string(APPEND out "${entries}")
 string(APPEND out "        };\n")
 string(APPEND out "    } // namespace\n\n")
 string(APPEND out "    const shader_registry_entry* embedded_shaders(std::size_t& count)\n")
