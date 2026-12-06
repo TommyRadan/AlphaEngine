@@ -22,6 +22,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/decals.hlsli
     include/depth_utils.hlsli
     include/fog.hlsli
+    include/fsr2.hlsli
     include/fullscreen.hlsli
     include/gpu_cull.hlsli
     include/gtao.hlsli
@@ -64,6 +65,11 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/exposure_downsample.hlsl
     passes/exposure_luminance.hlsl
     passes/exposure_store.hlsl
+    passes/fsr2_accumulate.hlsl
+    passes/fsr2_depth_clip.hlsl
+    passes/fsr2_lock.hlsl
+    passes/fsr2_luminance_pyramid.hlsl
+    passes/fsr2_reconstruct_previous_depth.hlsl
     passes/fullscreen.hlsl
     passes/fxaa.hlsl
     passes/gpu_cull.hlsl
