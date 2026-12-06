@@ -19,6 +19,10 @@
 # Mac specific
 .DS_Store
 
+# Python bytecode the scripts' runs write
+__pycache__/
+*.pyc
+
 # CMake Specific
 CMakeCache.txt
 CMakeFiles
