@@ -226,3 +226,38 @@ TEST_CASE("spirv reflection: a texture at the top binding number and its sampler
     const gpu::bind_group_layout_descriptor materials = layout({entry(top, gpu::binding_kind::texture)});
     CHECK(check(reflection, gpu::shader_stage::fragment, {&empty, &empty, &materials}).empty());
 }
+
+TEST_CASE("spirv reflection: a texture read through another slot's sampler passes, its own sampler does not")
+{
+    // albedo has its own sampler; detail is read through albedo's.
+    const std::string shared_source =
+        "[[vk::binding(4, 1)]] Texture2D albedo;\n"
+        "[[vk::binding(" +
+        std::to_string(gpu::sampler_binding(4)) +
+        ", 1)]] SamplerState albedo_sampler;\n"
+        "[[vk::binding(6, 1)]] Texture2D detail;\n"
+        "float4 ps_main(float2 uv : TEXCOORD0) : SV_Target0\n"
+        "{\n"
+        "    return albedo.Sample(albedo_sampler, uv) * detail.Sample(albedo_sampler, uv);\n"
+        "}\n";
+    gpu::bind_group_layout_entry detail = entry(6, gpu::binding_kind::texture);
+    detail.own_sampler = false;
+    const gpu::bind_group_layout_descriptor material = layout({entry(4, gpu::binding_kind::texture), detail});
+    const gpu::shader_reflection shared = reflect(shared_source, gpu::shader_stage::fragment);
+    CHECK(check(shared, gpu::shader_stage::fragment, {nullptr, &material}).empty());
+
+    // A shader that declares detail's sampler binding all the same.
+    const std::string own_source = "[[vk::binding(6, 1)]] Texture2D detail;\n"
+                                   "[[vk::binding(" +
+                                   std::to_string(gpu::sampler_binding(6)) +
+                                   ", 1)]] SamplerState detail_sampler;\n"
+                                   "float4 ps_main(float2 uv : TEXCOORD0) : SV_Target0\n"
+                                   "{\n"
+                                   "    return detail.Sample(detail_sampler, uv);\n"
+                                   "}\n";
+    const gpu::shader_reflection own = reflect(own_source, gpu::shader_stage::fragment);
+    const std::string problems = check(own, gpu::shader_stage::fragment, {nullptr, &material});
+    CHECK(problems.find("'detail_sampler' (group 1, binding " + std::to_string(gpu::sampler_binding(6)) +
+                        ", a sampler) is the sampler binding of a texture slot the layout gives no sampler of its "
+                        "own") != std::string::npos);
+}

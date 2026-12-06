@@ -30,7 +30,12 @@ namespace rendering_engine::gpu::backend::d3d12
                 break;
             case binding_kind::texture:
                 slot.table_slot = tables.table_size++;
-                slot.sampler_slot = tables.sampler_table_size++;
+                // A texture without its own sampler takes no sampler-table
+                // entry: the shader reads it through another slot's.
+                if (has_sampler_binding(entry))
+                {
+                    slot.sampler_slot = tables.sampler_table_size++;
+                }
                 break;
             case binding_kind::storage_texture:
                 slot.table_slot = tables.table_size++;

@@ -275,7 +275,7 @@ namespace rendering_engine::gpu::backend::metal
                     }
                 }
                 write_member(record.arguments, slot.member, resource_id(source->texture->gpuResourceID()));
-                if (sampler != nullptr)
+                if (slot.has_sampler && sampler != nullptr)
                 {
                     write_member(record.arguments, slot.sampler_member, resource_id(sampler->gpuResourceID()));
                 }

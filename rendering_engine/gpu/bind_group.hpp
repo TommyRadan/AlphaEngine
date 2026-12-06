@@ -48,6 +48,13 @@
  * so the number of native samplers follows the number of distinct
  * sampling states, not the number of textures.
  *
+ * A @c texture entry without its own sampler
+ * (@ref bind_group_layout_entry::own_sampler off) owns only the image
+ * binding: the shader reads it through the sampler of another texture
+ * slot, and no backend gives it a sampler binding, so several textures
+ * can share one against a stage's sampler limit. A shader that declares a
+ * sampler at its sampler binding fails the pipeline's binding check.
+ *
  * @subsection binding_model_constants Per-frame constants
  *
  * Constants a frame writes once and reads in that frame (a view block,
@@ -177,12 +184,42 @@ namespace rendering_engine::gpu
         // are only interchangeable when they agree on this flag. Ignored
         // for other kinds.
         bool has_dynamic_offset{false};
+
+        // For @c texture only: whether the slot brings a sampler binding
+        // of its own, at @ref sampler_binding (@c binding). Off, it has
+        // none on any backend, and the shader reads the texture through
+        // another texture slot's sampler (see @ref binding_model_samplers);
+        // the slot then counts for no sampler against a stage's limit.
+        // Ignored for other kinds.
+        bool own_sampler{true};
     };
+
+    /// @brief Whether @p entry has a sampler binding: a @c texture slot with its own sampler.
+    constexpr bool has_sampler_binding(const bind_group_layout_entry& entry)
+    {
+        return entry.kind == binding_kind::texture && entry.own_sampler;
+    }
 
     struct bind_group_layout_descriptor
     {
         std::vector<bind_group_layout_entry> entries;
     };
+
+    /**
+     * @brief The sampler bindings @p layout holds, one per texture slot with
+     *        its own sampler: what it counts against a stage's sampler limit
+     *        (16 on Direct3D 12's resource binding tier 1, and Vulkan's least
+     *        @c maxPerStageDescriptorSamplers).
+     */
+    inline uint32_t sampler_binding_count(const bind_group_layout_descriptor& layout)
+    {
+        uint32_t count = 0;
+        for (const bind_group_layout_entry& entry : layout.entries)
+        {
+            count += has_sampler_binding(entry) ? 1u : 0u;
+        }
+        return count;
+    }
 
     // A concrete value for one binding slot. Only the field matching
     // @ref kind is read. The non-active fields are present to keep
