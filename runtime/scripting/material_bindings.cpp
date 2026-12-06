@@ -33,7 +33,6 @@
 #include <assets/color.hpp>
 #include <core/math/math.hpp>
 #include <core/os/os.hpp>
-#include <platform/window.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
 #include <rendering_engine/materials/instanced_material.hpp>
@@ -50,6 +49,7 @@
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/scene_assets.hpp>
 
 namespace
 {
@@ -59,11 +59,10 @@ namespace
     using runtime::scripting::node_ref;
     using runtime::scripting::raise;
 
-    // The renderer, when the engine renders; an error otherwise.
+    // The renderer, when its material library is up on the device; an error otherwise.
     rendering_engine::renderer& renderer_of(const runtime::engine_services* services)
     {
-        if (services == nullptr || services->renderer == nullptr || services->gpu == nullptr ||
-            services->window == nullptr || services->window->sdl_window() == nullptr)
+        if (services == nullptr || services->renderer == nullptr || !services->renderer->materials().is_initialized())
         {
             raise("materials need a running renderer");
         }
@@ -509,6 +508,19 @@ void runtime::scripting::bind_materials(script_host::state& host)
             raise("there is no material template '" + template_name + "'; the templates are " + names);
         }
         return material_handle{std::shared_ptr<rendering_engine::material>{std::move(instance)}};
+    };
+    table["from_graph"] = [owner](const std::string& graph)
+    {
+        rendering_engine::material_library& library = renderer_of(owner->services).materials();
+        std::string error;
+        const std::shared_ptr<rendering_engine::material_template> graph_template = runtime::register_material_graph(
+            library, graph, owner->services != nullptr ? owner->services->asset_database : nullptr, error);
+        if (graph_template == nullptr)
+        {
+            raise(error);
+        }
+        return material_handle{
+            std::shared_ptr<rendering_engine::material>{library.create_material(graph_template->name())}};
     };
     table["templates"] = [owner] { return sol::as_table(renderer_of(owner->services).materials().template_names()); };
 
