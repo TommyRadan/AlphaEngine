@@ -972,6 +972,11 @@ materials = {}
 ---@param template_name string
 ---@return material
 function materials.create(template_name) end
+--- A new instance of the template of the material graph named by its path under shaders/
+--- ("shaders/<path>.matgraph.json") or its GUID, owned by the script; registers the template the first time.
+---@param graph string
+---@return material
+function materials.from_graph(graph) end
 --- The names of the registered templates.
 ---@return string[]
 function materials.templates() end

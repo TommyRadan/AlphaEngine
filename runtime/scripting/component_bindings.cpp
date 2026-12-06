@@ -22,6 +22,7 @@
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -647,9 +648,19 @@ namespace
         sol::table table{lua.lua_state(), sol::create};
         table["type"] = object.type;
         const runtime::type_info* type = runtime::default_type_registry().find(object.type);
+        const std::vector<field_info> extra =
+            type != nullptr ? type->extra_fields_of(object) : std::vector<field_info>{};
         for (const runtime::field_entry& entry : object.fields)
         {
             const field_info* field = type != nullptr ? type->find_field(entry.name) : nullptr;
+            if (field == nullptr)
+            {
+                const auto named =
+                    std::find_if(extra.begin(),
+                                 extra.end(),
+                                 [&](const field_info& candidate) { return candidate.name == entry.name; });
+                field = named != extra.end() ? &*named : nullptr;
+            }
             if (field != nullptr)
             {
                 table[entry.name] = runtime::scripting::field_to_lua(lua, *field, entry.value);
@@ -681,6 +692,24 @@ namespace
         {
             raise(where + ": there is no object type named '" + type_name + "'");
         }
+        runtime::object_value object;
+        object.type = type_name;
+        auto take = [&](const field_info& field)
+        {
+            const sol::object entry = table.raw_get<sol::object>(field.name);
+            if (entry.get_type() != sol::type::lua_nil && field.has_value())
+            {
+                object.fields.push_back(
+                    {field.name, runtime::scripting::field_from_lua(field, entry, where + "." + field.name)});
+            }
+        };
+        for (const field_info& field : type->fields)
+        {
+            take(field);
+        }
+        // Known once the type's own fields are read: a graph material's
+        // graph names its parameters.
+        const std::vector<field_info> extra = type->extra_fields_of(object);
         for (const auto& [key, entry] : table)
         {
             if (key.get_type() != sol::type::string)
@@ -689,21 +718,20 @@ namespace
             }
             const std::string name = key.as<std::string>();
             const field_info* field = type->find_field(name);
+            if (field == nullptr)
+            {
+                const auto named = std::find_if(
+                    extra.begin(), extra.end(), [&](const field_info& candidate) { return candidate.name == name; });
+                field = named != extra.end() ? &*named : nullptr;
+            }
             if (name != "type" && (field == nullptr || !field->has_value()))
             {
                 raise(runtime::scripting::join({where, ": a ", type_name, " has no field '", name, "'"}));
             }
         }
-        runtime::object_value object;
-        object.type = type_name;
-        for (const field_info& field : type->fields)
+        for (const field_info& field : extra)
         {
-            const sol::object entry = table.raw_get<sol::object>(field.name);
-            if (entry.get_type() != sol::type::lua_nil)
-            {
-                object.fields.push_back(
-                    {field.name, runtime::scripting::field_from_lua(field, entry, where + "." + field.name)});
-            }
+            take(field);
         }
         return object;
     }
