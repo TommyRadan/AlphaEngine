@@ -37,10 +37,12 @@
 #include <rendering_engine/camera/camera.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/lighting/directional_light.hpp>
+#include <rendering_engine/lighting/disc_light.hpp>
 #include <rendering_engine/lighting/light.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
 #include <rendering_engine/lighting/rect_light.hpp>
 #include <rendering_engine/lighting/spot_light.hpp>
+#include <rendering_engine/lighting/tube_light.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/render_texture.hpp>
 #include <runtime/components/behavior_component.hpp>
@@ -176,6 +178,10 @@ namespace
             return "spot";
         case rendering_engine::light_type::rect:
             return "rect";
+        case rendering_engine::light_type::disc:
+            return "disc";
+        case rendering_engine::light_type::tube:
+            return "tube";
         }
         return "unknown";
     }
@@ -210,6 +216,10 @@ namespace
             return static_cast<rendering_engine::spot_light&>(light).range;
         case rendering_engine::light_type::rect:
             return static_cast<rendering_engine::rect_light&>(light).range;
+        case rendering_engine::light_type::disc:
+            return static_cast<rendering_engine::disc_light&>(light).range;
+        case rendering_engine::light_type::tube:
+            return static_cast<rendering_engine::tube_light&>(light).range;
         default:
             no_such_light_field(light, "range");
         }

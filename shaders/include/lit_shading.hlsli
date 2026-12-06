@@ -9,7 +9,7 @@
 // (include/decals.hlsli), then Cook-Torrance direct lighting for the
 // packed directional lights and the point and spot lights of the
 // fragment's light cluster (with the directional shadow and the point and
-// spot lights' atlas shadows), its rect lights through linearly
+// spot lights' atlas shadows), its area lights through linearly
 // transformed cosines (include/area_lights.hlsli), image-based ambient
 // from the environment tables when one is attached, its diffuse light from the draw's lightmap
 // where it has one (include/baked_lighting.hlsli), occluded by the
@@ -218,7 +218,7 @@ float3 shade_lit_surface(lit_surface surface,
         Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
     }
 
-    // The LTC cell of the surface, for the rect lights.
+    // The LTC cell of the surface, for the area lights.
     float4 ltcInverse = float4(1.0, 0.0, 0.0, 1.0);
     float2 ltcMagnitude = float2(1.0, 0.0);
     float nDotV = clamp(dot(N, V), 1e-4, 1.0);
@@ -226,11 +226,11 @@ float3 shade_lit_surface(lit_surface surface,
     {
         shading_table_ltc(roughness, nDotV, ltcInverse, ltcMagnitude);
     }
-    float3 rectKD = (((float3)(1.0)) - fresnel_schlick(nDotV, F0, f90)) * (1.0 - metalness);
+    float3 areaKD = (((float3)(1.0)) - fresnel_schlick(nDotV, F0, f90)) * (1.0 - metalness);
 
-    // The point, spot and rect lights of this fragment's cluster, in
+    // The point, spot and area lights of this fragment's cluster, in
     // packed order: its point lights first, then its spot lights, then its
-    // rect lights.
+    // area lights.
     uint2 cluster = light_cluster(input.worldPosition);
     for (uint k = 0u; k < cluster.y; ++k)
     {
@@ -258,17 +258,10 @@ float3 shade_lit_surface(lit_surface surface,
             {
                 continue;
             }
-            AreaLightIntegrals rect = rect_light_integrals(input.worldPosition,
-                                                           N,
-                                                           V,
-                                                           light.position.xyz,
-                                                           light.direction.xyz,
-                                                           light.cone.xyz,
-                                                           light.direction.w > 0.5,
-                                                           ltcInverse,
-                                                           ltcMagnitude);
-            float3 specular = F0 * rect.specular.x + (f90 - F0) * rect.specular.y;
-            Lo += light.color.rgb * window * (rectKD * albedo * rect.diffuse + specular);
+            AreaLightIntegrals area = area_light_integrals(
+                input.worldPosition, N, V, light.position.xyz, light.direction, light.cone, ltcInverse, ltcMagnitude);
+            float3 specular = F0 * area.specular.x + (f90 - F0) * area.specular.y;
+            Lo += light.color.rgb * window * (areaKD * albedo * area.diffuse + specular);
         }
         else
         {
