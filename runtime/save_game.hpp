@@ -8,9 +8,9 @@
  *        slots in the user's preference directory.
  *
  * **What a save holds.** A save names the level file of every loaded scene
- * the engine loaded from one (@c scene::source_path; the persistent scene
- * and the scenes built in code are not saved) and, for each, what differs
- * from the level on the nodes a @c save_component marks
+ * the engine loaded from one (@c scene::source_path; the persistent scene,
+ * the tool scenes and the scenes built in code are not saved) and, for
+ * each, what differs from the level on the nodes a @c save_component marks
  * (runtime/components/save_component.hpp):
  * - a node the level gave: its local pose and its own active flag (as its
  *   @c save_component chooses), and its **objects** — each component of a
@@ -100,17 +100,25 @@
  *
  * **Loading** reads the saved world's file, if any, then loads the levels
  * again — the first as a single load, which unloads every scene but the
- * persistent one, the rest additively — then destroys the removed nodes,
- * applies the differences, builds the spawned subtrees, makes the saved
- * active scene the active one, loads the saved world again with the
+ * persistent one and the tool scenes, the rest additively, each as a scene
+ * of the game beside any tool scene of its name — then destroys the removed
+ * nodes, applies the differences, builds the spawned subtrees, makes the
+ * saved active scene the active one, loads the saved world again with the
  * differences of its persistent level and cells (applied as each loads;
- * with no level saved, the world's load stands in for the single load),
- * or unloads the loaded world when the save holds none, and hands each
- * section its data. A script's restored properties and its @c on_load run
- * right after its @c on_start, on the update after the load, so its start
- * does not reset them. A node the save names that the
- * level no longer has, and a field the type no longer has, are skipped
- * with a warning.
+ * with no level saved, the world's load stands in for the single load), or
+ * unloads the loaded world when the save holds none, and hands each section
+ * its data. A script's restored properties and its @c on_load run right
+ * after its @c on_start, on the update after the load, so its start does
+ * not reset them. A node the save names that the level no longer has, and a
+ * field the type no longer has, are skipped with a warning.
+ *
+ * **A tool's play mode.** A tool that plays copies of the scenes it edits
+ * (an editor) makes the edited scenes and its own scenes tool scenes
+ * (@c scene_manager::set_tool_scene) and records each copy's baseline
+ * (@ref mark_save_baseline) once the copy is built, giving it the edited
+ * scene's @c source_path: a save then holds the copies, and a load
+ * replaces them as it replaces a game's levels, the edited scenes staying
+ * as they were.
  *
  * **Slots** are files, @c "<slot>.save.json", in a directory of their own
  * (@ref save_games::directory): the engine's, @c saves/<project name>

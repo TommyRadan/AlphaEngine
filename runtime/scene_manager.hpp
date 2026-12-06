@@ -29,7 +29,7 @@ namespace runtime
     /** @brief How @ref scene_manager::load treats the scenes already loaded. */
     enum class load_mode
     {
-        /** Unload every other loaded scene (never the persistent one) and make the loaded one active. */
+        /** Unload every other loaded scene (not the persistent one, nor a tool scene); make the loaded one active. */
         single,
         /** Keep every loaded scene; the active scene does not change. */
         additive,
@@ -58,6 +58,15 @@ namespace runtime
      * - @ref active_scene is where new content goes by default: the scene the
      *   last single load made, the one @ref set_active_scene named, or the
      *   persistent scene when nothing else is loaded.
+     * - A **tool scene** (@ref set_tool_scene) is a tool's, not the game's:
+     *   the editor's own scene, say, or a scene it edits while a copy of it
+     *   plays (runtime/tool.hpp). It updates and renders as any other scene,
+     *   but what the game does to its scenes passes it by: a single load
+     *   leaves it loaded, @ref find does not return it, so a load or an
+     *   unload by name never reaches it (a load makes a scene of the game
+     *   beside it), the active role does not pass to it when the active
+     *   scene unloads, and save games neither capture it nor load into it
+     *   (runtime/save_game.hpp).
      *
      * **The renderer's registries follow the active set** — the loaded scenes
      * that are enabled. A scene's components register as they attach;
@@ -143,11 +152,11 @@ namespace runtime
          * @brief Loads (creates) the scene named @p name and returns it.
          *
          * With @ref load_mode::single every other scene except the persistent
-         * one is unloaded and the loaded scene becomes the active scene; with
-         * @ref load_mode::additive nothing else changes. A name that is already
-         * loaded returns that scene (cancelling an unload still pending for
-         * it), and @p name matching the persistent scene's name returns the
-         * persistent scene.
+         * one and the tool scenes is unloaded and the loaded scene becomes the
+         * active scene; with @ref load_mode::additive nothing else changes. A
+         * name that is already loaded returns that scene (cancelling an unload
+         * still pending for it), unless only a tool scene has it, and @p name
+         * matching the persistent scene's name returns the persistent scene.
          */
         scene& load(core::string_id name, load_mode mode = load_mode::single);
 
@@ -162,9 +171,9 @@ namespace runtime
         }
 
         /**
-         * @brief Unloads the scene named @p name. Returns false (with a
-         *        warning) when no such scene is loaded or it is the persistent
-         *        scene.
+         * @brief Unloads the scene named @p name (@ref find). Returns false
+         *        (with a warning) when no such scene is loaded or it is the
+         *        persistent scene.
          */
         bool unload(core::string_id name);
 
@@ -177,7 +186,7 @@ namespace runtime
             return m_services;
         }
 
-        /** @brief The loaded scene named @p name, or @c nullptr. */
+        /** @brief The loaded scene named @p name, or @c nullptr; never a tool scene (@ref set_tool_scene). */
         scene* find(core::string_id name) noexcept;
 
         /** @brief The name @p scene was loaded under, or the empty id if it is not loaded here. */
@@ -204,12 +213,26 @@ namespace runtime
         /** @brief True while @p scene is in the active set (its root is enabled). */
         bool is_enabled(const scene& scene) const noexcept;
 
+        /**
+         * @brief Makes @p scene, which must be loaded here, a tool scene, or
+         *        a scene of the game again (see the class notes).
+         *
+         * Made one, a scene stays the active scene if it is, until a tool
+         * names another (@ref set_active_scene). The persistent scene is
+         * always the game's: making it a tool scene is refused with a
+         * warning.
+         */
+        void set_tool_scene(scene& scene, bool tool);
+
+        /** @brief True while @p scene is a tool scene (@ref set_tool_scene). */
+        bool is_tool_scene(const scene& scene) const noexcept;
+
         /** @brief Number of loaded scenes, the persistent one included. */
         std::size_t scene_count() const noexcept;
 
         /**
          * @brief The loaded scene at @p index (0 is the persistent scene,
-         *        the rest in load order).
+         *        the rest in load order, tool scenes among them).
          *
          * For enumerating every loaded scene, e.g. the debug overlay's
          * hierarchy panel; @p index must be less than @ref scene_count.
@@ -225,6 +248,8 @@ namespace runtime
             core::string_id name;
             std::unique_ptr<runtime::scene> scene;
             bool unload_pending{false};
+            // A tool's scene, which the game's loads, lookups and saves pass by.
+            bool tool{false};
         };
 
         entry* find_entry(const scene& scene) noexcept;
