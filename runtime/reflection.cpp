@@ -110,6 +110,29 @@ std::vector<runtime::field_info> runtime::type_info::extra_fields(const void* ob
     return extra;
 }
 
+std::vector<runtime::field_info> runtime::type_info::extra_fields_of(const object_value& value) const
+{
+    if (!instance_fields || !create)
+    {
+        return {};
+    }
+    const std::shared_ptr<void> object = create();
+    if (object == nullptr)
+    {
+        return {};
+    }
+    for (const field_info& field : fields)
+    {
+        const field_value* incoming = field.has_value() ? runtime::find_field(value, field.name) : nullptr;
+        // A value the object refuses leaves the fields it would decide unknown, which the reader reports.
+        if (incoming != nullptr && field.applies_to(object.get()) && !field.set(object.get(), *incoming, nullptr))
+        {
+            break;
+        }
+    }
+    return extra_fields(object.get());
+}
+
 runtime::object_value runtime::type_info::snapshot(const void* object) const
 {
     object_value value;

@@ -128,6 +128,7 @@ target_sources(alpha_tests PRIVATE
     runtime/decal_component_tests.cpp
     runtime/localization_tests.cpp
     runtime/game_module_tests.cpp
+    runtime/graph_material_tests.cpp
     runtime/hlod_scene_tests.cpp
     runtime/ik_tests.cpp
     runtime/module_objects_tests.cpp
