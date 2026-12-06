@@ -7,6 +7,8 @@
 # the root CMakeLists.txt), which links the engine libraries and doctest.
 target_sources(alpha_tests PRIVATE
     main.cpp
+    support/null_device.cpp
+    support/null_device.hpp
     support/test_support.cpp
     support/test_support.hpp
     support/type_key_probe.cpp
@@ -84,6 +86,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/light_cluster_tests.cpp
     rendering_engine/light_selection_tests.cpp
     rendering_engine/material_graph_template_tests.cpp
+    rendering_engine/material_library_tests.cpp
     rendering_engine/material_parameters_tests.cpp
     rendering_engine/mesh_lod_tests.cpp
     rendering_engine/morph_deformer_tests.cpp
