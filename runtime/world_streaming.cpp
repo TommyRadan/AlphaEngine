@@ -90,6 +90,36 @@ std::string_view runtime::to_string(cell_state state) noexcept
     return {};
 }
 
+// A world asked for: its layout, the world file it came from (empty for a layout in memory), and the differences
+// a save restores into its persistent level and cells.
+struct runtime::saved_world::request
+{
+    // A difference a scene holds against its file (runtime/save_game.hpp), with the game data version it was
+    // written in.
+    struct kept_state
+    {
+        std::string state;
+        std::int64_t game_version{1};
+    };
+
+    assets::world_layout layout;
+    std::string reference;
+    std::optional<kept_state> persistent;
+    std::unordered_map<std::string, kept_state> cells;
+    // Whether the persistent level is made the active scene as it loads.
+    bool persistent_active{false};
+    // Whether the differences of the same world, loaded when this one starts, go over to it.
+    bool carry{false};
+};
+
+runtime::saved_world::saved_world(std::unique_ptr<request> held) noexcept : m_request{std::move(held)} {}
+
+runtime::saved_world::saved_world(saved_world&& other) noexcept = default;
+
+runtime::saved_world& runtime::saved_world::operator=(saved_world&& other) noexcept = default;
+
+runtime::saved_world::~saved_world() = default;
+
 struct runtime::world_streamer::state
 {
     // One scene file on its way in or loaded: a cell's own, or its HLOD's. Its state is the cell status's
@@ -119,23 +149,8 @@ struct runtime::world_streamer::state
     core::job_pool& jobs;
     const assets::asset_database* database{nullptr};
 
-    // A difference a scene holds against its file (runtime/save_game.hpp), with the game data version it was
-    // written in.
-    struct kept_state
-    {
-        std::string state;
-        std::int64_t game_version{0};
-    };
-
-    // A world asked for: its layout, the world file it came from (empty for a layout in memory), and the
-    // differences a save restores into its persistent level and cells.
-    struct world_request
-    {
-        assets::world_layout layout;
-        std::string reference;
-        std::optional<kept_state> persistent;
-        std::unordered_map<std::string, kept_state> cells;
-    };
+    using kept_state = saved_world::request::kept_state;
+    using world_request = saved_world::request;
 
     // The world asked for, applied at the next update, and whether an unload was asked for.
     std::optional<world_request> requested;
@@ -311,11 +326,63 @@ struct runtime::world_streamer::state
         cell_states.clear();
     }
 
-    // The game data version a difference kept now is written in: the save games', or 0 without them.
+    // The game data version a difference kept now is written in: the save games', or 1 without them.
     std::int64_t game_version() const
     {
         const engine_services* services = scenes.services();
-        return services != nullptr && services->saves != nullptr ? services->saves->game_version() : 0;
+        return services != nullptr && services->saves != nullptr ? services->saves->game_version() : 1;
+    }
+
+    // @p kept as a save's entry, written in the game data version @p written: its own version beside it when that
+    // differs (a cell's difference kept since an older save was restored, its cell not visited since).
+    static nlohmann::json saved_entry(const kept_state& kept, std::int64_t written)
+    {
+        nlohmann::json entry = nlohmann::json::parse(kept.state);
+        if (kept.game_version != written)
+        {
+            entry["game_version"] = kept.game_version;
+        }
+        return entry;
+    }
+
+    // A save's entry @p entry, of a save written in the game data version @p written, as a kept difference.
+    static kept_state kept_entry(nlohmann::json entry, std::int64_t written)
+    {
+        kept_state kept{.game_version = written};
+        if (const auto version = entry.find("game_version"); version != entry.end())
+        {
+            kept.game_version = version->get<std::int64_t>();
+            entry.erase(version);
+        }
+        kept.state = entry.dump();
+        return kept;
+    }
+
+    // Hands @p next, the same world loaded again, the differences the loaded world holds: each cell's, live for
+    // a loaded one, and its persistent level's, its own differences taking precedence.
+    void carry_differences(world_request& next)
+    {
+        for (std::size_t index = 0; index < statuses.size(); ++index)
+        {
+            if (statuses[index].state == cell_state::loaded)
+            {
+                keep_cell_state(index);
+            }
+        }
+        for (auto& [name, kept] : cell_states)
+        {
+            next.cells.try_emplace(name, std::move(kept));
+        }
+        scene* level = persistent_scene.empty() ? nullptr : scenes.find(persistent_scene);
+        if (level == nullptr || next.persistent)
+        {
+            return;
+        }
+        if (std::optional<std::string> held = capture_scene_state(*level))
+        {
+            next.persistent = kept_state{std::move(*held), game_version()};
+        }
+        next.persistent_active = next.persistent_active || level == &scenes.active_scene();
     }
 
     void start_world(world_request request)
@@ -331,10 +398,28 @@ struct runtime::world_streamer::state
                 {
                     apply_scene_state(*level, request.persistent->state, request.persistent->game_version);
                 }
+                if (request.persistent_active)
+                {
+                    scenes.set_active_scene(*level);
+                }
             }
         }
         reference = std::move(request.reference);
         cell_states = std::move(request.cells);
+        for (auto kept = cell_states.begin(); kept != cell_states.end();)
+        {
+            const bool known =
+                std::any_of(next.cells.begin(),
+                            next.cells.end(),
+                            [&kept](const assets::world_cell& cell) { return cell.name == kept->first; });
+            if (known)
+            {
+                ++kept;
+                continue;
+            }
+            LOG_WRN("world: the world has no cell '%s'; the state kept for it is dropped", kept->first.c_str());
+            kept = cell_states.erase(kept);
+        }
         statuses.assign(next.cells.size(), cell_status{});
         work.assign(next.cells.size(), cell_work{});
         for (std::size_t index = 0; index < next.cells.size(); ++index)
@@ -794,8 +879,24 @@ bool runtime::world_streamer::load_world(std::string_view reference)
         LOG_ERR("world: '%s' is not a world: %s", text.c_str(), error.c_str());
         return false;
     }
-    m_state->requested = state::world_request{.layout = std::move(*layout), .reference = text};
-    m_state->unload_requested = false;
+    state::world_request request{.layout = std::move(*layout), .reference = text};
+    state& self = *m_state;
+    if (self.requested && self.requested->reference == text)
+    {
+        // The same world asked for again (a level's on_start loading the world a restore asked for): what it was
+        // asked with stays.
+        request.persistent = std::move(self.requested->persistent);
+        request.cells = std::move(self.requested->cells);
+        request.persistent_active = self.requested->persistent_active;
+        request.carry = self.requested->carry;
+    }
+    else if (!self.requested && self.layout && !self.unload_requested && self.reference == text)
+    {
+        // The loaded world loaded again: it starts again with what it holds.
+        request.carry = true;
+    }
+    self.requested = std::move(request);
+    self.unload_requested = false;
     return true;
 }
 
@@ -848,6 +949,10 @@ void runtime::world_streamer::update()
     {
         state::world_request next = std::move(*self.requested);
         self.requested.reset();
+        if (next.carry && self.layout && !next.reference.empty() && next.reference == self.reference)
+        {
+            self.carry_differences(next);
+        }
         self.start_world(std::move(next));
     }
     if (!self.layout)
@@ -896,14 +1001,16 @@ std::optional<std::string> runtime::world_streamer::capture_state()
 {
     state& self = *m_state;
     using json = nlohmann::json;
-    // A world asked for and not loaded yet is saved as asked for, with the differences it was asked with.
-    const assets::world_layout* world = self.requested ? &self.requested->layout : layout();
+    // A world asked for and not loaded yet is saved as asked for, with the differences it was asked with; the
+    // loaded world loaded again, as it is, since what it holds goes over to it.
+    const state::world_request* asked = self.requested && !self.requested->carry ? &*self.requested : nullptr;
+    const assets::world_layout* world = asked != nullptr ? &asked->layout : layout();
     if (world == nullptr)
     {
         return std::nullopt;
     }
     json section = json::object();
-    const std::string& reference = self.requested ? self.requested->reference : self.reference;
+    const std::string& reference = asked != nullptr ? asked->reference : self.reference;
     if (!reference.empty())
     {
         section["reference"] = reference;
@@ -913,15 +1020,20 @@ std::optional<std::string> runtime::world_streamer::capture_state()
         section["layout"] = json::parse(assets::to_json(*world));
     }
     json cells = json::object();
-    if (self.requested)
+    const std::int64_t written = self.game_version();
+    if (asked != nullptr)
     {
-        if (self.requested->persistent)
+        if (asked->persistent_active)
         {
-            section["persistent"] = json::parse(self.requested->persistent->state);
+            section["active"] = true;
         }
-        for (const auto& [name, kept] : self.requested->cells)
+        if (asked->persistent)
         {
-            cells[name] = json::parse(kept.state);
+            section["persistent"] = state::saved_entry(*asked->persistent, written);
+        }
+        for (const auto& [name, kept] : asked->cells)
+        {
+            cells[name] = state::saved_entry(kept, written);
         }
     }
     else
@@ -934,10 +1046,14 @@ std::optional<std::string> runtime::world_streamer::capture_state()
                 return std::nullopt;
             }
             section["persistent"] = json::parse(*persistent);
+            if (level == &self.scenes.active_scene())
+            {
+                section["active"] = true;
+            }
         }
         for (const auto& [name, kept] : self.cell_states)
         {
-            cells[name] = json::parse(kept.state);
+            cells[name] = state::saved_entry(kept, written);
         }
         // A loaded cell's difference is what it holds now.
         for (std::size_t index = 0; index < self.work.size(); ++index)
@@ -969,16 +1085,18 @@ std::optional<std::string> runtime::world_streamer::capture_state()
     return section.dump();
 }
 
-bool runtime::world_streamer::restore_state(std::string_view saved, std::int64_t game_version)
+std::optional<runtime::saved_world> runtime::world_streamer::prepare_restore(std::string_view saved,
+                                                                             std::int64_t game_version) const
 {
     using json = nlohmann::json;
     const json section = json::parse(saved, nullptr, false);
     if (!section.is_object())
     {
         LOG_ERR("world: the saved world is not a JSON object");
-        return false;
+        return std::nullopt;
     }
-    state::world_request request;
+    auto held = std::make_unique<saved_world::request>();
+    state::world_request& request = *held;
     if (const auto reference = section.find("reference"); reference != section.end() && reference->is_string())
     {
         request.reference = reference->get<std::string>();
@@ -987,7 +1105,7 @@ bool runtime::world_streamer::restore_state(std::string_view saved, std::int64_t
         if (!path || !core::default_vfs().read_file(*path, bytes))
         {
             LOG_ERR("world: cannot read the saved world '%s'", request.reference.c_str());
-            return false;
+            return std::nullopt;
         }
         std::string error;
         std::optional<assets::world_layout> layout = assets::parse_world_layout(
@@ -995,7 +1113,7 @@ bool runtime::world_streamer::restore_state(std::string_view saved, std::int64_t
         if (!layout)
         {
             LOG_ERR("world: the saved world '%s' is not a world: %s", request.reference.c_str(), error.c_str());
-            return false;
+            return std::nullopt;
         }
         request.layout = std::move(*layout);
     }
@@ -1006,29 +1124,38 @@ bool runtime::world_streamer::restore_state(std::string_view saved, std::int64_t
         if (!layout)
         {
             LOG_ERR("world: the saved world's layout is not a world: %s", error.c_str());
-            return false;
+            return std::nullopt;
         }
         request.layout = std::move(*layout);
     }
     else
     {
         LOG_ERR("world: the saved world names no world file and holds no layout");
-        return false;
+        return std::nullopt;
     }
     if (const auto persistent = section.find("persistent"); persistent != section.end())
     {
-        request.persistent = state::kept_state{persistent->dump(), game_version};
+        request.persistent = state::kept_entry(*persistent, game_version);
     }
     if (const auto cells = section.find("cells"); cells != section.end() && cells->is_object())
     {
         for (auto it = cells->begin(); it != cells->end(); ++it)
         {
-            request.cells[it.key()] = state::kept_state{it.value().dump(), game_version};
+            request.cells[it.key()] = state::kept_entry(it.value(), game_version);
         }
     }
-    m_state->requested = std::move(request);
+    request.persistent_active = section.value("active", false);
+    return saved_world{std::move(held)};
+}
+
+void runtime::world_streamer::restore(saved_world world)
+{
+    if (!world.m_request)
+    {
+        return;
+    }
+    m_state->requested = std::move(*world.m_request);
     m_state->unload_requested = false;
-    return true;
 }
 
 const runtime::world_streaming_stats& runtime::world_streamer::stats() const noexcept

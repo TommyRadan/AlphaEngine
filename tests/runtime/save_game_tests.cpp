@@ -680,6 +680,7 @@ return keeper
         const runtime::save_document again = capture(fixture);
         const json object = scene_entry(again)["nodes"][0]["objects"][0];
         CHECK(object["state"] == json{{"value", 9}});
+        CHECK(object["game_version"] == 1);
         REQUIRE(fixture.saves().restore(again));
     }
     fixture.frame();

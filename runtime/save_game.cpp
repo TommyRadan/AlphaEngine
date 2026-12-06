@@ -21,6 +21,7 @@
 
 #include <alpha/config.hpp>
 #include <assets/asset_database.hpp>
+#include <assets/world_layout.hpp>
 #include <core/event_engine.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
@@ -280,14 +281,19 @@ namespace runtime
         struct capture_state
         {
             const engine_services* services{nullptr};
+            // The game data version the difference is written in; a script state of another carries its own.
+            std::int64_t game_version{1};
             std::string error;
         };
 
         // The script state @p object hands over from its on_save, as JSON,
-        // or null; false (the problem in @p state) when the hook failed.
-        bool script_state_of(const saved_object& object, json& out, capture_state& state)
+        // or null, into @p item's "state", with its "game_version" when it
+        // was written in another version than @p state's (a restored state
+        // its script has not started to take); false (the problem in
+        // @p state) when the hook failed.
+        bool script_state_of(const saved_object& object, json& item, capture_state& state)
         {
-            out = nullptr;
+            json out = nullptr;
 #if ALPHA_WITH_SCRIPTING
             auto* script = dynamic_cast<lua_behavior*>(object.logic);
             if (script == nullptr)
@@ -312,8 +318,18 @@ namespace runtime
                     out = nullptr;
                 }
             }
+            if (!out.is_null())
+            {
+                item["state"] = std::move(out);
+                if (const std::optional<std::int64_t> version = script->pending_game_version();
+                    version && *version != state.game_version)
+                {
+                    item["game_version"] = *version;
+                }
+            }
 #else
             (void)object;
+            (void)item;
             (void)state;
 #endif
             return true;
@@ -325,10 +341,10 @@ namespace runtime
             json objects = json::array();
             for (const saved_object& object : objects_of(owner))
             {
-                json saved;
-                if (script_state_of(object, saved, state) && !saved.is_null())
+                json item = json{{"name", object.name}};
+                if (script_state_of(object, item, state) && item.contains("state"))
                 {
-                    objects.push_back(json{{"name", object.name}, {"state", std::move(saved)}});
+                    objects.push_back(std::move(item));
                 }
             }
             return objects;
@@ -412,14 +428,9 @@ namespace runtime
                         item["fields"] = std::move(fields);
                     }
                 }
-                json saved;
-                if (!script_state_of(object, saved, state))
+                if (!script_state_of(object, item, state))
                 {
                     return nullptr;
-                }
-                if (!saved.is_null())
-                {
-                    item["state"] = std::move(saved);
                 }
                 if (added || item.contains("fields") || item.contains("state"))
                 {
@@ -788,7 +799,7 @@ namespace runtime
                             name.c_str());
                     continue;
                 }
-                script->restore_state(item["state"].dump(), game_version);
+                script->restore_state(item["state"].dump(), item.value("game_version", game_version));
             }
 #else
             (void)owner;
@@ -1002,7 +1013,8 @@ namespace runtime
                     }
                     if (!optional_kind(item, "type", json::value_t::string, where) ||
                         !optional_kind(item, "fields", json::value_t::object, where) ||
-                        !optional_kind(item, "added", json::value_t::boolean, where))
+                        !optional_kind(item, "added", json::value_t::boolean, where) ||
+                        !optional_kind(item, "game_version", json::value_t::number_integer, where))
                     {
                         return false;
                     }
@@ -1150,6 +1162,13 @@ namespace runtime
                 return true;
             }
 
+            // A difference of the world's, with the game data version it was written in when not the save's.
+            bool world_state_entry(const json& entry, const std::string& where)
+            {
+                return state_entry(entry, where) &&
+                       optional_kind(entry, "game_version", json::value_t::number_integer, where);
+            }
+
             bool world_entry(const json& world)
             {
                 if (!world.is_object())
@@ -1164,8 +1183,16 @@ namespace runtime
                 {
                     return fail("world", "names neither a world file by \"reference\" nor a \"layout\"");
                 }
+                if (std::string error; layout != world.end() && !assets::parse_world_layout(layout->dump(), &error))
+                {
+                    return fail("world.layout", ("is not a world: " + error).c_str());
+                }
+                if (!optional_kind(world, "active", json::value_t::boolean, "world"))
+                {
+                    return false;
+                }
                 if (const auto persistent = world.find("persistent");
-                    persistent != world.end() && !state_entry(*persistent, "world.persistent"))
+                    persistent != world.end() && !world_state_entry(*persistent, "world.persistent"))
                 {
                     return false;
                 }
@@ -1177,7 +1204,7 @@ namespace runtime
                     }
                     for (auto it = cells->begin(); it != cells->end(); ++it)
                     {
-                        if (!state_entry(it.value(), "world.cells." + it.key()))
+                        if (!world_state_entry(it.value(), "world.cells." + it.key()))
                         {
                             return false;
                         }
@@ -1188,10 +1215,11 @@ namespace runtime
         };
 
         // Migrates @p document, of format version @p version, to the
-        // current version. Version 1 is the first; a later one adds its step
-        // here, so an older save keeps loading.
+        // current version, a step per version, so an older save keeps
+        // loading.
         void migrate(json& document, std::int64_t version)
         {
+            // Version 2 adds the optional "world", which a version 1 save does not hold: it reads as it is.
             (void)version;
             document["version"] = save_document::k_version;
         }
@@ -1307,7 +1335,9 @@ namespace runtime
 
     std::optional<std::string> capture_scene_state(scene& target)
     {
-        capture_state state{target.services(), {}};
+        const engine_services* services = target.services();
+        capture_state state{services,
+                            services != nullptr && services->saves != nullptr ? services->saves->game_version() : 1};
         json entry = capture_scene(target, false, state);
         if (!state.error.empty())
         {
@@ -1525,7 +1555,7 @@ namespace runtime
 
     std::optional<save_document> save_games::capture(std::string* error) const
     {
-        capture_state state{m_services, {}};
+        capture_state state{m_services, m_game_version};
         json document = json::object();
         document["format"] = k_format;
         document["version"] = save_document::k_version;
@@ -1601,6 +1631,25 @@ namespace runtime
         scene_manager& scenes = *m_services->scenes;
         const json& document = save_io::contents_of(save);
         const std::int64_t game_version = save.game_version();
+        const auto world = document.find("world");
+        if (document["scenes"].empty() && world == document.end())
+        {
+            return fail("the save holds no level");
+        }
+        // The world is read before anything is loaded or unloaded, so a save whose world fails changes nothing.
+        std::optional<saved_world> prepared;
+        if (world != document.end())
+        {
+            if (m_services->world == nullptr)
+            {
+                return fail("the save holds a streamed world, and there is no world streamer to load it");
+            }
+            prepared = m_services->world->prepare_restore(world->dump(), game_version);
+            if (!prepared)
+            {
+                return fail("the saved streamed world cannot be read");
+            }
+        }
         scene* active = nullptr;
         bool first = true;
         for (const json& entry : document["scenes"])
@@ -1633,21 +1682,12 @@ namespace runtime
                 active = loaded;
             }
         }
-        const auto world = document.find("world");
-        if (first && world == document.end())
-        {
-            return fail("the save holds no level");
-        }
         if (active != nullptr)
         {
             scenes.set_active_scene(*active);
         }
-        if (world != document.end())
+        if (prepared)
         {
-            if (m_services->world == nullptr)
-            {
-                return fail("the save holds a streamed world, and there is no world streamer to load it");
-            }
             // With no level saved, the world's load stands in for the single load: what else is loaded goes.
             if (first)
             {
@@ -1664,10 +1704,12 @@ namespace runtime
                     scenes.unload(name);
                 }
             }
-            if (!m_services->world->restore_state(world->dump(), game_version))
-            {
-                return fail("the saved streamed world did not load");
-            }
+            m_services->world->restore(std::move(*prepared));
+        }
+        else if (m_services->world != nullptr && m_services->world->has_world())
+        {
+            // A save taken with no world loaded restores none.
+            m_services->world->unload_world();
         }
         if (const auto data = document.find("data"); data != document.end())
         {
