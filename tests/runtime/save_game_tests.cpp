@@ -286,6 +286,93 @@ TEST_CASE("save games: a save restores poses, flags, fields, removed and spawned
     CHECK(again["removed"] == json::array({"coins/coin#1"}));
 }
 
+TEST_CASE("save games: while a copy of an edited level plays, a save holds the copy and loads in its place")
+{
+    engine_fixture fixture;
+    runtime::scene_manager& scenes = *fixture.engine.scenes;
+    const std::filesystem::path level = fixture.directory.write_file("level.scene.json", k_level);
+    runtime::scene& edited = fixture.load_level(level);
+    // A tool's own scene, and an edit of the level not saved to its file.
+    runtime::scene& tool = scenes.load(core::string_id{"editor"}, runtime::load_mode::additive);
+    tool.create_node("editor camera");
+    child(edited.root, "scenery").transform.set_position(core::math::vec3{4.0f, 4.0f, 4.0f});
+
+    // Play as an editor starts it: the edited level and the tool's scene are
+    // tool scenes, and a copy of the level as it stands plays.
+    const runtime::scene_document snapshot = runtime::save_scene(edited);
+    scenes.set_enabled(edited, false);
+    scenes.set_tool_scene(edited, true);
+    scenes.set_tool_scene(tool, true);
+    runtime::scene& copy = scenes.load(core::string_id{"level (playing)"}, runtime::load_mode::additive);
+    copy.set_source_path(edited.source_path());
+    runtime::instantiate(snapshot, copy.root);
+    runtime::mark_save_baseline(copy);
+    scenes.set_active_scene(copy);
+
+    runtime::node& crate = child(copy.root, "crate");
+    crate.transform.set_position(core::math::vec3{3.0f, 2.0f, 1.0f});
+    crate.get_component<save_test_counter>()->count = 42;
+    copy.destroy_node(child(child(copy.root, "coins"), "coin", 1));
+    runtime::node& barrel = copy.create_node("barrel");
+    barrel.add_component(runtime::save_component{});
+    fixture.frame();
+
+    // The save holds the copy, against the level as play started it, and
+    // not the edited level.
+    const runtime::save_document save = capture(fixture);
+    const json entry = scene_entry(save);
+    CHECK(entry["level"]["path"] == core::os::path_to_utf8(level));
+    CHECK(entry["active"] == true);
+    REQUIRE(entry["nodes"].size() == 1);
+    CHECK(entry["nodes"][0]["key"] == "crate");
+    CHECK(entry["removed"] == json::array({"coins/coin#1"}));
+    CHECK(entry["spawned"].size() == 1);
+
+    // Play goes on past the save, then loads it.
+    crate.transform.set_position(core::math::vec3{8.0f, 8.0f, 8.0f});
+    fixture.frame();
+    std::string error;
+    REQUIRE_MESSAGE(fixture.saves().restore(save, &error), error);
+
+    // The level loaded as a scene of the game in the copy's place.
+    CHECK(scenes.find(core::string_id{"level (playing)"}) == nullptr);
+    runtime::scene* restored = scenes.find(core::string_id{"level"});
+    REQUIRE(restored != nullptr);
+    CHECK(restored != &edited);
+    CHECK_FALSE(scenes.is_tool_scene(*restored));
+    CHECK(&scenes.active_scene() == restored);
+    runtime::node& crate_again = child(restored->root, "crate");
+    CHECK(crate_again.transform.get_position().x == 3.0f);
+    CHECK(crate_again.get_component<save_test_counter>()->count == 42);
+    CHECK(child(restored->root, "coins").children().size() == 1);
+    CHECK(child(restored->root, "barrel").get_component<runtime::save_component>() != nullptr);
+
+    // The edited level and the tool's scene stay as they were.
+    REQUIRE(scenes.scene_count() == 4);
+    CHECK(&scenes.scene_at(1) == &edited);
+    CHECK(&scenes.scene_at(2) == &tool);
+    CHECK(&scenes.scene_at(3) == restored);
+    CHECK(scenes.is_tool_scene(edited));
+    CHECK_FALSE(scenes.is_enabled(edited));
+    runtime::node& edited_crate = child(edited.root, "crate");
+    CHECK(edited_crate.transform.get_position().x == 1.0f);
+    CHECK(edited_crate.get_component<save_test_counter>()->count == 1);
+    CHECK(child(edited.root, "coins").children().size() == 2);
+    CHECK(child(edited.root, "scenery").transform.get_position().x == 4.0f);
+    CHECK(tool.root.children().size() == 1);
+
+    // Stop as an editor does: the game's scenes go, and the edited level is
+    // the game's again.
+    scenes.unload(*restored);
+    scenes.set_tool_scene(edited, false);
+    scenes.set_tool_scene(tool, false);
+    scenes.set_enabled(edited, true);
+    scenes.set_active_scene(edited);
+    CHECK(scenes.scene_count() == 3);
+    CHECK(scenes.find(core::string_id{"level"}) == &edited);
+    CHECK(child(edited.root, "crate").transform.get_position().x == 1.0f);
+}
+
 TEST_CASE("save games: a section's data comes back with the game version it was saved with")
 {
     engine_fixture fixture;

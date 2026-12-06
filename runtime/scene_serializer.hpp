@@ -273,7 +273,8 @@ namespace runtime
      * @c "levels/forest.scene.json" loads as @c "forest" — and loaded with
      * @c load_mode::additive when @p additive is set, @c load_mode::single
      * otherwise. A scene of that name that is already loaded is unloaded
-     * first, so loading a file again replaces it. The scene remembers
+     * first, so loading a file again replaces it; a tool scene of that name
+     * stays (@c scene_manager::set_tool_scene). The scene remembers
      * @p path as its @c scene::source_path, and what the level gave the
      * nodes marked for save games (@c mark_save_baseline,
      * runtime/save_game.hpp). Not callable while the scenes are updating.

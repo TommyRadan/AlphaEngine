@@ -32,7 +32,11 @@
  *   @c gpu::overlay_renderer, which @ref tool_context::create_overlay_renderer
  *   makes and @ref tool_context::attach_overlay hands to the renderer's debug
  *   pass to record.
- * - **Play, pause and edit mode.** @ref tool_context::set_play_mode.
+ * - **Play, pause and edit mode.** @ref tool_context::set_play_mode. A
+ *   tool that plays copies of the scenes it edits makes the edited scenes,
+ *   and scenes of its own, tool scenes (@c scene_manager::set_tool_scene),
+ *   so the game's scene loads, lookups and save games pass them by and
+ *   reach the copies (runtime/save_game.hpp).
  * - **The project.** @ref tool_context::project, the project the
  *   application runs, as it resolved it (see @ref project_info), set before
  *   @ref tool::init.

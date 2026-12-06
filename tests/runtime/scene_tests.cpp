@@ -867,6 +867,58 @@ TEST_CASE("scene: a scene manager hands its services to every scene it creates")
     scenes.quit();
 }
 
+TEST_CASE("scene: a tool scene stays through a single load, out of reach of a lookup by name and the active role")
+{
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+
+    runtime::scene& edited = scenes.load(core::string_id{"level"}, runtime::load_mode::single);
+    runtime::scene& tool = scenes.load(core::string_id{"editor"}, runtime::load_mode::additive);
+    CHECK_FALSE(scenes.is_tool_scene(edited));
+    scenes.set_tool_scene(edited, true);
+    scenes.set_tool_scene(tool, true);
+    CHECK(scenes.is_tool_scene(edited));
+    CHECK(scenes.is_tool_scene(tool));
+    // Made one, the active scene stays active until a tool names another.
+    CHECK(&scenes.active_scene() == &edited);
+    // The persistent scene is always the game's.
+    scenes.set_tool_scene(scenes.persistent_scene(), true);
+    CHECK_FALSE(scenes.is_tool_scene(scenes.persistent_scene()));
+
+    CHECK(scenes.find(core::string_id{"level"}) == nullptr);
+    CHECK(scenes.find(core::string_id{"editor"}) == nullptr);
+    CHECK_FALSE(scenes.unload(core::string_id{"level"}));
+
+    // A single load of the edited scene's name makes a scene of the game
+    // beside it, and unloads only the game's scenes.
+    scenes.load(core::string_id{"copy"}, runtime::load_mode::additive);
+    runtime::scene& played = scenes.load(core::string_id{"level"}, runtime::load_mode::single);
+    CHECK(&played != &edited);
+    CHECK(scenes.find(core::string_id{"level"}) == &played);
+    CHECK(scenes.find(core::string_id{"copy"}) == nullptr);
+    CHECK(&scenes.active_scene() == &played);
+    REQUIRE(scenes.scene_count() == 4);
+    CHECK(&scenes.scene_at(1) == &edited);
+    CHECK(&scenes.scene_at(2) == &tool);
+    CHECK(&scenes.scene_at(3) == &played);
+    CHECK(scenes.name_at(1) == core::string_id{"level"});
+
+    // The active scene unloaded, its role passes over the tool scenes to the
+    // newest scene of the game: here the persistent one.
+    scenes.unload(played);
+    CHECK(&scenes.active_scene() == &scenes.persistent_scene());
+
+    scenes.set_tool_scene(edited, false);
+    CHECK_FALSE(scenes.is_tool_scene(edited));
+    CHECK(scenes.find(core::string_id{"level"}) == &edited);
+    scenes.load(core::string_id{"level"}, runtime::load_mode::single);
+    CHECK(&scenes.active_scene() == &edited);
+    CHECK(scenes.scene_count() == 3);
+
+    scenes.quit();
+}
+
 TEST_CASE("scene: a scene no engine created has no services")
 {
     rendering_engine::render_world world;
