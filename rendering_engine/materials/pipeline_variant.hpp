@@ -149,6 +149,13 @@ namespace rendering_engine
         // template that supports it appends its
         // @ref material_template_descriptor::instance_layout.
         instanced = 1u << 12,
+
+        // The standard material's KHR_materials_specular maps: the
+        // specular map's alpha scales the specular factor, the specular
+        // colour map's RGB tints the specular colour. Both read through
+        // the material's shared extension sampler (standard_material.hpp).
+        use_specular_map = 1u << 13,
+        use_specular_color_map = 1u << 14,
     };
 
     constexpr uint32_t keyword_bit(material_keyword keyword)
@@ -156,7 +163,7 @@ namespace rendering_engine
         return static_cast<uint32_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 13;
+    constexpr uint32_t material_keyword_count = 15;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -173,6 +180,8 @@ namespace rendering_engine
         material_keyword::no_fog,
         material_keyword::alpha_test,
         material_keyword::instanced,
+        material_keyword::use_specular_map,
+        material_keyword::use_specular_color_map,
     };
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
@@ -206,6 +215,10 @@ namespace rendering_engine
             return "ALPHA_TEST";
         case material_keyword::instanced:
             return "INSTANCED";
+        case material_keyword::use_specular_map:
+            return "USE_SPECULAR_MAP";
+        case material_keyword::use_specular_color_map:
+            return "USE_SPECULAR_COLOR_MAP";
         }
         return "";
     }
