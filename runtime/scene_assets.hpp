@@ -11,6 +11,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -23,6 +24,7 @@
 namespace assets
 {
     struct asset_database;
+    struct material_graph_shader;
 } // namespace assets
 
 namespace core
@@ -34,6 +36,8 @@ namespace rendering_engine
 {
     struct asset_cache;
     struct material;
+    struct material_library;
+    struct material_template;
     struct mesh_asset;
     struct renderer;
 } // namespace rendering_engine
@@ -169,4 +173,112 @@ namespace runtime
      */
     ALPHA_API const standard_material_description*
     find_material_description(const rendering_engine::material& material);
+
+    /**
+     * @brief The content path a scene file and a script name the material
+     *        graph @p reference names by: @c shaders/ and the graph's path
+     *        under it, spelled as the material library registers it
+     *        (@c rendering_engine::material_graph_path), so every spelling of
+     *        one graph names it once; empty when @p reference is no
+     *        @c .matgraph.json under the content's @c shaders/.
+     */
+    ALPHA_API std::string material_graph_reference(std::string_view reference);
+
+    /**
+     * @brief What the material graph at the content path @p reference
+     *        generates (assets/material_graph.hpp: its template's name and
+     *        declarations), read through the VFS; null, with a warning, when
+     *        @p reference names no graph (@ref material_graph_reference), its
+     *        file cannot be read or it does not generate. The result is kept
+     *        while the file holds the same text, so a scene that names one
+     *        graph on many meshes generates it once.
+     */
+    ALPHA_API std::shared_ptr<const assets::material_graph_shader> load_material_graph(std::string_view reference);
+
+    /**
+     * @brief The template of the material graph @p reference names, its
+     *        content path (@c shaders/<path>.matgraph.json) or its GUID in
+     *        @p database, which @p materials registers the first time
+     *        (@c material_library::register_graph) and hands back from then
+     *        on; null, with the reason in @p error, when @p reference names
+     *        no graph or the template does not register.
+     */
+    ALPHA_API std::shared_ptr<rendering_engine::material_template>
+    register_material_graph(rendering_engine::material_library& materials,
+                            std::string_view reference,
+                            const assets::asset_database* database,
+                            std::string& error);
+
+    /**
+     * @brief Everything that makes one instance of a material graph's
+     *        template (assets/material_graph.hpp), as data: the graph, the
+     *        shared parameter surface, and the values the instance gives the
+     *        graph's parameters, texture slots and keywords of its own.
+     *
+     * A scene file names it as the material type @c "graph": its fields are
+     * @c graph (the graph's content path, or its GUID beside it), the
+     * instance's @c alpha_test and @c tangents keywords, the render state
+     * (@c transparent, @c double_sided, @c blending, @c wireframe,
+     * @c depth_test, @c depth_write, @c fog), then one field for each
+     * declaration of the graph: a parameter as a number or a @c vec2 to
+     * @c vec4 by its width, a 2D texture slot as a texture reference, decoded
+     * in the colour space its meta names (sRGB without one), and a keyword of
+     * the graph's own as a boolean. A declaration the file leaves out is at
+     * the graph's default (a slot unbound, a keyword off). The environment's
+     * declarations, which the renderer binds, a cube slot and a declaration
+     * named like one of the type's own fields have no field.
+     */
+    struct graph_material_description
+    {
+        /** @brief The graph's content path, as @ref material_graph_reference spells it. */
+        std::string graph;
+        /** @brief What @ref graph declares (@ref load_material_graph), or null before it names a graph. */
+        std::shared_ptr<const assets::material_graph_shader> declarations;
+        rendering_engine::material_params params{};
+        /** @brief Whether the instance is cut out by its opacity (@c ALPHA_TEST); naming a graph sets the graph's. */
+        bool alpha_test{false};
+        /** @brief Whether the instance draws a mesh with tangents (@c HAS_TANGENTS), as a graph's instances start. */
+        bool tangents{true};
+        /** @brief The parameters given a value, by name, in their leading components. */
+        std::map<std::string, core::math::vec4, std::less<>> parameters;
+        /** @brief The texture slots given a texture, by name: its VFS path. */
+        std::map<std::string, std::string, std::less<>> textures;
+        /** @brief The graph's own keywords given a value, by name. */
+        std::map<std::string, bool, std::less<>> keywords;
+    };
+
+    /**
+     * @brief Points @p description at the material graph @p reference names
+     *        (its content path; @ref material_graph_reference), with what the
+     *        graph declares and its @c alpha_test; false, leaving
+     *        @p description as it was, when the graph does not load
+     *        (@ref load_material_graph).
+     */
+    ALPHA_API bool set_material_graph(graph_material_description& description, std::string_view reference);
+
+    /**
+     * @brief The instance of a material graph's template @p description
+     *        describes, as @ref acquire_standard_material gives a standard
+     *        material: a live one made from an identical description is
+     *        shared, otherwise @p renderer's material library makes one,
+     *        registering the graph's template the first time
+     *        (@ref register_material_graph). Its textures are the shared
+     *        ones @p cache loads, in the colour space each texture's meta in
+     *        @p database names (sRGB without one); with no cache they are
+     *        left unbound, with a warning. Null, with a warning, when the
+     *        graph's template does not register.
+     */
+    ALPHA_API std::shared_ptr<rendering_engine::material>
+    acquire_graph_material(rendering_engine::renderer& renderer,
+                           const graph_material_description& description,
+                           rendering_engine::asset_cache* cache = nullptr,
+                           const assets::asset_database* database = nullptr);
+
+    /**
+     * @brief The description @p material was built from by
+     *        @ref acquire_graph_material, or @c nullptr for a material made
+     *        any other way.
+     */
+    ALPHA_API const graph_material_description*
+    find_graph_material_description(const rendering_engine::material& material);
 } // namespace runtime
