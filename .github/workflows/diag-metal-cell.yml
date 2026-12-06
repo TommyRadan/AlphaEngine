@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# A diagnostic run, not part of CI: builds AlphaSamples' streamed world
+# sample against this engine commit on an arm64 macOS runner, runs it on
+# the Metal backend with and without Metal's validation, and uploads each
+# run's CPU profiler trace and statistics, with a summary of the zones in
+# the job log.
+name: diag-metal-cell
+
+on:
+  push:
+    branches: [diag/metal-cell-trace]
+
+jobs:
+  trace:
+    runs-on: macos-15
+    env:
+      VULKAN_SDK_VERSION: "1.3.296.0"
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - name: Checkout the samples
+        uses: actions/checkout@v4
+        with:
+          repository: TommyRadan/AlphaSamples
+          ref: feat/streamed-world-sample
+
+      - name: Checkout the engine under test
+        uses: actions/checkout@v4
+        with:
+          path: alpha
+
+      - name: Install Ninja
+        run: brew install ninja
+
+      - name: Install Vulkan SDK
+        run: |
+          set -euo pipefail
+          url="https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/mac/vulkansdk-macos-${VULKAN_SDK_VERSION}.zip"
+          curl --fail --location --retry 4 --retry-all-errors --retry-delay 2 --output "${RUNNER_TEMP}/vulkansdk.zip" "${url}"
+          unzip -q "${RUNNER_TEMP}/vulkansdk.zip" -d "${RUNNER_TEMP}/vulkansdk-installer"
+          app=$(find "${RUNNER_TEMP}/vulkansdk-installer" -maxdepth 1 -name 'InstallVulkan*.app' | head -1)
+          root="${HOME}/VulkanSDK/${VULKAN_SDK_VERSION}"
+          "${app}/Contents/MacOS/$(basename "${app}" .app)" \
+            --root "${root}" --accept-licenses --default-answer --confirm-command install copy_only=1
+          sdk="${root}/macOS"
+          echo "VULKAN_SDK=${sdk}" >> "${GITHUB_ENV}"
+          echo "${sdk}/bin" >> "${GITHUB_PATH}"
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+
+      - name: Build the runner
+        run: cmake --build build --target AlphaSamples
+
+      - name: Run the streamed world on Metal
+        run: |
+          set -uo pipefail
+          sysctl -n hw.ncpu machdep.cpu.brand_string || true
+          mkdir -p out
+          run() {
+            name=$1; shift
+            env "$@" ./Binaries/AlphaSamples --backend metal --project projects/streamed_world \
+              --width 640 --height 360 --frames 120 \
+              --trace-out "out/${name}.trace.json" --stats-out "out/${name}.stats.jsonl" \
+              > "out/${name}.log" 2>&1
+            echo "== ${name}: exit $?"
+            grep -E "streamed world|world:" "out/${name}.log" | head -40
+          }
+          run validation MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog MTL_SHADER_VALIDATION=1
+          run api-validation MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog
+          run plain ALPHAENGINE_DIAG=1
+
+      - name: Summarise the zones
+        if: always()
+        run: |
+          for trace in out/*.trace.json; do
+            echo "== ${trace}"
+            python3 - "${trace}" <<'PY'
+          import json, sys, collections
+          events = json.load(open(sys.argv[1]))
+          events = events.get("traceEvents", events) if isinstance(events, dict) else events
+          zones = collections.defaultdict(list)
+          for event in events:
+              if event.get("ph") == "X":
+                  zones[(event.get("tid"), event["name"])].append(event.get("dur", 0) / 1000.0)
+          rows = sorted(zones.items(), key=lambda item: -sum(item[1]))
+          print("%-6s %-44s %7s %10s %9s %9s" % ("tid", "zone", "count", "total ms", "mean ms", "max ms"))
+          for (tid, name), durations in rows[:45]:
+              print("%-6s %-44s %7d %10.2f %9.3f %9.3f" % (tid, name[:44], len(durations), sum(durations),
+                                                          sum(durations) / len(durations), max(durations)))
+          PY
+          done
+
+      - name: Upload the traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-cell-traces
+          path: out/
+          retention-days: 14
