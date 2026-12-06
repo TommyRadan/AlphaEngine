@@ -54,7 +54,9 @@ namespace rendering_engine
 
     // Places @p out by @p world, a light's world matrix: a point or spot
     // light at its translation, a directional or spot light travelling
-    // along its forward (+X) axis in the engine convention (core/math/math.hpp).
+    // along its forward (+X) axis in the engine convention (core/math/math.hpp),
+    // and a rect centred on its translation, facing along its forward axis,
+    // with its width along its +Y axis made square to the forward one.
     // An axis the matrix's scale collapses to zero carries no direction, so
     // @p out keeps the direction it already has rather than taking a NaN. An
     // ambient light has no spatial term and is left untouched.

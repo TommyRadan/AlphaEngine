@@ -16,6 +16,9 @@ target_sources(alpha_render PRIVATE
     light_clusters.hpp
     light_selection.cpp
     light_selection.hpp
+    ltc.cpp
+    ltc.hpp
+    ltc_tables.hpp
     packed_lights.cpp
     packed_lights.hpp
     point_light.cpp
@@ -26,6 +29,10 @@ target_sources(alpha_render PRIVATE
     reflection_probe_atlas.hpp
     reflection_probes.cpp
     reflection_probes.hpp
+    rect_light.cpp
+    rect_light.hpp
+    shading_tables.cpp
+    shading_tables.hpp
     spot_light.cpp
     spot_light.hpp
 )

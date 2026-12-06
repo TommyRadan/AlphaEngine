@@ -5,6 +5,7 @@
 
 #include <rendering_engine/lighting/directional_light.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
+#include <rendering_engine/lighting/rect_light.hpp>
 #include <rendering_engine/lighting/spot_light.hpp>
 
 namespace
@@ -66,13 +67,25 @@ void rendering_engine::copy_light_settings(const light& settings, light_proxy& o
         out.cast_shadow = spot.cast_shadow;
         break;
     }
+    case light_type::rect:
+    {
+        const auto& rect = static_cast<const rect_light&>(settings);
+        out.range = rect.range;
+        out.width = rect.width;
+        out.height = rect.height;
+        out.two_sided = rect.two_sided;
+        out.cast_shadow = false;
+        break;
+    }
     }
 }
 
 void rendering_engine::place_light(const core::math::mat4& world, light_proxy& out)
 {
-    const bool positioned = out.type == light_type::point || out.type == light_type::spot;
-    const bool directed = out.type == light_type::directional || out.type == light_type::spot;
+    const bool positioned =
+        out.type == light_type::point || out.type == light_type::spot || out.type == light_type::rect;
+    const bool directed =
+        out.type == light_type::directional || out.type == light_type::spot || out.type == light_type::rect;
     if (positioned)
     {
         // Column 3 of the world matrix is the world translation.
@@ -87,6 +100,19 @@ void rendering_engine::place_light(const core::math::mat4& world, light_proxy& o
         if (forward_length > degenerate_length)
         {
             out.direction = forward / forward_length;
+        }
+    }
+    if (out.type == light_type::rect)
+    {
+        // Column 1 is the world +Y axis, the rectangle's width, made square
+        // to its forward axis so a sheared node still gives a rectangle.
+        const core::math::vec3 side{world.m[4], world.m[5], world.m[6]};
+        const core::math::vec3 forward = core::math::normalize(out.direction);
+        const core::math::vec3 across = side - forward * core::math::dot(side, forward);
+        const float across_length = core::math::length(across);
+        if (across_length > degenerate_length)
+        {
+            out.tangent = across / across_length;
         }
     }
 }

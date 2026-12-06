@@ -39,6 +39,16 @@ namespace rendering_engine
                 slot.cone[0] = std::cos(outer);
                 slot.cone[1] = std::cos(inner);
             }
+            else if (l.type == light_type::rect)
+            {
+                // The rectangle's half-extent axes, so the shader has its
+                // corners; it emits along cross(width axis, height axis).
+                const core::math::vec3 forward = core::math::normalize(l.direction);
+                const core::math::vec3 across = core::math::normalize(l.tangent);
+                const core::math::vec3 up = core::math::cross(forward, across);
+                write_vec3(slot.direction, across * (0.5f * l.width), l.two_sided ? 1.0f : 0.0f);
+                write_vec3(slot.cone, up * (0.5f * l.height), 0.0f);
+            }
             return slot;
         }
     } // namespace
@@ -57,7 +67,7 @@ namespace rendering_engine
         }
 
         local.clear();
-        local.reserve(lights.point.size() + lights.spot.size());
+        local.reserve(lights.point.size() + lights.spot.size() + lights.rect.size());
         for (const light_proxy* l : lights.point)
         {
             local.push_back(pack_local(*l));
@@ -66,10 +76,15 @@ namespace rendering_engine
         {
             local.push_back(pack_local(*l));
         }
+        for (const light_proxy* l : lights.rect)
+        {
+            local.push_back(pack_local(*l));
+        }
 
         out.directional_count = static_cast<int32_t>(directional_count);
         out.point_count = static_cast<int32_t>(lights.point.size());
         out.spot_count = static_cast<int32_t>(lights.spot.size());
+        out.rect_count = static_cast<int32_t>(lights.rect.size());
     }
 
     void set_shadow_tiles(std::span<const local_shadow_light> shadows, std::span<gpu_local_light> local) noexcept

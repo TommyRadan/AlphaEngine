@@ -5,7 +5,7 @@
  * @file packed_lights.hpp
  * @brief The GPU layouts of a view's lights: a small uniform block for the
  *        ambient term, the counts and the directional lights, and a storage
- *        buffer of local (point and spot) lights.
+ *        buffer of local (point, spot and rect) lights.
  */
 
 #pragma once
@@ -30,10 +30,13 @@ namespace rendering_engine
     };
 
     // std430 mirror of one entry of the local-light storage buffer (80
-    // bytes), shared by point and spot lights. A point light leaves
+    // bytes), shared by point, spot and rect lights. A point light leaves
     // @c direction and @c cone zero. The cone term (x cos(outer angle),
     // y cos(inner angle)) is evaluated in the shared lighting include so
-    // every consumer applies it the same way.
+    // every consumer applies it the same way. A rect light carries its
+    // centre in @c position, its half-width axis in @c direction (w 1 for
+    // two-sided), its half-height axis in @c cone xyz and its range in
+    // @c attenuation x; it has no shadow tile.
     struct gpu_local_light
     {
         float position[4];    // xyz world position, w the first shadow tile (-1 for none)
@@ -72,13 +75,14 @@ namespace rendering_engine
     //   layout(set = 0, binding = BINDING_LIGHTS, std140) uniform Lights
     //   {
     //       vec4 ambient;                                // rgb sum, a unused
-    //       ivec4 counts;                                // x directional, y point, z spot
+    //       ivec4 counts;                                // x directional, y point, z spot, w rect
     //       DirectionalLight directional[MAX_DIRECTIONAL];
     //   } u_lights;
     //
-    // The point and spot lights live in the local-light storage buffer
-    // (binding @c shader_bindings::local_lights), the points first and then
-    // the spots: point i is entry i, spot i is entry counts.y + i.
+    // The point, spot and rect lights live in the local-light storage
+    // buffer (binding @c shader_bindings::local_lights), the points first,
+    // then the spots, then the rects: point i is entry i, spot i is entry
+    // counts.y + i and rect i entry counts.y + counts.z + i.
     struct gpu_lights
     {
         float ambient[4];
@@ -86,16 +90,16 @@ namespace rendering_engine
         int32_t directional_count;
         int32_t point_count;
         int32_t spot_count;
-        int32_t pad0;
+        int32_t rect_count;
 
         gpu_directional_light directional[max_directional_lights];
     };
 
     // Packs @p lights into @p out (fully overwritten) and @p local (resized
     // to the view's local light count): the ambient sum, the directional
-    // lights and the counts into the block, the point lights and then the
-    // spot lights, each in the selection's order, into the local entries,
-    // none of them with a shadow tile.
+    // lights and the counts into the block, the point lights, the spot
+    // lights and then the rect lights, each in the selection's order, into
+    // the local entries, none of them with a shadow tile.
     ALPHA_API void pack_lights(const view_lights& lights, gpu_lights& out, std::vector<gpu_local_light>& local);
 
     // Gives each of @p shadows' lights in @p local its first shadow tile;

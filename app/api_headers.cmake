@@ -122,6 +122,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/lighting/light_selection.hpp
     rendering_engine/lighting/packed_lights.hpp
     rendering_engine/lighting/point_light.hpp
+    rendering_engine/lighting/rect_light.hpp
     rendering_engine/lighting/spot_light.hpp
     rendering_engine/material_library.hpp
     rendering_engine/materials/basic_material.hpp
