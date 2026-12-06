@@ -349,11 +349,11 @@ namespace rendering_engine::gpu::backend::metal
             return false;
         }
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
-        MTL::Buffer* const staging = staging_buffer(source, total);
-        if (staging != nullptr)
+        const staging_slice staging = staging_buffer(source, total);
+        if (staging.buffer != nullptr)
         {
-            transfer_encoder()->copyFromBuffer(staging,
-                                               0,
+            transfer_encoder()->copyFromBuffer(staging.buffer,
+                                               staging.offset,
                                                row_bytes,
                                                image_bytes,
                                                MTL::Size::Make(width, height, depth),
@@ -363,7 +363,7 @@ namespace rendering_engine::gpu::backend::metal
                                                MTL::Origin::Make(x, y, z));
         }
         pool->release();
-        return staging != nullptr;
+        return staging.buffer != nullptr;
     }
 
     void mtl_device::write_texture(texture texture_handle, const void* data, size_t size)
