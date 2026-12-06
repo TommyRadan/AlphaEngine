@@ -435,6 +435,18 @@ namespace rendering_engine
         // lighting environment) can be broadcast to all of them.
         const std::vector<material*>& instances() const;
 
+        // The lit materials' look-up tables (lighting/shading_tables.hpp),
+        // which a lit template's instances bind where the split-sum BRDF
+        // table goes, environment or not; set by the material library.
+        gpu::texture shading_tables() const noexcept
+        {
+            return m_shading_tables;
+        }
+        void set_shading_tables(gpu::texture tables) noexcept
+        {
+            m_shading_tables = tables;
+        }
+
     private:
         friend struct material;
         void register_instance(material* instance);
@@ -495,5 +507,6 @@ namespace rendering_engine
         std::unordered_map<uint32_t, shader_set> m_shaders;
         std::unordered_map<uint64_t, gpu::pipeline> m_pipelines;
         std::vector<material*> m_instances;
+        gpu::texture m_shading_tables{};
     };
 } // namespace rendering_engine

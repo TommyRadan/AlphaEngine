@@ -16,6 +16,7 @@
 #include <rendering_engine/gpu/shader_library.hpp>
 #include <rendering_engine/gpu/shader_library_generators.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/lighting/shading_tables.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
 #include <rendering_engine/materials/instanced_material.hpp>
@@ -56,7 +57,9 @@ void rendering_engine::material_library::init(gpu::device& device,
     m_instanced_material =
         std::make_unique<instanced_material>(instanced_material::create_template(device, scene_frame_layout));
     m_phong_material = std::make_unique<phong_material>(phong_material::create_template(device, scene_frame_layout));
+    m_shading_tables = std::make_unique<shading_tables>(device);
     m_standard_template = standard_material::create_template(device, scene_frame_layout);
+    m_standard_template->set_shading_tables(m_shading_tables->texture());
     m_standard_material = std::make_unique<standard_material>(m_standard_template);
     m_point_cloud_material =
         std::make_unique<point_cloud_material>(point_cloud_material::create_template(device, scene_frame_layout));
@@ -127,6 +130,7 @@ void rendering_engine::material_library::quit()
     m_templates.clear();
     m_line_template.reset();
     m_standard_template.reset();
+    m_shading_tables.reset();
     m_environment = nullptr;
     m_device = nullptr;
 }
@@ -340,7 +344,7 @@ void rendering_engine::material_library::apply_graph_edits()
 }
 
 void rendering_engine::material_library::apply_graph_environment(material& instance,
-                                                                 const environment_probe* environment)
+                                                                 const environment_probe* environment) const
 {
     namespace names = assets::material_graph_environment;
     // x says whether an environment is bound; y, its intensity, is the
@@ -352,13 +356,17 @@ void rendering_engine::material_library::apply_graph_environment(material& insta
     {
         (void)instance.set_texture(names::irradiance, environment->irradiance());
         (void)instance.set_texture(names::prefiltered, environment->prefiltered());
-        (void)instance.set_texture(names::brdf_table, environment->brdf_lut());
     }
     else
     {
         (void)instance.clear_texture(names::irradiance);
         (void)instance.clear_texture(names::prefiltered);
-        (void)instance.clear_texture(names::brdf_table);
+    }
+    // The shading tables hold the BRDF table and the rect lights' LTC
+    // tables, so they are bound with or without an environment.
+    if (m_shading_tables != nullptr)
+    {
+        (void)instance.set_texture(names::brdf_table, m_shading_tables->texture());
     }
 }
 
@@ -393,7 +401,7 @@ rendering_engine::material_library::create_material(std::string_view template_na
     {
         static_cast<standard_material*>(instance.get())->set_environment(*m_environment);
     }
-    if (!found->second.graph.empty() && m_environment != nullptr)
+    if (!found->second.graph.empty())
     {
         apply_graph_environment(*instance, m_environment);
     }
