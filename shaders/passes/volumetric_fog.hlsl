@@ -22,7 +22,8 @@
 //     by one hardware-compared tap of the cascade covering the step, so
 //     the caster's occluders cut light shafts out of the medium;
 //   - the first few point and spot lights, with the lit materials'
-//     range / cone attenuation and one tap of their shadow maps.
+//     range / cone attenuation and one tap of their shadow maps, and the
+//     first few rect lights, each as a point at its centre.
 // Each step integrates that light over its segment in closed form
 // (Hillaire 2015, "Physically Based and Unified Volumetric Rendering in
 // Frostbite"), so thick fog stays energy conserving at a coarse step.
@@ -62,10 +63,11 @@ struct VolumetricFog
 [[vk::binding(BINDING_VOLUMETRIC_FOG_DEPTH + BINDING_SAMPLER_OFFSET, 1)]] SamplerState sceneDepth_sampler;
 
 // Bounds that keep a pixel's cost fixed however many lights the scene
-// has: only the first few point and spot lights scatter into the fog.
+// has: only the first few point, spot and rect lights scatter into the fog.
 // Every directional light does (the block holds at most four).
 static const int FOG_MAX_POINT_LIGHTS = 4;
 static const int FOG_MAX_SPOT_LIGHTS = 4;
+static const int FOG_MAX_RECT_LIGHTS = 4;
 static const int FOG_MAX_STEPS = 128;
 
 // Interleaved gradient noise (Jimenez 2014) in [0, 1): neighbouring
@@ -221,6 +223,29 @@ float3 in_scattered_light(float3 p, float3 rayDir, float g)
         }
         float phase = henyey_greenstein(dot(L, rayDir), g);
         light += source.color.rgb * atten * phase * volume_spot_shadow(p, source);
+    }
+
+    // A rect light scatters as a point at its centre giving its full
+    // power: its radiance times its area, seen at the angle to its face,
+    // over the squared distance, windowed by its range. It casts no shadow.
+    int rectCount = min(u_lights.counts.w, FOG_MAX_RECT_LIGHTS);
+    for (int i = 0; i < rectCount; ++i)
+    {
+        LocalLight source = rect_light(i);
+        float3 toLight = source.position.xyz - p;
+        float dist = length(toLight);
+        float window = range_window(dist, source.attenuation.x);
+        if (window <= 0.0)
+        {
+            continue;
+        }
+        float3 L = toLight / max(dist, 0.0001);
+        float3 face = cross(source.direction.xyz, source.cone.xyz);
+        float area = 4.0 * length(face);
+        float facing = dot(-L, face / max(area * 0.25, 1e-12));
+        facing = source.direction.w > 0.5 ? abs(facing) : max(facing, 0.0);
+        float phase = henyey_greenstein(dot(L, rayDir), g);
+        light += source.color.rgb * (area * facing / max(dist * dist, 1e-4)) * window * phase;
     }
 
     return light;

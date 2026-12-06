@@ -156,4 +156,18 @@ GAME_MODULE(consumer_native)
     runtime::node& sun = scene.create_node("sun");
     sun.look_at(sun.world_position() + core::math::vec3{1.0f, -0.4f, -0.6f});
     sun.add_component(runtime::light_component{std::move(sun_light)});
+
+    // A warm rectangle light above and in front of the sphere, facing it,
+    // so the smoke runs draw a rect light through the phong material, the
+    // standard material and the material graphs alike.
+    auto panel_light = rendering_engine::rect_light::create();
+    panel_light->color = core::math::vec3{1.0f, 0.85f, 0.6f};
+    panel_light->intensity = 2.0f;
+    panel_light->width = 1.5f;
+    panel_light->height = 0.75f;
+    panel_light->range = 8.0f;
+    runtime::node& panel = scene.create_node("panel_light");
+    panel.transform.set_position(core::math::vec3{-1.5f, 0.0f, 1.5f});
+    panel.look_at(core::math::vec3{0.0f, 0.0f, 0.0f});
+    panel.add_component(runtime::light_component{std::move(panel_light)});
 }

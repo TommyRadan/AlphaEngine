@@ -20,20 +20,24 @@ struct DirectionalLight
     float4 color;     // rgb radiance * intensity, a unused
 };
 
-// One point or spot light. A point light leaves direction and cone zero.
+// One point, spot or rect light. A point light leaves direction and cone
+// zero. A rect light holds its centre in position, its half-width axis in
+// direction xyz (w 1 when it emits from both faces), its half-height axis
+// in cone xyz and its range in attenuation x; it emits along
+// cross(direction.xyz, cone.xyz).
 struct LocalLight
 {
-    float4 position;    // xyz world, w unused
-    float4 direction;   // xyz normalized, from the light toward the scene (spot), w unused
+    float4 position;    // xyz world, w the first shadow tile (-1 for none)
+    float4 direction;   // xyz normalized, from the light toward the scene (spot); half-width axis (rect)
     float4 color;       // rgb radiance * intensity, a unused
     float4 attenuation; // x range, y constant, z linear, w quadratic
-    float4 cone;        // x cos(outer angle), y cos(inner angle) (spot), zw unused
+    float4 cone;        // x cos(outer angle), y cos(inner angle) (spot); xyz half-height axis (rect)
 };
 
 struct Lights
 {
     float4 ambient;
-    int4 counts; // x directional, y point, z spot
+    int4 counts; // x directional, y point, z spot, w rect
     DirectionalLight directional[MAX_DIRECTIONAL];
 };
 
@@ -51,6 +55,12 @@ LocalLight point_light(int i)
 LocalLight spot_light(int i)
 {
     return local_lights[u_lights.counts.y + i];
+}
+
+// Rect light i, 0 <= i < u_lights.counts.w; the rects follow the spots.
+LocalLight rect_light(int i)
+{
+    return local_lights[u_lights.counts.y + u_lights.counts.z + i];
 }
 
 // The window that takes a light of range `range` smoothly to zero at that
