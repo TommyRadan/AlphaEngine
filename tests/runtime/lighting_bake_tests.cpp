@@ -3,10 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -21,11 +24,14 @@
 #include <core/vfs/vfs.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/lighting_bake.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_serializer.hpp>
 #include <runtime/staged_files.hpp>
+#include <tests/support/material_fixture.hpp>
+#include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -481,4 +487,185 @@ TEST_CASE("lighting bake: a job does not start without what a bake needs, and sa
     CHECK_FALSE(runtime::bake_lighting(scene, options, bake_error).has_value());
     CHECK_FALSE(job_error.empty());
     CHECK(job_error == bake_error);
+}
+
+namespace
+{
+    // A scene of two irradiance volumes in a content root of its own, on a
+    // null device that runs compute: a bake traces their probes through
+    // nothing, every result zero, which is enough to run a job's steps.
+    struct volume_bake
+    {
+        volume_bake()
+        {
+            device.set_runs_compute(true);
+            database.scan();
+            services.gpu = &device;
+            services.asset_database = &database;
+            scene.set_services(&services);
+            for (const char* name : {"hall", "porch"})
+            {
+                runtime::node& owner = scene.create_node(core::string_id{name});
+                runtime::irradiance_volume_component volume;
+                volume.set_size(core::math::vec3{2.0f, 2.0f, 2.0f});
+                volume.set_spacing(1.0f);
+                owner.add_component(std::move(volume));
+            }
+            options.name = "volumes";
+            options.sky = core::math::vec3{0.0f, 0.0f, 0.0f};
+            options.trace.samples = 16;
+            options.trace.samples_per_pass = 8;
+        }
+
+        // The baked files the bakes wrote under the content root (not their metas, whose GUIDs are new each
+        // time), by name.
+        std::vector<std::string> written() const
+        {
+            std::vector<std::string> files;
+            std::error_code ignored;
+            for (const auto& entry : std::filesystem::directory_iterator{content.root() / "lightmaps", ignored})
+            {
+                if (entry.path().extension() == ".ktx2")
+                {
+                    files.push_back(entry.path().filename().string());
+                }
+            }
+            std::sort(files.begin(), files.end());
+            return files;
+        }
+
+        // The volumes holding a baked volume.
+        std::size_t baked()
+        {
+            std::size_t count = 0;
+            scene.each<runtime::irradiance_volume_component>(
+                [&count](runtime::node&, const runtime::irradiance_volume_component& volume)
+                {
+                    if (volume.baked() != nullptr)
+                    {
+                        ++count;
+                    }
+                });
+            return count;
+        }
+
+        tests::null_device device;
+        tests::mounted_content content;
+        assets::asset_database database{content.root()};
+        runtime::engine_services services;
+        runtime::scene scene;
+        runtime::lighting_bake_options options;
+    };
+} // namespace
+
+TEST_CASE("lighting bake: a job stepped with no budget runs one dispatch a step and bakes what bake_lighting bakes")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::warn};
+    std::vector<std::vector<std::byte>> whole;
+    {
+        volume_bake bake;
+        std::string error;
+        const std::optional<runtime::lighting_bake_result> result =
+            runtime::bake_lighting(bake.scene, bake.options, error);
+        REQUIRE_MESSAGE(result.has_value(), error);
+        CHECK(result->volumes.size() == 2);
+        CHECK(bake.device.pipeline_errors().empty());
+        for (const std::string& file : bake.written())
+        {
+            whole.push_back(bytes_of(tests::read_file(bake.content.root() / "lightmaps" / file)));
+        }
+    }
+
+    volume_bake bake;
+    std::string error;
+    const std::unique_ptr<runtime::lighting_bake_job> job =
+        runtime::lighting_bake_job::start(bake.scene, bake.options, error);
+    REQUIRE_MESSAGE(job != nullptr, error);
+    CHECK(job->state() == runtime::lighting_bake_job::status::running);
+    std::size_t steps = 0;
+    float fraction = job->fraction();
+    while (job->state() == runtime::lighting_bake_job::status::running)
+    {
+        const std::size_t submits = bake.device.submit_count();
+        const runtime::lighting_bake_job::status state = job->step(std::chrono::steady_clock::duration::zero());
+        ++steps;
+        REQUIRE(steps < 10000);
+        if (state == runtime::lighting_bake_job::status::running)
+        {
+            // Every step but the last moves the trace on by one dispatch.
+            CHECK(bake.device.submit_count() == submits + 1);
+            CHECK(job->fraction() >= fraction);
+            fraction = job->fraction();
+        }
+    }
+    REQUIRE_MESSAGE(job->state() == runtime::lighting_bake_job::status::finished, job->error());
+    CHECK(steps == bake.device.submit_count() + 1);
+    CHECK(job->fraction() == 1.0f);
+    REQUIRE(job->result().has_value());
+    CHECK(job->result()->volumes.size() == 2);
+    CHECK(bake.baked() == 2);
+    CHECK(bake.device.pipeline_errors().empty());
+
+    const std::vector<std::string> files = bake.written();
+    REQUIRE(files.size() == whole.size());
+    for (std::size_t i = 0; i < files.size(); ++i)
+    {
+        CHECK(bytes_of(tests::read_file(bake.content.root() / "lightmaps" / files[i])) == whole[i]);
+    }
+}
+
+TEST_CASE("lighting bake: a cancelled job writes nothing, assigns nothing and lets go of its GPU resources at once")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::warn};
+    volume_bake bake;
+    const std::size_t textures = bake.device.texture_count();
+    const std::size_t pipelines = bake.device.pipeline_count();
+    std::string error;
+    const std::unique_ptr<runtime::lighting_bake_job> job =
+        runtime::lighting_bake_job::start(bake.scene, bake.options, error);
+    REQUIRE_MESSAGE(job != nullptr, error);
+    REQUIRE(job->step(std::chrono::steady_clock::duration::zero()) == runtime::lighting_bake_job::status::running);
+    CHECK(job->fraction() > 0.0f);
+    CHECK(bake.device.texture_count() > textures);
+    CHECK(bake.device.pipeline_count() > pipelines);
+
+    job->cancel();
+    CHECK(job->state() == runtime::lighting_bake_job::status::failed);
+    CHECK(job->error() == "the bake was stopped");
+    CHECK(bake.device.texture_count() == textures);
+    CHECK(bake.device.pipeline_count() == pipelines);
+    // Stepping a cancelled job does nothing.
+    const std::size_t submits = bake.device.submit_count();
+    CHECK(job->step(std::chrono::hours{1}) == runtime::lighting_bake_job::status::failed);
+    CHECK(bake.device.submit_count() == submits);
+    CHECK_FALSE(job->result().has_value());
+    CHECK(bake.written().empty());
+    CHECK(bake.baked() == 0);
+}
+
+TEST_CASE("lighting bake: a node destroyed between a job's steps fails it, with nothing written or assigned")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    volume_bake bake;
+    std::string error;
+    const std::unique_ptr<runtime::lighting_bake_job> job =
+        runtime::lighting_bake_job::start(bake.scene, bake.options, error);
+    REQUIRE_MESSAGE(job != nullptr, error);
+    REQUIRE(job->step(std::chrono::steady_clock::duration::zero()) == runtime::lighting_bake_job::status::running);
+    runtime::node* porch = bake.scene.find(core::string_id{"porch"});
+    REQUIRE(porch != nullptr);
+    bake.scene.destroy_node(*porch);
+    bake.scene.apply_deferred();
+    REQUIRE(bake.scene.find(core::string_id{"porch"}) == nullptr);
+
+    std::size_t steps = 0;
+    while (job->step(std::chrono::hours{1}) == runtime::lighting_bake_job::status::running)
+    {
+        REQUIRE(++steps < 10000);
+    }
+    CHECK(job->state() == runtime::lighting_bake_job::status::failed);
+    CHECK(job->error().find("destroyed") != std::string::npos);
+    CHECK_FALSE(job->result().has_value());
+    CHECK(bake.written().empty());
+    CHECK(bake.baked() == 0);
 }

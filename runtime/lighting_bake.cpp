@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -42,6 +43,7 @@
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
@@ -589,7 +591,6 @@ namespace runtime
         std::optional<std::vector<math::vec3>> light{std::in_place};
         std::vector<math::vec3> probe_light;
         std::vector<math::vec3> probe_distances;
-        bool cancelled{false};
         status state{status::running};
         float fraction{0.0f};
         std::optional<lighting_bake_result> result;
@@ -1198,6 +1199,9 @@ namespace runtime
     std::unique_ptr<lighting_bake_job>
     lighting_bake_job::start(scene& scene, const lighting_bake_options& options, std::string& error)
     {
+        assert((scene.services() == nullptr || scene.services()->renderer == nullptr ||
+                !scene.services()->renderer->in_frame()) &&
+               "lighting_bake_job::start must not run while the renderer records a frame");
         std::unique_ptr<lighting_bake_job> job{new lighting_bake_job{scene, options}};
         if (!job->prepare(error))
         {
@@ -1218,7 +1222,18 @@ namespace runtime
 
     void lighting_bake_job::cancel() noexcept
     {
-        m_impl->cancelled = true;
+        impl& job = *m_impl;
+        if (job.state != status::running)
+        {
+            return;
+        }
+        // The trace's buffers and the baker's pipelines go now, not at the
+        // next step, so a tool that starts and cancels many bakes holds none
+        // of them; the device frees them once no frame can still read them.
+        job.running.reset();
+        job.baker.reset();
+        job.error = "the bake was stopped";
+        job.state = status::failed;
     }
 
     const std::optional<lighting_bake_result>& lighting_bake_job::result() const noexcept
@@ -1238,6 +1253,8 @@ namespace runtime
         {
             return job.state;
         }
+        assert((job.services->renderer == nullptr || !job.services->renderer->in_frame()) &&
+               "lighting_bake_job::step must not run while the renderer records a frame");
         const auto fail = [&job](std::string reason)
         {
             job.error = std::move(reason);
@@ -1250,13 +1267,12 @@ namespace runtime
         const std::array<const std::vector<assets::lightmap_texel>*, 3> phase_texels{
             &job.texels, &job.probe_texels, &job.probe_texels};
         const std::array<float, 4> phase_start{0.0f, job.lightmap_share, job.lightmap_share + job.light_share, 1.0f};
+        // A step runs at least one dispatch, whatever its budget, so every
+        // step but the last, which writes, moves the trace on.
         const auto deadline = std::chrono::steady_clock::now() + budget;
+        bool dispatched = false;
         do
         {
-            if (job.cancelled)
-            {
-                return fail("the bake was stopped");
-            }
             if (job.phase == phase_texels.size())
             {
                 std::string reason;
@@ -1298,6 +1314,7 @@ namespace runtime
                 {
                     return fail(std::move(reason));
                 }
+                dispatched = true;
                 job.fraction = phase_start[job.phase] +
                                (phase_start[job.phase + 1] - phase_start[job.phase]) * job.running->fraction();
                 if (job.progress && !job.progress(job.fraction))
@@ -1325,7 +1342,7 @@ namespace runtime
                 job.probe_distances = std::move(*traced);
             }
             ++job.phase;
-        } while (std::chrono::steady_clock::now() < deadline);
+        } while (!dispatched || std::chrono::steady_clock::now() < deadline);
         return job.state;
     }
 
