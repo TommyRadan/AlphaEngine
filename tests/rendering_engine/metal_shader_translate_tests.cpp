@@ -23,7 +23,7 @@ namespace
 };
 [[vk::binding(0, 0)]] ConstantBuffer<frame_block> u_frame;
 [[vk::binding(2, 1)]] Texture2D albedo;
-[[vk::binding(34, 1)]] SamplerState albedo_sampler;
+[[vk::binding(66, 1)]] SamplerState albedo_sampler;
 struct push_block
 {
     float4 scale;
