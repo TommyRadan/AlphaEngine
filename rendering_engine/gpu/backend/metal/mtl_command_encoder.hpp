@@ -29,6 +29,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -215,7 +216,7 @@ namespace rendering_engine::gpu::backend::metal
         // length of the push constants bound.
         struct stage_bindings
         {
-            std::array<MTL::Buffer*, max_bind_groups> groups{};
+            std::array<const std::byte*, max_bind_groups> groups{};
             uint64_t offsets_version{0};
             uint64_t push_version{0};
             uint32_t push_extent{0};
@@ -282,7 +283,7 @@ namespace rendering_engine::gpu::backend::metal
         std::array<uint32_t, dynamic_offset_count> m_offsets{};
         uint64_t m_offsets_version{1};
         // What the encoder has bound: as for a render stage.
-        std::array<MTL::Buffer*, max_bind_groups> m_bound_groups{};
+        std::array<const std::byte*, max_bind_groups> m_bound_groups{};
         uint64_t m_bound_offsets_version{0};
         bool m_bound_push{false};
         std::unordered_map<MTL::Resource*, MTL::ResourceUsage> m_resident;
