@@ -273,7 +273,13 @@ jobs:
           cmake --build build
           cmake --build build --target alpha_tests
 
+      # The slowest passing run, under the sanitizers, takes about a minute and
+      # a half, so a hang fails the step in minutes; the last [case] line of its
+      # log names the case.
       - name: Unit tests
+        timeout-minutes: 10
+        env:
+          ALPHAENGINE_TESTS_TRACE_CASES: 1
         run: ./Binaries/alpha_tests
 
       - name: Verify output
@@ -372,7 +378,13 @@ jobs:
       - name: Build engine and unit tests
         run: cmake --build build --target alpha_tests alpha_cook
 
+      # The slowest passing run, under the sanitizers, takes about a minute and
+      # a half, so a hang fails the step in minutes; the last [case] line of its
+      # log names the case.
       - name: Unit tests
+        timeout-minutes: 10
+        env:
+          ALPHAENGINE_TESTS_TRACE_CASES: 1
         run: ./Binaries/alpha_tests
 
       - name: Cook the minimal game
@@ -448,7 +460,13 @@ jobs:
           cmake --build build
           cmake --build build --target alpha_tests
 
+      # The slowest passing run, under the sanitizers, takes about a minute and
+      # a half, so a hang fails the step in minutes; the last [case] line of its
+      # log names the case.
       - name: Unit tests
+        timeout-minutes: 10
+        env:
+          ALPHAENGINE_TESTS_TRACE_CASES: 1
         run: ./Binaries/alpha_tests
 
   # ---------------------------------------------------------------------------
@@ -618,7 +636,13 @@ jobs:
           cmake --build build --target alpha_tests
           if ($LASTEXITCODE -ne 0) { throw "cmake build of alpha_tests failed" }
 
+      # The slowest passing run, under the sanitizers, takes about a minute and
+      # a half, so a hang fails the step in minutes; the last [case] line of its
+      # log names the case.
       - name: Unit tests
+        timeout-minutes: 10
+        env:
+          ALPHAENGINE_TESTS_TRACE_CASES: 1
         shell: pwsh
         run: |
           .\Binaries\alpha_tests.exe
@@ -722,7 +746,13 @@ jobs:
           cmake --build build
           cmake --build build --target alpha_tests
 
+      # The slowest passing run, under the sanitizers, takes about a minute and
+      # a half, so a hang fails the step in minutes; the last [case] line of its
+      # log names the case.
       - name: Unit tests
+        timeout-minutes: 10
+        env:
+          ALPHAENGINE_TESTS_TRACE_CASES: 1
         run: ./Binaries/alpha_tests
 
       - name: Compiler cache statistics
