@@ -46,7 +46,7 @@ namespace rendering_engine::gpu::shader_bindings
     // (bind_group.hpp). Every shader declares a texture at binding b as a
     // textureXX at b plus a sampler at b + BINDING_SAMPLER_OFFSET and
     // combines the two where it samples, pass-private pipelines included.
-    constexpr uint32_t sampler_offset = 32;
+    constexpr uint32_t sampler_offset = 64;
 
     // Set 0, owned by the scene pass: the per-view view_globals block
     // (camera matrices, viewport, clock, jitter and fog), the lights block
@@ -57,9 +57,10 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t shadow_map = 9;
     constexpr uint32_t shadow = 10;
 
-    // Set 2, owned by each material: the params block and up to five
-    // sampled maps. Materials with a single map (phong's diffuse, points'
-    // sprite) take the albedo slot.
+    // Set 2, owned by each material: the params block and its sampled maps.
+    // Materials with a single map (phong's diffuse, points' sprite) take the
+    // albedo slot. Every number from 0 to 31 is spent below; 32 to 63 are
+    // free for the maps the material gains.
     constexpr uint32_t material_params = 3;
     constexpr uint32_t material_albedo_map = 4;
     constexpr uint32_t material_normal_map = 5;
@@ -219,6 +220,67 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t morph_offsets = 2;
     constexpr uint32_t morph_weights = 3;
     constexpr uint32_t morph_output = 4;
+
+    // Set 0 of the lightmap bake's kernels (lighting/lightmap_baker.hpp,
+    // shaders/passes/lightmap_bake.hlsl): a pass's parameters, the scene's
+    // triangles and their hierarchy, the texels traced, the lights, each
+    // texel's running sum, the resolve's output texture and the sky's cube.
+    constexpr uint32_t lightmap_bake_params = 0;
+    constexpr uint32_t lightmap_bake_triangles = 1;
+    constexpr uint32_t lightmap_bake_nodes = 2;
+    constexpr uint32_t lightmap_bake_texels = 3;
+    constexpr uint32_t lightmap_bake_lights = 4;
+    constexpr uint32_t lightmap_bake_accumulation = 5;
+    constexpr uint32_t lightmap_bake_output = 6;
+    constexpr uint32_t lightmap_bake_sky = 7;
+
+    // Set 0 of the FSR 2 kernels (shaders/include/fsr2.hlsli), one number
+    // per resource across all of them, each kernel binding the ones it
+    // uses. The inputs: the scene colour, its depth and motion vectors and
+    // the exposure.
+    constexpr uint32_t fsr2_input_color = 0;
+    constexpr uint32_t fsr2_input_depth = 1;
+    constexpr uint32_t fsr2_input_motion_vectors = 2;
+    constexpr uint32_t fsr2_input_exposure = 3;
+    // What one kernel writes and a later one samples: the previous frame's
+    // depth reprojected into this one, the dilated motion vectors (this
+    // frame's and the previous frame's), the dilated depth, the luma the
+    // locks are found on, the dilated reactive masks, the prepared colour,
+    // the luminance mip chain, and the history (colour, lock status and
+    // luma) the accumulation reads.
+    constexpr uint32_t fsr2_reconstructed_previous_depth = 4;
+    constexpr uint32_t fsr2_dilated_motion_vectors = 5;
+    constexpr uint32_t fsr2_previous_dilated_motion_vectors = 6;
+    constexpr uint32_t fsr2_dilated_depth = 7;
+    constexpr uint32_t fsr2_lock_input_luma = 8;
+    constexpr uint32_t fsr2_dilated_reactive_masks = 9;
+    constexpr uint32_t fsr2_prepared_input_color = 10;
+    constexpr uint32_t fsr2_scene_luminance = 11;
+    constexpr uint32_t fsr2_internal_upscaled = 12;
+    constexpr uint32_t fsr2_lock_status = 13;
+    constexpr uint32_t fsr2_luma_history = 14;
+    // The same resources as storage images, where a kernel writes them,
+    // and those the kernels reach as storage images alone: the new locks,
+    // the luminance pyramid's work-group counter, the two levels of the
+    // luminance mip chain it writes and its auto exposure.
+    constexpr uint32_t fsr2_rw_reconstructed_previous_depth = 15;
+    constexpr uint32_t fsr2_rw_dilated_motion_vectors = 16;
+    constexpr uint32_t fsr2_rw_dilated_depth = 17;
+    constexpr uint32_t fsr2_rw_lock_input_luma = 18;
+    constexpr uint32_t fsr2_rw_dilated_reactive_masks = 19;
+    constexpr uint32_t fsr2_rw_prepared_input_color = 20;
+    constexpr uint32_t fsr2_rw_new_locks = 21;
+    constexpr uint32_t fsr2_rw_internal_upscaled = 22;
+    constexpr uint32_t fsr2_rw_lock_status = 23;
+    constexpr uint32_t fsr2_rw_luma_history = 24;
+    constexpr uint32_t fsr2_rw_spd_atomic = 25;
+    constexpr uint32_t fsr2_rw_luminance_shading_change = 26;
+    constexpr uint32_t fsr2_rw_luminance_mip_5 = 27;
+    constexpr uint32_t fsr2_rw_auto_exposure = 28;
+    // The per-frame constants every kernel reads, and the luminance
+    // pyramid's own.
+    constexpr uint32_t fsr2_constants = 29;
+    constexpr uint32_t fsr2_spd_constants = 30;
 
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to

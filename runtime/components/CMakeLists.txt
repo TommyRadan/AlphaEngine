@@ -18,6 +18,8 @@ target_sources(alpha_world PRIVATE
     drawn_bounds.hpp
     light_component.cpp
     light_component.hpp
+    irradiance_volume_component.cpp
+    irradiance_volume_component.hpp
     reflection_probe_component.cpp
     reflection_probe_component.hpp
     mesh_component.cpp

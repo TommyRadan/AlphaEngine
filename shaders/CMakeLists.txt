@@ -22,6 +22,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/decals.hlsli
     include/depth_utils.hlsli
     include/fog.hlsli
+    include/fsr2.hlsli
     include/fullscreen.hlsli
     include/gpu_cull.hlsli
     include/gtao.hlsli
@@ -33,6 +34,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/lit_vertex.hlsli
     include/local_reflections.hlsli
     include/material_graph.hlsli
+    include/material_graph_caster.hlsli
     include/material_graph_stages.hlsli
     include/per_draw.hlsli
     include/per_frame.hlsli
@@ -41,6 +43,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/reprojection.hlsli
     include/screen_space_reflection_trace.hlsli
     include/screen_space_reflections.hlsli
+    include/shadow_light.hlsli
     include/shadows.hlsli
     include/texture_size.hlsli
     materials/basic.hlsl
@@ -62,6 +65,12 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/exposure_downsample.hlsl
     passes/exposure_luminance.hlsl
     passes/exposure_store.hlsl
+    passes/fsr2_accumulate.hlsl
+    passes/fsr2_depth_clip.hlsl
+    passes/fsr2_lock.hlsl
+    passes/fsr2_luminance_pyramid.hlsl
+    passes/fsr2_output.hlsl
+    passes/fsr2_reconstruct_previous_depth.hlsl
     passes/fullscreen.hlsl
     passes/fxaa.hlsl
     passes/gpu_cull.hlsl
@@ -75,6 +84,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/instance_cull.hlsl
     passes/light_cluster_heatmap.hlsl
     passes/light_clusters.hlsl
+    passes/lightmap_bake.hlsl
     passes/morph.hlsl
     passes/motion_blur.hlsl
     passes/object_velocity.hlsl
@@ -95,6 +105,29 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/volumetric_fog.hlsl
     passes/volumetric_fog_composite.hlsl
     passes/volumetric_fog_upsample.hlsl
+)
+
+# Third-party shader headers, under the source root's vendor/ and keyed
+# by that path (vendor/<file>), each listed by name like the engine's
+# own: the shader sources of AMD FidelityFX Super Resolution 2.2
+# (v2.2.1, MIT, vendor/fsr2/LICENSE.txt), unmodified, which
+# include/fsr2.hlsli and the FSR 2 passes build on.
+set(ALPHAENGINE_VENDOR_SHADER_SOURCES
+    fsr2/ffx_common_types.h
+    fsr2/ffx_core_gpu_common.h
+    fsr2/ffx_core_hlsl.h
+    fsr2/ffx_core_portability.h
+    fsr2/ffx_fsr2_accumulate.h
+    fsr2/ffx_fsr2_common.h
+    fsr2/ffx_fsr2_compute_luminance_pyramid.h
+    fsr2/ffx_fsr2_depth_clip.h
+    fsr2/ffx_fsr2_lock.h
+    fsr2/ffx_fsr2_postprocess_lock_status.h
+    fsr2/ffx_fsr2_reconstruct_dilated_velocity_and_previous_depth.h
+    fsr2/ffx_fsr2_reproject.h
+    fsr2/ffx_fsr2_sample.h
+    fsr2/ffx_fsr2_upsample.h
+    fsr2/ffx_spd.h
 )
 
 set(ALPHAENGINE_SHADER_GENERATED_DIR ${PROJECT_BINARY_DIR}/generated/shaders)
@@ -118,12 +151,17 @@ add_custom_command(
 )
 
 # 2. The registry: every listed file plus the generated binding header,
-#    keyed by their paths relative to shaders/.
+#    keyed by their paths relative to shaders/ (the vendored ones by
+#    vendor/<file>).
 set(shader_keys include/bindings.hlsli)
 set(shader_files ${ALPHAENGINE_SHADER_BINDINGS_HLSL})
 foreach(shader IN LISTS ALPHAENGINE_SHADER_SOURCES)
     list(APPEND shader_keys ${shader})
     list(APPEND shader_files ${CMAKE_CURRENT_SOURCE_DIR}/${shader})
+endforeach()
+foreach(shader IN LISTS ALPHAENGINE_VENDOR_SHADER_SOURCES)
+    list(APPEND shader_keys vendor/${shader})
+    list(APPEND shader_files ${PROJECT_SOURCE_DIR}/vendor/${shader})
 endforeach()
 
 # The lists go to the script in a file, not on its command line: with

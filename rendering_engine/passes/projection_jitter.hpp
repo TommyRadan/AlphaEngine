@@ -41,6 +41,18 @@ namespace rendering_engine
     // unjittered.
     core::math::vec2 taa_jitter_ndc(uint64_t frame_index, uint32_t width, uint32_t height);
 
+    // The number of frames FSR 2's sub-pixel jitter cycles through when a
+    // scene @p render_width pixels across is upscaled to @p display_width:
+    // 8 * (display / render)^2, truncated, in single-precision floats, as
+    // FSR 2's reference (ffxFsr2GetJitterPhaseCount) computes it, so every
+    // display pixel gathers about eight samples a cycle however large the
+    // render pixels over it are: 8 at native resolution, 18 at 1.5x, 23 at
+    // 1.7x, 32 at 2x and 72 at 3x. A zero width, or a render width so far
+    // above the display's that the count truncates to 0, gives 1. The
+    // engine's temporal AA cycles @ref taa_jitter_period frames at every
+    // scale.
+    uint32_t upscaler_jitter_phase_count(uint32_t render_width, uint32_t display_width);
+
     // Offsets @p projection so every projected point lands @p jitter_ndc
     // further along x / y after the perspective divide. Implemented as a
     // clip-space translation post-multiplied onto the projection (each of

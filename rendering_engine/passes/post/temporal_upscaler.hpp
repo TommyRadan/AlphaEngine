@@ -145,6 +145,20 @@ namespace rendering_engine
         // record_upscale().
         void record(gpu::command_encoder& encoder, const frame_context& ctx) final;
 
+        /**
+         * @brief The projection jitter, in NDC units of the render target, a view renders frame @p frame_index
+         *        with when its scene is rendered @p render_width x @p render_height and upscaled to
+         *        @p output_width across; the renderer publishes it as @c frame_context::jitter.
+         *
+         * The engine's temporal AA sequence (@ref taa_jitter_ndc) by default; an implementation whose
+         * accumulation is tuned to a sequence of its own returns that one, and one that draws nothing for a view
+         * of these sizes returns none, since nothing resolves that view's jittered scene.
+         */
+        virtual core::math::vec2 projection_jitter(uint64_t frame_index,
+                                                   uint32_t render_width,
+                                                   uint32_t render_height,
+                                                   uint32_t output_width) const;
+
     protected:
         // @p device is the one the implementation creates its resources
         // on; it outlives the pass.

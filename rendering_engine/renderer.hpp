@@ -447,9 +447,9 @@ namespace rendering_engine
 
         /**
          * @brief Pixel width and height the scene renders at (the HDR scene
-         *        colour and its depth): the output size times
-         *        @c graphics_settings::render_scale, at least a pixel; 0 before
-         *        @ref init.
+         *        colour and its depth): the output size times the render
+         *        scale (@c effective_render_scale of the graphics settings),
+         *        at least a pixel; 0 before @ref init.
          */
         uint32_t render_width() const;
         uint32_t render_height() const;

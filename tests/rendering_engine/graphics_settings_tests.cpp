@@ -135,6 +135,72 @@ TEST_CASE("graphics settings: the backend names metal, by any case, the default 
     CHECK(s.graphics.backend == rendering_engine::graphics_backend::vulkan);
 }
 
+TEST_CASE("graphics settings: the upscaler, its quality preset and an explicit render scale")
+{
+    using rendering_engine::upscaler_kind;
+    using rendering_engine::upscaler_quality_mode;
+
+    registered_graphics s;
+    CHECK(s.graphics.upscaler == upscaler_kind::taa);
+    CHECK(s.graphics.upscaler_quality == upscaler_quality_mode::native);
+    CHECK(s.graphics.render_scale == 0.0f);
+    const std::string help = s.registry.help_lines_for("graphics");
+    CHECK(help.find("--upscaler <name>") != std::string::npos);
+    CHECK(help.find("--upscaler-quality <q>") != std::string::npos);
+    CHECK(help.find("--render-scale <s>") != std::string::npos);
+
+    SUBCASE("the command line names fsr2 and each preset")
+    {
+        s.apply_command_line({"--upscaler", "fsr2", "--upscaler-quality", "ultra_performance"});
+        CHECK(s.graphics.upscaler == upscaler_kind::fsr2);
+        CHECK(s.graphics.upscaler_quality == upscaler_quality_mode::ultra_performance);
+        for (const upscaler_quality_mode quality : {upscaler_quality_mode::native,
+                                                    upscaler_quality_mode::quality,
+                                                    upscaler_quality_mode::balanced,
+                                                    upscaler_quality_mode::performance})
+        {
+            s.apply_command_line({"--upscaler-quality", rendering_engine::upscaler_quality_mode_name(quality)});
+            CHECK(s.graphics.upscaler_quality == quality);
+        }
+        s.apply_command_line({"--upscaler", "TAA"});
+        CHECK(s.graphics.upscaler == upscaler_kind::taa);
+    }
+
+    SUBCASE("an unknown value keeps the setting")
+    {
+        s.apply_command_line({"--upscaler", "dlss", "--upscaler-quality", "extreme"});
+        CHECK(s.graphics.upscaler == upscaler_kind::taa);
+        CHECK(s.graphics.upscaler_quality == upscaler_quality_mode::native);
+    }
+
+    SUBCASE("the environment selects them too")
+    {
+        const std::map<std::string, std::string> environment{{"ALPHAENGINE_UPSCALER", "FSR2"},
+                                                             {"ALPHAENGINE_UPSCALER_QUALITY", "balanced"},
+                                                             {"ALPHAENGINE_RENDER_SCALE", "0.75"}};
+        s.registry.apply_environment(
+            [&environment](const char* name) -> const char*
+            {
+                const auto it = environment.find(name);
+                return it == environment.end() ? nullptr : it->second.c_str();
+            });
+        CHECK(s.graphics.upscaler == upscaler_kind::fsr2);
+        CHECK(s.graphics.upscaler_quality == upscaler_quality_mode::balanced);
+        CHECK(s.graphics.render_scale == 0.75f);
+    }
+
+    SUBCASE("a later layer's 0 hands a set render scale back to the preset; above 1 is rejected")
+    {
+        CHECK(s.registry.apply_json(R"({"graphics": {"render_scale": 0.5, "upscaler_quality": "performance"}})"));
+        CHECK(s.graphics.render_scale == 0.5f);
+        CHECK(s.graphics.upscaler_quality == upscaler_quality_mode::performance);
+        s.apply_command_line({"--render-scale", "0"});
+        CHECK(s.graphics.render_scale == 0.0f);
+        s.apply_command_line({"--render-scale", "1.5"});
+        CHECK(s.graphics.render_scale == 0.0f);
+    }
+}
+
 TEST_CASE("gpu devices: a backend is available exactly when the build has it, and the default is one of them")
 {
     using rendering_engine::gpu::backend_available;

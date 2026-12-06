@@ -304,6 +304,14 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_FORMAT_R32G32B32A32_SFLOAT;
         case texture_format::r32_float:
             return VK_FORMAT_R32_SFLOAT;
+        case texture_format::rg8_unorm:
+            return VK_FORMAT_R8G8_UNORM;
+        case texture_format::r16_float:
+            return VK_FORMAT_R16_SFLOAT;
+        case texture_format::r32_uint:
+            return VK_FORMAT_R32_UINT;
+        case texture_format::rg32_float:
+            return VK_FORMAT_R32G32_SFLOAT;
         // The depth cases are the *preferred* format only. Neither
         // packed 24-bit format is a mandatory depth attachment, so the
         // device resolves each depth format once at init through the
@@ -457,9 +465,17 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             out |= texture_usage_render_attachment;
         }
+        // The engine's shaders declare a storage image's format, so a
+        // format that backs a storage image is read back through one as
+        // well (shaderStorageImageReadWithoutFormat is only for images
+        // declared without one).
         if ((features & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0u)
         {
-            out |= texture_usage_storage;
+            out |= texture_usage_storage | texture_usage_storage_read;
+        }
+        if ((features & VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT) != 0u)
+        {
+            out |= texture_usage_storage_atomic;
         }
         if ((features & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT) != 0u)
         {
@@ -497,5 +513,50 @@ namespace rendering_engine::gpu::backend::vulkan
         default:
             return VK_IMAGE_ASPECT_COLOR_BIT;
         }
+    }
+
+    VkDescriptorType to_vk_descriptor_type(binding_kind kind, bool dynamic_offset)
+    {
+        switch (kind)
+        {
+        case binding_kind::uniform_buffer:
+            return dynamic_offset ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        case binding_kind::storage_buffer:
+            return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        case binding_kind::storage_texture:
+            return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        case binding_kind::texture:
+            return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        case binding_kind::sampler:
+            return VK_DESCRIPTOR_TYPE_SAMPLER;
+        }
+        return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    }
+
+    std::vector<VkDescriptorSetLayoutBinding> to_vk_set_layout_bindings(const bind_group_layout_descriptor& descriptor)
+    {
+        std::vector<VkDescriptorSetLayoutBinding> bindings;
+        bindings.reserve(descriptor.entries.size());
+        for (const bind_group_layout_entry& entry : descriptor.entries)
+        {
+            if (entry.kind == binding_kind::sampler)
+            {
+                continue;
+            }
+            VkDescriptorSetLayoutBinding binding{};
+            binding.binding = entry.binding;
+            binding.descriptorType = to_vk_descriptor_type(entry.kind, entry.has_dynamic_offset);
+            binding.descriptorCount = 1;
+            binding.stageFlags = to_vk_stage_flags(entry.stages);
+            bindings.push_back(binding);
+            if (has_sampler_binding(entry))
+            {
+                VkDescriptorSetLayoutBinding sampler = binding;
+                sampler.binding = sampler_binding(entry.binding);
+                sampler.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+                bindings.push_back(sampler);
+            }
+        }
+        return bindings;
     }
 } // namespace rendering_engine::gpu::backend::vulkan

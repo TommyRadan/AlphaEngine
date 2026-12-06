@@ -368,8 +368,8 @@ namespace rendering_engine::gpu::backend::d3d12
         record.attachment_views.assign(static_cast<size_t>(record.mip_levels) * record.array_layers,
                                        D3D12_CPU_DESCRIPTOR_HANDLE{0});
         record.storage_views.assign(record.mip_levels, D3D12_CPU_DESCRIPTOR_HANDLE{0});
-        record.default_sampler =
-            cached_sampler(texture_sampler_descriptor(descriptor, record.mip_levels, m_texture_anisotropy));
+        record.default_sampler = cached_sampler(
+            texture_sampler_descriptor(descriptor, record.mip_levels, m_texture_anisotropy, texture_lod_bias()));
         return texture{m_textures.insert(std::move(record))};
     }
 

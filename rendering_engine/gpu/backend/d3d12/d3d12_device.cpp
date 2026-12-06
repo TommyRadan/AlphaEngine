@@ -508,6 +508,22 @@ namespace rendering_engine::gpu::backend::d3d12
         if ((support.Support1 & D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW) != 0)
         {
             out |= texture_usage_storage;
+            // A typed UAV load of anything but the 32-bit single-channel
+            // formats needs the device's additional typed UAV load
+            // formats, which the format's own support reports.
+            if ((support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) != 0)
+            {
+                out |= texture_usage_storage_read;
+            }
+            const UINT atomics = static_cast<UINT>(D3D12_FORMAT_SUPPORT2_UAV_ATOMIC_ADD) |
+                                 static_cast<UINT>(D3D12_FORMAT_SUPPORT2_UAV_ATOMIC_BITWISE_OPS) |
+                                 static_cast<UINT>(D3D12_FORMAT_SUPPORT2_UAV_ATOMIC_COMPARE_STORE_OR_COMPARE_EXCHANGE) |
+                                 static_cast<UINT>(D3D12_FORMAT_SUPPORT2_UAV_ATOMIC_EXCHANGE) |
+                                 static_cast<UINT>(D3D12_FORMAT_SUPPORT2_UAV_ATOMIC_UNSIGNED_MIN_OR_MAX);
+            if ((static_cast<UINT>(support.Support2) & atomics) == atomics)
+            {
+                out |= texture_usage_storage_atomic;
+            }
         }
         return out;
     }

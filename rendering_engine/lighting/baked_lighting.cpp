@@ -9,6 +9,7 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 
 #include <core/log.hpp>
 #include <core/math/vec2.hpp>
@@ -165,10 +166,58 @@ namespace rendering_engine
         return m_warned.insert(key).second;
     }
 
+    std::array<float, irradiance_volume_record_floats> pack_irradiance_volume(const core::math::mat4& world,
+                                                                              const assets::irradiance_volume& volume,
+                                                                              uint32_t page) noexcept
+    {
+        std::array<float, irradiance_volume_record_floats> record{};
+        // The pose without its scale: distances in the volume's local space
+        // are world distances, as the probes' visibility measured them.
+        core::math::mat4 pose = world;
+        float* columns = pose.data();
+        for (std::size_t column = 0; column < 3; ++column)
+        {
+            float* axis = columns + column * 4;
+            const float length = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+            if (length > 0.0f)
+            {
+                axis[0] /= length;
+                axis[1] /= length;
+                axis[2] /= length;
+            }
+        }
+        const core::math::mat4 to_local = core::math::inverse(pose);
+        const float* m = to_local.data();
+        // Three rows of the world-to-local matrix (column-major storage).
+        for (std::size_t row = 0; row < 3; ++row)
+        {
+            for (std::size_t column = 0; column < 4; ++column)
+            {
+                record[row * 4 + column] = m[column * 4 + row];
+            }
+        }
+        record[12] = std::bit_cast<float>(volume.counts[0]);
+        record[13] = std::bit_cast<float>(volume.counts[1]);
+        record[14] = std::bit_cast<float>(volume.counts[2]);
+        record[15] = std::bit_cast<float>(page);
+        record[16] = std::bit_cast<float>(volume.tiles_across());
+        record[17] = volume.size.x;
+        record[18] = volume.size.y;
+        record[19] = volume.size.z;
+        // A fifth of the closest probes' spacing: far enough off a surface
+        // that its own probes' distances do not hide it.
+        float spacing = volume.size.x / static_cast<float>(std::max(volume.counts[0], 2u) - 1);
+        spacing = std::min(spacing, volume.size.y / static_cast<float>(std::max(volume.counts[1], 2u) - 1));
+        spacing = std::min(spacing, volume.size.z / static_cast<float>(std::max(volume.counts[2], 2u) - 1));
+        record[20] = 0.2f * spacing;
+        return record;
+    }
+
     void baked_lighting::update(const render_world& world)
     {
         // The lightmaps and the geometry the frame's lightmapped draws name,
-        // each once, in the order first named.
+        // each once, in the order first named; then the drawn volumes'
+        // probe tiles, each a page like a lightmap.
         std::vector<const assets::lightmap*> named;
         std::unordered_map<const assets::lightmap*, std::shared_ptr<const assets::lightmap>> holding;
         std::vector<std::shared_ptr<const mesh_asset>> drawn;
@@ -215,6 +264,33 @@ namespace rendering_engine
             }
         }
 
+        std::vector<std::pair<const irradiance_volume_proxy*, const assets::lightmap*>> volumes;
+        for (const irradiance_volume_proxy& proxy : world.irradiance_volumes())
+        {
+            if (!proxy.enabled || proxy.volume == nullptr || m_failed)
+            {
+                continue;
+            }
+            const assets::lightmap* tiles = &proxy.volume->atlas;
+            if (proxy.volume->atlas.resolution() > m_page_size)
+            {
+                if (first_warning(tiles))
+                {
+                    LOG_WRN("baked lighting: an irradiance volume of %u probes needs %u texels across, more than "
+                            "graphics.lightmap_page_size (%u); it lights nothing",
+                            proxy.volume->probe_count(),
+                            proxy.volume->atlas.resolution(),
+                            m_page_size);
+                }
+                continue;
+            }
+            if (holding.emplace(tiles, std::shared_ptr<const assets::lightmap>{proxy.volume, tiles}).second)
+            {
+                named.push_back(tiles);
+            }
+            volumes.emplace_back(&proxy, tiles);
+        }
+
         m_table.assign(named);
         if (m_table.refused() > 0 && first_warning(&m_table))
         {
@@ -255,18 +331,33 @@ namespace rendering_engine
             }
         }
 
+        // The volumes that hold a page, packed for the shader.
+        std::vector<float> records;
+        for (const auto& [proxy, tiles] : volumes)
+        {
+            if (const std::optional<uint32_t> page = m_table.page_of(tiles); page.has_value() && *page < m_layers)
+            {
+                const std::array<float, irradiance_volume_record_floats> record =
+                    pack_irradiance_volume(proxy->world, *proxy->volume, *page);
+                records.insert(records.end(), record.begin(), record.end());
+            }
+        }
+
         // The UV runs follow the drawn geometry; the buffer is written again
-        // only when that set changes.
+        // only when that set or the volumes' records change.
         bool same = drawn.size() == m_runs.size();
         for (std::size_t i = 0; same && i < drawn.size(); ++i)
         {
             same = drawn[i] == m_runs[i].mesh;
         }
-        if (!same)
+        if (!same || records != m_volume_records)
         {
+            m_volume_records = std::move(records);
             m_runs.clear();
             m_run_of.clear();
-            uint32_t offset = 0;
+            // The first two floats are the header: the volumes' count and
+            // where their records start.
+            uint32_t offset = 1;
             for (const std::shared_ptr<const mesh_asset>& mesh : drawn)
             {
                 m_run_of.emplace(mesh.get(), static_cast<uint32_t>(m_runs.size()));
@@ -371,12 +462,22 @@ namespace rendering_engine
             m_device->destroy(m_uv_buffer);
             m_uv_buffer = {};
         }
-        std::vector<core::math::vec2> uvs;
+        // The header (the volumes' count and the index of their first
+        // record, both as the bits of a float), the UV runs, then the
+        // volumes' records, two floats to an element.
+        std::vector<core::math::vec2> uvs(1);
         for (const uv_run& run : m_runs)
         {
             uvs.insert(uvs.end(), run.mesh->lightmap_uvs.begin(), run.mesh->lightmap_uvs.end());
         }
-        if (uvs.empty())
+        const auto volume_count = static_cast<uint32_t>(m_volume_records.size() / irradiance_volume_record_floats);
+        uvs[0] = core::math::vec2{std::bit_cast<float>(volume_count),
+                                  std::bit_cast<float>(static_cast<uint32_t>(uvs.size()))};
+        for (std::size_t i = 0; i + 1 < m_volume_records.size(); i += 2)
+        {
+            uvs.emplace_back(m_volume_records[i], m_volume_records[i + 1]);
+        }
+        if (uvs.size() == 1)
         {
             return;
         }
@@ -387,11 +488,11 @@ namespace rendering_engine
         m_uv_buffer = m_device->create_buffer(descriptor);
         if (m_uv_buffer.valid())
         {
-            m_device->set_debug_name(m_uv_buffer, "lightmap uvs");
+            m_device->set_debug_name(m_uv_buffer, "baked lighting data");
         }
         else
         {
-            LOG_ERR("baked lighting: could not create the lightmap UV buffer of %zu UVs", uvs.size());
+            LOG_ERR("baked lighting: could not create the baked lighting data of %zu elements", uvs.size());
         }
     }
 

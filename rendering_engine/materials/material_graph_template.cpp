@@ -26,11 +26,15 @@ namespace rendering_engine
     namespace
     {
         // A plain material with the tangent keyword set, as a standard one
-        // starts.
-        std::unique_ptr<material> make_graph_instance(const std::shared_ptr<material_template>& tmpl)
+        // starts, and the alpha test where the graph asks for it.
+        std::unique_ptr<material> make_graph_instance(const std::shared_ptr<material_template>& tmpl, bool alpha_test)
         {
             auto instance = std::make_unique<material>(tmpl);
             (void)instance->set_keyword(keyword_define(material_keyword::has_tangents), true);
+            if (alpha_test)
+            {
+                (void)instance->set_keyword(keyword_define(material_keyword::alpha_test), true);
+            }
             return instance;
         }
 
@@ -88,8 +92,18 @@ namespace rendering_engine
                 descriptor.keywords.push_back(keyword);
             }
         }
-        descriptor.prewarm = {{std::string{keyword_define(material_keyword::has_tangents)}}};
-        descriptor.create_instance = make_graph_instance;
+        std::vector<std::string> starting{std::string{keyword_define(material_keyword::has_tangents)}};
+        if (shader.alpha_test)
+        {
+            starting.emplace_back(keyword_define(material_keyword::alpha_test));
+        }
+        descriptor.prewarm = {starting};
+        const bool alpha_test = shader.alpha_test;
+        descriptor.create_instance = [alpha_test](const std::shared_ptr<material_template>& tmpl)
+        { return make_graph_instance(tmpl, alpha_test); };
+        // The same source compiled as the graph's shadow caster
+        // (shaders/include/material_graph_caster.hlsli).
+        descriptor.shadow_caster = gpu::shader_variant{std::string{shader_path}, {{"AE_SHADOW_CASTER", ""}}};
         return descriptor;
     }
 
@@ -135,8 +149,8 @@ namespace rendering_engine
 
     std::string reload_material_graph_source(std::string_view graph_path,
                                              std::string_view text,
-                                             std::string_view template_name,
-                                             assets::material_graph_shader& registered)
+                                             assets::material_graph_shader& registered,
+                                             std::optional<assets::material_graph_shader>& pending)
     {
         std::string error;
         std::optional<assets::material_graph_shader> shader = assets::generate_material_graph(text, graph_path, error);
@@ -146,12 +160,10 @@ namespace rendering_engine
         }
         if (!same_material_graph_declarations(*shader, registered))
         {
-            LOG_WRN("material graph '%s': the edit changes the parameters, texture slots or keywords, which the "
-                    "template '%s' keeps until it registers again: restart to apply it",
-                    std::string{graph_path}.c_str(),
-                    std::string{template_name}.c_str());
+            pending = std::move(shader);
             return registered.source;
         }
+        pending.reset();
         registered = std::move(*shader);
         return registered.source;
     }

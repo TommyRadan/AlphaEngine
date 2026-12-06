@@ -24,6 +24,14 @@ namespace rendering_engine::gpu::backend::d3d12
             return DXGI_FORMAT_R32G32B32A32_FLOAT;
         case texture_format::r32_float:
             return DXGI_FORMAT_R32_FLOAT;
+        case texture_format::rg8_unorm:
+            return DXGI_FORMAT_R8G8_UNORM;
+        case texture_format::r16_float:
+            return DXGI_FORMAT_R16_FLOAT;
+        case texture_format::r32_uint:
+            return DXGI_FORMAT_R32_UINT;
+        case texture_format::rg32_float:
+            return DXGI_FORMAT_R32G32_FLOAT;
         case texture_format::depth24:
         case texture_format::depth32_float:
             return DXGI_FORMAT_D32_FLOAT;
