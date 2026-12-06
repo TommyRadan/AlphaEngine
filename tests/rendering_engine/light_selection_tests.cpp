@@ -10,8 +10,11 @@
 #include <vector>
 
 #include <core/math/math.hpp>
+#include <rendering_engine/lighting/disc_light.hpp>
+#include <rendering_engine/lighting/light.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/lighting/packed_lights.hpp>
+#include <rendering_engine/lighting/tube_light.hpp>
 
 using rendering_engine::light_proxy;
 using rendering_engine::light_type;
@@ -285,4 +288,125 @@ TEST_CASE("light selection: the packed lights put the points first, then the spo
     rendering_engine::set_shadow_tiles(shadows, local);
     CHECK(local[0].position[3] == -1.0f);
     CHECK(local[1].position[3] == 3.0f);
+}
+
+TEST_CASE("light selection: the area lights follow the spots, each packed with its shape")
+{
+    light_set lights;
+    light_proxy& tube = lights.add(light_type::tube, math::vec3{3.0f, 0.0f, 0.0f}, 6.0f);
+    tube.tangent = math::vec3{0.0f, 1.0f, 0.0f};
+    tube.direction = math::vec3{1.0f, 0.0f, 0.0f};
+    tube.length = 2.0f;
+    tube.radius = 0.1f;
+    light_proxy& disc = lights.add(light_type::disc, math::vec3{4.0f, 0.0f, 0.0f}, 6.0f);
+    disc.direction = math::vec3{-1.0f, 0.0f, 0.0f};
+    disc.tangent = math::vec3{0.0f, 1.0f, 0.0f};
+    disc.radius = 0.5f;
+    disc.two_sided = true;
+    light_proxy& rect = lights.add(light_type::rect, math::vec3{5.0f, 0.0f, 0.0f}, 6.0f);
+    rect.direction = math::vec3{-1.0f, 0.0f, 0.0f};
+    rect.tangent = math::vec3{0.0f, 1.0f, 0.0f};
+    rect.width = 2.0f;
+    rect.height = 1.0f;
+    lights.add(light_type::spot, math::vec3{1.0f, 0.0f, 0.0f}, 4.0f);
+
+    view_lights selected;
+    rendering_engine::select_view_lights(lights.enabled, nullptr, math::vec3{0.0f, 0.0f, 0.0f}, 16, selected);
+    REQUIRE(selected.area.size() == 3);
+    CHECK(selected.area[0] == &tube);
+    CHECK(selected.area[1] == &disc);
+    CHECK(selected.area[2] == &rect);
+
+    rendering_engine::gpu_lights block{};
+    std::vector<rendering_engine::gpu_local_light> local;
+    rendering_engine::pack_lights(selected, block, local);
+    CHECK(block.spot_count == 1);
+    CHECK(block.area_count == 3);
+    REQUIRE(local.size() == 4);
+
+    // The tube: its half axis along its tangent, its radius in cone x.
+    const rendering_engine::gpu_local_light& packed_tube = local[1];
+    CHECK(packed_tube.cone[3] == rendering_engine::area_shape_tube);
+    CHECK(packed_tube.direction[1] == doctest::Approx(1.0f));
+    CHECK(packed_tube.cone[0] == doctest::Approx(0.1f));
+
+    // The disc: two radius axes, emitting along their cross product, its
+    // face toward -X.
+    const rendering_engine::gpu_local_light& packed_disc = local[2];
+    CHECK(packed_disc.cone[3] == rendering_engine::area_shape_disc);
+    CHECK(packed_disc.direction[3] == 1.0f);
+    const math::vec3 disc_x{packed_disc.direction[0], packed_disc.direction[1], packed_disc.direction[2]};
+    const math::vec3 disc_y{packed_disc.cone[0], packed_disc.cone[1], packed_disc.cone[2]};
+    CHECK(math::length(disc_x) == doctest::Approx(0.5f));
+    CHECK(math::length(disc_y) == doctest::Approx(0.5f));
+    CHECK(math::cross(disc_x, disc_y).x == doctest::Approx(-0.25f));
+
+    // The rect: half its width and height.
+    const rendering_engine::gpu_local_light& packed_rect = local[3];
+    CHECK(packed_rect.cone[3] == rendering_engine::area_shape_rect);
+    CHECK(packed_rect.direction[1] == doctest::Approx(1.0f));
+    CHECK(packed_rect.direction[3] == 0.0f);
+}
+
+TEST_CASE("light selection: an area light's relevance counts the area it shows")
+{
+    light_proxy rect;
+    rect.type = light_type::rect;
+    rect.width = 2.0f;
+    rect.height = 0.5f;
+    light_proxy disc;
+    disc.type = light_type::disc;
+    disc.radius = 1.0f;
+    light_proxy tube;
+    tube.type = light_type::tube;
+    tube.length = 3.0f;
+    tube.radius = 0.5f;
+    const math::vec3 eye{0.0f, 0.0f, 0.0f};
+    CHECK(rendering_engine::light_relevance(rect, eye) == doctest::Approx(1.0f));
+    CHECK(rendering_engine::light_relevance(disc, eye) == doctest::Approx(math::pi));
+    CHECK(rendering_engine::light_relevance(tube, eye) == doctest::Approx(3.0f + math::pi * 0.25f));
+}
+
+TEST_CASE("light selection: a disc's and a tube's settings and pose reach their proxies")
+{
+    // A node at (1, 2, 3) turned a quarter about +Z: its forward (+X) is
+    // world +Y and its +Y is world -X.
+    math::mat4 world{};
+    world.m[0] = 0.0f;
+    world.m[1] = 1.0f;
+    world.m[4] = -1.0f;
+    world.m[5] = 0.0f;
+    world.m[10] = 1.0f;
+    world.m[12] = 1.0f;
+    world.m[13] = 2.0f;
+    world.m[14] = 3.0f;
+    world.m[15] = 1.0f;
+
+    rendering_engine::disc_light disc;
+    disc.radius = 0.25f;
+    disc.two_sided = true;
+    disc.range = 5.0f;
+    light_proxy disc_proxy;
+    rendering_engine::copy_light_settings(disc, disc_proxy);
+    rendering_engine::place_light(world, disc_proxy);
+    CHECK(disc_proxy.type == light_type::disc);
+    CHECK(disc_proxy.radius == 0.25f);
+    CHECK(disc_proxy.two_sided);
+    CHECK(disc_proxy.range == 5.0f);
+    CHECK_FALSE(disc_proxy.cast_shadow);
+    CHECK(disc_proxy.position.z == doctest::Approx(3.0f));
+    CHECK(disc_proxy.direction.y == doctest::Approx(1.0f));
+    CHECK(disc_proxy.tangent.x == doctest::Approx(-1.0f));
+
+    rendering_engine::tube_light tube;
+    tube.length = 1.5f;
+    tube.radius = 0.02f;
+    light_proxy tube_proxy;
+    rendering_engine::copy_light_settings(tube, tube_proxy);
+    rendering_engine::place_light(world, tube_proxy);
+    CHECK(tube_proxy.type == light_type::tube);
+    CHECK(tube_proxy.length == 1.5f);
+    CHECK(tube_proxy.radius == 0.02f);
+    CHECK(tube_proxy.position.x == doctest::Approx(1.0f));
+    CHECK(tube_proxy.tangent.x == doctest::Approx(-1.0f));
 }

@@ -8,6 +8,8 @@ target_sources(alpha_render PRIVATE
     baked_lighting.hpp
     directional_light.cpp
     directional_light.hpp
+    disc_light.cpp
+    disc_light.hpp
     environment_probe.cpp
     environment_probe.hpp
     light.cpp
@@ -37,4 +39,6 @@ target_sources(alpha_render PRIVATE
     shading_tables.hpp
     spot_light.cpp
     spot_light.hpp
+    tube_light.cpp
+    tube_light.hpp
 )

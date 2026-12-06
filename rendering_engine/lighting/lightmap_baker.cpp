@@ -117,6 +117,8 @@ namespace rendering_engine
                 return 3;
             case light_type::ambient:
             case light_type::rect:
+            case light_type::disc:
+            case light_type::tube:
                 // The ambient term is not a traced light, and the kernel
                 // has no area light: neither is baked.
                 break;

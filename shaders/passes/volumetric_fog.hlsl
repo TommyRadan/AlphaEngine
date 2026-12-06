@@ -23,7 +23,7 @@
 //     the caster's occluders cut light shafts out of the medium;
 //   - the first few point and spot lights, with the lit materials'
 //     range / cone attenuation and one tap of their shadow maps, and the
-//     first few rect lights, each as a point at its centre.
+//     first few area lights, each as a point at its centre.
 // Each step integrates that light over its segment in closed form
 // (Hillaire 2015, "Physically Based and Unified Volumetric Rendering in
 // Frostbite"), so thick fog stays energy conserving at a coarse step.
@@ -63,11 +63,11 @@ struct VolumetricFog
 [[vk::binding(BINDING_VOLUMETRIC_FOG_DEPTH + BINDING_SAMPLER_OFFSET, 1)]] SamplerState sceneDepth_sampler;
 
 // Bounds that keep a pixel's cost fixed however many lights the scene
-// has: only the first few point, spot and rect lights scatter into the fog.
+// has: only the first few point, spot and area lights scatter into the fog.
 // Every directional light does (the block holds at most four).
 static const int FOG_MAX_POINT_LIGHTS = 4;
 static const int FOG_MAX_SPOT_LIGHTS = 4;
-static const int FOG_MAX_RECT_LIGHTS = 4;
+static const int FOG_MAX_AREA_LIGHTS = 4;
 static const int FOG_MAX_STEPS = 128;
 
 // Interleaved gradient noise (Jimenez 2014) in [0, 1): neighbouring
@@ -225,13 +225,15 @@ float3 in_scattered_light(float3 p, float3 rayDir, float g)
         light += source.color.rgb * atten * phase * volume_spot_shadow(p, source);
     }
 
-    // A rect light scatters as a point at its centre giving its full
-    // power: its radiance times its area, seen at the angle to its face,
-    // over the squared distance, windowed by its range. It casts no shadow.
-    int rectCount = min(u_lights.counts.w, FOG_MAX_RECT_LIGHTS);
-    for (int i = 0; i < rectCount; ++i)
+    // An area light scatters as a point at its centre giving its full
+    // power: its radiance times the area it shows the sample over the
+    // squared distance, windowed by its range: a rect's or a disc's face
+    // seen at the angle to it, a tube's outline across its axis and its
+    // caps. It casts no shadow.
+    int areaCount = min(u_lights.counts.w, FOG_MAX_AREA_LIGHTS);
+    for (int i = 0; i < areaCount; ++i)
     {
-        LocalLight source = rect_light(i);
+        LocalLight source = area_light(i);
         float3 toLight = source.position.xyz - p;
         float dist = length(toLight);
         float window = range_window(dist, source.attenuation.x);
@@ -240,12 +242,26 @@ float3 in_scattered_light(float3 p, float3 rayDir, float g)
             continue;
         }
         float3 L = toLight / max(dist, 0.0001);
-        float3 face = cross(source.direction.xyz, source.cone.xyz);
-        float area = 4.0 * length(face);
-        float facing = dot(-L, face / max(area * 0.25, 1e-12));
-        facing = source.direction.w > 0.5 ? abs(facing) : max(facing, 0.0);
+        float shown;
+        if (source.cone.w > 1.5)
+        {
+            float3 axis = source.direction.xyz;
+            float halfLength = length(axis);
+            float radius = source.cone.x;
+            float across = length(cross(L, axis / max(halfLength, 1e-12)));
+            shown = 4.0 * halfLength * radius * across + PI * radius * radius;
+        }
+        else
+        {
+            float3 face = cross(source.direction.xyz, source.cone.xyz);
+            float faceLength = length(face);
+            float area = source.cone.w > 0.5 ? PI * faceLength : 4.0 * faceLength;
+            float facing = dot(-L, face / max(faceLength, 1e-12));
+            facing = source.direction.w > 0.5 ? abs(facing) : max(facing, 0.0);
+            shown = area * facing;
+        }
         float phase = henyey_greenstein(dot(L, rayDir), g);
-        light += source.color.rgb * (area * facing / max(dist * dist, 1e-4)) * window * phase;
+        light += source.color.rgb * (shown / max(dist * dist, 1e-4)) * window * phase;
     }
 
     return light;

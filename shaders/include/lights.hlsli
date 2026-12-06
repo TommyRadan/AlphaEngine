@@ -20,24 +20,27 @@ struct DirectionalLight
     float4 color;     // rgb radiance * intensity, a unused
 };
 
-// One point, spot or rect light. A point light leaves direction and cone
-// zero. A rect light holds its centre in position, its half-width axis in
-// direction xyz (w 1 when it emits from both faces), its half-height axis
-// in cone xyz and its range in attenuation x; it emits along
-// cross(direction.xyz, cone.xyz).
+// One point, spot or area light. A point light leaves direction and cone
+// zero. An area light holds its centre in position, its range in
+// attenuation x and its shape in cone w (0 rect, 1 disc, 2 tube): a rect
+// its half-width axis in direction xyz (w 1 when it emits from both faces)
+// and its half-height axis in cone xyz, emitting along
+// cross(direction.xyz, cone.xyz); a disc its two radius axes there, the
+// same way; a tube its half axis in direction xyz and its radius in
+// cone x.
 struct LocalLight
 {
     float4 position;    // xyz world, w the first shadow tile (-1 for none)
-    float4 direction;   // xyz normalized, from the light toward the scene (spot); half-width axis (rect)
+    float4 direction;   // xyz normalized, from the light toward the scene (spot); first axis (area)
     float4 color;       // rgb radiance * intensity, a unused
     float4 attenuation; // x range, y constant, z linear, w quadratic
-    float4 cone;        // x cos(outer angle), y cos(inner angle) (spot); xyz half-height axis (rect)
+    float4 cone;        // x cos(outer angle), y cos(inner angle) (spot); xyz second axis, w shape (area)
 };
 
 struct Lights
 {
     float4 ambient;
-    int4 counts; // x directional, y point, z spot, w rect
+    int4 counts; // x directional, y point, z spot, w area
     DirectionalLight directional[MAX_DIRECTIONAL];
 };
 
@@ -57,8 +60,9 @@ LocalLight spot_light(int i)
     return local_lights[u_lights.counts.y + i];
 }
 
-// Rect light i, 0 <= i < u_lights.counts.w; the rects follow the spots.
-LocalLight rect_light(int i)
+// Area light i, 0 <= i < u_lights.counts.w; the area lights follow the
+// spots.
+LocalLight area_light(int i)
 {
     return local_lights[u_lights.counts.y + u_lights.counts.z + i];
 }
