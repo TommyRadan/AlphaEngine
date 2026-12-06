@@ -228,7 +228,14 @@ namespace rendering_engine::gpu::backend::metal
         m_upload_buffer = {};
         m_upload_mapped = nullptr;
         // What callers leaked goes with the device.
-        m_bind_groups.for_each([this](mtl_bind_group& record) { release_deferred(record.arguments); });
+        m_bind_groups.for_each(
+            [this](mtl_bind_group& record)
+            {
+                if (!record.block)
+                {
+                    release_deferred(record.arguments);
+                }
+            });
         m_pipelines.for_each([this](mtl_pipeline& record) { release_pipeline(record); });
         m_textures.for_each([this](mtl_texture& record) { release_texture(record); });
         m_buffers.for_each([this](mtl_buffer& record) { release_deferred(record.buffer); });
@@ -251,6 +258,15 @@ namespace rendering_engine::gpu::backend::metal
         m_memory_heaps.clear();
         m_prewarm.clear();
         release_completed(~uint64_t{0});
+        for (MTL::Buffer* page : m_argument_pages)
+        {
+            if (page != nullptr)
+            {
+                page->release();
+            }
+        }
+        m_argument_pages.clear();
+        m_argument_slabs.reset();
         m_sampler_cache.clear([](uint64_t native) { reinterpret_cast<MTL::SamplerState*>(native)->release(); });
         for (auto& [source, library] : m_libraries)
         {
@@ -318,6 +334,15 @@ namespace rendering_engine::gpu::backend::metal
             it->object->release();
         }
         m_garbage.erase(done, m_garbage.end());
+        const auto freed =
+            std::partition(m_argument_garbage.begin(),
+                           m_argument_garbage.end(),
+                           [completed_frame](const argument_garbage& entry) { return entry.frame > completed_frame; });
+        for (auto it = freed; it != m_argument_garbage.end(); ++it)
+        {
+            m_argument_slabs.free(it->block);
+        }
+        m_argument_garbage.erase(freed, m_argument_garbage.end());
     }
 
     void mtl_device::release_deferred(NS::Object* object)

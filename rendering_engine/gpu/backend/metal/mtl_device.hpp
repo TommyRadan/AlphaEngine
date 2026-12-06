@@ -58,6 +58,7 @@
 #include <rendering_engine/gpu/backend/metal/mtl_shader_translate.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/sampler_cache.hpp>
+#include <rendering_engine/gpu/slab_allocator.hpp>
 #include <rendering_engine/gpu/staging_pages.hpp>
 #include <rendering_engine/gpu/upload_ring.hpp>
 
@@ -200,7 +201,15 @@ namespace rendering_engine::gpu::backend::metal
     struct mtl_bind_group
     {
         bind_group_layout layout{};
+        // The argument buffer and where the group's arguments start in it:
+        // a block of an argument page (@c block), or a buffer of the
+        // group's own for arguments larger than a block.
         MTL::Buffer* arguments{nullptr};
+        size_t arguments_offset{0};
+        std::optional<slab_allocator::block> block;
+        // The arguments' first byte in the buffer's memory, which also tells
+        // one bound group from another.
+        std::byte* argument_data{nullptr};
         uint32_t dynamic_count{0};
         std::vector<mtl_bound_resource> resources;
     };
@@ -418,6 +427,20 @@ namespace rendering_engine::gpu::backend::metal
         static constexpr size_t k_staging_page_size = size_t{4} << 20;
         static constexpr size_t k_staging_alignment = 256;
 
+        // The pages bind groups' arguments are placed in, and the sizes of
+        // their blocks: offsets a multiple of 256 bytes, which a constant
+        // buffer binding takes on every Mac GPU family.
+        static constexpr size_t k_argument_page_size = size_t{64} << 10;
+        static constexpr size_t k_argument_min_block = 256;
+        static constexpr size_t k_argument_max_block = 4096;
+
+        // An argument block freed once the frame that last used it has completed.
+        struct argument_garbage
+        {
+            uint64_t frame{0};
+            slab_allocator::block block;
+        };
+
         // Where an upload's bytes wait for the transfer batch's blit.
         struct staging_slice
         {
@@ -499,6 +522,7 @@ namespace rendering_engine::gpu::backend::metal
         std::array<MTL::CommandBuffer*, max_frames_in_flight> m_slot_last{};
         std::array<uint64_t, max_frames_in_flight> m_slot_frame{};
         std::vector<garbage> m_garbage;
+        std::vector<argument_garbage> m_argument_garbage;
 
         // The per-frame upload buffer (@ref allocate_upload).
         buffer m_upload_buffer{};
@@ -514,6 +538,11 @@ namespace rendering_engine::gpu::backend::metal
         std::vector<MTL::Buffer*> m_staging_buffers;
         uint64_t m_transfer_serial{0};
         std::atomic<uint64_t> m_transfer_completed{0};
+
+        // The argument pages (rendering_engine/gpu/slab_allocator.hpp), a
+        // shared buffer each, by page index.
+        slab_allocator m_argument_slabs{k_argument_page_size, k_argument_min_block, k_argument_max_block};
+        std::vector<MTL::Buffer*> m_argument_pages;
 
         handle_pool<mtl_buffer> m_buffers;
         // The bytes of the live buffers, by @ref buffer_memory_category.

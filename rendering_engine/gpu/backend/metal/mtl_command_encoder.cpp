@@ -229,19 +229,20 @@ namespace rendering_engine::gpu::backend::metal
             for (uint32_t group = 0; group < max_bind_groups; ++group)
             {
                 const mtl_bind_group* record = m_groups[group];
-                if ((indices & (1u << group)) == 0u || record == nullptr || bound.groups[group] == record->arguments)
+                if ((indices & (1u << group)) == 0u || record == nullptr ||
+                    bound.groups[group] == record->argument_data)
                 {
                     continue;
                 }
                 if (vertex)
                 {
-                    m_encoder->setVertexBuffer(record->arguments, 0, group);
+                    m_encoder->setVertexBuffer(record->arguments, record->arguments_offset, group);
                 }
                 else
                 {
-                    m_encoder->setFragmentBuffer(record->arguments, 0, group);
+                    m_encoder->setFragmentBuffer(record->arguments, record->arguments_offset, group);
                 }
-                bound.groups[group] = record->arguments;
+                bound.groups[group] = record->argument_data;
                 // The resources the argument buffer refers to are made
                 // resident once per encoder, for every stage and usage they
                 // are read with.
@@ -767,12 +768,12 @@ namespace rendering_engine::gpu::backend::metal
         for (uint32_t group = 0; group < max_bind_groups; ++group)
         {
             const mtl_bind_group* record = m_groups[group];
-            if ((indices & (1u << group)) == 0u || record == nullptr || m_bound_groups[group] == record->arguments)
+            if ((indices & (1u << group)) == 0u || record == nullptr || m_bound_groups[group] == record->argument_data)
             {
                 continue;
             }
-            m_encoder->setBuffer(record->arguments, 0, group);
-            m_bound_groups[group] = record->arguments;
+            m_encoder->setBuffer(record->arguments, record->arguments_offset, group);
+            m_bound_groups[group] = record->argument_data;
             for (const mtl_bound_resource& resource : record->resources)
             {
                 const MTL::ResourceUsage usage = usage_of(resource);
