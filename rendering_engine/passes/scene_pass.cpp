@@ -217,7 +217,12 @@ namespace rendering_engine
         descriptor.entries.push_back(shadow_map_entry);
         descriptor.entries.push_back({local_shadow_tiles_binding, gpu::binding_kind::storage_buffer});
         descriptor.entries.push_back({local_shadow_atlas_binding, gpu::binding_kind::texture});
-        descriptor.entries.push_back({ambient_occlusion_binding, gpu::binding_kind::texture});
+        // The ambient occlusion is read texel by texel (Load, in
+        // include/ambient_occlusion.hlsli), through no sampler, so its slot
+        // holds no sampler binding to count against a stage's limit.
+        gpu::bind_group_layout_entry ambient_occlusion_entry{ambient_occlusion_binding, gpu::binding_kind::texture};
+        ambient_occlusion_entry.own_sampler = false;
+        descriptor.entries.push_back(ambient_occlusion_entry);
         descriptor.entries.push_back({reflection_probes_binding, gpu::binding_kind::storage_buffer});
         gpu::bind_group_layout_entry probe_atlas_entry{reflection_probe_atlas_binding, gpu::binding_kind::texture};
         probe_atlas_entry.dimension = gpu::texture_dimension::d2_array;
