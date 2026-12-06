@@ -190,6 +190,9 @@ namespace runtime
             text(description.emissive_map);
             text(description.specular_map);
             text(description.specular_color_map);
+            text(description.clearcoat_map);
+            text(description.clearcoat_roughness_map);
+            text(description.clearcoat_normal_map);
             return key;
         }
 
@@ -311,6 +314,21 @@ namespace runtime
                      "specular colour",
                      srgb,
                      [&target](auto&& map) { target.set_specular_color_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.clearcoat_map,
+                     "clear coat",
+                     linear,
+                     [&target](auto&& map) { target.set_clearcoat_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.clearcoat_roughness_map,
+                     "clear coat roughness",
+                     linear,
+                     [&target](auto&& map) { target.set_clearcoat_roughness_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.clearcoat_normal_map,
+                     "clear coat normal",
+                     linear,
+                     [&target](auto&& map) { target.set_clearcoat_normal_map(std::forward<decltype(map)>(map)); });
             return made;
         }
 

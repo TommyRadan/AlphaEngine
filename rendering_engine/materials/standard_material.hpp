@@ -238,6 +238,27 @@ namespace rendering_engine
         void set_clearcoat_roughness(float roughness);
         float clearcoat_roughness() const noexcept;
 
+        // Bind the clear coat's maps (data: linear by default), read only
+        // while the clear coat factor is above 0: the clear coat map's R
+        // scales the factor, the clear coat roughness map's G the
+        // roughness, and the clear coat normal map, a tangent-space normal
+        // map like @ref set_normal_map (and like it, read only with the
+        // tangent frame), gives the layer a normal of its own in place of
+        // the interpolated one. They are glTF extension maps, sharing the
+        // extension maps' sampler (see @ref set_specular_map), after the
+        // specular colour map in its order.
+        void set_clearcoat_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
+        void set_clearcoat_map(std::shared_ptr<texture_asset> texture);
+        void clear_clearcoat_map();
+        void set_clearcoat_roughness_map(const assets::image& image,
+                                         assets::color_space space = assets::color_space::linear);
+        void set_clearcoat_roughness_map(std::shared_ptr<texture_asset> texture);
+        void clear_clearcoat_roughness_map();
+        void set_clearcoat_normal_map(const assets::image& image,
+                                      assets::color_space space = assets::color_space::linear);
+        void set_clearcoat_normal_map(std::shared_ptr<texture_asset> texture);
+        void clear_clearcoat_normal_map();
+
         // Bind KHR_materials_specular's maps: the specular map's alpha
         // scales the specular factor (data: linear by default), the
         // specular colour map's RGB tints the specular colour (colour:
@@ -415,6 +436,9 @@ namespace rendering_engine
         map_slot m_orm_map{};
         map_slot m_specular_map{};
         map_slot m_specular_color_map{};
+        map_slot m_clearcoat_map{};
+        map_slot m_clearcoat_roughness_map{};
+        map_slot m_clearcoat_normal_map{};
 
         // Image-based-lighting source, or null for the flat ambient
         // fallback. Non-owning: the caller keeps the @ref environment

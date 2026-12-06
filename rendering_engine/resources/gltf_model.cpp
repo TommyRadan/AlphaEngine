@@ -83,6 +83,11 @@ namespace rendering_engine
             // specularColorTexture.
             std::shared_ptr<texture_asset> specular;
             std::shared_ptr<texture_asset> specular_color;
+            // KHR_materials_clearcoat's clearcoatTexture (its R),
+            // clearcoatRoughnessTexture (its G) and clearcoatNormalTexture.
+            std::shared_ptr<texture_asset> clearcoat;
+            std::shared_ptr<texture_asset> clearcoat_roughness;
+            std::shared_ptr<texture_asset> clearcoat_normal;
 
             // The occlusion texture samples the packed metallic-roughness
             // image, whose R channel then is the occlusion.
@@ -105,6 +110,12 @@ namespace rendering_engine
             {
                 maps.specular = slot(material.specular->texture, assets::color_space::linear);
                 maps.specular_color = slot(material.specular->color_texture, assets::color_space::srgb);
+            }
+            if (material.clearcoat.has_value())
+            {
+                maps.clearcoat = slot(material.clearcoat->texture, assets::color_space::linear);
+                maps.clearcoat_roughness = slot(material.clearcoat->roughness_texture, assets::color_space::linear);
+                maps.clearcoat_normal = slot(material.clearcoat->normal_texture, assets::color_space::linear);
             }
             const std::size_t occlusion_image = texture_image(document, material.occlusion_texture);
             maps.occlusion_is_packed = occlusion_image != assets::gltf_npos &&
@@ -168,6 +179,18 @@ namespace rendering_engine
             if (maps.specular_color != nullptr)
             {
                 material->set_specular_color_map(maps.specular_color);
+            }
+            if (maps.clearcoat != nullptr)
+            {
+                material->set_clearcoat_map(maps.clearcoat);
+            }
+            if (maps.clearcoat_roughness != nullptr)
+            {
+                material->set_clearcoat_roughness_map(maps.clearcoat_roughness);
+            }
+            if (maps.clearcoat_normal != nullptr)
+            {
+                material->set_clearcoat_normal_map(maps.clearcoat_normal);
             }
 
             // glTF's packed R occlusion / G roughness / B metallic layout is

@@ -1016,7 +1016,6 @@ namespace assets
                     used.append(used.empty() ? "" : ", ").append(name);
                 }
             };
-            note(material.has_clearcoat, "KHR_materials_clearcoat");
             note(material.has_sheen, "KHR_materials_sheen");
             note(material.has_anisotropy, "KHR_materials_anisotropy");
             note(material.has_transmission, "KHR_materials_transmission");

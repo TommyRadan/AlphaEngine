@@ -1121,6 +1121,12 @@ namespace
             .field("specular_map", &description::specular_map)
             .asset("texture")
             .field("specular_color_map", &description::specular_color_map)
+            .asset("texture")
+            .field("clearcoat_map", &description::clearcoat_map)
+            .asset("texture")
+            .field("clearcoat_roughness_map", &description::clearcoat_roughness_map)
+            .asset("texture")
+            .field("clearcoat_normal_map", &description::clearcoat_normal_map)
             .asset("texture");
 
         registry.register_object<phong_description>("phong")
