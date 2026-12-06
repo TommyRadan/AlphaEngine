@@ -21,6 +21,13 @@ namespace
         result.has_dynamic_offset = dynamic;
         return result;
     }
+
+    gpu::bind_group_layout_entry texture_without_sampler(uint32_t binding)
+    {
+        gpu::bind_group_layout_entry result = entry(binding, gpu::binding_kind::texture);
+        result.own_sampler = false;
+        return result;
+    }
 } // namespace
 
 TEST_CASE("metal argument layout: slots take members in binding order, a texture two")
@@ -42,6 +49,7 @@ TEST_CASE("metal argument layout: slots take members in binding order, a texture
     CHECK(layout->slots[1].binding == 1);
     CHECK(layout->slots[1].kind == gpu::binding_kind::texture);
     CHECK(layout->slots[1].member == 1);
+    CHECK(layout->slots[1].has_sampler);
     CHECK(layout->slots[1].sampler_member == 2);
     CHECK(layout->slots[2].binding == 3);
     CHECK(layout->slots[2].member == 3);
@@ -81,4 +89,21 @@ TEST_CASE("metal argument layout: an empty layout has no members")
     REQUIRE(layout.has_value());
     CHECK(layout->member_count == 0);
     CHECK(layout->slots.empty());
+}
+
+TEST_CASE("metal argument layout: a texture without its own sampler takes one member")
+{
+    gpu::bind_group_layout_descriptor descriptor{};
+    descriptor.entries = {entry(4, gpu::binding_kind::texture), texture_without_sampler(6), texture_without_sampler(7)};
+    std::string error;
+    const std::optional<metal::argument_layout> layout = metal::make_argument_layout(descriptor, error);
+    REQUIRE(layout.has_value());
+    REQUIRE(layout->slots.size() == 3);
+    CHECK(layout->member_count == 4);
+    CHECK(layout->slots[0].has_sampler);
+    CHECK(layout->slots[0].sampler_member == 1);
+    CHECK_FALSE(layout->slots[1].has_sampler);
+    CHECK(layout->slots[1].member == 2);
+    CHECK_FALSE(layout->slots[2].has_sampler);
+    CHECK(layout->slots[2].member == 3);
 }

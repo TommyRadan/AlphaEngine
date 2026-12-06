@@ -46,7 +46,9 @@ namespace rendering_engine::gpu::backend::d3d12
 
     /**
      * @brief The tables of @p descriptor. A @c sampler entry takes no slot:
-     *        it names the sampler of the texture slot at its binding.
+     *        it names the sampler of the texture slot at its binding. A
+     *        texture slot without its own sampler takes a slot of the
+     *        CBV/SRV/UAV table alone.
      */
     d3d12_layout_tables make_layout_tables(const bind_group_layout_descriptor& descriptor);
 } // namespace rendering_engine::gpu::backend::d3d12
