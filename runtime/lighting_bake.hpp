@@ -56,13 +56,18 @@
  * bake go last. The same scene, options
  * and seed write the same lightmaps on the same device, driver and build
  * configuration. The bake logs its progress every tenth of the way.
+ *
+ * @ref lighting_bake_job runs the same bake a step at a time, so a tool
+ * shows its progress and stops it while it keeps rendering frames.
  */
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -138,6 +143,80 @@ namespace runtime
         std::size_t cleared{0};
         /** @brief The volumes left out that lost a volume of an earlier bake of the same name. */
         std::size_t volumes_cleared{0};
+    };
+
+    /**
+     * @brief A bake of a scene's lightmaps and irradiance volumes run a step
+     *        at a time, for a caller that renders frames while it bakes (an
+     *        editor): @ref start does all a bake does before it traces light,
+     *        each @ref step traces for about the time it is given, a dispatch
+     *        at a time, and the last one writes and assigns the result as
+     *        @ref bake_lighting does, which runs one to its end.
+     *
+     * Between steps the game may run: the job holds the nodes of the meshes
+     * and volumes it traces by handle and finds their components on them
+     * again before it writes anything, so a node destroyed meanwhile fails
+     * the bake rather than leaving it a stale pointer. A bake that fails, is
+     * cancelled or is dropped before its last step leaves every file and
+     * component as it was. The scene must outlive the job, and the steps run
+     * outside a frame, on the thread that runs the frames.
+     */
+    class ALPHA_API lighting_bake_job
+    {
+    public:
+        /** @brief Where a job stands. */
+        enum class status : uint8_t
+        {
+            /** @brief More steps to run. */
+            running,
+            /** @brief Written and assigned: @ref result holds what it did. */
+            finished,
+            /** @brief Stopped by a failure or by @ref cancel: @ref error says why. */
+            failed,
+        };
+
+        /**
+         * @brief Starts baking @p scene with @p options: finds its meshes,
+         *        volumes and lights and lays out the texels to trace. Null,
+         *        with the reason in @p error, for every failure
+         *        @ref bake_lighting reports before it traces.
+         */
+        static std::unique_ptr<lighting_bake_job>
+        start(scene& scene, const lighting_bake_options& options, std::string& error);
+
+        ~lighting_bake_job();
+        lighting_bake_job(const lighting_bake_job&) = delete;
+        lighting_bake_job& operator=(const lighting_bake_job&) = delete;
+
+        /**
+         * @brief Traces until about @p budget has passed (at least one
+         *        dispatch), or, once the light is traced, writes and assigns
+         *        the result; nothing once the job has finished or failed.
+         *        Returns where the job stands.
+         */
+        status step(std::chrono::steady_clock::duration budget);
+
+        /** @brief Stops the job at its next step, which fails it with nothing written. */
+        void cancel() noexcept;
+
+        /** @brief Where the job stands. */
+        status state() const noexcept;
+
+        /** @brief How far the job has come, from 0 to 1, by the texels traced. */
+        float fraction() const noexcept;
+
+        /** @brief What the job did, once it has finished. */
+        const std::optional<lighting_bake_result>& result() const noexcept;
+
+        /** @brief Why the job failed, once it has. */
+        const std::string& error() const noexcept;
+
+    private:
+        struct impl;
+        lighting_bake_job(scene& scene, const lighting_bake_options& options);
+        bool prepare(std::string& error);
+        std::optional<lighting_bake_result> finish(std::string& error);
+        std::unique_ptr<impl> m_impl;
     };
 
     /**

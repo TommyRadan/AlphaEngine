@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -100,6 +101,49 @@ namespace rendering_engine
      */
     using lightmap_bake_progress = std::function<bool(float fraction)>;
 
+    class lightmap_baker;
+
+    /**
+     * @brief A trace begun with @ref lightmap_baker::begin_trace, run a
+     *        dispatch at a time: each @ref step submits the paths of one run of
+     *        texels in one pass and waits for them, so a caller that renders
+     *        frames (an editor) advances a long bake between them, shows its
+     *        progress and drops it to stop. It holds the trace's buffers until
+     *        it goes, and needs its baker and device to outlive it.
+     */
+    class ALPHA_API lightmap_trace
+    {
+    public:
+        ~lightmap_trace();
+        lightmap_trace(const lightmap_trace&) = delete;
+        lightmap_trace& operator=(const lightmap_trace&) = delete;
+
+        /**
+         * @brief Submits the next dispatch and waits for it; nothing once
+         *        @ref done. False, with the reason in @p error, when its light
+         *        cannot be read back. Runs outside a frame.
+         */
+        bool step(std::string& error);
+
+        /** @brief Whether every pass has run. */
+        bool done() const noexcept;
+
+        /** @brief How far the trace has come, from 0 to 1. */
+        float fraction() const noexcept;
+
+        /**
+         * @brief The trace's result once @ref done, as @ref lightmap_baker::trace
+         *        gives it, or @c std::nullopt with the reason in @p error.
+         */
+        std::optional<std::vector<core::math::vec3>> finish(std::string& error);
+
+    private:
+        friend class lightmap_baker;
+        struct state;
+        explicit lightmap_trace(std::unique_ptr<state> state);
+        std::unique_ptr<state> m_state;
+    };
+
     /** @brief Traces the light of a bake's texels on a device. */
     class ALPHA_API lightmap_baker
     {
@@ -125,6 +169,19 @@ namespace rendering_engine
                                                            const lightmap_trace_options& options,
                                                            const lightmap_bake_progress& progress,
                                                            std::string& error);
+
+        /**
+         * @brief Begins the trace @ref trace runs, for the caller to advance a
+         *        dispatch at a time (@ref lightmap_trace); the same texels,
+         *        options and seed give the same light either way. Null, with
+         *        the reason in @p error, when the device cannot bake. Runs
+         *        outside a frame.
+         */
+        std::unique_ptr<lightmap_trace> begin_trace(std::span<const lightmap_bake_triangle> triangles,
+                                                    std::span<const light_proxy> lights,
+                                                    std::span<const assets::lightmap_texel> texels,
+                                                    const lightmap_trace_options& options,
+                                                    std::string& error);
 
     private:
         bool ensure_pipelines(std::string& error);

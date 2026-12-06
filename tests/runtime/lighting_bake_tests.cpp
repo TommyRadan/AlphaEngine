@@ -468,3 +468,17 @@ TEST_CASE("lighting bake: staged files replace their targets, and a failure leav
         CHECK(text_of(b) == "old b");
     }
 }
+
+TEST_CASE("lighting bake: a job does not start without what a bake needs, and says why as bake_lighting does")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    runtime::scene scene;
+    scene.create_node(core::string_id{"crate"}).add_component(runtime::mesh_component{});
+    const runtime::lighting_bake_options options;
+    std::string job_error;
+    CHECK(runtime::lighting_bake_job::start(scene, options, job_error) == nullptr);
+    std::string bake_error;
+    CHECK_FALSE(runtime::bake_lighting(scene, options, bake_error).has_value());
+    CHECK_FALSE(job_error.empty());
+    CHECK(job_error == bake_error);
+}
