@@ -548,15 +548,34 @@ namespace rendering_engine::gpu::backend::metal
     texture_usage mtl_device::format_support(texture_format format) const
     {
         constexpr texture_usage sample_copy = texture_usage_sampled | texture_usage_copy_src | texture_usage_copy_dst;
+        constexpr texture_usage writable = sample_copy | texture_usage_render_attachment | texture_usage_storage;
+        // A shader reads back a storage texture it writes (a read-write
+        // texture) in the formats of the device's read-write tier: the
+        // 32-bit single-channel ones from tier 1, the four-channel and the
+        // 8- and 16-bit single-channel ones from tier 2. No format reports
+        // image atomics: Metal's texture atomics need MSL 3.1, and the
+        // backend translates to MSL 3.0 (mtl_shader_translate.cpp).
+        const MTL::ReadWriteTextureTier tier =
+            m_device != nullptr ? m_device->readWriteTextureSupport() : MTL::ReadWriteTextureTierNone;
+        const texture_usage tier1_read =
+            tier >= MTL::ReadWriteTextureTier1 ? texture_usage_storage_read : texture_usage{0};
+        const texture_usage tier2_read =
+            tier >= MTL::ReadWriteTextureTier2 ? texture_usage_storage_read : texture_usage{0};
         switch (format)
         {
         case texture_format::rgba8_unorm:
         case texture_format::rgba16_float:
-        case texture_format::rg16_float:
         case texture_format::rgba32_float:
-        case texture_format::r32_float:
+        case texture_format::r16_float:
         case texture_format::r8_unorm:
-            return sample_copy | texture_usage_render_attachment | texture_usage_storage;
+            return writable | tier2_read;
+        case texture_format::r32_float:
+        case texture_format::r32_uint:
+            return writable | tier1_read;
+        case texture_format::rg16_float:
+        case texture_format::rg8_unorm:
+        case texture_format::rg32_float:
+            return writable;
         case texture_format::rgba8_srgb:
             return sample_copy | texture_usage_render_attachment;
         case texture_format::rgb8_unorm:
