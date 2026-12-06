@@ -15,6 +15,8 @@
  * does not declare, or declares as another kind, or in a group it does
  * not mark the stage for, fails at once with both sides named, rather
  * than as a validation-layer message or undefined behaviour at draw time.
+ * The locations a vertex stage takes its inputs at are the vertex
+ * attributes its pipeline declares (vertex_input.hpp).
  *
  * Device-free: it reads SPIR-V words and the RHI's layout descriptors.
  */

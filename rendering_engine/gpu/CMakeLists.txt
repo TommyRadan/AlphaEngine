@@ -45,6 +45,8 @@ target_sources(alpha_rhi PRIVATE
     types.hpp
     upload_ring.cpp
     upload_ring.hpp
+    vertex_input.cpp
+    vertex_input.hpp
 )
 
 add_subdirectory(backend)
