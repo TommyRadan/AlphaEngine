@@ -16,6 +16,7 @@
 
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
+#include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/passes/cull_plan.hpp>
@@ -32,6 +33,36 @@ namespace rendering_engine::gpu
 namespace rendering_engine
 {
     class gpu_culling;
+    struct frame_context;
+
+    /**
+     * @brief The light block every pipeline of the shadow passes reads at
+     *        binding 0 of group 0 (@c shaders/include/shadow_light.hlsli).
+     *
+     * Each cascade of the directional shadow pass and each tile of the
+     * local-light shadow atlas uploads its own and binds it with its
+     * offset. Beside the light's view-projection it carries what a
+     * template's own shadow caster may read of the frame
+     * (@ref material_template_descriptor::shadow_caster): the position of
+     * the camera the view renders with and the clock, as the scene pass's
+     * per-frame block does.
+     */
+    struct shadow_light_block
+    {
+        core::math::mat4 light_view_projection{};
+        /** @brief xyz the camera's world position, w = 1. */
+        core::math::vec4 camera_position{};
+        /** @brief x seconds since the start, y this frame's delta. */
+        core::math::vec4 time{};
+    };
+    static_assert(sizeof(shadow_light_block) == 96, "shadow_light_block must match shadow_light.hlsli's LightFrame");
+
+    /**
+     * @brief The light block of the cascade or tile whose view-projection is
+     *        @p view_projection, in the frame @p ctx describes: the camera
+     *        at the origin when the view has none.
+     */
+    shadow_light_block make_shadow_light_block(const core::math::mat4& view_projection, const frame_context& ctx);
 
     /**
      * @brief The instanced twin of a shadow pass's depth-only pipeline.
@@ -104,25 +135,45 @@ namespace rendering_engine
     void destroy_skinned_shadow_pipeline(gpu::device& device, skinned_shadow_pipeline& skinned);
 
     /**
-     * @brief The alpha-tested twin of a shadow pass's depth-only pipeline.
+     * @brief The alpha-tested twins of a shadow pass's depth-only pipeline.
      *
      * A caster whose material is alpha-tested (@ref material::is_alpha_tested,
-     * the standard material's @c ALPHA_TEST variant) is cut out of the
-     * shadow map as the scene pass cuts it out of the image: this pipeline
-     * reads the texture coordinate beside the position
+     * the @c ALPHA_TEST variant) is cut out of the shadow map as the scene
+     * pass cuts it out of the image. A template that names its own shadow
+     * caster (@ref material_template::has_shadow_caster, a material
+     * graph's) casts through a pipeline of its caster's stages, one per
+     * per-material layout and caster keywords
+     * (@ref material_template::shadow_caster_keywords), in
+     * @ref template_casters. Any other alpha-tested caster takes the
+     * pipeline that reads the standard material's block: it reads the
+     * texture coordinate beside the position
      * (@c shaders/passes/shadow_alpha.hlsl) and discards in a fragment
-     * stage below the material's cutoff (@c shadow_alpha.hlsl). It
-     * binds the light group at slot 0, the draw-data group at slot 1 and the
+     * stage below the material's cutoff (@c shadow_alpha.hlsl). Each binds
+     * the light group at slot 0, the draw-data group at slot 1 and the
      * caster's own per-material group at slot 2, so it is built against
-     * that group's layout: on the
-     * first alpha-tested caster a pass meets (@ref
-     * prepare_alpha_tested_shadow_pipeline), not at construction. Its
-     * depth, blend, rasterizer and depth-bias state are the pass's
+     * that group's layout: on the first caster a pass meets that needs it
+     * (@ref prepare_alpha_tested_shadow_pipeline), not at construction.
+     * Their depth, blend, rasterizer and depth-bias state are the pass's
      * single-draw pipeline's, so cut-out casters rasterize like every
      * other one.
      */
     struct alpha_tested_shadow_pipeline
     {
+        /** @brief The pipeline of a template's own shadow caster, for one variant of it. */
+        struct template_caster
+        {
+            // The template's per-material layout and the caster keywords
+            // the pipeline was built for.
+            gpu::bind_group_layout material_layout{};
+            uint32_t keywords{0};
+
+            gpu::shader_module vertex_shader{};
+            gpu::shader_module fragment_shader{};
+            // Invalid when the caster's stages do not compile or the
+            // device refuses the pipeline: its casters then cast opaque.
+            gpu::pipeline pipeline{};
+        };
+
         gpu::bind_group_layout light_layout{};
         gpu::bind_group_layout draw_layout{};
         gpu::depth_state depth{};
@@ -134,9 +185,13 @@ namespace rendering_engine
         gpu::shader_module fragment_shader{};
 
         // The per-material layout @ref pipeline was built against; a
-        // caster whose material binds another layout casts opaque.
+        // caster whose template names no caster of its own and whose
+        // material binds another layout casts opaque.
         gpu::bind_group_layout material_layout{};
         gpu::pipeline pipeline{};
+
+        // The templates' own casters built so far.
+        std::vector<template_caster> template_casters;
     };
 
     // Records the state the alpha-tested pipeline is built with; the
@@ -150,15 +205,24 @@ namespace rendering_engine
                                                                    const gpu::depth_bias_state& depth_bias);
 
     // Makes @p alpha ready to draw @p item when it is an alpha-tested
-    // caster: builds the shaders on first use and the pipeline against the
-    // per-material layout of the item's material (once; a second layout
-    // is not built and its casters cast opaque). Called from a pass's
-    // prepare, for every caster it collects; a no-op for any other item.
+    // caster: for a template with a caster of its own, builds the caster's
+    // pipeline for the item's per-material layout and caster keywords the
+    // first time they meet the pass; for any other, builds the shaders on
+    // first use and the pipeline against the per-material layout of the
+    // item's material (once; a second layout is not built and its casters
+    // cast opaque). Called from a pass's prepare, for every caster it
+    // collects; a no-op for any other item.
     void prepare_alpha_tested_shadow_pipeline(gpu::device& device,
                                               alpha_tested_shadow_pipeline& alpha,
                                               const draw_item& item);
 
-    // Releases the pipeline and its shaders on @p device; no-op for
+    // The pipeline @p alpha cuts @p item out with: its template's own
+    // caster, or the standard one; invalid when the item is no rigid,
+    // alpha-tested single draw, or none was prepared for it, and it casts
+    // opaque.
+    gpu::pipeline alpha_tested_shadow_pipeline_for(const alpha_tested_shadow_pipeline& alpha, const draw_item& item);
+
+    // Releases the pipelines and their shaders on @p device; no-op for
     // invalid handles.
     void destroy_alpha_tested_shadow_pipeline(gpu::device& device, alpha_tested_shadow_pipeline& alpha);
 
@@ -173,8 +237,8 @@ namespace rendering_engine
     /**
      * @brief The key a GPU-culled shadow batch shares (see @ref cull_plan):
      *        the pipeline @p item casts with (single, skinned or, when
-     *        @p alpha has one for its material, alpha-tested, with the
-     *        material group), its buffers and its draw-data group.
+     *        @p alpha has one for it, alpha-tested, with the material
+     *        group), its buffers and its draw-data group.
      */
     cull_batch_key shadow_batch_key(const draw_item& item, const alpha_tested_shadow_pipeline* alpha);
 
@@ -191,9 +255,9 @@ namespace rendering_engine
      * offsets. A single draw pushes its draw index and binds the draw-data
      * group at slot 1 (@ref bind_per_draw), reading the very record the
      * scene pass does, joint palette included. A rigid single draw whose material is
-     * alpha-tested draws with the alpha-tested pipeline when one was
-     * prepared for its material's layout, with its per-material group at
-     * slot 2. Items that carry neither a
+     * alpha-tested draws with the alpha-tested pipeline prepared for it
+     * (@ref alpha_tested_shadow_pipeline_for), with its per-material group
+     * at slot 2. Items that carry neither a
      * draw record nor an instance stream have no model matrix to cast
      * with, and are skipped.
      */
@@ -224,10 +288,6 @@ namespace rendering_engine
         // an alpha-tested caster, its material group; false when the item
         // cannot cast.
         bool bind_caster(const draw_item& item);
-
-        // The alpha-tested pipeline, when @p item is a single draw it can
-        // cut out; invalid otherwise.
-        gpu::pipeline alpha_tested_pipeline(const draw_item& item) const;
 
         gpu::render_pass_encoder& m_encoder;
         gpu::pipeline m_single_pipeline{};

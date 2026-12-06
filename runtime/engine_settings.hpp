@@ -151,6 +151,26 @@ namespace runtime
          *        line).
          */
         bool bake_navmesh_check{false};
+
+        /**
+         * @brief Where under the content root to write the startup scene's lightmaps
+         *        (@c runtime::bake_lighting): the application bakes the scene as it loaded, once its assets
+         *        are resident and before the first frame, writes the lightmap fields into its file
+         *        (@c runtime::write_baked_lightmaps) and exits, with a failing exit code when the bake
+         *        fails. Empty (the default) bakes none. Set from @c diagnostics.bake_lighting in settings.json,
+         *        @c ALPHAENGINE_BAKE_LIGHTING or @c --bake-lighting.
+         */
+        std::string bake_lighting_directory;
+
+        /** @brief The side of every baked lightmap, in texels (@c --bake-lighting-resolution, 512 by default). */
+        unsigned int bake_lighting_resolution{512};
+
+        /** @brief Paths traced per lightmap texel (@c --bake-lighting-samples, 256 by default). */
+        unsigned int bake_lighting_samples{256};
+
+        /** @brief The seed of the bake's random numbers: the same seed bakes the same lightmaps (@c
+         * --bake-lighting-seed). */
+        unsigned int bake_lighting_seed{1};
     };
 
     /**

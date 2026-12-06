@@ -15,6 +15,9 @@
  *        renders as the standard material does. The game's
  *        variants.json lists the graph's variants and not those standard materials', so the reference runs in the
  *        tools builds (Debug, Development), which compile at run time a shader the build did not precompile.
+ *        With @c consumer_material_graph.edit_graph (@c --consumer-graph-edit) the module checks that the spheres'
+ *        materials take an edit of the graph's declarations made while the game runs, keeping their values
+ *        (scripts/check_material_graph_edit.sh makes the edit).
  */
 
 #include <alpha/alpha.hpp>
@@ -24,6 +27,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -35,6 +39,8 @@ namespace
     {
         /** @brief Draws the spheres with standard materials in place of the graph's. */
         bool standard_reference{false};
+        /** @brief Checks that the materials take an edit of the graph made while the game runs (tools builds). */
+        bool edit_graph{false};
     };
 
     material_graph_settings g_settings;
@@ -66,6 +72,45 @@ namespace
                 renderer->set_environment(nullptr);
             }
             probe.reset();
+        }
+    };
+
+    /**
+     * @brief Waits, with @c --consumer-graph-edit, for an edit of the graph
+     *        that adds a parameter @c gain (scripts/check_material_graph_edit.sh
+     *        makes it in a copy of the project while the game runs) to
+     *        reach the spheres' materials through the shader library's hot
+     *        reload, which registers the graph's template again in place; then
+     *        checks that they kept the values, textures and keywords they had.
+     */
+    struct graph_edit_check final : runtime::behavior
+    {
+        std::vector<std::shared_ptr<rendering_engine::material>> materials;
+        bool done{false};
+
+        void on_update(double) override
+        {
+            if (done || materials.size() < 3 || !materials.front()->parameter("gain").has_value())
+            {
+                return;
+            }
+            done = true;
+            // Sphere 0 wrote a roughness of 0.5, which the edit's new default of 0.9 leaves, and a base colour of
+            // its own; sphere 2 bound an albedo map, whose keyword it keeps.
+            const std::optional<core::math::vec4> roughness = materials[0]->parameter("roughness");
+            const std::optional<core::math::vec4> base_color = materials[0]->parameter("base_color");
+            const std::optional<core::math::vec4> gain = materials[0]->parameter("gain");
+            const bool kept = roughness.has_value() && std::abs(roughness->x - 0.5f) < 1e-6f &&
+                              base_color.has_value() && std::abs(base_color->x - 200.0f / 255.0f) < 1e-6f &&
+                              gain.has_value() && gain->x == 1.0f && materials[2]->has_keyword("USE_ALBEDO_MAP") &&
+                              !materials[0]->has_keyword("USE_ALBEDO_MAP");
+            if (!kept)
+            {
+                LOG_ERR("Consumer material graph: the materials did not keep their values through the graph's edit");
+                return;
+            }
+            LOG_INF("Consumer material graph: %zu materials took the graph's edit and kept their values",
+                    materials.size());
         }
     };
 
@@ -363,6 +408,11 @@ GAME_MODULE(consumer_material_graph)
     looks[4].emissive_intensity = 2.0f;
     looks[4].emissive_map = textures.emissive;
 
+    graph_edit_check* edit_check = nullptr;
+    if (g_settings.edit_graph && !g_settings.standard_reference)
+    {
+        edit_check = runtime::add_behavior<graph_edit_check>(scene.create_node("material_graph_edit_check"));
+    }
     const std::shared_ptr<rendering_engine::mesh_asset> mesh =
         services.assets->get_or_create_mesh(assets::mesh_generators::sphere{});
     for (std::size_t index = 0; index < looks.size(); ++index)
@@ -374,6 +424,10 @@ GAME_MODULE(consumer_material_graph)
         {
             LOG_ERR("Consumer material graph: a material of sphere %zu did not create", index);
             return;
+        }
+        if (edit_check != nullptr)
+        {
+            edit_check->materials.push_back(material);
         }
         runtime::node& sphere = scene.create_node("material_graph_sphere_" + std::to_string(index));
         sphere.transform.set_position(core::math::vec3{0.0f, (static_cast<float>(index) - 2.0f) * 1.5f, -1.7f});
@@ -409,5 +463,9 @@ namespace consumer_material_graph
         section.add_flag("standard_reference", g_settings.standard_reference)
             .with_cli("--consumer-standard-reference")
             .with_help("draw the material graph's spheres with standard materials of the same values (tools builds)");
+        section.add_flag("edit_graph", g_settings.edit_graph)
+            .with_cli("--consumer-graph-edit")
+            .with_help("check that the materials take an edit of the graph's declarations made while the game runs "
+                       "(tools builds)");
     }
 } // namespace consumer_material_graph
