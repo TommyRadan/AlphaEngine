@@ -18,6 +18,7 @@
 #include <assets/mesh_data.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
@@ -138,6 +139,7 @@ bool runtime::mesh_component::set_morph_weight(std::size_t target, float weight)
 
 void runtime::mesh_component::on_attach(node& owner)
 {
+    PROFILE_SCOPE("mesh: attach");
     if (!m_drawn)
     {
         return;

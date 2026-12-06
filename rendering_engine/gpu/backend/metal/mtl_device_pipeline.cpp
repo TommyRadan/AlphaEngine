@@ -44,6 +44,7 @@
 #include <Metal/Metal.hpp>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_translate.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/spirv_reflection.hpp>
@@ -202,6 +203,7 @@ namespace rendering_engine::gpu::backend::metal
 
     bind_group mtl_device::create_bind_group(const bind_group_descriptor& descriptor)
     {
+        PROFILE_SCOPE("metal: create_bind_group");
         const mtl_bind_group_layout* layout = m_bind_group_layouts.lookup(descriptor.layout.id);
         if (layout == nullptr)
         {
