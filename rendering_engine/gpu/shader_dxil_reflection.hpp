@@ -21,8 +21,12 @@
  * register space, the register, the register class with the raw flag in
  * bit 8, and the structure stride). The container's own header gives its
  * size, so the code splits into the container the device compiles and the
- * record after it (@ref split_dxil_code). It is device-free and
- * unit-tested.
+ * record after it (@ref split_dxil_code).
+ *
+ * The vertex attributes a vertex stage takes are read from the container
+ * itself (@ref dxil_input_locations), from its input signature, the part
+ * DXC writes into every container, so they need neither DXC nor the
+ * record. It is device-free and unit-tested.
  */
 
 #pragma once
@@ -95,4 +99,22 @@ namespace rendering_engine::gpu
 
     /** @brief Appends @p reflection to @p code, a DXIL container, as the record @ref split_dxil_code reads. */
     void append_dxil_reflection(std::vector<uint32_t>& code, const dxil_reflection& reflection);
+
+    /**
+     * @brief The locations of the attributes a DXIL container's input
+     *        signature names, ascending.
+     *
+     * The DXIL compile gives every located stage input the semantic
+     * @c LOC<location> (shader_dxil_rewrite.hpp), and the input signature
+     * lists each one the stage declares, read or not, one entry per row (a
+     * matrix or an array takes a location per row or element); Direct3D 12
+     * requires an input layout element for every one of them. Inputs of
+     * other semantics (system values, the instance index) are left out.
+     *
+     * @param container A DXIL container alone, without a record after it
+     *        (@ref dxil_code::container).
+     * @return Nothing when @p container is not a container of whole words
+     *         holding a well-formed input signature part.
+     */
+    std::optional<std::vector<uint32_t>> dxil_input_locations(std::span<const uint32_t> container);
 } // namespace rendering_engine::gpu

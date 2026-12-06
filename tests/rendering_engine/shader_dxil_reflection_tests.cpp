@@ -9,6 +9,7 @@
 #include <span>
 #include <vector>
 
+#include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/shader_dxil_reflection.hpp>
 
 #if defined(_WIN32)
@@ -18,7 +19,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/shader_compiler_dxc.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
 #endif
@@ -124,6 +124,80 @@ TEST_CASE("dxil reflection: code that is not a container, or a record that is ma
         bad[record + 4 + 2] = 7u;
         CHECK_FALSE(gpu::split_dxil_code(bad).has_value());
     }
+}
+
+TEST_CASE("dxil reflection: a vertex stage's input signature names every location it declares")
+{
+    // Unlike SPIR-V, the signature keeps the UV the stage never reads; the
+    // matrix takes a location per row and the array one per element, and
+    // the instance index, which the compile turns into an attribute of its
+    // own semantic, is left out.
+    gpu::shader_compile_options options;
+    options.name = "input_signature_test.hlsl";
+    const std::vector<uint32_t> container =
+        gpu::compile_hlsl("struct vertex_input\n"
+                          "{\n"
+                          "    [[vk::location(0)]] float3 position : POSITION;\n"
+                          "    [[vk::location(1)]] float2 uv : TEXCOORD0;\n"
+                          "    [[vk::location(2)]] float3 normal : NORMAL;\n"
+                          "    [[vk::location(3)]] float4x4 model : MODEL;\n"
+                          "    [[vk::location(8)]] float2 offsets[2] : OFFSETS;\n"
+                          "    uint instance : SV_InstanceID;\n"
+                          "};\n"
+                          "float4 vs_main(vertex_input input) : SV_Position\n"
+                          "{\n"
+                          "    float4 p = float4(input.position + input.normal, float(input.instance));\n"
+                          "    return mul(input.model, p) + input.offsets[1].xyxy;\n"
+                          "}\n",
+                          gpu::shader_stage::vertex,
+                          options,
+                          gpu::shader_target::dxil);
+    const std::optional<std::vector<uint32_t>> locations = gpu::dxil_input_locations(container);
+    REQUIRE(locations.has_value());
+    CHECK(*locations == std::vector<uint32_t>{0, 1, 2, 3, 4, 5, 6, 8, 9});
+
+    const std::vector<uint32_t> fullscreen = gpu::compile_hlsl(
+        "float4 vs_main(uint id : SV_VertexID) : SV_Position\n{\n    return float4(float(id), 0, 0, 1);\n}\n",
+        gpu::shader_stage::vertex,
+        options,
+        gpu::shader_target::dxil);
+    const std::optional<std::vector<uint32_t>> none = gpu::dxil_input_locations(fullscreen);
+    REQUIRE(none.has_value());
+    CHECK(none->empty());
+}
+
+TEST_CASE("dxil reflection: a container without a well-formed input signature names no locations")
+{
+    // No parts at all, code that is not a container, and a container
+    // larger than the code.
+    CHECK_FALSE(gpu::dxil_input_locations(fake_container(10)).has_value());
+    std::vector<uint32_t> spirv = fake_container(10);
+    spirv[0] = 0x07230203u;
+    CHECK_FALSE(gpu::dxil_input_locations(spirv).has_value());
+    std::vector<uint32_t> truncated = fake_container(10);
+    truncated.resize(9);
+    CHECK_FALSE(gpu::dxil_input_locations(truncated).has_value());
+
+    // One input signature part of one element whose semantic name lies
+    // past the part's end.
+    std::vector<uint32_t> code = fake_container(9 + 2 + 2 + 8);
+    code[7] = 1u;
+    code[8] = 9u * 4u;
+    code[9] = 0x31475349u;
+    code[10] = (2u + 8u) * 4u;
+    code[11] = 1u;
+    code[12] = 8u;
+    code[13 + 1] = 400u;
+    CHECK_FALSE(gpu::dxil_input_locations(code).has_value());
+    // The same element named "LOC" at index 5 reads back.
+    code.push_back(0x00434f4cu);
+    code[6] = static_cast<uint32_t>(code.size() * 4u);
+    code[10] += 4u;
+    code[13 + 1] = (2u + 8u) * 4u;
+    code[13 + 2] = 5u;
+    const std::optional<std::vector<uint32_t>> one = gpu::dxil_input_locations(code);
+    REQUIRE(one.has_value());
+    CHECK(*one == std::vector<uint32_t>{5});
 }
 
 #if defined(_WIN32)
