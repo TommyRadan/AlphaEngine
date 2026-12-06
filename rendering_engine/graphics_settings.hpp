@@ -119,8 +119,14 @@ namespace rendering_engine
          *        temporal AA, or `fsr2`, AMD FidelityFX Super Resolution 2.
          *
          * The renderer runs the one named when the build has it and the device can run it, and temporal AA in
-         * its place otherwise, saying why in one warning (@c rendering_engine::select_upscaler). The engine has
-         * no FSR 2 passes, so `fsr2` runs temporal AA. Read once during rendering-engine init.
+         * its place otherwise, saying why in one warning (@c rendering_engine::select_upscaler): FSR 2 needs
+         * compute and storage images it reads back and updates atomically, which the Metal backend lacks.
+         *
+         * The upscaler that runs decides the surface textures' level-of-detail bias
+         * (@c rendering_engine::upscaler_mip_bias) once, at init, and their samplers keep it for the session:
+         * temporal AA off while `fsr2` runs, from the start (@ref temporal_aa) or switched off at runtime
+         * (@c post_settings::taa), keeps FSR 2's sharper bias on textures nothing then accumulates. Read once
+         * during rendering-engine init.
          */
         upscaler_kind upscaler{upscaler_kind::taa};
 

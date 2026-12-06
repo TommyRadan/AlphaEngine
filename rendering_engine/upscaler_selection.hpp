@@ -43,6 +43,11 @@ namespace rendering_engine
      * display resolution's footprint, -1 at native and -2 at half resolution, since its accumulation recovers
      * the detail the jittered frames sample. The engine's temporal AA samples at the unbiased level at every
      * scale, so the bias is 0 for @ref upscaler_kind::taa. A @p render_scale of 0 or less is taken as 1.
+     *
+     * The renderer sets the bias of the upscaler that runs once, at init (@c gpu::device::set_texture_lod_bias),
+     * and the surface textures' samplers keep it: with FSR 2 running, temporal AA off (from the start or
+     * switched off at runtime) keeps FSR 2's bias, so the textures sample sharper than the unresolved scene's
+     * footprint.
      */
     float upscaler_mip_bias(upscaler_kind upscaler, float render_scale) noexcept;
 

@@ -38,6 +38,7 @@
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
 #include <rendering_engine/passes/post/bloom_pass.hpp>
+#include <rendering_engine/passes/post/fsr2_pass.hpp>
 #include <rendering_engine/passes/post/fxaa_pass.hpp>
 #include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
 #include <rendering_engine/passes/post/motion_blur_pass.hpp>
@@ -207,14 +208,13 @@ void rendering_engine::renderer::init(const render_services& services)
     // texture the passes and the asset cache create, which bake it into
     // their samplers.
     upscaler_availability upscalers;
+    upscalers.fsr2_built = true;
     if (graphics.upscaler == upscaler_kind::fsr2)
     {
-        // The engine has no FSR 2 passes, so fsr2_built stays false; what
-        // the device lacks of it is asked all the same, for the log.
         upscalers.fsr2_device_problem = fsr2_device_problem(
             device.features().compute, [&device](gpu::texture_format format) { return device.format_support(format); });
     }
-    const upscaler_selection upscaler = select_upscaler(graphics, upscalers);
+    upscaler_selection upscaler = select_upscaler(graphics, upscalers);
     if (!upscaler.fallback_reason.empty())
     {
         LOG_WRN("Rendering Engine: graphics.upscaler is %s, but %s; temporal AA runs in its place",
@@ -232,12 +232,6 @@ void rendering_engine::renderer::init(const render_services& services)
                 static_cast<double>(graphics.render_scale),
                 static_cast<double>(graphics_settings::min_render_scale));
     }
-    LOG_INF("Rendering Engine: %s upscaler at render scale %.3f (%s), texture mip bias %.2f",
-            upscaler_kind_name(upscaler.upscaler),
-            static_cast<double>(upscaler.render_scale),
-            graphics.render_scale > 0.0f ? "set" : upscaler_quality_mode_name(graphics.upscaler_quality),
-            static_cast<double>(upscaler.texture_mip_bias));
-    device.set_texture_lod_bias(upscaler.texture_mip_bias);
 
 #if defined(ALPHAENGINE_TOOLS)
     // Tools builds watch the directory the shader library reads its
@@ -257,6 +251,62 @@ void rendering_engine::renderer::init(const render_services& services)
     const uint32_t width = services.drawable_width;
     const uint32_t height = services.drawable_height;
     device.resize_swapchain(width, height);
+
+    // The TAA pass is registered whenever the drawable is not degenerate,
+    // and graphics.temporal_aa is only whether it starts enabled:
+    // set_post_settings switches it at runtime, and the projection jitter
+    // the scene pass applies and the velocity pass's work follow it frame
+    // by frame.
+    const bool taa_available = width != 0 && height != 0;
+
+    // FSR 2's pass, built ahead of the bias so that FSR 2's bias is set
+    // only when its pass runs. Every other outcome, a degenerate drawable
+    // (which has no upscaler's place to fill), a kernel that fails to
+    // compile or a pipeline the device refuses, takes temporal AA's bias,
+    // with temporal AA in the upscaler's place wherever there is one. The
+    // pass creates no texture until a view upscales, so the bias set below
+    // still reaches every surface texture.
+    std::unique_ptr<temporal_upscaler> fsr2;
+    if (upscaler.upscaler == upscaler_kind::fsr2)
+    {
+        if (taa_available)
+        {
+            try
+            {
+                fsr2 = std::make_unique<fsr2_pass>(device, width, height);
+            }
+            catch (const std::exception& e)
+            {
+                LOG_WRN("Rendering Engine: graphics.upscaler is fsr2, but its passes could not be built (%s); "
+                        "temporal AA runs in its place",
+                        e.what());
+            }
+        }
+        if (fsr2 == nullptr)
+        {
+            upscaler.upscaler = upscaler_kind::taa;
+            upscaler.texture_mip_bias = upscaler_mip_bias(upscaler_kind::taa, upscaler.render_scale);
+        }
+    }
+    const char* const render_scale_source =
+        graphics.render_scale > 0.0f ? "set" : upscaler_quality_mode_name(graphics.upscaler_quality);
+    if (taa_available)
+    {
+        LOG_INF("Rendering Engine: %s upscaler at render scale %.3f (%s), texture mip bias %.2f",
+                upscaler_kind_name(upscaler.upscaler),
+                static_cast<double>(upscaler.render_scale),
+                render_scale_source,
+                static_cast<double>(upscaler.texture_mip_bias));
+    }
+    else
+    {
+        LOG_INF("Rendering Engine: no temporal upscaler, the drawable is empty; render scale %.3f (%s), texture "
+                "mip bias %.2f",
+                static_cast<double>(upscaler.render_scale),
+                render_scale_source,
+                static_cast<double>(upscaler.texture_mip_bias));
+    }
+    device.set_texture_lod_bias(upscaler.texture_mip_bias);
 
     // The morph kernel is built here rather than on the first morphed mesh,
     // so it does not stall that frame.
@@ -299,13 +349,6 @@ void rendering_engine::renderer::init(const render_services& services)
         gpu::attachment_formats::single_color(view_scene_color_format, true, view_scene_depth_format));
     services.device->prewarm_attachment_formats(gpu::attachment_formats::depth_only(view_scene_depth_format));
     services.device->prewarm_attachment_formats(gpu::attachment_formats::backbuffer(false));
-
-    // The TAA pass is registered whenever the drawable is not degenerate,
-    // and graphics.temporal_aa is only whether it starts enabled:
-    // set_post_settings switches it at runtime, and the projection jitter
-    // the scene pass applies and the velocity pass's work follow it frame
-    // by frame.
-    const bool taa_available = width != 0 && height != 0;
 
     // Construct the built-in passes first — each pass owns the
     // per-frame bind-group layout its matching material reads at
@@ -376,14 +419,15 @@ void rendering_engine::renderer::init(const render_services& services)
     // built, since motion blur can be switched on at runtime, and draws
     // only while one of the two consumes it.
     auto velocity = std::make_unique<velocity_pass>(device, width, height);
-    // Temporal AA resolves the projection-jittered frames the scene pass
+    // The temporal upscaler, FSR 2 when it was built above and temporal
+    // AA otherwise, resolves the projection-jittered frames the scene pass
     // produces (Halton sub-pixel offsets from frame_context::jitter,
     // published only while this is registered) into a stable,
     // supersampled HDR image, which it hands the passes after it as the
     // scene colour, so motion blur, bloom, auto exposure and tonemap all
     // see the resolved image.
-    std::unique_ptr<taa_pass> taa;
-    if (taa_available)
+    std::unique_ptr<temporal_upscaler> taa = std::move(fsr2);
+    if (taa == nullptr && taa_available)
     {
         taa = std::make_unique<taa_pass>(device, width, height);
     }
