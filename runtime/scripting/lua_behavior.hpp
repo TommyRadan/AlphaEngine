@@ -658,7 +658,9 @@ namespace runtime
         /**
          * @brief What the script hands a save game: the value its
          *        @c on_save(self) hook returns, as JSON text, in @p state
-         *        (empty when it defines no @c on_save or returns @c nil).
+         *        (empty when it defines no @c on_save or returns @c nil),
+         *        or, while a restored state waits for its @c on_start
+         *        (@ref restore_state), that state, as it was handed over.
          *        False, with @p error set, when the hook fails (which also
          *        stops the behaviour, as any hook's error does) or returns
          *        what has no data form: a save must not report success
@@ -667,10 +669,19 @@ namespace runtime
         bool save_state(std::optional<std::string>& state, std::string& error);
 
         /**
+         * @brief The game data version of the restored state waiting for the
+         *        script's @c on_start, which @ref save_state hands over in
+         *        place of @c on_save's; @c std::nullopt when none waits.
+         */
+        std::optional<std::int64_t> pending_game_version() const noexcept;
+
+        /**
          * @brief Hands the script the state @ref save_state gave, @p state
          *        (JSON text), through its @c on_load(self, state,
          *        game_version) hook, once its @c on_start has run
          *        (@ref after_start), so the state is not reset by the start.
+         *        Until then the state waits as it is: a save taken
+         *        meanwhile holds it, and a later restore replaces it.
          */
         void restore_state(std::string state, std::int64_t game_version);
 

@@ -634,6 +634,64 @@ return tally
 #endif
 
 #if ALPHA_WITH_SCRIPTING
+TEST_CASE("save games: a save taken before a restored script starts holds the state it waits to take")
+{
+    engine_fixture fixture;
+    const std::filesystem::path script = fixture.directory.write_file("keeper.lua", R"(
+local keeper = { properties = { value = -1 } }
+
+function keeper:on_start()
+    self.value = 0
+end
+
+function keeper:on_save()
+    return { value = self.value }
+end
+
+function keeper:on_load(state)
+    self.value = state.value
+end
+
+return keeper
+)");
+    json level = json::parse(k_level);
+    level["nodes"].push_back(json{
+        {"id", 7},
+        {"name", "keeper"},
+        {"parent", nullptr},
+        {"active", true},
+        {"transform", {{"position", {0, 0, 0}}, {"rotation", {1, 0, 0, 0}}, {"scale", {1, 1, 1}}}},
+        {"components",
+         json::array({json{{"type", "save"}, {"fields", json::object()}},
+                      json{{"type", "lua_behavior"}, {"fields", {{"script", core::os::path_to_utf8(script)}}}}})}});
+    fixture.load_level(fixture.directory.write_file("level.scene.json", level.dump()));
+    fixture.frame();
+    fixture.saves().set_game_version(1);
+    json written = json::parse(capture(fixture).to_string());
+    written["scenes"][0]["nodes"][0]["objects"][0]["state"] = json{{"value", 9}};
+    const std::optional<runtime::save_document> save = runtime::save_document::parse(written.dump());
+    REQUIRE(save.has_value());
+
+    // Saved again before a frame has started the script, twice: the state it waits for, not a fresh start's.
+    fixture.saves().set_game_version(2);
+    REQUIRE(fixture.saves().restore(*save));
+    for (int round = 0; round < 2; ++round)
+    {
+        const runtime::save_document again = capture(fixture);
+        const json object = scene_entry(again)["nodes"][0]["objects"][0];
+        CHECK(object["state"] == json{{"value", 9}});
+        REQUIRE(fixture.saves().restore(again));
+    }
+    fixture.frame();
+    runtime::scene* scene = fixture.engine.scenes->find(core::string_id{"level"});
+    REQUIRE(scene != nullptr);
+    auto* holder = child(scene->root, "keeper").get_component<runtime::behavior_component>();
+    REQUIRE(holder != nullptr);
+    CHECK(number_property(*holder->get_as<runtime::lua_behavior>(), "value") == 9.0f);
+}
+#endif
+
+#if ALPHA_WITH_SCRIPTING
 namespace
 {
     constexpr const char* k_counter_script = R"(

@@ -453,6 +453,14 @@ namespace runtime
         bool failed{false};
         /** @brief What waits for the script's @c on_start to have run (@c lua_behavior::after_start). */
         std::vector<std::function<void()>> after_start;
+        /**
+         * @brief The state a save game restored that waits for the script's
+         *        @c on_start, as JSON text, which a save taken meanwhile
+         *        holds in place of what @c on_save would give.
+         */
+        std::optional<std::string> pending_state;
+        /** @brief The game data version @ref pending_state was written in. */
+        std::int64_t pending_version{1};
     };
 
     namespace scripting
