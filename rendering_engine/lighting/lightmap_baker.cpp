@@ -350,21 +350,42 @@ namespace rendering_engine
         return true;
     }
 
-    std::optional<std::vector<core::math::vec3>>
-    lightmap_baker::trace(std::span<const lightmap_bake_triangle> triangles,
-                          std::span<const light_proxy> lights,
-                          std::span<const assets::lightmap_texel> texels,
-                          const lightmap_trace_options& options,
-                          const lightmap_bake_progress& progress,
-                          std::string& error)
+    // A trace in progress: its resources, what each dispatch binds, and the
+    // pass and run of texels it reaches next.
+    struct lightmap_trace::state
     {
+        gpu::device* device{nullptr};
+        std::unique_ptr<trace_resources> resources;
+        gpu::pipeline pipeline{};
+        gpu::pipeline resolve{};
+        gpu::bind_group trace_bindings{};
+        gpu::bind_group resolve_bindings{};
+        uint32_t texel_count{0};
+        uint32_t height{0};
+        uint32_t per_pass{1};
+        uint32_t total{1};
+        uint32_t ranges{0};
+        uint32_t passes{0};
+        std::size_t stride{0};
+        uint32_t pass{0};
+        uint32_t range{0};
+        float fraction{0.0f};
+    };
+
+    std::unique_ptr<lightmap_trace> lightmap_baker::begin_trace(std::span<const lightmap_bake_triangle> triangles,
+                                                                std::span<const light_proxy> lights,
+                                                                std::span<const assets::lightmap_texel> texels,
+                                                                const lightmap_trace_options& options,
+                                                                std::string& error)
+    {
+        auto state = std::make_unique<lightmap_trace::state>();
         if (texels.empty())
         {
-            return std::vector<core::math::vec3>{};
+            return std::unique_ptr<lightmap_trace>{new lightmap_trace{std::move(state)}};
         }
         if (!ensure_pipelines(error))
         {
-            return std::nullopt;
+            return nullptr;
         }
         gpu::device& device = *m_device;
         const auto texel_count = static_cast<uint32_t>(texels.size());
@@ -382,7 +403,7 @@ namespace rendering_engine
         if (tree.depth + 1 >= kernel_stack_size)
         {
             error = "the bake's hierarchy is deeper than the tracer's stack";
-            return std::nullopt;
+            return nullptr;
         }
         std::vector<gpu_triangle> gpu_triangles;
         gpu_triangles.reserve(tree.triangles.size());
@@ -448,7 +469,7 @@ namespace rendering_engine
         {
             error = "the bake has more texels than the device's largest texture holds (" + std::to_string(texel_count) +
                     "); bake fewer or smaller lightmaps";
-            return std::nullopt;
+            return nullptr;
         }
         if (limits.max_storage_buffer_range != 0)
         {
@@ -461,12 +482,13 @@ namespace rendering_engine
                 {
                     error = "the bake's buffers are larger than the device's storage buffer range; bake fewer or "
                             "smaller lightmaps";
-                    return std::nullopt;
+                    return nullptr;
                 }
             }
         }
 
-        trace_resources resources{device};
+        state->resources = std::make_unique<trace_resources>(device);
+        trace_resources& resources = *state->resources;
         const gpu::buffer triangle_buffer = resources.storage(gpu_triangles);
         const gpu::buffer node_buffer = resources.storage(gpu_nodes);
         const gpu::buffer texel_buffer = resources.storage(gpu_texels);
@@ -484,13 +506,13 @@ namespace rendering_engine
             if (!buffer.valid())
             {
                 error = "the bake's buffers could not be created";
-                return std::nullopt;
+                return nullptr;
             }
         }
         if (!resources.output.valid())
         {
             error = "the bake's output texture could not be created";
-            return std::nullopt;
+            return nullptr;
         }
 
         namespace bindings = gpu::shader_bindings;
@@ -514,7 +536,7 @@ namespace rendering_engine
         {
             error = "the bake has too many passes for its texels (" + std::to_string(passes) + " passes of " +
                     std::to_string(ranges) + " runs); trace fewer samples, or more paths per pass up to 64";
-            return std::nullopt;
+            return nullptr;
         }
         std::vector<std::byte> all_params(stride * static_cast<std::size_t>(passes) * ranges);
         for (uint32_t pass = 0; pass < passes; ++pass)
@@ -547,7 +569,7 @@ namespace rendering_engine
         if (!params_buffer.valid())
         {
             error = "the bake's parameters could not be created";
-            return std::nullopt;
+            return nullptr;
         }
         gpu::binding_value params_value =
             buffer_value(bindings::lightmap_bake_params, gpu::binding_kind::uniform_buffer, params_buffer);
@@ -588,80 +610,154 @@ namespace rendering_engine
         if (!trace_bindings.valid() || !resolve_bindings.valid())
         {
             error = "the bake's bindings could not be created";
-            return std::nullopt;
+            return nullptr;
         }
 
+        state->device = &device;
+        state->pipeline =
+            options.quantity == lightmap_trace_quantity::distance ? m_distance_pipeline : m_trace_pipeline;
+        state->resolve = m_resolve_pipeline;
+        state->trace_bindings = trace_bindings;
+        state->resolve_bindings = resolve_bindings;
+        state->texel_count = texel_count;
+        state->height = height;
+        state->per_pass = per_pass;
+        state->total = total;
+        state->ranges = ranges;
+        state->passes = passes;
+        state->stride = stride;
+        return std::unique_ptr<lightmap_trace>{new lightmap_trace{std::move(state)}};
+    }
+
+    lightmap_trace::lightmap_trace(std::unique_ptr<state> state) : m_state{std::move(state)} {}
+
+    lightmap_trace::~lightmap_trace() = default;
+
+    bool lightmap_trace::done() const noexcept
+    {
+        return m_state->pass >= m_state->passes;
+    }
+
+    float lightmap_trace::fraction() const noexcept
+    {
+        return done() ? 1.0f : m_state->fraction;
+    }
+
+    bool lightmap_trace::step(std::string& error)
+    {
         // Each pass's paths, a run of texels at a time, its running average
         // written out and its first texel read back, which waits for the
         // run, before the next is submitted: no submission runs long, and
         // the progress is real. The last pass's averages are the result.
-        for (uint32_t pass = 0; pass < passes; ++pass)
+        state& run = *m_state;
+        if (done())
         {
-            for (uint32_t range = 0; range < ranges; ++range)
-            {
-                const uint32_t offset = range * texels_per_dispatch;
-                const auto dynamic = static_cast<uint32_t>((static_cast<std::size_t>(pass) * ranges + range) * stride);
-                const uint32_t groups =
-                    (std::min(texels_per_dispatch, texel_count - offset) + workgroup_size - 1) / workgroup_size;
-                std::unique_ptr<gpu::command_encoder> encoder = device.create_command_encoder();
-                encoder->push_debug_group("lightmap bake");
-                {
-                    auto compute = encoder->begin_compute_pass();
-                    compute->set_pipeline(options.quantity == lightmap_trace_quantity::distance ? m_distance_pipeline
-                                                                                                : m_trace_pipeline);
-                    compute->set_bind_group(0, trace_bindings, std::span<const uint32_t>{&dynamic, 1});
-                    compute->dispatch(groups, 1, 1);
-                    compute->end();
-                }
-                {
-                    auto compute = encoder->begin_compute_pass();
-                    compute->set_pipeline(m_resolve_pipeline);
-                    compute->set_bind_group(0, resolve_bindings, std::span<const uint32_t>{&dynamic, 1});
-                    compute->dispatch(groups, 1, 1);
-                    compute->end();
-                }
-                encoder->pop_debug_group();
-                device.submit(std::move(encoder));
-
-                gpu::texture_copy_region corner{};
-                corner.x = offset % output_width;
-                corner.y = offset / output_width;
-                corner.width = 1;
-                corner.height = 1;
-                std::array<float, 4> first{};
-                if (!device.read_texture(resources.output, corner, first.data(), sizeof(first)))
-                {
-                    error = "the bake's light could not be read back";
-                    return std::nullopt;
-                }
-                const uint32_t done = pass * per_pass;
-                const uint32_t samples = std::min(per_pass, total - done);
-                const float fraction =
-                    (static_cast<float>(done) +
-                     static_cast<float>(samples) * static_cast<float>(range + 1) / static_cast<float>(ranges)) /
-                    static_cast<float>(total);
-                if (progress && !progress(fraction))
-                {
-                    error = "the bake was stopped";
-                    return std::nullopt;
-                }
-            }
+            return true;
         }
+        gpu::device& device = *run.device;
+        const uint32_t pass = run.pass;
+        const uint32_t range = run.range;
+        const uint32_t offset = range * texels_per_dispatch;
+        const auto dynamic = static_cast<uint32_t>((static_cast<std::size_t>(pass) * run.ranges + range) * run.stride);
+        const uint32_t groups =
+            (std::min(texels_per_dispatch, run.texel_count - offset) + workgroup_size - 1) / workgroup_size;
+        std::unique_ptr<gpu::command_encoder> encoder = device.create_command_encoder();
+        encoder->push_debug_group("lightmap bake");
+        {
+            auto compute = encoder->begin_compute_pass();
+            compute->set_pipeline(run.pipeline);
+            compute->set_bind_group(0, run.trace_bindings, std::span<const uint32_t>{&dynamic, 1});
+            compute->dispatch(groups, 1, 1);
+            compute->end();
+        }
+        {
+            auto compute = encoder->begin_compute_pass();
+            compute->set_pipeline(run.resolve);
+            compute->set_bind_group(0, run.resolve_bindings, std::span<const uint32_t>{&dynamic, 1});
+            compute->dispatch(groups, 1, 1);
+            compute->end();
+        }
+        encoder->pop_debug_group();
+        device.submit(std::move(encoder));
 
+        gpu::texture_copy_region corner{};
+        corner.x = offset % output_width;
+        corner.y = offset / output_width;
+        corner.width = 1;
+        corner.height = 1;
+        std::array<float, 4> first{};
+        if (!device.read_texture(run.resources->output, corner, first.data(), sizeof(first)))
+        {
+            error = "the bake's light could not be read back";
+            return false;
+        }
+        const uint32_t traced = pass * run.per_pass;
+        const uint32_t samples = std::min(run.per_pass, run.total - traced);
+        run.fraction = (static_cast<float>(traced) +
+                        static_cast<float>(samples) * static_cast<float>(range + 1) / static_cast<float>(run.ranges)) /
+                       static_cast<float>(run.total);
+        if (++run.range == run.ranges)
+        {
+            run.range = 0;
+            ++run.pass;
+        }
+        return true;
+    }
+
+    std::optional<std::vector<core::math::vec3>> lightmap_trace::finish(std::string& error)
+    {
+        state& run = *m_state;
+        if (run.texel_count == 0)
+        {
+            return std::vector<core::math::vec3>{};
+        }
+        if (!done())
+        {
+            error = "the bake's trace has not run all its passes";
+            return std::nullopt;
+        }
         gpu::texture_copy_region whole{};
         whole.width = output_width;
-        whole.height = height;
-        std::vector<std::array<float, 4>> read(static_cast<size_t>(output_width) * height);
-        if (!device.read_texture(resources.output, whole, read.data(), read.size() * sizeof(read[0])))
+        whole.height = run.height;
+        std::vector<std::array<float, 4>> read(static_cast<size_t>(output_width) * run.height);
+        if (!run.device->read_texture(run.resources->output, whole, read.data(), read.size() * sizeof(read[0])))
         {
             error = "the bake's light could not be read back";
             return std::nullopt;
         }
-        std::vector<core::math::vec3> light(texels.size());
-        for (size_t i = 0; i < texels.size(); ++i)
+        std::vector<core::math::vec3> light(run.texel_count);
+        for (size_t i = 0; i < light.size(); ++i)
         {
             light[i] = math::vec3{read[i][0], read[i][1], read[i][2]};
         }
         return light;
+    }
+
+    std::optional<std::vector<core::math::vec3>>
+    lightmap_baker::trace(std::span<const lightmap_bake_triangle> triangles,
+                          std::span<const light_proxy> lights,
+                          std::span<const assets::lightmap_texel> texels,
+                          const lightmap_trace_options& options,
+                          const lightmap_bake_progress& progress,
+                          std::string& error)
+    {
+        const std::unique_ptr<lightmap_trace> run = begin_trace(triangles, lights, texels, options, error);
+        if (run == nullptr)
+        {
+            return std::nullopt;
+        }
+        while (!run->done())
+        {
+            if (!run->step(error))
+            {
+                return std::nullopt;
+            }
+            if (progress && !progress(run->fraction()))
+            {
+                error = "the bake was stopped";
+                return std::nullopt;
+            }
+        }
+        return run->finish(error);
     }
 } // namespace rendering_engine

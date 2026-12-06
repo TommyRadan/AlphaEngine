@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -54,6 +55,7 @@
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
+#include <runtime/node_handle.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_assets.hpp>
 #include <runtime/scene_serializer.hpp>
@@ -69,6 +71,9 @@ namespace runtime
         // model gives it, placed in the world.
         struct baked_mesh
         {
+            // The mesh's node, which the bake finds the component on again
+            // once the light is traced, and the component as found then.
+            node_handle owner;
             mesh_component* component{nullptr};
             std::vector<math::vec3> positions;
             std::vector<math::vec3> normals;
@@ -524,6 +529,9 @@ namespace runtime
             math::mat4 pose{1.0f};
             math::vec3 size{1.0f};
             std::array<uint32_t, 3> counts{2, 2, 2};
+            // The volume's node, which the bake finds the component on again
+            // once the light is traced.
+            node_handle owner;
         };
 
         math::mat4 without_scale(const math::mat4& m)
@@ -544,14 +552,6 @@ namespace runtime
             return pose;
         }
 
-        // A progress callback reporting @p report's fractions within
-        // [@p from, @p to] of the whole bake.
-        rendering_engine::lightmap_bake_progress
-        phase(const rendering_engine::lightmap_bake_progress& report, float from, float to)
-        {
-            return [report, from, to](float fraction) { return report(from + (to - from) * fraction); };
-        }
-
         // Whether @p path is @p prefix, a number and @p suffix: a file of a
         // bake's numbered set.
         bool numbered(std::string_view path, std::string_view prefix, std::string_view suffix)
@@ -563,24 +563,60 @@ namespace runtime
         }
     } // namespace
 
-    std::optional<lighting_bake_result>
-    bake_lighting(scene& scene, const lighting_bake_options& options, std::string& error)
+    // A bake in progress: its scene and options, what the preparation found
+    // (the meshes, the volumes, the texels and the light they trace), the
+    // trace running and the light of those done, and where the bake stands.
+    struct lighting_bake_job::impl
     {
+        scene* bake_scene{nullptr};
+        lighting_bake_options options;
+        const engine_services* services{nullptr};
+        std::vector<baked_mesh> meshes;
+        std::vector<baked_volume> volumes;
+        std::vector<rendering_engine::lightmap_bake_triangle> triangles;
+        assets::lightmap_layout layout;
+        std::vector<assets::lightmap_texel> texels;
+        std::vector<rendering_engine::light_proxy> lights;
+        rendering_engine::lightmap_trace_options trace;
+        std::vector<assets::lightmap_texel> probe_texels;
+        rendering_engine::lightmap_trace_options measure;
+        float lightmap_share{0.0f};
+        float light_share{0.0f};
+        rendering_engine::lightmap_bake_progress progress;
+        std::unique_ptr<rendering_engine::lightmap_baker> baker;
+        std::unique_ptr<rendering_engine::lightmap_trace> running;
+        std::size_t phase{0};
+        std::optional<std::vector<math::vec3>> light{std::in_place};
+        std::vector<math::vec3> probe_light;
+        std::vector<math::vec3> probe_distances;
+        bool cancelled{false};
+        status state{status::running};
+        float fraction{0.0f};
+        std::optional<lighting_bake_result> result;
+        std::string error;
+    };
+
+    bool lighting_bake_job::prepare(std::string& error)
+    {
+        impl& job = *m_impl;
+        scene& scene = *job.bake_scene;
+        const lighting_bake_options& options = job.options;
         const engine_services* services = scene.services();
+        job.services = services;
         if (services == nullptr || services->gpu == nullptr)
         {
             error = "the scene has no engine with a GPU device behind it";
-            return std::nullopt;
+            return false;
         }
         if (services->asset_database == nullptr || services->asset_database->cooked())
         {
             error = "there is no content root to write lightmaps into (cooked content cannot be baked)";
-            return std::nullopt;
+            return false;
         }
         if (options.resolution == 0 || (options.resolution & (options.resolution - 1)) != 0)
         {
             error = "the lightmap resolution is not a power of two";
-            return std::nullopt;
+            return false;
         }
         const uint32_t page_size =
             services->settings != nullptr ? services->settings->graphics.lightmap_page_size : options.resolution;
@@ -589,20 +625,20 @@ namespace runtime
             error = "the lightmap resolution " + std::to_string(options.resolution) +
                     " is larger than graphics.lightmap_page_size (" + std::to_string(page_size) +
                     "), so the lightmaps could not be drawn";
-            return std::nullopt;
+            return false;
         }
         if (!stays_inside(options.directory) || !stays_inside(options.name) ||
             options.name.find_first_of("/\\") != std::string::npos)
         {
             error = "the lightmaps' directory must be a relative path under the content root and their name a plain "
                     "file name";
-            return std::nullopt;
+            return false;
         }
 
         // The meshes, read again from their models and placed in the world.
         const model_index model_records{*services->asset_database};
         std::map<std::string, std::optional<source_model>> models;
-        std::vector<baked_mesh> meshes;
+        std::vector<baked_mesh>& meshes = job.meshes;
         std::string read_error;
         scene.each<mesh_component>(
             [&](node& owner, mesh_component& component)
@@ -623,6 +659,7 @@ namespace runtime
                     return;
                 }
                 baked_mesh mesh;
+                mesh.owner = owner.handle();
                 mesh.component = &component;
                 if (!fill_geometry(*entry->second, key, owner.world_matrix(), mesh))
                 {
@@ -637,11 +674,11 @@ namespace runtime
         if (!read_error.empty())
         {
             error = read_error;
-            return std::nullopt;
+            return false;
         }
         // The volumes, each a grid of probes through its box; one inside a
         // prefab instance is left as it is, as a mesh there is.
-        std::vector<baked_volume> volumes;
+        std::vector<baked_volume>& volumes = job.volumes;
         scene.each<irradiance_volume_component>(
             [&](node& owner, irradiance_volume_component& component)
             {
@@ -650,21 +687,24 @@ namespace runtime
                 {
                     return;
                 }
-                volumes.push_back(baked_volume{
-                    &component, without_scale(owner.world_matrix()), component.size(), component.probe_counts()});
+                volumes.push_back(baked_volume{&component,
+                                               without_scale(owner.world_matrix()),
+                                               component.size(),
+                                               component.probe_counts(),
+                                               owner.handle()});
             });
         if (meshes.empty() && volumes.empty())
         {
             error = "the scene has no active, still, opaque mesh of a model with lightmap UVs (a model whose meta sets "
                     "\"lightmap\") and no irradiance volume";
-            return std::nullopt;
+            return false;
         }
 
         // Where each mesh goes, and the texels it covers.
         std::vector<float> areas;
         std::vector<uint32_t> unwrap_sizes;
         std::vector<assets::lightmap_bake_mesh> sources;
-        std::vector<rendering_engine::lightmap_bake_triangle> triangles;
+        std::vector<rendering_engine::lightmap_bake_triangle>& triangles = job.triangles;
         for (const baked_mesh& mesh : meshes)
         {
             areas.push_back(mesh.area);
@@ -682,16 +722,17 @@ namespace runtime
         assets::lightmap_layout_options layout_options;
         layout_options.resolution = options.resolution;
         layout_options.texels_per_unit = options.texels_per_unit;
-        const assets::lightmap_layout layout = meshes.empty()
-                                                   ? assets::lightmap_layout{}
-                                                   : assets::pack_lightmap_charts(areas, layout_options, unwrap_sizes);
-        const std::vector<assets::lightmap_texel> texels =
-            assets::rasterize_lightmap_texels(sources, layout, options.resolution);
+        job.layout = meshes.empty() ? assets::lightmap_layout{}
+                                    : assets::pack_lightmap_charts(areas, layout_options, unwrap_sizes);
+        const assets::lightmap_layout& layout = job.layout;
+        job.texels = assets::rasterize_lightmap_texels(sources, layout, options.resolution);
+        const std::vector<assets::lightmap_texel>& texels = job.texels;
 
         // The scene's lights; the sky is the caller's, else the environment's
         // cube, else the ambient lights' sum.
-        std::vector<rendering_engine::light_proxy> lights;
-        rendering_engine::lightmap_trace_options trace = options.trace;
+        std::vector<rendering_engine::light_proxy>& lights = job.lights;
+        job.trace = options.trace;
+        rendering_engine::lightmap_trace_options& trace = job.trace;
         math::vec3 ambient{0.0f};
         if (rendering_engine::render_world* world = scene.world(); world != nullptr)
         {
@@ -721,7 +762,7 @@ namespace runtime
         // Every probe's texels: its position and each texel's direction,
         // turned with its volume, so the same tracer measures the light
         // arriving about each direction and the distances along it.
-        std::vector<assets::lightmap_texel> probe_texels;
+        std::vector<assets::lightmap_texel>& probe_texels = job.probe_texels;
         for (const baked_volume& volume : volumes)
         {
             const uint32_t probes = volume.counts[0] * volume.counts[1] * volume.counts[2];
@@ -754,58 +795,66 @@ namespace runtime
                 sky_source);
         // Each part's share of the progress, by the texels it traces (a
         // probe's texels twice: its light, then its distances).
-        const rendering_engine::lightmap_bake_progress progress = logged(options.progress);
         const auto weight = static_cast<float>(texels.size() + 2 * probe_texels.size());
-        const float lightmap_share = weight > 0.0f ? static_cast<float>(texels.size()) / weight : 0.0f;
-        const float light_share = weight > 0.0f ? static_cast<float>(probe_texels.size()) / weight : 0.0f;
-        rendering_engine::lightmap_baker baker{*services->gpu};
-        std::optional<std::vector<math::vec3>> light{std::in_place};
-        if (!texels.empty())
+        job.lightmap_share = weight > 0.0f ? static_cast<float>(texels.size()) / weight : 0.0f;
+        job.light_share = weight > 0.0f ? static_cast<float>(probe_texels.size()) / weight : 0.0f;
+        job.progress = logged(options.progress);
+        // Each volume's distances reach twice its widest spacing, past the
+        // probes around it; one reach serves every volume, the largest, so
+        // the trace is one run of dispatches.
+        job.measure = trace;
+        job.measure.quantity = rendering_engine::lightmap_trace_quantity::distance;
+        job.measure.reach = 0.0f;
+        for (const baked_volume& volume : volumes)
         {
-            light = baker.trace(triangles, lights, texels, trace, phase(progress, 0.0f, lightmap_share), error);
-            if (!light.has_value())
+            const std::array<float, 3> extent{volume.size.x, volume.size.y, volume.size.z};
+            for (std::size_t axis = 0; axis < 3; ++axis)
             {
+                job.measure.reach =
+                    std::max(job.measure.reach, 2.0f * extent[axis] / static_cast<float>(volume.counts[axis] - 1));
+            }
+        }
+        job.baker = std::make_unique<rendering_engine::lightmap_baker>(*services->gpu);
+        return true;
+    }
+
+    std::optional<lighting_bake_result> lighting_bake_job::finish(std::string& error)
+    {
+        impl& job = *m_impl;
+        scene& scene = *job.bake_scene;
+        const lighting_bake_options& options = job.options;
+        const engine_services* services = job.services;
+        std::vector<baked_mesh>& meshes = job.meshes;
+        std::vector<baked_volume>& volumes = job.volumes;
+        const assets::lightmap_layout& layout = job.layout;
+        const std::vector<assets::lightmap_texel>& texels = job.texels;
+        const std::optional<std::vector<math::vec3>>& light = job.light;
+        const std::vector<math::vec3>& probe_light = job.probe_light;
+        const std::vector<math::vec3>& probe_distances = job.probe_distances;
+
+        // The components, found again on their nodes: the scene may have
+        // changed while the light was traced, and a node that went, or lost
+        // its mesh or volume, fails the bake before anything is written.
+        for (baked_mesh& mesh : meshes)
+        {
+            node* owner = mesh.owner.get();
+            mesh.component = owner != nullptr ? owner->get_component<mesh_component>() : nullptr;
+            if (mesh.component == nullptr)
+            {
+                error = "a node whose mesh the bake traced was destroyed, or lost its mesh, while the bake ran";
                 return std::nullopt;
             }
         }
-        std::vector<math::vec3> probe_light;
-        std::vector<math::vec3> probe_distances;
-        if (!probe_texels.empty())
+        for (baked_volume& volume : volumes)
         {
-            std::optional<std::vector<math::vec3>> traced =
-                baker.trace(triangles,
-                            lights,
-                            probe_texels,
-                            trace,
-                            phase(progress, lightmap_share, lightmap_share + light_share),
-                            error);
-            if (!traced.has_value())
+            node* owner = volume.owner.get();
+            volume.component = owner != nullptr ? owner->get_component<irradiance_volume_component>() : nullptr;
+            if (volume.component == nullptr)
             {
+                error = "a node whose irradiance volume the bake traced was destroyed, or lost its volume, while the "
+                        "bake ran";
                 return std::nullopt;
             }
-            probe_light = std::move(*traced);
-            // Each volume's distances reach twice its widest spacing, past
-            // the probes around it; one reach serves every volume, the
-            // largest, so the trace is one run of dispatches.
-            rendering_engine::lightmap_trace_options measure = trace;
-            measure.quantity = rendering_engine::lightmap_trace_quantity::distance;
-            measure.reach = 0.0f;
-            for (const baked_volume& volume : volumes)
-            {
-                const std::array<float, 3> extent{volume.size.x, volume.size.y, volume.size.z};
-                for (std::size_t axis = 0; axis < 3; ++axis)
-                {
-                    measure.reach =
-                        std::max(measure.reach, 2.0f * extent[axis] / static_cast<float>(volume.counts[axis] - 1));
-                }
-            }
-            traced = baker.trace(
-                triangles, lights, probe_texels, measure, phase(progress, lightmap_share + light_share, 1.0f), error);
-            if (!traced.has_value())
-            {
-                return std::nullopt;
-            }
-            probe_distances = std::move(*traced);
         }
 
         // Every page finished in memory first, so nothing is written for a
@@ -1135,6 +1184,168 @@ namespace runtime
                 result.cleared,
                 result.volumes_cleared);
         return result;
+    }
+
+    lighting_bake_job::lighting_bake_job(scene& scene, const lighting_bake_options& options)
+        : m_impl{std::make_unique<impl>()}
+    {
+        m_impl->bake_scene = &scene;
+        m_impl->options = options;
+    }
+
+    lighting_bake_job::~lighting_bake_job() = default;
+
+    std::unique_ptr<lighting_bake_job>
+    lighting_bake_job::start(scene& scene, const lighting_bake_options& options, std::string& error)
+    {
+        std::unique_ptr<lighting_bake_job> job{new lighting_bake_job{scene, options}};
+        if (!job->prepare(error))
+        {
+            return nullptr;
+        }
+        return job;
+    }
+
+    lighting_bake_job::status lighting_bake_job::state() const noexcept
+    {
+        return m_impl->state;
+    }
+
+    float lighting_bake_job::fraction() const noexcept
+    {
+        return m_impl->fraction;
+    }
+
+    void lighting_bake_job::cancel() noexcept
+    {
+        m_impl->cancelled = true;
+    }
+
+    const std::optional<lighting_bake_result>& lighting_bake_job::result() const noexcept
+    {
+        return m_impl->result;
+    }
+
+    const std::string& lighting_bake_job::error() const noexcept
+    {
+        return m_impl->error;
+    }
+
+    lighting_bake_job::status lighting_bake_job::step(std::chrono::steady_clock::duration budget)
+    {
+        impl& job = *m_impl;
+        if (job.state != status::running)
+        {
+            return job.state;
+        }
+        const auto fail = [&job](std::string reason)
+        {
+            job.error = std::move(reason);
+            job.running.reset();
+            job.state = status::failed;
+            return job.state;
+        };
+        // The phases' texels and their share of the progress: the lightmaps'
+        // light, the probes' light, then the probes' distances.
+        const std::array<const std::vector<assets::lightmap_texel>*, 3> phase_texels{
+            &job.texels, &job.probe_texels, &job.probe_texels};
+        const std::array<float, 4> phase_start{0.0f, job.lightmap_share, job.lightmap_share + job.light_share, 1.0f};
+        const auto deadline = std::chrono::steady_clock::now() + budget;
+        do
+        {
+            if (job.cancelled)
+            {
+                return fail("the bake was stopped");
+            }
+            if (job.phase == phase_texels.size())
+            {
+                std::string reason;
+                try
+                {
+                    job.result = finish(reason);
+                }
+                catch (const std::exception& failure)
+                {
+                    reason = std::string{"the bake failed: "} + failure.what();
+                }
+                if (!job.result.has_value())
+                {
+                    return fail(std::move(reason));
+                }
+                job.fraction = 1.0f;
+                job.state = status::finished;
+                return job.state;
+            }
+            std::string reason;
+            if (job.running == nullptr)
+            {
+                const std::vector<assets::lightmap_texel>& texels = *phase_texels[job.phase];
+                if (texels.empty())
+                {
+                    ++job.phase;
+                    continue;
+                }
+                job.running = job.baker->begin_trace(
+                    job.triangles, job.lights, texels, job.phase == 2 ? job.measure : job.trace, reason);
+                if (job.running == nullptr)
+                {
+                    return fail(std::move(reason));
+                }
+            }
+            if (!job.running->done())
+            {
+                if (!job.running->step(reason))
+                {
+                    return fail(std::move(reason));
+                }
+                job.fraction = phase_start[job.phase] +
+                               (phase_start[job.phase + 1] - phase_start[job.phase]) * job.running->fraction();
+                if (job.progress && !job.progress(job.fraction))
+                {
+                    return fail("the bake was stopped");
+                }
+                continue;
+            }
+            std::optional<std::vector<math::vec3>> traced = job.running->finish(reason);
+            job.running.reset();
+            if (!traced.has_value())
+            {
+                return fail(std::move(reason));
+            }
+            if (job.phase == 0)
+            {
+                job.light = std::move(traced);
+            }
+            else if (job.phase == 1)
+            {
+                job.probe_light = std::move(*traced);
+            }
+            else
+            {
+                job.probe_distances = std::move(*traced);
+            }
+            ++job.phase;
+        } while (std::chrono::steady_clock::now() < deadline);
+        return job.state;
+    }
+
+    std::optional<lighting_bake_result>
+    bake_lighting(scene& scene, const lighting_bake_options& options, std::string& error)
+    {
+        const std::unique_ptr<lighting_bake_job> job = lighting_bake_job::start(scene, options, error);
+        if (job == nullptr)
+        {
+            return std::nullopt;
+        }
+        while (job->step(std::chrono::hours{1}) == lighting_bake_job::status::running)
+        {
+        }
+        if (job->state() == lighting_bake_job::status::failed)
+        {
+            error = job->error();
+            return std::nullopt;
+        }
+        return job->result();
     }
 
     bool write_baked_lightmaps(scene& scene,
