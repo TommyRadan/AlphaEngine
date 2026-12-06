@@ -185,6 +185,8 @@ namespace runtime
             text(description.occlusion_map);
             text(description.orm_map);
             text(description.emissive_map);
+            text(description.specular_map);
+            text(description.specular_color_map);
             return key;
         }
 
@@ -294,6 +296,16 @@ namespace runtime
                      "emissive",
                      srgb,
                      [&target](auto&& map) { target.set_emissive_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.specular_map,
+                     "specular",
+                     linear,
+                     [&target](auto&& map) { target.set_specular_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.specular_color_map,
+                     "specular colour",
+                     srgb,
+                     [&target](auto&& map) { target.set_specular_color_map(std::forward<decltype(map)>(map)); });
             return made;
         }
 
