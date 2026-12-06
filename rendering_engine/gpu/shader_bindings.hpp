@@ -46,7 +46,7 @@ namespace rendering_engine::gpu::shader_bindings
     // (bind_group.hpp). Every shader declares a texture at binding b as a
     // textureXX at b plus a sampler at b + BINDING_SAMPLER_OFFSET and
     // combines the two where it samples, pass-private pipelines included.
-    constexpr uint32_t sampler_offset = 32;
+    constexpr uint32_t sampler_offset = 64;
 
     // Set 0, owned by the scene pass: the per-view view_globals block
     // (camera matrices, viewport, clock, jitter and fog), the lights block
@@ -57,9 +57,10 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t shadow_map = 9;
     constexpr uint32_t shadow = 10;
 
-    // Set 2, owned by each material: the params block and up to five
-    // sampled maps. Materials with a single map (phong's diffuse, points'
-    // sprite) take the albedo slot.
+    // Set 2, owned by each material: the params block and its sampled maps.
+    // Materials with a single map (phong's diffuse, points' sprite) take the
+    // albedo slot. Every number from 0 to 31 is spent below; 32 to 63 are
+    // free for the maps the material gains.
     constexpr uint32_t material_params = 3;
     constexpr uint32_t material_albedo_map = 4;
     constexpr uint32_t material_normal_map = 5;
