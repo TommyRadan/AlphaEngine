@@ -120,6 +120,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/ui_layout_tests.cpp
     rendering_engine/ui_paint_order_tests.cpp
     rendering_engine/upload_ring_tests.cpp
+    rendering_engine/upscaler_selection_tests.cpp
     rendering_engine/vertex_input_tests.cpp
     rendering_engine/view_history_tests.cpp
     rendering_engine/view_list_tests.cpp

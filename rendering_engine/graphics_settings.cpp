@@ -60,4 +60,34 @@ namespace rendering_engine
         }
         return "unknown";
     }
+
+    const char* upscaler_kind_name(upscaler_kind upscaler) noexcept
+    {
+        switch (upscaler)
+        {
+        case upscaler_kind::taa:
+            return "taa";
+        case upscaler_kind::fsr2:
+            return "fsr2";
+        }
+        return "unknown";
+    }
+
+    const char* upscaler_quality_mode_name(upscaler_quality_mode quality) noexcept
+    {
+        switch (quality)
+        {
+        case upscaler_quality_mode::native:
+            return "native";
+        case upscaler_quality_mode::quality:
+            return "quality";
+        case upscaler_quality_mode::balanced:
+            return "balanced";
+        case upscaler_quality_mode::performance:
+            return "performance";
+        case upscaler_quality_mode::ultra_performance:
+            return "ultra_performance";
+        }
+        return "unknown";
+    }
 } // namespace rendering_engine
