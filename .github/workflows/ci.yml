@@ -1090,6 +1090,29 @@ jobs:
           grep -q '"path": "lightmaps/scenes_main_0.lightmap.ktx2"' bake-1/content/scenes/main.scene.json
           ${{ matrix.launcher }} "${game}" --project bake-1 --width 640 --height 360 --frames 60 --fail-on-error 2>&1 \
             | tee bake-run.log
+      # The window-lit room (tests/fixtures/baked_room): the sun reaches
+      # only the floor through the window, so the far wall and the sphere,
+      # which no lightmap covers, are lit by the bake alone. The room runs
+      # unbaked, is baked, runs baked, and check_room.py fails unless both
+      # are brighter baked by a margin, printing each one's means.
+      - name: Bake and check the window-lit room
+        if: matrix.name == 'linux-gcc-tools'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
+          rm -rf baked-room
+          cp -r tests/fixtures/baked_room baked-room
+          room() {
+            ${{ matrix.launcher }} "${game}" --project baked-room --width 640 --height 360 --fail-on-error "$@"
+          }
+          room --frames 30 --frame-time 0.0166667 --screenshot room-unbaked.png 2>&1 | tee room-unbaked.log
+          room --bake-lighting lightmaps --bake-lighting-resolution 512 --bake-lighting-samples 64 2>&1 \
+            | tee room-bake.log
+          grep -q '"path": "lightmaps/scenes_room_volume_0.irradiance.ktx2"' baked-room/content/scenes/room.scene.json
+          room --frames 30 --frame-time 0.0166667 --screenshot room-baked.png 2>&1 | tee room-baked.log
+          python3 tests/fixtures/baked_room/check_room.py room-unbaked.png room-baked.png
       # Each game runs with no arguments: the project.json beside its
       # executable names the project and its content root.
       - name: Run
