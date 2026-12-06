@@ -118,6 +118,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/graphics_settings.hpp
     rendering_engine/lighting/ambient_light.hpp
     rendering_engine/lighting/directional_light.hpp
+    rendering_engine/lighting/disc_light.hpp
     rendering_engine/lighting/environment_probe.hpp
     rendering_engine/lighting/light.hpp
     rendering_engine/lighting/light_selection.hpp
@@ -125,6 +126,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/lighting/point_light.hpp
     rendering_engine/lighting/rect_light.hpp
     rendering_engine/lighting/spot_light.hpp
+    rendering_engine/lighting/tube_light.hpp
     rendering_engine/material_library.hpp
     rendering_engine/materials/basic_material.hpp
     rendering_engine/materials/instanced_material.hpp

@@ -57,7 +57,15 @@ namespace rendering_engine
         point,
         spot,
         rect,
+        disc,
+        tube,
     };
+
+    /** @brief Whether @p type is an area light: a rect, disc or tube, shaded through linearly transformed cosines. */
+    constexpr bool is_area_light(light_type type) noexcept
+    {
+        return type == light_type::rect || type == light_type::disc || type == light_type::tube;
+    }
 
     struct light_proxy_tag;
     struct camera_proxy_tag;
@@ -102,18 +110,19 @@ namespace rendering_engine
         float intensity{1.0f};
 
         // World-space point the light radiates from (point and spot), or its
-        // centre (rect).
+        // centre (an area light).
         core::math::vec3 position{0.0f, 0.0f, 0.0f};
 
         // World-space direction the light travels along, from the source
         // toward the scene (directional and spot), or the normal of the face
-        // it emits from (rect). Need not be normalized; the passes normalize
-        // it.
+        // it emits from (rect and disc). Need not be normalized; the passes
+        // normalize it.
         core::math::vec3 direction{0.0f, 0.0f, -1.0f};
 
-        // A rect's width axis in world space, at right angles to
-        // @ref direction (its owner's world +Y); its height axis is
-        // cross(direction, tangent).
+        // A rect's width axis, a disc's first radius axis or a tube's axis,
+        // in world space and at right angles to @ref direction (its owner's
+        // world +Y); a rect's height axis, and a disc's second radius axis,
+        // is cross(direction, tangent).
         core::math::vec3 tangent{0.0f, 1.0f, 0.0f};
 
         // A rect's width and height, in world units, and whether it emits
@@ -122,8 +131,12 @@ namespace rendering_engine
         float height{1.0f};
         bool two_sided{false};
 
-        // Distance at which a point or spot light's falloff, or a rect's
-        // light measured from its centre, is windowed to nothing (see
+        // A disc's or a tube's radius and a tube's length, in world units.
+        float radius{0.5f};
+        float length{1.0f};
+
+        // Distance at which a point or spot light's falloff, or an area
+        // light's light measured from its centre, is windowed to nothing (see
         // shaders/include/lights.hlsli); 0 means no range.
         float range{0.0f};
 

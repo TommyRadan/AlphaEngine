@@ -23,10 +23,12 @@
 #include <rendering_engine/gpu/shader_library.hpp>
 #include <rendering_engine/lighting/ambient_light.hpp>
 #include <rendering_engine/lighting/directional_light.hpp>
+#include <rendering_engine/lighting/disc_light.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
 #include <rendering_engine/lighting/rect_light.hpp>
 #include <rendering_engine/lighting/spot_light.hpp>
+#include <rendering_engine/lighting/tube_light.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
 #include <rendering_engine/materials/instanced_material.hpp>
@@ -51,6 +53,7 @@ namespace alpha
     using rendering_engine::camera;
     using rendering_engine::camera_settings;
     using rendering_engine::directional_light;
+    using rendering_engine::disc_light;
     using rendering_engine::environment_probe;
     using rendering_engine::fog_mode;
     using rendering_engine::fog_settings;
@@ -80,6 +83,7 @@ namespace alpha
     using rendering_engine::renderer;
     using rendering_engine::spot_light;
     using rendering_engine::standard_material;
+    using rendering_engine::tube_light;
     /// The GPU device and the objects created on it (experimental, as alpha/render_passes.hpp).
     namespace gpu = rendering_engine::gpu;
 } // namespace alpha

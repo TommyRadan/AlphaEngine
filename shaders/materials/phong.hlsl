@@ -108,9 +108,9 @@ float4 ps_main(vertex_output input) : SV_Target0
         }
     }
 
-    // The point, spot and rect lights of this fragment's cluster, in
+    // The point, spot and area lights of this fragment's cluster, in
     // packed order: its point lights first, then its spot lights, then its
-    // rect lights.
+    // area lights.
     uint2 cluster = light_cluster(input.worldPosition);
     for (uint k = 0u; k < cluster.y; ++k)
     {
@@ -138,34 +138,32 @@ float4 ps_main(vertex_output input) : SV_Target0
         }
         else if (index >= u_lights.counts.y + u_lights.counts.z)
         {
-            // A rect light, approximately: its exact diffuse integral (the
-            // rectangle's form factor times pi, the irradiance it gives per
-            // unit of its radiance, as a point light's N.L is), and a
-            // specular highlight from the rectangle's point nearest the
-            // reflected view, scaled by the same irradiance. The highlight
-            // keeps the rectangle's position, not its shape or the blur of a
-            // broad lobe.
+            // An area light, approximately: its diffuse integral (its form
+            // factor times pi, the irradiance it gives per unit of its
+            // radiance, as a point light's N.L is), and a specular highlight
+            // from its representative point (area_lights.hlsli), scaled by
+            // the same irradiance. The highlight keeps the light's position,
+            // not its shape or the blur of a broad lobe.
             float window = range_window(dist, light.attenuation.x);
             if (window <= 0.0)
             {
                 continue;
             }
-            AreaLightIntegrals rect = rect_light_integrals(input.worldPosition,
+            AreaLightIntegrals area = area_light_integrals(input.worldPosition,
                                                            N,
                                                            V,
                                                            light.position.xyz,
-                                                           light.direction.xyz,
-                                                           light.cone.xyz,
-                                                           light.direction.w > 0.5,
+                                                           light.direction,
+                                                           light.cone,
                                                            float4(1.0, 0.0, 0.0, 1.0),
                                                            float2(0.0, 0.0));
-            float irradiance = rect.diffuse * PI;
+            float irradiance = area.diffuse * PI;
             float3 radiance = light.color.rgb * window;
             result += irradiance * radiance * diffuseAlbedo;
             if (irradiance > 0.0)
             {
-                float3 nearest = rect_light_representative_point(
-                    input.worldPosition, reflect(-V, N), light.position.xyz, light.direction.xyz, light.cone.xyz);
+                float3 nearest = area_light_representative_point(
+                    input.worldPosition, reflect(-V, N), light.position.xyz, light.direction, light.cone);
                 float3 L = normalize(nearest - input.worldPosition);
                 float3 H = normalize(L + V);
                 float nDotH = max(dot(N, H), 0.0);

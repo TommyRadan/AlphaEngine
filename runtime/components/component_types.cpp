@@ -318,7 +318,10 @@ namespace
         case rendering_engine::light_type::spot:
             return light_kind::spot;
         case rendering_engine::light_type::rect:
-            // Scene files have no rect kind: a rect light is saved as none.
+        case rendering_engine::light_type::disc:
+        case rendering_engine::light_type::tube:
+            // Scene files have no area light kinds: an area light is saved
+            // as none.
             return light_kind::none;
         }
         return light_kind::none;

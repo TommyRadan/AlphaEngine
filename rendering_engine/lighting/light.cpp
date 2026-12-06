@@ -4,9 +4,11 @@
 #include <rendering_engine/lighting/light.hpp>
 
 #include <rendering_engine/lighting/directional_light.hpp>
+#include <rendering_engine/lighting/disc_light.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
 #include <rendering_engine/lighting/rect_light.hpp>
 #include <rendering_engine/lighting/spot_light.hpp>
+#include <rendering_engine/lighting/tube_light.hpp>
 
 namespace
 {
@@ -77,15 +79,32 @@ void rendering_engine::copy_light_settings(const light& settings, light_proxy& o
         out.cast_shadow = false;
         break;
     }
+    case light_type::disc:
+    {
+        const auto& disc = static_cast<const disc_light&>(settings);
+        out.range = disc.range;
+        out.radius = disc.radius;
+        out.two_sided = disc.two_sided;
+        out.cast_shadow = false;
+        break;
+    }
+    case light_type::tube:
+    {
+        const auto& tube = static_cast<const tube_light&>(settings);
+        out.range = tube.range;
+        out.radius = tube.radius;
+        out.length = tube.length;
+        out.cast_shadow = false;
+        break;
+    }
     }
 }
 
 void rendering_engine::place_light(const core::math::mat4& world, light_proxy& out)
 {
-    const bool positioned =
-        out.type == light_type::point || out.type == light_type::spot || out.type == light_type::rect;
+    const bool positioned = out.type == light_type::point || out.type == light_type::spot || is_area_light(out.type);
     const bool directed =
-        out.type == light_type::directional || out.type == light_type::spot || out.type == light_type::rect;
+        out.type == light_type::directional || out.type == light_type::spot || is_area_light(out.type);
     if (positioned)
     {
         // Column 3 of the world matrix is the world translation.
@@ -102,10 +121,11 @@ void rendering_engine::place_light(const core::math::mat4& world, light_proxy& o
             out.direction = forward / forward_length;
         }
     }
-    if (out.type == light_type::rect)
+    if (is_area_light(out.type))
     {
-        // Column 1 is the world +Y axis, the rectangle's width, made square
-        // to its forward axis so a sheared node still gives a rectangle.
+        // Column 1 is the world +Y axis, a rectangle's width, a disc's first
+        // radius or a tube's axis, made square to the forward axis so a
+        // sheared node still gives a rectangle or a circle.
         const core::math::vec3 side{world.m[4], world.m[5], world.m[6]};
         const core::math::vec3 forward = core::math::normalize(out.direction);
         const core::math::vec3 across = side - forward * core::math::dot(side, forward);
