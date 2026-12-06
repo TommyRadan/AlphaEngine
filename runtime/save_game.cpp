@@ -670,7 +670,8 @@ namespace runtime
         }
 
         // Applies the fields JSON text @p fields to @p object of @p owner; a
-        // script's after its on_start, so the start does not reset them.
+        // script's at once, so a capture before its start holds them, and
+        // again after its on_start, so the start does not reset them.
         void apply_fields(const saved_object& object,
                           const std::string& fields,
                           const engine_services* services,
@@ -687,6 +688,7 @@ namespace runtime
                     return;
                 }
                 const type_info* type = object.type;
+                load_object_fields(*type, dynamic_cast<void*>(script), deferred.dump(), services, where);
                 script->after_start([script, type, text = deferred.dump(), services, where]
                                     { load_object_fields(*type, dynamic_cast<void*>(script), text, services, where); });
                 return;
