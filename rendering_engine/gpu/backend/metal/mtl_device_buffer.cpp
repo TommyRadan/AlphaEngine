@@ -27,6 +27,7 @@
 #include <Metal/Metal.hpp>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
 
 namespace rendering_engine::gpu::backend::metal
 {
@@ -39,6 +40,7 @@ namespace rendering_engine::gpu::backend::metal
 
     buffer mtl_device::create_buffer(const buffer_descriptor& descriptor)
     {
+        PROFILE_SCOPE("metal: create_buffer");
         if (descriptor.size == 0)
         {
             LOG_ERR("metal: create_buffer with a zero size");
@@ -112,6 +114,7 @@ namespace rendering_engine::gpu::backend::metal
 
     void mtl_device::write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset)
     {
+        PROFILE_SCOPE("metal: write_buffer");
         const mtl_buffer* record = m_buffers.lookup(buffer_handle.id);
         if (record == nullptr || record->buffer == nullptr || data == nullptr || size == 0)
         {
@@ -198,6 +201,7 @@ namespace rendering_engine::gpu::backend::metal
 
     MTL::Buffer* mtl_device::staging_buffer(const void* data, size_t size)
     {
+        PROFILE_SCOPE("metal: staging_buffer");
         MTL::Buffer* const staging = m_device->newBuffer(data, size, MTL::ResourceStorageModeShared);
         if (staging == nullptr)
         {

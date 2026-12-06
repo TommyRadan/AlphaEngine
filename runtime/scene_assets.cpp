@@ -26,6 +26,7 @@
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
 #include <rendering_engine/material_library.hpp>
@@ -650,6 +651,7 @@ namespace runtime
         {
             return live;
         }
+        PROFILE_SCOPE("material: build standard");
         return keep(build(renderer, cache, description).release(), key, description);
     }
 
