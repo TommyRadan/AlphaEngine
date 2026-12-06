@@ -88,6 +88,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/graphics_settings_tests.cpp
     rendering_engine/light_cluster_tests.cpp
     rendering_engine/light_selection_tests.cpp
+    rendering_engine/ltc_tests.cpp
     rendering_engine/material_graph_template_tests.cpp
     rendering_engine/material_library_tests.cpp
     rendering_engine/material_parameters_tests.cpp
