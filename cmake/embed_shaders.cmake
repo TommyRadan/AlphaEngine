@@ -14,12 +14,17 @@
 # file past that is rejected outright.
 #
 # Invoked as a script (cmake -P) with:
-#   -DSHADER_KEYS=<;-list of registry keys>
-#   -DSHADER_FILES=<;-list of source paths, parallel to SHADER_KEYS>
+#   -DSHADER_LIST=<path of a CMake file that sets SHADER_KEYS, the ;-list
+#                  of registry keys, and SHADER_FILES, the ;-list of
+#                  source paths parallel to it>
 #   -DOUTPUT=<path of the .cpp to write>
 
-if(NOT DEFINED SHADER_KEYS OR NOT DEFINED SHADER_FILES OR NOT DEFINED OUTPUT)
-    message(FATAL_ERROR "embed_shaders.cmake needs -DSHADER_KEYS=... -DSHADER_FILES=... -DOUTPUT=...")
+if(NOT DEFINED SHADER_LIST OR NOT DEFINED OUTPUT)
+    message(FATAL_ERROR "embed_shaders.cmake needs -DSHADER_LIST=... -DOUTPUT=...")
+endif()
+include("${SHADER_LIST}")
+if(NOT DEFINED SHADER_KEYS OR NOT DEFINED SHADER_FILES)
+    message(FATAL_ERROR "embed_shaders.cmake: '${SHADER_LIST}' does not set SHADER_KEYS and SHADER_FILES")
 endif()
 
 list(LENGTH SHADER_KEYS key_count)
