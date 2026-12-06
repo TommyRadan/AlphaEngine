@@ -120,6 +120,17 @@ namespace rendering_engine
             material->set_params(gltf_material_params(description));
             material->set_alpha_test(description.alpha_mode == assets::gltf_alpha_mode::mask);
             material->set_alpha_cutoff(description.alpha_cutoff);
+            // KHR_materials_ior and KHR_materials_specular: the dielectric
+            // reflectance's index, tint and weight.
+            if (description.ior.has_value())
+            {
+                material->set_ior(*description.ior);
+            }
+            if (description.specular.has_value())
+            {
+                material->set_specular_factor(description.specular->factor);
+                material->set_specular_color(description.specular->color_factor);
+            }
 
             // Each map binds the cache's texture, shared with the model's
             // textures and followed by a debug hot reload.

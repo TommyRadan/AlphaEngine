@@ -69,6 +69,7 @@ struct StandardRecord
     float4 emissive;
     float4 params;
     float4 iblParams;
+    float4 specular;
     // A texture (even) and a sampler (odd) index per map, in the order
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
     // irradiance, prefiltered, BRDF table.
@@ -110,14 +111,15 @@ uint map_index(uint component)
 #define brdfLut record_texture_2d(8u)
 #define brdfLut_sampler record_sampler(8u)
 #else
-// A constant buffer, four float4 rows, 64 bytes
+// A constant buffer, five float4 rows, 80 bytes
 // (standard_material::material_ubo_size).
 struct Material
 {
     float4 baseColor;
     float4 emissive;  // rgb colour, a intensity
     float4 params;    // x metalness, y roughness, z opacity, w occlusion strength
-    float4 iblParams; // x enabled, y intensity, z alpha cutoff (ALPHA_TEST)
+    float4 iblParams; // x enabled, y intensity, z alpha cutoff (ALPHA_TEST), w dielectric F0 from the ior
+    float4 specular;  // rgb specular colour (linear), a specular factor
 };
 
 [[vk::binding(BINDING_MATERIAL_PARAMS, 2)]] ConstantBuffer<Material> u_material;
@@ -230,6 +232,10 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     surface.occlusion = occlusion;
     surface.normal = shading_normal(input, front_facing);
     surface.emissive = u_material.emissive.rgb * u_material.emissive.a;
+    // KHR_materials_specular over KHR_materials_ior: the index's F0 tinted
+    // by the specular colour, at most 1, and the specular factor.
+    surface.dielectric_f0 = min(u_material.iblParams.w * u_material.specular.rgb, ((float3)(1.0)));
+    surface.specular_weight = u_material.specular.a;
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
 #endif

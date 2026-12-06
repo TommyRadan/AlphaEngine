@@ -1019,10 +1019,8 @@ namespace assets
             note(material.has_clearcoat, "KHR_materials_clearcoat");
             note(material.has_sheen, "KHR_materials_sheen");
             note(material.has_anisotropy, "KHR_materials_anisotropy");
-            note(material.has_specular, "KHR_materials_specular");
             note(material.has_transmission, "KHR_materials_transmission");
             note(material.has_volume, "KHR_materials_volume");
-            note(material.has_ior, "KHR_materials_ior");
             if (!used.empty())
             {
                 LOG_INF("gltf: material '%s' of '%s' uses %s, read but not drawn",
