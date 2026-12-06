@@ -3,9 +3,10 @@
 
 #pragma once
 
-#include <memory>
-
+#include <array>
 #include <cstdint>
+#include <memory>
+#include <optional>
 
 #include <assets/color.hpp>
 #include <assets/image.hpp>
@@ -89,6 +90,22 @@ namespace rendering_engine
 
         // Scalar multiplier on the emissive colour.
         void set_emissive_intensity(float intensity);
+
+        // The scalar surface values, as the setters of each set them.
+        struct surface_values
+        {
+            assets::color base_color{255, 255, 255, 255};
+            float metalness{0.0f};
+            float roughness{1.0f};
+            assets::color emissive{0, 0, 0, 255};
+            float emissive_intensity{1.0f};
+            float occlusion_strength{1.0f};
+            float ibl_intensity{1.0f};
+        };
+
+        // Sets every scalar surface value at once, in one upload of the
+        // per-material block, where each setter uploads it again.
+        void set_surface(const surface_values& values);
 
         // Each set_*_map takes the colour space the image was authored
         // in and uploads the matching RGBA8 format (@ref rgba8_format):
@@ -294,6 +311,9 @@ namespace rendering_engine
         void clear_slot(map_slot& slot);
 
         gpu::buffer m_material_ubo{};
+        // What the per-material block holds, so an upload that would write
+        // the same bytes again is skipped.
+        std::optional<std::array<float, 16>> m_uploaded{};
         map_slot m_albedo_map{};
         map_slot m_normal_map{};
         map_slot m_metalness_map{};
