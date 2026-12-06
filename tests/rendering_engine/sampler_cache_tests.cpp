@@ -103,29 +103,34 @@ TEST_CASE("sampler cache: normalization folds states that build the same sampler
     }
 }
 
-TEST_CASE("sampler cache: a texture's sampler follows its filters, mip chain and anisotropy")
+TEST_CASE("sampler cache: a texture's sampler follows its filters, mip chain, anisotropy and lod bias")
 {
     gpu::texture_descriptor texture{};
     texture.min_filter = gpu::filter_mode::nearest;
     texture.address_u = gpu::address_mode::clamp_edge;
 
-    const gpu::sampler_descriptor single = gpu::texture_sampler_descriptor(texture, 1, 8.0f);
+    const gpu::sampler_descriptor single = gpu::texture_sampler_descriptor(texture, 1, 8.0f, -1.5f);
     CHECK(single.min_filter == gpu::filter_mode::nearest);
     CHECK(single.address_u == gpu::address_mode::clamp_edge);
     CHECK(single.mipmap == gpu::mipmap_mode::none);
     CHECK(single.max_anisotropy == 1.0f);
+    CHECK(single.lod_bias == 0.0f);
 
+    // A surface texture (anisotropic) takes the device's anisotropy and
+    // level-of-detail bias; a render target or screen-space input neither.
     texture.mipmaps = true;
     texture.anisotropic = true;
-    const gpu::sampler_descriptor chain = gpu::texture_sampler_descriptor(texture, 9, 8.0f);
+    const gpu::sampler_descriptor chain = gpu::texture_sampler_descriptor(texture, 9, 8.0f, -1.5f);
     CHECK(chain.mipmap == gpu::mipmap_mode::linear);
     CHECK(chain.max_anisotropy == 8.0f);
+    CHECK(chain.lod_bias == -1.5f);
 
     gpu::sampler_descriptor standalone{};
     standalone.min_filter = gpu::filter_mode::nearest;
     standalone.address_u = gpu::address_mode::clamp_edge;
     standalone.mipmap = gpu::mipmap_mode::linear;
     standalone.max_anisotropy = 8.0f;
+    standalone.lod_bias = -1.5f;
     CHECK(normalized(chain) == normalized(standalone));
 }
 
@@ -156,7 +161,8 @@ TEST_CASE("sampler cache: many textures with few sampling states create few samp
             levels = 10;
             break;
         }
-        natives.push_back(cache.acquire(normalized(gpu::texture_sampler_descriptor(texture, levels, 16.0f)), create));
+        natives.push_back(
+            cache.acquire(normalized(gpu::texture_sampler_descriptor(texture, levels, 16.0f, 0.0f)), create));
     }
     CHECK(cache.size() == 3);
     CHECK(backend.created == 3);

@@ -202,7 +202,8 @@ namespace rendering_engine::gpu::backend::metal
             return {};
         }
         record.level_views.assign(record.mip_levels, nullptr);
-        record.sampler = cached_sampler(texture_sampler_descriptor(descriptor, record.mip_levels, m_anisotropy));
+        record.sampler =
+            cached_sampler(texture_sampler_descriptor(descriptor, record.mip_levels, m_anisotropy, texture_lod_bias()));
         pool->release();
         (record.counted_as_target ? m_render_target_bytes : m_texture_bytes) += record.memory_bytes;
         return texture{m_textures.insert(std::move(record))};
