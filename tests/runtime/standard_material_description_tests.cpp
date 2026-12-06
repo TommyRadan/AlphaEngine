@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <string>
 #include <string_view>
 #include <variant>
 
@@ -38,4 +39,21 @@ TEST_CASE("standard material description: the index of refraction and the specul
     REQUIRE(color != nullptr);
     CHECK(color->set(&changed, runtime::field_value{core::math::vec3{1.0f, 0.5f, 2.0f}}, nullptr));
     CHECK(changed.specular_color.z == 2.0f);
+}
+
+TEST_CASE("standard material description: the specular and specular colour maps are texture fields")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    for (const char* name : {"specular_map", "specular_color_map"})
+    {
+        CAPTURE(name);
+        const runtime::field_info* field = type->find_field(name);
+        REQUIRE(field != nullptr);
+        runtime::standard_material_description changed;
+        CHECK(field->set(&changed, runtime::field_value{std::string{"textures/specular.png"}}, nullptr));
+        const runtime::field_value value = field->get(&changed);
+        REQUIRE(std::holds_alternative<std::string>(value));
+        CHECK(std::get<std::string>(value) == "textures/specular.png");
+    }
 }

@@ -299,6 +299,8 @@ namespace
         {"occlusion_map", &rendering_engine::standard_material::set_occlusion_map, assets::color_space::linear},
         {"orm_map", &rendering_engine::standard_material::set_orm_map, assets::color_space::linear},
         {"emissive_map", &rendering_engine::standard_material::set_emissive_map, assets::color_space::srgb},
+        {"specular_map", &rendering_engine::standard_material::set_specular_map, assets::color_space::linear},
+        {"specular_color_map", &rendering_engine::standard_material::set_specular_color_map, assets::color_space::srgb},
     };
 
     const standard_map* find_standard_map(const rendering_engine::material& material, const std::string& name)
