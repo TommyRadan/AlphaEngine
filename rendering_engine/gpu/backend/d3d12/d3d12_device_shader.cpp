@@ -12,7 +12,9 @@
  * through) and whether its vertex stage reads the instance index the
  * compile turned @c SV_InstanceID into. A precompiled module carries its
  * reflection after its container; only a tools build, which compiles
- * shaders at run time, reflects one that carries none, through DXC.
+ * shaders at run time, reflects one that carries none, through DXC. A
+ * vertex stage's attribute locations come from the container's own input
+ * signature, in every build.
  */
 
 #define LOG_CATEGORY "gpu"
@@ -66,6 +68,10 @@ namespace rendering_engine::gpu::backend::d3d12
             std::memcpy(record.dxil.data(), split->container.data(), record.dxil.size());
             record.bindings = std::move(reflection.bindings);
             record.instance_index = record.stage == shader_stage::vertex && reflection.instance_index;
+            if (record.stage == shader_stage::vertex)
+            {
+                record.input_locations = dxil_input_locations(split->container);
+            }
             return true;
         }
     } // namespace

@@ -15,7 +15,10 @@
  * pipeline state per set of attachment formats it is drawn into, when it
  * names them or on first use; the shader compiler has put every resource
  * at that register and every varying at the semantic @c LOC<location>,
- * so the input layout names the vertex attributes @c LOC by location.
+ * so the input layout names the vertex attributes @c LOC by location: the
+ * attributes of the pipeline's vertex buffer layouts at the locations the
+ * vertex stage's input signature declares (vertex_input.hpp), each buffer
+ * keeping its stride.
  */
 
 #define LOG_CATEGORY "gpu"
@@ -28,6 +31,7 @@
 #include <core/hash.hpp>
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
+#include <rendering_engine/gpu/vertex_input.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -90,6 +94,20 @@ namespace rendering_engine::gpu::backend::d3d12
             out.StencilPassOp = d3d12_stencil_op(face.pass_op);
             out.StencilFunc = d3d12_compare(face.compare);
             return out;
+        }
+
+        // The vertex buffers a pipeline over @p vertex names in its input
+        // layout: the descriptor's, with the attributes the stage's input
+        // signature declares (every one, when the module has no signature).
+        vertex_input_selection vertex_input_of(const pipeline_descriptor& descriptor, const d3d12_shader_module* vertex)
+        {
+            if (vertex == nullptr || !vertex->input_locations.has_value())
+            {
+                vertex_input_selection all;
+                all.buffers = descriptor.vertex_buffers;
+                return all;
+            }
+            return select_vertex_input(descriptor.vertex_buffers, *vertex->input_locations);
         }
     } // namespace
 
@@ -287,6 +305,13 @@ namespace rendering_engine::gpu::backend::d3d12
             LOG_ERR("d3d12: create_pipeline: the vertex stage has no DXIL");
             return {};
         }
+        if (const vertex_input_selection input = vertex_input_of(descriptor, stages[0]); !input.problems.empty())
+        {
+            LOG_ERR("d3d12: create_pipeline: the vertex buffer layouts do not match the vertex shader; the pipeline "
+                    "is not created:\n%s",
+                    input.problems.c_str());
+            return {};
+        }
         record.instance_index = stages[0]->instance_index;
         for (const d3d12_shader_module* stage : stages)
         {
@@ -377,16 +402,27 @@ namespace rendering_engine::gpu::backend::d3d12
         const pipeline_descriptor& descriptor = record.graphics;
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = record.root->object.Get();
-        desc.VS = bytecode(m_shader_modules.lookup(descriptor.vertex_shader.id));
+        const d3d12_shader_module* vertex = m_shader_modules.lookup(descriptor.vertex_shader.id);
+        desc.VS = bytecode(vertex);
         desc.PS = bytecode(m_shader_modules.lookup(descriptor.fragment_shader.id));
         desc.GS = bytecode(m_shader_modules.lookup(descriptor.geometry_shader.id));
         desc.HS = bytecode(m_shader_modules.lookup(descriptor.tessellation_control_shader.id));
         desc.DS = bytecode(m_shader_modules.lookup(descriptor.tessellation_evaluation_shader.id));
 
-        std::vector<D3D12_INPUT_ELEMENT_DESC> elements;
-        for (size_t slot = 0; slot < descriptor.vertex_buffers.size(); ++slot)
+        // Read from the module as it is now, so a reloaded vertex stage that
+        // reads an attribute the layouts lack compiles no state.
+        const vertex_input_selection input = vertex_input_of(descriptor, vertex);
+        if (!input.problems.empty())
         {
-            const vertex_buffer_layout& layout = descriptor.vertex_buffers[slot];
+            LOG_ERR("d3d12: the vertex buffer layouts do not match the vertex shader; the pipeline state is not "
+                    "compiled:\n%s",
+                    input.problems.c_str());
+            return {};
+        }
+        std::vector<D3D12_INPUT_ELEMENT_DESC> elements;
+        for (size_t slot = 0; slot < input.buffers.size(); ++slot)
+        {
+            const vertex_buffer_layout& layout = input.buffers[slot];
             const bool per_instance = layout.step_mode == vertex_step_mode::instance;
             for (const vertex_attribute& attribute : layout.attributes)
             {
