@@ -6,7 +6,36 @@
 // the lit vertex stage, and a fragment stage that evaluates the graph and
 // lights the surface it wrote as the standard material lights its own,
 // with the scene's environment where the instance has one bound. The
-// WIREFRAME variant draws the base colour flat. A graph has no alpha test.
+// WIREFRAME variant draws the base colour flat.
+//
+// The ALPHA_TEST variant cuts the surface out where its opacity falls below
+// its alpha_cutoff output and draws the rest opaque, as the standard
+// material's does: the test is taken before the lighting and the discard
+// after it, so every derivative the lighting takes runs with the whole
+// quad. With AE_SHADOW_CASTER the stages are the graph's shadow caster
+// (include/material_graph_caster.hlsli): the caster placed in the light's
+// view, and a fragment stage that evaluates the graph and discards below
+// the cutoff, writing no colour.
+
+#ifdef AE_SHADOW_CASTER
+
+vertex_output vs_main(vertex_input input)
+{
+    return caster_vertex(input);
+}
+
+void ps_main(vertex_output input)
+{
+    ae_material_fragment(input);
+    graph_surface surface = graph_default_surface(input);
+    evaluate_graph_surface(input, surface);
+    if (surface.opacity < surface.alpha_cutoff)
+    {
+        discard;
+    }
+}
+
+#else
 
 vertex_output vs_main(vertex_input input)
 {
@@ -18,8 +47,18 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     ae_material_fragment(input);
     graph_surface surface = graph_default_surface(input);
     evaluate_graph_surface(input, surface);
+#ifdef ALPHA_TEST
+    bool cutOut = surface.opacity < surface.alpha_cutoff;
+    surface.opacity = 1.0;
+#endif
 #ifdef WIREFRAME
     // Edges read best flat: the base colour alone, no lighting or fog.
+#ifdef ALPHA_TEST
+    if (cutOut)
+    {
+        discard;
+    }
+#endif
     return float4(surface.base_color, surface.opacity);
 #endif
 
@@ -35,5 +74,13 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
 
     float4 environment = material_param(environment);
     float3 color = shade_lit_surface(lit, input, front_facing, environment.x > 0.5, environment.y);
+#ifdef ALPHA_TEST
+    if (cutOut)
+    {
+        discard;
+    }
+#endif
     return float4(color, surface.opacity);
 }
+
+#endif

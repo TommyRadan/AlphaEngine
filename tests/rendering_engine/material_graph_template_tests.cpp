@@ -308,6 +308,71 @@ TEST_CASE("material graph template: the generated shader compiles to SPIR-V and 
     }
 }
 
+TEST_CASE("material graph template: an alpha-tested graph's variants and its shadow caster compile to SPIR-V and DXIL")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    const graph_content content{{"game/cutout.matgraph.hlsl"}};
+    std::string text = graph_text();
+    text.insert(text.find(R"("nodes")"), R"("alpha_test": true, )");
+    const std::string_view occlusion = R"("occlusion": "ao")";
+    text.replace(text.find(occlusion), occlusion.size(), R"("occlusion": "ao", "alpha_cutoff": "pulse")");
+    content.write("game/cutout.matgraph.json", text);
+    shader_library::refresh("game/cutout.matgraph.hlsl");
+
+    std::string error;
+    const std::optional<assets::material_graph_shader> shader =
+        assets::generate_material_graph(text, "game/cutout.matgraph.json", error);
+    REQUIRE_MESSAGE(shader.has_value(), error);
+    REQUIRE(shader->alpha_test);
+    const rendering_engine::material_template_descriptor descriptor =
+        rendering_engine::material_graph_template(*shader, "game/cutout.matgraph.hlsl", {});
+    // A new instance starts alpha-tested, the variant registration compiles.
+    REQUIRE(descriptor.prewarm.size() == 1);
+    CHECK(descriptor.prewarm.front() == std::vector<std::string>{"HAS_TANGENTS", "ALPHA_TEST"});
+    CHECK(descriptor.shadow_caster.path == "game/cutout.matgraph.hlsl");
+    CHECK(descriptor.shadow_caster.defines == gpu::shader_defines{{"AE_SHADOW_CASTER", ""}});
+    const gpu::shader_defines declarations = rendering_engine::material_declaration_defines(
+        rendering_engine::layout_material_parameters(descriptor.parameters), descriptor.textures, 2);
+
+    using rendering_engine::keyword_bit;
+    using rendering_engine::material_keyword;
+    const uint32_t alpha = keyword_bit(material_keyword::alpha_test);
+    const uint32_t mapped = alpha | keyword_bit(material_keyword::has_tangents) |
+                            keyword_bit(material_keyword::use_albedo_map) |
+                            keyword_bit(material_keyword::use_normal_map);
+    const uint32_t wire = alpha | keyword_bit(material_keyword::wireframe);
+    const auto compiles = [](const gpu::shader_defines& defines)
+    {
+        for (const gpu::shader_stage stage : {gpu::shader_stage::vertex, gpu::shader_stage::fragment})
+        {
+            INFO("stage " << static_cast<int>(stage));
+            CHECK_FALSE(gpu::compile_library_shader("game/cutout.matgraph.hlsl", stage, defines).empty());
+            CHECK_FALSE(
+                gpu::compile_library_shader("game/cutout.matgraph.hlsl", stage, defines, gpu::shader_target::dxil)
+                    .empty());
+        }
+    };
+    for (const uint32_t keywords : {alpha, mapped, wire})
+    {
+        CAPTURE(keywords);
+        // The scene pass's variants, drawing by index or not.
+        gpu::shader_defines scene = rendering_engine::keyword_defines(keywords, declarations);
+        compiles(scene);
+        scene.emplace_back("AE_MATERIAL_BY_INDEX", "");
+        compiles(scene);
+        // The shadow caster of the same keywords, with the graph's own keyword too.
+        const uint32_t caster_keywords = rendering_engine::material_template::shadow_caster_keywords(keywords);
+        CHECK((caster_keywords & keyword_bit(material_keyword::has_tangents)) == 0);
+        CHECK((caster_keywords & keyword_bit(material_keyword::wireframe)) == 0);
+        gpu::shader_defines caster =
+            rendering_engine::keyword_defines(caster_keywords, descriptor.shadow_caster.defines);
+        caster.insert(caster.end(), declarations.begin(), declarations.end());
+        compiles(caster);
+        caster.emplace_back("WEATHERED", "");
+        compiles(caster);
+    }
+}
+
 TEST_CASE("material graph template: an edit that changes the declarations keeps the registered source and is kept")
 {
     const assets::material_graph_shader shader = weathered_shader();

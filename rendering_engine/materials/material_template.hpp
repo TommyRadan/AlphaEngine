@@ -229,6 +229,22 @@ namespace rendering_engine
         // pre-pass then skips its draws, and the scene pass draws them
         // with their ordinary depth-tested, depth-writing variant.
         bool depth_prepass{true};
+
+        // The shader the shadow passes cast an alpha-tested instance
+        // (@c ALPHA_TEST) of the template with, by shader-library path,
+        // with the defines every variant of it compiles with; an empty
+        // path for a template without one, whose alpha-tested instances
+        // cast through the shadow passes' own alpha-tested pipeline, which
+        // reads the standard material's block. Its @c vs_main places the
+        // caster through the shadow light block at group 0
+        // (@c include/shadow_light.hlsli), from its draw record at group 1,
+        // and reads the position, texture coordinate and normal at
+        // locations 0, 1 and 2; its @c ps_main discards what is cut out,
+        // reading the instance's own group at group 2. It is compiled with
+        // the template's declarations and the keywords
+        // @ref material_template::shadow_caster_keywords keeps
+        // (@ref material_template::shadow_caster_variant).
+        gpu::shader_variant shadow_caster;
     };
 
     /** @brief The vertex input a material reads from one named vertex format. */
@@ -365,6 +381,28 @@ namespace rendering_engine
         // (0 when its slot names no keyword).
         uint32_t texture_keyword_mask(std::size_t index) const;
 
+        // Whether the template names its own shadow-caster stages
+        // (@ref material_template_descriptor::shadow_caster).
+        bool has_shadow_caster() const noexcept
+        {
+            return !m_descriptor.shadow_caster.path.empty();
+        }
+
+        // The keywords of @p keywords a shadow caster is compiled with:
+        // all but those of the vertex stream and the shading a caster has
+        // none of (@c has_tangents, @c skinned, @c instanced, @c wireframe,
+        // @c no_fog), so instances that differ in those alone cast with
+        // one caster.
+        static uint32_t shadow_caster_keywords(uint32_t keywords) noexcept;
+
+        // The template's shadow caster for @p keywords: its path, and the
+        // defines of the template's declarations and of the keywords
+        // @ref shadow_caster_keywords keeps of @p keywords. A caster binds
+        // the instance's own group, never the record table, so it is not
+        // compiled with @c AE_MATERIAL_BY_INDEX. Empty (no path) for a
+        // template without one.
+        gpu::shader_variant shadow_caster_variant(uint32_t keywords) const;
+
         // Builds the pipeline of every key @ref material_template_descriptor::prewarm
         // names, at the default params, plus the one with no keyword: the
         // shader modules compile here and the pipelines on the device's
@@ -428,8 +466,12 @@ namespace rendering_engine
 
         // The defines a variant with @p keywords compiles @p base with: the
         // engine keywords', the declared resources' and the template's own
-        // keywords'.
+        // keywords', and @c AE_MATERIAL_BY_INDEX while the template draws
+        // by index.
         gpu::shader_defines variant_defines(uint32_t keywords, const gpu::shader_defines& base) const;
+
+        // @ref variant_defines without @c AE_MATERIAL_BY_INDEX.
+        gpu::shader_defines keyword_and_declaration_defines(uint32_t keywords, const gpu::shader_defines& base) const;
 
         gpu::device* m_device{nullptr};
         material_template_descriptor m_descriptor;

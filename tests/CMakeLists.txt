@@ -7,6 +7,8 @@
 # the root CMakeLists.txt), which links the engine libraries and doctest.
 target_sources(alpha_tests PRIVATE
     main.cpp
+    support/material_fixture.cpp
+    support/material_fixture.hpp
     support/null_device.cpp
     support/null_device.hpp
     support/test_support.cpp

@@ -37,8 +37,11 @@ namespace rendering_engine
      * It declares the graph's parameters, texture slots and the keywords of
      * its own (an engine keyword the graph names, such as a slot's
      * @c USE_ALBEDO_MAP, is the engine's); its instances are plain
-     * @ref material s that start with the @c HAS_TANGENTS keyword set, the
-     * set its pre-warm list compiles.
+     * @ref material s that start with the @c HAS_TANGENTS keyword set and,
+     * for an alpha-tested graph (@c alpha_test), @c ALPHA_TEST, the set its
+     * pre-warm list compiles. Its shadow caster
+     * (@ref material_template_descriptor::shadow_caster) is the same source
+     * compiled with @c AE_SHADOW_CASTER.
      */
     ALPHA_API material_template_descriptor material_graph_template(const assets::material_graph_shader& shader,
                                                                    std::string_view shader_path,
