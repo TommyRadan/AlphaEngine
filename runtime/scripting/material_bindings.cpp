@@ -145,6 +145,23 @@ namespace
             {
                 standard->set_ibl_intensity(number());
             }
+            else if (name == "ior")
+            {
+                standard->set_ior(number());
+            }
+            else if (name == "specular_factor")
+            {
+                standard->set_specular_factor(number());
+            }
+            else if (name == "specular_color")
+            {
+                // Linear, and may exceed 1: a vec3, not a colour of bytes.
+                if (!value.is<math::vec3>())
+                {
+                    raise("material setting 'specular_color' is a vec3");
+                }
+                standard->set_specular_color(value.as<math::vec3>());
+            }
             else if (name == "alpha_cutoff")
             {
                 standard->set_alpha_cutoff(number());

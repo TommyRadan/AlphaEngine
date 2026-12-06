@@ -136,6 +136,11 @@ namespace runtime
         float emissive_intensity{1.0f};
         float occlusion_strength{1.0f};
         float ibl_intensity{1.0f};
+        // The dielectric specular: index of refraction, specular factor and
+        // the linear specular colour (rendering_engine::standard_material::set_ior).
+        float ior{1.5f};
+        float specular_factor{1.0f};
+        core::math::vec3 specular_color{1.0f, 1.0f, 1.0f};
         bool tangents{true};
         bool skinned{false};
         std::string albedo_map;
