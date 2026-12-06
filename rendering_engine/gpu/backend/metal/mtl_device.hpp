@@ -44,6 +44,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -57,6 +58,7 @@
 #include <rendering_engine/gpu/backend/metal/mtl_shader_translate.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/sampler_cache.hpp>
+#include <rendering_engine/gpu/staging_pages.hpp>
 #include <rendering_engine/gpu/upload_ring.hpp>
 
 namespace MTL
@@ -410,6 +412,19 @@ namespace rendering_engine::gpu::backend::metal
         // its first ones, so the two can be compared.
         static constexpr uint64_t k_diagnostic_frames = 3;
 
+        // The staging memory uploads are copied through: pages of this many
+        // bytes, each upload at an offset a buffer-to-texture copy accepts
+        // for every format.
+        static constexpr size_t k_staging_page_size = size_t{4} << 20;
+        static constexpr size_t k_staging_alignment = 256;
+
+        // Where an upload's bytes wait for the transfer batch's blit.
+        struct staging_slice
+        {
+            MTL::Buffer* buffer{nullptr};
+            size_t offset{0};
+        };
+
         struct garbage
         {
             uint64_t frame{0};
@@ -423,9 +438,11 @@ namespace rendering_engine::gpu::backend::metal
         // The blit encoder of the open transfer batch, which
         // @ref flush_transfers commits ahead of the next command buffer.
         MTL::BlitCommandEncoder* transfer_encoder();
-        // A shared buffer holding @p size bytes of @p data, released once
-        // the frame that copies from it has completed.
-        MTL::Buffer* staging_buffer(const void* data, size_t size);
+        // @p size bytes of @p data in shared memory: a slice of a staging
+        // page (@ref m_staging), or, for an upload larger than a page, a
+        // buffer of its own released once the frame that copies from it
+        // has completed. A null buffer when no memory could be had.
+        staging_slice staging_buffer(const void* data, size_t size);
         // Copies tightly packed texels into a region of @p record.
         bool upload_region(mtl_texture& record,
                            uint32_t level,
@@ -488,6 +505,15 @@ namespace rendering_engine::gpu::backend::metal
         std::byte* m_upload_mapped{nullptr};
         upload_ring m_upload_ring;
         std::mutex m_upload_mutex;
+
+        // The staging pages (rendering_engine/gpu/staging_pages.hpp), a
+        // shared buffer each, in the order they were made; the serial of the
+        // last transfer batch committed, and of the last one completed,
+        // which the batch's completion handler writes.
+        staging_pages m_staging{k_staging_page_size, k_staging_alignment};
+        std::vector<MTL::Buffer*> m_staging_buffers;
+        uint64_t m_transfer_serial{0};
+        std::atomic<uint64_t> m_transfer_completed{0};
 
         handle_pool<mtl_buffer> m_buffers;
         // The bytes of the live buffers, by @ref buffer_memory_category.
