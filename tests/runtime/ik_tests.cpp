@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -110,6 +111,208 @@ namespace
     std::vector<std::shared_ptr<const animation_clip>> stand()
     {
         return {std::make_shared<const animation_clip>("stand", std::vector<runtime::animation::joint_track>{})};
+    }
+
+    // A walker: hips 0.8 above the floor (glTF +Y up, facing +Z) and two
+    // legs, each a thigh 0.1 to the side, a knee 0.45 below it and a foot,
+    // whose joint is its sole, 0.45 below that; the walk bends the knees to
+    // stand the feet on the floor.
+    constexpr std::size_t walker_hips = 0;
+    constexpr std::size_t walker_feet[2] = {3, 6};
+    constexpr float walker_side[2] = {0.1f, -0.1f};
+
+    std::shared_ptr<const skeleton> make_walker()
+    {
+        std::vector<skeleton_joint> joints;
+        skeleton_joint hips{.name = "hips"};
+        hips.bind_pose.translation = math::vec3{0.0f, 0.8f, 0.0f};
+        joints.push_back(hips);
+        for (std::size_t leg = 0; leg < 2; ++leg)
+        {
+            const std::string name = leg == 0 ? "_l" : "_r";
+            const std::size_t top = joints.size();
+            skeleton_joint upper{.name = "thigh" + name, .parent = walker_hips};
+            upper.bind_pose.translation = math::vec3{walker_side[leg], 0.0f, 0.0f};
+            skeleton_joint middle{.name = "knee" + name, .parent = top};
+            middle.bind_pose.translation = math::vec3{0.0f, -0.45f, 0.0f};
+            skeleton_joint tip{.name = "foot" + name, .parent = top + 1};
+            tip.bind_pose.translation = math::vec3{0.0f, -0.45f, 0.0f};
+            joints.insert(joints.end(), {upper, middle, tip});
+        }
+        return std::make_shared<const skeleton>(std::move(joints));
+    }
+
+    // The walk: one step of each foot per cycle at walk_speed, the right
+    // foot half a cycle behind the left, each foot on the ground for
+    // walk_stance of the cycle, so both are on it as one lands and the other
+    // leaves.
+    constexpr float walk_speed = 1.3f;
+    constexpr float walk_cycle = 1.0f;
+    constexpr float walk_stance = 0.6f;
+
+    // Where a foot stands, in model space, at @p phase (0..1) of the walk:
+    // planted at first, sliding back under the hips as fast as the character
+    // walks on so that it stays where it stands, then swinging through the
+    // air to where it lands next, leaving and meeting the ground at rest.
+    math::vec3 walk_foot(float phase, float side)
+    {
+        const float cycle_travel = walk_speed * walk_cycle;
+        const float stance_travel = cycle_travel * walk_stance;
+        if (phase < walk_stance)
+        {
+            return math::vec3{side, 0.0f, stance_travel * (0.5f - phase / walk_stance)};
+        }
+        const float swing = (phase - walk_stance) / (1.0f - walk_stance);
+        return math::vec3{side,
+                          0.12f * std::sin(core::math::pi * swing),
+                          cycle_travel * (0.5f - 0.5f * std::cos(core::math::pi * swing)) - 0.5f * stance_travel -
+                              (cycle_travel - stance_travel) * swing};
+    }
+
+    // The walk as a clip: the legs posed by the two-bone solver at each key.
+    std::vector<std::shared_ptr<const animation_clip>> walk(const skeleton& rig)
+    {
+        constexpr int keys = 60;
+        const math::vec3 knees_forward{0.0f, 0.0f, 1.0f};
+        std::vector<runtime::animation::joint_track> tracks;
+        for (const std::size_t foot_joint : walker_feet)
+        {
+            tracks.push_back(runtime::animation::joint_track{.joint = foot_joint - 2});
+            tracks.push_back(runtime::animation::joint_track{.joint = foot_joint - 1});
+        }
+        for (int key = 0; key <= keys; ++key)
+        {
+            const float time = walk_cycle * static_cast<float>(key) / static_cast<float>(keys);
+            std::vector<math::trs> pose = rig.bind_pose();
+            for (std::size_t leg = 0; leg < 2; ++leg)
+            {
+                const float phase = std::fmod(time / walk_cycle + 0.5f * static_cast<float>(leg), 1.0f);
+                const std::size_t foot_joint = walker_feet[leg];
+                REQUIRE(runtime::animation::solve_two_bone(
+                    rig, pose, foot_joint, walk_foot(phase, walker_side[leg]), &knees_forward, 1.0f));
+                tracks[leg * 2].rotation.keys.push_back({.time = time, .value = pose[foot_joint - 2].rotation});
+                tracks[leg * 2 + 1].rotation.keys.push_back({.time = time, .value = pose[foot_joint - 1].rotation});
+            }
+        }
+        return {std::make_shared<const animation_clip>("walk", std::move(tracks))};
+    }
+
+    // The walker's graph: the walk, both feet on the ground, the hips as
+    // foot placement's pelvis, at foot placement's default speed.
+    std::shared_ptr<const runtime::animation::animation_graph> walker_graph()
+    {
+        return parse(R"({
+            "layers": [ { "name": "base", "states": [ { "name": "walk", "motion": "walk" } ] } ],
+            "ik": [ { "name": "foot_l", "type": "two_bone", "joint": "foot_l", "bend": [ 0, 0, 1 ], "ground": {} },
+                    { "name": "foot_r", "type": "two_bone", "joint": "foot_r", "bend": [ 0, 0, 1 ], "ground": {} } ],
+            "foot_placement": { "pelvis": "hips" }
+        })");
+    }
+
+    // How far the walker's soles stood from the ground under them: the
+    // planted foot's (the one foot on the ground while the other swings) on
+    // average and at worst, and every foot's on the ground on average, the
+    // frames each lands in among them.
+    struct sole_gaps
+    {
+        float planted{0.0f};
+        float worst{0.0f};
+        float on_ground{0.0f};
+    };
+
+    // The ground at a distance along +Z: its height and its normal.
+    struct ground_sample
+    {
+        float height{0.0f};
+        math::vec3 normal{0.0f, 1.0f, 0.0f};
+    };
+
+    // Walks the walker straight along +Z over the ground @p ground_at gives,
+    // with its floor (where its character controller holds it) at
+    // @p floor_at, asked once a step before the feet are placed, and
+    // measures how far its soles stand from the ground under them while it
+    // is between @p from and @p to. The ground found under a foot is
+    // @p ground_node's when given.
+    sole_gaps walk_over(const std::function<ground_sample(float)>& ground_at,
+                        const std::function<float(float)>& floor_at,
+                        float from,
+                        float to,
+                        const runtime::node* ground_node = nullptr)
+    {
+        runtime::scene scene;
+        scene.init();
+        runtime::node& character = scene.create_node(core::string_id{"character"});
+        runtime::node& hips = scene.create_node(core::string_id{"hips"}, &character);
+        const auto rig = make_walker();
+        runtime::animator_component animator{rig, walk(*rig)};
+        animator.bind_node(walker_hips, hips);
+        REQUIRE(animator.set_graph(walker_graph()));
+
+        const runtime::ground_query ground = [&](const math::vec3& origin,
+                                                 const math::vec3& direction,
+                                                 float distance,
+                                                 std::uint32_t) -> std::optional<runtime::ground_hit>
+        {
+            const ground_sample under = ground_at(origin.z);
+            if (direction.y >= 0.0f || origin.y < under.height || origin.y - under.height > distance)
+            {
+                return std::nullopt;
+            }
+            return runtime::ground_hit{math::vec3{origin.x, under.height, origin.z}, under.normal, ground_node};
+        };
+
+        constexpr double step = 1.0 / 60.0;
+        // A couple of metres on the flat first, for the feet to settle.
+        const float start = from - 2.0f;
+        sole_gaps gaps;
+        int planted = 0;
+        int on_ground = 0;
+        std::vector<math::trs> pose;
+        std::vector<math::trs> model;
+        for (int frame = 1;; ++frame)
+        {
+            const double time = step * frame;
+            const float z = start + walk_speed * static_cast<float>(time);
+            if (z > to)
+            {
+                break;
+            }
+            character.transform.set_trs(math::trs{.translation = math::vec3{0.0f, floor_at(z), z}});
+            animator.prepare_ik(ground, step);
+            animator.advance(step);
+            animator.graph()->evaluate(pose);
+            if (z < from)
+            {
+                continue;
+            }
+            runtime::animation::model_pose(*rig, pose, model);
+            bool down[2];
+            float gap[2];
+            for (std::size_t leg = 0; leg < 2; ++leg)
+            {
+                down[leg] = std::fmod(time / walk_cycle + 0.5 * static_cast<double>(leg), 1.0) < walk_stance;
+                const math::vec3 local = model[walker_feet[leg]].translation;
+                const math::vec4 sole = character.world_matrix() * math::vec4{local.x, local.y, local.z, 1.0f};
+                gap[leg] = std::abs(sole.y - ground_at(sole.z).height);
+                if (down[leg])
+                {
+                    gaps.on_ground += gap[leg];
+                    ++on_ground;
+                }
+            }
+            if (down[0] != down[1])
+            {
+                const float alone = gap[down[0] ? 0 : 1];
+                gaps.planted += alone;
+                gaps.worst = std::max(gaps.worst, alone);
+                ++planted;
+            }
+        }
+        scene.quit();
+        REQUIRE(planted > 0);
+        gaps.planted /= static_cast<float>(planted);
+        gaps.on_ground /= static_cast<float>(on_ground);
+        return gaps;
     }
 } // namespace
 
@@ -317,6 +520,75 @@ TEST_CASE("ik: foot placement stands a foot on the ground under it and lowers th
     animator.graph()->evaluate(pose);
     check_vec(position(*rig, pose, foot), math::vec3{0.0f, 0.0f, 0.0f}, 1e-2);
     scene.quit();
+}
+
+TEST_CASE("ik: foot placement keeps the planted foot on stairs and a slope as the character climbs them")
+{
+    // Eight 0.15 m steps 0.3 m deep from z = 1 up to a landing. The
+    // character's floor rises evenly along the treads' front edges, as a
+    // character controller's rounded bottom rides them.
+    static constexpr float rise = 0.15f;
+    static constexpr float run = 0.3f;
+    static constexpr float steps = 8.0f;
+    const auto stairs = [](float z)
+    { return ground_sample{z < 1.0f ? 0.0f : rise * std::min(std::floor((z - 1.0f) / run) + 1.0f, steps)}; };
+    const auto stairs_floor = [](float z) { return std::clamp(rise * (z - 1.0f + run) / run, 0.0f, rise * steps); };
+    const sole_gaps on_stairs = walk_over(stairs, stairs_floor, 1.0f - run, 1.0f + run * (steps - 1.0f));
+
+    // A 15 degree ramp from z = 1 up to a landing a metre higher, the floor on it.
+    const float slope = std::tan(core::math::pi / 12.0f);
+    const auto ramp_height = [slope](float z) { return std::clamp((z - 1.0f) * slope, 0.0f, 1.0f); };
+    const auto ramp = [slope, ramp_height](float z)
+    {
+        const bool on_slope = z > 1.0f && z < 1.0f + 1.0f / slope;
+        return ground_sample{ramp_height(z),
+                             on_slope ? math::normalize(math::vec3{0.0f, 1.0f, -slope}) : math::vec3{0.0f, 1.0f, 0.0f}};
+    };
+    const sole_gaps on_ramp = walk_over(ramp, ramp_height, 1.0f, 1.0f + 1.0f / slope);
+
+    INFO("stairs: the planted foot ",
+         on_stairs.planted,
+         " m on average, ",
+         on_stairs.worst,
+         " m at worst; every foot ",
+         on_stairs.on_ground,
+         " m");
+    INFO("ramp: the planted foot ",
+         on_ramp.planted,
+         " m on average, ",
+         on_ramp.worst,
+         " m at worst; every foot ",
+         on_ramp.on_ground,
+         " m");
+    CHECK(on_stairs.planted < 0.01f);
+    CHECK(on_ramp.planted < 0.01f);
+    // Every foot on the ground, the frames each lands in among them: a foot
+    // that swings over a step's edge just before it lands meets the higher
+    // tread while the step in the ground under it still eases in.
+    CHECK(on_stairs.on_ground < 0.02f);
+    CHECK(on_ramp.on_ground < 0.005f);
+}
+
+TEST_CASE("ik: foot placement keeps the planted foot on a lift that carries the character up")
+{
+    runtime::scene scene;
+    scene.init();
+    runtime::node& lift = scene.create_node(core::string_id{"lift"});
+    // The walker walks across the lift, which from z = 1 on carries it up at
+    // a metre a second: the floor is the lift's top, raised as the walker
+    // goes, and the ground under every foot.
+    const auto lift_floor = [&lift](float z)
+    {
+        const float height = std::max(z - 1.0f, 0.0f) / walk_speed;
+        lift.transform.set_trs(math::trs{.translation = math::vec3{0.0f, height, 0.0f}});
+        return height;
+    };
+    const auto lift_ground = [&lift](float) { return ground_sample{lift.world_position().y}; };
+    const sole_gaps riding = walk_over(lift_ground, lift_floor, 1.5f, 4.0f, &lift);
+    scene.quit();
+
+    INFO("the planted foot ", riding.planted, " m on average, ", riding.worst, " m at worst");
+    CHECK(riding.planted < 0.01f);
 }
 
 TEST_CASE("ik: an animator aims a solver at a world position or a node through the skeleton's place in the world")

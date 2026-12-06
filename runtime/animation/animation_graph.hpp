@@ -307,8 +307,14 @@ namespace runtime::animation
      * @brief How foot placement keeps a character's feet on uneven ground:
      *        the pelvis lowered by as much as the lowest foot's ground lies
      *        below the character's floor (at most @ref max_drop), so a leg
-     *        can reach down a step, the offsets eased towards each step's at
-     *        @ref speed per second.
+     *        can reach down a step.
+     *
+     * Each foot follows the ground under it in world space: as the floor
+     * rises or falls past it (a character climbing stairs or a slope), along
+     * the slope under a moving foot and with the node the ground belongs to
+     * (a lift), so a planted foot stays on the ground. A step in the ground
+     * under a foot eases in at @ref speed per second, as does a foot with no
+     * ground under it back to its animated place relative to the floor.
      */
     struct foot_placement_settings
     {
