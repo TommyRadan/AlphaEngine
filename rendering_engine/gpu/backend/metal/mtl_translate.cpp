@@ -24,6 +24,14 @@ namespace rendering_engine::gpu::backend::metal
             return MTL::PixelFormatRGBA32Float;
         case texture_format::r32_float:
             return MTL::PixelFormatR32Float;
+        case texture_format::rg8_unorm:
+            return MTL::PixelFormatRG8Unorm;
+        case texture_format::r16_float:
+            return MTL::PixelFormatR16Float;
+        case texture_format::r32_uint:
+            return MTL::PixelFormatR32Uint;
+        case texture_format::rg32_float:
+            return MTL::PixelFormatRG32Float;
         case texture_format::depth24:
         case texture_format::depth32_float:
             return MTL::PixelFormatDepth32Float;

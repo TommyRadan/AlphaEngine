@@ -206,7 +206,10 @@ if(ALPHAENGINE_WITH_PHYSICS AND ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_SCRI
     )
 endif()
 if(ALPHAENGINE_WITH_VULKAN)
-    target_sources(alpha_tests PRIVATE rendering_engine/vulkan_negotiate_tests.cpp)
+    target_sources(alpha_tests PRIVATE
+        rendering_engine/vulkan_negotiate_tests.cpp
+        rendering_engine/vulkan_translate_tests.cpp
+    )
 endif()
 
 # The Metal backend's translation to MSL is built with the backend.
