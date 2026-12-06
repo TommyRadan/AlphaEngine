@@ -111,6 +111,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/spirv_reflection_tests.cpp
     rendering_engine/shadow_atlas_tests.cpp
     rendering_engine/shared_sampler_tests.cpp
+    rendering_engine/standard_material_tests.cpp
     rendering_engine/taa_resolve_math_tests.cpp
     rendering_engine/temporal_upscaler_tests.cpp
     rendering_engine/texture_residency_tests.cpp

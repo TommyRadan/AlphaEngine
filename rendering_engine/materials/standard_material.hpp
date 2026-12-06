@@ -10,6 +10,7 @@
 #include <assets/color.hpp>
 #include <assets/image.hpp>
 #include <core/export.hpp>
+#include <core/math/vec3.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 #include <rendering_engine/materials/material.hpp>
@@ -183,6 +184,24 @@ namespace rendering_engine
         // applies it fully.
         void set_occlusion_strength(float strength);
 
+        // The dielectric specular (KHR_materials_ior, KHR_materials_specular):
+        // the index of refraction of the surface's dielectric part (1.5 by
+        // default, a reflectance of 0.04 at normal incidence; held at 1 or
+        // more), the linear colour that tints that reflectance (white by
+        // default; components above 1 brighten it, the result held at 1),
+        // and the factor that scales the dielectric specular as a whole, 0
+        // to 1 (1 by default). A metal's reflection takes none of them.
+        void set_ior(float ior);
+        float ior() const noexcept;
+        // The reflectance at normal incidence of a dielectric of index @p ior
+        // against air, ((ior - 1) / (ior + 1))^2, worked out in double so an
+        // index of 1.5 gives exactly 0.04f.
+        static float dielectric_f0(float ior) noexcept;
+        void set_specular_factor(float factor);
+        float specular_factor() const noexcept;
+        void set_specular_color(const core::math::vec3& color);
+        const core::math::vec3& specular_color() const noexcept;
+
         // Bind an emissive map; multiplied into the emissive term. Colour
         // data: sRGB by default.
         void set_emissive_map(const assets::image& image, assets::color_space space = assets::color_space::srgb);
@@ -289,6 +308,9 @@ namespace rendering_engine
         float m_roughness{1.0f};
         float m_emissive_intensity{1.0f};
         float m_occlusion_strength{1.0f};
+        float m_ior{1.5f};
+        float m_specular_factor{1.0f};
+        core::math::vec3 m_specular_color{1.0f, 1.0f, 1.0f};
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};
