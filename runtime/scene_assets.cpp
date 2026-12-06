@@ -171,6 +171,11 @@ namespace runtime
             number(description.emissive_intensity);
             number(description.occlusion_strength);
             number(description.ibl_intensity);
+            number(description.ior);
+            number(description.specular_factor);
+            number(description.specular_color.x);
+            number(description.specular_color.y);
+            number(description.specular_color.z);
             number(description.tangents);
             number(description.skinned);
             text(description.albedo_map);
@@ -248,6 +253,9 @@ namespace runtime
             target.set_emissive_intensity(description.emissive_intensity);
             target.set_occlusion_strength(description.occlusion_strength);
             target.set_ibl_intensity(description.ibl_intensity);
+            target.set_ior(description.ior);
+            target.set_specular_factor(description.specular_factor);
+            target.set_specular_color(description.specular_color);
             target.set_tangents(description.tangents);
             target.set_skinned(description.skinned);
             // Each binder takes an image or a shared texture, whichever bind_map hands it.
