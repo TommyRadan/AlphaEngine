@@ -35,7 +35,8 @@ namespace
 
     // Resolution and sample count of the split-sum BRDF table. The table
     // is smooth in both axes, so a modest grid with importance sampling
-    // converges cleanly.
+    // converges cleanly. The GPU kernel (shaders/passes/ibl_brdf_lut.hlsl)
+    // fills a table of this side, its SIZE.
     constexpr uint32_t brdf_size = 64;
     constexpr uint32_t brdf_samples = 1024;
 
@@ -255,6 +256,11 @@ namespace
 core::math::vec3 rendering_engine::cube_face_direction(int face, float u, float v)
 {
     return dir_for_face_uv(face, u, v);
+}
+
+core::math::vec2 rendering_engine::environment_brdf(float n_dot_v, float roughness)
+{
+    return integrate_brdf(n_dot_v, roughness);
 }
 
 namespace rendering_engine

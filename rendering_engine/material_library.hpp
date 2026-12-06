@@ -30,6 +30,7 @@ namespace assets
 namespace rendering_engine
 {
     struct environment_probe;
+    class shading_tables;
     struct material;
     struct basic_material;
     struct instanced_material;
@@ -388,7 +389,7 @@ namespace rendering_engine
 
         // Binds @p environment (or none) to an instance of a material
         // graph's template, through the environment's declarations.
-        static void apply_graph_environment(material& instance, const environment_probe* environment);
+        void apply_graph_environment(material& instance, const environment_probe* environment) const;
 
         gpu::device* m_device{nullptr};
         gpu::bind_group_layout m_scene_frame_layout{};
@@ -421,6 +422,9 @@ namespace rendering_engine
         std::unique_ptr<instanced_material> m_instanced_material;
         std::unique_ptr<phong_material> m_phong_material;
         std::unique_ptr<standard_material> m_standard_material;
+        // The lit materials' look-up tables, built before the templates and
+        // released after them.
+        std::unique_ptr<shading_tables> m_shading_tables;
         std::unique_ptr<point_cloud_material> m_point_cloud_material;
         std::unique_ptr<line_material> m_line_material;
         std::unique_ptr<line_material> m_debug_line_material;

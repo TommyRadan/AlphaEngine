@@ -48,13 +48,15 @@ float2 integrate_brdf(float nDotV, float roughness)
     return float2(scale, bias) / float(SAMPLE_COUNT);
 }
 
+// The table's side, in texels: it fills the first SIZE x SIZE texels of
+// its target, the environment probe's whole table or the first tile of the
+// shading tables (rendering_engine/lighting/shading_tables.hpp).
+static const int SIZE = 64;
+
 [numthreads(8, 8, 1)]
 void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
 {
-    uint width;
-    uint height;
-    outLut.GetDimensions(width, height);
-    int2 size = int2(width, height);
+    int2 size = int2(SIZE, SIZE);
     int2 p = int2(dispatch_id.xy);
     if (p.x >= size.x || p.y >= size.y)
     {
