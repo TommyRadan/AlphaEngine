@@ -42,11 +42,17 @@ namespace runtime
     /** @brief "No clip" / "no state" for the lookups below. */
     inline constexpr std::size_t no_clip = static_cast<std::size_t>(-1);
 
-    /** @brief Where a ray down through the world met the ground: the world-space point and normal. */
+    /**
+     * @brief Where a ray down through the world met the ground: the
+     *        world-space point and normal, and the node whose body it met
+     *        (null when unknown), which carries a foot standing on it as it
+     *        moves (@ref animator_component::prepare_ik).
+     */
     struct ground_hit
     {
         core::math::vec3 point{0.0f, 0.0f, 0.0f};
         core::math::vec3 normal{0.0f, 0.0f, 1.0f};
+        const runtime::node* node{nullptr};
     };
 
     /**
@@ -279,11 +285,13 @@ namespace runtime
          *        with @ref set_ik_target, and for each two-bone solver that
          *        stands on the ground (@ref animation::ik_ground) and has no
          *        target of its own, the ground @p query finds under its tip,
-         *        with the pelvis lowered for the lowest foot
-         *        (@ref animation::foot_placement_settings), each eased over
-         *        @p delta_seconds. The skeleton's model space meets the world
-         *        through the node its root is bound to (@ref bind_node): its
-         *        parent's world matrix and the pre-rotation it is bound with.
+         *        followed in world space and with the node it belongs to
+         *        (@ref ground_hit::node), with the pelvis lowered for the
+         *        lowest foot (@ref animation::foot_placement_settings), a step
+         *        in the ground eased in over @p delta_seconds. The skeleton's
+         *        model space meets the world through the node its root is
+         *        bound to (@ref bind_node): its parent's world matrix and the
+         *        pre-rotation it is bound with.
          *        Main thread only: run by @ref advance_animators before the
          *        animators advance, with the physics world's ray casts.
          */

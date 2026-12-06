@@ -131,8 +131,12 @@ namespace runtime
         std::vector<layer> layers;
         std::vector<node_binding> node_bindings;
 
-        // Per IK solver of the graph: the target game code gave it, and the
-        // eased offset of the ground under it for foot placement.
+        // Per IK solver of the graph: the target game code gave it, and for
+        // foot placement the eased offset of the ground under it from the
+        // character's floor, with the latest step's floor (empty unless that
+        // step found ground under the foot) and the ground it found: the
+        // node it belongs to (empty when none), the point in world space and
+        // in that node's frame, and the normal in world space.
         struct ik_goal
         {
             enum class kind : uint8_t
@@ -146,6 +150,11 @@ namespace runtime
             node_handle target;
             float weight{1.0f};
             float ground_offset{0.0f};
+            std::optional<math::vec3> floor;
+            node_handle ground;
+            math::vec3 ground_point{0.0f, 0.0f, 0.0f};
+            math::vec3 ground_local{0.0f, 0.0f, 0.0f};
+            math::vec3 ground_normal{0.0f, 0.0f, 1.0f};
         };
         std::vector<ik_goal> ik_goals;
         float pelvis_drop{0.0f};
@@ -830,6 +839,7 @@ namespace runtime
 
             if (goal.source != impl::ik_goal::kind::none)
             {
+                goal.floor.reset();
                 const node* target = goal.target.get();
                 if (goal.source == impl::ik_goal::kind::node && target == nullptr)
                 {
@@ -847,6 +857,7 @@ namespace runtime
             const math::trs* placed = graph.ik_source(i);
             if (!setting.ground.enabled || !query || placed == nullptr)
             {
+                goal.floor.reset();
                 graph.set_ik_target(i, math::vec3{0.0f, 0.0f, 0.0f}, 0.0f);
                 continue;
             }
@@ -855,12 +866,53 @@ namespace runtime
             const math::vec3 foot = transform_point(to_world, placed->translation);
             const math::vec3 floor = transform_point(to_world, math::vec3{0.0f, 0.0f, 0.0f});
             const math::vec3 up = math::normalize(transform_direction(to_world, feet.up));
-            const std::optional<ground_hit> hit = query(foot + up * setting.ground.ray_up,
-                                                        -up,
-                                                        setting.ground.ray_up + setting.ground.ray_down,
-                                                        setting.ground.layer_mask);
+            const math::vec3 origin = foot + up * setting.ground.ray_up;
+            const float reach = setting.ground.ray_up + setting.ground.ray_down;
+            const std::optional<ground_hit> hit = query(origin, -up, reach, setting.ground.layer_mask);
             const float wanted = hit ? math::dot(hit->point - floor, up) : 0.0f;
+
+            // Over the ground the offset eases in world space. The latest
+            // step's ground predicts the ground under the foot: the plane the
+            // ray met then, moved with its node since (a lift), where this
+            // step's ray crosses it. As far as the floor rose past that
+            // prediction (a character climbing stairs or a slope) comes off
+            // the offset at once, so a planted foot stays on the ground and
+            // only a step in the ground under the foot eases in. Off the
+            // ground, or when the floor moved further than the ray reaches
+            // (a teleport), the offset eases relative to the floor.
+            if (hit && goal.floor)
+            {
+                const node* under = goal.ground.get();
+                const math::vec3 point =
+                    under != nullptr ? transform_point(under->world_matrix(), goal.ground_local) : goal.ground_point;
+                // A plane nearly along the ray (a riser met at its edge)
+                // predicts its point's height.
+                const float facing = math::dot(goal.ground_normal, up);
+                const float expected =
+                    facing > 0.1f ? math::dot(origin, up) - math::dot(origin - point, goal.ground_normal) / facing
+                                  : math::dot(point, up);
+                const float climbed =
+                    math::dot(floor - *goal.floor, up) - (expected - math::dot(goal.ground_point, up));
+                if (std::abs(climbed) <= reach)
+                {
+                    goal.ground_offset -= climbed;
+                }
+            }
             goal.ground_offset += (wanted - goal.ground_offset) * ease;
+            if (hit)
+            {
+                const node* on = hit->node;
+                goal.floor = floor;
+                goal.ground = on != nullptr ? on->handle() : node_handle{};
+                goal.ground_point = hit->point;
+                goal.ground_local =
+                    on != nullptr ? transform_point(math::inverse(on->world_matrix()), hit->point) : hit->point;
+                goal.ground_normal = math::normalize(hit->normal);
+            }
+            else
+            {
+                goal.floor.reset();
+            }
 
             graph.set_ik_target(i, transform_point(to_model, foot + up * goal.ground_offset), 1.0f);
             if (hit)
@@ -1188,7 +1240,7 @@ namespace runtime
                     {
                         return std::nullopt;
                     }
-                    return ground_hit{hit->point, hit->normal};
+                    return ground_hit{hit->point, hit->normal, hit->node};
                 };
             }
 #endif
