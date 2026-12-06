@@ -255,8 +255,8 @@ namespace rendering_engine
                 "taa or fsr2")
             .with_env("ALPHAENGINE_UPSCALER")
             .with_cli("--upscaler")
-            .with_help("  --upscaler <name>        temporal upscaler: taa, or fsr2 (temporal aa where the build\n"
-                       "                           or the device lacks it)\n");
+            .with_help("  --upscaler <name>        temporal upscaler: taa, or fsr2 (temporal aa where the device\n"
+                       "                           lacks what it needs)\n");
         graphics_section
             .add_choice(
                 "upscaler_quality",
