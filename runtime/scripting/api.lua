@@ -269,6 +269,8 @@ function node:camera() end
 function node:decal() end
 ---@return reflection_probe?
 function node:reflection_probe() end
+---@return irradiance_volume?
+function node:irradiance_volume() end
 ---@return rigidbody?
 function node:rigidbody() end
 ---@return character_controller?
@@ -401,6 +403,16 @@ function scene:destroy_node(target) end
 ---@param name string
 ---@return node?
 function scene:find(name) end
+--- Bakes the scene's lightmaps and irradiance volumes now on the GPU and gives them to its static, lightmapped
+--- meshes and its volumes.
+--- options: directory (under the content root, "lightmaps"), name (the file stem), resolution (512, at most
+--- graphics.lightmap_page_size), texels_per_unit (16), samples (256), samples_per_pass (16, at most 64), bounces (2),
+--- seed (1); each a number of its kind within its bounds, else nothing is baked. It blocks the frame until it is done,
+--- logging its progress; the next frame's step is clamped to the clock's max_delta_time (a quarter second by default).
+---@param options? table
+---@return string[]? written the lightmaps written, then the irradiance volumes, as the content root names them
+---@return string? error why nothing was baked
+function scene:bake_lighting(options) end
 
 --- A component by its registered type: reads and writes the type's registered fields by name.
 ---@class component
@@ -564,6 +576,13 @@ function reflection_probe:capture() end
 ---@return boolean ok
 ---@return string? error why it was not written (before the probe is first captured, say)
 function reflection_probe:save_capture(path) end
+
+--- A box of baked irradiance probes at its node, which lights what moves through it (scene:bake_lighting bakes it).
+---@class irradiance_volume
+---@field size vec3 the box the next bake places probes through, along the node's axes
+---@field spacing number about how far apart the next bake places the probes
+---@field baked string path of the .irradiance.ktx2 it lights with; assigning loads it, "" clears it
+local irradiance_volume = {}
 
 ---@class camera
 ---@field priority integer

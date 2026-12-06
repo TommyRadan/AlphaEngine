@@ -400,6 +400,31 @@ rendering_engine::render_world::reflection_probe(reflection_probe_proxy_handle p
     return m_reflection_probes.get(probe);
 }
 
+rendering_engine::irradiance_volume_proxy_handle
+rendering_engine::render_world::create_irradiance_volume(const irradiance_volume_proxy& proxy)
+{
+    assert(!m_in_frame && "irradiance volume proxies are created between frames");
+    return m_irradiance_volumes.insert(proxy);
+}
+
+void rendering_engine::render_world::destroy_irradiance_volume(irradiance_volume_proxy_handle volume)
+{
+    assert(!m_in_frame && "irradiance volume proxies are destroyed between frames");
+    m_irradiance_volumes.erase(volume);
+}
+
+rendering_engine::irradiance_volume_proxy*
+rendering_engine::render_world::irradiance_volume(irradiance_volume_proxy_handle volume) noexcept
+{
+    return m_irradiance_volumes.get(volume);
+}
+
+const rendering_engine::irradiance_volume_proxy*
+rendering_engine::render_world::irradiance_volume(irradiance_volume_proxy_handle volume) const noexcept
+{
+    return m_irradiance_volumes.get(volume);
+}
+
 rendering_engine::decal_proxy_handle rendering_engine::render_world::create_decal(const decal_proxy& proxy)
 {
     assert(!m_in_frame && "decal proxies are created between frames");

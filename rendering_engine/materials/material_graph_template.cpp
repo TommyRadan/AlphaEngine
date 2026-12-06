@@ -135,8 +135,8 @@ namespace rendering_engine
 
     std::string reload_material_graph_source(std::string_view graph_path,
                                              std::string_view text,
-                                             std::string_view template_name,
-                                             assets::material_graph_shader& registered)
+                                             assets::material_graph_shader& registered,
+                                             std::optional<assets::material_graph_shader>& pending)
     {
         std::string error;
         std::optional<assets::material_graph_shader> shader = assets::generate_material_graph(text, graph_path, error);
@@ -146,12 +146,10 @@ namespace rendering_engine
         }
         if (!same_material_graph_declarations(*shader, registered))
         {
-            LOG_WRN("material graph '%s': the edit changes the parameters, texture slots or keywords, which the "
-                    "template '%s' keeps until it registers again: restart to apply it",
-                    std::string{graph_path}.c_str(),
-                    std::string{template_name}.c_str());
+            pending = std::move(shader);
             return registered.source;
         }
+        pending.reset();
         registered = std::move(*shader);
         return registered.source;
     }

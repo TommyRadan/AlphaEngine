@@ -213,6 +213,10 @@ namespace assets
         {
             return "lightmap";
         }
+        if (ends_with(".irradiance.ktx2"))
+        {
+            return "irradiance_volume";
+        }
         if (ends_with(".navmesh"))
         {
             return "navmesh";

@@ -39,12 +39,14 @@
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
+#include <runtime/lighting_bake.hpp>
 #include <runtime/localization.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/render_extraction.hpp>
 #include <runtime/save_game.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/scene_serializer.hpp>
 #include <runtime/tool.hpp>
 #include <runtime/world_streaming.hpp>
 
@@ -618,7 +620,7 @@ namespace runtime
         // Nothing runs a frame from here on; the systems go before the
         // subsystems they call into.
         m_engine_systems.clear();
-        // The navigation mesh is baked while its scene is still up.
+        // The navigation mesh is baked while its scenes are still up.
         bake_navmesh();
         // The saves in flight finish first: a write reaches its slot, and a
         // read is applied to the scenes, which are still up.
@@ -677,6 +679,44 @@ namespace runtime
 #endif
         m_quit_subscription.reset();
         events->quit();
+    }
+
+    bool engine::bake_lighting(scene& scene)
+    {
+        const diagnostics_settings& diagnostics = settings->diagnostics;
+        if (scene.source_path().empty() || asset_database == nullptr)
+        {
+            LOG_ERR(
+                "--bake-lighting: the scene was not loaded from a file, so its lightmaps cannot be written into it");
+            return false;
+        }
+        // Every asset the scene loads asynchronously is resident first, so
+        // the bake sees the scene as it is drawn.
+        while (assets->pending_count() > 0)
+        {
+            assets->wait_pending();
+            assets->pump();
+        }
+        lighting_bake_options options;
+        options.directory = diagnostics.bake_lighting_directory;
+        options.resolution = diagnostics.bake_lighting_resolution;
+        options.trace.samples = diagnostics.bake_lighting_samples;
+        options.trace.seed = diagnostics.bake_lighting_seed;
+        const std::filesystem::path file = asset_database->root() / scene.source_path();
+        options.scene_file = file;
+        std::string error;
+        const std::optional<lighting_bake_result> baked = runtime::bake_lighting(scene, options, error);
+        if (!baked.has_value())
+        {
+            LOG_ERR("--bake-lighting: %s", error.c_str());
+            return false;
+        }
+        LOG_INF("--bake-lighting: baked %zu meshes (%zu texels) into %zu lightmaps and wrote them into %s",
+                baked->meshes,
+                baked->texels,
+                baked->lightmaps.size(),
+                core::os::path_to_utf8(file).c_str());
+        return true;
     }
 
     void engine::bake_navmesh()

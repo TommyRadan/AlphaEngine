@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 
+#include <assets/irradiance_volume.hpp>
 #include <assets/reflection_capture.hpp>
 #include <core/math/frustum.hpp>
 #include <core/math/mat4.hpp>
@@ -62,6 +63,7 @@ namespace rendering_engine
     struct mesh_proxy_tag;
     struct ui_proxy_tag;
     struct reflection_probe_proxy_tag;
+    struct irradiance_volume_proxy_tag;
 
     /** @brief Names a @ref light_proxy in the @ref render_world that created it. */
     using light_proxy_handle = core::pool_handle<light_proxy_tag>;
@@ -77,6 +79,9 @@ namespace rendering_engine
 
     /** @brief Names a @ref reflection_probe_proxy in the @ref render_world that created it. */
     using reflection_probe_proxy_handle = core::pool_handle<reflection_probe_proxy_tag>;
+
+    /** @brief Names an @ref irradiance_volume_proxy in the @ref render_world that created it. */
+    using irradiance_volume_proxy_handle = core::pool_handle<irradiance_volume_proxy_tag>;
 
     /**
      * @brief Everything the renderer reads about one light: its kind, its
@@ -264,5 +269,28 @@ namespace rendering_engine
         // (assets/reflection_capture.hpp), or none. One whose levels do not
         // fit the atlas is warned about and the probe captured as usual.
         std::shared_ptr<const assets::reflection_capture> capture{};
+    };
+
+    /**
+     * @brief A baked irradiance volume the frame's draws without a lightmap
+     *        take their diffuse ambient from (assets/irradiance_volume.hpp).
+     *
+     * A plain copy owned by the @ref render_world, written by its owner (a
+     * runtime::irradiance_volume_component). The baked lighting
+     * (lighting/baked_lighting.hpp) gives each drawn volume a page of its
+     * array and lists it for the lit materials.
+     */
+    struct irradiance_volume_proxy
+    {
+        // The volume's pose: its translation is the box's centre, its
+        // rotation the box's orientation. Scale is ignored; the box's size is
+        // the baked volume's own, in world units.
+        core::math::mat4 world{1.0f};
+
+        // Whether the volume lights anything.
+        bool enabled{true};
+
+        // The baked probes, or none: a volume without them lights nothing.
+        std::shared_ptr<const assets::irradiance_volume> volume{};
     };
 } // namespace rendering_engine

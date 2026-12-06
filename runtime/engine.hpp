@@ -76,6 +76,7 @@ namespace rendering_engine
 namespace runtime
 {
     class frame_capture;
+    struct scene;
     struct scene_manager;
     struct tool;
     struct project_info;
@@ -171,6 +172,17 @@ namespace runtime
         /** @brief Returns true when a @c quit_requested event has been observed (and not held, see @ref
          * set_quit_guard). */
         bool is_quit_requested() const noexcept;
+
+        /**
+         * @brief Bakes @p scene's lightmaps as the diagnostics settings ask
+         *        (diagnostics_settings::bake_lighting_directory and the
+         *        resolution, samples and seed beside it), once its assets are
+         *        resident, and writes the new lightmap fields into its scene
+         *        file (runtime::write_baked_lightmaps); false, with the reason
+         *        logged, on failure. The application calls it for the startup
+         *        scene before the first frame, then exits.
+         */
+        bool bake_lighting(scene& scene);
 
         /**
          * @brief Lets @p guard hold a quit request: each @c quit_requested
