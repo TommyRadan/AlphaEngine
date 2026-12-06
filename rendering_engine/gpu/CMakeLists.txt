@@ -40,6 +40,8 @@ target_sources(alpha_rhi PRIVATE
     shader_library_generators.hpp
     spirv_reflection.cpp
     spirv_reflection.hpp
+    staging_pages.cpp
+    staging_pages.hpp
     surface.hpp
     texture.hpp
     types.hpp

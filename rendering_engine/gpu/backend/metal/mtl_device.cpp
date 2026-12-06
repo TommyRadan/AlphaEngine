@@ -216,6 +216,15 @@ namespace rendering_engine::gpu::backend::metal
         flush_transfers();
         wait_idle();
         save_archive();
+        for (MTL::Buffer* page : m_staging_buffers)
+        {
+            if (page != nullptr)
+            {
+                page->release();
+            }
+        }
+        m_staging_buffers.clear();
+        m_staging.reset();
         m_upload_buffer = {};
         m_upload_mapped = nullptr;
         // What callers leaked goes with the device.
