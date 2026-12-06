@@ -368,7 +368,9 @@ namespace rendering_engine::gpu
         // textures: material maps, image assets), from the next
         // @ref create_texture on: a negative bias samples a sharper level
         // than the texel footprint asks for, as a temporal upscaler that
-        // renders below the output resolution asks. 0 until set. Metal's
+        // renders below the output resolution asks. The renderer sets it
+        // once at init, to its temporal upscaler's
+        // (@c rendering_engine::upscaler_mip_bias); 0 until then. Metal's
         // samplers carry no bias, so it changes nothing there.
         void set_texture_lod_bias(float bias) noexcept
         {

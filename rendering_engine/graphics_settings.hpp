@@ -62,6 +62,30 @@ namespace rendering_engine
     /** @brief The lowercase name of @p mode (`auto`, `on`, `off`). */
     ALPHA_API const char* async_compute_mode_name(async_compute_mode mode) noexcept;
 
+    /** @brief The temporal upscaler that resolves the scene to the output resolution (@ref graphics_settings). */
+    enum class upscaler_kind
+    {
+        taa,  /**< The engine's temporal anti-aliasing (@ref rendering_engine::taa_pass). */
+        fsr2, /**< AMD FidelityFX Super Resolution 2. */
+    };
+
+    /** @brief The lowercase name of @p upscaler (`taa`, `fsr2`). */
+    ALPHA_API const char* upscaler_kind_name(upscaler_kind upscaler) noexcept;
+
+    /** @brief The render-scale presets of @ref graphics_settings::upscaler_quality, after FSR 2's quality modes. */
+    enum class upscaler_quality_mode
+    {
+        native,            /**< 1: the scene renders at the output resolution. */
+        quality,           /**< 0.67, FSR 2's 1.5x. */
+        balanced,          /**< 0.59, 1.7x. */
+        performance,       /**< 0.5, 2x. */
+        ultra_performance, /**< 0.33, 3x. */
+    };
+
+    /** @brief The lowercase name of @p quality (`native`, `quality`, `balanced`, `performance`,
+     *         `ultra_performance`). */
+    ALPHA_API const char* upscaler_quality_mode_name(upscaler_quality_mode quality) noexcept;
+
     /** @brief GPU backend configuration. */
     struct graphics_settings
     {
@@ -90,20 +114,44 @@ namespace rendering_engine
          */
         bool temporal_aa{true};
 
-        /** @brief Bounds of @ref render_scale. */
+        /**
+         * @brief The temporal upscaler that resolves the scene to the output resolution: `taa`, the engine's
+         *        temporal AA, or `fsr2`, AMD FidelityFX Super Resolution 2.
+         *
+         * The renderer runs the one named when the build has it and the device can run it, and temporal AA in
+         * its place otherwise, saying why in one warning (@c rendering_engine::select_upscaler). The engine has
+         * no FSR 2 passes, so `fsr2` runs temporal AA. Read once during rendering-engine init.
+         */
+        upscaler_kind upscaler{upscaler_kind::taa};
+
+        /**
+         * @brief The render-scale preset the scene renders at while @ref render_scale is 0: `native` (1),
+         *        `quality` (0.67), `balanced` (0.59), `performance` (0.5) or `ultra_performance` (0.33). Read once
+         *        during rendering-engine init.
+         */
+        upscaler_quality_mode upscaler_quality{upscaler_quality_mode::native};
+
+        /** @brief Bounds of a set @ref render_scale. */
         static constexpr float min_render_scale = 0.25f;
         static constexpr float max_render_scale = 1.0f;
 
         /**
-         * @brief The scene's render resolution as a fraction of the output resolution, @ref min_render_scale to 1.
+         * @brief The scene's render resolution as a fraction of the output resolution: 0, the default, to follow
+         *        @ref upscaler_quality, or @ref min_render_scale to 1.
          *
          * Below 1 the scene, the depth pre-pass, the skybox, the velocity pass and the volumetric fog render
-         * @c render_scale times the drawable's width and height, and the temporal upscaler (the built-in temporal
-         * AA, @ref rendering_engine::temporal_upscaler) resolves that image, with its depth, motion vectors and
-         * jitter, to the output resolution the rest of the post chain runs at. With temporal AA off the tonemap
-         * stretches the scene image bilinearly instead. Read once during rendering-engine init.
+         * the render scale times the drawable's width and height, and the temporal upscaler (the built-in
+         * temporal AA, @ref rendering_engine::temporal_upscaler) resolves that image, with its depth, motion
+         * vectors and jitter, to the output resolution the rest of the post chain runs at. With temporal AA off
+         * the tonemap stretches the scene image bilinearly instead.
+         *
+         * A value above 0 is set explicitly and wins over @ref upscaler_quality's preset. 0 is no value, as a
+         * camera's render scale of 0 is the renderer's, so the default follows the preset and a settings layer
+         * can write 0 to hand a scale a lower layer set back to it. A set value below @ref min_render_scale is
+         * raised to it, with a warning. The renderer runs at @c rendering_engine::effective_render_scale of these
+         * settings. Read once during rendering-engine init.
          */
-        float render_scale{1.0f};
+        float render_scale{0.0f};
 
         /**
          * @brief Whether the scene starts with the depth pre-pass enabled.

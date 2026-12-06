@@ -115,6 +115,36 @@ namespace rendering_engine
             return std::nullopt;
         }
 
+        std::optional<upscaler_kind> parse_upscaler_kind(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const upscaler_kind upscaler : {upscaler_kind::taa, upscaler_kind::fsr2})
+            {
+                if (core::equals_ignoring_case(text, upscaler_kind_name(upscaler)))
+                {
+                    return upscaler;
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::optional<upscaler_quality_mode> parse_upscaler_quality_mode(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const upscaler_quality_mode quality : {upscaler_quality_mode::native,
+                                                        upscaler_quality_mode::quality,
+                                                        upscaler_quality_mode::balanced,
+                                                        upscaler_quality_mode::performance,
+                                                        upscaler_quality_mode::ultra_performance})
+            {
+                if (core::equals_ignoring_case(text, upscaler_quality_mode_name(quality)))
+                {
+                    return quality;
+                }
+            }
+            return std::nullopt;
+        }
+
         std::optional<tonemap_curve> parse_tonemap_curve(std::string_view text)
         {
             text = core::trim(text);
@@ -217,13 +247,37 @@ namespace rendering_engine
                        "                           (with gpu-based validation)\n");
         graphics_section.add_flag("temporal_aa", &graphics_settings::temporal_aa).with_env("ALPHAENGINE_TAA");
         graphics_section
-            .add_number("render_scale",
-                        &graphics_settings::render_scale,
-                        graphics_settings::min_render_scale,
-                        graphics_settings::max_render_scale)
+            .add_choice(
+                "upscaler",
+                [](std::string_view s) { return parse_upscaler_kind(s).has_value(); },
+                [](graphics_settings& s, std::string_view text) { s.upscaler = *parse_upscaler_kind(text); },
+                [](const graphics_settings& s) -> std::string { return upscaler_kind_name(s.upscaler); },
+                "taa or fsr2")
+            .with_env("ALPHAENGINE_UPSCALER")
+            .with_cli("--upscaler")
+            .with_help("  --upscaler <name>        temporal upscaler: taa, or fsr2 (temporal aa where the build\n"
+                       "                           or the device lacks it)\n");
+        graphics_section
+            .add_choice(
+                "upscaler_quality",
+                [](std::string_view s) { return parse_upscaler_quality_mode(s).has_value(); },
+                [](graphics_settings& s, std::string_view text)
+                { s.upscaler_quality = *parse_upscaler_quality_mode(text); },
+                [](const graphics_settings& s) -> std::string
+                { return upscaler_quality_mode_name(s.upscaler_quality); },
+                "native, quality, balanced, performance or ultra_performance")
+            .with_env("ALPHAENGINE_UPSCALER_QUALITY")
+            .with_cli("--upscaler-quality")
+            .with_help("  --upscaler-quality <q>   render scale preset: native, quality (0.67), balanced (0.59),\n"
+                       "                           performance (0.5) or ultra_performance (0.33)\n");
+        // 0 is the default, no value: the scene follows upscaler_quality's
+        // preset (see graphics_settings::render_scale).
+        graphics_section
+            .add_number("render_scale", &graphics_settings::render_scale, 0.0f, graphics_settings::max_render_scale)
             .with_env("ALPHAENGINE_RENDER_SCALE")
             .with_cli("--render-scale")
-            .with_help("  --render-scale <s>       scene resolution as a fraction of the output, 0.25 to 1\n");
+            .with_help("  --render-scale <s>       scene resolution as a fraction of the output, 0.25 to 1;\n"
+                       "                           0 follows --upscaler-quality\n");
         graphics_section.add_flag("depth_prepass", &graphics_settings::depth_prepass)
             .with_env("ALPHAENGINE_DEPTH_PREPASS");
         graphics_section.add_flag("gpu_culling", &graphics_settings::gpu_culling).with_env("ALPHAENGINE_GPU_CULLING");
@@ -324,7 +378,7 @@ namespace rendering_engine
             [](const graphics_settings& s)
             {
                 LOG_INF("Graphics settings resolved: backend=%s d3d12_adapter=%s d3d12_debug_layer=%s temporal_aa=%s "
-                        "render_scale=%.3f depth_prepass=%s "
+                        "upscaler=%s upscaler_quality=%s render_scale=%.3f depth_prepass=%s "
                         "gpu_culling=%s anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u "
                         "local_light_budget=%u lod_error_pixels=%.2f split_submit=%s async_compute=%s "
                         "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
@@ -333,6 +387,8 @@ namespace rendering_engine
                         d3d12_adapter_name(s.adapter),
                         debug_layer_mode_name(s.debug_layer),
                         core::on_off(s.temporal_aa),
+                        upscaler_kind_name(s.upscaler),
+                        upscaler_quality_mode_name(s.upscaler_quality),
                         static_cast<double>(s.render_scale),
                         core::on_off(s.depth_prepass),
                         core::on_off(s.gpu_culling),
