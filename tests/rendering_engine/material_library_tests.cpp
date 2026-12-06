@@ -3,15 +3,24 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
+#include <string_view>
 
+#include <core/math/math.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
-#include <rendering_engine/materials/ui_material.hpp>
-#include <rendering_engine/passes/scene_pass.hpp>
+#include <rendering_engine/passes/local_shadow_pass.hpp>
+#include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/shadow_casters.hpp>
+#include <rendering_engine/passes/shadow_pass.hpp>
+#include <rendering_engine/render_proxies.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
+#include <rendering_engine/renderables/draw_item.hpp>
+#include <tests/support/material_fixture.hpp>
 #include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -19,22 +28,51 @@ namespace gpu = rendering_engine::gpu;
 
 namespace
 {
-    // A material library on a device with no GPU behind it, against the
-    // scene pass's and the UI pass's per-frame layouts, as the renderer
-    // brings it up.
+    // An alpha-tested graph whose cut-out reads what a caster has to
+    // compile: a texture behind its keyword, the clock, the view direction
+    // and the world normal, beside a normal map the caster has no tangents
+    // for.
+    constexpr std::string_view foliage_graph = R"({
+        "format": "alphaengine.material_graph",
+        "version": 1,
+        "name": "foliage",
+        "alpha_test": true,
+        "nodes": [
+            { "id": "tint", "type": "parameter", "name": "tint", "value_type": "float4", "default": [0.4, 0.7, 0.3, 1] },
+            { "id": "albedo", "type": "texture", "slot": "albedo", "keyword": "USE_ALBEDO_MAP" },
+            { "id": "mapped", "type": "multiply", "inputs": { "a": "tint", "b": "albedo" } },
+            { "id": "colour", "type": "keyword_switch", "keyword": "USE_ALBEDO_MAP",
+              "inputs": { "on": "mapped", "off": "tint" } },
+            { "id": "time", "type": "time" },
+            { "id": "sway", "type": "sin", "inputs": { "x": "time" } },
+            { "id": "view", "type": "view_direction" },
+            { "id": "geometric", "type": "world_normal" },
+            { "id": "facing", "type": "dot", "inputs": { "a": "view", "b": "geometric" } },
+            { "id": "edge", "type": "multiply", "inputs": { "a": "sway", "b": "facing" } },
+            { "id": "cutoff", "type": "parameter", "name": "cutoff", "value_type": "float", "default": 0.5 },
+            { "id": "threshold", "type": "add", "inputs": { "a": "cutoff", "b": "edge" } },
+            { "id": "bumps", "type": "normal_map", "inputs": { "normal": [0, 0, 1] } }
+        ],
+        "output": { "base_color": "colour.rgb", "opacity": "colour.a", "alpha_cutoff": "threshold", "normal": "bumps" }
+    })";
+
+    constexpr std::string_view foliage_path = "game/foliage.matgraph.json";
+    constexpr std::string_view foliage_shader = "game/foliage.matgraph.hlsl";
+
+    // A material library on a device with no GPU behind it, as the
+    // renderer brings it up, over a content root holding the foliage
+    // graph.
     struct library_fixture
     {
-        library_fixture()
-            : scene{device, nullptr, nullptr, 0, 1, false},
-              ui_layout{device.create_bind_group_layout(rendering_engine::ui_material::frame_layout_descriptor())}
+        library_fixture() : layouts{device}, content{{std::string{foliage_shader}}}
         {
-            library.init(device, scene.frame_bind_group_layout(), ui_layout);
+            content.write("shaders/" + std::string{foliage_path}, foliage_graph);
+            layouts.init(library);
         }
 
         ~library_fixture()
         {
             library.quit();
-            device.destroy(ui_layout);
         }
 
         library_fixture(const library_fixture&) = delete;
@@ -43,10 +81,52 @@ namespace
         library_fixture& operator=(library_fixture&&) = delete;
 
         tests::null_device device;
-        rendering_engine::scene_pass scene;
-        gpu::bind_group_layout ui_layout;
+        tests::material_layouts layouts;
+        tests::mounted_content content;
         rendering_engine::material_library library;
     };
+
+    bool has_define(const gpu::shader_defines& defines, std::string_view name)
+    {
+        return std::any_of(defines.begin(), defines.end(), [name](const auto& define) { return define.first == name; });
+    }
+
+    // The light group's layout of the shadow passes (shadow_light_block at
+    // binding 0) and their draw-data layout.
+    struct shadow_layouts
+    {
+        explicit shadow_layouts(gpu::device& on) : device(&on)
+        {
+            gpu::bind_group_layout_entry entry{0, gpu::binding_kind::uniform_buffer};
+            entry.has_dynamic_offset = true;
+            gpu::bind_group_layout_descriptor light_descriptor{};
+            light_descriptor.entries.push_back(entry);
+            light = on.create_bind_group_layout(light_descriptor);
+            draw = on.create_bind_group_layout(rendering_engine::draw_data_layout_descriptor());
+        }
+
+        ~shadow_layouts()
+        {
+            device->destroy(light);
+            device->destroy(draw);
+        }
+
+        shadow_layouts(const shadow_layouts&) = delete;
+        shadow_layouts& operator=(const shadow_layouts&) = delete;
+        shadow_layouts(shadow_layouts&&) = delete;
+        shadow_layouts& operator=(shadow_layouts&&) = delete;
+
+        gpu::device* device;
+        gpu::bind_group_layout light{};
+        gpu::bind_group_layout draw{};
+    };
+
+    rendering_engine::draw_item item_of(rendering_engine::material& mat)
+    {
+        rendering_engine::draw_item item{};
+        item.mat = &mat;
+        return item;
+    }
 } // namespace
 
 TEST_CASE("material library: the standard material builds its pipelines against the layouts its shaders bind")
@@ -72,4 +152,163 @@ TEST_CASE("material library: the standard material builds its pipelines against 
     CHECK_FALSE(fixture.device.create_pipeline(bare).valid());
     CHECK(fixture.device.pipeline_errors().size() == 1);
     fixture.device.destroy(module);
+}
+
+TEST_CASE("material library: an alpha-tested graph's instances start cut out, with a shadow caster of the graph")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    const std::shared_ptr<rendering_engine::material_template> tmpl = fixture.library.register_graph(foliage_path);
+    REQUIRE(tmpl != nullptr);
+    CHECK(tmpl->name() == "foliage");
+    CHECK(tmpl->has_shadow_caster());
+    CHECK(tmpl->descriptor().shadow_caster.path == foliage_shader);
+    CHECK(has_define(tmpl->descriptor().shadow_caster.defines, "AE_SHADOW_CASTER"));
+
+    std::unique_ptr<rendering_engine::material> leaf = fixture.library.create_material("foliage");
+    REQUIRE(leaf != nullptr);
+    CHECK(leaf->is_alpha_tested());
+    CHECK(leaf->has_keyword("HAS_TANGENTS"));
+    CHECK(leaf->pipeline().valid());
+    rendering_engine::material_params wire = leaf->params();
+    wire.wireframe = true;
+    leaf->set_params(wire);
+    CHECK(leaf->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // The caster keeps the keywords its graph reads and drops those of the
+    // vertex stream and the shading, and binds the instance's own group.
+    const gpu::shader_variant caster = tmpl->shadow_caster_variant(leaf->variant_key().keywords);
+    CHECK(caster.path == foliage_shader);
+    CHECK(has_define(caster.defines, "AE_SHADOW_CASTER"));
+    CHECK(has_define(caster.defines, "ALPHA_TEST"));
+    CHECK_FALSE(has_define(caster.defines, "HAS_TANGENTS"));
+    CHECK_FALSE(has_define(caster.defines, "WIREFRAME"));
+    CHECK_FALSE(has_define(caster.defines, "AE_MATERIAL_BY_INDEX"));
+
+    // The keyword is the instance's: clearing it draws the graph opaque.
+    CHECK(leaf->set_keyword("ALPHA_TEST", false));
+    CHECK_FALSE(leaf->is_alpha_tested());
+
+    // The standard material names no caster of its own.
+    const std::shared_ptr<rendering_engine::material_template> standard = fixture.library.find_template("standard");
+    CHECK_FALSE(standard->has_shadow_caster());
+    CHECK(standard->shadow_caster_variant(leaf->variant_key().keywords).path.empty());
+}
+
+TEST_CASE("shadow casters: an alpha-tested graph casts through its own caster, the standard material the shared one")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+    REQUIRE(fixture.library.register_graph(foliage_path) != nullptr);
+    const shadow_layouts layouts{fixture.device};
+    rendering_engine::alpha_tested_shadow_pipeline alpha =
+        rendering_engine::make_alpha_tested_shadow_pipeline(layouts.light, layouts.draw, {}, {}, {}, {});
+
+    std::unique_ptr<rendering_engine::material> leaf = fixture.library.create_material("foliage");
+    std::unique_ptr<rendering_engine::material> wire_leaf = fixture.library.create_material("foliage");
+    rendering_engine::material_params wire = wire_leaf->params();
+    wire.wireframe = true;
+    wire_leaf->set_params(wire);
+    std::unique_ptr<rendering_engine::material> mapped_leaf = fixture.library.create_material("foliage");
+    REQUIRE(mapped_leaf->set_keyword("USE_ALBEDO_MAP", true));
+    std::unique_ptr<rendering_engine::material> solid_leaf = fixture.library.create_material("foliage");
+    REQUIRE(solid_leaf->set_keyword("ALPHA_TEST", false));
+    std::unique_ptr<rendering_engine::material> standard = fixture.library.create_material("standard");
+    REQUIRE(standard->set_keyword("ALPHA_TEST", true));
+
+    // The graph's caster is built on its first caster, and the instances
+    // whose caster keywords agree share it, a wireframe one among them.
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, alpha, item_of(*leaf));
+    REQUIRE(alpha.template_casters.size() == 1);
+    const gpu::pipeline graph_caster = alpha.template_casters.front().pipeline;
+    CHECK(graph_caster.valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, alpha, item_of(*wire_leaf));
+    CHECK(alpha.template_casters.size() == 1);
+    CHECK(rendering_engine::alpha_tested_shadow_pipeline_for(alpha, item_of(*leaf)) == graph_caster);
+    CHECK(rendering_engine::alpha_tested_shadow_pipeline_for(alpha, item_of(*wire_leaf)) == graph_caster);
+    // The standard material's caster is not built for the graph.
+    CHECK_FALSE(alpha.pipeline.valid());
+
+    // Another keyword the graph reads makes another caster.
+    CHECK_FALSE(rendering_engine::alpha_tested_shadow_pipeline_for(alpha, item_of(*mapped_leaf)).valid());
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, alpha, item_of(*mapped_leaf));
+    REQUIRE(alpha.template_casters.size() == 2);
+    const gpu::pipeline mapped_caster =
+        rendering_engine::alpha_tested_shadow_pipeline_for(alpha, item_of(*mapped_leaf));
+    CHECK(mapped_caster.valid());
+    CHECK(mapped_caster != graph_caster);
+
+    // A graph instance without the alpha test casts opaque.
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, alpha, item_of(*solid_leaf));
+    CHECK(alpha.template_casters.size() == 2);
+    CHECK_FALSE(rendering_engine::alpha_tested_shadow_pipeline_for(alpha, item_of(*solid_leaf)).valid());
+
+    // The standard material casts through the shared pipeline, built
+    // against its layout.
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, alpha, item_of(*standard));
+    CHECK(alpha.pipeline.valid());
+    CHECK(rendering_engine::alpha_tested_shadow_pipeline_for(alpha, item_of(*standard)) == alpha.pipeline);
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // GPU culling batches a caster with those of its own pipeline alone.
+    const rendering_engine::cull_batch_key leaf_key = rendering_engine::shadow_batch_key(item_of(*leaf), &alpha);
+    const rendering_engine::cull_batch_key standard_key =
+        rendering_engine::shadow_batch_key(item_of(*standard), &alpha);
+    const rendering_engine::cull_batch_key mapped_key =
+        rendering_engine::shadow_batch_key(item_of(*mapped_leaf), &alpha);
+    CHECK(leaf_key[0] == 2);
+    CHECK(standard_key[0] == 2);
+    CHECK(leaf_key != standard_key);
+    CHECK(leaf_key != mapped_key);
+    CHECK(rendering_engine::shadow_batch_key(item_of(*solid_leaf), &alpha)[0] == 0);
+
+    const std::size_t before = fixture.device.pipeline_count();
+    rendering_engine::destroy_alpha_tested_shadow_pipeline(fixture.device, alpha);
+    CHECK(alpha.template_casters.empty());
+    CHECK(fixture.device.pipeline_count() == before - 3);
+}
+
+TEST_CASE("shadow casters: the light block carries the camera's position and the clock beside the light's matrix")
+{
+    rendering_engine::camera_proxy camera{};
+    camera.view = core::math::look_at(
+        core::math::vec3{3.0f, 4.0f, 5.0f}, core::math::vec3{0.0f, 0.0f, 0.0f}, core::math::vec3{0.0f, 1.0f, 0.0f});
+    rendering_engine::frame_context ctx{};
+    ctx.active_camera = &camera;
+    ctx.time_seconds = 12.5f;
+    ctx.delta_seconds = 0.25f;
+    const core::math::mat4 light = core::math::perspective(1.0f, 1.0f, 0.1f, 10.0f);
+
+    const rendering_engine::shadow_light_block block = rendering_engine::make_shadow_light_block(light, ctx);
+    CHECK(block.light_view_projection == light);
+    CHECK(block.camera_position.x == doctest::Approx(3.0f));
+    CHECK(block.camera_position.y == doctest::Approx(4.0f));
+    CHECK(block.camera_position.z == doctest::Approx(5.0f));
+    CHECK(block.camera_position.w == 1.0f);
+    CHECK(block.time.x == 12.5f);
+    CHECK(block.time.y == 0.25f);
+
+    ctx.active_camera = nullptr;
+    const rendering_engine::shadow_light_block no_camera = rendering_engine::make_shadow_light_block(light, ctx);
+    CHECK(no_camera.camera_position.x == 0.0f);
+    CHECK(no_camera.camera_position.y == 0.0f);
+    CHECK(no_camera.camera_position.z == 0.0f);
+    CHECK(no_camera.camera_position.w == 1.0f);
+}
+
+TEST_CASE("shadow casters: the shadow passes' pipelines bind what their shaders read of the light block")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    tests::null_device device;
+    const rendering_engine::shadow_settings settings{};
+    {
+        const rendering_engine::shadow_pass directional{device, settings};
+        const rendering_engine::local_shadow_pass local{device, settings};
+        // The single-draw, instanced and skinned pipelines of each.
+        CHECK(device.pipeline_count() >= 6);
+    }
+    CHECK(device.pipeline_errors().empty());
 }

@@ -26,11 +26,15 @@ namespace rendering_engine
     namespace
     {
         // A plain material with the tangent keyword set, as a standard one
-        // starts.
-        std::unique_ptr<material> make_graph_instance(const std::shared_ptr<material_template>& tmpl)
+        // starts, and the alpha test where the graph asks for it.
+        std::unique_ptr<material> make_graph_instance(const std::shared_ptr<material_template>& tmpl, bool alpha_test)
         {
             auto instance = std::make_unique<material>(tmpl);
             (void)instance->set_keyword(keyword_define(material_keyword::has_tangents), true);
+            if (alpha_test)
+            {
+                (void)instance->set_keyword(keyword_define(material_keyword::alpha_test), true);
+            }
             return instance;
         }
 
@@ -88,8 +92,18 @@ namespace rendering_engine
                 descriptor.keywords.push_back(keyword);
             }
         }
-        descriptor.prewarm = {{std::string{keyword_define(material_keyword::has_tangents)}}};
-        descriptor.create_instance = make_graph_instance;
+        std::vector<std::string> starting{std::string{keyword_define(material_keyword::has_tangents)}};
+        if (shader.alpha_test)
+        {
+            starting.emplace_back(keyword_define(material_keyword::alpha_test));
+        }
+        descriptor.prewarm = {starting};
+        const bool alpha_test = shader.alpha_test;
+        descriptor.create_instance = [alpha_test](const std::shared_ptr<material_template>& tmpl)
+        { return make_graph_instance(tmpl, alpha_test); };
+        // The same source compiled as the graph's shadow caster
+        // (shaders/include/material_graph_caster.hlsli).
+        descriptor.shadow_caster = gpu::shader_variant{std::string{shader_path}, {{"AE_SHADOW_CASTER", ""}}};
         return descriptor;
     }
 
