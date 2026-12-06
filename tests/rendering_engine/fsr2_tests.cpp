@@ -14,6 +14,7 @@
 #include <core/math/vec2.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/passes/post/fsr2_constants.hpp>
+#include <rendering_engine/passes/post/fsr2_pass.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
 
 namespace
@@ -378,7 +379,36 @@ TEST_CASE("fsr2 constants: FSR 2 runs on a render size whose luminance chain has
     CHECK_FALSE(re::fsr2_render_size_supported(0, 0));
 }
 
-TEST_CASE("fsr2 kernels: every kernel compiles for Vulkan and Direct3D 12")
+TEST_CASE("fsr2 pass: a view at a render size FSR 2 does not run at renders without jitter")
+{
+    for (uint64_t frame = 0; frame < 40; ++frame)
+    {
+        CAPTURE(frame);
+        // An 80x45 view at the quality preset renders 54x30, short of 32 on a
+        // side; a 72x60 one at 0.67 renders 48x40, short of 64 along its
+        // longer side.
+        const math::vec2 short_side = re::fsr2_view_jitter(frame, 54, 30, 80);
+        CHECK(short_side.x == 0.0f);
+        CHECK(short_side.y == 0.0f);
+        const math::vec2 short_long_side = re::fsr2_view_jitter(frame, 48, 40, 72);
+        CHECK(short_long_side.x == 0.0f);
+        CHECK(short_long_side.y == 0.0f);
+
+        // A size FSR 2 runs at renders with its sequence.
+        const math::vec2 upscaled = re::fsr2_view_jitter(frame, 1280, 720, 1920);
+        const math::vec2 expected = re::fsr2_jitter_ndc(frame, 1280, 720, 1920);
+        CHECK(upscaled.x == expected.x);
+        CHECK(upscaled.y == expected.y);
+    }
+
+    // The smallest size FSR 2 runs at is jittered: Halton (2, 3)'s second
+    // point, (-0.25, 1/6) pixels.
+    const math::vec2 smallest = re::fsr2_view_jitter(1, 64, 32, 96);
+    CHECK(smallest.x == doctest::Approx(2.0f * -0.25f / 64.0f));
+    CHECK(smallest.y == doctest::Approx(-2.0f * (2.0f / 3.0f - 0.5f) / 32.0f));
+}
+
+TEST_CASE("fsr2 kernels: every kernel and the output copy compile for Vulkan and Direct3D 12")
 {
     for (const char* kernel : fsr2_kernels)
     {
@@ -392,6 +422,15 @@ TEST_CASE("fsr2 kernels: every kernel compiles for Vulkan and Direct3D 12")
         REQUIRE_FALSE(dxil.empty());
         CHECK(dxil.front() == dxil_magic);
     }
+    // The fullscreen copy of the upscaled image into the pass's output.
+    const std::vector<uint32_t> spirv = gpu::compile_library_shader(
+        "passes/fsr2_output.hlsl", gpu::shader_stage::fragment, {}, gpu::shader_target::spirv);
+    REQUIRE_FALSE(spirv.empty());
+    CHECK(spirv.front() == spirv_magic);
+    const std::vector<uint32_t> dxil = gpu::compile_library_shader(
+        "passes/fsr2_output.hlsl", gpu::shader_stage::fragment, {}, gpu::shader_target::dxil);
+    REQUIRE_FALSE(dxil.empty());
+    CHECK(dxil.front() == dxil_magic);
 }
 
 TEST_CASE("fsr2 kernels: the constant blocks are laid out as the C++ side writes them")
