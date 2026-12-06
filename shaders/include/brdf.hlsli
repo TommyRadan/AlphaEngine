@@ -4,6 +4,12 @@
 // Cook-Torrance microfacet terms for direct lighting: GGX normal
 // distribution, Schlick-GGX geometry with the direct-lighting remap,
 // Schlick Fresnel, and the combined diffuse + specular BRDF.
+//
+// Fresnel runs from F0 at normal incidence to f90 at grazing angles. A
+// metal's f90 is 1; a dielectric's is the material's specular weight
+// (KHR_materials_specular's specularFactor), which scales its F0 as well,
+// so a surface mixes the two by its metalness (shade_lit_surface,
+// include/lit_shading.hlsli).
 #ifndef AE_BRDF_HLSLI
 #define AE_BRDF_HLSLI
 
@@ -32,21 +38,30 @@ float geometry_smith(float3 N, float3 V, float3 L, float roughness)
     return geometry_schlick_ggx(nDotV, roughness) * geometry_schlick_ggx(nDotL, roughness);
 }
 
-float3 fresnel_schlick(float cosTheta, float3 F0)
+float3 fresnel_schlick(float cosTheta, float3 F0, float f90)
 {
-    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+    return F0 + (f90 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
 // Fresnel with a roughness-aware ceiling so rough surfaces do not
 // over-brighten at grazing angles under image-based lighting.
-float3 fresnel_schlick_roughness(float cosTheta, float3 F0, float roughness)
+float3 fresnel_schlick_roughness(float cosTheta, float3 F0, float f90, float roughness)
 {
-    float3 Fr = max(((float3)(1.0 - roughness)), F0);
+    float3 Fr = max(((float3)(f90 * (1.0 - roughness))), F0);
     return F0 + (Fr - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
-// Outgoing radiance from one light of the given incoming radiance.
-float3 brdf(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float metalness, float roughness, float3 F0)
+// Outgoing radiance from one light of the given incoming radiance, the
+// specular reflectance running from F0 to f90.
+float3 brdf(float3 N,
+            float3 V,
+            float3 L,
+            float3 radiance,
+            float3 albedo,
+            float metalness,
+            float roughness,
+            float3 F0,
+            float f90)
 {
     float nDotL = max(dot(N, L), 0.0);
     if (nDotL <= 0.0)
@@ -56,7 +71,7 @@ float3 brdf(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float 
     float3 H = normalize(V + L);
     float NDF = distribution_ggx(N, H, roughness);
     float G = geometry_smith(N, V, L, roughness);
-    float3 F = fresnel_schlick(max(dot(H, V), 0.0), F0);
+    float3 F = fresnel_schlick(max(dot(H, V), 0.0), F0, f90);
 
     float3 numerator = NDF * G * F;
     float denominator = 4.0 * max(dot(N, V), 0.0) * nDotL + 0.0001;
