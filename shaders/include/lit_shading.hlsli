@@ -18,9 +18,11 @@
 // The includer declares the environment's maps before it includes this
 // file, under the names ibl_ambient samples: irradianceMap (a TextureCube,
 // the diffuse irradiance), prefilteredMap (a TextureCube, the prefiltered
-// specular mip chain) and brdfLut (a Texture2D, the split-sum environment
-// BRDF table), each with its SamplerState as <name>_sampler; resources or
-// macros that read its own material's.
+// specular mip chain) and brdfLut (a Texture2D, the shading tables: the
+// split-sum environment BRDF table and the two LTC tables side by side,
+// rendering_engine/lighting/shading_tables.hpp), each with its
+// SamplerState as <name>_sampler; resources or macros that read its own
+// material's.
 #ifndef AE_LIT_SHADING_HLSLI
 #define AE_LIT_SHADING_HLSLI
 
@@ -77,6 +79,37 @@ float specular_aa_roughness(float3 N, float roughness)
     return sqrt(filteredAlpha);
 }
 
+// The shading tables (brdfLut) hold three 64 x 64 tiles side by side, in
+// one mip, laid out as rendering_engine/lighting/shading_tables.hpp says:
+// the split-sum environment BRDF table, then the LTC tables' inverse
+// transforms and magnitudes. Each read is at level 0 and clamped to its
+// tile's outer texel centres, so no tile blends into another.
+static const float AE_SHADING_TABLE_SIZE = 64.0;
+static const float AE_SHADING_TABLE_WIDTH = 3.0 * AE_SHADING_TABLE_SIZE;
+
+// The split-sum environment BRDF table at (N.V, roughness): its texels and
+// filter weights are those of the table sampled alone with clamped
+// addressing, the coordinate clamped to the tile's outer texel centres.
+float2 shading_table_brdf(float nDotV, float roughness)
+{
+    float x = clamp(nDotV * AE_SHADING_TABLE_SIZE, 0.5, AE_SHADING_TABLE_SIZE - 0.5);
+    return brdfLut.SampleLevel(brdfLut_sampler, float2(x / AE_SHADING_TABLE_WIDTH, roughness), 0.0).rg;
+}
+
+// The LTC cell for a surface of roughness at N.V: the cell coordinates
+// (roughness, sqrt(1 - N.V)) scaled onto the texel centres of the LTC
+// tiles, as rendering_engine::sample_ltc_tables samples them.
+void shading_table_ltc(float roughness, float nDotV, out float4 inverse, out float2 magnitude)
+{
+    float last = AE_SHADING_TABLE_SIZE - 1.0;
+    float x = saturate(roughness) * last + 0.5;
+    float y = (sqrt(saturate(1.0 - nDotV)) * last + 0.5) / AE_SHADING_TABLE_SIZE;
+    float2 matrixCoord = float2((AE_SHADING_TABLE_SIZE + x) / AE_SHADING_TABLE_WIDTH, y);
+    float2 magnitudeCoord = float2((2.0 * AE_SHADING_TABLE_SIZE + x) / AE_SHADING_TABLE_WIDTH, y);
+    inverse = brdfLut.SampleLevel(brdfLut_sampler, matrixCoord, 0.0);
+    magnitude = brdfLut.SampleLevel(brdfLut_sampler, magnitudeCoord, 0.0).xy;
+}
+
 // Image-based ambient: diffuse irradiance plus prefiltered specular
 // weighted by the split-sum environment BRDF, scaled by intensity. The
 // prefiltered cube is the skybox mip chain, so perceptual roughness
@@ -114,7 +147,7 @@ float3 ibl_ambient(float3 worldPosition,
     // What the reflection meets on screen takes over from both where the
     // trace through the previous frame finds it.
     prefiltered = screen_space_reflections(worldPosition, R, roughness, prefiltered);
-    float2 envBrdf = brdfLut.Sample(brdfLut_sampler, float2(nDotV, roughness)).rg;
+    float2 envBrdf = shading_table_brdf(nDotV, roughness);
     float3 specular = prefiltered * (F * envBrdf.x + envBrdf.y);
 
     return (kD * diffuse + specular) * intensity;
