@@ -502,7 +502,27 @@ namespace rendering_engine
         }
     }
 
-    gpu::shader_defines material_template::variant_defines(uint32_t keywords, const gpu::shader_defines& base) const
+    uint32_t material_template::shadow_caster_keywords(uint32_t keywords) noexcept
+    {
+        constexpr uint32_t dropped = keyword_bit(material_keyword::has_tangents) |
+                                     keyword_bit(material_keyword::skinned) | keyword_bit(material_keyword::instanced) |
+                                     keyword_bit(material_keyword::wireframe) | keyword_bit(material_keyword::no_fog);
+        return keywords & ~dropped;
+    }
+
+    gpu::shader_variant material_template::shadow_caster_variant(uint32_t keywords) const
+    {
+        if (!has_shadow_caster())
+        {
+            return {};
+        }
+        gpu::shader_variant caster = m_descriptor.shadow_caster;
+        caster.defines = keyword_and_declaration_defines(shadow_caster_keywords(keywords), caster.defines);
+        return caster;
+    }
+
+    gpu::shader_defines material_template::keyword_and_declaration_defines(uint32_t keywords,
+                                                                           const gpu::shader_defines& base) const
     {
         gpu::shader_defines defines = keyword_defines(keywords, base);
         defines.insert(defines.end(), m_declaration_defines.begin(), m_declaration_defines.end());
@@ -513,6 +533,12 @@ namespace rendering_engine
                 defines.emplace_back(m_descriptor.keywords[i], "");
             }
         }
+        return defines;
+    }
+
+    gpu::shader_defines material_template::variant_defines(uint32_t keywords, const gpu::shader_defines& base) const
+    {
+        gpu::shader_defines defines = keyword_and_declaration_defines(keywords, base);
         if (draws_by_index())
         {
             defines.emplace_back("AE_MATERIAL_BY_INDEX", "");

@@ -354,10 +354,51 @@ TEST_CASE("material graph: an intrinsic widens a scalar argument, an operator le
                           R"("emissive": "faded")"),
                  error);
     REQUIRE_MESSAGE(shader.has_value(), error);
-    CHECK(contains(shader->source, "float node1 = u_frame.time.x; // t"));
+    CHECK(contains(shader->source, "float node1 = graph_time(); // t"));
     CHECK(contains(shader->source, "float3 node2 = max(node0, ((float3)(node1))); // biggest"));
     CHECK(contains(shader->source, "float3 node3 = (node0 * node1); // scaled"));
     CHECK(contains(shader->source, "float3 node6 = (1.0 - node5); // faded"));
+}
+
+TEST_CASE("material graph: an alpha-tested graph says so, and drives its cutoff as an output")
+{
+    // Not alpha-tested unless the graph says so; the cutoff keeps its default unless an output drives it.
+    std::string error;
+    const std::optional<assets::material_graph_shader> plain =
+        generate(document(R"({ "id": "a", "type": "constant", "value": 0.25 })", R"("opacity": "a")"), error);
+    REQUIRE_MESSAGE(plain.has_value(), error);
+    CHECK_FALSE(plain->alpha_test);
+    CHECK_FALSE(contains(plain->source, "surface.alpha_cutoff"));
+
+    const std::string leaf = R"({
+        "format": "alphaengine.material_graph",
+        "version": 1,
+        "name": "leaf",
+        "alpha_test": true,
+        "nodes": [
+            { "id": "albedo", "type": "texture", "slot": "albedo" },
+            { "id": "cutoff", "type": "parameter", "name": "cutoff", "value_type": "float", "default": 0.4 }
+        ],
+        "output": { "base_color": "albedo.rgb", "opacity": "albedo.a", "alpha_cutoff": "cutoff" }
+    })";
+    const std::optional<assets::material_graph_shader> shader = generate(leaf, error);
+    REQUIRE_MESSAGE(shader.has_value(), error);
+    CHECK(shader->alpha_test);
+    CHECK(contains(shader->source, "surface.opacity = node0.a;"));
+    CHECK(contains(shader->source, "surface.alpha_cutoff = node1;"));
+
+    std::string off = leaf;
+    off.replace(
+        off.find("\"alpha_test\": true"), std::string_view{"\"alpha_test\": true"}.size(), "\"alpha_test\": false");
+    const std::optional<assets::material_graph_shader> cleared = generate(off, error);
+    REQUIRE_MESSAGE(cleared.has_value(), error);
+    CHECK_FALSE(cleared->alpha_test);
+    // The flag says how an instance starts; the shader is the same either way.
+    CHECK(cleared->source == shader->source);
+
+    std::string wrong = leaf;
+    wrong.replace(wrong.find("true"), 4, "\"yes\"");
+    CHECK(contains(failure(wrong), "its alpha_test is not true or false"));
 }
 
 TEST_CASE("material graph: a graph that cannot generate is refused, naming what is at fault")
