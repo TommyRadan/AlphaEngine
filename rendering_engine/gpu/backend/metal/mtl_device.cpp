@@ -238,7 +238,14 @@ namespace rendering_engine::gpu::backend::metal
             });
         m_pipelines.for_each([this](mtl_pipeline& record) { release_pipeline(record); });
         m_textures.for_each([this](mtl_texture& record) { release_texture(record); });
-        m_buffers.for_each([this](mtl_buffer& record) { release_deferred(record.buffer); });
+        m_buffers.for_each(
+            [this](mtl_buffer& record)
+            {
+                if (!record.block)
+                {
+                    release_deferred(record.buffer);
+                }
+            });
         m_memory_heaps.for_each([this](mtl_memory_heap& record) { release_deferred(record.heap); });
         m_buffers.clear();
         m_mesh_bytes = 0;
@@ -267,6 +274,15 @@ namespace rendering_engine::gpu::backend::metal
         }
         m_argument_pages.clear();
         m_argument_slabs.reset();
+        for (MTL::Buffer* page : m_uniform_pages)
+        {
+            if (page != nullptr)
+            {
+                page->release();
+            }
+        }
+        m_uniform_pages.clear();
+        m_uniform_slabs.reset();
         m_sampler_cache.clear([](uint64_t native) { reinterpret_cast<MTL::SamplerState*>(native)->release(); });
         for (auto& [source, library] : m_libraries)
         {
@@ -335,14 +351,14 @@ namespace rendering_engine::gpu::backend::metal
         }
         m_garbage.erase(done, m_garbage.end());
         const auto freed =
-            std::partition(m_argument_garbage.begin(),
-                           m_argument_garbage.end(),
-                           [completed_frame](const argument_garbage& entry) { return entry.frame > completed_frame; });
-        for (auto it = freed; it != m_argument_garbage.end(); ++it)
+            std::partition(m_slab_garbage.begin(),
+                           m_slab_garbage.end(),
+                           [completed_frame](const slab_garbage& entry) { return entry.frame > completed_frame; });
+        for (auto it = freed; it != m_slab_garbage.end(); ++it)
         {
-            m_argument_slabs.free(it->block);
+            it->slabs->free(it->block);
         }
-        m_argument_garbage.erase(freed, m_argument_garbage.end());
+        m_slab_garbage.erase(freed, m_slab_garbage.end());
     }
 
     void mtl_device::release_deferred(NS::Object* object)

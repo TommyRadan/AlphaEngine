@@ -97,7 +97,11 @@ namespace rendering_engine::gpu::backend::metal
 {
     struct mtl_buffer
     {
+        // The Metal buffer and where this buffer's bytes start in it: a
+        // block of a uniform page (@c block), or a buffer of its own at 0.
         MTL::Buffer* buffer{nullptr};
+        size_t offset{0};
+        std::optional<slab_allocator::block> block;
         size_t size{0};
         buffer_usage usage{0};
         buffer_usage_hint hint{buffer_usage_hint::static_data};
@@ -430,10 +434,12 @@ namespace rendering_engine::gpu::backend::metal
         static constexpr size_t k_argument_min_block = 256;
         static constexpr size_t k_argument_max_block = 4096;
 
-        // An argument block freed once the frame that last used it has completed.
-        struct argument_garbage
+        // A block of an argument or uniform page, freed into @c slabs once
+        // the frame that last used it has completed.
+        struct slab_garbage
         {
             uint64_t frame{0};
+            slab_allocator* slabs{nullptr};
             slab_allocator::block block;
         };
 
@@ -462,6 +468,11 @@ namespace rendering_engine::gpu::backend::metal
         // buffer of its own released once the frame that copies from it
         // has completed. A null buffer when no memory could be had.
         staging_slice staging_buffer(const void* data, size_t size);
+        // Whether a buffer @p descriptor describes is placed in a uniform
+        // page: a private buffer read only as a uniform buffer and written
+        // only by copies, of at most a block, which no vertex, index,
+        // indirect or storage binding and no host access reaches.
+        static bool sub_allocated(const buffer_descriptor& descriptor) noexcept;
         // Copies tightly packed texels into a region of @p record.
         bool upload_region(mtl_texture& record,
                            uint32_t level,
@@ -518,7 +529,7 @@ namespace rendering_engine::gpu::backend::metal
         std::array<MTL::CommandBuffer*, max_frames_in_flight> m_slot_last{};
         std::array<uint64_t, max_frames_in_flight> m_slot_frame{};
         std::vector<garbage> m_garbage;
-        std::vector<argument_garbage> m_argument_garbage;
+        std::vector<slab_garbage> m_slab_garbage;
 
         // The per-frame upload buffer (@ref allocate_upload).
         buffer m_upload_buffer{};
@@ -539,6 +550,12 @@ namespace rendering_engine::gpu::backend::metal
         // shared buffer each, by page index.
         slab_allocator m_argument_slabs{k_argument_page_size, k_argument_min_block, k_argument_max_block};
         std::vector<MTL::Buffer*> m_argument_pages;
+
+        // The uniform pages: private buffers, by page index, that a small
+        // uniform buffer (@ref sub_allocated) is placed in, in blocks of the
+        // argument pages' sizes.
+        slab_allocator m_uniform_slabs{k_argument_page_size, k_argument_min_block, k_argument_max_block};
+        std::vector<MTL::Buffer*> m_uniform_pages;
 
         handle_pool<mtl_buffer> m_buffers;
         // The bytes of the live buffers, by @ref buffer_memory_category.
