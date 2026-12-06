@@ -1147,6 +1147,28 @@ TEST_CASE("world streaming: a saved world's form is checked as the save is parse
     fixture.engine.saves->quit();
 }
 
+TEST_CASE("world streaming: the loaded world asked for again after another keeps what it holds")
+{
+    tests::temporary_directory directory;
+    write_saved_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    wait_for(fixture, 0, cell_state::loaded);
+    runtime::scene* cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    cell->destroy_node(*cell->find(core::string_id{"crate"}));
+    fixture.frame();
+
+    // Another world asked for, then the loaded one again, before an update: the other was never loaded.
+    fixture.world().load_world(row_layout(cell_path));
+    REQUIRE(fixture.world().load_world("./world/row.world.json"));
+    wait_for(fixture, 0, cell_state::loaded);
+    cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    CHECK(cell->find(core::string_id{"crate"}) == nullptr);
+}
+
 #if ALPHA_WITH_SCRIPTING
 namespace
 {
@@ -1329,5 +1351,145 @@ return boot
     REQUIRE(cell != nullptr);
     CHECK(cell->find(core::string_id{"crate"}) == nullptr);
     fixture.engine.saves->quit();
+}
+#endif
+
+#if ALPHA_WITH_SCRIPTING
+TEST_CASE("world streaming: a cell's restored script properties outlast unloads while the script waits to start")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    directory.write_file("scripts/props.lua", R"(
+local props = { properties = { value = -1 } }
+
+return props
+)");
+    nlohmann::json scene = nlohmann::json::parse(cell_scene(0));
+    scene["nodes"].push_back(nlohmann::json{
+        {"id", 2},
+        {"name", "props"},
+        {"parent", nullptr},
+        {"active", true},
+        {"transform", {{"position", {5, 5, 0}}, {"rotation", {1, 0, 0, 0}}, {"scale", {1, 1, 1}}}},
+        {"components",
+         nlohmann::json::array(
+             {nlohmann::json{{"type", "save"}, {"fields", nlohmann::json::object()}},
+              nlohmann::json{{"type", "lua_behavior"}, {"fields", {{"script", "scripts/props.lua"}}}}})}});
+    directory.write_file(cell_path(0), scene.dump());
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    wait_for(fixture, 0, cell_state::loaded);
+    fixture.frame();
+    const auto props = [&fixture]() -> runtime::lua_behavior&
+    {
+        runtime::node* owner = cell_scene_of(fixture, 0)->find(core::string_id{"props"});
+        REQUIRE(owner != nullptr);
+        auto* script = owner->get_component<runtime::behavior_component>()->get_as<runtime::lua_behavior>();
+        REQUIRE(script != nullptr);
+        return *script;
+    };
+    REQUIRE(props().set_property("value", 7.0f));
+    cell_scene_of(fixture, 0)->find(core::string_id{"props"})->set_active(false);
+    fixture.frame();
+
+    for (int cycle = 0; cycle < 2; ++cycle)
+    {
+        CAPTURE(cycle);
+        fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
+        wait_for(fixture, 0, cell_state::unloaded);
+        fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
+        wait_for(fixture, 0, cell_state::loaded);
+    }
+    cell_scene_of(fixture, 0)->find(core::string_id{"props"})->set_active(true);
+    fixture.frame();
+    const std::optional<runtime::field_value> value = props().property("value");
+    REQUIRE(value.has_value());
+    REQUIRE(std::get_if<float>(&*value) != nullptr);
+    CHECK(*std::get_if<float>(&*value) == 7.0f);
+}
+
+namespace
+{
+    constexpr const char* k_boot_scene = R"({"format": "alphaengine.scene", "version": 3, "nodes": [
+        {"id": 1, "name": "boot", "parent": null, "active": true,
+         "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+         "components": [{"type": "lua_behavior", "fields": {"script": "scripts/boot.lua"}}]}]})";
+
+    constexpr const char* k_boot_script = R"(
+local boot = {}
+
+function boot:on_start()
+    world.load("world/row.world.json")
+end
+
+return boot
+)";
+} // namespace
+
+TEST_CASE("world streaming: a restart through a level that loads the world again starts it from its files")
+{
+    tests::temporary_directory directory;
+    write_saved_row(directory);
+    directory.write_file("scripts/boot.lua", k_boot_script);
+    directory.write_file("boot.scene.json", k_boot_scene);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    REQUIRE(runtime::load_scene(*fixture.engine.scenes, std::filesystem::path{"boot.scene.json"}) != nullptr);
+    wait_for(fixture, 0, cell_state::loaded);
+    runtime::scene* cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    cell->destroy_node(*cell->find(core::string_id{"crate"}));
+    fixture.frame();
+    fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
+    wait_for(fixture, 0, cell_state::unloaded);
+
+    // The player dies: the boot level loads again as a single load, which takes the world's persistent level, and
+    // its start loads the world before the streamer has noticed it ended.
+    REQUIRE(runtime::load_scene(*fixture.engine.scenes, std::filesystem::path{"boot.scene.json"}) != nullptr);
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
+    wait_for(fixture, 0, cell_state::loaded);
+    cell = cell_scene_of(fixture, 0);
+    REQUIRE(cell != nullptr);
+    CHECK(cell->find(core::string_id{"crate"}) != nullptr);
+}
+
+TEST_CASE("world streaming: a restore keeps its state when a level loads the same world by another spelling")
+{
+    for (const bool by_guid : {false, true})
+    {
+        CAPTURE(by_guid);
+        tests::temporary_directory directory;
+        write_saved_row(directory);
+        directory.write_file("scripts/boot.lua", k_boot_script);
+        directory.write_file("boot.scene.json", k_level);
+        assets::asset_database database{directory.path()};
+        streaming_fixture fixture;
+        core::default_vfs().mount_directory(directory.path(), {}, false);
+        database.scan();
+        fixture.world().set_asset_database(&database);
+        fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
+        REQUIRE(runtime::load_scene(*fixture.engine.scenes, std::filesystem::path{"boot.scene.json"}) != nullptr);
+        const std::optional<core::guid> id = database.guid_of("world/row.world.json");
+        REQUIRE(id.has_value());
+        REQUIRE(fixture.world().load_world(by_guid ? id->to_string() : std::string{"./world/row.world.json"}));
+        wait_for(fixture, 0, cell_state::loaded);
+        runtime::scene* cell = cell_scene_of(fixture, 0);
+        REQUIRE(cell != nullptr);
+        cell->destroy_node(*cell->find(core::string_id{"crate"}));
+        fixture.frame();
+        const std::optional<runtime::save_document> save = fixture.engine.saves->capture();
+        REQUIRE(save.has_value());
+
+        // The boot level, loaded again by the restore, now loads the world by its path as it starts.
+        directory.write_file("boot.scene.json", k_boot_scene);
+        REQUIRE(fixture.engine.saves->restore(*save));
+        wait_for(fixture, 0, cell_state::loaded);
+        cell = cell_scene_of(fixture, 0);
+        REQUIRE(cell != nullptr);
+        CHECK(cell->find(core::string_id{"crate"}) == nullptr);
+        fixture.engine.saves->quit();
+        fixture.world().set_asset_database(nullptr);
+    }
 }
 #endif

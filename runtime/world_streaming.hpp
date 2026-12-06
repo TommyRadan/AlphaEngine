@@ -80,6 +80,30 @@ namespace runtime
     };
 
     /**
+     * @brief A streamed world a save game holds, read and checked by
+     *        @ref world_streamer::prepare_restore and handed to
+     *        @ref world_streamer::restore to stream. Move-only.
+     */
+    class ALPHA_API saved_world
+    {
+    public:
+        /** @brief What it holds: the world's layout and the differences it restores. */
+        struct request;
+
+        /** @brief Holds @p held; the streamer makes one in @ref world_streamer::prepare_restore. */
+        explicit saved_world(std::unique_ptr<request> held) noexcept;
+        saved_world(saved_world&& other) noexcept;
+        saved_world& operator=(saved_world&& other) noexcept;
+        saved_world(const saved_world&) = delete;
+        saved_world& operator=(const saved_world&) = delete;
+        ~saved_world();
+
+    private:
+        friend class world_streamer;
+        std::unique_ptr<request> m_request;
+    };
+
+    /**
      * @brief Streams a world (@c assets::world_layout) around the
      *        @c streaming_source_component nodes of every loaded scene.
      *
@@ -133,11 +157,14 @@ namespace runtime
      * @c capture_scene_state), and loads again with it applied
      * (@c apply_scene_state), so a crate destroyed or a door opened stays
      * so when the walker comes back. Loading another world, or a layout in
-     * memory, forgets it; loading the same world file again keeps it: the
+     * memory, forgets it; loading the same world file again (the same file
+     * however its reference is spelled, by GUID or by path) keeps it: the
      * loaded world starts again with what it and its persistent level hold,
-     * and a world asked for and not loaded yet (a restore's) keeps what it
-     * was asked with, so a level whose @c on_start loads the world it
-     * belongs to does not undo a restore. A save game holds the loaded
+     * whatever else was asked for since, and a world asked for and not
+     * loaded yet (a restore's) keeps what it was asked with, so a level
+     * whose @c on_start loads the world it belongs to does not undo a
+     * restore. A world that has ended, its persistent level taken by a
+     * single-mode load, starts afresh. A save game holds the loaded
      * world in place of its persistent level and cells as levels: its world
      * file (or its layout, for one loaded from a layout in memory), the
      * difference its persistent level holds, whether that level is the
@@ -156,29 +183,6 @@ namespace runtime
      * the asset database by GUID or by path, from loose content or a cooked
      * archive alike.
      */
-    /**
-     * @brief A streamed world a save game holds, read and checked by
-     *        @ref world_streamer::prepare_restore and handed to
-     *        @ref world_streamer::restore to stream. Move-only.
-     */
-    class ALPHA_API saved_world
-    {
-    public:
-        /** @brief What it holds: the world's layout and the differences it restores. */
-        struct request;
-
-        explicit saved_world(std::unique_ptr<request> held) noexcept;
-        saved_world(saved_world&& other) noexcept;
-        saved_world& operator=(saved_world&& other) noexcept;
-        saved_world(const saved_world&) = delete;
-        saved_world& operator=(const saved_world&) = delete;
-        ~saved_world();
-
-    private:
-        friend class world_streamer;
-        std::unique_ptr<request> m_request;
-    };
-
     class ALPHA_API world_streamer
     {
     public:
