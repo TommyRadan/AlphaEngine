@@ -365,16 +365,16 @@ namespace rendering_engine
         return sources;
     }
 
-    uint32_t carry_template_keywords(uint32_t keywords,
+    uint64_t carry_template_keywords(uint64_t keywords,
                                      const std::vector<std::string>& from,
-                                     uint32_t texture_keywords,
+                                     uint64_t texture_keywords,
                                      const std::vector<std::string>& to)
     {
-        constexpr uint32_t engine_bits = template_keyword_bit(0) - 1u;
-        uint32_t carried = keywords & engine_bits & ~texture_keywords;
+        constexpr uint64_t engine_bits = template_keyword_bit(0) - 1u;
+        uint64_t carried = keywords & engine_bits & ~texture_keywords;
         for (std::size_t i = 0; i < from.size(); ++i)
         {
-            const uint32_t bit = template_keyword_bit(static_cast<uint32_t>(i));
+            const uint64_t bit = template_keyword_bit(static_cast<uint32_t>(i));
             if ((keywords & bit) == 0 || (texture_keywords & bit) != 0)
             {
                 continue;

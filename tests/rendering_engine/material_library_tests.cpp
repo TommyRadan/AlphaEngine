@@ -7,11 +7,13 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <core/math/math.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/materials/material_parameters.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/passes/local_shadow_pass.hpp>
 #include <rendering_engine/passes/pass.hpp>
@@ -195,6 +197,35 @@ TEST_CASE("material library: an alpha-tested graph's instances start cut out, wi
     const std::shared_ptr<rendering_engine::material_template> standard = fixture.library.find_template("standard");
     CHECK_FALSE(standard->has_shadow_caster());
     CHECK(standard->shadow_caster_variant(leaf->variant_key().keywords).path.empty());
+}
+
+TEST_CASE("material library: a template's own keyword compiles shaders of its own")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+    rendering_engine::material_template_descriptor descriptor =
+        fixture.library.get_standard_material_template()->descriptor();
+    descriptor.name = "scrolled";
+    descriptor.keywords = {"SCROLL"};
+    const std::shared_ptr<rendering_engine::material_template> tmpl =
+        fixture.library.register_template(std::move(descriptor));
+    REQUIRE(tmpl != nullptr);
+
+    // SCROLL is the template's first keyword, above the engine's 32 bits:
+    // an instance that differs from another in it alone compiles a keyword
+    // set of its own.
+    std::unique_ptr<rendering_engine::material> plain = fixture.library.create_material("scrolled");
+    REQUIRE(plain != nullptr);
+    CHECK(plain->pipeline().valid());
+    const std::size_t plain_sets = tmpl->shader_set_count();
+    std::unique_ptr<rendering_engine::material> scrolled = fixture.library.create_material("scrolled");
+    REQUIRE(scrolled != nullptr);
+    REQUIRE(scrolled->set_keyword("SCROLL", true));
+    REQUIRE((scrolled->variant_key().keywords & rendering_engine::template_keyword_bit(0)) != 0);
+    CHECK(scrolled->pipeline().valid());
+    CHECK(tmpl->shader_set_count() == plain_sets + 1);
+    CHECK(scrolled->pipeline() != plain->pipeline());
+    CHECK(fixture.device.pipeline_errors().empty());
 }
 
 TEST_CASE("shadow casters: an alpha-tested graph casts through its own caster, the standard material the shared one")

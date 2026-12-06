@@ -76,7 +76,7 @@ namespace
                          const rendering_engine::draw_item& item)
     {
         const rendering_engine::gpu::bind_group_layout layout = item.mat->get_template().per_material_layout();
-        const uint32_t keywords =
+        const uint64_t keywords =
             rendering_engine::material_template::shadow_caster_keywords(item.mat->variant_key().keywords);
         const auto found = std::find_if(alpha.template_casters.begin(),
                                         alpha.template_casters.end(),

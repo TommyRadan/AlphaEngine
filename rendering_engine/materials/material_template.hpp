@@ -349,19 +349,19 @@ namespace rendering_engine
         // Whether a variant with @p keywords skins: the keyword is set and
         // the template declares
         // @ref material_template_descriptor::skin_attributes.
-        bool skins(uint32_t keywords) const;
+        bool skins(uint64_t keywords) const;
 
         // Whether a variant with @p keywords reads a per-instance stream:
         // the keyword is set and the template declares
         // @ref material_template_descriptor::instance_layout.
-        bool instances(uint32_t keywords) const;
+        bool instances(uint64_t keywords) const;
 
         // The vertex record a variant with @p keywords reads from slot 0
         // and the narrowest stride it can be bound with (the byte extent
         // of its furthest-reaching slot-0 attribute). A skinning variant
         // reads @ref material_template_descriptor::skinned_vertex_format.
-        assets::vertex_format required_vertex_format(uint32_t keywords) const;
-        uint32_t min_vertex_stride(uint32_t keywords) const;
+        assets::vertex_format required_vertex_format(uint64_t keywords) const;
+        uint32_t min_vertex_stride(uint64_t keywords) const;
 
         // The declared parameters with their offsets (empty for a
         // template that declares none), and the declared texture slots.
@@ -375,11 +375,11 @@ namespace rendering_engine
 
         // The keyword bit @p name sets: an engine keyword by its define
         // (@c "USE_ALBEDO_MAP"), or one of the template's own keywords.
-        std::optional<uint32_t> keyword_mask(std::string_view name) const;
+        std::optional<uint64_t> keyword_mask(std::string_view name) const;
 
         // The keyword bits set while texture slot @p index has a texture
         // (0 when its slot names no keyword).
-        uint32_t texture_keyword_mask(std::size_t index) const;
+        uint64_t texture_keyword_mask(std::size_t index) const;
 
         // Whether the template names its own shadow-caster stages
         // (@ref material_template_descriptor::shadow_caster).
@@ -393,7 +393,7 @@ namespace rendering_engine
         // none of (@c has_tangents, @c skinned, @c instanced, @c wireframe,
         // @c no_fog), so instances that differ in those alone cast with
         // one caster.
-        static uint32_t shadow_caster_keywords(uint32_t keywords) noexcept;
+        static uint64_t shadow_caster_keywords(uint64_t keywords) noexcept;
 
         // The template's shadow caster for @p keywords: its path, and the
         // defines of the template's declarations and of the keywords
@@ -401,7 +401,7 @@ namespace rendering_engine
         // the instance's own group, never the record table, so it is not
         // compiled with @c AE_MATERIAL_BY_INDEX. Empty (no path) for a
         // template without one.
-        gpu::shader_variant shadow_caster_variant(uint32_t keywords) const;
+        gpu::shader_variant shadow_caster_variant(uint64_t keywords) const;
 
         // Builds the pipeline of every key @ref material_template_descriptor::prewarm
         // names, at the default params, plus the one with no keyword: the
@@ -466,30 +466,30 @@ namespace rendering_engine
         };
 
         // Compile (or fetch) the stage pair for @p keywords.
-        const shader_set& shaders_for(uint32_t keywords);
+        const shader_set& shaders_for(uint64_t keywords);
 
         // The vertex layouts a variant with @p keywords binds: the
         // descriptor's, with the tangent attribute dropped when
         // @c has_tangents is off and the skin attributes appended when
         // the variant skins.
-        std::vector<gpu::vertex_buffer_layout> vertex_layouts_for(uint32_t keywords) const;
+        std::vector<gpu::vertex_buffer_layout> vertex_layouts_for(uint64_t keywords) const;
 
-        bool reads_tangents(uint32_t keywords) const;
+        bool reads_tangents(uint64_t keywords) const;
 
         // The defines a variant with @p keywords compiles @p base with: the
         // engine keywords', the declared resources' and the template's own
         // keywords', and @c AE_MATERIAL_BY_INDEX while the template draws
         // by index.
-        gpu::shader_defines variant_defines(uint32_t keywords, const gpu::shader_defines& base) const;
+        gpu::shader_defines variant_defines(uint64_t keywords, const gpu::shader_defines& base) const;
 
         // @ref variant_defines without @c AE_MATERIAL_BY_INDEX.
-        gpu::shader_defines keyword_and_declaration_defines(uint32_t keywords, const gpu::shader_defines& base) const;
+        gpu::shader_defines keyword_and_declaration_defines(uint64_t keywords, const gpu::shader_defines& base) const;
 
         gpu::device* m_device{nullptr};
         material_template_descriptor m_descriptor;
 
         material_parameter_layout m_parameter_layout;
-        std::vector<uint32_t> m_texture_keyword_masks;
+        std::vector<uint64_t> m_texture_keyword_masks;
         gpu::shader_defines m_declaration_defines;
 
         gpu::bind_group_layout m_per_draw_layout{};
@@ -504,7 +504,7 @@ namespace rendering_engine
         uint32_t m_record_capacity{0};
         gpu::bind_group m_record_group{};
 
-        std::unordered_map<uint32_t, shader_set> m_shaders;
+        std::unordered_map<uint64_t, shader_set> m_shaders;
         std::unordered_map<uint64_t, gpu::pipeline> m_pipelines;
         std::vector<material*> m_instances;
         gpu::texture m_shading_tables{};

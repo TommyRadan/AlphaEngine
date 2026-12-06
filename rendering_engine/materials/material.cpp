@@ -20,7 +20,7 @@
 
 namespace rendering_engine
 {
-    material::material(std::shared_ptr<material_template> tmpl, const material_params& params, uint32_t keywords)
+    material::material(std::shared_ptr<material_template> tmpl, const material_params& params, uint64_t keywords)
         : m_template(std::move(tmpl)), m_params(params), m_keywords(keywords)
     {
         rebind_variant();
@@ -191,7 +191,7 @@ namespace rendering_engine
 
     bool material::set_keyword(std::string_view name, bool enabled)
     {
-        const std::optional<uint32_t> bit = m_template->keyword_mask(name);
+        const std::optional<uint64_t> bit = m_template->keyword_mask(name);
         if (!bit.has_value())
         {
             return false;
@@ -202,7 +202,7 @@ namespace rendering_engine
 
     bool material::has_keyword(std::string_view name) const
     {
-        const std::optional<uint32_t> bit = m_template->keyword_mask(name);
+        const std::optional<uint64_t> bit = m_template->keyword_mask(name);
         return bit.has_value() && (m_key.keywords & *bit) != 0;
     }
 
@@ -260,7 +260,7 @@ namespace rendering_engine
         {
             return false;
         }
-        const uint32_t keyword = m_template->texture_keyword_mask(index);
+        const uint64_t keyword = m_template->texture_keyword_mask(index);
         const bool bound = binding.texture.valid();
         m_texture_bindings[index] = std::move(binding);
         rebuild_declared_bind_group();
@@ -371,7 +371,7 @@ namespace rendering_engine
             m_parameter_buffer = device().create_buffer(descriptor);
             device().write_buffer(m_parameter_buffer, m_parameter_values.data(), m_parameter_values.size(), 0);
         }
-        uint32_t keywords = carry_template_keywords(
+        uint64_t keywords = carry_template_keywords(
             carried.keyword_set, carried.keywords, carried.texture_keywords, m_template->descriptor().keywords);
         const std::vector<material_texture_slot>& slots = m_template->texture_slots();
         const std::vector<std::size_t> sources = carry_material_textures(carried.textures, slots);
@@ -475,7 +475,7 @@ namespace rendering_engine
         return m_params;
     }
 
-    uint32_t material::keywords() const
+    uint64_t material::keywords() const
     {
         return m_keywords;
     }
@@ -612,11 +612,11 @@ namespace rendering_engine
 
     void material::set_keyword(material_keyword keyword, bool enabled)
     {
-        const uint32_t bit = keyword_bit(keyword);
+        const uint64_t bit = keyword_bit(keyword);
         set_keywords(enabled ? (m_keywords | bit) : (m_keywords & ~bit));
     }
 
-    void material::set_keywords(uint32_t keywords)
+    void material::set_keywords(uint64_t keywords)
     {
         if (keywords == m_keywords)
         {

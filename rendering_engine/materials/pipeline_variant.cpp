@@ -3,9 +3,11 @@
 
 #include <rendering_engine/materials/pipeline_variant.hpp>
 
+#include <rendering_engine/materials/material_parameters.hpp>
+
 namespace rendering_engine
 {
-    gpu::shader_defines keyword_defines(uint32_t mask, const gpu::shader_defines& base)
+    gpu::shader_defines keyword_defines(uint64_t mask, const gpu::shader_defines& base)
     {
         gpu::shader_defines defines = base;
         for (const material_keyword keyword : all_material_keywords)
@@ -20,25 +22,27 @@ namespace rendering_engine
 
     uint64_t pipeline_variant_key::pack() const
     {
-        // Bit layout: [0, 32) keywords, [32, 35) blending, [35, 37) cull,
-        // [37] front face, [38, 40) polygon, [40] depth test, [41] depth
-        // write, [42, 45) depth compare, [45] depth only. Every field fits
+        // Bit layout: [0, 48) keywords, [48, 51) blending, [51, 53) cull,
+        // [53] front face, [54, 56) polygon, [56] depth test, [57] depth
+        // write, [58, 61) depth compare, [61] depth only. Every field fits
         // its width with room to spare.
         static_assert(static_cast<uint64_t>(gpu::compare_function::always) < 8, "depth compare packs into 3 bits");
+        constexpr uint32_t keyword_bits = first_template_keyword_bit + max_template_keywords;
+        static_assert(keyword_bits == 48, "the engine's and a template's keywords fill the low 48 bits");
         uint64_t packed = keywords;
-        packed |= static_cast<uint64_t>(blending) << 32;
-        packed |= static_cast<uint64_t>(cull) << 35;
-        packed |= static_cast<uint64_t>(front) << 37;
-        packed |= static_cast<uint64_t>(polygon) << 38;
-        packed |= static_cast<uint64_t>(depth_test ? 1u : 0u) << 40;
-        packed |= static_cast<uint64_t>(depth_write ? 1u : 0u) << 41;
-        packed |= static_cast<uint64_t>(depth_compare) << 42;
-        packed |= static_cast<uint64_t>(depth_only ? 1u : 0u) << 45;
+        packed |= static_cast<uint64_t>(blending) << 48;
+        packed |= static_cast<uint64_t>(cull) << 51;
+        packed |= static_cast<uint64_t>(front) << 53;
+        packed |= static_cast<uint64_t>(polygon) << 54;
+        packed |= static_cast<uint64_t>(depth_test ? 1u : 0u) << 56;
+        packed |= static_cast<uint64_t>(depth_write ? 1u : 0u) << 57;
+        packed |= static_cast<uint64_t>(depth_compare) << 58;
+        packed |= static_cast<uint64_t>(depth_only ? 1u : 0u) << 61;
         return packed;
     }
 
     pipeline_variant_key
-    make_pipeline_variant_key(const material_params& params, uint32_t keywords, gpu::front_face front)
+    make_pipeline_variant_key(const material_params& params, uint64_t keywords, gpu::front_face front)
     {
         pipeline_variant_key key{};
         key.keywords = keywords;

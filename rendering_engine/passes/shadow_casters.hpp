@@ -165,7 +165,7 @@ namespace rendering_engine
             // The template's per-material layout and the caster keywords
             // the pipeline was built for.
             gpu::bind_group_layout material_layout{};
-            uint32_t keywords{0};
+            uint64_t keywords{0};
 
             gpu::shader_module vertex_shader{};
             gpu::shader_module fragment_shader{};

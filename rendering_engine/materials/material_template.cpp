@@ -395,12 +395,12 @@ namespace rendering_engine
         return m_per_draw_layout;
     }
 
-    bool material_template::skins(uint32_t keywords) const
+    bool material_template::skins(uint64_t keywords) const
     {
         return (keywords & keyword_bit(material_keyword::skinned)) != 0 && !m_descriptor.skin_attributes.empty();
     }
 
-    bool material_template::instances(uint32_t keywords) const
+    bool material_template::instances(uint64_t keywords) const
     {
         return (keywords & keyword_bit(material_keyword::instanced)) != 0 &&
                !m_descriptor.instance_layout.attributes.empty();
@@ -431,7 +431,7 @@ namespace rendering_engine
         return per_draw_slot() + 1u;
     }
 
-    assets::vertex_format material_template::required_vertex_format(uint32_t keywords) const
+    assets::vertex_format material_template::required_vertex_format(uint64_t keywords) const
     {
         // A skinned record carries the tangent whether or not the variant
         // reads it, so the skin format stands for both.
@@ -443,7 +443,7 @@ namespace rendering_engine
                                         : m_descriptor.vertex_format_without_tangents;
     }
 
-    uint32_t material_template::min_vertex_stride(uint32_t keywords) const
+    uint32_t material_template::min_vertex_stride(uint64_t keywords) const
     {
         const std::vector<gpu::vertex_buffer_layout> layouts = vertex_layouts_for(keywords);
         return layouts.empty() ? 0u : layout_extent(layouts.front());
@@ -464,7 +464,7 @@ namespace rendering_engine
         return !m_descriptor.parameters.empty() || !m_descriptor.textures.empty();
     }
 
-    std::optional<uint32_t> material_template::keyword_mask(std::string_view name) const
+    std::optional<uint64_t> material_template::keyword_mask(std::string_view name) const
     {
         for (const material_keyword keyword : all_material_keywords)
         {
@@ -483,7 +483,7 @@ namespace rendering_engine
         return std::nullopt;
     }
 
-    uint32_t material_template::texture_keyword_mask(std::size_t index) const
+    uint64_t material_template::texture_keyword_mask(std::size_t index) const
     {
         return index < m_texture_keyword_masks.size() ? m_texture_keyword_masks[index] : 0u;
     }
@@ -493,7 +493,7 @@ namespace rendering_engine
         (void)pipeline(make_pipeline_variant_key(m_descriptor.default_params, 0));
         for (const std::vector<std::string>& set : m_descriptor.prewarm)
         {
-            uint32_t keywords = 0;
+            uint64_t keywords = 0;
             for (const std::string& name : set)
             {
                 keywords |= keyword_mask(name).value_or(0u);
@@ -502,15 +502,15 @@ namespace rendering_engine
         }
     }
 
-    uint32_t material_template::shadow_caster_keywords(uint32_t keywords) noexcept
+    uint64_t material_template::shadow_caster_keywords(uint64_t keywords) noexcept
     {
-        constexpr uint32_t dropped = keyword_bit(material_keyword::has_tangents) |
+        constexpr uint64_t dropped = keyword_bit(material_keyword::has_tangents) |
                                      keyword_bit(material_keyword::skinned) | keyword_bit(material_keyword::instanced) |
                                      keyword_bit(material_keyword::wireframe) | keyword_bit(material_keyword::no_fog);
         return keywords & ~dropped;
     }
 
-    gpu::shader_variant material_template::shadow_caster_variant(uint32_t keywords) const
+    gpu::shader_variant material_template::shadow_caster_variant(uint64_t keywords) const
     {
         if (!has_shadow_caster())
         {
@@ -521,7 +521,7 @@ namespace rendering_engine
         return caster;
     }
 
-    gpu::shader_defines material_template::keyword_and_declaration_defines(uint32_t keywords,
+    gpu::shader_defines material_template::keyword_and_declaration_defines(uint64_t keywords,
                                                                            const gpu::shader_defines& base) const
     {
         gpu::shader_defines defines = keyword_defines(keywords, base);
@@ -536,7 +536,7 @@ namespace rendering_engine
         return defines;
     }
 
-    gpu::shader_defines material_template::variant_defines(uint32_t keywords, const gpu::shader_defines& base) const
+    gpu::shader_defines material_template::variant_defines(uint64_t keywords, const gpu::shader_defines& base) const
     {
         gpu::shader_defines defines = keyword_and_declaration_defines(keywords, base);
         if (draws_by_index())
@@ -641,7 +641,7 @@ namespace rendering_engine
         m_instances.erase(std::remove(m_instances.begin(), m_instances.end(), instance), m_instances.end());
     }
 
-    const material_template::shader_set& material_template::shaders_for(uint32_t keywords)
+    const material_template::shader_set& material_template::shaders_for(uint64_t keywords)
     {
         // Only the keyword bits reach the preprocessor, so two keys that
         // differ in fixed-function state alone share one compile.
@@ -666,7 +666,7 @@ namespace rendering_engine
         return m_shaders.emplace(keywords, shaders).first->second;
     }
 
-    std::vector<gpu::vertex_buffer_layout> material_template::vertex_layouts_for(uint32_t keywords) const
+    std::vector<gpu::vertex_buffer_layout> material_template::vertex_layouts_for(uint64_t keywords) const
     {
         std::vector<gpu::vertex_buffer_layout> layouts = m_descriptor.vertex_layouts;
         if (layouts.empty())
@@ -701,7 +701,7 @@ namespace rendering_engine
         return layouts;
     }
 
-    bool material_template::reads_tangents(uint32_t keywords) const
+    bool material_template::reads_tangents(uint64_t keywords) const
     {
         // A template without a tangent channel reads its full layout
         // regardless of the keyword; one with a channel reads it only
