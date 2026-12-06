@@ -45,6 +45,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -207,4 +208,39 @@ namespace rendering_engine
     ALPHA_API gpu::shader_defines material_declaration_defines(const material_parameter_layout& layout,
                                                                const std::vector<material_texture_slot>& textures,
                                                                uint32_t material_set);
+
+    /**
+     * @brief The parameter block an instance holding @p values under the
+     *        layout @p from takes under the layout @p to, when its template's
+     *        declarations change (@c material_template::redeclare): each
+     *        parameter of @p to that @p from declares with the same type keeps
+     *        the instance's value, unless that value is @p from's default, in
+     *        which case it takes @p to's, so an instance that kept a default
+     *        follows it; every other parameter takes its default.
+     */
+    ALPHA_API std::vector<std::byte> carry_material_parameters(const material_parameter_layout& from,
+                                                               std::span<const std::byte> values,
+                                                               const material_parameter_layout& to);
+
+    /**
+     * @brief For each texture slot of @p to, the index of the slot of @p from
+     *        whose binding it keeps when its template's declarations change:
+     *        the slot of the same name and dimension, else @p from's size (the
+     *        slot starts empty).
+     */
+    ALPHA_API std::vector<std::size_t> carry_material_textures(const std::vector<material_texture_slot>& from,
+                                                               const std::vector<material_texture_slot>& to);
+
+    /**
+     * @brief The keyword set an instance with @p keywords under a template
+     *        whose own keywords are @p from takes under one whose own keywords
+     *        are @p to: the engine keywords it set (the low bits) but
+     *        @p texture_keywords, the bits its texture slots set, which it sets
+     *        again for the slots it keeps bound; and each of its own keywords
+     *        that @p to declares, at its new bit.
+     */
+    ALPHA_API uint32_t carry_template_keywords(uint32_t keywords,
+                                               const std::vector<std::string>& from,
+                                               uint32_t texture_keywords,
+                                               const std::vector<std::string>& to);
 } // namespace rendering_engine

@@ -18,11 +18,13 @@
  *   intensity, shadow casting, range, attenuation and cone angles. The light
  *   is placed by its node, so it has no position or direction of its own.
  * - @c "mesh": the mesh as an asset reference (runtime/scene_assets.hpp)
- *   and the material as an object — @c "standard", @c "phong" or
- *   @c "basic", each a description of the material's settings that a load
- *   turns into an instance, shared with every live mesh whose material was
- *   built from an identical description. Both are held as the shared mesh
- *   and material, which a clone shares.
+ *   and the material as an object — @c "standard", @c "phong",
+ *   @c "basic" or @c "graph" (an instance of a material graph's template,
+ *   runtime::graph_material_description), each a description of the
+ *   material's settings that a load turns into an instance, shared with
+ *   every live mesh whose material was built from an identical
+ *   description. Both are held as the shared mesh and material, which a
+ *   clone shares.
  * - @c "renderable" and @c "ui_element": registered so they have names,
  *   but what they hold (a mesh source or a UI element built in code) has
  *   no data form yet, so a populated one is saved as a placeholder and left
@@ -78,9 +80,11 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 #include <alpha/config.hpp>
+#include <assets/material_graph.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/log.hpp>
@@ -109,6 +113,7 @@
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -134,6 +139,7 @@ namespace
     namespace math = core::math;
     using runtime::camera_component;
     using runtime::decal_component;
+    using runtime::graph_material_description;
     using runtime::light_component;
     using runtime::mesh_component;
     using runtime::standard_material_description;
@@ -503,6 +509,10 @@ namespace
         {
             return material_type("standard")->snapshot(description);
         }
+        if (const graph_material_description* description = runtime::find_graph_material_description(*material))
+        {
+            return material_type("graph")->snapshot(description);
+        }
         if (template_name == "standard")
         {
             // Only the shared params and the keywords' vertex-layout flags
@@ -586,6 +596,16 @@ namespace
                 return nullptr;
             }
             return runtime::acquire_standard_material(*services->renderer, description, services->assets);
+        }
+        if (value.type == "graph")
+        {
+            graph_material_description description;
+            if (!material_type("graph")->apply(&description, value, services))
+            {
+                return nullptr;
+            }
+            return runtime::acquire_graph_material(
+                *services->renderer, description, services->assets, services->asset_database);
         }
         rendering_engine::material_library& materials = services->renderer->materials();
         if (value.type == "phong")
@@ -704,6 +724,7 @@ namespace
         }
         const rendering_engine::material* material = component.material();
         if (material != nullptr && runtime::find_material_description(*material) == nullptr &&
+            runtime::find_graph_material_description(*material) == nullptr &&
             material_type(material->get_template().name()) == nullptr)
         {
             return "its " + material->get_template().name() + " material has no registered description";
@@ -727,27 +748,35 @@ namespace
         return {};
     }
 
-    void register_material_types(runtime::type_registry& registry)
+    // The render-state fields of a description whose material_params are its
+    // params, in the order a file writes them: transparent, opacity when
+    // @p with_opacity, double_sided, blending, wireframe, depth_test,
+    // depth_write and fog.
+    template<typename Description>
+    runtime::type_builder<Description>& render_state_fields(runtime::type_builder<Description>& builder,
+                                                            bool with_opacity)
     {
-        using description = standard_material_description;
         using rendering_engine::blend_mode;
-        registry.register_object<description>("standard")
-            .field(
-                "transparent",
-                [](const description& d) { return d.params.transparent; },
-                [](description& d, bool value) { d.params.transparent = value; })
-            .field(
+        builder.field(
+            "transparent",
+            [](const Description& d) { return d.params.transparent; },
+            [](Description& d, bool value) { d.params.transparent = value; });
+        if (with_opacity)
+        {
+            builder.field(
                 "opacity",
-                [](const description& d) { return d.params.opacity; },
-                [](description& d, float value) { d.params.opacity = value; })
+                [](const Description& d) { return d.params.opacity; },
+                [](Description& d, float value) { d.params.opacity = value; });
+        }
+        return builder
             .field(
                 "double_sided",
-                [](const description& d) { return d.params.double_sided; },
-                [](description& d, bool value) { d.params.double_sided = value; })
+                [](const Description& d) { return d.params.double_sided; },
+                [](Description& d, bool value) { d.params.double_sided = value; })
             .field(
                 "blending",
-                [](const description& d) { return d.params.blending; },
-                [](description& d, blend_mode value)
+                [](const Description& d) { return d.params.blending; },
+                [](Description& d, blend_mode value)
                 {
                     if (value > blend_mode::multiply)
                     {
@@ -763,20 +792,203 @@ namespace
                           {"multiply", static_cast<int64_t>(blend_mode::multiply)}})
             .field(
                 "wireframe",
-                [](const description& d) { return d.params.wireframe; },
-                [](description& d, bool value) { d.params.wireframe = value; })
+                [](const Description& d) { return d.params.wireframe; },
+                [](Description& d, bool value) { d.params.wireframe = value; })
             .field(
                 "depth_test",
-                [](const description& d) { return d.params.depth_test; },
-                [](description& d, bool value) { d.params.depth_test = value; })
+                [](const Description& d) { return d.params.depth_test; },
+                [](Description& d, bool value) { d.params.depth_test = value; })
             .field(
                 "depth_write",
-                [](const description& d) { return d.params.depth_write; },
-                [](description& d, bool value) { d.params.depth_write = value; })
+                [](const Description& d) { return d.params.depth_write; },
+                [](Description& d, bool value) { d.params.depth_write = value; })
             .field(
                 "fog",
-                [](const description& d) { return d.params.fog; },
-                [](description& d, bool value) { d.params.fog = value; })
+                [](const Description& d) { return d.params.fog; },
+                [](Description& d, bool value) { d.params.fog = value; });
+    }
+
+    // The kind of a graph parameter of @p components components.
+    runtime::field_kind parameter_kind(unsigned int components)
+    {
+        switch (components)
+        {
+        case 1:
+            return runtime::field_kind::number;
+        case 2:
+            return runtime::field_kind::vec2;
+        case 3:
+            return runtime::field_kind::vec3;
+        default:
+            return runtime::field_kind::vec4;
+        }
+    }
+
+    // A field of the graph parameter @p parameter, read and written in its
+    // leading components.
+    runtime::field_info parameter_field(const assets::material_graph_parameter& parameter)
+    {
+        runtime::field_info field;
+        field.name = parameter.name;
+        field.kind = parameter_kind(parameter.components);
+        const std::string name = parameter.name;
+        const math::vec4 fallback{parameter.default_value[0],
+                                  parameter.default_value[1],
+                                  parameter.default_value[2],
+                                  parameter.default_value[3]};
+        field.get = [name, fallback, kind = field.kind](const void* object) -> runtime::field_value
+        {
+            const auto& d = *static_cast<const graph_material_description*>(object);
+            const auto found = d.parameters.find(name);
+            const math::vec4 value = found != d.parameters.end() ? found->second : fallback;
+            switch (kind)
+            {
+            case runtime::field_kind::number:
+                return runtime::field_value{value.x};
+            case runtime::field_kind::vec2:
+                return runtime::field_value{math::vec2{value.x, value.y}};
+            case runtime::field_kind::vec3:
+                return runtime::field_value{math::vec3{value.x, value.y, value.z}};
+            default:
+                return runtime::field_value{value};
+            }
+        };
+        field.set =
+            [name, kind = field.kind](void* object, const runtime::field_value& value, const runtime::engine_services*)
+        {
+            math::vec4 stored{0.0f, 0.0f, 0.0f, 0.0f};
+            if (const float* number = std::get_if<float>(&value);
+                number != nullptr && kind == runtime::field_kind::number)
+            {
+                stored.x = *number;
+            }
+            else if (const auto* pair = std::get_if<math::vec2>(&value);
+                     pair != nullptr && kind == runtime::field_kind::vec2)
+            {
+                stored = math::vec4{pair->x, pair->y, 0.0f, 0.0f};
+            }
+            else if (const auto* triple = std::get_if<math::vec3>(&value);
+                     triple != nullptr && kind == runtime::field_kind::vec3)
+            {
+                stored = math::vec4{triple->x, triple->y, triple->z, 0.0f};
+            }
+            else if (const auto* quad = std::get_if<math::vec4>(&value);
+                     quad != nullptr && kind == runtime::field_kind::vec4)
+            {
+                stored = *quad;
+            }
+            else
+            {
+                return false;
+            }
+            static_cast<graph_material_description*>(object)->parameters[name] = stored;
+            return true;
+        };
+        return field;
+    }
+
+    // A field of the graph's 2D texture slot @p name, naming its texture's VFS path ("" for none).
+    runtime::field_info texture_field(const std::string& name)
+    {
+        runtime::field_info field;
+        field.name = name;
+        field.kind = runtime::field_kind::asset_ref;
+        field.asset_type = "texture";
+        field.get = [name](const void* object) -> runtime::field_value
+        {
+            const auto& d = *static_cast<const graph_material_description*>(object);
+            const auto found = d.textures.find(name);
+            return runtime::field_value{found != d.textures.end() ? found->second : std::string{}};
+        };
+        field.set = [name](void* object, const runtime::field_value& value, const runtime::engine_services*)
+        {
+            const std::string* path = std::get_if<std::string>(&value);
+            if (path == nullptr)
+            {
+                return false;
+            }
+            auto& d = *static_cast<graph_material_description*>(object);
+            if (path->empty())
+            {
+                d.textures.erase(name);
+            }
+            else
+            {
+                d.textures[name] = *path;
+            }
+            return true;
+        };
+        return field;
+    }
+
+    // A field of the graph's own keyword @p name, off unless set.
+    runtime::field_info keyword_field(const std::string& name)
+    {
+        runtime::field_info field;
+        field.name = name;
+        field.kind = runtime::field_kind::boolean;
+        field.get = [name](const void* object) -> runtime::field_value
+        {
+            const auto& d = *static_cast<const graph_material_description*>(object);
+            const auto found = d.keywords.find(name);
+            return runtime::field_value{found != d.keywords.end() && found->second};
+        };
+        field.set = [name](void* object, const runtime::field_value& value, const runtime::engine_services*)
+        {
+            const bool* enabled = std::get_if<bool>(&value);
+            if (enabled == nullptr)
+            {
+                return false;
+            }
+            static_cast<graph_material_description*>(object)->keywords[name] = *enabled;
+            return true;
+        };
+        return field;
+    }
+
+    // The fields of the declarations of @p description's graph: its
+    // parameters, its 2D texture slots and its own keywords, less the
+    // environment's, which the renderer binds.
+    std::vector<runtime::field_info> graph_declaration_fields(const graph_material_description& description)
+    {
+        namespace environment = assets::material_graph_environment;
+        std::vector<runtime::field_info> fields;
+        if (description.declarations == nullptr)
+        {
+            return fields;
+        }
+        const assets::material_graph_shader& declarations = *description.declarations;
+        for (const assets::material_graph_parameter& parameter : declarations.parameters)
+        {
+            if (parameter.name != environment::parameter)
+            {
+                fields.push_back(parameter_field(parameter));
+            }
+        }
+        for (const assets::material_graph_texture& slot : declarations.textures)
+        {
+            if (!slot.cube && slot.name != environment::irradiance && slot.name != environment::prefiltered &&
+                slot.name != environment::brdf_table)
+            {
+                fields.push_back(texture_field(slot.name));
+            }
+        }
+        const auto& engine = assets::material_graph_engine_keywords;
+        for (const std::string& keyword : declarations.keywords)
+        {
+            if (std::find(engine.begin(), engine.end(), keyword) == engine.end())
+            {
+                fields.push_back(keyword_field(keyword));
+            }
+        }
+        return fields;
+    }
+
+    void register_material_types(runtime::type_registry& registry)
+    {
+        using description = standard_material_description;
+        auto standard = registry.register_object<description>("standard");
+        render_state_fields(standard, /*with_opacity=*/true)
             .field("base_color", &description::base_color)
             .color()
             .field("metalness", &description::metalness)
@@ -810,6 +1022,18 @@ namespace
             .color()
             .field("shininess", &phong_description::shininess);
         registry.register_object<basic_description>("basic").field("color", &basic_description::color).color();
+
+        auto graph = registry.register_object<graph_material_description>("graph");
+        graph
+            .field(
+                "graph",
+                [](const graph_material_description& d) { return d.graph; },
+                [](graph_material_description& d, const std::string& reference)
+                { return runtime::set_material_graph(d, reference); })
+            .asset("material_graph")
+            .field("alpha_test", &graph_material_description::alpha_test)
+            .field("tangents", &graph_material_description::tangents);
+        render_state_fields(graph, /*with_opacity=*/false).instance_fields(graph_declaration_fields);
     }
 
     void register_camera(runtime::type_registry& registry)
@@ -915,6 +1139,39 @@ namespace
                     return capture;
                 })
             .asset("reflection_capture");
+    }
+
+    void register_irradiance_volume(runtime::type_registry& registry)
+    {
+        using volume = runtime::irradiance_volume_component;
+        registry.register_component<volume>("irradiance_volume")
+            .field(
+                "size",
+                [](const volume& c) { return c.size(); },
+                [](volume& c, const math::vec3& value) { c.set_size(value); })
+            .field("spacing", &volume::spacing, &volume::set_spacing)
+            .field(
+                "baked",
+                &volume::baked,
+                &volume::set_baked,
+                [](const std::shared_ptr<const runtime::irradiance_volume_asset>& baked)
+                { return baked != nullptr ? runtime::file_reference(baked->path) : std::string{}; },
+                [](const std::string& reference, const runtime::engine_services* services)
+                    -> std::optional<std::shared_ptr<const runtime::irradiance_volume_asset>>
+                {
+                    if (reference.empty())
+                    {
+                        return std::shared_ptr<const runtime::irradiance_volume_asset>{};
+                    }
+                    std::shared_ptr<const runtime::irradiance_volume_asset> baked =
+                        runtime::load_irradiance_volume(reference, services);
+                    if (baked == nullptr)
+                    {
+                        return std::nullopt;
+                    }
+                    return baked;
+                })
+            .asset("irradiance_volume");
     }
 
     void register_light(runtime::type_registry& registry)
@@ -1795,6 +2052,7 @@ void runtime::register_component_types(type_registry& registry)
     register_camera(registry);
     register_light(registry);
     register_reflection_probe(registry);
+    register_irradiance_volume(registry);
     register_decal(registry);
     register_mesh(registry);
     register_behavior_tree(registry);

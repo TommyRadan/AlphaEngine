@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -36,8 +37,11 @@ namespace rendering_engine
      * It declares the graph's parameters, texture slots and the keywords of
      * its own (an engine keyword the graph names, such as a slot's
      * @c USE_ALBEDO_MAP, is the engine's); its instances are plain
-     * @ref material s that start with the @c HAS_TANGENTS keyword set, the
-     * set its pre-warm list compiles.
+     * @ref material s that start with the @c HAS_TANGENTS keyword set and,
+     * for an alpha-tested graph (@c alpha_test), @c ALPHA_TEST, the set its
+     * pre-warm list compiles. Its shadow caster
+     * (@ref material_template_descriptor::shadow_caster) is the same source
+     * compiled with @c AE_SHADOW_CASTER.
      */
     ALPHA_API material_template_descriptor material_graph_template(const assets::material_graph_shader& shader,
                                                                    std::string_view shader_path,
@@ -69,18 +73,21 @@ namespace rendering_engine
 
     /**
      * @brief The source to serve for the material graph at @p graph_path,
-     *        edited to @p text, whose template @p template_name registered
-     *        from @p registered: the edit's source when it declares the same
-     *        (@ref same_material_graph_declarations), which @p registered
-     *        then holds; else the source @p registered holds, with a warning
-     *        that the edit applies once the template registers again, after
-     *        a restart. The material library's generator of a registered
+     *        edited to @p text, whose template registered from @p registered:
+     *        the edit's source when it declares the same
+     *        (@ref same_material_graph_declarations), which @p registered then
+     *        holds, with @p pending emptied; else the source @p registered
+     *        holds, which the template's shaders still compile against, with
+     *        the edit in @p pending, for the material library to redeclare the
+     *        template with (@c material_template::redeclare) before the next
+     *        frame records. The material library's generator of a registered
      *        graph's shader, which a hot reload compiles.
      * @throws std::runtime_error naming @p graph_path and the reason when the
-     *         edit does not generate.
+     *         edit does not generate; @p registered and @p pending are left as
+     *         they were.
      */
     ALPHA_API std::string reload_material_graph_source(std::string_view graph_path,
                                                        std::string_view text,
-                                                       std::string_view template_name,
-                                                       assets::material_graph_shader& registered);
+                                                       assets::material_graph_shader& registered,
+                                                       std::optional<assets::material_graph_shader>& pending);
 } // namespace rendering_engine

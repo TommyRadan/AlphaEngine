@@ -3,13 +3,17 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
 #include <vector>
 
+#include <assets/irradiance_volume.hpp>
 #include <assets/lightmap.hpp>
+#include <core/math/mat4.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/lighting/baked_lighting.hpp>
@@ -131,4 +135,40 @@ TEST_CASE("baked lighting: a lightmap keeps its page while named, and a freed pa
 
     table.assign({});
     CHECK(table.depth() == 0);
+}
+
+TEST_CASE("baked lighting: a volume's record takes world points into its box, its scale left out")
+{
+    assets::irradiance_volume volume;
+    volume.counts = {5, 3, 2};
+    volume.size = core::math::vec3{4.0f, 1.0f, 2.0f};
+    assets::half_float_level level;
+    level.size = assets::irradiance_atlas_tiles_across(30) * assets::irradiance_probe_tile;
+    level.texels.assign(static_cast<std::size_t>(level.size) * level.size * 4, 0);
+    volume.atlas.levels.push_back(level);
+
+    const core::math::mat4 world = core::math::translate(core::math::vec3{3.0f, 0.0f, 0.0f}) *
+                                   core::math::rotate(1.5707964f, core::math::vec3{0.0f, 1.0f, 0.0f}) *
+                                   core::math::scale(core::math::vec3{2.0f});
+    const std::array<float, rendering_engine::irradiance_volume_record_floats> record =
+        rendering_engine::pack_irradiance_volume(world, volume, 3);
+
+    // Local +x is world -z after the quarter turn about y; a unit along it
+    // from the centre stays a unit (no scale).
+    const core::math::vec3 point{3.0f, 0.0f, -1.0f};
+    const auto row = [&](std::size_t r)
+    { return record[r * 4] * point.x + record[r * 4 + 1] * point.y + record[r * 4 + 2] * point.z + record[r * 4 + 3]; };
+    CHECK(row(0) == doctest::Approx(1.0f).epsilon(1e-4));
+    CHECK(row(1) == doctest::Approx(0.0f).scale(1.0f));
+    CHECK(row(2) == doctest::Approx(0.0f).scale(1.0f));
+
+    CHECK(std::bit_cast<std::uint32_t>(record[12]) == 5u);
+    CHECK(std::bit_cast<std::uint32_t>(record[13]) == 3u);
+    CHECK(std::bit_cast<std::uint32_t>(record[14]) == 2u);
+    CHECK(std::bit_cast<std::uint32_t>(record[15]) == 3u);
+    CHECK(std::bit_cast<std::uint32_t>(record[16]) == volume.tiles_across());
+    CHECK(record[17] == 4.0f);
+    CHECK(record[19] == 2.0f);
+    // The smallest spacing is y's: 1 over 2 cells.
+    CHECK(record[20] == doctest::Approx(0.1f));
 }

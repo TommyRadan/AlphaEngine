@@ -16,10 +16,19 @@
 // float4 parameter environment (x set while one is bound, y the intensity
 // of its ambient) and the texture slots environment_irradiance,
 // environment_prefiltered and environment_brdf.
+//
+// Compiled with AE_SHADOW_CASTER, the same source makes the graph's shadow
+// caster: include/material_graph_caster.hlsli stands in for the lit vertex
+// stage and lighting, and the stages place the caster in the light's view
+// and discard where the graph's opacity falls below its cutoff.
 #ifndef AE_MATERIAL_GRAPH_HLSLI
 #define AE_MATERIAL_GRAPH_HLSLI
 
 #include "include/per_material.hlsli"
+
+#ifdef AE_SHADOW_CASTER
+#include "include/material_graph_caster.hlsli"
+#else
 #include "include/lit_vertex.hlsli"
 
 #define irradianceMap material_texture_cube(environment_irradiance)
@@ -30,6 +39,7 @@
 #define brdfLut_sampler material_sampler(environment_brdf)
 
 #include "include/lit_shading.hlsli"
+#endif
 
 // The surface a graph's outputs write.
 struct graph_surface
@@ -44,6 +54,9 @@ struct graph_surface
     float3 emissive;
     // Ambient occlusion: 0 hides the environment, 1 leaves it.
     float occlusion;
+    // The opacity below which an alpha-tested variant (ALPHA_TEST) cuts the
+    // fragment out.
+    float alpha_cutoff;
 };
 
 // The surface of a graph that drives none of its outputs.
@@ -57,17 +70,30 @@ graph_surface graph_default_surface(vertex_output input)
     surface.normal = normalize(input.worldNormal);
     surface.emissive = ((float3)(0.0));
     surface.occlusion = 1.0;
+    surface.alpha_cutoff = 0.5;
     return surface;
+}
+
+// Seconds since the start: the time node. The shadow caster reads the
+// clock from its light block, which the shadow passes fill from the frame's.
+float graph_time()
+{
+#ifdef AE_SHADOW_CASTER
+    return u_light.time.x;
+#else
+    return u_frame.time.x;
+#endif
 }
 
 // The world normal the tangent-space normal tangentNormal (in [-1, 1])
 // stands for: the normal_map node. A variant without tangents
 // (HAS_TANGENTS) has no frame to turn it by, and keeps the unit
-// interpolated normal, as the standard material does.
+// interpolated normal, as the standard material does; so does the shadow
+// caster, which has no tangent frame.
 float3 graph_normal_map(vertex_output input, float3 tangentNormal)
 {
     float3 N = normalize(input.worldNormal);
-#ifdef HAS_TANGENTS
+#if defined(HAS_TANGENTS) && !defined(AE_SHADOW_CASTER)
     N = perturb_normal(N, input.worldTangent, tangentNormal);
 #endif
     return N;
@@ -76,7 +102,7 @@ float3 graph_normal_map(vertex_output input, float3 tangentNormal)
 // An instanced draw's tint (INSTANCED), else white: the instance_tint node.
 float4 graph_instance_tint(vertex_output input)
 {
-#ifdef INSTANCED
+#if defined(INSTANCED) && !defined(AE_SHADOW_CASTER)
     return input.tint;
 #else
     return ((float4)(1.0));

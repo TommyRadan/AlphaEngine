@@ -333,10 +333,10 @@ namespace rendering_engine
         // depth the lit materials sample.
         m_vertex_shader = gpu::create_library_shader_module(gpu, "passes/shadow.hlsl", gpu::shader_stage::vertex);
 
-        // Light-frame layout (slot 0): the view-projection block. Each
-        // cascade uploads its own matrix every frame, and one bind group
-        // over the device's upload buffer serves them all, bound with the
-        // cascade's offset.
+        // Light-frame layout (slot 0): the light block
+        // (shadow_light_block). Each cascade uploads its own every frame,
+        // and one bind group over the device's upload buffer serves them
+        // all, bound with the cascade's offset.
         gpu::bind_group_layout_entry light_entry{light_frame_binding, gpu::binding_kind::uniform_buffer};
         light_entry.has_dynamic_offset = true;
         gpu::bind_group_layout_descriptor light_layout{};
@@ -351,7 +351,7 @@ namespace rendering_engine
         light_slot.binding = light_frame_binding;
         light_slot.kind = gpu::binding_kind::uniform_buffer;
         light_slot.buffer_value = gpu.upload_buffer();
-        light_slot.size = sizeof(math::mat4);
+        light_slot.size = sizeof(shadow_light_block);
         light_bind_group_descriptor.entries.push_back(light_slot);
         m_light_bind_group = gpu.create_bind_group(light_bind_group_descriptor);
 
@@ -632,8 +632,8 @@ namespace rendering_engine
                 const cascade_box& box = boxes[cascade];
                 m_light_view_projections[cascade] = box_view_projection(box, light_rotation);
                 m_depth_biases[cascade] = m_bias * (caster_depth_scale + 1.0f) * box.radius / (box.reach + box.radius);
-                m_light_offsets[cascade] =
-                    gpu::upload(gpu, m_light_view_projections[cascade].data(), sizeof(math::mat4)).dynamic_offset();
+                const shadow_light_block block = make_shadow_light_block(m_light_view_projections[cascade], ctx);
+                m_light_offsets[cascade] = gpu::upload(gpu, &block, sizeof(block)).dynamic_offset();
             }
 
             // One culling view per active cascade: the casters that reach
