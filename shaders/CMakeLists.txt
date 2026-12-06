@@ -122,15 +122,25 @@ foreach(shader IN LISTS ALPHAENGINE_SHADER_SOURCES)
     list(APPEND shader_files ${CMAKE_CURRENT_SOURCE_DIR}/${shader})
 endforeach()
 
+# The lists go to the script in a file, not on its command line: with
+# every path absolute they pass the 8191 characters cmd.exe takes on
+# Windows once the engine sits a few directories deep. file(CONFIGURE)
+# writes the file only when its text changes, so an unchanged list keeps
+# the registry up to date.
+set(ALPHAENGINE_SHADER_LIST ${ALPHAENGINE_SHADER_GENERATED_DIR}/shader_list.cmake)
+file(CONFIGURE OUTPUT ${ALPHAENGINE_SHADER_LIST}
+    CONTENT "set(SHADER_KEYS \"@shader_keys@\")\nset(SHADER_FILES \"@shader_files@\")\n"
+    @ONLY)
+
 add_custom_command(
     OUTPUT ${ALPHAENGINE_SHADER_REGISTRY_SOURCE}
     COMMAND ${CMAKE_COMMAND}
-        "-DSHADER_KEYS=${shader_keys}"
-        "-DSHADER_FILES=${shader_files}"
+        -DSHADER_LIST=${ALPHAENGINE_SHADER_LIST}
         -DOUTPUT=${ALPHAENGINE_SHADER_REGISTRY_SOURCE}
         -P ${PROJECT_SOURCE_DIR}/cmake/embed_shaders.cmake
     DEPENDS
         ${shader_files}
+        ${ALPHAENGINE_SHADER_LIST}
         ${PROJECT_SOURCE_DIR}/cmake/embed_shaders.cmake
     COMMENT "Embedding shaders/ into shader_registry.cpp"
     VERBATIM
