@@ -189,6 +189,9 @@ TEST_CASE("binding model: a texture's sampler binding sits past every slot numbe
 {
     CHECK(gpu::sampler_binding(0) == gpu::sampler_binding_offset);
     CHECK(gpu::sampler_binding(gpu::max_binding_number - 1) >= gpu::max_binding_number);
+    // Bindings 0 to 63 for the slots, 64 to 127 for their samplers.
+    CHECK(gpu::max_binding_number == 64);
+    CHECK(gpu::sampler_binding(gpu::max_binding_number - 1) == 127);
     CHECK(gpu::shader_bindings::sampler_offset == gpu::sampler_binding_offset);
     CHECK(gpu::shader_bindings::volumetric_fog_depth < gpu::max_binding_number);
 }
