@@ -109,6 +109,7 @@
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -915,6 +916,39 @@ namespace
                     return capture;
                 })
             .asset("reflection_capture");
+    }
+
+    void register_irradiance_volume(runtime::type_registry& registry)
+    {
+        using volume = runtime::irradiance_volume_component;
+        registry.register_component<volume>("irradiance_volume")
+            .field(
+                "size",
+                [](const volume& c) { return c.size(); },
+                [](volume& c, const math::vec3& value) { c.set_size(value); })
+            .field("spacing", &volume::spacing, &volume::set_spacing)
+            .field(
+                "baked",
+                &volume::baked,
+                &volume::set_baked,
+                [](const std::shared_ptr<const runtime::irradiance_volume_asset>& baked)
+                { return baked != nullptr ? runtime::file_reference(baked->path) : std::string{}; },
+                [](const std::string& reference, const runtime::engine_services* services)
+                    -> std::optional<std::shared_ptr<const runtime::irradiance_volume_asset>>
+                {
+                    if (reference.empty())
+                    {
+                        return std::shared_ptr<const runtime::irradiance_volume_asset>{};
+                    }
+                    std::shared_ptr<const runtime::irradiance_volume_asset> baked =
+                        runtime::load_irradiance_volume(reference, services);
+                    if (baked == nullptr)
+                    {
+                        return std::nullopt;
+                    }
+                    return baked;
+                })
+            .asset("irradiance_volume");
     }
 
     void register_light(runtime::type_registry& registry)
@@ -1795,6 +1829,7 @@ void runtime::register_component_types(type_registry& registry)
     register_camera(registry);
     register_light(registry);
     register_reflection_probe(registry);
+    register_irradiance_volume(registry);
     register_decal(registry);
     register_mesh(registry);
     register_behavior_tree(registry);

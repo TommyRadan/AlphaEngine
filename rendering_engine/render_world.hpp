@@ -386,6 +386,27 @@ namespace rendering_engine
         }
 
         /**
+         * @brief Adds an irradiance volume proxy holding @p proxy and returns
+         *        its handle. Between frames only.
+         */
+        irradiance_volume_proxy_handle create_irradiance_volume(const irradiance_volume_proxy& proxy);
+
+        /** @brief Removes the volume @p volume names. No-op for a stale handle. Between frames only. */
+        void destroy_irradiance_volume(irradiance_volume_proxy_handle volume);
+
+        /** @brief The volume @p volume names, or @c nullptr for a stale handle. */
+        irradiance_volume_proxy* irradiance_volume(irradiance_volume_proxy_handle volume) noexcept;
+
+        /** @copydoc irradiance_volume(irradiance_volume_proxy_handle) */
+        const irradiance_volume_proxy* irradiance_volume(irradiance_volume_proxy_handle volume) const noexcept;
+
+        /** @brief Every irradiance volume, enabled or not, in creation order. */
+        std::span<const irradiance_volume_proxy> irradiance_volumes() const noexcept
+        {
+            return m_irradiance_volumes.values();
+        }
+
+        /**
          * @brief Adds a camera proxy holding @p proxy and returns its handle.
          *        It is the newest camera, so it wins arbitration ties against
          *        every camera created before it.
@@ -558,6 +579,7 @@ namespace rendering_engine
         core::dense_pool<decal_proxy, decal_proxy_tag> m_decals;
         core::dense_pool<camera_proxy, camera_proxy_tag> m_cameras;
         core::dense_pool<reflection_probe_proxy, reflection_probe_proxy_tag> m_reflection_probes;
+        core::dense_pool<irradiance_volume_proxy, irradiance_volume_proxy_tag> m_irradiance_volumes;
         debug_draw::draw_list m_debug_draw;
 
         // The last value handed to set_drawable_aspect; 0 when none is

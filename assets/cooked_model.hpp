@@ -43,10 +43,11 @@ namespace assets
     /**
      * @brief The format version @ref write_cooked_model writes; @ref read_cooked_model
      *        reads it and every earlier one (version 1 has no levels of detail,
-     *        versions 1 and 2 no morph targets or weights, and versions 1 to 3
-     *        no lightmap UVs).
+     *        versions 1 and 2 no morph targets or weights, versions 1 to 3
+     *        no lightmap UVs, and versions 1 to 4 no material extensions:
+     *        the @c KHR_materials_* data of @ref gltf_material).
      */
-    inline constexpr uint32_t cooked_model_version = 4;
+    inline constexpr uint32_t cooked_model_version = 5;
 
     /**
      * @brief @p document in the cooked model format.

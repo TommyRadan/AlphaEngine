@@ -120,7 +120,14 @@
  *   @c find(name), @c valid(); @c name (the name the scene manager loaded
  *   it under), @c source (the VFS path of the file it was loaded from, or
  *   @c nil) and @c enabled (assignable: a disabled scene draws and updates
- *   nothing, see @c scene_manager::set_enabled).
+ *   nothing, see @c scene_manager::set_enabled), and
+ *   @c bake_lighting([options]), which bakes its lightmaps and irradiance
+ *   volumes on the GPU (@c runtime::bake_lighting; @c directory, @c name,
+ *   @c resolution, @c texels_per_unit, @c samples, @c samples_per_pass,
+ *   @c bounces, @c seed, each count bounded) and returns the lightmaps
+ *   written, then the volumes, or @c nil and the reason; it blocks the frame until it is done, logging its
+ *   progress, and the next frame's delta is clamped to the clock's
+ *   @c max_delta_time.
  * - @c scenes — @c load(path_or_guid[, { additive = true }]) loads a scene
  *   file, named by its VFS path or its GUID, once the frame's update is
  *   done (a load replaces scenes, which may be mid-walk when it is asked
@@ -335,7 +342,11 @@
  *   @c .probe.ktx2 it takes in place of capturing; assigning one loads it,
  *   an error when it does not load, and @c "" clears it), @c capture() and
  *   @c save_capture(path) (writes the current capture: true, or false and
- *   the reason); a rigidbody: @c mass, @c linear_velocity,
+ *   the reason); an irradiance volume (@c node:irradiance_volume()):
+ *   @c size and @c spacing (the box and the probes' spacing the next bake
+ *   uses) and @c baked (the path of the @c .irradiance.ktx2 it lights with;
+ *   assigning one loads it, an error when it does not load, and @c ""
+ *   clears it); a rigidbody: @c mass, @c linear_velocity,
  *   @c angular_velocity, @c sleeping, @c add_force(f),
  *   @c add_force_at(f, p), @c add_torque(t),
  *   @c add_impulse(i), @c add_impulse_at(i, p), @c add_angular_impulse(i),
