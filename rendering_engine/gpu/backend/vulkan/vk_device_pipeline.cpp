@@ -388,6 +388,13 @@ namespace rendering_engine::gpu::backend::vulkan
                     problems.c_str());
             return {};
         }
+        if (const vertex_input_selection input = vertex_input_of(descriptor); !input.problems.empty())
+        {
+            LOG_ERR("vk_device::create_pipeline: the vertex buffer layouts do not match the vertex shader; the "
+                    "pipeline is not created:\n%s",
+                    input.problems.c_str());
+            return {};
+        }
         record.layout = build_pipeline_layout(
             m_device.handle(), *this, descriptor.bind_group_layouts, descriptor.push_constant_ranges);
         if (record.layout == VK_NULL_HANDLE)
@@ -412,6 +419,11 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         auto inputs = std::make_shared<vk_graphics_build_inputs>();
         inputs->descriptor = record.descriptor;
+        // The vertex input state declares the attributes the vertex shader
+        // reads, each buffer keeping the stride its draws bind; the record
+        // keeps the layouts as given, so a reloaded shader is matched
+        // against all of them.
+        inputs->descriptor.vertex_buffers = vertex_input_of(record.descriptor).buffers;
         inputs->layout = record.layout;
         const std::array<shader_module, 5> modules{record.descriptor.vertex_shader,
                                                    record.descriptor.fragment_shader,
@@ -769,6 +781,19 @@ namespace rendering_engine::gpu::backend::vulkan
         return problems;
     }
 
+    vertex_input_selection vk_device::vertex_input_of(const pipeline_descriptor& descriptor) const
+    {
+        const vk_shader_module* record =
+            descriptor.vertex_shader.valid() ? m_shader_modules.lookup(descriptor.vertex_shader.id) : nullptr;
+        if (record == nullptr || !record->reflection.has_value())
+        {
+            vertex_input_selection all;
+            all.buffers = descriptor.vertex_buffers;
+            return all;
+        }
+        return select_vertex_input(descriptor.vertex_buffers, record->reflection->input_locations);
+    }
+
     VkPipeline vk_device::build_compute_pipeline(VkShaderModule module, VkPipelineLayout layout)
     {
         VkPipelineShaderStageCreateInfo stage{};
@@ -987,6 +1012,14 @@ namespace rendering_engine::gpu::backend::vulkan
                 {
                     LOG_ERR("vk_device: a reloaded shader does not match its pipeline's layouts:\n%s",
                             problems.c_str());
+                    failed = true;
+                    return;
+                }
+                if (const vertex_input_selection input = vertex_input_of(record.descriptor); !input.problems.empty())
+                {
+                    LOG_ERR("vk_device: a reloaded vertex shader does not match its pipeline's vertex buffer "
+                            "layouts:\n%s",
+                            input.problems.c_str());
                     failed = true;
                     return;
                 }

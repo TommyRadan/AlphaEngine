@@ -6,8 +6,10 @@
  * @brief @c vk_device::create_shader_module wraps the SPIR-V byte
  *        blob the engine has already produced (@ref gpu::compile_library_shader)
  *        into a @c VkShaderModule, and reflects what the code binds, which
- *        every pipeline built from it is checked against. The Vulkan
- *        backend never sees shader source.
+ *        every pipeline built from it is checked against, and the
+ *        locations of its stage inputs, the vertex attributes a pipeline
+ *        built from a vertex module declares. The Vulkan backend never
+ *        sees shader source.
  */
 
 #include <rendering_engine/gpu/backend/vulkan/vk_device.hpp>

@@ -107,6 +107,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/sampler_cache.hpp>
 #include <rendering_engine/gpu/upload_ring.hpp>
+#include <rendering_engine/gpu/vertex_input.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
@@ -526,6 +527,12 @@ namespace rendering_engine::gpu::backend::vulkan
         std::string binding_mismatches(const std::vector<bind_group_layout>& layouts,
                                        std::span<const shader_module> modules,
                                        const std::vector<push_constant_range>& ranges) const;
+        // The vertex buffers @p descriptor's pipeline declares: its
+        // layouts with only the attributes its vertex module's code reads
+        // (gpu::select_vertex_input), and the locations that code reads
+        // that no layout declares. Every attribute of the layouts when the
+        // module's code could not be reflected.
+        vertex_input_selection vertex_input_of(const pipeline_descriptor& descriptor) const;
 
         // -- Ahead-of-draw graphics pipeline compiles
         //    (vk_device_pipeline.cpp) ---------------------------------
