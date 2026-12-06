@@ -27,15 +27,20 @@ namespace
         return *reflection;
     }
 
+    // The binding of the sampler of the texture at binding 4.
+    const std::string albedo_sampler_binding = std::to_string(gpu::sampler_binding(4));
+
     // A fragment stage reading a constant buffer (group 0, binding 0), a
-    // texture and its sampler (group 1, bindings 4 and 36), a storage
-    // buffer (group 1, binding 2) and four bytes of push constants.
-    constexpr std::string_view material_source =
+    // texture and its sampler (group 1, binding 4 and its sampler binding),
+    // a storage buffer (group 1, binding 2) and four bytes of push constants.
+    const std::string material_source =
         "struct block { float4 tint; };\n"
         "struct push { uint index; };\n"
         "[[vk::binding(0, 0)]] ConstantBuffer<block> u_block;\n"
         "[[vk::binding(4, 1)]] Texture2D albedo;\n"
-        "[[vk::binding(36, 1)]] SamplerState albedo_sampler;\n"
+        "[[vk::binding(" +
+        albedo_sampler_binding +
+        ", 1)]] SamplerState albedo_sampler;\n"
         "[[vk::binding(2, 1)]] StructuredBuffer<float4> colours;\n"
         "[[vk::push_constant]] ConstantBuffer<push> u_push;\n"
         "float4 ps_main(float2 uv : TEXCOORD0) : SV_Target0\n"
@@ -81,7 +86,7 @@ TEST_CASE("spirv reflection: a module's bindings come back with their groups, nu
     CHECK(reflection.bindings[1].kind == gpu::reflected_kind::storage_buffer);
     CHECK(reflection.bindings[2].binding == 4);
     CHECK(reflection.bindings[2].kind == gpu::reflected_kind::texture);
-    CHECK(reflection.bindings[3].binding == 36);
+    CHECK(reflection.bindings[3].binding == gpu::sampler_binding(4));
     CHECK(reflection.bindings[3].kind == gpu::reflected_kind::sampler);
     CHECK(reflection.push_constant_bytes == 4);
 }
@@ -164,7 +169,8 @@ TEST_CASE("spirv reflection: every mismatch between a stage and its layouts is n
         const gpu::bind_group_layout_descriptor material =
             layout({entry(2, gpu::binding_kind::storage_buffer), entry(4, gpu::binding_kind::storage_texture)});
         const std::string problems = check(reflection, gpu::shader_stage::fragment, {&frame, &material});
-        CHECK(problems.find("'albedo_sampler' (group 1, binding 36, a sampler) is the sampler binding of a slot the "
+        CHECK(problems.find("'albedo_sampler' (group 1, binding " + albedo_sampler_binding +
+                            ", a sampler) is the sampler binding of a slot the "
                             "layout declares as a storage texture, not a texture") != std::string::npos);
     }
     SUBCASE("push constants past the pipeline's")
@@ -174,4 +180,24 @@ TEST_CASE("spirv reflection: every mismatch between a stage and its layouts is n
         const std::string problems = check(reflection, gpu::shader_stage::fragment, {&frame, &material}, 0);
         CHECK(problems.find("reads 4 bytes of push constants, past the pipeline's 0") != std::string::npos);
     }
+}
+
+TEST_CASE("spirv reflection: a texture at the top binding number and its sampler pair up and pass the check")
+{
+    const uint32_t top = gpu::max_binding_number - 1;
+    const std::string source = "[[vk::binding(" + std::to_string(top) + ", 2)]] Texture2D top_map;\n" +
+                               "[[vk::binding(" + std::to_string(gpu::sampler_binding(top)) +
+                               ", 2)]] SamplerState top_map_sampler;\n"
+                               "float4 ps_main(float2 uv : TEXCOORD0) : SV_Target0\n"
+                               "{\n"
+                               "    return top_map.Sample(top_map_sampler, uv);\n"
+                               "}\n";
+    const gpu::shader_reflection reflection = reflect(source, gpu::shader_stage::fragment);
+    REQUIRE(reflection.bindings.size() == 2);
+    CHECK(reflection.bindings[0].binding == top);
+    CHECK(reflection.bindings[1].binding == gpu::sampler_binding(top));
+    CHECK(reflection.bindings[1].binding == 2 * gpu::max_binding_number - 1);
+    const gpu::bind_group_layout_descriptor empty;
+    const gpu::bind_group_layout_descriptor materials = layout({entry(top, gpu::binding_kind::texture)});
+    CHECK(check(reflection, gpu::shader_stage::fragment, {&empty, &empty, &materials}).empty());
 }

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/materials/material_parameters.hpp>
@@ -177,7 +178,8 @@ TEST_CASE("material parameters: the generated defines declare the block and the 
           "float4 tint; float speed; uint ae_pad_0; uint ae_pad_1; uint ae_pad_2;");
     const std::string textures = define_value(defines, "AE_MATERIAL_TEXTURES");
     CHECK(textures.find("[[vk::binding(4, 2)]] Texture2D ae_texture_albedo;") != std::string::npos);
-    CHECK(textures.find("[[vk::binding(36, 2)]] SamplerState ae_sampler_albedo;") != std::string::npos);
+    CHECK(textures.find("[[vk::binding(" + std::to_string(rendering_engine::gpu::sampler_binding(4)) +
+                        ", 2)]] SamplerState ae_sampler_albedo;") != std::string::npos);
 
     // The gap std140 / std430 leave before a float2 or a float3 is spelt out,
     // so a tighter packing lays the members out at the same offsets.

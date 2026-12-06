@@ -109,8 +109,11 @@ namespace rendering_engine::gpu
     constexpr uint32_t max_bind_groups = 4;
 
     /// @brief The distance from a @c texture slot's binding number to its
-    ///        sampler's (see @ref binding_model_samplers).
-    constexpr uint32_t sampler_binding_offset = 32;
+    ///        sampler's (see @ref binding_model_samplers): bindings 0 .. 63
+    ///        for the slots, 64 .. 127 for their samplers. Every backend maps
+    ///        a binding to a member, register or descriptor by its number
+    ///        alone, with no table sized by the range.
+    constexpr uint32_t sampler_binding_offset = 64;
 
     /// @brief Every binding number a layout declares is below this, so a
     ///        sampler binding never collides with another slot.
