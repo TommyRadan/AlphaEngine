@@ -25,6 +25,7 @@
 
 #include <rendering_engine/gpu/backend/d3d12/d3d12_common.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_descriptor_heap.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_layout_tables.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -149,19 +150,6 @@ namespace rendering_engine::gpu::backend::d3d12
         // layout names; none when the container holds no input signature,
         // and the input layout then names every attribute of the layouts.
         std::optional<std::vector<uint32_t>> input_locations;
-    };
-
-    /**
-     * @brief Where a layout entry lives in its group's tables: a slot of
-     *        the CBV/SRV/UAV table (two for a storage buffer, its SRV then
-     *        its UAV), a slot of the sampler table, or a root CBV.
-     */
-    struct d3d12_layout_slot
-    {
-        bind_group_layout_entry entry{};
-        uint32_t table_slot{UINT32_MAX};
-        uint32_t sampler_slot{UINT32_MAX};
-        bool root_cbv{false};
     };
 
     struct d3d12_bind_group_layout

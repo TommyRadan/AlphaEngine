@@ -64,37 +64,12 @@ namespace rendering_engine::gpu::backend::d3d12
                         max_binding_number);
                 throw std::runtime_error{"bind group layout binding out of range"};
             }
-            d3d12_layout_slot slot{};
-            slot.entry = entry;
-            switch (entry.kind)
-            {
-            case binding_kind::uniform_buffer:
-                if (entry.has_dynamic_offset)
-                {
-                    slot.root_cbv = true;
-                    ++record.dynamic_count;
-                }
-                else
-                {
-                    slot.table_slot = record.table_size++;
-                }
-                break;
-            case binding_kind::storage_buffer:
-                // Bound as a root view by its address, in no table.
-                break;
-            case binding_kind::texture:
-                slot.table_slot = record.table_size++;
-                slot.sampler_slot = record.sampler_table_size++;
-                break;
-            case binding_kind::storage_texture:
-                slot.table_slot = record.table_size++;
-                break;
-            case binding_kind::sampler:
-                // Read through the texture slot at the same binding.
-                continue;
-            }
-            record.slots.push_back(slot);
         }
+        d3d12_layout_tables tables = make_layout_tables(descriptor);
+        record.slots = std::move(tables.slots);
+        record.table_size = tables.table_size;
+        record.sampler_table_size = tables.sampler_table_size;
+        record.dynamic_count = tables.dynamic_count;
         return bind_group_layout{m_bind_group_layouts.insert(std::move(record))};
     }
 

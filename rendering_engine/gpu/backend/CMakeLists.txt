@@ -8,13 +8,12 @@ target_sources(alpha_rhi PRIVATE
 # Each backend the build has (cmake/features.cmake): Vulkan wherever it is
 # on, Direct3D 12 on Windows alone and Metal on Apple platforms alone; a
 # backend setting the build lacks falls back to the build's default
-# backend (gpu::backend_available). The Metal directory is entered
-# everywhere for its device-free argument-buffer layout, and builds the
-# backend itself only with ALPHAENGINE_WITH_METAL.
+# backend (gpu::backend_available). The Direct3D 12 and Metal directories
+# are entered everywhere for their device-free layout code (the descriptor
+# tables, the argument-buffer layout), and build the backends themselves
+# only with ALPHAENGINE_WITH_D3D12 and ALPHAENGINE_WITH_METAL.
 if(ALPHAENGINE_WITH_VULKAN)
     add_subdirectory(vulkan)
 endif()
-if(ALPHAENGINE_WITH_D3D12)
-    add_subdirectory(d3d12)
-endif()
+add_subdirectory(d3d12)
 add_subdirectory(metal)
