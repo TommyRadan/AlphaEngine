@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <alpha/config.hpp>
 #include <assets/asset_database.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
@@ -23,6 +24,7 @@
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_assets.hpp>
@@ -32,10 +34,17 @@
 #include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
-// Graph materials named by scene files: a mesh's material of the type "graph" names a material graph by its path or
-// GUID, registers the graph's template the first time and gives the graph's declarations the values the file names.
-// The renderer's material library is brought up on a device with no GPU behind it, which compiles the graph's
-// shaders as a backend would.
+#if ALPHA_WITH_SCRIPTING
+#include <runtime/components/behavior_component.hpp>
+#include <runtime/engine.hpp>
+#include <runtime/scripting/lua_behavior.hpp>
+#include <runtime/scripting/script_host.hpp>
+#endif
+
+// Graph materials named by scene files and scripts: a mesh's material of the type "graph" names a material graph by
+// its path or GUID, registers the graph's template the first time and gives the graph's declarations the values the
+// file names, and a script makes an instance of a graph's template the same way. The renderer's material library is
+// brought up on a device with no GPU behind it, which compiles the graph's shaders as a backend would.
 
 namespace
 {
@@ -294,3 +303,170 @@ TEST_CASE("graph materials: a field the graph does not declare is ignored, and a
     }
     CHECK(fixture.templates_named("hedge") == 1);
 }
+
+#if ALPHA_WITH_SCRIPTING
+namespace
+{
+    // An engine constructed without initialising it, with its script host and scenes up and its renderer's material
+    // library up on a device with no GPU, over a content root holding the hedge graph and the scripts; the script
+    // host's services carry an asset database over that root.
+    struct script_fixture
+    {
+        script_fixture() : layouts{device}, content{{"game/hedge.matgraph.hlsl"}}
+        {
+            content.write(hedge_path, hedge_graph);
+            {
+                const tests::scoped_log_level quiet{core::logging::verbosity::error};
+                database.scan();
+            }
+            layouts.init(engine.renderer->materials());
+            services = engine.services();
+            services.asset_database = &database;
+            engine.scripts->init(services);
+            engine.scenes->init();
+        }
+
+        ~script_fixture()
+        {
+            engine.scenes->quit();
+            engine.scripts->quit();
+            engine.renderer->materials().quit();
+        }
+
+        script_fixture(const script_fixture&) = delete;
+        script_fixture& operator=(const script_fixture&) = delete;
+        script_fixture(script_fixture&&) = delete;
+        script_fixture& operator=(script_fixture&&) = delete;
+
+        // A node named @p name running the script @p text, written under the content root.
+        runtime::lua_behavior& attach(const std::string& name, const std::string& text)
+        {
+            const std::string path = "scripts/" + name + ".lua";
+            content.write(path, text);
+            runtime::node& owner = engine.scenes->persistent_scene().create_node(core::string_id{name});
+            runtime::lua_behavior* behavior =
+                runtime::add_behavior<runtime::lua_behavior>(owner, *engine.scripts, path);
+            REQUIRE(behavior != nullptr);
+            return *behavior;
+        }
+
+        void frame()
+        {
+            engine.scenes->update();
+            engine.scenes->apply_deferred();
+        }
+
+        core::guid hedge_guid() const
+        {
+            return database.guid_of(std::string{hedge_path}).value();
+        }
+
+        tests::null_device device;
+        tests::material_layouts layouts;
+        tests::mounted_content content;
+        assets::asset_database database{content.root()};
+        runtime::engine engine{runtime::engine_settings{}};
+        runtime::engine_services services;
+    };
+
+    template<typename T>
+    T property_of(const runtime::lua_behavior& behavior, const char* name)
+    {
+        const std::optional<runtime::field_value> value = behavior.property(name);
+        REQUIRE(value.has_value());
+        const T* held = std::get_if<T>(&*value);
+        REQUIRE(held != nullptr);
+        return *held;
+    }
+} // namespace
+
+TEST_CASE("graph materials: a script makes an instance of a graph's template named by its path or its GUID")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    script_fixture fixture;
+    std::string script = R"(
+local painter = { properties = { by_path = "", by_guid = "", distinct = false, tint = -1, cut = false,
+                                 missing = "", outside = "", registered = 0 } }
+function painter:on_start()
+    local a = materials.from_graph("shaders/game/hedge.matgraph.json")
+    local b = materials.from_graph("GUID")
+    self.by_path = a.template
+    self.by_guid = b.template
+    self.distinct = a ~= b
+    a:set("tint", vec4(1, 0, 0, 1))
+    self.tint = a:get("tint").x
+    self.cut = a:has_keyword("ALPHA_TEST")
+    local ok, message = pcall(materials.from_graph, "shaders/game/missing.matgraph.json")
+    self.missing = ok and "" or message
+    ok, message = pcall(materials.from_graph, "game/hedge.matgraph.json")
+    self.outside = ok and "" or message
+    for _, name in ipairs(materials.templates()) do
+        if name == "hedge" then self.registered = self.registered + 1 end
+    end
+    self.node:add_component("mesh", { material = a })
+end
+return painter
+)";
+    script.replace(script.find("GUID"), 4, fixture.hedge_guid().to_string());
+    runtime::lua_behavior& painter = fixture.attach("painter", script);
+    fixture.frame();
+    REQUIRE_FALSE(painter.has_failed());
+
+    CHECK(property_of<std::string>(painter, "by_path") == "hedge");
+    CHECK(property_of<std::string>(painter, "by_guid") == "hedge");
+    // Each call makes an instance of the script's own, of the one template.
+    CHECK(property_of<bool>(painter, "distinct"));
+    CHECK(property_of<float>(painter, "registered") == 1.0f);
+    CHECK(property_of<float>(painter, "tint") == 1.0f);
+    CHECK(property_of<bool>(painter, "cut"));
+    CHECK(property_of<std::string>(painter, "missing").find("there is no material graph") != std::string::npos);
+    CHECK(property_of<std::string>(painter, "outside").find("not a material graph under the content's shaders/") !=
+          std::string::npos);
+
+    const auto* mesh = painter.owner().get_component<runtime::mesh_component>();
+    REQUIRE(mesh != nullptr);
+    REQUIRE(mesh->material() != nullptr);
+    CHECK(mesh->material()->get_template().name() == "hedge");
+    CHECK(mesh->material()->parameter("tint") == core::math::vec4{1.0f, 0.0f, 0.0f, 1.0f});
+}
+
+TEST_CASE("graph materials: a script gives a mesh a graph material as a table naming its graph")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    script_fixture fixture;
+    runtime::lua_behavior& painter = fixture.attach("painter", R"(
+local painter = { properties = { graph = "", tint = -1, glow = false, cutoff = -1, refused = "" } }
+function painter:on_start()
+    local ok, message = pcall(self.node.add_component, self.node, "mesh",
+        { material = { type = "graph", graph = "shaders/game/hedge.matgraph.json", glow = 1 } })
+    self.refused = ok and "" or message
+    local mesh = self.node:add_component("mesh", { material = { type = "graph", graph = "shaders/game/hedge.matgraph.json",
+                                                                tint = vec4(0, 0, 1, 1), USE_GLOW = true } })
+    local material = mesh.material
+    self.graph = material.graph
+    self.tint = material.tint.z
+    self.glow = material.USE_GLOW
+    self.cutoff = material.cutoff
+end
+return painter
+)");
+    fixture.frame();
+    REQUIRE_FALSE(painter.has_failed());
+
+    CHECK(property_of<std::string>(painter, "graph") == hedge_path);
+    CHECK(property_of<float>(painter, "tint") == 1.0f);
+    CHECK(property_of<bool>(painter, "glow"));
+    CHECK(property_of<float>(painter, "cutoff") == 0.5f);
+    const std::string refused = property_of<std::string>(painter, "refused");
+    INFO(refused);
+    CHECK(refused.find("a graph has no field 'glow'") != std::string::npos);
+
+    const auto* mesh = painter.owner().get_component<runtime::mesh_component>();
+    REQUIRE(mesh != nullptr);
+    REQUIRE(mesh->material() != nullptr);
+    CHECK(mesh->material()->get_template().name() == "hedge");
+    CHECK(mesh->material()->parameter("tint") == core::math::vec4{0.0f, 0.0f, 1.0f, 1.0f});
+    CHECK(mesh->material()->has_keyword("USE_GLOW"));
+    CHECK(mesh->material()->is_alpha_tested());
+}
+#endif

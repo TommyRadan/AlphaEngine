@@ -154,6 +154,12 @@ namespace rendering_engine
          */
         std::shared_ptr<material_template> register_graph(std::string_view graph_path);
 
+        /** @brief Whether @ref init has brought the library up on a device that @ref quit has not taken it from. */
+        bool is_initialized() const noexcept
+        {
+            return m_device != nullptr;
+        }
+
         /** @brief The registered template named @p name, or null. */
         std::shared_ptr<material_template> find_template(std::string_view name) const;
 

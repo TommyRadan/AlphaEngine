@@ -207,7 +207,11 @@
  *   registered material template named @p template (the built-in
  *   @c "standard", @c "phong", @c "basic", ..., or one a game registered),
  *   owned by the script and whatever mesh draws with it;
- *   @c templates() lists the names. A material handle has @c template;
+ *   @c from_graph(graph) one of the template of the material graph
+ *   @p graph names (its path under @c shaders/, @c "shaders/<path>.matgraph.json",
+ *   or its GUID), registering the template the first time
+ *   (runtime::register_material_graph; a graph that does not register is
+ *   an error); @c templates() lists the names. A material handle has @c template;
  *   @c set(name, value) (a parameter the template declares, or a built-in
  *   template's own setting — a standard material's @c base_color,
  *   @c metalness, @c roughness, @c emissive, @c emissive_intensity,
@@ -270,7 +274,10 @@
  *   the math types (a colour is a @c vec3 or @c vec4), an enumeration by
  *   its value's name, an object (a material) as a table naming its type
  *   under @c type, e.g.
- *   @c { type = "standard", base_color = vec4(1, 0, 0, 1) }; a field
+ *   @c { type = "standard", base_color = vec4(1, 0, 0, 1) }, or
+ *   @c { type = "graph", graph = "shaders/<path>.matgraph.json", tint = vec4(1, 0, 0, 1) },
+ *   whose fields beyond its type's own are the graph's declarations
+ *   (runtime::graph_material_description); a field
  *   that applies only before attaching (a light's @c kind, a mesh's
  *   @c mesh) can only be given to @c add_component. It also has
  *   @c type, @c node and @c valid(), and, for a mesh,
