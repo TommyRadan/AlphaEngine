@@ -8,6 +8,8 @@ target_sources(alpha_render PRIVATE
     bloom_pass.hpp
     fsr2_constants.cpp
     fsr2_constants.hpp
+    fsr2_pass.cpp
+    fsr2_pass.hpp
     fullscreen_triangle.hpp
     fxaa_pass.cpp
     fxaa_pass.hpp

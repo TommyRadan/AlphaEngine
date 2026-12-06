@@ -8,6 +8,7 @@
 #include <optional>
 
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/passes/projection_jitter.hpp>
 
 namespace rendering_engine
 {
@@ -84,6 +85,14 @@ namespace rendering_engine
 
     void temporal_upscaler::declare_history(pass_io_builder& /*io*/) const {}
 
+    core::math::vec2 temporal_upscaler::projection_jitter(uint64_t frame_index,
+                                                          uint32_t render_width,
+                                                          uint32_t render_height,
+                                                          uint32_t /*output_width*/) const
+    {
+        return taa_jitter_ndc(frame_index, render_width, render_height);
+    }
+
     void temporal_upscaler::prepare(const frame_context& ctx)
     {
         m_draw = false;
@@ -110,22 +119,25 @@ namespace rendering_engine
         // What the view accumulated belongs to the camera it was
         // accumulated from, to the frame before this one and to the output
         // size: a frame with no camera or another one, a camera cut, the
-        // first frame after the pass did not run for the view (temporal AA
-        // was off, or the view did not render) and a resize all start over,
-        // so nothing ghosts against a stale image.
+        // first frame after the pass did not upscale the view (temporal AA
+        // was off, the view did not render, or the implementation drew
+        // nothing) and a resize all start over, so nothing ghosts against a
+        // stale image.
         const bool follows_last_frame = state.last_frame.has_value() && *state.last_frame + 1 == ctx.frame_index;
         frame.reset = ctx.active_camera == nullptr || ctx.active_camera_handle != state.last_camera || ctx.camera_cut ||
                       !follows_last_frame || frame.output_width != state.last_output_width ||
                       frame.output_height != state.last_output_height;
-        state.last_camera = ctx.active_camera != nullptr ? ctx.active_camera_handle : camera_proxy_handle{};
-        state.last_frame = ctx.frame_index;
-        state.last_output_width = frame.output_width;
-        state.last_output_height = frame.output_height;
 
         if (!prepare_upscale(frame, state.output))
         {
             return;
         }
+        // Recorded only for a frame the implementation upscales, so the
+        // frame after one it declines finds a gap and starts over.
+        state.last_camera = ctx.active_camera != nullptr ? ctx.active_camera_handle : camera_proxy_handle{};
+        state.last_frame = ctx.frame_index;
+        state.last_output_width = frame.output_width;
+        state.last_output_height = frame.output_height;
         ctx.resources->publish(frame_resources::scene_color,
                                color_target{state.output.target(), state.output.texture()});
         m_frame = frame;

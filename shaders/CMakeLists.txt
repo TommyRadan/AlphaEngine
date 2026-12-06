@@ -69,6 +69,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/fsr2_depth_clip.hlsl
     passes/fsr2_lock.hlsl
     passes/fsr2_luminance_pyramid.hlsl
+    passes/fsr2_output.hlsl
     passes/fsr2_reconstruct_previous_depth.hlsl
     passes/fullscreen.hlsl
     passes/fxaa.hlsl
