@@ -225,6 +225,34 @@ namespace
         }
     }
 
+    template<typename Light>
+    Light& light_of(rendering_engine::light& light, rendering_engine::light_type type, const char* field)
+    {
+        if (light.type() != type)
+        {
+            no_such_light_field(light, field);
+        }
+        return static_cast<Light&>(light);
+    }
+
+    float& radius_of(rendering_engine::light& light)
+    {
+        if (light.type() == rendering_engine::light_type::disc)
+        {
+            return static_cast<rendering_engine::disc_light&>(light).radius;
+        }
+        return light_of<rendering_engine::tube_light>(light, rendering_engine::light_type::tube, "radius").radius;
+    }
+
+    bool& two_sided_of(rendering_engine::light& light)
+    {
+        if (light.type() == rendering_engine::light_type::disc)
+        {
+            return static_cast<rendering_engine::disc_light&>(light).two_sided;
+        }
+        return light_of<rendering_engine::rect_light>(light, rendering_engine::light_type::rect, "two_sided").two_sided;
+    }
+
     rendering_engine::spot_light& spot_of(rendering_engine::light& light, const char* field)
     {
         if (light.type() != rendering_engine::light_type::spot)
@@ -401,6 +429,28 @@ namespace
         type["outer_angle"] = sol::property(
             [](const light_ref& self) { return spot_of(self.resolve(), "outer_angle").outer_angle; },
             [](const light_ref& self, float angle) { spot_of(self.resolve(), "outer_angle").outer_angle = angle; });
+        constexpr auto rect = rendering_engine::light_type::rect;
+        constexpr auto tube = rendering_engine::light_type::tube;
+        type["width"] =
+            sol::property([](const light_ref& self)
+                          { return light_of<rendering_engine::rect_light>(self.resolve(), rect, "width").width; },
+                          [](const light_ref& self, float width)
+                          { light_of<rendering_engine::rect_light>(self.resolve(), rect, "width").width = width; });
+        type["height"] =
+            sol::property([](const light_ref& self)
+                          { return light_of<rendering_engine::rect_light>(self.resolve(), rect, "height").height; },
+                          [](const light_ref& self, float height)
+                          { light_of<rendering_engine::rect_light>(self.resolve(), rect, "height").height = height; });
+        type["radius"] = sol::property([](const light_ref& self) { return radius_of(self.resolve()); },
+                                       [](const light_ref& self, float radius) { radius_of(self.resolve()) = radius; });
+        type["length"] =
+            sol::property([](const light_ref& self)
+                          { return light_of<rendering_engine::tube_light>(self.resolve(), tube, "length").length; },
+                          [](const light_ref& self, float length)
+                          { light_of<rendering_engine::tube_light>(self.resolve(), tube, "length").length = length; });
+        type["two_sided"] =
+            sol::property([](const light_ref& self) { return two_sided_of(self.resolve()); },
+                          [](const light_ref& self, bool two_sided) { two_sided_of(self.resolve()) = two_sided; });
     }
 
     void bind_decal(sol::table& types)

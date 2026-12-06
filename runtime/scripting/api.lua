@@ -534,13 +534,18 @@ function animator:set_ik_target(name, target, weight) end
 function animator:root_motion() end
 
 ---@class light
----@field kind "ambient"|"directional"|"point"|"spot" read only
----@field color vec3
+---@field kind "ambient"|"directional"|"point"|"spot"|"rect"|"disc"|"tube" read only
+---@field color vec3 for an area light (rect, disc, tube), the radiance of its surface
 ---@field intensity number
 ---@field cast_shadow boolean directional, point and spot
----@field range number point and spot
+---@field range number point, spot and the area lights, measured from an area light's centre
 ---@field inner_angle number spot, radians
 ---@field outer_angle number spot, radians
+---@field width number rect, along its node's +Y
+---@field height number rect, along its node's +Z
+---@field radius number disc and tube
+---@field length number tube, along its node's +Y, between its caps' centres
+---@field two_sided boolean rect and disc: emits from both faces
 
 --- A projected box decal: it projects along its node's forward (+X), its image in the node's Y-Z plane.
 ---@class decal
