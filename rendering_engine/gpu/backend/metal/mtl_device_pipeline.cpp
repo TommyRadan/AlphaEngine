@@ -44,6 +44,7 @@
 #include <Metal/Metal.hpp>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_translate.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/spirv_reflection.hpp>
@@ -65,13 +66,10 @@ namespace rendering_engine::gpu::backend::metal
             return NS::String::string(text.c_str(), NS::UTF8StringEncoding);
         }
 
-        // The resource IDs and addresses an argument buffer holds.
-        void write_member(MTL::Buffer* arguments, uint32_t member, uint64_t value)
+        // The resource IDs and addresses a group's arguments, starting at @p arguments, hold.
+        void write_member(std::byte* arguments, uint32_t member, uint64_t value)
         {
-            std::memcpy(static_cast<std::byte*>(arguments->contents()) +
-                            static_cast<size_t>(member) * argument_member_size,
-                        &value,
-                        sizeof(value));
+            std::memcpy(arguments + static_cast<size_t>(member) * argument_member_size, &value, sizeof(value));
         }
 
         uint64_t resource_id(MTL::ResourceID id)
@@ -202,6 +200,7 @@ namespace rendering_engine::gpu::backend::metal
 
     bind_group mtl_device::create_bind_group(const bind_group_descriptor& descriptor)
     {
+        PROFILE_SCOPE("metal: create_bind_group");
         const mtl_bind_group_layout* layout = m_bind_group_layouts.lookup(descriptor.layout.id);
         if (layout == nullptr)
         {
@@ -225,14 +224,33 @@ namespace rendering_engine::gpu::backend::metal
         record.layout = descriptor.layout;
         record.dynamic_count = layout->arguments.dynamic_count;
         const size_t bytes = std::max<size_t>(layout->arguments.member_count, 1) * argument_member_size;
-        record.arguments = m_device->newBuffer(bytes, MTL::ResourceStorageModeShared);
+        if (record.block = m_argument_slabs.allocate(bytes); record.block)
+        {
+            if (record.block->new_page)
+            {
+                // Kept at the page's index even when it could not be made, so the indices stay the pages'.
+                m_argument_pages.push_back(m_device->newBuffer(k_argument_page_size, MTL::ResourceStorageModeShared));
+            }
+            record.arguments = m_argument_pages[record.block->page];
+            record.arguments_offset = record.block->offset;
+            if (record.arguments == nullptr)
+            {
+                m_argument_slabs.free(*record.block);
+            }
+        }
+        else
+        {
+            record.arguments = m_device->newBuffer(bytes, MTL::ResourceStorageModeShared);
+        }
         if (record.arguments == nullptr)
         {
             pool->release();
             LOG_ERR("metal: no argument buffer for a bind group");
             return {};
         }
-        std::memset(record.arguments->contents(), 0, bytes);
+        std::byte* const arguments = static_cast<std::byte*>(record.arguments->contents()) + record.arguments_offset;
+        record.argument_data = arguments;
+        std::memset(arguments, 0, bytes);
         bool ok = true;
         for (const argument_slot& slot : layout->arguments.slots)
         {
@@ -249,7 +267,7 @@ namespace rendering_engine::gpu::backend::metal
                     ok = false;
                     break;
                 }
-                write_member(record.arguments, slot.member, source->buffer->gpuAddress() + value->offset);
+                write_member(arguments, slot.member, source->buffer->gpuAddress() + source->offset + value->offset);
                 record.resources.push_back({source->buffer, slot.kind == binding_kind::storage_buffer, slot.stages});
                 break;
             }
@@ -274,10 +292,10 @@ namespace rendering_engine::gpu::backend::metal
                         sampler = named->state;
                     }
                 }
-                write_member(record.arguments, slot.member, resource_id(source->texture->gpuResourceID()));
+                write_member(arguments, slot.member, resource_id(source->texture->gpuResourceID()));
                 if (sampler != nullptr)
                 {
-                    write_member(record.arguments, slot.sampler_member, resource_id(sampler->gpuResourceID()));
+                    write_member(arguments, slot.sampler_member, resource_id(sampler->gpuResourceID()));
                 }
                 record.resources.push_back({source->texture, false, slot.stages});
                 break;
@@ -292,7 +310,7 @@ namespace rendering_engine::gpu::backend::metal
                     ok = false;
                     break;
                 }
-                write_member(record.arguments, slot.member, resource_id(view->gpuResourceID()));
+                write_member(arguments, slot.member, resource_id(view->gpuResourceID()));
                 record.resources.push_back({view, slot.access != storage_access::read_only, slot.stages});
                 break;
             }
@@ -303,7 +321,15 @@ namespace rendering_engine::gpu::backend::metal
         pool->release();
         if (!ok)
         {
-            record.arguments->release();
+            // Never bound, so free at once.
+            if (record.block)
+            {
+                m_argument_slabs.free(*record.block);
+            }
+            else
+            {
+                record.arguments->release();
+            }
             return {};
         }
         return bind_group{m_bind_groups.insert(std::move(record))};
@@ -313,7 +339,16 @@ namespace rendering_engine::gpu::backend::metal
     {
         if (mtl_bind_group* record = m_bind_groups.lookup(handle.id); record != nullptr)
         {
-            release_deferred(record->arguments);
+            if (record->block)
+            {
+                // Frame m_frame_number is the one being recorded, or the last one between frames: once it has
+                // completed nothing reads the block.
+                m_slab_garbage.push_back({m_frame_number, &m_argument_slabs, *record->block});
+            }
+            else
+            {
+                release_deferred(record->arguments);
+            }
             m_bind_groups.remove(handle.id);
         }
     }

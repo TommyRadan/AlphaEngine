@@ -44,6 +44,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -57,6 +58,8 @@
 #include <rendering_engine/gpu/backend/metal/mtl_shader_translate.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/sampler_cache.hpp>
+#include <rendering_engine/gpu/slab_allocator.hpp>
+#include <rendering_engine/gpu/staging_pages.hpp>
 #include <rendering_engine/gpu/upload_ring.hpp>
 
 namespace MTL
@@ -94,7 +97,11 @@ namespace rendering_engine::gpu::backend::metal
 {
     struct mtl_buffer
     {
+        // The Metal buffer and where this buffer's bytes start in it: a
+        // block of a uniform page (@c block), or a buffer of its own at 0.
         MTL::Buffer* buffer{nullptr};
+        size_t offset{0};
+        std::optional<slab_allocator::block> block;
         size_t size{0};
         buffer_usage usage{0};
         buffer_usage_hint hint{buffer_usage_hint::static_data};
@@ -198,7 +205,15 @@ namespace rendering_engine::gpu::backend::metal
     struct mtl_bind_group
     {
         bind_group_layout layout{};
+        // The argument buffer and where the group's arguments start in it:
+        // a block of an argument page (@c block), or a buffer of the
+        // group's own for arguments larger than a block.
         MTL::Buffer* arguments{nullptr};
+        size_t arguments_offset{0};
+        std::optional<slab_allocator::block> block;
+        // The arguments' first byte in the buffer's memory, which also tells
+        // one bound group from another.
+        std::byte* argument_data{nullptr};
         uint32_t dynamic_count{0};
         std::vector<mtl_bound_resource> resources;
     };
@@ -410,6 +425,35 @@ namespace rendering_engine::gpu::backend::metal
         // its first ones, so the two can be compared.
         static constexpr uint64_t k_diagnostic_frames = 3;
 
+        // The staging memory uploads are copied through: pages of this many
+        // bytes, each upload at an offset a buffer-to-texture copy accepts
+        // for every format.
+        static constexpr size_t k_staging_page_size = size_t{4} << 20;
+        static constexpr size_t k_staging_alignment = 256;
+
+        // The pages bind groups' arguments are placed in, and the sizes of
+        // their blocks: offsets a multiple of 256 bytes, which a constant
+        // buffer binding takes on every Mac GPU family.
+        static constexpr size_t k_argument_page_size = size_t{64} << 10;
+        static constexpr size_t k_argument_min_block = 256;
+        static constexpr size_t k_argument_max_block = 4096;
+
+        // A block of an argument or uniform page, freed into @c slabs once
+        // the frame that last used it has completed.
+        struct slab_garbage
+        {
+            uint64_t frame{0};
+            slab_allocator* slabs{nullptr};
+            slab_allocator::block block;
+        };
+
+        // Where an upload's bytes wait for the transfer batch's blit.
+        struct staging_slice
+        {
+            MTL::Buffer* buffer{nullptr};
+            size_t offset{0};
+        };
+
         struct garbage
         {
             uint64_t frame{0};
@@ -423,9 +467,16 @@ namespace rendering_engine::gpu::backend::metal
         // The blit encoder of the open transfer batch, which
         // @ref flush_transfers commits ahead of the next command buffer.
         MTL::BlitCommandEncoder* transfer_encoder();
-        // A shared buffer holding @p size bytes of @p data, released once
-        // the frame that copies from it has completed.
-        MTL::Buffer* staging_buffer(const void* data, size_t size);
+        // @p size bytes of @p data in shared memory: a slice of a staging
+        // page (@ref m_staging), or, for an upload larger than a page, a
+        // buffer of its own released once the frame that copies from it
+        // has completed. A null buffer when no memory could be had.
+        staging_slice staging_buffer(const void* data, size_t size);
+        // Whether a buffer @p descriptor describes is placed in a uniform
+        // page: a private buffer read only as a uniform buffer and written
+        // only by copies, of at most a block, which no vertex, index,
+        // indirect or storage binding and no host access reaches.
+        static bool sub_allocated(const buffer_descriptor& descriptor) noexcept;
         // Copies tightly packed texels into a region of @p record.
         bool upload_region(mtl_texture& record,
                            uint32_t level,
@@ -482,12 +533,33 @@ namespace rendering_engine::gpu::backend::metal
         std::array<MTL::CommandBuffer*, max_frames_in_flight> m_slot_last{};
         std::array<uint64_t, max_frames_in_flight> m_slot_frame{};
         std::vector<garbage> m_garbage;
+        std::vector<slab_garbage> m_slab_garbage;
 
         // The per-frame upload buffer (@ref allocate_upload).
         buffer m_upload_buffer{};
         std::byte* m_upload_mapped{nullptr};
         upload_ring m_upload_ring;
         std::mutex m_upload_mutex;
+
+        // The staging pages (rendering_engine/gpu/staging_pages.hpp), a
+        // shared buffer each, in the order they were made; the serial of the
+        // last transfer batch committed, and of the last one completed,
+        // which the batch's completion handler writes.
+        staging_pages m_staging{k_staging_page_size, k_staging_alignment};
+        std::vector<MTL::Buffer*> m_staging_buffers;
+        uint64_t m_transfer_serial{0};
+        std::atomic<uint64_t> m_transfer_completed{0};
+
+        // The argument pages (rendering_engine/gpu/slab_allocator.hpp), a
+        // shared buffer each, by page index.
+        slab_allocator m_argument_slabs{k_argument_page_size, k_argument_min_block, k_argument_max_block};
+        std::vector<MTL::Buffer*> m_argument_pages;
+
+        // The uniform pages: private buffers, by page index, that a small
+        // uniform buffer (@ref sub_allocated) is placed in, in blocks of the
+        // argument pages' sizes.
+        slab_allocator m_uniform_slabs{k_argument_page_size, k_argument_min_block, k_argument_max_block};
+        std::vector<MTL::Buffer*> m_uniform_pages;
 
         handle_pool<mtl_buffer> m_buffers;
         // The bytes of the live buffers, by @ref buffer_memory_category.

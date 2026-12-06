@@ -229,19 +229,20 @@ namespace rendering_engine::gpu::backend::metal
             for (uint32_t group = 0; group < max_bind_groups; ++group)
             {
                 const mtl_bind_group* record = m_groups[group];
-                if ((indices & (1u << group)) == 0u || record == nullptr || bound.groups[group] == record->arguments)
+                if ((indices & (1u << group)) == 0u || record == nullptr ||
+                    bound.groups[group] == record->argument_data)
                 {
                     continue;
                 }
                 if (vertex)
                 {
-                    m_encoder->setVertexBuffer(record->arguments, 0, group);
+                    m_encoder->setVertexBuffer(record->arguments, record->arguments_offset, group);
                 }
                 else
                 {
-                    m_encoder->setFragmentBuffer(record->arguments, 0, group);
+                    m_encoder->setFragmentBuffer(record->arguments, record->arguments_offset, group);
                 }
-                bound.groups[group] = record->arguments;
+                bound.groups[group] = record->argument_data;
                 // The resources the argument buffer refers to are made
                 // resident once per encoder, for every stage and usage they
                 // are read with.
@@ -391,7 +392,7 @@ namespace rendering_engine::gpu::backend::metal
         }
         // Bound at the next draw, which reads it.
         m_vertex_buffers[slot] = source->buffer;
-        m_vertex_offsets[slot] = offset;
+        m_vertex_offsets[slot] = source->offset + offset;
         m_bound_strides[slot] = stride_override;
         if (m_pipeline != nullptr && slot < m_pipeline->descriptor.vertex_buffers.size())
         {
@@ -603,7 +604,7 @@ namespace rendering_engine::gpu::backend::metal
                                              m_index_buffer,
                                              0,
                                              source->buffer,
-                                             offset + static_cast<size_t>(i) * stride);
+                                             source->offset + offset + static_cast<size_t>(i) * stride);
         }
     }
 
@@ -767,12 +768,12 @@ namespace rendering_engine::gpu::backend::metal
         for (uint32_t group = 0; group < max_bind_groups; ++group)
         {
             const mtl_bind_group* record = m_groups[group];
-            if ((indices & (1u << group)) == 0u || record == nullptr || m_bound_groups[group] == record->arguments)
+            if ((indices & (1u << group)) == 0u || record == nullptr || m_bound_groups[group] == record->argument_data)
             {
                 continue;
             }
-            m_encoder->setBuffer(record->arguments, 0, group);
-            m_bound_groups[group] = record->arguments;
+            m_encoder->setBuffer(record->arguments, record->arguments_offset, group);
+            m_bound_groups[group] = record->argument_data;
             for (const mtl_bound_resource& resource : record->resources)
             {
                 const MTL::ResourceUsage usage = usage_of(resource);
@@ -1033,7 +1034,7 @@ namespace rendering_engine::gpu::backend::metal
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
         if (MTL::BlitCommandEncoder* const blit = blit_encoder(); blit != nullptr)
         {
-            blit->copyFromBuffer(from->buffer, src_offset, to->buffer, dst_offset, size);
+            blit->copyFromBuffer(from->buffer, from->offset + src_offset, to->buffer, to->offset + dst_offset, size);
             blit->endEncoding();
         }
         pool->release();
@@ -1054,7 +1055,7 @@ namespace rendering_engine::gpu::backend::metal
             const auto byte = static_cast<uint8_t>(value & 0xFFu);
             if (value == byte * 0x01010101u)
             {
-                blit->fillBuffer(target->buffer, NS::Range::Make(offset, size), byte);
+                blit->fillBuffer(target->buffer, NS::Range::Make(target->offset + offset, size), byte);
             }
             else
             {
@@ -1063,7 +1064,7 @@ namespace rendering_engine::gpu::backend::metal
                     m_device.native_device()->newBuffer(pattern.data(), size, MTL::ResourceStorageModeShared);
                 if (source != nullptr)
                 {
-                    blit->copyFromBuffer(source, 0, target->buffer, offset, size);
+                    blit->copyFromBuffer(source, 0, target->buffer, target->offset + offset, size);
                     m_device.release_deferred(source);
                 }
             }
@@ -1097,7 +1098,7 @@ namespace rendering_engine::gpu::backend::metal
         if (MTL::BlitCommandEncoder* const blit = blit_encoder(); blit != nullptr)
         {
             blit->copyFromBuffer(from->buffer,
-                                 src_offset,
+                                 from->offset + src_offset,
                                  row_bytes,
                                  image_bytes,
                                  MTL::Size::Make(region.width, region.height, region.depth),
@@ -1140,7 +1141,7 @@ namespace rendering_engine::gpu::backend::metal
                                   MTL::Origin::Make(region.x, region.y, region.z),
                                   MTL::Size::Make(region.width, region.height, region.depth),
                                   to->buffer,
-                                  dst_offset,
+                                  to->offset + dst_offset,
                                   row_bytes,
                                   image_bytes);
             blit->endEncoding();

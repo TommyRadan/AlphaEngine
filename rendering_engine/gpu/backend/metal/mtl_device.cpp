@@ -216,13 +216,36 @@ namespace rendering_engine::gpu::backend::metal
         flush_transfers();
         wait_idle();
         save_archive();
+        for (MTL::Buffer* page : m_staging_buffers)
+        {
+            if (page != nullptr)
+            {
+                page->release();
+            }
+        }
+        m_staging_buffers.clear();
+        m_staging.reset();
         m_upload_buffer = {};
         m_upload_mapped = nullptr;
         // What callers leaked goes with the device.
-        m_bind_groups.for_each([this](mtl_bind_group& record) { release_deferred(record.arguments); });
+        m_bind_groups.for_each(
+            [this](mtl_bind_group& record)
+            {
+                if (!record.block)
+                {
+                    release_deferred(record.arguments);
+                }
+            });
         m_pipelines.for_each([this](mtl_pipeline& record) { release_pipeline(record); });
         m_textures.for_each([this](mtl_texture& record) { release_texture(record); });
-        m_buffers.for_each([this](mtl_buffer& record) { release_deferred(record.buffer); });
+        m_buffers.for_each(
+            [this](mtl_buffer& record)
+            {
+                if (!record.block)
+                {
+                    release_deferred(record.buffer);
+                }
+            });
         m_memory_heaps.for_each([this](mtl_memory_heap& record) { release_deferred(record.heap); });
         m_buffers.clear();
         m_mesh_bytes = 0;
@@ -242,6 +265,24 @@ namespace rendering_engine::gpu::backend::metal
         m_memory_heaps.clear();
         m_prewarm.clear();
         release_completed(~uint64_t{0});
+        for (MTL::Buffer* page : m_argument_pages)
+        {
+            if (page != nullptr)
+            {
+                page->release();
+            }
+        }
+        m_argument_pages.clear();
+        m_argument_slabs.reset();
+        for (MTL::Buffer* page : m_uniform_pages)
+        {
+            if (page != nullptr)
+            {
+                page->release();
+            }
+        }
+        m_uniform_pages.clear();
+        m_uniform_slabs.reset();
         m_sampler_cache.clear([](uint64_t native) { reinterpret_cast<MTL::SamplerState*>(native)->release(); });
         for (auto& [source, library] : m_libraries)
         {
@@ -309,6 +350,15 @@ namespace rendering_engine::gpu::backend::metal
             it->object->release();
         }
         m_garbage.erase(done, m_garbage.end());
+        const auto freed =
+            std::partition(m_slab_garbage.begin(),
+                           m_slab_garbage.end(),
+                           [completed_frame](const slab_garbage& entry) { return entry.frame > completed_frame; });
+        for (auto it = freed; it != m_slab_garbage.end(); ++it)
+        {
+            it->slabs->free(it->block);
+        }
+        m_slab_garbage.erase(freed, m_slab_garbage.end());
     }
 
     void mtl_device::release_deferred(NS::Object* object)

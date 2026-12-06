@@ -23,6 +23,7 @@
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/renderer.hpp>
@@ -234,13 +235,13 @@ namespace runtime
             std::unique_ptr<rendering_engine::standard_material> made = renderer.create_standard_material();
             rendering_engine::standard_material& target = *made;
             target.set_params(description.params);
-            target.set_base_color(to_color(description.base_color));
-            target.set_metalness(description.metalness);
-            target.set_roughness(description.roughness);
-            target.set_emissive(to_color(description.emissive));
-            target.set_emissive_intensity(description.emissive_intensity);
-            target.set_occlusion_strength(description.occlusion_strength);
-            target.set_ibl_intensity(description.ibl_intensity);
+            target.set_surface({.base_color = to_color(description.base_color),
+                                .metalness = description.metalness,
+                                .roughness = description.roughness,
+                                .emissive = to_color(description.emissive),
+                                .emissive_intensity = description.emissive_intensity,
+                                .occlusion_strength = description.occlusion_strength,
+                                .ibl_intensity = description.ibl_intensity});
             target.set_tangents(description.tangents);
             target.set_skinned(description.skinned);
             // Each binder takes an image or a shared texture, whichever bind_map hands it.
@@ -404,6 +405,7 @@ namespace runtime
             }
         }
 
+        PROFILE_SCOPE("material: build standard");
         rendering_engine::material* raw = build(renderer, cache, description).release();
         // The deleter forgets the description before the material goes, so
         // a later material at the same address is never mistaken for it.
