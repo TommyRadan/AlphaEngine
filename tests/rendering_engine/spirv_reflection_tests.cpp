@@ -108,6 +108,31 @@ TEST_CASE("spirv reflection: storage images, writable buffers and bindless array
     CHECK(reflection.bindings[3].kind == gpu::reflected_kind::sampler);
 }
 
+TEST_CASE("spirv reflection: a vertex stage's inputs come back at every location they take")
+{
+    // The UV at location 1 is never read, so the compiler drops it; the
+    // matrix takes a location per column and the array one per element,
+    // and the instance index is a built-in with no location.
+    const gpu::shader_reflection reflection =
+        reflect("struct vertex_input\n"
+                "{\n"
+                "    [[vk::location(0)]] float3 position : POSITION;\n"
+                "    [[vk::location(1)]] float2 uv : TEXCOORD0;\n"
+                "    [[vk::location(2)]] float3 normal : NORMAL;\n"
+                "    [[vk::location(3)]] float4x4 model : MODEL;\n"
+                "    [[vk::location(8)]] float2 offsets[2] : OFFSETS;\n"
+                "    uint instance : SV_InstanceID;\n"
+                "};\n"
+                "float4 vs_main(vertex_input input) : SV_Position\n"
+                "{\n"
+                "    float4 p = float4(input.position + input.normal, float(input.instance));\n"
+                "    return mul(input.model, p) + input.offsets[1].xyxy;\n"
+                "}\n",
+                gpu::shader_stage::vertex);
+    CHECK(reflection.input_locations == std::vector<uint32_t>{0, 2, 3, 4, 5, 6, 8, 9});
+    CHECK(reflection.bindings.empty());
+}
+
 TEST_CASE("spirv reflection: a module that is not SPIR-V is not reflected")
 {
     CHECK_FALSE(gpu::reflect_spirv(std::vector<uint32_t>{1u, 2u, 3u, 4u, 5u, 6u}).has_value());
