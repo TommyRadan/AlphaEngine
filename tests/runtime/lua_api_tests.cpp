@@ -21,6 +21,9 @@
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/os/os.hpp>
+#include <rendering_engine/lighting/disc_light.hpp>
+#include <rendering_engine/lighting/rect_light.hpp>
+#include <rendering_engine/lighting/tube_light.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/instanced_mesh.hpp>
@@ -406,6 +409,76 @@ return builder
     runtime::node* spare = fixture.scene().find(core::string_id{"spare"});
     REQUIRE(spare != nullptr);
     CHECK_FALSE(spare->has_component<runtime::light_component>());
+}
+
+TEST_CASE("lua: a script adds each area light and sets its fields")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* builder = fixture.attach("areas", "areas.lua", R"(
+local areas = { properties = { kinds = "", rect_height = 0, disc_radius = 0, tube_length = 0,
+                               no_width = false, no_length = false, no_radius = false, no_two_sided = false } }
+function areas:on_start()
+    local scene = self.node:scene()
+    local panel = scene:create_node("panel")
+    panel:add_component("light", { kind = "rect", width = 2, height = 0.5, two_sided = true, range = 6 })
+    local lamp = scene:create_node("lamp")
+    lamp:add_component("light", { kind = "disc", radius = 0.3, range = 5 })
+    local neon = scene:create_node("neon")
+    neon:add_component("light", { kind = "tube", length = 1.5, radius = 0.02, range = 4 })
+
+    local rect, disc, tube = panel:light(), lamp:light(), neon:light()
+    self.kinds = rect.kind .. "," .. disc.kind .. "," .. tube.kind
+    rect.height = rect.height * 2
+    disc.radius = disc.radius + 0.2
+    disc.two_sided = true
+    tube.length = tube.length + 0.5
+    tube.radius = 0.05
+    tube.range = 9
+    self.rect_height = rect.height
+    self.disc_radius = disc.radius
+    self.tube_length = tube.length
+    self.no_width = not pcall(function() return disc.width end)
+    self.no_length = not pcall(function() rect.length = 1 end)
+    self.no_radius = not pcall(function() return rect.radius end)
+    self.no_two_sided = not pcall(function() tube.two_sided = true end)
+end
+return areas
+)");
+    REQUIRE(builder != nullptr);
+
+    fixture.frame();
+
+    CHECK_FALSE(builder->has_failed());
+    CHECK(text(*builder, "kinds") == "rect,disc,tube");
+    CHECK(number(*builder, "rect_height") == doctest::Approx(1.0f));
+    CHECK(number(*builder, "disc_radius") == doctest::Approx(0.5f));
+    CHECK(number(*builder, "tube_length") == doctest::Approx(2.0f));
+    for (const char* refused : {"no_width", "no_length", "no_radius", "no_two_sided"})
+    {
+        CAPTURE(refused);
+        CHECK(flag(*builder, refused));
+    }
+
+    const auto light_of = [&](const char* name) -> const rendering_engine::light*
+    {
+        runtime::node* owner = fixture.scene().find(core::string_id{name});
+        REQUIRE(owner != nullptr);
+        const auto* component = owner->get_component<runtime::light_component>();
+        REQUIRE(component != nullptr);
+        return component->get();
+    };
+    const auto* rect = dynamic_cast<const rendering_engine::rect_light*>(light_of("panel"));
+    REQUIRE(rect != nullptr);
+    CHECK(rect->width == doctest::Approx(2.0f));
+    CHECK(rect->two_sided);
+    CHECK(rect->range == doctest::Approx(6.0f));
+    const auto* disc = dynamic_cast<const rendering_engine::disc_light*>(light_of("lamp"));
+    REQUIRE(disc != nullptr);
+    CHECK(disc->two_sided);
+    const auto* tube = dynamic_cast<const rendering_engine::tube_light*>(light_of("neon"));
+    REQUIRE(tube != nullptr);
+    CHECK(tube->radius == doctest::Approx(0.05f));
+    CHECK(tube->range == doctest::Approx(9.0f));
 }
 
 TEST_CASE("lua: a script adds a decal and drives it through its handle")

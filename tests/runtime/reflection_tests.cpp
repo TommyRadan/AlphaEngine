@@ -23,8 +23,11 @@
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/lighting/ambient_light.hpp>
 #include <rendering_engine/lighting/directional_light.hpp>
+#include <rendering_engine/lighting/disc_light.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
+#include <rendering_engine/lighting/rect_light.hpp>
 #include <rendering_engine/lighting/spot_light.hpp>
+#include <rendering_engine/lighting/tube_light.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/skeleton.hpp>
 #include <runtime/components/animator_component.hpp>
@@ -662,6 +665,70 @@ TEST_CASE("reflection: a clone of a light keeps every setting of its kind")
     CHECK(cloned->inner_angle == 0.3f);
     CHECK(cloned->outer_angle == 0.6f);
     CHECK(cloned->cast_shadow);
+}
+
+TEST_CASE("reflection: each area light saves its kind and fields, and loads and saves again byte for byte")
+{
+    engine_fixture fixture;
+    runtime::scene& scene = fixture.scene();
+
+    auto rect = std::make_unique<rendering_engine::rect_light>();
+    rect->color = core::math::vec3{1.0f, 0.8f, 0.6f};
+    rect->intensity = 3.0f;
+    rect->width = 2.0f;
+    rect->height = 0.5f;
+    rect->two_sided = true;
+    rect->range = 6.0f;
+    runtime::node& panel = scene.create_node(core::string_id{"panel"});
+    panel.add_component(runtime::light_component{std::move(rect)});
+
+    auto disc = std::make_unique<rendering_engine::disc_light>();
+    disc->radius = 0.25f;
+    disc->range = 5.0f;
+    runtime::node& lamp = scene.create_node(core::string_id{"lamp"});
+    lamp.add_component(runtime::light_component{std::move(disc)});
+
+    auto tube = std::make_unique<rendering_engine::tube_light>();
+    tube->length = 1.5f;
+    tube->radius = 0.02f;
+    tube->range = 4.0f;
+    runtime::node& neon = scene.create_node(core::string_id{"neon"});
+    neon.add_component(runtime::light_component{std::move(tube)});
+
+    const nlohmann::json rect_fields = check_round_trip(scene, panel)[0]["fields"];
+    CHECK(rect_fields["kind"] == "rect");
+    CHECK(rect_fields["width"] == 2.0);
+    CHECK(rect_fields["height"] == 0.5);
+    CHECK(rect_fields["two_sided"] == true);
+    CHECK(rect_fields["range"] == 6.0);
+    CHECK_FALSE(rect_fields.contains("radius"));
+    CHECK_FALSE(rect_fields.contains("cast_shadow"));
+    CHECK_FALSE(rect_fields.contains("constant_attenuation"));
+
+    const nlohmann::json disc_fields = check_round_trip(scene, lamp)[0]["fields"];
+    CHECK(disc_fields["kind"] == "disc");
+    CHECK(disc_fields["radius"] == 0.25);
+    CHECK(disc_fields["two_sided"] == false);
+    CHECK_FALSE(disc_fields.contains("width"));
+    CHECK_FALSE(disc_fields.contains("length"));
+
+    const nlohmann::json tube_fields = check_round_trip(scene, neon)[0]["fields"];
+    CHECK(tube_fields["kind"] == "tube");
+    CHECK(tube_fields["length"] == 1.5);
+    CHECK(tube_fields["radius"] == doctest::Approx(0.02));
+    CHECK(tube_fields["range"] == 4.0);
+    CHECK_FALSE(tube_fields.contains("two_sided"));
+
+    // Each prints back unchanged through a load.
+    for (runtime::node* source : {&panel, &lamp, &neon})
+    {
+        const std::string first = runtime::save_subtree(*source).to_string();
+        const auto parsed = runtime::scene_document::parse(first);
+        REQUIRE(parsed.has_value());
+        const std::vector<runtime::node*> loaded = runtime::instantiate(*parsed, scene.root);
+        REQUIRE(loaded.size() == 1);
+        CHECK(runtime::save_subtree(*loaded.front()).to_string() == first);
+    }
 }
 
 TEST_CASE("reflection: a clone of an animator shares its rig and copies its state machine")

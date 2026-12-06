@@ -95,8 +95,11 @@
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/lighting/ambient_light.hpp>
 #include <rendering_engine/lighting/directional_light.hpp>
+#include <rendering_engine/lighting/disc_light.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
+#include <rendering_engine/lighting/rect_light.hpp>
 #include <rendering_engine/lighting/spot_light.hpp>
+#include <rendering_engine/lighting/tube_light.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -298,6 +301,9 @@ namespace
         directional,
         point,
         spot,
+        rect,
+        disc,
+        tube,
     };
 
     light_kind kind_of(const light_component& component)
@@ -318,11 +324,11 @@ namespace
         case rendering_engine::light_type::spot:
             return light_kind::spot;
         case rendering_engine::light_type::rect:
+            return light_kind::rect;
         case rendering_engine::light_type::disc:
+            return light_kind::disc;
         case rendering_engine::light_type::tube:
-            // Scene files have no area light kinds: an area light is saved
-            // as none.
-            return light_kind::none;
+            return light_kind::tube;
         }
         return light_kind::none;
     }
@@ -339,6 +345,12 @@ namespace
             return std::make_unique<rendering_engine::point_light>();
         case light_kind::spot:
             return std::make_unique<rendering_engine::spot_light>();
+        case light_kind::rect:
+            return std::make_unique<rendering_engine::rect_light>();
+        case light_kind::disc:
+            return std::make_unique<rendering_engine::disc_light>();
+        case light_kind::tube:
+            return std::make_unique<rendering_engine::tube_light>();
         case light_kind::none:
             break;
         }
@@ -347,8 +359,7 @@ namespace
 
     bool set_light_kind(light_component& component, light_kind kind)
     {
-        if (kind != light_kind::none && kind != light_kind::ambient && kind != light_kind::directional &&
-            kind != light_kind::point && kind != light_kind::spot)
+        if (kind > light_kind::tube)
         {
             return false;
         }
@@ -396,6 +407,77 @@ namespace
     Light* light_as(const light_component& component)
     {
         return dynamic_cast<Light*>(component.get());
+    }
+
+    bool has_range(const light_component& component)
+    {
+        const light_kind kind = kind_of(component);
+        return kind != light_kind::none && kind != light_kind::ambient && kind != light_kind::directional;
+    }
+
+    bool is_rect(const light_component& component)
+    {
+        return kind_of(component) == light_kind::rect;
+    }
+
+    bool is_tube(const light_component& component)
+    {
+        return kind_of(component) == light_kind::tube;
+    }
+
+    bool is_disc_or_tube(const light_component& component)
+    {
+        const light_kind kind = kind_of(component);
+        return kind == light_kind::disc || kind == light_kind::tube;
+    }
+
+    bool is_rect_or_disc(const light_component& component)
+    {
+        const light_kind kind = kind_of(component);
+        return kind == light_kind::rect || kind == light_kind::disc;
+    }
+
+    // The range of a point, spot or area light; each declares its own.
+    float* range_of(const light_component& component)
+    {
+        rendering_engine::light* light = component.get();
+        switch (kind_of(component))
+        {
+        case light_kind::point:
+            return &static_cast<rendering_engine::point_light*>(light)->range;
+        case light_kind::spot:
+            return &static_cast<rendering_engine::spot_light*>(light)->range;
+        case light_kind::rect:
+            return &static_cast<rendering_engine::rect_light*>(light)->range;
+        case light_kind::disc:
+            return &static_cast<rendering_engine::disc_light*>(light)->range;
+        case light_kind::tube:
+            return &static_cast<rendering_engine::tube_light*>(light)->range;
+        default:
+            return nullptr;
+        }
+    }
+
+    // A disc's or a tube's radius.
+    float* radius_of(const light_component& component)
+    {
+        if (auto* disc = light_as<rendering_engine::disc_light>(component))
+        {
+            return &disc->radius;
+        }
+        auto* tube = light_as<rendering_engine::tube_light>(component);
+        return tube != nullptr ? &tube->radius : nullptr;
+    }
+
+    // A rect's or a disc's sidedness.
+    bool* two_sided_of(const light_component& component)
+    {
+        if (auto* rect = light_as<rendering_engine::rect_light>(component))
+        {
+            return &rect->two_sided;
+        }
+        auto* disc = light_as<rendering_engine::disc_light>(component);
+        return disc != nullptr ? &disc->two_sided : nullptr;
     }
 
     bool cast_shadow_of(const light_component& component)
@@ -1195,7 +1277,10 @@ namespace
                           {"ambient", static_cast<int64_t>(light_kind::ambient)},
                           {"directional", static_cast<int64_t>(light_kind::directional)},
                           {"point", static_cast<int64_t>(light_kind::point)},
-                          {"spot", static_cast<int64_t>(light_kind::spot)}})
+                          {"spot", static_cast<int64_t>(light_kind::spot)},
+                          {"rect", static_cast<int64_t>(light_kind::rect)},
+                          {"disc", static_cast<int64_t>(light_kind::disc)},
+                          {"tube", static_cast<int64_t>(light_kind::tube)}})
             .construct_only()
             .field(
                 "color",
@@ -1210,8 +1295,12 @@ namespace
             .when(has_light)
             .field("cast_shadow", cast_shadow_of, set_cast_shadow)
             .when(casts_shadows);
-        add_attenuation_field(
-            light, "range", &rendering_engine::point_light::range, &rendering_engine::spot_light::range);
+        light
+            .field(
+                "range",
+                [](const light_component& c) { return *range_of(c); },
+                [](light_component& c, float value) { *range_of(c) = value; })
+            .when(has_range);
         add_attenuation_field(light,
                               "constant_attenuation",
                               &rendering_engine::point_light::constant_attenuation,
@@ -1236,7 +1325,32 @@ namespace
                 [](const light_component& c) { return light_as<rendering_engine::spot_light>(c)->outer_angle; },
                 [](light_component& c, float value) { light_as<rendering_engine::spot_light>(c)->outer_angle = value; })
             .angle()
-            .when(is_spot);
+            .when(is_spot)
+            .field(
+                "width",
+                [](const light_component& c) { return light_as<rendering_engine::rect_light>(c)->width; },
+                [](light_component& c, float value) { light_as<rendering_engine::rect_light>(c)->width = value; })
+            .when(is_rect)
+            .field(
+                "height",
+                [](const light_component& c) { return light_as<rendering_engine::rect_light>(c)->height; },
+                [](light_component& c, float value) { light_as<rendering_engine::rect_light>(c)->height = value; })
+            .when(is_rect)
+            .field(
+                "radius",
+                [](const light_component& c) { return *radius_of(c); },
+                [](light_component& c, float value) { *radius_of(c) = value; })
+            .when(is_disc_or_tube)
+            .field(
+                "length",
+                [](const light_component& c) { return light_as<rendering_engine::tube_light>(c)->length; },
+                [](light_component& c, float value) { light_as<rendering_engine::tube_light>(c)->length = value; })
+            .when(is_tube)
+            .field(
+                "two_sided",
+                [](const light_component& c) { return *two_sided_of(c); },
+                [](light_component& c, bool value) { *two_sided_of(c) = value; })
+            .when(is_rect_or_disc);
     }
 
     // A decal map's field: the path it was loaded from, which setting
