@@ -267,9 +267,10 @@ TEST_CASE("gltf importer: the KHR_materials extensions are read, their colour te
     core::logging::clear_recent_messages();
     const assets::gltf_document document = assets::import_gltf(file);
     CHECK_FALSE(importer_warned());
-    CHECK(logged("material 'car_paint' of"));
-    // The specular and the ior are drawn, so only the clear coat is noted.
-    CHECK(logged("uses KHR_materials_clearcoat, read but not drawn"));
+    // The clear coat, the specular and the ior are drawn, so the car paint
+    // is not noted.
+    CHECK_FALSE(logged("material 'car_paint' of"));
+    CHECK_FALSE(logged("KHR_materials_clearcoat"));
     CHECK(logged("material 'velvet' of"));
     CHECK_FALSE(logged("material 'plain' of"));
     REQUIRE(document.materials.size() == 5);

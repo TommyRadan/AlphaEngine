@@ -156,6 +156,9 @@ namespace runtime
         std::string emissive_map;
         std::string specular_map;
         std::string specular_color_map;
+        std::string clearcoat_map;
+        std::string clearcoat_roughness_map;
+        std::string clearcoat_normal_map;
     };
 
     /**

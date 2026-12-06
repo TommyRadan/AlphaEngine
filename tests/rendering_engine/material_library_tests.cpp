@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include <assets/image.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/material_library.hpp>
@@ -195,6 +196,39 @@ TEST_CASE("material library: a standard material with a clear coat draws through
     CHECK(standard->clearcoat_roughness() == 1.0f);
     standard->set_surface({});
     CHECK((standard->variant_key().keywords & clearcoat) == 0);
+}
+
+TEST_CASE("material library: the clear coat's maps are read only in the clear coat's variant")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<re::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    const uint64_t maps = re::keyword_bit(re::material_keyword::use_clearcoat_map) |
+                          re::keyword_bit(re::material_keyword::use_clearcoat_roughness_map) |
+                          re::keyword_bit(re::material_keyword::use_clearcoat_normal_map);
+    const assets::image pixel{1, 1, assets::color{255, 255, 255, 255}};
+    standard->set_clearcoat_map(pixel);
+    standard->set_clearcoat_roughness_map(pixel);
+    standard->set_clearcoat_normal_map(pixel);
+    // Without a coat, its maps stay bound but unread.
+    CHECK((standard->variant_key().keywords & maps) == 0);
+
+    standard->set_clearcoat_factor(1.0f);
+    CHECK((standard->variant_key().keywords & maps) == maps);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // The normal map needs the tangent frame, as the base's does.
+    standard->set_tangents(false);
+    CHECK((standard->variant_key().keywords & re::keyword_bit(re::material_keyword::use_clearcoat_normal_map)) == 0);
+    standard->set_tangents(true);
+    standard->clear_clearcoat_roughness_map();
+    CHECK((standard->variant_key().keywords & re::keyword_bit(re::material_keyword::use_clearcoat_roughness_map)) == 0);
+    CHECK(standard->pipeline().valid());
 }
 
 TEST_CASE("material library: an alpha-tested graph's instances start cut out, with a shadow caster of the graph")

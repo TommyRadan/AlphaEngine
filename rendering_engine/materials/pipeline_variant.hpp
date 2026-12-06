@@ -165,6 +165,15 @@ namespace rendering_engine
         // material's clear coat factor and roughness. Set while the factor
         // is above 0.
         use_clearcoat = 1u << 15,
+
+        // The clear coat's maps, sampled only in the clear coat's variant:
+        // the clear coat map's R scales its factor, the clear coat
+        // roughness map's G its roughness, and the clear coat normal map
+        // (with @c has_tangents) gives the layer a normal of its own. They
+        // read through the material's shared extension sampler.
+        use_clearcoat_map = 1u << 16,
+        use_clearcoat_roughness_map = 1u << 17,
+        use_clearcoat_normal_map = 1u << 18,
     };
 
     constexpr uint64_t keyword_bit(material_keyword keyword)
@@ -172,7 +181,7 @@ namespace rendering_engine
         return static_cast<uint64_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 16;
+    constexpr uint32_t material_keyword_count = 19;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -192,6 +201,9 @@ namespace rendering_engine
         material_keyword::use_specular_map,
         material_keyword::use_specular_color_map,
         material_keyword::use_clearcoat,
+        material_keyword::use_clearcoat_map,
+        material_keyword::use_clearcoat_roughness_map,
+        material_keyword::use_clearcoat_normal_map,
     };
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
@@ -231,6 +243,12 @@ namespace rendering_engine
             return "USE_SPECULAR_COLOR_MAP";
         case material_keyword::use_clearcoat:
             return "USE_CLEARCOAT";
+        case material_keyword::use_clearcoat_map:
+            return "USE_CLEARCOAT_MAP";
+        case material_keyword::use_clearcoat_roughness_map:
+            return "USE_CLEARCOAT_ROUGHNESS_MAP";
+        case material_keyword::use_clearcoat_normal_map:
+            return "USE_CLEARCOAT_NORMAL_MAP";
         }
         return "";
     }

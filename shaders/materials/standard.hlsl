@@ -34,7 +34,18 @@
 //   USE_CLEARCOAT      a clear coat over the surface, of the material's
 //                      clear coat factor and roughness
 //                      (KHR_materials_clearcoat), its normal the
-//                      interpolated one
+//                      interpolated one unless its normal map is read
+//   USE_CLEARCOAT_MAP  the clear coat factor scaled by clearcoatMap.r
+//                      (its clearcoatTexture), with USE_CLEARCOAT
+//   USE_CLEARCOAT_ROUGHNESS_MAP
+//                      the clear coat roughness scaled by
+//                      clearcoatRoughnessMap.g (its
+//                      clearcoatRoughnessTexture), with USE_CLEARCOAT
+//   USE_CLEARCOAT_NORMAL_MAP
+//                      the clear coat's tangent-space normal from
+//                      clearcoatNormalMap (its clearcoatNormalTexture),
+//                      with USE_CLEARCOAT; needs HAS_TANGENTS, else
+//                      ignored
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -59,6 +70,9 @@
 #if defined(HAS_TANGENTS) && defined(USE_NORMAL_MAP)
 #define NORMAL_MAPPED
 #endif
+#if defined(HAS_TANGENTS) && defined(USE_CLEARCOAT_NORMAL_MAP)
+#define CLEARCOAT_NORMAL_MAPPED
+#endif
 
 vertex_output vs_main(vertex_input input)
 {
@@ -82,8 +96,9 @@ struct StandardRecord
     float4 clearcoat;
     // A texture (even) and a sampler (odd) index per map, in the order
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
-    // irradiance, prefiltered, BRDF table, specular, specular colour.
-    uint4 maps[6];
+    // irradiance, prefiltered, BRDF table, specular, specular colour,
+    // clear coat, clear coat roughness, clear coat normal.
+    uint4 maps[7];
 };
 
 [[vk::binding(BINDING_MATERIAL_RECORDS, 2)]] StructuredBuffer<StandardRecord> u_records;
@@ -124,6 +139,12 @@ uint map_index(uint component)
 #define specularMap_sampler record_sampler(9u)
 #define specularColorMap record_texture_2d(10u)
 #define specularColorMap_sampler record_sampler(10u)
+#define clearcoatMap record_texture_2d(11u)
+#define clearcoatMap_sampler record_sampler(11u)
+#define clearcoatRoughnessMap record_texture_2d(12u)
+#define clearcoatRoughnessMap_sampler record_sampler(12u)
+#define clearcoatNormalMap record_texture_2d(13u)
+#define clearcoatNormalMap_sampler record_sampler(13u)
 #else
 // A constant buffer, six float4 rows, 96 bytes
 // (standard_material::material_ubo_size).
@@ -167,8 +188,14 @@ MATERIAL_MAP(Texture2D, brdfLut, BINDING_MATERIAL_BRDF_LUT);
 [[vk::binding(BINDING_MATERIAL_SPECULAR_MAP, 2)]] Texture2D specularMap;
 [[vk::binding(BINDING_MATERIAL_SPECULAR_MAP + BINDING_SAMPLER_OFFSET, 2)]] SamplerState extensionMap_sampler;
 [[vk::binding(BINDING_MATERIAL_SPECULAR_COLOR_MAP, 2)]] Texture2D specularColorMap;
+[[vk::binding(BINDING_MATERIAL_CLEARCOAT_MAP, 2)]] Texture2D clearcoatMap;
+[[vk::binding(BINDING_MATERIAL_CLEARCOAT_ROUGHNESS_MAP, 2)]] Texture2D clearcoatRoughnessMap;
+[[vk::binding(BINDING_MATERIAL_CLEARCOAT_NORMAL_MAP, 2)]] Texture2D clearcoatNormalMap;
 #define specularMap_sampler extensionMap_sampler
 #define specularColorMap_sampler extensionMap_sampler
+#define clearcoatMap_sampler extensionMap_sampler
+#define clearcoatRoughnessMap_sampler extensionMap_sampler
+#define clearcoatNormalMap_sampler extensionMap_sampler
 #endif
 
 // The maps above are the environment's lit_shading reads (irradianceMap,
@@ -269,11 +296,23 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     surface.dielectric_f0 = min(u_material.iblParams.w * specularColor, ((float3)(1.0)));
     surface.specular_weight = specularWeight;
     // KHR_materials_clearcoat: the layer lies on the interpolated normal,
-    // on the side being shaded.
-    float3 geometricNormal = normalize(input.worldNormal);
+    // or its own normal map's, on the side being shaded.
+    float3 clearcoatNormal = normalize(input.worldNormal);
     surface.clearcoat = u_material.clearcoat.x;
     surface.clearcoat_roughness = u_material.clearcoat.y;
-    surface.clearcoat_normal = front_facing ? geometricNormal : -geometricNormal;
+#ifdef USE_CLEARCOAT
+#ifdef USE_CLEARCOAT_MAP
+    surface.clearcoat *= clearcoatMap.Sample(clearcoatMap_sampler, input.texCoord).r;
+#endif
+#ifdef USE_CLEARCOAT_ROUGHNESS_MAP
+    surface.clearcoat_roughness *= clearcoatRoughnessMap.Sample(clearcoatRoughnessMap_sampler, input.texCoord).g;
+#endif
+#ifdef CLEARCOAT_NORMAL_MAPPED
+    float3 clearcoatSampled = clearcoatNormalMap.Sample(clearcoatNormalMap_sampler, input.texCoord).xyz * 2.0 - 1.0;
+    clearcoatNormal = perturb_normal(clearcoatNormal, input.worldTangent, clearcoatSampled);
+#endif
+#endif
+    surface.clearcoat_normal = front_facing ? clearcoatNormal : -clearcoatNormal;
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
 #endif
