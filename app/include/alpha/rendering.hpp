@@ -25,6 +25,7 @@
 #include <rendering_engine/lighting/directional_light.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
+#include <rendering_engine/lighting/rect_light.hpp>
 #include <rendering_engine/lighting/spot_light.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
@@ -73,6 +74,7 @@ namespace alpha
     using rendering_engine::point_cloud;
     using rendering_engine::point_cloud_material;
     using rendering_engine::point_light;
+    using rendering_engine::rect_light;
     using rendering_engine::render_texture;
     using rendering_engine::render_world;
     using rendering_engine::renderer;

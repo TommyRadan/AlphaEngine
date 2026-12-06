@@ -39,6 +39,7 @@
 #include <rendering_engine/lighting/directional_light.hpp>
 #include <rendering_engine/lighting/light.hpp>
 #include <rendering_engine/lighting/point_light.hpp>
+#include <rendering_engine/lighting/rect_light.hpp>
 #include <rendering_engine/lighting/spot_light.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/render_texture.hpp>
@@ -173,6 +174,8 @@ namespace
             return "point";
         case rendering_engine::light_type::spot:
             return "spot";
+        case rendering_engine::light_type::rect:
+            return "rect";
         }
         return "unknown";
     }
@@ -205,6 +208,8 @@ namespace
             return static_cast<rendering_engine::point_light&>(light).range;
         case rendering_engine::light_type::spot:
             return static_cast<rendering_engine::spot_light&>(light).range;
+        case rendering_engine::light_type::rect:
+            return static_cast<rendering_engine::rect_light&>(light).range;
         default:
             no_such_light_field(light, "range");
         }

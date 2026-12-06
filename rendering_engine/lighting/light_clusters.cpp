@@ -176,7 +176,7 @@ namespace rendering_engine
     void pack_light_cluster_bounds(const view_lights& lights, std::vector<core::math::vec4>& out)
     {
         out.clear();
-        out.reserve(lights.point.size() + lights.spot.size());
+        out.reserve(lights.point.size() + lights.spot.size() + lights.rect.size());
         const auto pack = [&out](const light_proxy* light)
         {
             core::math::sphere bounds{};
@@ -194,6 +194,10 @@ namespace rendering_engine
             pack(light);
         }
         for (const light_proxy* light : lights.spot)
+        {
+            pack(light);
+        }
+        for (const light_proxy* light : lights.rect)
         {
             pack(light);
         }

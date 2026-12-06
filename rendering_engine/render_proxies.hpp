@@ -56,6 +56,7 @@ namespace rendering_engine
         directional,
         point,
         spot,
+        rect,
     };
 
     struct light_proxy_tag;
@@ -100,16 +101,30 @@ namespace rendering_engine
         core::math::vec3 color{1.0f, 1.0f, 1.0f};
         float intensity{1.0f};
 
-        // World-space point the light radiates from (point and spot).
+        // World-space point the light radiates from (point and spot), or its
+        // centre (rect).
         core::math::vec3 position{0.0f, 0.0f, 0.0f};
 
         // World-space direction the light travels along, from the source
-        // toward the scene (directional and spot). Need not be normalized;
-        // the passes normalize it.
+        // toward the scene (directional and spot), or the normal of the face
+        // it emits from (rect). Need not be normalized; the passes normalize
+        // it.
         core::math::vec3 direction{0.0f, 0.0f, -1.0f};
 
-        // Distance at which a point or spot light's falloff is windowed to
-        // nothing (see shaders/include/lights.hlsli); 0 means no range.
+        // A rect's width axis in world space, at right angles to
+        // @ref direction (its owner's world +Y); its height axis is
+        // cross(direction, tangent).
+        core::math::vec3 tangent{0.0f, 1.0f, 0.0f};
+
+        // A rect's width and height, in world units, and whether it emits
+        // from both faces.
+        float width{1.0f};
+        float height{1.0f};
+        bool two_sided{false};
+
+        // Distance at which a point or spot light's falloff, or a rect's
+        // light measured from its centre, is windowed to nothing (see
+        // shaders/include/lights.hlsli); 0 means no range.
         float range{0.0f};
 
         // Point and spot attenuation: 1 / (constant + linear*d + quadratic*d*d),

@@ -56,8 +56,8 @@ namespace rendering_engine
      *
      * The ambient lights sum into @ref ambient. Directional lights light
      * everything, so they are not culled: the first
-     * @ref max_directional_lights in enable order are kept. Point and spot
-     * lights (the local lights) whose influence lies wholly outside the
+     * @ref max_directional_lights in enable order are kept. Point, spot and
+     * rect lights (the local lights) whose influence lies wholly outside the
      * view frustum are culled (@ref local_light_in_view); the rest are
      * kept in enable order while they fit the budget, so under budget a
      * camera move changes which lights are lit only by moving them in or
@@ -73,9 +73,10 @@ namespace rendering_engine
         // @ref max_directional_lights.
         std::vector<const light_proxy*> directional;
 
-        // The kept point and spot lights, each in enable order.
+        // The kept point, spot and rect lights, each in enable order.
         std::vector<const light_proxy*> point;
         std::vector<const light_proxy*> spot;
+        std::vector<const light_proxy*> rect;
 
         // The index in @ref directional of the first shadow-casting
         // directional light, or -1 for none.
@@ -95,10 +96,10 @@ namespace rendering_engine
         /** @brief Empties the selection, keeping its allocations. */
         void clear() noexcept;
 
-        /** @brief The kept local lights, point and spot. */
+        /** @brief The kept local lights, point, spot and rect. */
         uint32_t local_count() const noexcept
         {
-            return static_cast<uint32_t>(point.size() + spot.size());
+            return static_cast<uint32_t>(point.size() + spot.size() + rect.size());
         }
 
         /** @brief The first of @ref shadow_casters of kind @p type, or null. */
@@ -119,7 +120,8 @@ namespace rendering_engine
      * @brief A sphere bounding everything a local light can reach, or no
      *        bound for one whose reach is unbounded.
      *
-     * A point light reaches the sphere of its range. A spot light reaches
+     * A point light, and a rect light from its centre, reach the sphere of
+     * their range. A spot light reaches
      * the part of that sphere inside its outer cone, bounded by the
      * smallest of two spheres: the one through the apex and the cone's rim
      * (narrow cones), or the one on the rim (cones wider than 45 degrees).
@@ -137,7 +139,8 @@ namespace rendering_engine
      *        its power, weighed down by its distance relative to its range.
      *
      * The power is the light's luminance (Rec. 709 weights of its colour)
-     * times its intensity. A bounded light of range @c r at distance @c d
+     * times its intensity, and for a rect light, whose colour is the
+     * radiance of its face, times its area as well. A bounded light of range @c r at distance @c d
      * from the eye scores @c power * r² / (r² + d²): its full power from
      * inside its range, falling with the inverse square of the distance
      * beyond it, so a bright, wide light far away can outrank a dim one
@@ -151,7 +154,7 @@ namespace rendering_engine
      * @param lights The enabled lights, in enable order.
      * @param frustum The view's frustum, or null for no culling.
      * @param eye The view's eye position, the point relevance is measured from.
-     * @param local_light_budget The most point and spot lights kept, together.
+     * @param local_light_budget The most point, spot and rect lights kept, together.
      * @param out Overwritten with the selection.
      * @param keys Each light's key (@ref local_shadow_caster::key), at the
      *        light's index in @p lights; empty to key each light by that

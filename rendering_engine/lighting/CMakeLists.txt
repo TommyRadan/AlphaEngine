@@ -31,6 +31,8 @@ target_sources(alpha_render PRIVATE
     reflection_probe_atlas.hpp
     reflection_probes.cpp
     reflection_probes.hpp
+    rect_light.cpp
+    rect_light.hpp
     shading_tables.cpp
     shading_tables.hpp
     spot_light.cpp

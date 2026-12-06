@@ -9,8 +9,9 @@
 // (include/decals.hlsli), then Cook-Torrance direct lighting for the
 // packed directional lights and the point and spot lights of the
 // fragment's light cluster (with the directional shadow and the point and
-// spot lights' atlas shadows), image-based ambient from the environment
-// tables when one is attached, its diffuse light from the draw's lightmap
+// spot lights' atlas shadows), its rect lights through linearly
+// transformed cosines (include/area_lights.hlsli), image-based ambient
+// from the environment tables when one is attached, its diffuse light from the draw's lightmap
 // where it has one (include/baked_lighting.hlsli), occluded by the
 // surface's own occlusion or the screen's, emissive, and distance fog
 // unless NO_FOG is set.
@@ -33,6 +34,7 @@
 #include "include/decals.hlsli"
 #include "include/shadows.hlsli"
 #include "include/fog.hlsli"
+#include "include/area_lights.hlsli"
 #include "include/brdf.hlsli"
 #include "include/ambient_occlusion.hlsli"
 #include "include/baked_lighting.hlsli"
@@ -204,8 +206,19 @@ float3 shade_lit_surface(lit_surface surface,
         Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0);
     }
 
-    // The point and spot lights of this fragment's cluster, in packed
-    // order: its point lights first, then its spot lights.
+    // The LTC cell of the surface, for the rect lights.
+    float4 ltcInverse = float4(1.0, 0.0, 0.0, 1.0);
+    float2 ltcMagnitude = float2(1.0, 0.0);
+    float nDotV = clamp(dot(N, V), 1e-4, 1.0);
+    if (u_lights.counts.w > 0)
+    {
+        shading_table_ltc(roughness, nDotV, ltcInverse, ltcMagnitude);
+    }
+    float3 rectKD = (((float3)(1.0)) - fresnel_schlick(nDotV, F0)) * (1.0 - metalness);
+
+    // The point, spot and rect lights of this fragment's cluster, in
+    // packed order: its point lights first, then its spot lights, then its
+    // rect lights.
     uint2 cluster = light_cluster(input.worldPosition);
     for (uint k = 0u; k < cluster.y; ++k)
     {
@@ -225,6 +238,25 @@ float3 shade_lit_surface(lit_surface surface,
             float3 radiance = light.color.rgb * atten;
             float shadow = point_shadow(input.worldPosition, i, N, L);
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0);
+        }
+        else if (index >= u_lights.counts.y + u_lights.counts.z)
+        {
+            float window = range_window(dist, light.attenuation.x);
+            if (window <= 0.0)
+            {
+                continue;
+            }
+            AreaLightIntegrals rect = rect_light_integrals(input.worldPosition,
+                                                           N,
+                                                           V,
+                                                           light.position.xyz,
+                                                           light.direction.xyz,
+                                                           light.cone.xyz,
+                                                           light.direction.w > 0.5,
+                                                           ltcInverse,
+                                                           ltcMagnitude);
+            float3 specular = F0 * rect.specular.x + (1.0 - F0) * rect.specular.y;
+            Lo += light.color.rgb * window * (rectKD * albedo * rect.diffuse + specular);
         }
         else
         {
