@@ -533,7 +533,7 @@ namespace rendering_engine::gpu::backend::vulkan
             binding.descriptorCount = 1;
             binding.stageFlags = to_vk_stage_flags(entry.stages);
             bindings.push_back(binding);
-            if (entry.kind == binding_kind::texture)
+            if (has_sampler_binding(entry))
             {
                 VkDescriptorSetLayoutBinding sampler = binding;
                 sampler.binding = sampler_binding(entry.binding);

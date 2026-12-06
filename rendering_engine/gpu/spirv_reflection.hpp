@@ -107,8 +107,9 @@ namespace rendering_engine::gpu
      *
      * Every resource a stage declares must sit in a group the pipeline has
      * a layout for, at a binding that layout declares, of the same kind and
-     * marked for that stage; and every stage's push constants must fit in
-     * @p push_constant_bytes.
+     * marked for that stage, a sampler at a texture slot's sampler binding
+     * only where that slot has its own sampler; and every stage's push
+     * constants must fit in @p push_constant_bytes.
      *
      * @param groups The layout of each group, by group index; a null entry
      *        is a group the pipeline leaves empty.
