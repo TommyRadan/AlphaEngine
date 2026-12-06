@@ -42,10 +42,12 @@ namespace
     {
         gpu::dxil_reflection reflection;
         reflection.instance_index = true;
-        reflection.bindings.push_back({0, 1, gpu::dxil_register_class::cbv, 0, false});
-        reflection.bindings.push_back({1, 2, gpu::dxil_register_class::srv, 48, false});
-        reflection.bindings.push_back({1, 3, gpu::dxil_register_class::uav, 0, true});
-        reflection.bindings.push_back({3, 0, gpu::dxil_register_class::sampler, 0, false});
+        reflection.bindings = {
+            {0, 1, gpu::dxil_register_class::cbv, 0, false},
+            {1, 2, gpu::dxil_register_class::srv, 48, false},
+            {1, 3, gpu::dxil_register_class::uav, 0, true},
+            {3, 0, gpu::dxil_register_class::sampler, 0, false},
+        };
         return reflection;
     }
 } // namespace
