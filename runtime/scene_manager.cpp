@@ -158,7 +158,7 @@ runtime::scene& runtime::scene_manager::load(core::string_id name, load_mode mod
     {
         for (std::size_t index = 1; index < m_scenes.size(); ++index)
         {
-            if (m_scenes[index].scene.get() != scene)
+            if (m_scenes[index].scene.get() != scene && !m_scenes[index].tool)
             {
                 m_scenes[index].unload_pending = true;
             }
@@ -208,7 +208,7 @@ runtime::scene* runtime::scene_manager::find(core::string_id name) noexcept
 {
     for (entry& candidate : m_scenes)
     {
-        if (candidate.name == name)
+        if (candidate.name == name && !candidate.tool)
         {
             return candidate.scene.get();
         }
@@ -260,6 +260,31 @@ void runtime::scene_manager::set_enabled(runtime::scene& scene, bool enabled)
 bool runtime::scene_manager::is_enabled(const runtime::scene& scene) const noexcept
 {
     return scene.root.is_active();
+}
+
+void runtime::scene_manager::set_tool_scene(runtime::scene& scene, bool tool)
+{
+    entry* target = find_entry(scene);
+    if (target == nullptr)
+    {
+        LOG_ERR("runtime::scene_manager::set_tool_scene: the scene is not loaded here");
+        return;
+    }
+    if (target == &m_scenes.front())
+    {
+        if (tool)
+        {
+            LOG_WRN("runtime::scene_manager::set_tool_scene: the persistent scene is always the game's");
+        }
+        return;
+    }
+    target->tool = tool;
+}
+
+bool runtime::scene_manager::is_tool_scene(const runtime::scene& scene) const noexcept
+{
+    const entry* found = find_entry(scene);
+    return found != nullptr && found->tool;
 }
 
 std::size_t runtime::scene_manager::scene_count() const noexcept
@@ -334,11 +359,19 @@ void runtime::scene_manager::destroy(std::size_t index)
     m_scenes.erase(m_scenes.begin() + static_cast<std::ptrdiff_t>(index));
 
     // Hand the active role on first, so nothing reached from the teardown
-    // below sees a dying active scene: to the newest scene left, which is
-    // the persistent one when no other remains.
+    // below sees a dying active scene: to the newest scene of the game left,
+    // which is the persistent one when no other remains.
     if (m_active == doomed.scene.get())
     {
-        m_active = m_scenes.back().scene.get();
+        m_active = m_scenes.front().scene.get();
+        for (std::size_t newest = m_scenes.size(); newest-- > 1;)
+        {
+            if (!m_scenes[newest].tool)
+            {
+                m_active = m_scenes[newest].scene.get();
+                break;
+            }
+        }
     }
 
     doomed.scene->quit();

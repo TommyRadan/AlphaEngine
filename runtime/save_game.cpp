@@ -1569,9 +1569,10 @@ namespace runtime
             for (std::size_t i = 0; i < manager.scene_count(); ++i)
             {
                 scene& target = manager.scene_at(i);
-                // A streamed world's persistent level and cells are saved with the world below.
-                if (&target == &manager.persistent_scene() || target.source_path().empty() ||
-                    (m_services->world != nullptr && m_services->world->owns(target)))
+                // A tool's scenes are not the game's, and a streamed world's persistent level and cells are
+                // saved with the world below.
+                if (&target == &manager.persistent_scene() || manager.is_tool_scene(target) ||
+                    target.source_path().empty() || (m_services->world != nullptr && m_services->world->owns(target)))
                 {
                     continue;
                 }
