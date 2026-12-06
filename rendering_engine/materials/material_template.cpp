@@ -11,6 +11,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
+#include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
@@ -140,6 +141,29 @@ namespace rendering_engine
         : m_device(&device), m_descriptor(std::move(descriptor))
     {
         assert(!validate_material_template(m_descriptor).has_value() && "material_template: invalid descriptor");
+        // The per-draw layout is always created, even when empty, so the
+        // slot numbering (frame, draw, material) is the same for every
+        // template and the passes need no special cases.
+        m_per_draw_layout = m_device->create_bind_group_layout(m_descriptor.draw_layout);
+        declare();
+    }
+
+    material_template::~material_template()
+    {
+        // Templates are released before the device tears its pools
+        // down (the renderer's material library drops its materials, and
+        // with them the templates they share, in material_library::quit),
+        // so the device is live here.
+        release_declarations();
+        if (m_per_draw_layout.valid())
+        {
+            m_device->destroy(m_per_draw_layout);
+            m_per_draw_layout = {};
+        }
+    }
+
+    void material_template::declare()
+    {
         if (declares_resources())
         {
             // The declared resources make the per-material layout: the
@@ -172,10 +196,6 @@ namespace rendering_engine
                     material_record_size(m_parameter_layout, m_descriptor.textures.size());
             }
         }
-        // The per-draw layout is always created, even when empty, so the
-        // slot numbering (frame, draw, material) is the same for every
-        // template and the passes need no special cases.
-        m_per_draw_layout = m_device->create_bind_group_layout(m_descriptor.draw_layout);
         if (!m_descriptor.material_layout.entries.empty())
         {
             m_per_material_layout = m_device->create_bind_group_layout(m_descriptor.material_layout);
@@ -200,12 +220,10 @@ namespace rendering_engine
         }
     }
 
-    material_template::~material_template()
+    void material_template::release_declarations()
     {
-        // Templates are released before the device tears its pools
-        // down (the renderer's material library drops its materials, and
-        // with them the templates they share, in material_library::quit),
-        // so the device is live here.
+        // The device defers the destruction of what frames in flight may
+        // still read.
         for (auto& [key, pipeline] : m_pipelines)
         {
             if (pipeline.valid())
@@ -246,11 +264,47 @@ namespace rendering_engine
             m_device->destroy(m_per_material_layout);
             m_per_material_layout = {};
         }
-        if (m_per_draw_layout.valid())
+        m_records.reset();
+        m_record_capacity = 0;
+        m_parameter_layout = {};
+        m_texture_keyword_masks.clear();
+        m_declaration_defines.clear();
+    }
+
+    std::optional<std::string> material_template::redeclare(material_template_descriptor descriptor)
+    {
+        if (std::optional<std::string> invalid = validate_material_template(descriptor))
         {
-            m_device->destroy(m_per_draw_layout);
-            m_per_draw_layout = {};
+            return invalid;
         }
+        if (descriptor.name != m_descriptor.name)
+        {
+            return "it renames the template '" + m_descriptor.name + "' to '" + descriptor.name + "'";
+        }
+        // A built-in template builds its per-material group by hand, and its
+        // instance type keeps resources of its own the carry knows nothing
+        // of; a template of declared resources keeps them in the base.
+        if (!descriptor.material_layout.entries.empty() || !declares_resources())
+        {
+            return std::string{"it is not a template whose instances hold declared resources alone"};
+        }
+        // Each instance gives up what the old declarations made it hold,
+        // keeping its values, before they go, and takes the new ones once
+        // they are made.
+        std::vector<material::carried_declarations> carried;
+        carried.reserve(m_instances.size());
+        for (material* instance : m_instances)
+        {
+            carried.push_back(instance->release_declarations());
+        }
+        release_declarations();
+        m_descriptor = std::move(descriptor);
+        declare();
+        for (std::size_t i = 0; i < m_instances.size(); ++i)
+        {
+            m_instances[i]->adopt_declarations(std::move(carried[i]));
+        }
+        return std::nullopt;
     }
 
     gpu::device& material_template::device() const

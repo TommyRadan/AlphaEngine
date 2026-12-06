@@ -308,7 +308,7 @@ TEST_CASE("material graph template: the generated shader compiles to SPIR-V and 
     }
 }
 
-TEST_CASE("material graph template: an edit that changes the declarations keeps the registered source, with a warning")
+TEST_CASE("material graph template: an edit that changes the declarations keeps the registered source and is kept")
 {
     const assets::material_graph_shader shader = weathered_shader();
     const auto edit = [](std::string_view from, std::string_view to)
@@ -318,28 +318,17 @@ TEST_CASE("material graph template: an edit that changes the declarations keeps 
         REQUIRE(at != std::string::npos);
         return text.replace(at, from.size(), to);
     };
-    const auto warned = []
-    {
-        for (const core::logging::record& message : core::logging::recent_messages())
-        {
-            if (message.level >= core::logging::verbosity::warn &&
-                message.text.find("restart to apply") != std::string::npos)
-            {
-                return true;
-            }
-        }
-        return false;
-    };
     const std::string path = "game/weathered.matgraph.json";
 
     // An edit of the nodes alone, or one that switches on another engine keyword, is served and becomes the
     // source the template matches.
     assets::material_graph_shader registered = shader;
+    std::optional<assets::material_graph_shader> pending;
     const std::string node_edit = edit(R"("normal_texel.xyz", "b": 2)", R"("normal_texel.xyz", "b": 2.5)");
-    core::logging::clear_recent_messages();
-    const std::string served = rendering_engine::reload_material_graph_source(path, node_edit, "weathered", registered);
+    const std::string served = rendering_engine::reload_material_graph_source(path, node_edit, registered, pending);
     CHECK(served != shader.source);
     CHECK(served == registered.source);
+    CHECK_FALSE(pending.has_value());
     CHECK(rendering_engine::same_material_graph_declarations(registered, shader));
     const std::string engine_keyword =
         edit(R"("roughness": "weathered")", R"("roughness": "fogless")")
@@ -347,13 +336,12 @@ TEST_CASE("material graph template: an edit that changes the declarations keeps 
                 graph_text().find(R"({ "id": "time")"),
                 R"({ "id": "fogless", "type": "keyword_switch", "keyword": "NO_FOG", "inputs": { "on": 1, "off": "weathered" } },
            )");
-    CHECK(rendering_engine::reload_material_graph_source(path, engine_keyword, "weathered", registered) ==
+    CHECK(rendering_engine::reload_material_graph_source(path, engine_keyword, registered, pending) ==
           registered.source);
-    CHECK_FALSE(warned());
+    CHECK_FALSE(pending.has_value());
 
-    // An edit that changes what the template declares is not served: the last source that matched is, with a
-    // warning, and stays the one the template matches.
-    const tests::scoped_log_level warnings{core::logging::verbosity::warn};
+    // An edit that changes what the template declares is not served yet: the last source that matched is, and
+    // stays the one the template matches, and the edit is kept for the template to take.
     const std::string matched = registered.source;
     const std::string changes[] = {
         edit(
@@ -370,40 +358,56 @@ TEST_CASE("material graph template: an edit that changes the declarations keeps 
     };
     for (const std::string& changed : changes)
     {
-        core::logging::clear_recent_messages();
-        CHECK(rendering_engine::reload_material_graph_source(path, changed, "weathered", registered) == matched);
-        CHECK(warned());
+        pending.reset();
+        CHECK(rendering_engine::reload_material_graph_source(path, changed, registered, pending) == matched);
+        REQUIRE(pending.has_value());
+        CHECK_FALSE(rendering_engine::same_material_graph_declarations(*pending, registered));
+        CHECK(pending->source != matched);
         CHECK(registered.source == matched);
     }
 
+    // An edit back to the declarations the template has drops the kept one.
+    CHECK(rendering_engine::reload_material_graph_source(path, graph_text(), registered, pending) == shader.source);
+    CHECK_FALSE(pending.has_value());
+
     // An edit that does not generate throws, naming the graph, and changes nothing.
-    CHECK_THROWS_WITH_AS(rendering_engine::reload_material_graph_source(path, "{}", "weathered", registered),
+    pending = shader;
+    CHECK_THROWS_WITH_AS(rendering_engine::reload_material_graph_source(path, "{}", registered, pending),
                          doctest::Contains("material graph 'game/weathered.matgraph.json'"),
                          std::runtime_error);
-    CHECK(registered.source == matched);
+    CHECK(registered.source == shader.source);
+    CHECK(pending.has_value());
 }
 
-TEST_CASE(
-    "material graph template: the shader library serves a registered graph's last matching source, which compiles")
+TEST_CASE("material graph template: the shader library serves a registered graph's matching source, which compiles")
 {
     // The material library's generator, over a template registered from the graph as it was.
     assets::material_graph_shader registered = weathered_shader();
+    std::optional<assets::material_graph_shader> pending;
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     const graph_content content{{"game/weathered.matgraph.hlsl"}};
     shader_library::register_generator(
         assets::material_graph_shader_extension,
         assets::material_graph_extension,
-        [&registered](std::string_view path, std::string_view text)
-        { return rendering_engine::reload_material_graph_source(path, text, "weathered", registered); });
+        [&registered, &pending](std::string_view path, std::string_view text)
+        { return rendering_engine::reload_material_graph_source(path, text, registered, pending); });
     std::string added = graph_text();
     added.insert(added.find(R"({ "id": "time")"),
                  R"({ "id": "extra", "type": "parameter", "name": "extra", "value_type": "float" }, )");
     content.write("game/weathered.matgraph.json", added);
     shader_library::refresh("game/weathered.matgraph.hlsl");
-    {
-        const tests::scoped_log_level quiet{core::logging::verbosity::error};
-        CHECK(shader_library::source("game/weathered.matgraph.hlsl") == registered.source);
-    }
+    CHECK(shader_library::source("game/weathered.matgraph.hlsl") == registered.source);
+    REQUIRE(pending.has_value());
+    CHECK(pending->parameters.size() == registered.parameters.size() + 1);
+
+    // Once the template takes the edit, the library serves the edit's source.
+    const std::string before = registered.source;
+    registered = std::move(*pending);
+    pending.reset();
+    shader_library::refresh("game/weathered.matgraph.hlsl");
+    CHECK(shader_library::source("game/weathered.matgraph.hlsl") == registered.source);
+    CHECK(registered.source != before);
+    CHECK_FALSE(pending.has_value());
 
     const rendering_engine::material_template_descriptor descriptor =
         rendering_engine::material_graph_template(registered, "game/weathered.matgraph.hlsl", {});

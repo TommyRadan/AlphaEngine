@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -69,18 +70,21 @@ namespace rendering_engine
 
     /**
      * @brief The source to serve for the material graph at @p graph_path,
-     *        edited to @p text, whose template @p template_name registered
-     *        from @p registered: the edit's source when it declares the same
-     *        (@ref same_material_graph_declarations), which @p registered
-     *        then holds; else the source @p registered holds, with a warning
-     *        that the edit applies once the template registers again, after
-     *        a restart. The material library's generator of a registered
+     *        edited to @p text, whose template registered from @p registered:
+     *        the edit's source when it declares the same
+     *        (@ref same_material_graph_declarations), which @p registered then
+     *        holds, with @p pending emptied; else the source @p registered
+     *        holds, which the template's shaders still compile against, with
+     *        the edit in @p pending, for the material library to redeclare the
+     *        template with (@c material_template::redeclare) before the next
+     *        frame records. The material library's generator of a registered
      *        graph's shader, which a hot reload compiles.
      * @throws std::runtime_error naming @p graph_path and the reason when the
-     *         edit does not generate.
+     *         edit does not generate; @p registered and @p pending are left as
+     *         they were.
      */
     ALPHA_API std::string reload_material_graph_source(std::string_view graph_path,
                                                        std::string_view text,
-                                                       std::string_view template_name,
-                                                       assets::material_graph_shader& registered);
+                                                       assets::material_graph_shader& registered,
+                                                       std::optional<assets::material_graph_shader>& pending);
 } // namespace rendering_engine

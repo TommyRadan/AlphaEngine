@@ -1233,6 +1233,20 @@ jobs:
             --tolerance 0 --max-differing 0 --diff material-graph-difference.png
           python3 scripts/compare_capture.py stats material-graph-graph.jsonl material-graph-standard.jsonl
 
+      # A tools build takes an edit of a material graph's declarations while
+      # the game runs: the material library registers the graph's template
+      # again in place, and the materials keep their values, textures and
+      # keywords (scripts/check_material_graph_edit.sh edits a copy of the
+      # project's graph).
+      - name: Edit the material graph while the game runs
+        if: matrix.material_graph_parity
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/check_material_graph_edit.sh "build-consumer/bin/native_game/${{ matrix.configuration_dir }}" \
+            ${{ matrix.launcher }} -- ${{ matrix.run_args }}
+
       - name: Upload the material graph captures
         if: failure() && matrix.material_graph_parity
         uses: actions/upload-artifact@v4

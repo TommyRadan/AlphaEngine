@@ -266,6 +266,7 @@ rendering_engine::material_library::register_graph(std::string_view graph_path)
         registered_template& entry = m_templates.find(tmpl->name())->second;
         entry.graph = path;
         entry.generated = std::make_shared<assets::material_graph_shader>(*shader);
+        entry.pending = std::make_shared<std::optional<assets::material_graph_shader>>();
     }
     return tmpl;
 }
@@ -282,7 +283,60 @@ std::string rendering_engine::material_library::generate_graph_source(std::strin
         // shaders before it records the graph.
         return assets::material_graph_shader_source(graph_path, text);
     }
-    return reload_material_graph_source(graph_path, text, registered->first, *registered->second.generated);
+    return reload_material_graph_source(graph_path, text, *registered->second.generated, *registered->second.pending);
+}
+
+void rendering_engine::material_library::apply_graph_edits()
+{
+    for (auto& [name, entry] : m_templates)
+    {
+        if (entry.pending == nullptr || !entry.pending->has_value())
+        {
+            continue;
+        }
+        assets::material_graph_shader edit = std::move(**entry.pending);
+        entry.pending->reset();
+        const std::string shader_path = assets::material_graph_shader_path(entry.graph);
+        material_template_descriptor descriptor = material_graph_template(edit, shader_path, m_scene_frame_layout);
+        // The template keeps the name it was registered under.
+        descriptor.name = name;
+        // The shader library serves the edit's source from here on: the
+        // generator serves what the template matches, and the text it
+        // served before goes.
+        const assets::material_graph_shader previous = *entry.generated;
+        *entry.generated = std::move(edit);
+        gpu::shader_library::refresh(shader_path);
+        if (std::optional<std::string> refused = entry.tmpl->redeclare(std::move(descriptor)))
+        {
+            *entry.generated = previous;
+            gpu::shader_library::refresh(shader_path);
+            LOG_ERR("material_library: cannot register the material graph '%s' again: %s",
+                    entry.graph.c_str(),
+                    refused->c_str());
+            continue;
+        }
+        for (material* instance : entry.tmpl->instances())
+        {
+            apply_graph_environment(*instance, m_environment);
+        }
+        try
+        {
+            entry.tmpl->prewarm();
+        }
+        catch (const std::exception& compile_error)
+        {
+            LOG_ERR("material_library: the material graph '%s' does not compile: %s",
+                    entry.graph.c_str(),
+                    compile_error.what());
+            continue;
+        }
+        LOG_INF("material_library: the material graph '%s' registered again with its edited declarations: %zu "
+                "parameter(s), %zu texture slot(s), %zu instance(s) carried over",
+                entry.graph.c_str(),
+                entry.generated->parameters.size(),
+                entry.generated->textures.size(),
+                entry.tmpl->instances().size());
+    }
 }
 
 void rendering_engine::material_library::apply_graph_environment(material& instance,

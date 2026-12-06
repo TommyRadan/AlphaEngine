@@ -371,6 +371,26 @@ namespace rendering_engine
         // job pool. The material library calls it at registration.
         void prewarm();
 
+        // Replaces the template's declarations with @p descriptor's — its
+        // parameters, texture slots and keywords of its own, its shaders and
+        // their defines, its pre-warm list and record size — and carries
+        // every live instance over to them (@ref carry_material_parameters,
+        // @ref carry_material_textures, @ref carry_template_keywords), so a
+        // template whose declarations are edited, a material graph's, keeps
+        // its instances, and the handles and pointers to them and to it, as
+        // they are. The pipelines and shader modules built so far are
+        // released (through the device's deferred destroy) and rebuilt on
+        // demand; the vertex input, the per-frame and per-draw layouts and
+        // the render state must be the template's as it was. Call it between
+        // frames, or with the frame open before any pass records. Nothing,
+        // with the reason, changes when @p descriptor is invalid
+        // (@ref validate_material_template) or names another template, or
+        // when either is not a template of declared resources (the template
+        // declares no parameter or texture slot, or the descriptor has a
+        // hand-written per-material layout): a built-in template's instance
+        // type keeps resources of its own.
+        std::optional<std::string> redeclare(material_template_descriptor descriptor);
+
         // Every live instance bound to this template, in creation order.
         // Instances register in the @ref material constructor and leave
         // in its destructor, so scene-wide state (the image-based-
@@ -381,6 +401,13 @@ namespace rendering_engine
         friend struct material;
         void register_instance(material* instance);
         void unregister_instance(material* instance);
+
+        // Derives the declarations' layout, defines and record size from
+        // the descriptor and creates the per-material layout and the record
+        // table's; @ref release_declarations releases them, with every
+        // pipeline and shader module built from them.
+        void declare();
+        void release_declarations();
 
         struct shader_set
         {

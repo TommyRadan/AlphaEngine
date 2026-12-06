@@ -324,6 +324,81 @@ namespace rendering_engine
         write_record(m_record_bytes);
     }
 
+    material::carried_declarations material::release_declarations()
+    {
+        carried_declarations carried;
+        carried.layout = m_template->parameter_layout();
+        carried.values = std::move(m_parameter_values);
+        carried.textures = m_template->texture_slots();
+        carried.bindings = std::move(m_texture_bindings);
+        carried.keywords = m_template->descriptor().keywords;
+        for (std::size_t i = 0; i < carried.textures.size(); ++i)
+        {
+            carried.texture_keywords |= m_template->texture_keyword_mask(i);
+        }
+        carried.keyword_set = m_keywords;
+        m_parameter_values.clear();
+        m_texture_bindings.clear();
+        if (m_template->draws_by_index())
+        {
+            m_template->release_record(m_record_slot);
+        }
+        m_record_slot = 0;
+        release_per_material_bind_group();
+        if (m_parameter_buffer.valid())
+        {
+            device().destroy(m_parameter_buffer);
+            m_parameter_buffer = {};
+        }
+        // The template releases the pipelines these name.
+        m_pipeline = {};
+        m_mirrored_pipeline = {};
+        m_depth_prepass_pipelines = {};
+        m_depth_prepassed_pipelines = {};
+        return carried;
+    }
+
+    void material::adopt_declarations(carried_declarations carried)
+    {
+        const material_parameter_layout& layout = m_template->parameter_layout();
+        if (layout.size > 0)
+        {
+            m_parameter_values = carry_material_parameters(carried.layout, carried.values, layout);
+            gpu::buffer_descriptor descriptor{};
+            descriptor.size = layout.size;
+            descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
+            descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
+            m_parameter_buffer = device().create_buffer(descriptor);
+            device().write_buffer(m_parameter_buffer, m_parameter_values.data(), m_parameter_values.size(), 0);
+        }
+        uint32_t keywords = carry_template_keywords(
+            carried.keyword_set, carried.keywords, carried.texture_keywords, m_template->descriptor().keywords);
+        const std::vector<material_texture_slot>& slots = m_template->texture_slots();
+        const std::vector<std::size_t> sources = carry_material_textures(carried.textures, slots);
+        m_texture_bindings.assign(slots.size(), texture_binding{});
+        for (std::size_t i = 0; i < slots.size(); ++i)
+        {
+            if (sources[i] < carried.bindings.size())
+            {
+                m_texture_bindings[i] = std::move(carried.bindings[sources[i]]);
+                if (m_texture_bindings[i].texture.valid())
+                {
+                    keywords |= m_template->texture_keyword_mask(i);
+                }
+            }
+        }
+        if (m_template->draws_by_index())
+        {
+            m_record_slot = m_template->allocate_record();
+        }
+        m_keywords = keywords;
+        if (m_template->declares_resources())
+        {
+            rebuild_declared_bind_group();
+        }
+        rebind_variant();
+    }
+
     material_template& material::get_template() const
     {
         return *m_template;
