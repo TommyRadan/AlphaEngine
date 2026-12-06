@@ -267,7 +267,7 @@ namespace rendering_engine::gpu::backend::metal
                     ok = false;
                     break;
                 }
-                write_member(arguments, slot.member, source->buffer->gpuAddress() + value->offset);
+                write_member(arguments, slot.member, source->buffer->gpuAddress() + source->offset + value->offset);
                 record.resources.push_back({source->buffer, slot.kind == binding_kind::storage_buffer, slot.stages});
                 break;
             }
@@ -343,7 +343,7 @@ namespace rendering_engine::gpu::backend::metal
             {
                 // Frame m_frame_number is the one being recorded, or the last one between frames: once it has
                 // completed nothing reads the block.
-                m_argument_garbage.push_back({m_frame_number, *record->block});
+                m_slab_garbage.push_back({m_frame_number, &m_argument_slabs, *record->block});
             }
             else
             {

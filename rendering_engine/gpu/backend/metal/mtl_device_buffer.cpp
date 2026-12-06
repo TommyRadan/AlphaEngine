@@ -14,6 +14,13 @@
  * lands before every later read and after every earlier one, which is
  * what @c device::write_buffer promises for both @c static_data and
  * @c dynamic_data buffers, without a copy per frame slot.
+ *
+ * A small uniform buffer (@c mtl_device::sub_allocated) is a block of a
+ * private uniform page rather than a buffer of its own, since a Metal
+ * buffer costs one to two milliseconds to make with shader validation on and
+ * a material makes one; every use of a buffer adds its @c offset, and a
+ * destroyed buffer's block is freed once the frame that last used it has
+ * completed.
  */
 
 #define LOG_CATEGORY "gpu"
@@ -52,8 +59,31 @@ namespace rendering_engine::gpu::backend::metal
         record.usage = descriptor.usage;
         record.hint = descriptor.hint;
         const bool shared = descriptor.hint == buffer_usage_hint::stream_data;
-        record.buffer = m_device->newBuffer(descriptor.size,
-                                            shared ? MTL::ResourceStorageModeShared : MTL::ResourceStorageModePrivate);
+        if (sub_allocated(descriptor))
+        {
+            if (record.block = m_uniform_slabs.allocate(descriptor.size); record.block)
+            {
+                if (record.block->new_page)
+                {
+                    // Kept at the page's index even when it could not be made, so the indices stay the pages'.
+                    m_uniform_pages.push_back(
+                        m_device->newBuffer(k_argument_page_size, MTL::ResourceStorageModePrivate));
+                }
+                record.buffer = m_uniform_pages[record.block->page];
+                record.offset = record.block->offset;
+                if (record.buffer == nullptr)
+                {
+                    m_uniform_slabs.free(*record.block);
+                    record.block.reset();
+                }
+            }
+        }
+        if (record.buffer == nullptr)
+        {
+            record.offset = 0;
+            record.buffer = m_device->newBuffer(
+                descriptor.size, shared ? MTL::ResourceStorageModeShared : MTL::ResourceStorageModePrivate);
+        }
         if (record.buffer == nullptr)
         {
             pool->release();
@@ -76,12 +106,13 @@ namespace rendering_engine::gpu::backend::metal
             if (const staging_slice staging = staging_buffer(descriptor.initial_data, descriptor.size);
                 staging.buffer != nullptr)
             {
-                transfer_encoder()->copyFromBuffer(staging.buffer, staging.offset, record.buffer, 0, descriptor.size);
+                transfer_encoder()->copyFromBuffer(
+                    staging.buffer, staging.offset, record.buffer, record.offset, descriptor.size);
             }
         }
         else
         {
-            transfer_encoder()->fillBuffer(record.buffer, NS::Range::Make(0, descriptor.size), 0);
+            transfer_encoder()->fillBuffer(record.buffer, NS::Range::Make(record.offset, descriptor.size), 0);
         }
         pool->release();
         (categorize_buffer(record.usage) == buffer_memory_category::mesh ? m_mesh_bytes : m_buffer_bytes) +=
@@ -95,7 +126,14 @@ namespace rendering_engine::gpu::backend::metal
         {
             (categorize_buffer(record->usage) == buffer_memory_category::mesh ? m_mesh_bytes : m_buffer_bytes) -=
                 record->size;
-            release_deferred(record->buffer);
+            if (record->block)
+            {
+                m_slab_garbage.push_back({m_frame_number, &m_uniform_slabs, *record->block});
+            }
+            else
+            {
+                release_deferred(record->buffer);
+            }
             m_buffers.remove(handle.id);
         }
     }
@@ -103,7 +141,8 @@ namespace rendering_engine::gpu::backend::metal
     void mtl_device::set_debug_name(buffer handle, const char* name)
     {
         const mtl_buffer* record = m_buffers.lookup(handle.id);
-        if (record == nullptr || record->buffer == nullptr || name == nullptr)
+        // A buffer in a uniform page shares the page's label.
+        if (record == nullptr || record->buffer == nullptr || record->block || name == nullptr)
         {
             return;
         }
@@ -136,7 +175,8 @@ namespace rendering_engine::gpu::backend::metal
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
         if (const staging_slice staging = staging_buffer(data, size); staging.buffer != nullptr)
         {
-            transfer_encoder()->copyFromBuffer(staging.buffer, staging.offset, record->buffer, offset, size);
+            transfer_encoder()->copyFromBuffer(
+                staging.buffer, staging.offset, record->buffer, record->offset + offset, size);
         }
         pool->release();
     }
@@ -151,6 +191,13 @@ namespace rendering_engine::gpu::backend::metal
         }
         std::memcpy(out, static_cast<const std::byte*>(record->buffer->contents()) + offset, size);
         return true;
+    }
+
+    bool mtl_device::sub_allocated(const buffer_descriptor& descriptor) noexcept
+    {
+        constexpr buffer_usage k_allowed = buffer_usage_uniform | buffer_usage_copy_dst;
+        return descriptor.hint != buffer_usage_hint::stream_data && (descriptor.usage & buffer_usage_uniform) != 0 &&
+               (descriptor.usage & ~k_allowed) == 0 && descriptor.size <= k_argument_max_block;
     }
 
     upload_allocation mtl_device::allocate_upload(size_t size)
