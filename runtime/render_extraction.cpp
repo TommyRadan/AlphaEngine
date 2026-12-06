@@ -7,6 +7,7 @@
 
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
@@ -28,6 +29,8 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         target.each<light_component>([](node& owner, light_component& light) { light.extract(owner); });
         target.each<reflection_probe_component>([](node& owner, reflection_probe_component& probe)
                                                 { probe.extract(owner); });
+        target.each<irradiance_volume_component>([](node& owner, irradiance_volume_component& volume)
+                                                 { volume.extract(owner); });
         target.each<camera_component>([](node& owner, camera_component& camera) { camera.extract(owner); });
         target.each<decal_component>([](node& owner, decal_component& decal) { decal.extract(owner); });
         target.each<mesh_component>([](node& owner, mesh_component& mesh) { mesh.extract(owner); });

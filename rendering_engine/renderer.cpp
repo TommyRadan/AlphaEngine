@@ -56,6 +56,7 @@
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
+#include <rendering_engine/upscaler_selection.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -198,6 +199,45 @@ void rendering_engine::renderer::init(const render_services& services)
            "renderer::init: the device and the event bus are required");
     m_services = services;
     gpu::device& device = *services.device;
+    const graphics_settings graphics = services.graphics != nullptr ? *services.graphics : graphics_settings{};
+
+    // The temporal upscaler, the scale the scene renders at and the bias
+    // the surface textures are sampled with, decided once against what the
+    // build and the device offer, and set on the device ahead of every
+    // texture the passes and the asset cache create, which bake it into
+    // their samplers.
+    upscaler_availability upscalers;
+    if (graphics.upscaler == upscaler_kind::fsr2)
+    {
+        // The engine has no FSR 2 passes, so fsr2_built stays false; what
+        // the device lacks of it is asked all the same, for the log.
+        upscalers.fsr2_device_problem = fsr2_device_problem(
+            device.features().compute, [&device](gpu::texture_format format) { return device.format_support(format); });
+    }
+    const upscaler_selection upscaler = select_upscaler(graphics, upscalers);
+    if (!upscaler.fallback_reason.empty())
+    {
+        LOG_WRN("Rendering Engine: graphics.upscaler is %s, but %s; temporal AA runs in its place",
+                upscaler_kind_name(graphics.upscaler),
+                upscaler.fallback_reason.c_str());
+        if (!upscalers.fsr2_device_problem.empty() && upscalers.fsr2_device_problem != upscaler.fallback_reason)
+        {
+            LOG_INF("Rendering Engine: FSR 2 would not run on this device either: %s",
+                    upscalers.fsr2_device_problem.c_str());
+        }
+    }
+    if (graphics.render_scale > 0.0f && graphics.render_scale < graphics_settings::min_render_scale)
+    {
+        LOG_WRN("Rendering Engine: graphics.render_scale %.3f is below the lowest, %.2f, which the scene renders at",
+                static_cast<double>(graphics.render_scale),
+                static_cast<double>(graphics_settings::min_render_scale));
+    }
+    LOG_INF("Rendering Engine: %s upscaler at render scale %.3f (%s), texture mip bias %.2f",
+            upscaler_kind_name(upscaler.upscaler),
+            static_cast<double>(upscaler.render_scale),
+            graphics.render_scale > 0.0f ? "set" : upscaler_quality_mode_name(graphics.upscaler_quality),
+            static_cast<double>(upscaler.texture_mip_bias));
+    device.set_texture_lod_bias(upscaler.texture_mip_bias);
 
 #if defined(ALPHAENGINE_TOOLS)
     // Tools builds watch the directory the shader library reads its
@@ -242,7 +282,7 @@ void rendering_engine::renderer::init(const render_services& services)
 
     // The main view renders at the render scale of the backbuffer; every
     // view's targets are made the first frame it renders, at its size.
-    m_render_scale = services.graphics != nullptr ? services.graphics->render_scale : 1.0f;
+    m_render_scale = upscaler.render_scale;
     m_target_width = width;
     m_target_height = height;
     m_render_width = scaled_extent(width, m_render_scale);
@@ -265,7 +305,6 @@ void rendering_engine::renderer::init(const render_services& services)
     // set_post_settings switches it at runtime, and the projection jitter
     // the scene pass applies and the velocity pass's work follow it frame
     // by frame.
-    const graphics_settings graphics = services.graphics != nullptr ? *services.graphics : graphics_settings{};
     const bool taa_available = width != 0 && height != 0;
 
     // Construct the built-in passes first — each pass owns the
@@ -640,6 +679,11 @@ void rendering_engine::renderer::render()
     // The passes hold pointers into the world's proxies until render()
     // returns, however it returns.
     const world_frame_scope world_frame{m_world};
+
+    // A material graph edited to new declarations registers its template
+    // again here, with the frame open and no pass recording yet, so every
+    // pass draws its instances through the new template.
+    m_materials.apply_graph_edits();
 
     // Standard materials sampling shared texture assets rebuild their
     // bind group when an asset's texture was replaced since (an

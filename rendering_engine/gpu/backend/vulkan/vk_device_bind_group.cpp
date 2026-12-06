@@ -21,7 +21,10 @@
  *                      there is the standalone sampler entry at the
  *                      same binding when the bind group has one, else
  *                      the texture's own; both are sampler-cache
- *                      entries shared across the device.
+ *                      entries shared across the device. A texture slot
+ *                      without its own sampler (own_sampler off) has
+ *                      the image binding alone, and no sampler is
+ *                      written for it.
  *   sampler         -> no layout binding of its own (the texture slot
  *                      at its binding declares the sampler binding);
  *                      in a bind group it fills that texture's sampler.
@@ -44,34 +47,11 @@ namespace rendering_engine::gpu::backend::vulkan
     static_assert(shader_bindings::sampler_offset == sampler_binding_offset,
                   "the shaders' BINDING_SAMPLER_OFFSET must match gpu::sampler_binding_offset");
 
-    namespace
-    {
-        VkDescriptorType to_descriptor_type(binding_kind kind, bool dynamic_offset)
-        {
-            switch (kind)
-            {
-            case binding_kind::uniform_buffer:
-                return dynamic_offset ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-            case binding_kind::storage_buffer:
-                return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            case binding_kind::storage_texture:
-                return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-            case binding_kind::texture:
-                return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-            case binding_kind::sampler:
-                return VK_DESCRIPTOR_TYPE_SAMPLER;
-            }
-            return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        }
-    } // namespace
-
     bind_group_layout vk_device::create_bind_group_layout(const bind_group_layout_descriptor& descriptor)
     {
         vk_bind_group_layout record{};
         record.descriptor = descriptor;
 
-        std::vector<VkDescriptorSetLayoutBinding> bindings;
-        bindings.reserve(descriptor.entries.size());
         for (const auto& entry : descriptor.entries)
         {
             if (entry.binding >= max_binding_number)
@@ -82,26 +62,8 @@ namespace rendering_engine::gpu::backend::vulkan
                         max_binding_number);
                 throw std::runtime_error{"bind group layout binding out of range"};
             }
-            // A sampler entry declares nothing of its own: the texture
-            // slot at its binding already declares the sampler binding.
-            if (entry.kind == binding_kind::sampler)
-            {
-                continue;
-            }
-            VkDescriptorSetLayoutBinding b{};
-            b.binding = entry.binding;
-            b.descriptorType = to_descriptor_type(entry.kind, entry.has_dynamic_offset);
-            b.descriptorCount = 1;
-            b.stageFlags = to_vk_stage_flags(entry.stages);
-            bindings.push_back(b);
-            if (entry.kind == binding_kind::texture)
-            {
-                VkDescriptorSetLayoutBinding sampler_slot = b;
-                sampler_slot.binding = sampler_binding(entry.binding);
-                sampler_slot.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-                bindings.push_back(sampler_slot);
-            }
         }
+        const std::vector<VkDescriptorSetLayoutBinding> bindings = to_vk_set_layout_bindings(descriptor);
 
         VkDescriptorSetLayoutCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -242,6 +204,20 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_NULL_HANDLE;
         };
 
+        // Whether the layout gives the texture slot at @p binding a sampler
+        // binding of its own (see own_sampler).
+        const auto owns_sampler = [&](uint32_t binding)
+        {
+            for (const auto& layout_entry : layout_record->descriptor.entries)
+            {
+                if (layout_entry.binding == binding && layout_entry.kind == binding_kind::texture)
+                {
+                    return layout_entry.own_sampler;
+                }
+            }
+            return true;
+        };
+
         // Every set gets the same descriptors, except that a buffer
         // with several regions is bound at set s through region s. The
         // per-entry problems are reported once, from the first set.
@@ -292,7 +268,7 @@ namespace rendering_engine::gpu::backend::vulkan
                         }
                     }
                     buffer_infos.push_back(bi);
-                    w.descriptorType = to_descriptor_type(entry.kind, dynamic);
+                    w.descriptorType = to_vk_descriptor_type(entry.kind, dynamic);
                     w.pBufferInfo = &buffer_infos.back();
                     writes.push_back(w);
                     break;
@@ -323,6 +299,18 @@ namespace rendering_engine::gpu::backend::vulkan
                             continue;
                         }
                     }
+                    VkDescriptorImageInfo ii{};
+                    ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                    ii.imageView = tex->view;
+                    image_infos.push_back(ii);
+                    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+                    w.pImageInfo = &image_infos.back();
+                    writes.push_back(w);
+                    if (!owns_sampler(entry.binding))
+                    {
+                        break;
+                    }
+
                     VkSampler sampler = standalone_sampler(entry.binding);
                     if (sampler == VK_NULL_HANDLE)
                     {
@@ -343,14 +331,6 @@ namespace rendering_engine::gpu::backend::vulkan
                         }
                         sampler = m_fallback_sampler;
                     }
-                    VkDescriptorImageInfo ii{};
-                    ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                    ii.imageView = tex->view;
-                    image_infos.push_back(ii);
-                    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-                    w.pImageInfo = &image_infos.back();
-                    writes.push_back(w);
-
                     VkDescriptorImageInfo si{};
                     si.sampler = sampler;
                     image_infos.push_back(si);

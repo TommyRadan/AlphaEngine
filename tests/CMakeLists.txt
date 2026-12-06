@@ -7,6 +7,10 @@
 # the root CMakeLists.txt), which links the engine libraries and doctest.
 target_sources(alpha_tests PRIVATE
     main.cpp
+    support/material_fixture.cpp
+    support/material_fixture.hpp
+    support/null_device.cpp
+    support/null_device.hpp
     support/test_support.cpp
     support/test_support.hpp
     support/type_key_probe.cpp
@@ -21,13 +25,17 @@ target_sources(alpha_tests PRIVATE
     assets/gltf_importer_tests.cpp
     assets/asset_database_tests.cpp
     assets/behavior_tree_tests.cpp
+    assets/bvh_tests.cpp
     assets/cook_tests.cpp
+    assets/cooked_model_material_tests.cpp
     assets/string_table_tests.cpp
     assets/text_shaping_tests.cpp
     assets/world_layout_tests.cpp
     assets/glyph_cache_tests.cpp
     assets/hlod_build_tests.cpp
     assets/ktx2_layout_tests.cpp
+    assets/lightmap_bake_tests.cpp
+    assets/irradiance_volume_tests.cpp
     assets/lightmap_tests.cpp
     assets/lightmap_uv_tests.cpp
     assets/material_graph_tests.cpp
@@ -80,6 +88,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/light_cluster_tests.cpp
     rendering_engine/light_selection_tests.cpp
     rendering_engine/material_graph_template_tests.cpp
+    rendering_engine/material_library_tests.cpp
     rendering_engine/material_parameters_tests.cpp
     rendering_engine/mesh_lod_tests.cpp
     rendering_engine/morph_deformer_tests.cpp
@@ -101,6 +110,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/shader_library_tests.cpp
     rendering_engine/spirv_reflection_tests.cpp
     rendering_engine/shadow_atlas_tests.cpp
+    rendering_engine/shared_sampler_tests.cpp
     rendering_engine/taa_resolve_math_tests.cpp
     rendering_engine/temporal_upscaler_tests.cpp
     rendering_engine/texture_residency_tests.cpp
@@ -110,6 +120,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/ui_layout_tests.cpp
     rendering_engine/ui_paint_order_tests.cpp
     rendering_engine/upload_ring_tests.cpp
+    rendering_engine/upscaler_selection_tests.cpp
     rendering_engine/vertex_input_tests.cpp
     rendering_engine/view_history_tests.cpp
     rendering_engine/view_list_tests.cpp
@@ -119,10 +130,12 @@ target_sources(alpha_tests PRIVATE
     runtime/decal_component_tests.cpp
     runtime/localization_tests.cpp
     runtime/game_module_tests.cpp
+    runtime/graph_material_tests.cpp
     runtime/hlod_scene_tests.cpp
     runtime/ik_tests.cpp
     runtime/module_objects_tests.cpp
     runtime/module_state_tests.cpp
+    runtime/lighting_bake_tests.cpp
     runtime/mesh_lightmap_tests.cpp
     runtime/morph_weights_tests.cpp
     runtime/node_handle_tests.cpp
@@ -179,6 +192,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
     target_sources(alpha_tests PRIVATE
         runtime/behavior_tests.cpp
         runtime/camera_cut_tests.cpp
+        runtime/irradiance_volume_component_tests.cpp
         runtime/reflection_probe_component_tests.cpp
         runtime/script_debugger_tests.cpp
         runtime/script_memory_tests.cpp
@@ -193,7 +207,10 @@ if(ALPHAENGINE_WITH_PHYSICS AND ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_SCRI
     )
 endif()
 if(ALPHAENGINE_WITH_VULKAN)
-    target_sources(alpha_tests PRIVATE rendering_engine/vulkan_negotiate_tests.cpp)
+    target_sources(alpha_tests PRIVATE
+        rendering_engine/vulkan_negotiate_tests.cpp
+        rendering_engine/vulkan_translate_tests.cpp
+    )
 endif()
 
 # The Metal backend's translation to MSL is built with the backend.

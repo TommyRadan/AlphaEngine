@@ -221,3 +221,37 @@ TEST_CASE("pipeline formats: the single-channel float format is a four-byte colo
     CHECK_FALSE(gpu::is_compressed_texture_format(gpu::texture_format::r32_float));
     CHECK(gpu::texture_image_bytes(gpu::texture_format::r32_float, 640, 360) == size_t{640} * 360 * 4);
 }
+
+TEST_CASE("pipeline formats: the upscaler's data formats are uncompressed colour formats of their channels' size")
+{
+    struct expected_size
+    {
+        gpu::texture_format format;
+        uint32_t bytes;
+    };
+    const expected_size formats[] = {
+        {gpu::texture_format::rg8_unorm, 2},
+        {gpu::texture_format::r16_float, 2},
+        {gpu::texture_format::r32_uint, 4},
+        {gpu::texture_format::rg32_float, 8},
+    };
+    for (const expected_size& expected : formats)
+    {
+        CAPTURE(static_cast<int>(expected.format));
+        CHECK(gpu::texel_size_bytes(expected.format) == expected.bytes);
+        CHECK(gpu::texture_block_extent(expected.format) == 1);
+        CHECK_FALSE(gpu::is_depth_texture_format(expected.format));
+        CHECK_FALSE(gpu::is_compressed_texture_format(expected.format));
+        CHECK(gpu::texture_image_bytes(expected.format, 640, 360) == size_t{640} * 360 * expected.bytes);
+    }
+}
+
+TEST_CASE("pipeline formats: reading back and atomics are storage uses apart from the creation flags")
+{
+    const gpu::texture_usage creation = gpu::texture_usage_sampled | gpu::texture_usage_render_attachment |
+                                        gpu::texture_usage_storage | gpu::texture_usage_copy_src |
+                                        gpu::texture_usage_copy_dst;
+    CHECK((creation & gpu::texture_usage_storage_read) == 0u);
+    CHECK((creation & gpu::texture_usage_storage_atomic) == 0u);
+    CHECK(gpu::texture_usage_storage_read != gpu::texture_usage_storage_atomic);
+}

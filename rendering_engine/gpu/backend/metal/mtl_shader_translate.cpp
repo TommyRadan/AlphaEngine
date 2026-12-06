@@ -195,6 +195,12 @@ namespace rendering_engine::gpu::backend::metal
                         spirv_cross::MSLResourceBinding image =
                             resource_binding(*model, set, slot.binding, spirv_cross::SPIRType::Image);
                         image.msl_texture = slot.member;
+                        if (!slot.has_sampler)
+                        {
+                            // Read through another slot's sampler.
+                            compiler.add_msl_resource_binding(image);
+                            break;
+                        }
                         // A combined image-sampler at the binding reads both members.
                         image.msl_sampler = slot.sampler_member;
                         compiler.add_msl_resource_binding(image);

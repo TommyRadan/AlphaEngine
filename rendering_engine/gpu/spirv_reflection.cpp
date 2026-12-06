@@ -631,6 +631,13 @@ namespace rendering_engine::gpu
                                std::string{kind_name(entry->kind)} + ", not a texture");
                     continue;
                 }
+                if (texture_sampler && !entry->own_sampler)
+                {
+                    report(stage.stage,
+                           binding,
+                           "is the sampler binding of a texture slot the layout gives no sampler of its own");
+                    continue;
+                }
                 if (!texture_sampler && !kinds_agree(binding.kind, entry->kind))
                 {
                     report(stage.stage,

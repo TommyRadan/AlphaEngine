@@ -75,7 +75,13 @@ namespace rendering_engine::gpu
     // a screen-space motion vector, at half the footprint of
     // @c rgba16_float. @c r32_float holds one full-precision float: a
     // depth a compute pass reduces into a pyramid it can bind as a
-    // storage image.
+    // storage image. @c rg8_unorm, @c r16_float, @c r32_uint and
+    // @c rg32_float are the compact data formats a temporal upscaler's
+    // compute passes keep between them (FSR 2's reactive masks, luma,
+    // reconstructed depth and exposure); @c r32_uint is an integer
+    // format, read with a texel load rather than through a filtering
+    // sampler, and the one a shader updates with image atomics (see
+    // @ref texture_usage_storage_atomic).
     //
     // The block-compressed formats store 4x4 texel blocks (8 bytes for
     // BC1 / BC4, 16 for the rest) and are sampled only: they cannot be
@@ -97,6 +103,10 @@ namespace rendering_engine::gpu
         rg16_float,
         rgba32_float,
         r32_float,
+        rg8_unorm,
+        r16_float,
+        r32_uint,
+        rg32_float,
         depth24,
         depth32_float,
         depth24_stencil8,
@@ -269,6 +279,19 @@ namespace rendering_engine::gpu
     constexpr texture_usage texture_usage_default =
         texture_usage_sampled | texture_usage_copy_src | texture_usage_copy_dst;
 
+    // What a shader may do with a storage-image binding beyond writing
+    // it, as @c device::format_support reports it per format: read it
+    // back in the shader that writes it (@ref storage_access::read_only
+    // or @c read_write: Direct3D 12's typed UAV loads, Metal's
+    // read-write textures; on Vulkan every storage format, since the
+    // engine's shaders declare a storage image's format), and update it
+    // with 32-bit integer atomics (HLSL's @c Interlocked* functions on a
+    // @c RWTexture2D<uint>). A texture is created with
+    // @ref texture_usage_storage alone, which allows both wherever its
+    // format supports them; neither adds anything at creation.
+    constexpr texture_usage texture_usage_storage_read = 1u << 5;
+    constexpr texture_usage texture_usage_storage_atomic = 1u << 6;
+
     // Native size of one texel of @p format in bytes: the block the
     // copy commands (@c copy_texture_to_buffer, @c copy_buffer_to_texture)
     // and @c device::read_texture move, and what a tightly packed buffer
@@ -301,13 +324,18 @@ namespace rendering_engine::gpu
             return 3;
         case texture_format::r8_unorm:
             return 1;
+        case texture_format::rg8_unorm:
+        case texture_format::r16_float:
+            return 2;
         case texture_format::rgba16_float:
+        case texture_format::rg32_float:
             return 8;
         case texture_format::rg16_float:
             return 4;
         case texture_format::rgba32_float:
             return 16;
         case texture_format::r32_float:
+        case texture_format::r32_uint:
         case texture_format::depth24:
         case texture_format::depth32_float:
         case texture_format::depth24_stencil8:

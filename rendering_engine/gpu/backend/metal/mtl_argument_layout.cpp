@@ -33,8 +33,9 @@ namespace rendering_engine::gpu::backend::metal
             slot.access = entry.storage_access_mode;
             slot.stages = entry.stages;
             slot.member = layout.member_count++;
-            if (entry.kind == binding_kind::texture)
+            if (has_sampler_binding(entry))
             {
+                slot.has_sampler = true;
                 slot.sampler_member = layout.member_count++;
             }
             if (entry.has_dynamic_offset)

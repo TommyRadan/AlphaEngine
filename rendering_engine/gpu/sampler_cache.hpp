@@ -63,12 +63,16 @@ namespace rendering_engine::gpu
      *
      * It carries the descriptor's filters and address modes, the mip
      * filter of @ref effective_mipmap_filter for a texture with
-     * @p mip_levels levels, and, for an @c anisotropic texture,
-     * @p texture_anisotropy (the level @c device::set_texture_anisotropy
-     * set). The result still goes through @ref normalize_sampler.
+     * @p mip_levels levels, and, for an @c anisotropic texture (a surface
+     * texture), @p texture_anisotropy (the level
+     * @c device::set_texture_anisotropy set) and @p texture_lod_bias (the
+     * bias @c device::set_texture_lod_bias set). The result still goes
+     * through @ref normalize_sampler.
      */
-    sampler_descriptor
-    texture_sampler_descriptor(const texture_descriptor& descriptor, uint32_t mip_levels, float texture_anisotropy);
+    sampler_descriptor texture_sampler_descriptor(const texture_descriptor& descriptor,
+                                                  uint32_t mip_levels,
+                                                  float texture_anisotropy,
+                                                  float texture_lod_bias);
 
     /// @brief A hash of every field of @p descriptor, equal for equal descriptors.
     size_t hash_sampler(const sampler_descriptor& descriptor);

@@ -11,6 +11,9 @@
 
 #include <vulkan/vulkan.h>
 
+#include <vector>
+
+#include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
@@ -56,4 +59,14 @@ namespace rendering_engine::gpu::backend::vulkan
 
     bool is_depth_format(texture_format format);
     VkImageAspectFlags aspect_for_format(texture_format format);
+
+    // The descriptor type of a slot of @p kind; a uniform buffer with a
+    // dynamic offset is the dynamic type.
+    VkDescriptorType to_vk_descriptor_type(binding_kind kind, bool dynamic_offset);
+    // The descriptor-set layout bindings of @p descriptor, in its order:
+    // one per slot, and after a texture slot with its own sampler its
+    // sampler, at sampler_binding(b). A sampler entry declares none (the
+    // texture slot at its binding declares the sampler binding), nor does
+    // a texture slot without its own sampler.
+    std::vector<VkDescriptorSetLayoutBinding> to_vk_set_layout_bindings(const bind_group_layout_descriptor& descriptor);
 } // namespace rendering_engine::gpu::backend::vulkan

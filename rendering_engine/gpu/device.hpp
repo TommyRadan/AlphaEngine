@@ -362,6 +362,26 @@ namespace rendering_engine::gpu
         // feature and limit. The engine sets it once after @ref init from
         // @c rendering_engine::graphics_settings::anisotropy; 1 until then.
         virtual void set_texture_anisotropy(float level) = 0;
+
+        // The level-of-detail bias of the samplers baked onto textures
+        // created with @c texture_descriptor::anisotropic (the surface
+        // textures: material maps, image assets), from the next
+        // @ref create_texture on: a negative bias samples a sharper level
+        // than the texel footprint asks for, as a temporal upscaler that
+        // renders below the output resolution asks. The renderer sets it
+        // once at init, to its temporal upscaler's
+        // (@c rendering_engine::upscaler_mip_bias); 0 until then. Metal's
+        // samplers carry no bias, so it changes nothing there.
+        void set_texture_lod_bias(float bias) noexcept
+        {
+            m_texture_lod_bias = bias;
+        }
+
+        float texture_lod_bias() const noexcept
+        {
+            return m_texture_lod_bias;
+        }
+
         virtual sampler create_sampler(const sampler_descriptor& descriptor) = 0;
         virtual shader_module create_shader_module(const shader_module_descriptor& descriptor) = 0;
         virtual bind_group_layout create_bind_group_layout(const bind_group_layout_descriptor& descriptor) = 0;
@@ -755,6 +775,9 @@ namespace rendering_engine::gpu
         // @ref limits.
         device_features m_features{};
         device_limits m_limits{};
+
+    private:
+        float m_texture_lod_bias{0.0f};
     };
 
     // Construct a concrete device for the requested backend. The

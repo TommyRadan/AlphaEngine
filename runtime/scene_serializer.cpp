@@ -229,10 +229,20 @@ namespace runtime
                 return json(nullptr);
             }
             const type_info* type = registry.find(value.type);
+            const std::vector<field_info> extra =
+                type != nullptr ? type->extra_fields_of(value) : std::vector<field_info>{};
             json fields = json::object();
             for (const field_entry& entry : value.fields)
             {
                 const field_info* field = type != nullptr ? type->find_field(entry.name) : nullptr;
+                if (field == nullptr)
+                {
+                    const auto named =
+                        std::find_if(extra.begin(),
+                                     extra.end(),
+                                     [&](const field_info& candidate) { return candidate.name == entry.name; });
+                    field = named != extra.end() ? &*named : nullptr;
+                }
                 fields[entry.name] = encode_value(registry, entry.value, field, database);
             }
             json out = json::object();
@@ -370,21 +380,54 @@ namespace runtime
             {
                 return out;
             }
-            for (const field_info& field : type->fields)
+            auto decode_field = [&](const field_info& field)
             {
                 const auto entry = fields_it->find(field.name);
                 if (entry == fields_it->end())
                 {
-                    continue;
+                    return true;
                 }
                 std::string inner;
                 std::optional<field_value> decoded = decode_value(registry, field, *entry, database, inner);
                 if (!decoded.has_value())
                 {
                     problem = "field '" + field.name + "' " + inner;
-                    return std::nullopt;
+                    return false;
                 }
                 out.fields.push_back(field_entry{field.name, std::move(*decoded)});
+                return true;
+            };
+            for (const field_info& field : type->fields)
+            {
+                if (!decode_field(field))
+                {
+                    return std::nullopt;
+                }
+            }
+            if (!type->instance_fields)
+            {
+                return out;
+            }
+            // The fields beyond the type's own are known once those are read
+            // (a graph material's graph names its parameters).
+            const std::vector<field_info> extra = type->extra_fields_of(out);
+            for (const field_info& field : extra)
+            {
+                if (!decode_field(field))
+                {
+                    return std::nullopt;
+                }
+            }
+            for (auto it = fields_it->begin(); it != fields_it->end(); ++it)
+            {
+                const bool known = type->find_field(it.key()) != nullptr ||
+                                   std::any_of(extra.begin(),
+                                               extra.end(),
+                                               [&](const field_info& field) { return field.name == it.key(); });
+                if (!known)
+                {
+                    LOG_WRN("scene load: a '%s' has no field '%s'; ignored", type_name.c_str(), it.key().c_str());
+                }
             }
             return out;
         }

@@ -320,4 +320,71 @@ namespace rendering_engine
         }
         return defines;
     }
+
+    std::vector<std::byte> carry_material_parameters(const material_parameter_layout& from,
+                                                     std::span<const std::byte> values,
+                                                     const material_parameter_layout& to)
+    {
+        std::vector<std::byte> carried = material_parameter_defaults(to);
+        const std::vector<std::byte> from_defaults = material_parameter_defaults(from);
+        for (const material_parameter_member& member : to.members)
+        {
+            const material_parameter_member* kept = from.find(member.name);
+            if (kept == nullptr || kept->type != member.type)
+            {
+                continue;
+            }
+            const std::size_t size = material_parameter_size(member.type);
+            if (kept->offset + size > values.size())
+            {
+                continue;
+            }
+            const std::byte* value = values.data() + kept->offset;
+            if (std::memcmp(value, from_defaults.data() + kept->offset, size) == 0)
+            {
+                continue;
+            }
+            std::memcpy(carried.data() + member.offset, value, size);
+        }
+        return carried;
+    }
+
+    std::vector<std::size_t> carry_material_textures(const std::vector<material_texture_slot>& from,
+                                                     const std::vector<material_texture_slot>& to)
+    {
+        std::vector<std::size_t> sources;
+        sources.reserve(to.size());
+        for (const material_texture_slot& slot : to)
+        {
+            const auto kept = std::find_if(from.begin(),
+                                           from.end(),
+                                           [&slot](const material_texture_slot& old)
+                                           { return old.name == slot.name && old.dimension == slot.dimension; });
+            sources.push_back(static_cast<std::size_t>(kept - from.begin()));
+        }
+        return sources;
+    }
+
+    uint32_t carry_template_keywords(uint32_t keywords,
+                                     const std::vector<std::string>& from,
+                                     uint32_t texture_keywords,
+                                     const std::vector<std::string>& to)
+    {
+        constexpr uint32_t engine_bits = template_keyword_bit(0) - 1u;
+        uint32_t carried = keywords & engine_bits & ~texture_keywords;
+        for (std::size_t i = 0; i < from.size(); ++i)
+        {
+            const uint32_t bit = template_keyword_bit(static_cast<uint32_t>(i));
+            if ((keywords & bit) == 0 || (texture_keywords & bit) != 0)
+            {
+                continue;
+            }
+            const auto kept = std::find(to.begin(), to.end(), from[i]);
+            if (kept != to.end())
+            {
+                carried |= template_keyword_bit(static_cast<uint32_t>(kept - to.begin()));
+            }
+        }
+        return carried;
+    }
 } // namespace rendering_engine

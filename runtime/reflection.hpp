@@ -363,6 +363,17 @@ namespace runtime
         std::vector<field_info> extra_fields(const void* object) const;
 
         /**
+         * @brief The @ref extra_fields of an object @p value describes: those
+         *        of a new object of the type (@ref create) once the fields of
+         *        the type's own that @p value carries are applied to it, with
+         *        no services; empty for a type without @ref instance_fields.
+         *        What a reader of an @ref object_value with fields beyond its
+         *        type's (a scene load, a script's table) reads the rest of it
+         *        by.
+         */
+        std::vector<field_info> extra_fields_of(const object_value& value) const;
+
+        /**
          * @brief Reads every field that applies to @p object, its
          *        @ref extra_fields included, into an @ref object_value named
          *        after this type.

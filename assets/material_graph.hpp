@@ -28,7 +28,12 @@
  * }
  * @endcode
  *
- * @c name is the name the material template is registered under. A node
+ * @c name is the name the material template is registered under, and
+ * @c alpha_test, @c false when it is left out, whether a new instance is
+ * alpha-tested: it starts with the @c ALPHA_TEST keyword, under which the
+ * surface is cut out where its @c opacity falls below its @c alpha_cutoff
+ * and drawn opaque elsewhere, in the image and in the shadow maps (an
+ * instance sets or clears the keyword as any other). A node
  * has an @c id (an identifier, unique in the graph), a @c type and the
  * fields and @c inputs its type takes. An input, and an output, is a node's
  * value by its id, with a swizzle of one to four of its components after a
@@ -90,6 +95,7 @@
  * | @c normal | a unit world normal, @c float3 | the unit interpolated normal |
  * | @c emissive | @c float3 | 0 |
  * | @c occlusion | @c float, of the ambient light | 1 |
+ * | @c alpha_cutoff | @c float, the @c opacity an alpha-tested variant cuts out below | 0.5 |
  *
  * An output takes a scalar for a vector (widened) and a wider vector than
  * it holds (its leading components). Back faces, which a double-sided
@@ -100,7 +106,13 @@
  * standard material lights its own (shaders/include/material_graph.hlsli):
  * the lights and their shadows, the image-based ambient of the scene's
  * environment with the local reflection probes and the screen-space
- * reflections, the decals, the ambient occlusion and the fog. The
+ * reflections, the decals, the ambient occlusion and the fog. Compiled
+ * with @c AE_SHADOW_CASTER, the same source is the graph's shadow caster
+ * (shaders/include/material_graph_caster.hlsli), which the shadow passes
+ * cast an alpha-tested instance with: it evaluates what the @c opacity and
+ * the @c alpha_cutoff read and discards below the cutoff, with the
+ * @c time, @c camera_position and @c view_direction nodes reading the
+ * frame's clock and camera as in the image. The
  * environment's maps and its switch are declarations the generator adds
  * to the graph's own (@ref material_graph_environment), which the
  * material library binds on every instance, so a graph has six texture
@@ -213,6 +225,8 @@ namespace assets
         std::vector<material_graph_texture> textures;
         /** @brief Every keyword the graph names, engine keywords among them, in the order of its nodes. */
         std::vector<std::string> keywords;
+        /** @brief Whether the graph is alpha-tested: its @c alpha_test, which a new instance starts with. */
+        bool alpha_test{false};
     };
 
     /**

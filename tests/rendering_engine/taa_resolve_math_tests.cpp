@@ -53,6 +53,32 @@ TEST_CASE("taa resolve: the jitter sequence stays within half a pixel and repeat
     CHECK((a.x != b.x || a.y != b.y));
 }
 
+TEST_CASE("taa resolve: fsr 2's jitter phase count grows with the square of the upscale ratio")
+{
+    // 8 * (display / render)^2, truncated as FSR 2's reference does: its
+    // counts at its ratios 1, 1.5, 1.7, 2 and 3.
+    CHECK(re::upscaler_jitter_phase_count(1920, 1920) == 8u);
+    CHECK(re::upscaler_jitter_phase_count(1280, 1920) == 18u);
+    CHECK(re::upscaler_jitter_phase_count(1000, 1700) == 23u);
+    CHECK(re::upscaler_jitter_phase_count(960, 1920) == 32u);
+    CHECK(re::upscaler_jitter_phase_count(640, 1920) == 72u);
+
+    SUBCASE("the render sizes of scales 0.67, 0.59, 0.5 and 0.33 at 1920 across")
+    {
+        CHECK(re::upscaler_jitter_phase_count(1286, 1920) == 17u);
+        CHECK(re::upscaler_jitter_phase_count(1133, 1920) == 22u);
+        CHECK(re::upscaler_jitter_phase_count(960, 1920) == 32u);
+        CHECK(re::upscaler_jitter_phase_count(634, 1920) == 73u);
+    }
+
+    SUBCASE("a degenerate size gives one phase")
+    {
+        CHECK(re::upscaler_jitter_phase_count(0, 1920) == 1u);
+        CHECK(re::upscaler_jitter_phase_count(1920, 0) == 1u);
+        CHECK(re::upscaler_jitter_phase_count(5760, 1920) == 1u);
+    }
+}
+
 TEST_CASE("taa resolve: YCoCg round-trips and puts the luma in Y")
 {
     for (const math::vec3 rgb : {math::vec3{0.0f, 0.0f, 0.0f},
