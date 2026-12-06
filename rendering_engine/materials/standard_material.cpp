@@ -246,6 +246,18 @@ namespace rendering_engine
         upload_params();
     }
 
+    void standard_material::set_surface(const surface_values& values)
+    {
+        m_base_color = values.base_color;
+        m_metalness = values.metalness;
+        m_roughness = values.roughness;
+        m_emissive = values.emissive;
+        m_emissive_intensity = values.emissive_intensity;
+        m_occlusion_strength = values.occlusion_strength;
+        m_ibl_intensity = values.ibl_intensity;
+        upload_params();
+    }
+
     void standard_material::set_albedo_map(const assets::image& image, assets::color_space space)
     {
         set_slot_image(m_albedo_map, image, space);
@@ -694,7 +706,11 @@ namespace rendering_engine
         payload[13] = m_ibl_intensity;
         payload[14] = m_alpha_cutoff;
 
-        device().write_buffer(m_material_ubo, payload.data(), material_ubo_size, 0);
+        if (m_uploaded != payload)
+        {
+            device().write_buffer(m_material_ubo, payload.data(), material_ubo_size, 0);
+            m_uploaded = payload;
+        }
 
         if (!get_template().draws_by_index())
         {
