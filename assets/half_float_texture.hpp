@@ -12,8 +12,9 @@
  * **The file**: a KTX2 container of one 2D texture of
  * @c VK_FORMAT_R16G16B16A16_SFLOAT with the texture's levels, no
  * supercompression and a basic data format descriptor naming four signed
- * float channels, the levels stored smallest first, as the format
- * recommends. The same texture writes the same bytes.
+ * float channels, any key/value data its kind of asset adds, and the
+ * levels stored smallest first, as the format recommends. The same texture
+ * writes the same bytes.
  */
 
 #pragma once
@@ -70,8 +71,28 @@ namespace assets
      */
     ALPHA_API bool valid_half_float_texture(const half_float_texture& texture, std::string& error);
 
-    /** @brief @p texture as a KTX2 file; empty when it is not valid. */
-    ALPHA_API std::vector<std::byte> encode_half_float_texture(const half_float_texture& texture);
+    /** @brief One entry of a KTX2 file's key/value data: a key and its text. */
+    struct ktx2_key_value
+    {
+        std::string key;
+        std::string value;
+    };
+
+    /**
+     * @brief @p texture as a KTX2 file, with @p key_values in its key/value
+     *        data (each value written with a terminating NUL, sorted by key as
+     *        the format asks); empty when it is not valid.
+     */
+    ALPHA_API std::vector<std::byte> encode_half_float_texture(const half_float_texture& texture,
+                                                               std::span<const ktx2_key_value> key_values = {});
+
+    /**
+     * @brief The text of @p key in the key/value data of the KTX2 file
+     *        @p bytes, without its terminating NUL, or @c std::nullopt when the
+     *        file has no such key or its key/value data does not lie whole
+     *        inside it.
+     */
+    ALPHA_API std::optional<std::string> read_ktx2_value(std::span<const std::byte> bytes, std::string_view key);
 
     /**
      * @brief The texture a KTX2 file's @p bytes hold, or @c std::nullopt with

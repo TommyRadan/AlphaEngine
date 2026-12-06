@@ -34,27 +34,6 @@ namespace assets
                    mesh.lods.empty();
         }
 
-        // Where the normal lies in a record of @p format, for the formats
-        // that carry one; xatlas derives face normals for the rest.
-        std::optional<std::size_t> normal_offset(vertex_format format)
-        {
-            switch (format)
-            {
-            case vertex_format::position_normal:
-                return offsetof(vertex_position_normal, normal);
-            case vertex_format::position_color_normal:
-                return offsetof(vertex_position_color_normal, normal);
-            case vertex_format::position_uv_normal:
-                return offsetof(vertex_position_uv_normal, normal);
-            case vertex_format::position_uv_normal_tangent:
-                return offsetof(vertex_position_uv_normal_tangent, normal);
-            case vertex_format::position_uv_normal_tangent_skin:
-                return offsetof(vertex_position_uv_normal_tangent_skin, normal);
-            default:
-                return std::nullopt;
-            }
-        }
-
         // A morph-target channel with one offset per output vertex, copied
         // from the vertex each was split from; an empty channel stays empty.
         void split_channel(std::vector<core::math::vec3>& channel, const xatlas::Mesh& output)
@@ -93,10 +72,10 @@ namespace assets
         declaration.vertexPositionData = mesh.vertex_bytes.data();
         declaration.vertexPositionStride = mesh.vertex_stride;
         declaration.vertexCount = vertex_count;
-        if (const std::optional<std::size_t> offset = normal_offset(mesh.format);
-            offset.has_value() && *offset + sizeof(float) * 3 <= mesh.vertex_stride)
+        if (const std::ptrdiff_t offset = vertex_normal_offset(mesh.format);
+            offset >= 0 && static_cast<std::size_t>(offset) + sizeof(float) * 3 <= mesh.vertex_stride)
         {
-            declaration.vertexNormalData = mesh.vertex_bytes.data() + *offset;
+            declaration.vertexNormalData = mesh.vertex_bytes.data() + offset;
             declaration.vertexNormalStride = mesh.vertex_stride;
         }
         declaration.indexData = mesh.indices.data();

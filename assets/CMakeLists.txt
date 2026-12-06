@@ -11,6 +11,8 @@ target_sources(alpha_assets PRIVATE
     asset_database.hpp
     behavior_tree.cpp
     behavior_tree.hpp
+    bvh.cpp
+    bvh.hpp
     cache_key.hpp
     color.hpp
     cook.cpp
@@ -33,8 +35,12 @@ target_sources(alpha_assets PRIVATE
     ktx2_layout.hpp
     ktx2_writer.cpp
     ktx2_writer.hpp
+    irradiance_volume.cpp
+    irradiance_volume.hpp
     lightmap.cpp
     lightmap.hpp
+    lightmap_bake.cpp
+    lightmap_bake.hpp
     lightmap_uv.cpp
     lightmap_uv.hpp
     material_graph.cpp
