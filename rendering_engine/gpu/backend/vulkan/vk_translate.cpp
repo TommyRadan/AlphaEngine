@@ -304,6 +304,14 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_FORMAT_R32G32B32A32_SFLOAT;
         case texture_format::r32_float:
             return VK_FORMAT_R32_SFLOAT;
+        case texture_format::rg8_unorm:
+            return VK_FORMAT_R8G8_UNORM;
+        case texture_format::r16_float:
+            return VK_FORMAT_R16_SFLOAT;
+        case texture_format::r32_uint:
+            return VK_FORMAT_R32_UINT;
+        case texture_format::rg32_float:
+            return VK_FORMAT_R32G32_SFLOAT;
         // The depth cases are the *preferred* format only. Neither
         // packed 24-bit format is a mandatory depth attachment, so the
         // device resolves each depth format once at init through the
@@ -457,9 +465,17 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             out |= texture_usage_render_attachment;
         }
+        // The engine's shaders declare a storage image's format, so a
+        // format that backs a storage image is read back through one as
+        // well (shaderStorageImageReadWithoutFormat is only for images
+        // declared without one).
         if ((features & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0u)
         {
-            out |= texture_usage_storage;
+            out |= texture_usage_storage | texture_usage_storage_read;
+        }
+        if ((features & VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT) != 0u)
+        {
+            out |= texture_usage_storage_atomic;
         }
         if ((features & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT) != 0u)
         {
