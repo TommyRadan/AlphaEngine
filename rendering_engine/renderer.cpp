@@ -1038,14 +1038,23 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     ctx.output_width = resources.output_width();
     ctx.output_height = resources.output_height();
 
-    // The temporal-AA jitter is computed here from the view's render size
-    // (so a resize rescales it without any pass being told) and published
+    // The temporal-AA jitter is computed here from the view's render and
+    // output sizes (so a resize rescales it without any pass being told),
+    // in the sequence of the temporal upscaler in the list, and published
     // to every pass: the scene and skybox passes offset their projection
     // by it, the velocity pass subtracts it. Zero while the TAA pass is
-    // not in the list or disabled.
-    ctx.jitter = ctx.post.taa.enabled
-                     ? taa_jitter_ndc(m_frame_index, resources.render_width(), resources.render_height())
-                     : core::math::vec2{0.0f, 0.0f};
+    // not in the list or disabled, and for a view the upscaler does not
+    // resolve at its sizes.
+    ctx.jitter = core::math::vec2{0.0f, 0.0f};
+    if (ctx.post.taa.enabled)
+    {
+        const auto* upscaler = dynamic_cast<const temporal_upscaler*>(m_passes.find(builtin_passes::taa));
+        ctx.jitter =
+            upscaler != nullptr
+                ? upscaler->projection_jitter(
+                      m_frame_index, resources.render_width(), resources.render_height(), resources.output_width())
+                : taa_jitter_ndc(m_frame_index, resources.render_width(), resources.render_height());
+    }
     // The view's previous unjittered view-projection is only meaningful
     // if its last frame was drawn by this same camera with no cut in
     // between.
