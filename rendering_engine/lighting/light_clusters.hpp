@@ -142,7 +142,7 @@ namespace rendering_engine
 
     /**
      * @brief The bounding spheres of @p lights' local lights in the order
-     *        they are packed (the points, then the spots): xyz the world
+     *        they are packed (the points, then the spots, then the rects): xyz the world
      *        centre, w the radius, or -1 for an unbounded light, which
      *        every cluster lists.
      */

@@ -14,6 +14,7 @@
 
 set(ALPHAENGINE_SHADER_SOURCES
     include/ambient_occlusion.hlsli
+    include/area_lights.hlsli
     include/baked_lighting.hlsli
     include/bindless.hlsli
     include/brdf.hlsli
