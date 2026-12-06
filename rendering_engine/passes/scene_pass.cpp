@@ -188,6 +188,54 @@ namespace rendering_engine
         std::unique_ptr<instance_culling> instances;
     };
 
+    gpu::bind_group_layout_descriptor scene_pass::frame_layout_descriptor()
+    {
+        // Every uniform block of the group is a slice of the device's
+        // upload buffer, uploaded each frame and bound by offset.
+        const auto frame_block = [](uint32_t binding)
+        {
+            gpu::bind_group_layout_entry entry{binding, gpu::binding_kind::uniform_buffer};
+            entry.has_dynamic_offset = true;
+            return entry;
+        };
+        gpu::bind_group_layout_descriptor descriptor{};
+        descriptor.entries.push_back(frame_block(view_globals_binding));
+        descriptor.entries.push_back(frame_block(lights_binding));
+        descriptor.entries.push_back({local_lights_binding, gpu::binding_kind::storage_buffer});
+        descriptor.entries.push_back({light_cluster_params_binding, gpu::binding_kind::uniform_buffer});
+        descriptor.entries.push_back({light_clusters_binding, gpu::binding_kind::storage_buffer});
+        descriptor.entries.push_back({light_cluster_indices_binding, gpu::binding_kind::storage_buffer});
+        descriptor.entries.push_back(frame_block(shadow_binding));
+        // The directional cascades are one depth array read through a
+        // comparison sampler (sampler2DArrayShadow in the shaders): the
+        // texture entry says so, so a device that substitutes a
+        // placeholder for an unset slot picks an array, and the bind
+        // group's comparison sampler shares its binding number, which
+        // pairs it with this texture (see gpu/bind_group.hpp).
+        gpu::bind_group_layout_entry shadow_map_entry{shadow_map_binding, gpu::binding_kind::texture};
+        shadow_map_entry.dimension = gpu::texture_dimension::d2_array;
+        descriptor.entries.push_back(shadow_map_entry);
+        descriptor.entries.push_back({local_shadow_tiles_binding, gpu::binding_kind::storage_buffer});
+        descriptor.entries.push_back({local_shadow_atlas_binding, gpu::binding_kind::texture});
+        descriptor.entries.push_back({ambient_occlusion_binding, gpu::binding_kind::texture});
+        descriptor.entries.push_back({reflection_probes_binding, gpu::binding_kind::storage_buffer});
+        gpu::bind_group_layout_entry probe_atlas_entry{reflection_probe_atlas_binding, gpu::binding_kind::texture};
+        probe_atlas_entry.dimension = gpu::texture_dimension::d2_array;
+        descriptor.entries.push_back(probe_atlas_entry);
+        descriptor.entries.push_back({reflection_probe_clusters_binding, gpu::binding_kind::storage_buffer});
+        descriptor.entries.push_back({reflection_probe_indices_binding, gpu::binding_kind::storage_buffer});
+        descriptor.entries.push_back({decals_binding, gpu::binding_kind::storage_buffer});
+        gpu::bind_group_layout_entry decal_atlas_entry{decal_atlas_binding, gpu::binding_kind::texture};
+        decal_atlas_entry.dimension = gpu::texture_dimension::d2_array;
+        descriptor.entries.push_back(decal_atlas_entry);
+        descriptor.entries.push_back({reflection_history_binding, gpu::binding_kind::texture});
+        gpu::bind_group_layout_entry lightmap_entry{baked_lighting_atlas_binding, gpu::binding_kind::texture};
+        lightmap_entry.dimension = gpu::texture_dimension::d2_array;
+        descriptor.entries.push_back(lightmap_entry);
+        descriptor.entries.push_back({baked_lighting_data_binding, gpu::binding_kind::storage_buffer});
+        return descriptor;
+    }
+
     scene_pass::scene_pass(gpu::device& device,
                            core::job_pool* jobs,
                            render_stats* stats,
@@ -204,52 +252,7 @@ namespace rendering_engine
             LOG_INF("scene_pass: draws record in parallel above %u draws (and per chunk)", m_parallel_draw_threshold);
         }
 
-        // Every uniform block of the group is a slice of the device's
-        // upload buffer, uploaded each frame and bound by offset.
-        const auto frame_block = [](uint32_t binding)
-        {
-            gpu::bind_group_layout_entry entry{binding, gpu::binding_kind::uniform_buffer};
-            entry.has_dynamic_offset = true;
-            return entry;
-        };
-        gpu::bind_group_layout_descriptor frame_layout_descriptor{};
-        frame_layout_descriptor.entries.push_back(frame_block(view_globals_binding));
-        frame_layout_descriptor.entries.push_back(frame_block(lights_binding));
-        frame_layout_descriptor.entries.push_back({local_lights_binding, gpu::binding_kind::storage_buffer});
-        frame_layout_descriptor.entries.push_back({light_cluster_params_binding, gpu::binding_kind::uniform_buffer});
-        frame_layout_descriptor.entries.push_back({light_clusters_binding, gpu::binding_kind::storage_buffer});
-        frame_layout_descriptor.entries.push_back({light_cluster_indices_binding, gpu::binding_kind::storage_buffer});
-        frame_layout_descriptor.entries.push_back(frame_block(shadow_binding));
-        // The directional cascades are one depth array read through a
-        // comparison sampler (sampler2DArrayShadow in the shaders): the
-        // texture entry says so, so a device that substitutes a
-        // placeholder for an unset slot picks an array, and the bind
-        // group's comparison sampler shares its binding number, which
-        // pairs it with this texture (see gpu/bind_group.hpp).
-        gpu::bind_group_layout_entry shadow_map_entry{shadow_map_binding, gpu::binding_kind::texture};
-        shadow_map_entry.dimension = gpu::texture_dimension::d2_array;
-        frame_layout_descriptor.entries.push_back(shadow_map_entry);
-        frame_layout_descriptor.entries.push_back({local_shadow_tiles_binding, gpu::binding_kind::storage_buffer});
-        frame_layout_descriptor.entries.push_back({local_shadow_atlas_binding, gpu::binding_kind::texture});
-        frame_layout_descriptor.entries.push_back({ambient_occlusion_binding, gpu::binding_kind::texture});
-        frame_layout_descriptor.entries.push_back({reflection_probes_binding, gpu::binding_kind::storage_buffer});
-        gpu::bind_group_layout_entry probe_atlas_entry{reflection_probe_atlas_binding, gpu::binding_kind::texture};
-        probe_atlas_entry.dimension = gpu::texture_dimension::d2_array;
-        frame_layout_descriptor.entries.push_back(probe_atlas_entry);
-        frame_layout_descriptor.entries.push_back(
-            {reflection_probe_clusters_binding, gpu::binding_kind::storage_buffer});
-        frame_layout_descriptor.entries.push_back(
-            {reflection_probe_indices_binding, gpu::binding_kind::storage_buffer});
-        frame_layout_descriptor.entries.push_back({decals_binding, gpu::binding_kind::storage_buffer});
-        gpu::bind_group_layout_entry decal_atlas_entry{decal_atlas_binding, gpu::binding_kind::texture};
-        decal_atlas_entry.dimension = gpu::texture_dimension::d2_array;
-        frame_layout_descriptor.entries.push_back(decal_atlas_entry);
-        frame_layout_descriptor.entries.push_back({reflection_history_binding, gpu::binding_kind::texture});
-        gpu::bind_group_layout_entry lightmap_entry{baked_lighting_atlas_binding, gpu::binding_kind::texture};
-        lightmap_entry.dimension = gpu::texture_dimension::d2_array;
-        frame_layout_descriptor.entries.push_back(lightmap_entry);
-        frame_layout_descriptor.entries.push_back({baked_lighting_data_binding, gpu::binding_kind::storage_buffer});
-        m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor);
+        m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor());
 
         // What the tiles binding reads on a frame no local shadow pass
         // publishes its tiles: one zeroed tile no light names.

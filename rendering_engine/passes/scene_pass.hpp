@@ -143,6 +143,13 @@ namespace rendering_engine
         scene_pass(const scene_pass&) = delete;
         scene_pass& operator=(const scene_pass&) = delete;
 
+        // The per-frame group's layout (slot 0 of every lit material): the
+        // view, the lights and their clusters, the shadows, the ambient
+        // occlusion, the reflection probes, the decals, the screen-space
+        // reflections' history and the baked lighting. Its texture slots
+        // count against a stage's sampler limit beside the material's.
+        static gpu::bind_group_layout_descriptor frame_layout_descriptor();
+
         // Builds this frame's state: resets the stats, (re)builds and
         // publishes the per-frame groups, uploads the per-frame blocks
         // (view_globals, lights, the shadow blocks — from the shadow
