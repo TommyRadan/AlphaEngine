@@ -43,7 +43,7 @@
  * @code
  * {
  *     "format": "alphaengine.save",
- *     "version": 1,
+ *     "version": 2,
  *     "game_version": 2,
  *     "scenes": [
  *         {
@@ -66,8 +66,10 @@
  *     ],
  *     "world": {
  *         "reference": "worlds/main.world.json",
+ *         "active": true,
  *         "persistent": {"nodes": [...], "removed": [...], "spawned": [...]},
- *         "cells": {"3_4": {"nodes": [], "removed": ["crate"], "spawned": []}}
+ *         "cells": {"3_4": {"nodes": [], "removed": ["crate"], "spawned": []},
+ *                   "5_1": {"nodes": [...], "removed": [], "spawned": [], "game_version": 1}}
  *     },
  *     "data": {"inventory": "sword,shield"}
  * }
@@ -75,28 +77,38 @@
  * The optional @c "world" is the streamed world loaded when the save was
  * taken (runtime/world_streaming.hpp): its world file by @c "reference" (a
  * path or GUID; a world loaded from a layout in memory is written whole as
- * @c "layout" instead), the difference its persistent level holds, and the
+ * @c "layout" instead), whether its persistent level was the active scene
+ * (@c "active"), the difference its persistent level holds, and the
  * difference of every cell that has one, loaded or not, each in the form a
- * level's entry holds without its @c level and @c active. The world's
- * persistent level and cells are not saved as levels.
+ * level's entry holds without its @c level and @c active, with the game
+ * data version it was written in as @c "game_version" when that is not
+ * the save's (a cell's difference kept since an older save was restored,
+ * the cell not visited since). The world's persistent level and cells are
+ * not saved as levels.
  *
  * An object entry with @c "added" was not on the node in the level; a node
- * entry with @c "marker" is a level node marked at run time. A spawned
- * subtree's script states name their node by its place in the subtree,
- * depth first from 0. @c version is the format's, which this build writes
- * as 1 and reads up to 1: an older save is migrated as it is parsed, a
- * newer one refused, and so is one whose values are not of the types the
- * format gives them, before anything is loaded.
+ * entry with @c "marker" is a level node marked at run time. A script's
+ * @c "state" written in another game data version than the scene's
+ * carries it as the entry's @c "game_version": a state a load restored
+ * that its script has not started to take, which a save taken meanwhile
+ * holds as it was handed over. A spawned subtree's script states name
+ * their node by its place in the subtree, depth first from 0. @c version
+ * is the format's, which this build writes as 2 and reads up to 2 (1 has
+ * no @c "world"): an older save is migrated as it is parsed, a newer one
+ * refused, and so is one whose values are not of the types the format
+ * gives them, before anything is loaded.
  *
- * **Loading** loads the levels again — the first as a single load, which
- * unloads every scene but the persistent one, the rest additively —
- * then destroys the removed nodes, applies the differences, builds the
- * spawned subtrees, makes the saved active scene the active one, loads the
- * saved world again, if any, with the differences of its persistent level
- * and cells (applied as each loads; with no level saved, the world's load
- * stands in for the single load), and hands each section its data. A script's restored properties and its
- * @c on_load run right after its @c on_start, on the update after the
- * load, so its start does not reset them. A node the save names that the
+ * **Loading** reads the saved world's file, if any, then loads the levels
+ * again — the first as a single load, which unloads every scene but the
+ * persistent one, the rest additively — then destroys the removed nodes,
+ * applies the differences, builds the spawned subtrees, makes the saved
+ * active scene the active one, loads the saved world again with the
+ * differences of its persistent level and cells (applied as each loads;
+ * with no level saved, the world's load stands in for the single load),
+ * or unloads the loaded world when the save holds none, and hands each
+ * section its data. A script's restored properties and its @c on_load run
+ * right after its @c on_start, on the update after the load, so its start
+ * does not reset them. A node the save names that the
  * level no longer has, and a field the type no longer has, are skipped
  * with a warning.
  *
@@ -186,7 +198,7 @@ namespace runtime
     struct ALPHA_API save_document
     {
         /** @brief The save format version this build writes. */
-        static constexpr std::int64_t k_version = 1;
+        static constexpr std::int64_t k_version = 2;
 
         /**
          * @brief Parses @p text; @c std::nullopt (with @p error set when
@@ -293,7 +305,10 @@ namespace runtime
         /**
          * @brief Loads @p save's levels and applies it (see the file notes);
          *        false, with @p error set when non-null, when no level
-         *        loaded. Not callable while the scenes are updating: a load
+         *        loaded, or when the save holds a streamed world and the
+         *        engine has no world streamer or the world's file cannot be
+         *        read or parsed; those fail before anything is loaded or
+         *        unloaded. Not callable while the scenes are updating: a load
          *        replaces them.
          */
         bool restore(const save_document& save, std::string* error = nullptr);

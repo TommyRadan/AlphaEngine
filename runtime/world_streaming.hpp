@@ -132,21 +132,53 @@ namespace runtime
      * writes a level's difference (runtime/scene_state.hpp:
      * @c capture_scene_state), and loads again with it applied
      * (@c apply_scene_state), so a crate destroyed or a door opened stays
-     * so when the walker comes back; loading another world forgets it. A
-     * save game holds the loaded world in place of its persistent level and
-     * cells as levels: its world file (or its layout, for one loaded from a
-     * layout in memory), the difference its persistent level holds and the
-     * difference of every cell that has one, loaded or not
-     * (@ref capture_state); a restore loads that world again through
-     * @ref restore_state, which applies the persistent level's as it loads
-     * and each cell's as the cell loads around the restored sources. A cell
-     * a single-mode load elsewhere took loses what it held.
+     * so when the walker comes back. Loading another world, or a layout in
+     * memory, forgets it; loading the same world file again keeps it: the
+     * loaded world starts again with what it and its persistent level hold,
+     * and a world asked for and not loaded yet (a restore's) keeps what it
+     * was asked with, so a level whose @c on_start loads the world it
+     * belongs to does not undo a restore. A save game holds the loaded
+     * world in place of its persistent level and cells as levels: its world
+     * file (or its layout, for one loaded from a layout in memory), the
+     * difference its persistent level holds, whether that level is the
+     * active scene, and the difference of every cell that has one, loaded
+     * or not (@ref capture_state); a restore reads that world first
+     * (@ref prepare_restore), so a save whose world cannot be read fails
+     * before anything is unloaded, then loads it again (@ref restore),
+     * applying the persistent level's difference as it loads and each
+     * cell's as the cell loads around the restored sources. A kept
+     * difference of a cell the world does not have is dropped, logged, as
+     * the world starts. A cell a single-mode load elsewhere took loses what
+     * it held.
      *
      * That main-thread work runs in the @c "world_streaming" profiler zone,
      * and @ref stats reports its time. A cell scene's assets resolve through
      * the asset database by GUID or by path, from loose content or a cooked
      * archive alike.
      */
+    /**
+     * @brief A streamed world a save game holds, read and checked by
+     *        @ref world_streamer::prepare_restore and handed to
+     *        @ref world_streamer::restore to stream. Move-only.
+     */
+    class ALPHA_API saved_world
+    {
+    public:
+        /** @brief What it holds: the world's layout and the differences it restores. */
+        struct request;
+
+        explicit saved_world(std::unique_ptr<request> held) noexcept;
+        saved_world(saved_world&& other) noexcept;
+        saved_world& operator=(saved_world&& other) noexcept;
+        saved_world(const saved_world&) = delete;
+        saved_world& operator=(const saved_world&) = delete;
+        ~saved_world();
+
+    private:
+        friend class world_streamer;
+        std::unique_ptr<request> m_request;
+    };
+
     class ALPHA_API world_streamer
     {
     public:
@@ -162,7 +194,9 @@ namespace runtime
          * @brief Loads the world file @p reference names (a GUID or a VFS
          *        path), in place of any world loaded, at the next
          *        @ref update; false, with an error logged, when it cannot be
-         *        read or parsed.
+         *        read or parsed. The same world file as the one loaded, or
+         *        asked for, keeps the differences it holds (see the class
+         *        notes).
          */
         bool load_world(std::string_view reference);
 
@@ -202,14 +236,23 @@ namespace runtime
         std::optional<std::string> capture_state();
 
         /**
-         * @brief Loads the world @p saved, from @ref capture_state, in place
-         *        of any world, at the next update, with the differences it
-         *        holds: its persistent level's applied as it loads, each
-         *        cell's as the cell loads, the scripts' states handed the game
-         *        data version @p game_version. False, logged, when @p saved
-         *        names no world that can be read.
+         * @brief Reads the world @p saved, from @ref capture_state, of a
+         *        save written in the game data version @p game_version, for
+         *        @ref restore; nothing changes. @c std::nullopt, logged, when
+         *        @p saved names no world file that can be read and parsed,
+         *        or holds no layout that parses.
          */
-        bool restore_state(std::string_view saved, std::int64_t game_version);
+        std::optional<saved_world> prepare_restore(std::string_view saved, std::int64_t game_version) const;
+
+        /**
+         * @brief Loads @p world, from @ref prepare_restore, in place of any
+         *        world, at the next update, with the differences it holds:
+         *        its persistent level's applied as it loads (and the level
+         *        made the active scene when it was), each cell's as the cell
+         *        loads, the scripts' states handed the game data version each
+         *        was written in.
+         */
+        void restore(saved_world world);
 
         /** @brief Runs a frame of streaming (see the class notes). Not from inside a scene walk. */
         void update();
