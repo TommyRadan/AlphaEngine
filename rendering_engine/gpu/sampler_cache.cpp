@@ -52,8 +52,10 @@ namespace rendering_engine::gpu
         return result;
     }
 
-    sampler_descriptor
-    texture_sampler_descriptor(const texture_descriptor& descriptor, uint32_t mip_levels, float texture_anisotropy)
+    sampler_descriptor texture_sampler_descriptor(const texture_descriptor& descriptor,
+                                                  uint32_t mip_levels,
+                                                  float texture_anisotropy,
+                                                  float texture_lod_bias)
     {
         sampler_descriptor result{};
         result.min_filter = descriptor.min_filter;
@@ -63,6 +65,7 @@ namespace rendering_engine::gpu
         result.address_v = descriptor.address_v;
         result.address_w = descriptor.address_w;
         result.max_anisotropy = descriptor.anisotropic ? texture_anisotropy : 1.0f;
+        result.lod_bias = descriptor.anisotropic ? texture_lod_bias : 0.0f;
         return result;
     }
 

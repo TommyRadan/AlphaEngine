@@ -98,10 +98,11 @@ namespace rendering_engine::gpu
         // level the device was given through
         // @c device::set_texture_anisotropy (clamped to the device's
         // limit, and off on a device without
-        // @c device_features::sampler_anisotropy). Set on surface
-        // textures — material maps, image assets — whose minified
-        // footprint is stretched at grazing angles; render targets and
-        // screen-space inputs leave it off.
+        // @c device_features::sampler_anisotropy), and samples at the
+        // level-of-detail bias of @c device::set_texture_lod_bias. Set on
+        // surface textures — material maps, image assets — whose
+        // minified footprint is stretched at grazing angles; render
+        // targets and screen-space inputs leave it off.
         bool anisotropic{false};
     };
 

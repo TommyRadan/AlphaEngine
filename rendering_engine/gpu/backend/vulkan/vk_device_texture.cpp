@@ -322,8 +322,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // create (logged), the image is still usable as an attachment
         // and as a copy target, and a bind group that samples it
         // substitutes the device's fallback sampler.
-        record.default_sampler =
-            cached_sampler(texture_sampler_descriptor(descriptor, record.mip_levels, m_texture_anisotropy));
+        record.default_sampler = cached_sampler(
+            texture_sampler_descriptor(descriptor, record.mip_levels, m_texture_anisotropy, texture_lod_bias()));
 
         // Between command buffers a texture rests in the state of the
         // use it is made for: sampled wherever it can be sampled, which
