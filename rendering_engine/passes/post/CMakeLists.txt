@@ -6,6 +6,8 @@ target_sources(alpha_render PRIVATE
     auto_exposure_pass.hpp
     bloom_pass.cpp
     bloom_pass.hpp
+    fsr2_constants.cpp
+    fsr2_constants.hpp
     fullscreen_triangle.hpp
     fxaa_pass.cpp
     fxaa_pass.hpp
