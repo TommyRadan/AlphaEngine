@@ -79,6 +79,10 @@ namespace rendering_engine
             std::shared_ptr<texture_asset> normal;
             std::shared_ptr<texture_asset> emissive;
             std::shared_ptr<texture_asset> occlusion;
+            // KHR_materials_specular's specularTexture (its alpha) and
+            // specularColorTexture.
+            std::shared_ptr<texture_asset> specular;
+            std::shared_ptr<texture_asset> specular_color;
 
             // The occlusion texture samples the packed metallic-roughness
             // image, whose R channel then is the occlusion.
@@ -97,6 +101,11 @@ namespace rendering_engine
             maps.normal = slot(material.normal_texture, assets::color_space::linear);
             maps.emissive = slot(material.emissive_texture, assets::color_space::srgb);
             maps.occlusion = slot(material.occlusion_texture, assets::color_space::linear);
+            if (material.specular.has_value())
+            {
+                maps.specular = slot(material.specular->texture, assets::color_space::linear);
+                maps.specular_color = slot(material.specular->color_texture, assets::color_space::srgb);
+            }
             const std::size_t occlusion_image = texture_image(document, material.occlusion_texture);
             maps.occlusion_is_packed = occlusion_image != assets::gltf_npos &&
                                        occlusion_image == texture_image(document, material.metallic_roughness_texture);
@@ -145,6 +154,14 @@ namespace rendering_engine
             if (maps.emissive != nullptr)
             {
                 material->set_emissive_map(maps.emissive);
+            }
+            if (maps.specular != nullptr)
+            {
+                material->set_specular_map(maps.specular);
+            }
+            if (maps.specular_color != nullptr)
+            {
+                material->set_specular_color_map(maps.specular_color);
             }
 
             // glTF's packed R occlusion / G roughness / B metallic layout is

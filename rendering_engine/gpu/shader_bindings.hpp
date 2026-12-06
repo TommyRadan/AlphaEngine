@@ -59,8 +59,8 @@ namespace rendering_engine::gpu::shader_bindings
 
     // Set 2, owned by each material: the params block and its sampled maps.
     // Materials with a single map (phong's diffuse, points' sprite) take the
-    // albedo slot. Every number from 0 to 31 is spent below; 32 to 63 are
-    // free for the maps the material gains.
+    // albedo slot. Every number from 0 to 31 is spent below, and the
+    // standard material's extension maps start at 32; up to 63 is free.
     constexpr uint32_t material_params = 3;
     constexpr uint32_t material_albedo_map = 4;
     constexpr uint32_t material_normal_map = 5;
@@ -78,6 +78,13 @@ namespace rendering_engine::gpu::shader_bindings
     // Set 2: the ambient-occlusion map, which doubles as the packed
     // occlusion / roughness / metallic (ORM) map.
     constexpr uint32_t material_occlusion_map = 21;
+
+    // Set 2: the standard material's glTF extension maps, from 32 up. The
+    // first is the extension maps' sampler slot: every extension map is
+    // read through the sampler at its sampler binding, and the others
+    // bring no sampler of their own (standard_material.hpp).
+    constexpr uint32_t material_specular_map = 32;
+    constexpr uint32_t material_specular_color_map = 33;
 
     // Set 2 of a template drawing by index (materials/material_template.hpp):
     // the template's table of instance records, in place of an instance's

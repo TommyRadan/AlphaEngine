@@ -202,6 +202,24 @@ namespace rendering_engine
         void set_specular_color(const core::math::vec3& color);
         const core::math::vec3& specular_color() const noexcept;
 
+        // Bind KHR_materials_specular's maps: the specular map's alpha
+        // scales the specular factor (data: linear by default), the
+        // specular colour map's RGB tints the specular colour (colour:
+        // sRGB by default).
+        //
+        // These are the glTF extension maps, and they share one sampler:
+        // without the bindless tier, each is sampled through the sampling
+        // state of the first one bound, in the order specular, specular
+        // colour, so they take a single sampler binding between them; a
+        // later map whose own sampling state differs is still read with
+        // the first one's. With the bindless tier, each keeps its own.
+        void set_specular_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
+        void set_specular_map(std::shared_ptr<texture_asset> texture);
+        void clear_specular_map();
+        void set_specular_color_map(const assets::image& image, assets::color_space space = assets::color_space::srgb);
+        void set_specular_color_map(std::shared_ptr<texture_asset> texture);
+        void clear_specular_color_map();
+
         // Bind an emissive map; multiplied into the emissive term. Colour
         // data: sRGB by default.
         void set_emissive_map(const assets::image& image, assets::color_space space = assets::color_space::srgb);
@@ -331,6 +349,11 @@ namespace rendering_engine
             bool bound() const;
         };
 
+        // The texture bound at the first extension slot: the first glTF
+        // extension map that is bound, in slot order, whose sampler every
+        // extension map is read through; none when no extension map is.
+        gpu::texture extension_sampler_carrier() const;
+
         // Drop whatever @p slot holds (freeing a private upload).
         void release_slot(map_slot& slot);
         void set_slot_image(map_slot& slot, const assets::image& image, assets::color_space space);
@@ -345,6 +368,8 @@ namespace rendering_engine
         map_slot m_emissive_map{};
         map_slot m_occlusion_map{};
         map_slot m_orm_map{};
+        map_slot m_specular_map{};
+        map_slot m_specular_color_map{};
 
         // Image-based-lighting source, or null for the flat ambient
         // fallback. Non-owning: the caller keeps the @ref environment
