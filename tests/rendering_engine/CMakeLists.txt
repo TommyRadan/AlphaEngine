@@ -17,6 +17,7 @@ target_sources(alpha_tests PRIVATE
     debug_draw_tests.cpp
     decal_tests.cpp
     depth_of_field_tests.cpp
+    display_output_tests.cpp
     display_tests.cpp
     draw_data_tests.cpp
     draw_records_tests.cpp
