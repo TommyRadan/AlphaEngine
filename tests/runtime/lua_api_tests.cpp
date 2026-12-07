@@ -2333,6 +2333,60 @@ return dancer
     CHECK(number(*script, "heard") == 1.0f);
 }
 
+TEST_CASE("lua: a script hears the clip events its animator's clips cross, after the step's animators advance")
+{
+    engine_fixture fixture;
+    runtime::node& walker = fixture.scene().create_node(core::string_id{"walker"});
+    auto skeleton = std::make_shared<const runtime::animation::skeleton>(
+        std::vector<runtime::animation::skeleton_joint>{{.name = "bone"}});
+    runtime::animation::joint_track track;
+    track.joint = 0;
+    track.translation.keys = {{.time = 0.0f, .value = core::math::vec3{0.0f, 0.0f, 0.0f}},
+                              {.time = 1.0f, .value = core::math::vec3{0.0f, 0.0f, 0.0f}}};
+    auto clip = std::make_shared<const runtime::animation::animation_clip>(
+        "walk",
+        std::vector<runtime::animation::joint_track>{track},
+        std::vector<runtime::animation::clip_event>{{0.0f, "footstep", "left"}, {0.5f, "wave", ""}});
+    runtime::animator_component* animator =
+        walker.add_component(runtime::animator_component{std::move(skeleton), {std::move(clip)}});
+    REQUIRE(animator != nullptr);
+    REQUIRE(animator->play("walk"));
+
+    const std::string path = fixture.directory
+                                 .write_file("walker.lua", R"(
+local walker = { properties = { heard = 0, name = "", data = "", weight = 0, clip = "", nil_data = false } }
+function walker:on_animation_event(name, data, weight, clip)
+    self.heard = self.heard + 1
+    self.name = name
+    self.data = data or ""
+    self.nil_data = data == nil
+    self.weight = weight
+    self.clip = clip
+end
+return walker
+)")
+                                 .string();
+    runtime::lua_behavior* script = runtime::add_behavior<runtime::lua_behavior>(walker, *fixture.engine.scripts, path);
+    REQUIRE(script != nullptr);
+    fixture.frame();
+    CHECK(number(*script, "heard") == 0.0f);
+
+    runtime::advance_animators(*fixture.engine.scenes, fixture.engine.jobs.get(), fixture.engine.events.get(), 0.25);
+    CHECK_FALSE(script->has_failed());
+    CHECK(number(*script, "heard") == 1.0f);
+    CHECK(text(*script, "name") == "footstep");
+    CHECK(text(*script, "data") == "left");
+    CHECK(number(*script, "weight") == 1.0f);
+    CHECK(text(*script, "clip") == "walk");
+
+    runtime::advance_animators(*fixture.engine.scenes, fixture.engine.jobs.get(), fixture.engine.events.get(), 0.25);
+    CHECK(number(*script, "heard") == 1.0f);
+    runtime::advance_animators(*fixture.engine.scenes, fixture.engine.jobs.get(), fixture.engine.events.get(), 0.25);
+    CHECK(number(*script, "heard") == 2.0f);
+    CHECK(text(*script, "name") == "wave");
+    CHECK(flag(*script, "nil_data"));
+}
+
 TEST_CASE("lua: an animator hands its graph's root motion to a node a script names")
 {
     engine_fixture fixture;

@@ -654,6 +654,7 @@ namespace runtime::animation
             return;
         }
         m_taken.clear();
+        m_fired.clear();
         const float dt = std::max(delta_seconds, 0.0f);
         for (std::size_t l = 0; l < m_layers.size(); ++l)
         {
@@ -696,6 +697,7 @@ namespace runtime::animation
         // Measured over the step the states just played, before a
         // transition replaces any of them.
         measure_root_motion();
+        collect_events();
 
         for (std::size_t l = 0; l < m_layers.size(); ++l)
         {
@@ -740,6 +742,81 @@ namespace runtime::animation
     std::span<const graph_transition_event> graph_instance::transitions_taken() const noexcept
     {
         return m_taken;
+    }
+
+    std::span<const fired_clip_event> graph_instance::events() const noexcept
+    {
+        return m_fired;
+    }
+
+    void graph_instance::motion_events(std::size_t motion, float from, float to, float weight, std::size_t layer)
+    {
+        const graph_motion& m = m_graph->motions[motion];
+        if (m.kind != motion_kind::clip)
+        {
+            // One playhead for every child: the leading child's events stand
+            // for the blend's.
+            std::vector<float> weights;
+            motion_weights(motion, weights);
+            const auto leader = std::max_element(weights.begin(), weights.end());
+            if (leader != weights.end() && *leader > 0.0f)
+            {
+                motion_events(
+                    m.children[static_cast<std::size_t>(leader - weights.begin())].motion, from, to, weight, layer);
+            }
+            return;
+        }
+        const animation_clip* clip = m_motion_clips[motion];
+        if (clip == nullptr || clip->events().empty())
+        {
+            return;
+        }
+        // The clip times the normalised phases stand at, unwrapped on a loop
+        // and counting down on a clip the motion plays backwards.
+        const double duration = clip->duration();
+        const auto clip_time = [&m, duration](double phase)
+        { return (m.speed < 0.0f ? 1.0 - phase : phase) * duration; };
+        double start = from;
+        double end = to;
+        if (!m.loop)
+        {
+            start = std::clamp(start, 0.0, 1.0);
+            end = std::clamp(end, 0.0, 1.0);
+        }
+        m_crossed.clear();
+        clip->collect_events(clip_time(start), clip_time(end), m.loop, m_crossed);
+        for (const clip_event* event : m_crossed)
+        {
+            m_fired.push_back(fired_clip_event{event, clip, weight, layer});
+        }
+    }
+
+    void graph_instance::collect_events()
+    {
+        for (std::size_t l = 0; l < m_layers.size(); ++l)
+        {
+            const layer_state& layer = m_layers[l];
+            if (layer.weight <= 0.0f || layer.active.empty())
+            {
+                continue;
+            }
+            float total = 0.0f;
+            for (const active_state& active : layer.active)
+            {
+                total += active.weight;
+            }
+            const std::vector<graph_state>& states = m_graph->layers[l].states;
+            for (const active_state& active : layer.active)
+            {
+                const float share =
+                    total > weight_epsilon ? active.weight / total : (&active == &layer.active.back() ? 1.0f : 0.0f);
+                if (share <= 0.0f)
+                {
+                    continue;
+                }
+                motion_events(states[active.state].motion, active.previous_time, active.time, share * layer.weight, l);
+            }
+        }
     }
 
     std::size_t graph_instance::ik_count() const noexcept

@@ -4,7 +4,8 @@
 /**
  * @file animation_clip.hpp
  * @brief The animation clip asset: per-joint translation / rotation / scale
- *        tracks and morph-target weights, each a keyframed curve.
+ *        tracks and morph-target weights, each a keyframed curve, and the
+ *        named moments (footsteps, hits) that fire as playback crosses them.
  */
 
 #pragma once
@@ -41,21 +42,96 @@ namespace runtime::animation
     };
 
     /**
+     * @brief A named moment of a clip, a footstep or a hit, that fires each
+     *        time playback crosses it (@ref animation_clip::collect_events).
+     */
+    struct clip_event
+    {
+        // Seconds from the start of the clip.
+        float time{0.0f};
+        std::string name;
+
+        // What the event carries for its listeners (which foot, a surface,
+        // an amount); may be empty.
+        std::string data;
+    };
+
+    struct animation_clip;
+
+    /**
+     * @brief An event a clip crossed during a step of playback: the event,
+     *        the clip it belongs to, how much the playback that crossed it
+     *        counts in the pose, and on which graph layer it fired.
+     *
+     * The pointers stay valid for as long as the clip lives (an animator
+     * holds its clips for its own lifetime).
+     */
+    struct fired_clip_event
+    {
+        const clip_event* event{nullptr};
+        const animation_clip* clip{nullptr};
+
+        // The share of the pose the playback that crossed the event carries:
+        // for an animator's clip layers, the layer's share of their total
+        // weight; for a graph, the state's share of its layer times the
+        // layer's weight.
+        float weight{0.0f};
+
+        // The graph layer the event fired on, or static_cast<size_t>(-1)
+        // (no_graph_index) for an animator's own clip layers.
+        std::size_t layer{static_cast<std::size_t>(-1)};
+    };
+
+    /**
+     * @brief The most passes over a looping clip one step's events are
+     *        gathered for (@ref animation_clip::collect_events): a step that
+     *        spans more fires only the latest ones.
+     */
+    inline constexpr int max_event_passes = 64;
+
+    /**
      * @brief A named, immutable piece of animation over a @ref skeleton,
      *        shared (as a @c shared_ptr<const animation_clip>) by every
      *        animator that plays it.
      *
      * Time is in seconds from the start of the clip (glTF's unit). The
      * clip's @ref duration is its latest key; sampling past it holds the
-     * last keys, and looping is the player's business.
+     * last keys, and looping is the player's business. Its @ref events are
+     * kept in time order, each within 0 and the duration.
      */
     struct ALPHA_API animation_clip
     {
         animation_clip() = default;
-        animation_clip(std::string name, std::vector<joint_track> tracks);
+
+        /**
+         * @brief A clip of @p tracks with @p events, sorted by time (stably,
+         *        so events at one time keep their order) and clamped to the
+         *        clip's duration.
+         */
+        animation_clip(std::string name, std::vector<joint_track> tracks, std::vector<clip_event> events = {});
 
         const std::string& name() const noexcept;
         const std::vector<joint_track>& tracks() const noexcept;
+
+        /** @brief The clip's events, in time order. */
+        const std::vector<clip_event>& events() const noexcept;
+
+        /**
+         * @brief Appends each event the playhead crosses moving from @p from
+         *        to @p to (seconds) to @p out, in the order it crosses them.
+         *
+         * Moving forwards, an event at @c t fires when @c from <= t < to, so
+         * a clip started at 0 fires its events at 0 on its first step; moving
+         * backwards, when @c to < t <= from. On a looping clip (@p loop) the
+         * times are unwrapped, so the span may cover several passes: an event
+         * fires once per pass that crosses it (an event at the duration is
+         * the one at 0 of the next pass), for the latest
+         * @ref max_event_passes passes at most. A clip played once also
+         * fires an event at its end when @p to reaches it (at 0, played
+         * backwards); times outside the clip are clamped to it. Nothing fires
+         * when @p from equals @p to or the clip has no duration.
+         */
+        void collect_events(double from, double to, bool loop, std::vector<const clip_event*>& out) const;
 
         /** @brief The time of the latest key on any channel, in seconds. */
         float duration() const noexcept;
@@ -91,6 +167,7 @@ namespace runtime::animation
     private:
         std::string m_name;
         std::vector<joint_track> m_tracks;
+        std::vector<clip_event> m_events;
         float m_duration{0.0f};
     };
 

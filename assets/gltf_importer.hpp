@@ -357,15 +357,30 @@ namespace assets
     };
 
     /**
+     * @brief A named moment of an animation (a footstep, a hit), authored in
+     *        the model's meta rather than the glTF file
+     *        (assets/model_animation.hpp) and carried by the cooked model.
+     */
+    struct gltf_animation_event
+    {
+        // Seconds from the start of the animation.
+        float time{0.0f};
+        std::string name;
+        // What the event carries for its listeners; may be empty.
+        std::string data;
+    };
+
+    /**
      * @brief One glTF animation: translation, rotation, scale and
      *        morph-target weight channels with their step / linear /
-     *        cubic-spline sampling, grouped into one track per node. Times
-     *        are in seconds.
+     *        cubic-spline sampling, grouped into one track per node, and the
+     *        events its model's meta gives it. Times are in seconds.
      */
     struct gltf_animation
     {
         std::string name;
         std::vector<gltf_node_track> tracks;
+        std::vector<gltf_animation_event> events;
     };
 
     /**

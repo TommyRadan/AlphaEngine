@@ -659,6 +659,13 @@ namespace assets
                     out.curve(weights);
                 }
             }
+            out.put<uint32_t>(static_cast<uint32_t>(animation.events.size()));
+            for (const gltf_animation_event& event : animation.events)
+            {
+                out.put(event.time);
+                out.text(event.name);
+                out.text(event.data);
+            }
         }
         return std::move(out.bytes);
     }
@@ -793,6 +800,16 @@ namespace assets
                         {
                             weights = in.curve<float>();
                         }
+                    }
+                }
+                if (version >= 8)
+                {
+                    animation.events.resize(in.count(sizeof(float) + 2 * sizeof(uint32_t)));
+                    for (gltf_animation_event& event : animation.events)
+                    {
+                        event.time = in.get<float>();
+                        event.name = in.text();
+                        event.data = in.text();
                     }
                 }
             }

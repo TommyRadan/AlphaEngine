@@ -35,7 +35,11 @@
  * of the graph's layer, the state it entered and the one it left) is
  * called on an enabled behaviour after each fixed step in which the graph
  * of its node's animator took a transition, once the step's animators have
- * all advanced; a structural change asked for from one of these waits for
+ * all advanced, and @c on_animation_event(name, data, weight, clip) (the
+ * event's name and data, @c nil when it has none, how much the playback
+ * that crossed it counts in the pose, 0 to 1, and the clip's name) after
+ * them, once for each clip event the animator's clips crossed in the step
+ * (runtime::animation_clip_event); a structural change asked for from one of these waits for
  * the scene's next drain, as from an update. It may declare a @c properties table of defaults:
  * @code
  * local bob = {
