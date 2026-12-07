@@ -65,7 +65,8 @@ namespace
 
     // Whether @p draw is one the object pipelines write motion for: drawn
     // and moved, not instanced, through an opaque, depth-tested,
-    // depth-writing triangle material (what the scene depth holds).
+    // depth-writing material (what the scene depth holds) of triangles,
+    // lines or points.
     bool writes_object_motion(const rendering_engine::mesh_draw& draw)
     {
         if (!draw.drawable || !draw.moved)
@@ -79,8 +80,18 @@ namespace
             return false;
         }
         const rendering_engine::material_params& params = item.mat->params();
-        return !params.transparent && params.depth_test && params.depth_write &&
-               item.mat->get_template().descriptor().topology == rendering_engine::gpu::primitive_topology::triangles;
+        if (params.transparent || !params.depth_test || !params.depth_write)
+        {
+            return false;
+        }
+        using rendering_engine::gpu::primitive_topology;
+        const primitive_topology topology = item.mat->get_template().descriptor().topology;
+        if (topology == primitive_topology::triangles)
+        {
+            return true;
+        }
+        return (topology == primitive_topology::lines || topology == primitive_topology::points) &&
+               !item.mat->is_skinned();
     }
 } // namespace
 
@@ -156,8 +167,18 @@ namespace rendering_engine
             gpu, gpu::shader_variant{"passes/object_velocity.hlsl", {{"SKINNED", "1"}}}, gpu::shader_stage::vertex);
         m_object_fragment_shader =
             gpu::create_library_shader_module(gpu, "passes/object_velocity.hlsl", gpu::shader_stage::fragment);
-        m_object_pipeline = create_object_pipeline(m_object_vertex_shader, false);
-        m_skinned_object_pipeline = create_object_pipeline(m_skinned_object_vertex_shader, true);
+        m_point_object_vertex_shader = gpu::create_library_shader_module(
+            gpu, gpu::shader_variant{"passes/object_velocity.hlsl", {{"POINTS", "1"}}}, gpu::shader_stage::vertex);
+        m_point_object_fragment_shader = gpu::create_library_shader_module(
+            gpu, gpu::shader_variant{"passes/object_velocity.hlsl", {{"POINTS", "1"}}}, gpu::shader_stage::fragment);
+        m_object_pipeline = create_object_pipeline(
+            m_object_vertex_shader, m_object_fragment_shader, false, gpu::primitive_topology::triangles);
+        m_skinned_object_pipeline = create_object_pipeline(
+            m_skinned_object_vertex_shader, m_object_fragment_shader, true, gpu::primitive_topology::triangles);
+        m_line_object_pipeline = create_object_pipeline(
+            m_object_vertex_shader, m_object_fragment_shader, false, gpu::primitive_topology::lines);
+        m_point_object_pipeline = create_object_pipeline(
+            m_point_object_vertex_shader, m_point_object_fragment_shader, false, gpu::primitive_topology::points);
 
         // The input bind group is built lazily by prepare(): the scene depth
         // it samples is looked up in the frame's store and rebound whenever
@@ -169,7 +190,11 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
 
-        for (gpu::pipeline* pipeline : {&m_pipeline, &m_object_pipeline, &m_skinned_object_pipeline})
+        for (gpu::pipeline* pipeline : {&m_pipeline,
+                                        &m_object_pipeline,
+                                        &m_skinned_object_pipeline,
+                                        &m_line_object_pipeline,
+                                        &m_point_object_pipeline})
         {
             if (pipeline->valid())
             {
@@ -182,8 +207,11 @@ namespace rendering_engine
             gpu.destroy(m_draw_layout);
             m_draw_layout = {};
         }
-        for (gpu::shader_module* module :
-             {&m_object_vertex_shader, &m_skinned_object_vertex_shader, &m_object_fragment_shader})
+        for (gpu::shader_module* module : {&m_object_vertex_shader,
+                                           &m_skinned_object_vertex_shader,
+                                           &m_object_fragment_shader,
+                                           &m_point_object_vertex_shader,
+                                           &m_point_object_fragment_shader})
         {
             if (module->valid())
             {
@@ -213,7 +241,10 @@ namespace rendering_engine
         }
     }
 
-    gpu::pipeline velocity_pass::create_object_pipeline(gpu::shader_module vertex_shader, bool skinned)
+    gpu::pipeline velocity_pass::create_object_pipeline(gpu::shader_module vertex_shader,
+                                                        gpu::shader_module fragment_shader,
+                                                        bool skinned,
+                                                        gpu::primitive_topology topology)
     {
         // The leading position of every mesh record, with the stride each
         // draw supplies (the records differ in width); a skinned draw's
@@ -252,7 +283,8 @@ namespace rendering_engine
 
         gpu::pipeline_descriptor pipeline_descriptor{};
         pipeline_descriptor.vertex_shader = vertex_shader;
-        pipeline_descriptor.fragment_shader = m_object_fragment_shader;
+        pipeline_descriptor.fragment_shader = fragment_shader;
+        pipeline_descriptor.topology = topology;
         pipeline_descriptor.vertex_buffers.push_back(vertex_layout);
         pipeline_descriptor.depth = depth;
         pipeline_descriptor.blend = blend;
@@ -262,6 +294,19 @@ namespace rendering_engine
         pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
         pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rg16_float)};
         return m_device->create_pipeline(pipeline_descriptor);
+    }
+
+    gpu::pipeline velocity_pass::object_pipeline(const draw_item& item) const
+    {
+        switch (item.mat->get_template().descriptor().topology)
+        {
+        case gpu::primitive_topology::lines:
+            return m_line_object_pipeline;
+        case gpu::primitive_topology::points:
+            return m_point_object_pipeline;
+        default:
+            return item.mat->is_skinned() ? m_skinned_object_pipeline : m_object_pipeline;
+        }
     }
 
     void velocity_pass::collect_moved_draws(const frame_context& ctx)
@@ -421,7 +466,7 @@ namespace rendering_engine
             gpu::bind_group bound_draw_group{};
             for (const draw_item& item : m_moved)
             {
-                const gpu::pipeline pipeline = item.mat->is_skinned() ? m_skinned_object_pipeline : m_object_pipeline;
+                const gpu::pipeline pipeline = object_pipeline(item);
                 if (!pipeline.valid())
                 {
                     continue;

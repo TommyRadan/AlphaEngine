@@ -76,4 +76,12 @@ namespace rendering_engine
     // @p fragment_depth is the surface the scene depth holds at
     // @p scene_depth (see @ref object_velocity_depth_tolerance).
     bool object_fragment_visible(float fragment_depth, float scene_depth);
+
+    // Whether a fragment of a moved point draw at view-space depth
+    // @p fragment_depth is the point the scene depth holds at
+    // @p scene_depth: as @ref object_fragment_visible, and not in front of
+    // it by more than the same slack, since the velocity pass draws a point
+    // wider than its material does and its overhang lies in front of the
+    // pixels around it.
+    bool object_point_fragment_visible(float fragment_depth, float scene_depth);
 } // namespace rendering_engine
