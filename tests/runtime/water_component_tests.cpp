@@ -41,7 +41,7 @@ namespace
                                              "color": [0.01, 0.05, 0.08, 0.7], "roughness": 0.1,
                                              "ripple_strength": 0.05, "ripple_wavelength": 2,
                                              "absorption": [0.6, 0.2, 0.1], "refraction": 0.03,
-                                             "foam_width": 1.2, "foam_strength": 0.5}}
+                                             "foam_width": 1.2, "foam_strength": 0.5, "density": 1025}}
             ]
         }
     ]
@@ -159,6 +159,7 @@ TEST_CASE("water component: a scene file reads and saves its settings and waves"
     CHECK(water->look.refraction == doctest::Approx(0.03f));
     CHECK(water->look.foam_width == doctest::Approx(1.2f));
     CHECK(water->look.foam_strength == doctest::Approx(0.5f));
+    CHECK(water->density == doctest::Approx(1025.0f));
 
     const nlohmann::json saved = nlohmann::json::parse(runtime::save_scene(scene).to_string());
     const nlohmann::json& component = saved["nodes"][0]["components"][0];
@@ -171,5 +172,6 @@ TEST_CASE("water component: a scene file reads and saves its settings and waves"
     CHECK(fields["ripple_strength"].get<double>() == doctest::Approx(0.05));
     CHECK(fields["absorption"][0].get<double>() == doctest::Approx(0.6));
     CHECK(fields["foam_width"].get<double>() == doctest::Approx(1.2));
+    CHECK(fields["density"].get<double>() == doctest::Approx(1025.0));
     scenes.quit();
 }

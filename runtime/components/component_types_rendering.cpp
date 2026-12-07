@@ -43,8 +43,9 @@
  *   grid's cell size, each of the four waves' direction (degrees),
  *   wavelength, amplitude and steepness (@c "wave0_direction" ...), the
  *   body's colour, the roughness, the ripples' slope and wavelength, what
- *   a metre of it absorbs of each colour, the refraction and the shore
- *   foam's depth and strength. The water is placed by its node.
+ *   a metre of it absorbs of each colour, the refraction, the shore
+ *   foam's depth and strength and the water's density. The water is
+ *   placed by its node.
  * - @c "scatter": the placement rule (assets/scatter.hpp: the spacing,
  *   jitter, density, layer weights, height and slope limits in metres and
  *   degrees, scale range, random yaw, alignment to the normal, sink and
@@ -1657,6 +1658,7 @@ namespace
         add_water_look_field(water, "refraction", &rendering_engine::water_look::refraction);
         add_water_look_field(water, "foam_width", &rendering_engine::water_look::foam_width);
         add_water_look_field(water, "foam_strength", &rendering_engine::water_look::foam_strength);
+        water.field("density", &component::density);
     }
 
     void register_particles(runtime::type_registry& registry)

@@ -102,6 +102,13 @@ namespace runtime
         rendering_engine::water_look look{};
 
         /**
+         * @brief The water's density in kilograms per cubic metre, which
+         *        the bodies floating in it displace
+         *        (@c runtime::buoyancy_component).
+         */
+        float density{1000.0f};
+
+        /**
          * @brief Whether the world point (@p x, @p y) lies over the water,
          *        with @p owner, the node the component is attached to,
          *        placing it: anywhere for an ocean, within its rectangle for

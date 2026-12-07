@@ -116,6 +116,7 @@
  *   the component accessors (@c nil when the node has none):
  *   - @c audio_event()
  *   - @c audio_source()
+ *   - @c buoyancy()
  *   - @c camera()
  *   - @c character_controller()
  *   - @c decal()

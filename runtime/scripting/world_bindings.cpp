@@ -65,6 +65,7 @@
 #include <runtime/components/audio_source_component.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
+#include <runtime/components/buoyancy_component.hpp>
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/destructible_component.hpp>
 #include <runtime/components/joint_component.hpp>
@@ -474,6 +475,16 @@ namespace
         runtime::rigidbody_component& resolve() const
         {
             return component_of<runtime::rigidbody_component>(owner, "rigidbody");
+        }
+    };
+
+    struct buoyancy_ref
+    {
+        node_ref owner;
+
+        runtime::buoyancy_component& resolve() const
+        {
+            return component_of<runtime::buoyancy_component>(owner, "buoyancy");
         }
     };
 
@@ -976,6 +987,8 @@ namespace
         type["foam_strength"] =
             sol::property([](const water_ref& self) { return self.resolve().look.foam_strength; },
                           [](const water_ref& self, float value) { self.resolve().look.foam_strength = value; });
+        type["density"] = sol::property([](const water_ref& self) { return self.resolve().density; },
+                                        [](const water_ref& self, float value) { self.resolve().density = value; });
         // The 1-based wave's direction (degrees), wavelength, amplitude and
         // steepness, and setting them.
         type["wave"] = runtime::scripting::function_member(
@@ -1050,6 +1063,20 @@ namespace
     }
 
 #if ALPHA_WITH_PHYSICS
+    void bind_buoyancy(sol::table& types)
+    {
+        sol::usertype<buoyancy_ref> type = types.new_usertype<buoyancy_ref>("buoyancy", sol::no_constructor);
+        type["size"] =
+            sol::property([](const buoyancy_ref& self) { return self.resolve().size; },
+                          [](const buoyancy_ref& self, const math::vec3& value) { self.resolve().size = value; });
+        type["center"] =
+            sol::property([](const buoyancy_ref& self) { return self.resolve().center; },
+                          [](const buoyancy_ref& self, const math::vec3& value) { self.resolve().center = value; });
+        type["drag"] = sol::property([](const buoyancy_ref& self) { return self.resolve().drag; },
+                                     [](const buoyancy_ref& self, float value) { self.resolve().drag = value; });
+        type["submerged"] = sol::readonly_property([](const buoyancy_ref& self) { return self.resolve().submerged(); });
+    }
+
     void bind_rigidbody(sol::table& types)
     {
         sol::usertype<rigidbody_ref> type = types.new_usertype<rigidbody_ref>("rigidbody", sol::no_constructor);
@@ -1813,6 +1840,9 @@ namespace
             type.lua_state(),
             [](const node_ref& self)
             { return component_ref<runtime::destructible_component, destructible_ref>(self); });
+        type["buoyancy"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::buoyancy_component, buoyancy_ref>(self); });
 #endif
 #if ALPHA_WITH_AUDIO
         type["audio_source"] = runtime::scripting::function_member(
@@ -2214,6 +2244,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_ragdoll(types);
     bind_destructible(types);
     bind_soft_body(types);
+    bind_buoyancy(types);
 #endif
 #if ALPHA_WITH_AUDIO
     bind_audio_source(types);

@@ -52,6 +52,7 @@ runtime::water_component runtime::water_component::clone() const
     copy.cell_size = cell_size;
     copy.waves = waves;
     copy.look = look;
+    copy.density = density;
     return copy;
 }
 

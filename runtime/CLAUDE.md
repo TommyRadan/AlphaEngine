@@ -225,6 +225,13 @@ Before each step it hands the vehicle its input (throttle, steering, brake, hand
 after each it reports the speed, the engine's speed, the gear and each wheel, and poses the child nodes the axles name as their wheels.
 Lua sets the input and reads how the vehicle drives through its component methods (`set_input`, `forward_speed`, `wheel`, ...).
 
+**Buoyancy**: a `buoyancy_component` (`"buoyancy"`, Lua's `node:buoyancy()`) floats its node's dynamic rigidbody on the water surfaces of its scene:
+a box of its size stands for the body, cut into eight cells, each lifted by the weight of the water its share under the highest surface over it displaces, at that water's density,
+and dragged against its velocity (`runtime/physics/buoyancy.hpp`, device-free);
+it applies them each fixed step, before the physics step, at the pose the last step left the body in (`rigidbody_component::simulated_pose`), which the node's interpolated pose trails,
+as forces that keep the body awake until it has stayed still for `buoyancy_component::settle_steps` fixed steps and then no longer do (`rigidbody_component::add_force_at`'s `wake`),
+so a body come to rest falls asleep at its draft rather than at the turn of a bob, and it leaves a sleeping body asleep while the water under it stays as it was.
+
 **Destruction**: a `destructible_component` (`"destructible"`, `runtime/components/destructible_component.hpp`: its fracture,
 a `.fracture.json` asset loaded by `load_fracture` — the cooked pieces in cooked content, else fractured as it loads (`assets/fracture.hpp`) — and shared while held, the contact impulse that breaks it,
 its pieces' density, lifetime and burst speed) breaks its node when a contact meets it with at least that impulse (`physics::collision_event::impulse`,
@@ -340,7 +347,7 @@ a cut without a time), each frame after the world matrices settle, into an outpu
 above a scene's cameras), disabled while there is no view target so the scene's cameras draw.
 
 Physics, audio and Lua scripting are optional features of the build (`ALPHA_WITH_PHYSICS`, `ALPHA_WITH_AUDIO`, `ALPHA_WITH_SCRIPTING` from `<alpha/config.hpp>`;
-root `CLAUDE.md`): without one, its directory, its components (`rigidbody`, `collider`, `character_controller`, `joint`, `ragdoll`, `destructible`, `soft_body`, `perception` and `perceivable`;
+root `CLAUDE.md`): without one, its directory, its components (`rigidbody`, `collider`, `character_controller`, `joint`, `ragdoll`, `destructible`, `soft_body`, `buoyancy`, `perception` and `perceivable`;
 `audio_source`, `audio_listener` and `audio_event`), its systems, its Lua bindings and the engine's member for it are compiled out, and code that reaches one guards it with `#if`.
 
 `runtime::animation` (`runtime/animation/`) holds `skeleton` and `animation_clip`, the CPU data and sampling behind skinned meshes and morph-target weights (a track's weight curves,
