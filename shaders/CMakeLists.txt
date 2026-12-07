@@ -69,6 +69,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     materials/standard.hlsl
     materials/terrain.hlsl
     materials/ui.hlsl
+    materials/water.hlsl
     passes/atmosphere_sky.hlsl
     passes/atmosphere_sky_view.hlsl
     passes/bloom_blur.hlsl

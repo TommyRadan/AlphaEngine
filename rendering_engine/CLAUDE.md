@@ -483,6 +483,10 @@ so the components reach it through `scene::world()` rather than a global.
   and builds again only the tiles over a rectangle of samples an edit changed (`invalidate`) (`terrain_renderer.hpp`).
   A template that declares the environment's parameter and texture slots, as the terrain material and every material graph do,
   has the scene's environment bound on its instances by the material library.
+- **`water/`** — water surfaces: up to four Gerstner waves summed on the CPU as the water material's vertex stage sums them, with the height and normal of the surface over a world point found by Newton's method (`water_waves.hpp`, device-free and unit-tested);
+  the grids a lake and an ocean are drawn on, their texture coordinate's `x` the spacing the vertex stage leaves out the waves too short for (`water_mesh.hpp`);
+  the water material, transparent and lit as the standard material with the reflectance of water, its reflections the environment's, the reflection probes' and the screen-space reflections', registered with the material library by the first water (`water_material.hpp`, `shaders/materials/water.hlsl`);
+  and `water_renderer`, which draws a lake placed by its node and an ocean around the viewer, snapped to its grid's spacing, as one mesh proxy (`water_renderer.hpp`).
 - **`particles/`** — GPU particles.
   A particle effect asset (`assets/particle_effect.hpp`, `.particles.json`) is a list of emitters;
   the `particle_proxy` the world keeps (`particle_proxy.hpp`, `render_world::create_particle_effect`) carries the effect, its emitters' textures and meshes, its world matrix this frame and last, and what each emitter spawns this frame under its controls, which its owner counts with a `particle_spawner` per emitter (`particle_spawner.hpp`: rate, bursts, start delay, looping and the controls an effect's parameters make, device-free and unit-tested).
