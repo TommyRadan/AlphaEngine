@@ -536,7 +536,16 @@ namespace rendering_engine::gpu
 
     std::string_view shader_target_name(shader_target target)
     {
-        return target == shader_target::dxil ? "dxil" : "spirv";
+        switch (target)
+        {
+        case shader_target::dxil:
+            return "dxil";
+        case shader_target::none:
+            return "none";
+        case shader_target::spirv:
+            break;
+        }
+        return "spirv";
     }
 
     uint64_t precompiled_shader_key(std::string_view path,
@@ -640,6 +649,10 @@ namespace rendering_engine::gpu
                                                  const shader_defines& defines,
                                                  shader_target target)
     {
+        if (target == shader_target::none)
+        {
+            return {};
+        }
         record_variant(path, stage, defines);
         if (!runtime_shader_compilation())
         {

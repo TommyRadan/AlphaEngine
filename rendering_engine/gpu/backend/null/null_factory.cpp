@@ -16,6 +16,9 @@ namespace rendering_engine::gpu::backend::null
 {
     std::unique_ptr<device> make_null_device()
     {
-        return std::make_unique<null_device>();
+        // A headless engine runs no shader, so its device asks for no code.
+        auto device = std::make_unique<null_device>();
+        device->set_compiles_shaders(false);
+        return device;
     }
 } // namespace rendering_engine::gpu::backend::null
