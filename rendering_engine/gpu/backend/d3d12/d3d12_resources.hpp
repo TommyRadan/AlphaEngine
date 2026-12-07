@@ -82,6 +82,10 @@ namespace rendering_engine::gpu::backend::d3d12
         size_t region_stride{0};
         uint32_t latest_region{0};
         std::array<region_gap, max_frames_in_flight> gaps{};
+        // The fence value the next signal carried when the buffer was made:
+        // a slot whose frame signalled below it never read the buffer, so
+        // a write lands in its copy without waiting (frame_regions.hpp).
+        uint64_t created_fence{0};
 
         /** @brief Where the copy of @p slot starts. */
         size_t region_offset(uint32_t slot) const noexcept
