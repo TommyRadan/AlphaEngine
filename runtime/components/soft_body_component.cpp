@@ -6,6 +6,7 @@
 #include <runtime/components/soft_body_component.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -24,6 +25,8 @@
 #include <core/profiler.hpp>
 #include <core/time.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
+#include <runtime/animation/skeleton.hpp>
+#include <runtime/components/animator_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -75,6 +78,58 @@ namespace runtime
             return math::vec3{r.x, r.y, r.z};
         }
 
+        float axis_value(const math::vec3& v, physics::soft_body_pin pin)
+        {
+            switch (pin)
+            {
+            case physics::soft_body_pin::min_x:
+            case physics::soft_body_pin::max_x:
+                return v.x;
+            case physics::soft_body_pin::min_y:
+            case physics::soft_body_pin::max_y:
+                return v.y;
+            case physics::soft_body_pin::min_z:
+            case physics::soft_body_pin::max_z:
+            case physics::soft_body_pin::none:
+                return v.z;
+            }
+            return v.z;
+        }
+
+        // Skins every particle of @p mesh wholly to joint 0: the pinned ones
+        // held on it, the rest free to move up to @p reach metres from it,
+        // in proportion to how far they lie from the pinned side towards the
+        // other (all of them, with nothing pinned).
+        void skin_to_one_joint(physics::soft_body_mesh& mesh, physics::soft_body_pin pin, float reach)
+        {
+            const std::size_t count = mesh.positions.size();
+            mesh.skin_joints.assign(count, std::array<std::uint32_t, 4>{0, 0, 0, 0});
+            mesh.skin_weights.assign(count, std::array<float, 4>{1.0f, 0.0f, 0.0f, 0.0f});
+            mesh.max_distances.assign(count, reach);
+            if (pin == physics::soft_body_pin::none || count == 0)
+            {
+                return;
+            }
+            float low = axis_value(mesh.positions.front(), pin);
+            float high = low;
+            for (const math::vec3& p : mesh.positions)
+            {
+                low = std::min(low, axis_value(p, pin));
+                high = std::max(high, axis_value(p, pin));
+            }
+            const bool highest = pin == physics::soft_body_pin::max_x || pin == physics::soft_body_pin::max_y ||
+                                 pin == physics::soft_body_pin::max_z;
+            const float span = high - low;
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const bool pinned = i < mesh.pinned.size() && mesh.pinned[i] != 0;
+                const float from_pin =
+                    highest ? high - axis_value(mesh.positions[i], pin) : axis_value(mesh.positions[i], pin) - low;
+                mesh.max_distances[i] =
+                    pinned || !(span > 0.0f) ? 0.0f : reach * std::clamp(from_pin / span, 0.0f, 1.0f);
+            }
+        }
+
         float pin_tolerance(const physics::soft_body_mesh& mesh)
         {
             if (mesh.positions.empty())
@@ -107,10 +162,28 @@ namespace runtime
         // re-pins it without welding again.
         std::shared_ptr<const physics::soft_body_mesh> unpinned;
 
+        // A shape handed over in code, which the mesh component's does not
+        // replace.
+        bool from_code{false};
+
+        // Skinning: the joint the body follows, how far its free edge may
+        // swing, and, once bound, the joint's world matrix inverted and the
+        // node's world matrix when it was bound, which take the mesh at rest
+        // to the joint.
+        std::string skin_joint;
+        float skin_reach{0.5f};
+        bool skin_bound{false};
+        bool skin_warned{false};
+        math::mat4 joint_at_bind_inverse{};
+        math::mat4 owner_at_bind{};
+        std::vector<math::mat4> pose;
+
         // The step and blend last drawn, to skip a sleeping body.
         std::uint64_t drawn_steps{0};
         bool drawn{false};
 
+        // Makes the simulation mesh from the welded shape: the pinned side
+        // pinned and, once bound to its joint, skinned to it.
         void apply_pin()
         {
             if (unpinned == nullptr)
@@ -119,13 +192,116 @@ namespace runtime
             }
             auto mesh = std::make_shared<physics::soft_body_mesh>(*unpinned);
             physics::pin_side(*mesh, pin, pin_tolerance(*mesh));
+            if (skin_bound)
+            {
+                skin_to_one_joint(*mesh, pin, std::max(0.0f, skin_reach));
+            }
             state.mesh = std::move(mesh);
+        }
+
+        // Welds @p shape into the particles of the simulation mesh.
+        void take_shape(drawn_shape shape_in)
+        {
+            shape = std::move(shape_in);
+            std::vector<math::vec3> positions(shape.vertices.size());
+            std::transform(shape.vertices.begin(),
+                           shape.vertices.end(),
+                           positions.begin(),
+                           [](const assets::vertex_position_uv_normal& v) { return v.pos; });
+            physics::welded_mesh welded = physics::weld(positions, shape.indices);
+            particle_of = std::move(welded.particle_of);
+            unpinned = std::make_shared<physics::soft_body_mesh>(std::move(welded.mesh));
+            apply_pin();
+            drawn = false;
+        }
+
+        // The animator whose skeleton has the joint named @ref skin_joint
+        // nearest above @p owner: on it or an ancestor, or on a child of one
+        // of those (a model spawned from a glTF file keeps its animator on
+        // its root joint's node, a child of the model's node), with that
+        // joint; null when there is none.
+        animator_component* find_animator(node& owner, std::size_t& joint) const
+        {
+            const auto with_joint = [this, &joint](node& candidate) -> animator_component*
+            {
+                animator_component* animator = candidate.get_component<animator_component>();
+                if (animator == nullptr || animator->skeleton() == nullptr)
+                {
+                    return nullptr;
+                }
+                joint = animator->skeleton()->find_joint(skin_joint);
+                return joint != animation::no_joint ? animator : nullptr;
+            };
+            for (node* at = &owner; at != nullptr; at = at->parent())
+            {
+                if (animator_component* animator = with_joint(*at))
+                {
+                    return animator;
+                }
+                for (node* child : at->children())
+                {
+                    if (animator_component* animator = with_joint(*child))
+                    {
+                        return animator;
+                    }
+                }
+            }
+            return nullptr;
+        }
+
+        // Before a step: hands the body its joint's matrix, binding it to
+        // the joint where both are the first time.
+        void skin(node& owner)
+        {
+            if (skin_joint.empty())
+            {
+                if (skin_bound)
+                {
+                    skin_bound = false;
+                    state.joint_matrices.clear();
+                    apply_pin();
+                }
+                return;
+            }
+            std::size_t joint = animation::no_joint;
+            animator_component* animator = find_animator(owner, joint);
+            if (animator == nullptr)
+            {
+                if (!skin_warned)
+                {
+                    LOG_WRN("runtime::soft_body_component: no animator on node '%s' or above it has a joint named "
+                            "'%s'; the soft body is not skinned",
+                            owner.name().c_str(),
+                            skin_joint.c_str());
+                    skin_warned = true;
+                }
+                return;
+            }
+            animator->animated_model_pose(pose);
+            if (joint >= pose.size())
+            {
+                return;
+            }
+            const math::mat4 joint_world = animator->model_to_world(joint) * pose[joint];
+            if (!skin_bound)
+            {
+                joint_at_bind_inverse = math::inverse(joint_world);
+                owner_at_bind = owner.world_matrix();
+                skin_bound = true;
+                skin_warned = false;
+                apply_pin();
+            }
+            state.joint_matrices.assign(1, joint_world * joint_at_bind_inverse * owner_at_bind);
         }
 
         // Makes the simulation mesh from @p component's geometry when it is
         // a procedural shape the soft body has not been made from yet.
         void take_mesh(const mesh_component& component, const node& owner)
         {
+            if (from_code)
+            {
+                return;
+            }
             const std::shared_ptr<rendering_engine::mesh_asset>& asset = component.mesh();
             const std::string key = asset != nullptr ? asset->key : std::string{};
             if (key == source_key && (state.mesh != nullptr || source_warned))
@@ -151,17 +327,7 @@ namespace runtime
                 return;
             }
             source_warned = false;
-            shape = std::move(*read);
-            std::vector<math::vec3> positions(shape.vertices.size());
-            std::transform(shape.vertices.begin(),
-                           shape.vertices.end(),
-                           positions.begin(),
-                           [](const assets::vertex_position_uv_normal& v) { return v.pos; });
-            physics::welded_mesh welded = physics::weld(positions, shape.indices);
-            particle_of = std::move(welded.particle_of);
-            unpinned = std::make_shared<physics::soft_body_mesh>(std::move(welded.mesh));
-            apply_pin();
-            drawn = false;
+            take_shape(std::move(*read));
         }
 
         // The deformed geometry: every record at its particle's position in
@@ -311,6 +477,16 @@ namespace runtime
         }
     }
 
+    void soft_body_component::on_fixed_update(node& owner)
+    {
+        impl& self = state();
+        if (const mesh_component* component = owner.get_component<mesh_component>())
+        {
+            self.take_mesh(*component, owner);
+        }
+        self.skin(owner);
+    }
+
     void soft_body_component::on_update(node& owner)
     {
         PROFILE_SCOPE("soft_body.draw");
@@ -405,7 +581,73 @@ namespace runtime
 
     void soft_body_component::rebuild()
     {
-        state().state.rebuild_requested = true;
+        impl& self = state();
+        self.state.rebuild_requested = true;
+        // A skinned body binds to its joint again where both are next.
+        if (self.skin_bound)
+        {
+            self.skin_bound = false;
+            self.apply_pin();
+        }
+    }
+
+    bool soft_body_component::set_mesh_data(const assets::mesh_data& data)
+    {
+        std::optional<drawn_shape> read = read_shape(data);
+        if (!read.has_value())
+        {
+            return false;
+        }
+        impl& self = state();
+        self.from_code = true;
+        self.take_shape(std::move(*read));
+        return true;
+    }
+
+    std::string soft_body_component::skin_joint() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr ? current->skin_joint : std::string{};
+    }
+
+    void soft_body_component::set_skin_joint(std::string joint)
+    {
+        impl& self = state();
+        if (self.skin_joint == joint)
+        {
+            return;
+        }
+        self.skin_joint = std::move(joint);
+        self.skin_warned = false;
+        if (self.skin_bound)
+        {
+            self.skin_bound = false;
+            self.state.joint_matrices.clear();
+            self.apply_pin();
+        }
+    }
+
+    float soft_body_component::skin_max_distance() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr ? current->skin_reach : 0.5f;
+    }
+
+    void soft_body_component::set_skin_max_distance(float distance)
+    {
+        impl& self = state();
+        if (self.skin_reach == distance)
+        {
+            return;
+        }
+        self.skin_reach = distance;
+        self.apply_pin();
+    }
+
+    bool soft_body_component::is_skinned() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr && current->skin_bound;
     }
 
     bool soft_body_component::is_simulated() const

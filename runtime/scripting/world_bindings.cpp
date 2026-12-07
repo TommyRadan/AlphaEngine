@@ -1075,6 +1075,13 @@ namespace
         type["pressure"] = soft_body_setting(&settings::pressure);
         type["gravity_factor"] = soft_body_setting(&settings::gravity_factor);
         type["linear_damping"] = soft_body_setting(&settings::linear_damping);
+        type["skin_joint"] = sol::property([](const soft_body_ref& self) { return self.resolve().skin_joint(); },
+                                           [](const soft_body_ref& self, const std::string& joint)
+                                           { self.resolve().set_skin_joint(joint); });
+        type["skin_max_distance"] = sol::property(
+            [](const soft_body_ref& self) { return self.resolve().skin_max_distance(); },
+            [](const soft_body_ref& self, float distance) { self.resolve().set_skin_max_distance(distance); });
+        type["skinned"] = sol::readonly_property([](const soft_body_ref& self) { return self.resolve().is_skinned(); });
         type["simulated"] =
             sol::readonly_property([](const soft_body_ref& self) { return self.resolve().is_simulated(); });
         type["sleeping"] =
