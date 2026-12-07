@@ -145,7 +145,8 @@ namespace rendering_engine::gpu
         // Acceleration structures and inline ray queries from compute and
         // pixel shaders (gpu/acceleration_structure.hpp): Vulkan's
         // VK_KHR_acceleration_structure with VK_KHR_ray_query, Direct3D
-        // 12's raytracing tier 1.1 with shader model 6.5. Without
+        // 12's raytracing tier 1.1 with shader model 6.5, Metal's
+        // supportsRaytracing. Without
         // it no structure is created and a caller takes its fallback.
         bool ray_query{false};
     };

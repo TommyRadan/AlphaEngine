@@ -40,7 +40,10 @@ The backend-agnostic RHI:
   the Vulkan backend's are `VK_KHR_acceleration_structure` with `VK_KHR_ray_query` and buffer device addresses, enabled where the device has all three, `vk_device_acceleration_structure.cpp`;
   the Direct3D 12 backend's are DXR 1.1 inline ray tracing, on a device with raytracing tier 1.1 and shader model 6.5,
   the structure bound as a shader resource view in its group's table and a shader that traces rays compiled for shader model 6.5 (`dxil_needs_ray_query`), `d3d12_device_acceleration_structure.cpp`;
-  Metal reports none yet),
+  the Metal backend's are `MTL::AccelerationStructure`s where the device `supportsRaytracing`, built on an acceleration structure command encoder,
+  a top-level one from user-ID instance descriptors and bound by its resource ID in its group's argument buffer
+  (`inline_acceleration_structure_members` holds the structure there directly whichever SPIRV-Cross translated the shader),
+  with the structures it names made resident when the group is bound, `mtl_device_acceleration_structure.cpp`),
 - the resource-state tracker (`resource_state.hpp`: the state of every texture subresource and buffer a command buffer uses,
   the resting states they return to between command buffers, and the coalesced transitions and queue-ownership transfers between uses, which a backend turns into its barriers;
   it runs without a device and is unit-tested),
