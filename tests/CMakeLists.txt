@@ -70,6 +70,7 @@ target_sources(alpha_tests PRIVATE
     platform/dynamic_library_tests.cpp
     platform/sdl_input_tests.cpp
     rendering_engine/ambient_occlusion_tests.cpp
+    rendering_engine/atmosphere_tests.cpp
     rendering_engine/screen_space_reflection_tests.cpp
     rendering_engine/asset_cache_guid_tests.cpp
     rendering_engine/bindless_tests.cpp

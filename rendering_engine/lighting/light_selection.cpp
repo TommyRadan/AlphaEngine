@@ -31,6 +31,7 @@ namespace rendering_engine
         area.clear();
         directional_shadow_caster = -1;
         shadow_casters.clear();
+        attenuated.clear();
         local_enabled = 0;
         local_culled = 0;
         local_dropped = 0;
