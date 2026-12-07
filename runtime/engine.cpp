@@ -157,6 +157,18 @@ namespace runtime
             return surface;
         }
 
+        // The window system's report of the display's HDR state, as the GPU
+        // device takes it.
+        rendering_engine::gpu::display_hdr_state display_hdr_state_of(const platform::window& window)
+        {
+            const platform::window_hdr_state hdr = window.hdr_state();
+            rendering_engine::gpu::display_hdr_state state;
+            state.enabled = hdr.enabled;
+            state.sdr_white_nits = hdr.sdr_white_nits;
+            state.headroom = hdr.headroom;
+            return state;
+        }
+
         // The Vulkan loader does not look beside the executable for
         // explicit-layer JSON manifests by default. CI ships the validation
         // layer alongside AlphaEngine.exe (the Windows build job in ci.yml);
@@ -422,6 +434,7 @@ namespace runtime
         audio.reset();
 #endif
         m_quit_subscription.reset();
+        m_window_hdr_subscription.reset();
         events.reset();
         // Cancels the reads it has not started and joins the I/O thread; a
         // completion it runs may hand work to the pool, which is still up.
@@ -544,6 +557,7 @@ namespace runtime
         }
         publish_bundled_layer_path();
         gpu->init(surface_for(*window, *settings), settings->graphics.frames_in_flight);
+        gpu->set_display_hdr_state(display_hdr_state_of(*window));
         gpu->set_texture_anisotropy(static_cast<float>(settings->graphics.anisotropy));
         // Graphics pipeline variants compile ahead of the draw on the job
         // pool, which outlives the device's use of it (see shutdown).
@@ -629,6 +643,19 @@ namespace runtime
                     m_quit_requested = true;
                 }
             });
+        // The device completes what its graphics API reports about the
+        // display from the window system's report; the window announces a
+        // change (the system's HDR mode toggled, a move to another display).
+        m_window_hdr_subscription = events->subscribe<core::window_hdr_changed>(
+            [this](const core::window_hdr_changed&)
+            {
+                const rendering_engine::gpu::display_hdr_state state = display_hdr_state_of(*window);
+                LOG_INF("Display HDR state: %s, SDR white %.0f nits, headroom %.2f",
+                        state.enabled ? "on" : "off",
+                        static_cast<double>(state.sdr_white_nits),
+                        static_cast<double>(state.headroom));
+                gpu->set_display_hdr_state(state);
+            });
 
         log_registered_types();
 
@@ -710,6 +737,7 @@ namespace runtime
         audio->quit();
 #endif
         m_quit_subscription.reset();
+        m_window_hdr_subscription.reset();
         events->quit();
     }
 

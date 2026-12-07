@@ -65,6 +65,20 @@ namespace platform
         std::uint32_t height{0};
     };
 
+    /**
+     * @brief What the window system reports about the HDR state of the
+     *        display a window is on. A zero value is unknown.
+     */
+    struct window_hdr_state
+    {
+        /** @brief The display shows HDR content now (the system's HDR mode is on). */
+        bool enabled{false};
+        /** @brief The luminance of SDR white, in nits. */
+        float sdr_white_nits{0.0f};
+        /** @brief The brightest the display shows over SDR white, as a ratio (1 without HDR). */
+        float headroom{0.0f};
+    };
+
     /** @brief The input classes an @ref event_filter is capturing. */
     struct input_capture
     {
@@ -202,6 +216,14 @@ namespace platform
          *        until it is restored.
          */
         bool is_minimized() const noexcept;
+
+        /**
+         * @brief The HDR state of the display the window is on, as SDL
+         *        reports it (its window HDR properties, whose SDR white level
+         *        is in scRGB units of 80 nits). Unknown before @ref init.
+         *        @c core::window_hdr_changed announces a change.
+         */
+        window_hdr_state hdr_state() const noexcept;
 
         /**
          * @brief Returns the underlying @c SDL_Window pointer.

@@ -365,6 +365,16 @@ namespace core
         bool m_gained;
     };
 
+    /**
+     * @brief The HDR state of the display the window is on may have
+     *        changed: the system's HDR mode, its SDR white level or its
+     *        headroom changed, or the window moved onto another display.
+     *        The window reports the new state (@c platform::window::hdr_state).
+     */
+    struct window_hdr_changed
+    {
+    };
+
     /** @brief The window was minimized (@c true) or restored from minimized (@c false). */
     struct window_minimized
     {

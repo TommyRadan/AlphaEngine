@@ -359,6 +359,9 @@ namespace runtime
         // Owns the bus listener that sets m_quit_requested; dropped before the
         // bus is torn down so the [this] capture never outlives the engine.
         core::subscription m_quit_subscription;
+        // Hands the GPU device the window's HDR state as it changes;
+        // dropped with m_quit_subscription.
+        core::subscription m_window_hdr_subscription;
         // Frames rendered so far, for diagnostics.frame_limit and the capture.
         unsigned int m_frames_rendered{0};
         // Writes the screenshot and the per-frame statistics the diagnostics
