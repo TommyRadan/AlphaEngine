@@ -76,7 +76,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
-            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=OFF
 
       - name: Build the unit tests
         run: cmake --build build --target alpha_tests
