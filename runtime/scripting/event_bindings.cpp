@@ -30,9 +30,11 @@
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
+#include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/components/animator_component.hpp>
+#include <runtime/components/sequence_player_component.hpp>
 #include <runtime/localization.hpp>
 #include <runtime/node.hpp>
 
@@ -168,6 +170,29 @@ void runtime::scripting::bind_events(script_host::state& host)
                                         sol::make_object(lua_view, state_name(event.transition.to_state)),
                                         sol::make_object(lua_view, state_name(event.transition.from_state))};
             owner->dispatch(*event.owner, "on_animation_state", args);
+        }));
+    // A sequence's event key, as the event it names, unless that is an engine event.
+    host.bus_subscriptions.push_back(host.events->subscribe<runtime::sequence_event>(
+        [owner](const runtime::sequence_event& event)
+        {
+            const auto found = owner->listeners.find(event.name);
+            if (found == owner->listeners.end() || found->second.empty() || event.player == nullptr)
+            {
+                return;
+            }
+            if (is_engine_event(event.name))
+            {
+                LOG_WRN("a sequence on '%s' emits '%.*s', an engine event, which only the engine emits",
+                        event.player->name().c_str(),
+                        static_cast<int>(event.name.size()),
+                        event.name.data());
+                return;
+            }
+            sol::state_view lua_view{owner->lua};
+            sol::table payload = lua_view.create_table(0, 2);
+            payload["sequence"] = runtime::scripting::make_node_ref(*event.player);
+            payload["time"] = event.time;
+            owner->emit(event.name, payload);
         }));
     forward<core::quit_requested>(host,
                                   "quit",

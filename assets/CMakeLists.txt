@@ -59,6 +59,8 @@ target_sources(alpha_assets PRIVATE
     reflection_capture.hpp
     sdf_font.cpp
     sdf_font.hpp
+    sequence.cpp
+    sequence.hpp
     skin_bounds.cpp
     skin_bounds.hpp
     string_table.cpp

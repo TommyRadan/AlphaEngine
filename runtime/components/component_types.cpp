@@ -62,6 +62,9 @@
  *   @c "audio_listener" has no settings.
  * - @c "behavior_tree": the tree as an asset reference (a @c .btree.json)
  *   and whether it runs; its blackboard and running nodes are not saved.
+ * - @c "sequence_player": the sequence as an asset reference (a
+ *   @c .sequence.json), whether it plays from its first frame, whether it
+ *   loops and its speed; where it is in the sequence is not saved.
  * - @c "save": marks its node as part of save games, with its save key and
  *   whether the pose and the active flag are saved
  *   (runtime/components/save_component.hpp).
@@ -130,6 +133,7 @@
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/save_component.hpp>
+#include <runtime/components/sequence_player_component.hpp>
 #include <runtime/components/streaming_source_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -1458,6 +1462,46 @@ namespace
             .field("enabled", &component::enabled, &component::set_enabled);
     }
 
+    // A sequence player's sequence field's value: the sequence and the
+    // asset reference a scene file saves for it.
+    struct sequence_asset
+    {
+        std::shared_ptr<const assets::sequence> sequence;
+        std::string reference;
+    };
+
+    void register_sequence_player(runtime::type_registry& registry)
+    {
+        using component = runtime::sequence_player_component;
+        registry.register_component<component>("sequence_player")
+            .field(
+                "sequence",
+                [](const component& c) { return sequence_asset{c.sequence(), c.reference()}; },
+                [](component& c, const sequence_asset& value) { c.set_sequence(value.sequence, value.reference); },
+                [](const sequence_asset& value) { return value.sequence != nullptr ? value.reference : std::string{}; },
+                [](const std::string& reference,
+                   const runtime::engine_services* services) -> std::optional<sequence_asset>
+                {
+                    if (reference.empty())
+                    {
+                        return sequence_asset{};
+                    }
+                    std::string error;
+                    std::shared_ptr<const assets::sequence> sequence = runtime::load_sequence(
+                        reference, services != nullptr ? services->asset_database : nullptr, &error);
+                    if (sequence == nullptr)
+                    {
+                        LOG_WRN("runtime::sequence_player_component: %s", error.c_str());
+                        return std::nullopt;
+                    }
+                    return sequence_asset{std::move(sequence), reference};
+                })
+            .asset("sequence")
+            .field("autoplay", &component::autoplay, &component::set_autoplay)
+            .field("loop", &component::loop, &component::set_loop)
+            .field("speed", &component::speed, &component::set_speed);
+    }
+
     void register_mesh(runtime::type_registry& registry)
     {
         registry.register_component<mesh_component>("mesh")
@@ -2190,6 +2234,7 @@ void runtime::register_component_types(type_registry& registry)
     register_decal(registry);
     register_mesh(registry);
     register_behavior_tree(registry);
+    register_sequence_player(registry);
     // The components of the optional features the build has; a scene
     // file's component of one it lacks loads as a placeholder.
 #if ALPHA_WITH_PHYSICS
