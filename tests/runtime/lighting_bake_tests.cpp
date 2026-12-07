@@ -22,6 +22,7 @@
 #include <core/math/vec4.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -31,7 +32,6 @@
 #include <runtime/scene_serializer.hpp>
 #include <runtime/staged_files.hpp>
 #include <tests/support/material_fixture.hpp>
-#include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -549,7 +549,7 @@ namespace
             return count;
         }
 
-        tests::null_device device;
+        rendering_engine::gpu::backend::null::null_device device;
         tests::mounted_content content;
         assets::asset_database database{content.root()};
         runtime::engine_services services;

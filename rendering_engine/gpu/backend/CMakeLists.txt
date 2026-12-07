@@ -5,6 +5,10 @@ target_sources(alpha_rhi PRIVATE
     handle_pool.hpp
 )
 
+# The null backend, in every build: a device with no GPU behind it, which a
+# headless engine (a dedicated server) and the unit tests run on.
+add_subdirectory(null)
+
 # Each backend the build has (cmake/features.cmake): Vulkan wherever it is
 # on, Direct3D 12 on Windows alone and Metal on Apple platforms alone; a
 # backend setting the build lacks falls back to the build's default

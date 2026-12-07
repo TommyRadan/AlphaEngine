@@ -50,6 +50,11 @@ namespace rendering_engine::gpu
         d3d12,
         // Metal, built for Apple platforms only.
         metal,
+        // No GPU at all, in every build: a device that hands out handles and
+        // keeps what is written to its buffers but draws nothing, which a
+        // headless engine (a dedicated server) runs on
+        // (backend/null/null_device.hpp).
+        null,
     };
 
     // What the caller chooses about a device before it comes up, read by

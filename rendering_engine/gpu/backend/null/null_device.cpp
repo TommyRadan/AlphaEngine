@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-#include <tests/support/null_device.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -9,7 +9,7 @@
 #include <span>
 #include <utility>
 
-namespace tests
+namespace rendering_engine::gpu::backend::null
 {
     namespace gpu = rendering_engine::gpu;
 
@@ -91,6 +91,7 @@ namespace tests
 
     null_device::null_device()
     {
+        m_info.backend = backend_type::null;
         m_limits.max_texture_size_2d = 16384;
         m_limits.max_texture_size_3d = 2048;
         m_limits.max_texture_size_cube = 16384;
@@ -491,4 +492,4 @@ namespace tests
             ++m_submits;
         }
     }
-} // namespace tests
+} // namespace rendering_engine::gpu::backend::null

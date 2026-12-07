@@ -16,6 +16,7 @@
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -31,7 +32,6 @@
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
 #include <tests/support/material_fixture.hpp>
-#include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
 #if ALPHA_WITH_SCRIPTING
@@ -111,7 +111,7 @@ namespace
             return static_cast<std::size_t>(std::count(names.begin(), names.end(), name));
         }
 
-        tests::null_device device;
+        rendering_engine::gpu::backend::null::null_device device;
         tests::material_layouts layouts;
         tests::mounted_content content;
         assets::asset_database database{content.root()};
@@ -361,7 +361,7 @@ namespace
             return database.guid_of(std::string{hedge_path}).value();
         }
 
-        tests::null_device device;
+        rendering_engine::gpu::backend::null::null_device device;
         tests::material_layouts layouts;
         tests::mounted_content content;
         assets::asset_database database{content.root()};

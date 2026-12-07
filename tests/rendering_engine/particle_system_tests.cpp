@@ -9,12 +9,12 @@
 
 #include <assets/particle_effect.hpp>
 #include <core/log.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/particles/particle_proxy.hpp>
 #include <rendering_engine/particles/particle_system.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <tests/support/material_fixture.hpp>
-#include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -49,7 +49,7 @@ namespace
 
 TEST_CASE("particles: the particle kernels and draws are made against their layouts, and simulate once a frame")
 {
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     device.set_runs_compute(true);
     device.set_draws_indirect(true);
     const tests::material_layouts layouts{device};
@@ -95,7 +95,7 @@ TEST_CASE("particles: the particle kernels and draws are made against their layo
 TEST_CASE("particles: a device without compute or indirect draws keeps no particles, and counts the effects alone")
 {
     const tests::scoped_log_level quiet{core::logging::verbosity::warn};
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     device.set_runs_compute(true);
     const tests::material_layouts layouts{device};
     const std::size_t pipelines = device.pipeline_count();

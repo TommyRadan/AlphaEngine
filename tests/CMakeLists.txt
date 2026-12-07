@@ -9,8 +9,6 @@ target_sources(alpha_tests PRIVATE
     main.cpp
     support/material_fixture.cpp
     support/material_fixture.hpp
-    support/null_device.cpp
-    support/null_device.hpp
     support/test_support.cpp
     support/test_support.hpp
     support/type_key_probe.cpp
