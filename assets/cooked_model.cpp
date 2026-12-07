@@ -489,6 +489,56 @@ namespace assets
             return material;
         }
 
+        // A cluster's fields; from version 9 with its errors and spheres
+        // (mesh_cluster's lod and parent fields).
+        void write_cluster(writer& out, const mesh_cluster& cluster)
+        {
+            out.put(cluster.first_index);
+            out.put(cluster.index_count);
+            out.put(cluster.bounds.min);
+            out.put(cluster.bounds.max);
+            out.put(cluster.sphere_center);
+            out.put(cluster.sphere_radius);
+            out.put(cluster.cone_apex);
+            out.put(cluster.cone_axis);
+            out.put(cluster.cone_cutoff);
+            out.put(cluster.lod_center);
+            out.put(cluster.lod_radius);
+            out.put(cluster.lod_error);
+            out.put(cluster.parent_center);
+            out.put(cluster.parent_radius);
+            out.put(cluster.parent_error);
+        }
+
+        std::size_t cluster_bytes(uint32_t version)
+        {
+            return sizeof(uint32_t) * 2 + sizeof(float) * (version >= 9 ? 27 : 17);
+        }
+
+        mesh_cluster read_cluster(reader& in, uint32_t version)
+        {
+            mesh_cluster cluster;
+            cluster.first_index = in.get<uint32_t>();
+            cluster.index_count = in.get<uint32_t>();
+            cluster.bounds.min = in.get<core::math::vec3>();
+            cluster.bounds.max = in.get<core::math::vec3>();
+            cluster.sphere_center = in.get<core::math::vec3>();
+            cluster.sphere_radius = in.get<float>();
+            cluster.cone_apex = in.get<core::math::vec3>();
+            cluster.cone_axis = in.get<core::math::vec3>();
+            cluster.cone_cutoff = in.get<float>();
+            if (version >= 9)
+            {
+                cluster.lod_center = in.get<core::math::vec3>();
+                cluster.lod_radius = in.get<float>();
+                cluster.lod_error = in.get<float>();
+                cluster.parent_center = in.get<core::math::vec3>();
+                cluster.parent_radius = in.get<float>();
+                cluster.parent_error = in.get<float>();
+            }
+            return cluster;
+        }
+
         void write_primitive(writer& out, const gltf_primitive& primitive, const std::string& identity)
         {
             out.text(key_suffix(primitive.key, identity));
@@ -521,18 +571,13 @@ namespace assets
                 out.values(target.tangents);
             }
             out.values(geometry.lightmap_uvs);
-            out.put(static_cast<uint32_t>(geometry.clusters.size()));
-            for (const mesh_cluster& cluster : geometry.clusters)
+            for (const std::vector<mesh_cluster>* clusters : {&geometry.clusters, &geometry.cluster_hierarchy})
             {
-                out.put(cluster.first_index);
-                out.put(cluster.index_count);
-                out.put(cluster.bounds.min);
-                out.put(cluster.bounds.max);
-                out.put(cluster.sphere_center);
-                out.put(cluster.sphere_radius);
-                out.put(cluster.cone_apex);
-                out.put(cluster.cone_axis);
-                out.put(cluster.cone_cutoff);
+                out.put(static_cast<uint32_t>(clusters->size()));
+                for (const mesh_cluster& cluster : *clusters)
+                {
+                    write_cluster(out, cluster);
+                }
             }
         }
 
@@ -602,21 +647,25 @@ namespace assets
             {
                 const std::size_t full_level =
                     geometry.lods.empty() ? geometry.indices.size() : geometry.lods.front().index_count;
-                geometry.clusters.resize(in.count(sizeof(uint32_t) * 2 + sizeof(float) * 17));
+                geometry.clusters.resize(in.count(cluster_bytes(version)));
                 for (mesh_cluster& cluster : geometry.clusters)
                 {
-                    cluster.first_index = in.get<uint32_t>();
-                    cluster.index_count = in.get<uint32_t>();
-                    cluster.bounds.min = in.get<core::math::vec3>();
-                    cluster.bounds.max = in.get<core::math::vec3>();
-                    cluster.sphere_center = in.get<core::math::vec3>();
-                    cluster.sphere_radius = in.get<float>();
-                    cluster.cone_apex = in.get<core::math::vec3>();
-                    cluster.cone_axis = in.get<core::math::vec3>();
-                    cluster.cone_cutoff = in.get<float>();
+                    cluster = read_cluster(in, version);
                     if (static_cast<std::size_t>(cluster.first_index) + cluster.index_count > full_level)
                     {
                         throw std::runtime_error{"a cluster lies past the primitive's full level"};
+                    }
+                }
+            }
+            if (version >= 9)
+            {
+                geometry.cluster_hierarchy.resize(in.count(cluster_bytes(version)));
+                for (mesh_cluster& cluster : geometry.cluster_hierarchy)
+                {
+                    cluster = read_cluster(in, version);
+                    if (static_cast<std::size_t>(cluster.first_index) + cluster.index_count > geometry.indices.size())
+                    {
+                        throw std::runtime_error{"a cluster of the hierarchy lies past the primitive's indices"};
                     }
                 }
             }

@@ -10,8 +10,9 @@
  * the node hierarchy and root nodes with their morph-target weights, every
  * primitive's vertex records, indices, bounds, material, levels of detail
  * (@ref mesh_data::lods), morph targets (@ref mesh_data::morph_targets),
- * lightmap UVs (@ref mesh_data::lightmap_uvs) and clusters
- * (@ref mesh_data::clusters),
+ * lightmap UVs (@ref mesh_data::lightmap_uvs), clusters
+ * (@ref mesh_data::clusters) and cluster hierarchy
+ * (@ref mesh_data::cluster_hierarchy),
  * the materials, the textures with their samplers, the skins and the
  * animation tracks with their weight curves and events, each animation as
  * its curves or compressed (assets/animation_compression.hpp) — as
@@ -52,10 +53,12 @@ namespace assets
      *        the @c KHR_materials_* data of @ref gltf_material, versions
      *        1 to 5 no texture samplers, so their textures read with the
      *        default @ref gltf_texture::sampler, versions 1 to 6 no
-     *        clusters, @ref mesh_data::clusters, and versions 1 to 7 no
-     *        animation events or compressed animations).
+     *        clusters, @ref mesh_data::clusters, versions 1 to 7 no
+     *        animation events or compressed animations, and versions 1 to
+     *        8 no cluster hierarchy, @ref mesh_data::cluster_hierarchy, nor
+     *        the clusters' errors).
      */
-    inline constexpr uint32_t cooked_model_version = 8;
+    inline constexpr uint32_t cooked_model_version = 9;
 
     /**
      * @brief @p document in the cooked model format.
