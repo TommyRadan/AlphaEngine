@@ -62,6 +62,9 @@
 //                      anisotropyMap.rg (from [0, 1] to [-1, 1]) and its
 //                      strength scaled by anisotropyMap.b (its
 //                      anisotropyTexture), with USE_ANISOTROPY
+//   USE_SUBSURFACE     each light's diffuse term pre-integrated over the
+//                      surface's curvature by the material's scattering
+//                      profile (include/subsurface.hlsli)
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -112,6 +115,7 @@ struct StandardRecord
     float4 clearcoat;
     float4 sheen;
     float4 anisotropy;
+    float4 subsurface;
     // A texture (even) and a sampler (odd) index per map, in the order
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
     // irradiance, prefiltered, BRDF table, specular, specular colour,
@@ -171,7 +175,7 @@ uint map_index(uint component)
 #define anisotropyMap record_texture_2d(16u)
 #define anisotropyMap_sampler record_sampler(16u)
 #else
-// A constant buffer, eight float4 rows, 128 bytes
+// A constant buffer, nine float4 rows, 144 bytes
 // (standard_material::material_ubo_size).
 struct Material
 {
@@ -183,6 +187,7 @@ struct Material
     float4 clearcoat; // x clear coat factor, y clear coat roughness
     float4 sheen;     // rgb sheen colour (linear), a sheen roughness
     float4 anisotropy; // x anisotropy strength, y and z the cosine and sine of its rotation
+    float4 subsurface; // rgb scattering colour, a scattering radius (world units)
 };
 
 [[vk::binding(BINDING_MATERIAL_PARAMS, 2)]] ConstantBuffer<Material> u_material;
@@ -380,6 +385,9 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     surface.anisotropy_direction =
         anisotropyTangent * anisotropyDirection.x + anisotropyBitangent * anisotropyDirection.y;
 #endif
+    // The scattering profile.
+    surface.subsurface_color = u_material.subsurface.rgb;
+    surface.subsurface_radius = u_material.subsurface.a;
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
 #endif

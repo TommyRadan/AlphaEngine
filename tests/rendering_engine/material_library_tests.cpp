@@ -366,6 +366,53 @@ TEST_CASE("material library: a standard material with anisotropy draws through t
     CHECK((standard->variant_key().keywords & anisotropy) == 0);
 }
 
+TEST_CASE("material library: a standard material with a scattering profile draws through its variant")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<re::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    const uint64_t subsurface = re::keyword_bit(re::material_keyword::use_subsurface);
+    CHECK((standard->variant_key().keywords & subsurface) == 0);
+
+    // The colour alone, or the radius alone, leaves the variant; both
+    // select it, whose shaders build against the material's layouts.
+    standard->set_subsurface_color({1.0f, 0.37f, 0.3f});
+    CHECK((standard->variant_key().keywords & subsurface) == 0);
+    standard->set_subsurface_radius(0.01f);
+    CHECK((standard->variant_key().keywords & subsurface) != 0);
+    CHECK(standard->subsurface_color().y == 0.37f);
+    CHECK(standard->subsurface_radius() == 0.01f);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // With the sheen and the clear coat as well.
+    standard->set_sheen_color({0.2f, 0.2f, 0.2f});
+    standard->set_clearcoat_factor(1.0f);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // The colour is held to 0 to 1 a component, the radius to 0 and up;
+    // a radius of 0 drops the variant again.
+    standard->set_subsurface_color({2.0f, -1.0f, std::numeric_limits<float>::quiet_NaN()});
+    CHECK(standard->subsurface_color().x == 1.0f);
+    CHECK(standard->subsurface_color().y == 0.0f);
+    CHECK(standard->subsurface_color().z == 0.0f);
+    standard->set_subsurface_radius(-3.0f);
+    CHECK(standard->subsurface_radius() == 0.0f);
+    CHECK((standard->variant_key().keywords & subsurface) == 0);
+
+    // set_surface sets the profile with the other scalars.
+    standard->set_surface({.subsurface_color = {1.0f, 0.5f, 0.25f}, .subsurface_radius = 0.02f});
+    CHECK((standard->variant_key().keywords & subsurface) != 0);
+    CHECK(standard->subsurface_color().z == 0.25f);
+    standard->set_surface({});
+    CHECK((standard->variant_key().keywords & subsurface) == 0);
+}
+
 TEST_CASE("material library: the sheen's maps are read only in the sheen's variant")
 {
     namespace re = rendering_engine;

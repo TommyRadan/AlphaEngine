@@ -16,7 +16,9 @@
 // from the environment tables when one is attached, its diffuse light from the draw's lightmap
 // where it has one (include/baked_lighting.hlsli), occluded by the
 // surface's own occlusion or the screen's, a sheen over the lit surface
-// where USE_SHEEN is set, emissive, a clear coat over all of it where
+// where USE_SHEEN is set, the diffuse light pre-integrated over the
+// surface's curvature by its scattering profile where USE_SUBSURFACE is
+// set (include/subsurface.hlsli), emissive, a clear coat over all of it where
 // USE_CLEARCOAT is set, and distance fog unless NO_FOG is set.
 //
 // The includer declares the environment's maps before it includes this
@@ -43,6 +45,7 @@
 #include "include/baked_lighting.hlsli"
 #include "include/local_reflections.hlsli"
 #include "include/screen_space_reflections.hlsli"
+#include "include/subsurface.hlsli"
 #include "include/lit_vertex.hlsli"
 
 // The anisotropic lobe needs the tangent frame, which the anisotropy's
@@ -88,6 +91,11 @@ struct lit_surface
     // the tangent plane; drawn only where AE_ANISOTROPIC is set.
     float anisotropy;
     float3 anisotropy_direction;
+    // The scattering profile under it, drawn only where USE_SUBSURFACE is
+    // set: the distance each channel scatters as a fraction of the
+    // radius, and the radius, in world units, 0 for none.
+    float3 subsurface_color;
+    float subsurface_radius;
 };
 
 // Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019,
@@ -289,6 +297,14 @@ float3 shade_lit_surface(lit_surface surface,
     float sheenAlbedo = shading_table_sheen(clamp(dot(N, V), 1e-4, 1.0), sheenRoughness);
     float3 sheenLo = ((float3)(0.0));
 #endif
+#ifdef USE_SUBSURFACE
+    // The profile's spread of each channel over the surface's curvature,
+    // read off the interpolated normal, which the normal map's detail
+    // does not bend.
+    float3 subsurfaceSpread = subsurface_spread(surface.subsurface_color,
+                                                surface.subsurface_radius,
+                                                subsurface_curvature(normalize(input.worldNormal), input.worldPosition));
+#endif
 
     for (int i = 0; i < u_lights.counts.x; ++i)
     {
@@ -300,6 +316,10 @@ float3 shade_lit_surface(lit_surface surface,
             N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
 #else
         Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#endif
+#ifdef USE_SUBSURFACE
+        Lo += subsurface_light_delta(
+            N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
 #endif
 #ifdef USE_SHEEN
         sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
@@ -354,6 +374,10 @@ float3 shade_lit_surface(lit_surface surface,
                 N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
 #else
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#endif
+#ifdef USE_SUBSURFACE
+            Lo += subsurface_light_delta(
+                N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
 #endif
 #ifdef USE_SHEEN
             sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
@@ -412,6 +436,10 @@ float3 shade_lit_surface(lit_surface surface,
                 N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
 #else
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#endif
+#ifdef USE_SUBSURFACE
+            Lo += subsurface_light_delta(
+                N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
 #endif
 #ifdef USE_SHEEN
             sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);

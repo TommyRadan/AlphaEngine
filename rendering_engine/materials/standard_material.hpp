@@ -136,6 +136,8 @@ namespace rendering_engine
             float sheen_roughness{0.0f};
             float anisotropy_strength{0.0f};
             float anisotropy_rotation{0.0f};
+            core::math::vec3 subsurface_color{0.0f, 0.0f, 0.0f};
+            float subsurface_radius{0.0f};
         };
 
         // Sets every scalar surface value at once, in one upload of the
@@ -285,6 +287,21 @@ namespace rendering_engine
         float anisotropy_strength() const noexcept;
         void set_anisotropy_rotation(float radians);
         float anisotropy_rotation() const noexcept;
+
+        // The scattering profile, for skin, wax, marble and leaves: light
+        // entering the surface leaves it again some way off, which softens
+        // its lighting and colours its shadows' edges. The radius, in world
+        // units (0, the default, for none), is how far the light travels
+        // under the surface; the colour, each component 0 to 1, how far
+        // each channel travels as a fraction of it (skin's red farthest).
+        // A radius and a colour above 0 draw the material through the
+        // scattering variant, which pre-integrates each light's diffuse
+        // term over the surface's curvature
+        // (shaders/include/subsurface.hlsli).
+        void set_subsurface_color(const core::math::vec3& color);
+        const core::math::vec3& subsurface_color() const noexcept;
+        void set_subsurface_radius(float radius);
+        float subsurface_radius() const noexcept;
 
         // Bind the anisotropy's map (data: linear by default), read only
         // while the anisotropy strength is above 0: its RG, from [0, 1] to
@@ -489,6 +506,8 @@ namespace rendering_engine
         float m_sheen_roughness{0.0f};
         float m_anisotropy_strength{0.0f};
         float m_anisotropy_rotation{0.0f};
+        core::math::vec3 m_subsurface_color{0.0f, 0.0f, 0.0f};
+        float m_subsurface_radius{0.0f};
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};
@@ -529,7 +548,7 @@ namespace rendering_engine
 
         // The floats of the per-material block (iblParams, specular and the
         // rest; see standard_material.cpp).
-        static constexpr std::size_t param_count = 32;
+        static constexpr std::size_t param_count = 36;
 
         gpu::buffer m_material_ubo{};
         // What the per-material block holds, so an upload that would write

@@ -23,7 +23,7 @@
 
 namespace
 {
-    // std140 layout for the per-material params UBO, seven vec4 rows:
+    // std140 layout for the per-material params UBO, nine vec4 rows:
     //   0  baseColor   (rgb tint, a alpha)
     //   16 emissive    (rgb colour, a intensity)
     //   32 params      (x metalness, y roughness, z opacity, w occlusion strength)
@@ -34,9 +34,10 @@ namespace
     //   96 sheen       (rgb sheen colour, linear; a sheen roughness)
     //   112 anisotropy (x anisotropy strength, y and z the cosine and sine
     //                   of its rotation)
-    // 128 bytes total. Which maps are sampled is a compile-time keyword,
+    //   128 subsurface (rgb scattering colour; a scattering radius)
+    // 144 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
-    constexpr size_t material_ubo_size = 128;
+    constexpr size_t material_ubo_size = 144;
     constexpr size_t material_param_count = material_ubo_size / sizeof(float);
 
     // The record standard.hlsl reads when the template draws by index
@@ -52,7 +53,7 @@ namespace
         std::array<float, material_param_count> params{};
         std::array<uint32_t, 36> maps{};
     };
-    static_assert(sizeof(standard_record) == 272, "a standard record is eight vec4s and nine uvec4s");
+    static_assert(sizeof(standard_record) == 288, "a standard record is nine vec4s and nine uvec4s");
     static_assert(2 * record_map_count <= std::tuple_size_v<decltype(standard_record::maps)>);
 
     // Attribute location of the tangent in the position+uv+normal+tangent
@@ -134,6 +135,13 @@ namespace
     float held_rotation(float radians)
     {
         return std::isfinite(radians) ? radians : 0.0f;
+    }
+
+    // A scattering radius as set_subsurface_radius holds it: at least 0, 0
+    // for one that is not finite.
+    float held_subsurface_radius(float radius)
+    {
+        return std::isfinite(radius) ? std::max(radius, 0.0f) : 0.0f;
     }
 } // namespace
 
@@ -345,6 +353,8 @@ namespace rendering_engine
         m_sheen_roughness = held_clearcoat_value(values.sheen_roughness);
         m_anisotropy_strength = held_clearcoat_value(values.anisotropy_strength);
         m_anisotropy_rotation = held_rotation(values.anisotropy_rotation);
+        m_subsurface_color = held_sheen_color(values.subsurface_color);
+        m_subsurface_radius = held_subsurface_radius(values.subsurface_radius);
         update_keywords();
         upload_params();
     }
@@ -586,6 +596,30 @@ namespace rendering_engine
     float standard_material::anisotropy_rotation() const noexcept
     {
         return m_anisotropy_rotation;
+    }
+
+    void standard_material::set_subsurface_color(const core::math::vec3& color)
+    {
+        m_subsurface_color = held_sheen_color(color);
+        update_keywords();
+        upload_params();
+    }
+
+    const core::math::vec3& standard_material::subsurface_color() const noexcept
+    {
+        return m_subsurface_color;
+    }
+
+    void standard_material::set_subsurface_radius(float radius)
+    {
+        m_subsurface_radius = held_subsurface_radius(radius);
+        update_keywords();
+        upload_params();
+    }
+
+    float standard_material::subsurface_radius() const noexcept
+    {
+        return m_subsurface_radius;
     }
 
     void standard_material::set_clearcoat_map(const assets::image& image, assets::color_space space)
@@ -1141,6 +1175,11 @@ namespace rendering_engine
                 mask |= keyword_bit(material_keyword::use_anisotropy_map);
             }
         }
+        if (m_subsurface_radius > 0.0f &&
+            (m_subsurface_color.x > 0.0f || m_subsurface_color.y > 0.0f || m_subsurface_color.z > 0.0f))
+        {
+            mask |= keyword_bit(material_keyword::use_subsurface);
+        }
         set_keywords(mask);
     }
 
@@ -1304,6 +1343,10 @@ namespace rendering_engine
         payload[28] = m_anisotropy_strength;
         payload[29] = std::cos(m_anisotropy_rotation);
         payload[30] = std::sin(m_anisotropy_rotation);
+        payload[32] = m_subsurface_color.x;
+        payload[33] = m_subsurface_color.y;
+        payload[34] = m_subsurface_color.z;
+        payload[35] = m_subsurface_radius;
 
         if (m_uploaded != payload)
         {

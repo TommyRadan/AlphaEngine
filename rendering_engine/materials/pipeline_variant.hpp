@@ -200,6 +200,12 @@ namespace rendering_engine
         // frame, its B scales the strength. It reads through the material's
         // shared extension sampler.
         use_anisotropy_map = 1u << 23,
+
+        // The standard material's scattering profile: each light's diffuse
+        // term pre-integrated over the surface's curvature, softening and
+        // colouring the terminator and the shadows' edges. Set while the
+        // profile's radius and colour are above 0.
+        use_subsurface = 1u << 24,
     };
 
     constexpr uint64_t keyword_bit(material_keyword keyword)
@@ -207,7 +213,7 @@ namespace rendering_engine
         return static_cast<uint64_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 24;
+    constexpr uint32_t material_keyword_count = 25;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -235,6 +241,7 @@ namespace rendering_engine
         material_keyword::use_sheen_roughness_map,
         material_keyword::use_anisotropy,
         material_keyword::use_anisotropy_map,
+        material_keyword::use_subsurface,
     };
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
@@ -290,6 +297,8 @@ namespace rendering_engine
             return "USE_ANISOTROPY";
         case material_keyword::use_anisotropy_map:
             return "USE_ANISOTROPY_MAP";
+        case material_keyword::use_subsurface:
+            return "USE_SUBSURFACE";
         }
         return "";
     }
