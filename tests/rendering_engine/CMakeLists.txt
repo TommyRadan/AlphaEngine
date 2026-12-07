@@ -79,6 +79,7 @@ target_sources(alpha_tests PRIVATE
     vertex_input_tests.cpp
     view_history_tests.cpp
     view_list_tests.cpp
+    virtual_shadow_map_tests.cpp
     virtual_texture_residency_tests.cpp
 )
 
