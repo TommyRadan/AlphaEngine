@@ -30,6 +30,7 @@
 #include <stdexcept>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
@@ -187,6 +188,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     bind_group d3d12_device::create_bind_group(const bind_group_descriptor& descriptor)
     {
+        PROFILE_SCOPE("d3d12: create_bind_group");
         const d3d12_bind_group_layout* layout = m_bind_group_layouts.lookup(descriptor.layout.id);
         if (layout == nullptr)
         {

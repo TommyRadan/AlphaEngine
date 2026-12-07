@@ -10,6 +10,7 @@
 #include <utility>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -91,7 +92,10 @@ namespace rendering_engine::gpu::backend::d3d12
             m_failed = true;
             return false;
         }
-        WaitForSingleObject(m_event, INFINITE);
+        {
+            PROFILE_SCOPE("d3d12: fence wait");
+            WaitForSingleObject(m_event, INFINITE);
+        }
         if (m_fence->GetCompletedValue() == UINT64_MAX)
         {
             m_failed = true;

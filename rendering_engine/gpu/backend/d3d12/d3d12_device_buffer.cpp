@@ -30,6 +30,7 @@
 #include <D3D12MemAlloc.h>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
 #include <rendering_engine/gpu/frame_regions.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
@@ -65,6 +66,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     bool d3d12_device::create_buffer_resource(d3d12_buffer& record, uint64_t bytes, const wchar_t* name)
     {
+        PROFILE_SCOPE("d3d12: create buffer resource");
         D3D12MA::ALLOCATION_DESC allocation_desc{};
         bool mapped = false;
         if (record.hint == buffer_usage_hint::static_data)
@@ -254,6 +256,7 @@ namespace rendering_engine::gpu::backend::d3d12
         uint32_t regions = host_write_regions(*record, wait_first);
         if (wait_first)
         {
+            PROFILE_SCOPE("d3d12: write_buffer slot wait");
             m_frame.wait_current_slot();
             regions = host_write_regions(*record, wait_first);
         }
@@ -339,6 +342,7 @@ namespace rendering_engine::gpu::backend::d3d12
         // wait.
         if (region_in_flight(m_frame.slot_fence_value(slot), record.created_fence, m_frame.completed_fence_value()))
         {
+            PROFILE_SCOPE("d3d12: ensure region slot wait");
             m_frame.wait_current_slot();
         }
         sync_host_region(record, slot, 0, 0);
