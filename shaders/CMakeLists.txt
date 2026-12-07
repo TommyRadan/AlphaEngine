@@ -14,8 +14,8 @@
 
 set(ALPHAENGINE_SHADER_SOURCES
     include/ambient_occlusion.hlsli
-    include/atmosphere.hlsli
     include/area_lights.hlsli
+    include/atmosphere.hlsli
     include/baked_lighting.hlsli
     include/bindless.hlsli
     include/brdf.hlsli
@@ -28,8 +28,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/fsr2.hlsli
     include/fullscreen.hlsli
     include/gpu_cull.hlsli
-    include/gtao.hlsli
     include/grid.hlsli
+    include/gtao.hlsli
     include/ibl_common.hlsli
     include/light_clusters.hlsli
     include/lights.hlsli

@@ -183,81 +183,42 @@ namespace assets
         {
             return {};
         }
-        if (ends_with(".scene.json"))
+        struct claim
         {
-            return "scene";
-        }
-        if (ends_with(".prefab.json"))
+            std::string_view extension;
+            std::string_view importer;
+        };
+        // The importers claiming a file by an ending of their own, tried in
+        // order before the plain extensions below, which several of these
+        // end in.
+        static constexpr claim compound_claims[] = {
+            {".scene.json", "scene"},
+            {".prefab.json", "prefab"},
+            {".ui.json", "ui"},
+            {".strings.json", "strings"},
+            {".physmat.json", "physics_material"},
+            {".ragdoll.json", "ragdoll"},
+            {".particles.json", "particle_effect"},
+            {".fracture.json", "fracture"},
+            {".btree.json", "behavior_tree"},
+            {".probe.ktx2", "reflection_capture"},
+            {".lightmap.ktx2", "lightmap"},
+            {".irradiance.ktx2", "irradiance_volume"},
+            {".navmesh", "navmesh"},
+            {".heightmap.png", "heightmap"},
+            {".r16", "heightmap"},
+            {".splatmap.png", "splatmap"},
+            {".mask.png", "scatter_mask"},
+            {".scatter", "scatter"},
+            {".animgraph.json", "animation_graph"},
+            {".world.json", "world"},
+        };
+        for (const claim& entry : compound_claims)
         {
-            return "prefab";
-        }
-        if (ends_with(".ui.json"))
-        {
-            return "ui";
-        }
-        if (ends_with(".strings.json"))
-        {
-            return "strings";
-        }
-        if (ends_with(".physmat.json"))
-        {
-            return "physics_material";
-        }
-        if (ends_with(".ragdoll.json"))
-        {
-            return "ragdoll";
-        }
-        if (ends_with(".particles.json"))
-        {
-            return "particle_effect";
-        }
-        if (ends_with(".fracture.json"))
-        {
-            return "fracture";
-        }
-        if (ends_with(".btree.json"))
-        {
-            return "behavior_tree";
-        }
-        if (ends_with(".probe.ktx2"))
-        {
-            return "reflection_capture";
-        }
-        if (ends_with(".lightmap.ktx2"))
-        {
-            return "lightmap";
-        }
-        if (ends_with(".irradiance.ktx2"))
-        {
-            return "irradiance_volume";
-        }
-        if (ends_with(".navmesh"))
-        {
-            return "navmesh";
-        }
-        if (ends_with(".heightmap.png") || ends_with(".r16"))
-        {
-            return "heightmap";
-        }
-        if (ends_with(".splatmap.png"))
-        {
-            return "splatmap";
-        }
-        if (ends_with(".mask.png"))
-        {
-            return "scatter_mask";
-        }
-        if (ends_with(".scatter"))
-        {
-            return "scatter";
-        }
-        if (ends_with(".animgraph.json"))
-        {
-            return "animation_graph";
-        }
-        if (ends_with(".world.json"))
-        {
-            return "world";
+            if (ends_with(entry.extension))
+            {
+                return std::string{entry.importer};
+            }
         }
         // A graph is named by its exact ending, as the path of the shader
         // generated from it is (material_graph_shader_path), so the
@@ -274,12 +235,7 @@ namespace assets
         {
             return "sequence";
         }
-        struct claim
-        {
-            std::string_view extension;
-            std::string_view importer;
-        };
-        static constexpr std::array<claim, 21> claims = {{
+        static constexpr claim claims[] = {
             {".png", "texture"},
             {".jpg", "texture"},
             {".jpeg", "texture"},
@@ -304,7 +260,7 @@ namespace assets
             {".otf", "font"},
             {".hlsl", "shader"},
             {".hlsli", "shader"},
-        }};
+        };
         for (const claim& entry : claims)
         {
             if (ends_with(entry.extension))
