@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Baked area-lit room",
+    "content_root": "content",
+    "startup_scene": "scenes/area_room.scene.json"
+}

@@ -1123,6 +1123,30 @@ jobs:
           grep -q '"path": "lightmaps/scenes_room_volume_0.irradiance.ktx2"' baked-room/content/scenes/room.scene.json
           room --frames 30 --frame-time 0.0166667 --screenshot room-baked.png 2>&1 | tee room-baked.log
           python3 tests/fixtures/baked_room/check_room.py room-unbaked.png room-baked.png
+      # The room lit by a rect light facing down (the fixture's
+      # area_room.project.json): the light never reaches the ceiling or the
+      # sphere's underside, so check_area_room.py fails unless the bake of
+      # the area light's bounced light makes both brighter by a margin.
+      - name: Bake and check the area-lit room
+        if: matrix.name == 'linux-gcc-tools'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
+          rm -rf area-room
+          cp -r tests/fixtures/baked_room area-room
+          room() {
+            ${{ matrix.launcher }} "${game}" --project area-room/area_room.project.json --width 640 --height 360 \
+              --fail-on-error "$@"
+          }
+          room --frames 30 --frame-time 0.0166667 --screenshot area-room-unbaked.png 2>&1 | tee area-room-unbaked.log
+          room --bake-lighting lightmaps --bake-lighting-resolution 512 --bake-lighting-samples 64 2>&1 \
+            | tee area-room-bake.log
+          grep -q '"path": "lightmaps/scenes_area_room_volume_0.irradiance.ktx2"' \
+            area-room/content/scenes/area_room.scene.json
+          room --frames 30 --frame-time 0.0166667 --screenshot area-room-baked.png 2>&1 | tee area-room-baked.log
+          python3 tests/fixtures/baked_room/check_area_room.py area-room-unbaked.png area-room-baked.png
       # The area light's shadow (tests/fixtures/area_shadow): a rect light
       # over a floating blocker, run with its shadow and without it;
       # check_shadow.py fails unless the floor under the blocker is darker
