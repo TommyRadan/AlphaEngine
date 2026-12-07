@@ -199,6 +199,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         runtime/physics_material_world_tests.cpp
         runtime/physics_query_tests.cpp
         runtime/physics_world_tests.cpp
+        runtime/ragdoll_component_tests.cpp
         runtime/ragdoll_tests.cpp
         runtime/ragdoll_world_tests.cpp
         runtime/terrain_collision_tests.cpp

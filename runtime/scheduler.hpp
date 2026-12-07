@@ -131,7 +131,8 @@ namespace runtime
         inline constexpr int fixed_update = 0;   ///< Every scene's @c on_fixed_update, in hierarchy order.
 
         // stage::physics
-        inline constexpr int physics_step = 0; ///< The rigid-body world steps.
+        inline constexpr int ragdoll_targets = -100; ///< Every ragdoll takes its targets from its animator.
+        inline constexpr int physics_step = 0;       ///< The rigid-body world steps.
 
         // stage::post_physics
         inline constexpr int animation_step = 0; ///< Every animator advances by the fixed step.
@@ -155,7 +156,8 @@ namespace runtime
         inline constexpr int script_garbage = 1200; ///< A step of the Lua collector, after the frame's scripts.
 
         // stage::animation
-        inline constexpr int animation = 0; ///< Every animator writes its pose, between the last two steps.
+        inline constexpr int ragdoll_poses = -100; ///< Every ragdoll lays its bodies' pose over its animator's.
+        inline constexpr int animation = 0;        ///< Every animator writes its pose, between the last two steps.
 
         // stage::transform_propagation
         inline constexpr int transform_propagation = 0; ///< Every scene settles its world matrices.

@@ -75,6 +75,8 @@ if(ALPHAENGINE_WITH_PHYSICS)
         navmesh_component.hpp
         perception_component.cpp
         perception_component.hpp
+        ragdoll_component.cpp
+        ragdoll_component.hpp
         rigidbody_component.cpp
         rigidbody_component.hpp
     )

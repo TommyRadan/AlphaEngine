@@ -36,6 +36,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/navmesh_build.hpp
     assets/navmesh_data.hpp
     assets/physics_material.hpp
+    assets/ragdoll.hpp
     assets/reflection_capture.hpp
     assets/sdf_font.hpp
     assets/sequence.hpp
@@ -222,6 +223,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/navmesh_component.hpp
     runtime/components/pawn_component.hpp
     runtime/components/perception_component.hpp
+    runtime/components/ragdoll_component.hpp
     runtime/components/irradiance_volume_component.hpp
     runtime/components/reflection_probe_component.hpp
     runtime/components/renderable_component.hpp
@@ -250,6 +252,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/physics/physics_material.hpp
     runtime/physics/physics_settings.hpp
     runtime/physics/physics_world.hpp
+    runtime/physics/ragdoll.hpp
     runtime/reflection.hpp
     runtime/save_game.hpp
     runtime/scene.hpp
