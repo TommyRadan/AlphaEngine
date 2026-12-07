@@ -12,6 +12,7 @@
 #include <string>
 #include <utility>
 
+#include <CoreGraphics/CoreGraphics.h>
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
 #include <objc/message.h>
@@ -38,6 +39,14 @@ namespace rendering_engine::gpu::backend::metal
         {
             using setter = void (*)(void*, SEL, BOOL);
             reinterpret_cast<setter>(&objc_msgSend)(layer, sel_registerName(selector), value ? YES : NO);
+        }
+
+        // CAMetalLayer's colorspace, which metal-cpp does not wrap, set
+        // through the Objective-C runtime; null restores the default.
+        void set_layer_colorspace(CA::MetalLayer* layer, CGColorSpaceRef space)
+        {
+            using setter = void (*)(void*, SEL, CGColorSpaceRef);
+            reinterpret_cast<setter>(&objc_msgSend)(layer, sel_registerName("setColorspace:"), space);
         }
 
         // Drains what the calls in its scope autoreleased.
@@ -126,6 +135,9 @@ namespace rendering_engine::gpu::backend::metal
         }
         m_layer->setDevice(m_device);
         m_layer->setPixelFormat(drawable_pixel_format);
+        m_drawable_format = static_cast<uint64_t>(drawable_pixel_format);
+        m_display_encoding = display_encoding::sdr;
+        m_applied_display_encoding = display_encoding::sdr;
         m_layer->setFramebufferOnly(true);
         set_layer_flag(m_layer, "setDisplaySyncEnabled:", surface.vsync);
 
@@ -429,6 +441,7 @@ namespace rendering_engine::gpu::backend::metal
             m_upload_ring.begin_frame(m_frame_slot);
         }
         m_compile_stats.compiled_while_recording_this_frame = 0;
+        apply_display_output();
         m_frame_open = true;
     }
 
@@ -601,12 +614,60 @@ namespace rendering_engine::gpu::backend::metal
 
     display_encoding mtl_device::active_display_encoding() const
     {
-        return display_encoding::sdr;
+        return m_display_encoding;
     }
 
     display_capabilities mtl_device::query_display_capabilities() const
     {
-        return merge_display_state(display_capabilities{}, m_display_hdr_state);
+        // A CAMetalLayer carries either HDR encoding on any display: the
+        // system maps its extended range to the display's headroom, which
+        // the window system reports, as it reports whether HDR is on.
+        display_capabilities capabilities;
+        capabilities.hdr10 = true;
+        capabilities.scrgb = true;
+        return merge_display_state(capabilities, m_display_hdr_state);
+    }
+
+    void mtl_device::configure_layer(display_encoding encoding)
+    {
+        MTL::PixelFormat format = drawable_pixel_format;
+        CFStringRef space_name = nullptr;
+        if (encoding == display_encoding::hdr10)
+        {
+            format = MTL::PixelFormatRGB10A2Unorm;
+            space_name = kCGColorSpaceITUR_2100_PQ;
+        }
+        else if (encoding == display_encoding::scrgb)
+        {
+            format = MTL::PixelFormatRGBA16Float;
+            space_name = kCGColorSpaceExtendedLinearSRGB;
+        }
+        CGColorSpaceRef space = space_name != nullptr ? CGColorSpaceCreateWithName(space_name) : nullptr;
+        m_layer->setPixelFormat(format);
+        set_layer_colorspace(m_layer, space);
+        set_layer_flag(m_layer, "setWantsExtendedDynamicRangeContent:", encoding != display_encoding::sdr);
+        if (space != nullptr)
+        {
+            CGColorSpaceRelease(space);
+        }
+        m_drawable_format = static_cast<uint64_t>(format);
+        m_display_encoding = encoding;
+    }
+
+    void mtl_device::apply_display_output()
+    {
+        if (m_layer == nullptr || m_requested_display_encoding == m_applied_display_encoding)
+        {
+            return;
+        }
+        m_applied_display_encoding = m_requested_display_encoding;
+        const display_encoding resolved =
+            resolve_display_encoding(m_requested_display_encoding, query_display_capabilities());
+        if (resolved != m_display_encoding)
+        {
+            configure_layer(resolved);
+        }
+        LOG_INF("metal: the layer presents in %s", display_encoding_name(m_display_encoding));
     }
 
     // -- Capabilities ----------------------------------------------------------

@@ -32,7 +32,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(metal_cpp)
 
 target_include_directories(alpha_rhi SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
-target_link_libraries(alpha_rhi PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+target_link_libraries(alpha_rhi PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation"
+                                        "-framework CoreGraphics")
 
 set(ALPHAENGINE_SPIRV_CROSS_TAG "vulkan-sdk-1.3.296.0")
 
