@@ -19,6 +19,7 @@
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/lighting/atmosphere.hpp>
+#include <rendering_engine/lighting/clouds.hpp>
 #include <rendering_engine/mesh_draws.hpp>
 #include <rendering_engine/passes/pass_view_state.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
@@ -61,6 +62,7 @@ namespace rendering_engine
         inline constexpr const char* scene = "scene";
         inline constexpr const char* atmosphere = "atmosphere";
         inline constexpr const char* skybox = "skybox";
+        inline constexpr const char* volumetric_clouds = "volumetric_clouds";
         inline constexpr const char* reflection_history = "reflection_history";
         inline constexpr const char* velocity = "velocity";
         inline constexpr const char* volumetric_fog = "volumetric_fog";
@@ -243,6 +245,10 @@ namespace rendering_engine
         // transmittance (@ref attenuate_directional_lights), while
         // @c atmosphere.sun is the light outside the atmosphere.
         atmosphere_view atmosphere{};
+
+        // The scene's cloud layer, copied from @ref renderer::set_clouds
+        // each frame; disabled by default.
+        cloud_settings clouds{};
 
         // Whether the depth pre-pass runs for the view: enabled through
         // @ref renderer::set_depth_prepass (seeded at init from

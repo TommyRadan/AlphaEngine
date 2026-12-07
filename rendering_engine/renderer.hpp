@@ -585,6 +585,21 @@ namespace rendering_engine
          */
         void set_atmosphere(const atmosphere_settings& atmosphere);
 
+        /**
+         * @brief Sets the scene's cloud layer (see @ref cloud_settings),
+         *        which the volumetric clouds pass marches and blends over the
+         *        sky from the next frame, lit by the atmosphere's sun and sky
+         *        while one is drawn and by the view's first directional light
+         *        and its ambient otherwise.
+         */
+        void set_clouds(const cloud_settings& clouds);
+
+        /** @brief The scene's cloud layer, as last set. */
+        const cloud_settings& clouds() const noexcept
+        {
+            return m_world.clouds();
+        }
+
         /** @brief The scene's atmosphere, as last set. */
         const atmosphere_settings& atmosphere() const noexcept
         {

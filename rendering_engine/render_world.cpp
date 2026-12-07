@@ -623,3 +623,8 @@ void rendering_engine::render_world::set_atmosphere(const atmosphere_settings& a
 {
     m_atmosphere = atmosphere;
 }
+
+void rendering_engine::render_world::set_clouds(const cloud_settings& clouds)
+{
+    m_clouds = clouds;
+}
