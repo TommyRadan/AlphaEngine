@@ -13,6 +13,7 @@ target_sources(alpha_rhi PRIVATE
     device.cpp
     device.hpp
     factory.cpp
+    frame_regions.hpp
     handle.hpp
     overlay_renderer.cpp
     overlay_renderer.hpp
