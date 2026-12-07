@@ -15,6 +15,7 @@
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/texture_streamer.hpp>
+#include <rendering_engine/resources/virtual_texture.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/scheduler.hpp>
 #include <runtime/world_streaming.hpp>
@@ -69,6 +70,7 @@ void runtime::frame_capture::init(const diagnostics_settings& settings)
 void runtime::frame_capture::after_frame(unsigned int frame_number,
                                          rendering_engine::renderer& renderer,
                                          const rendering_engine::streaming_stats& streaming,
+                                         const rendering_engine::virtual_texturing_stats& virtual_texturing,
                                          const scheduler& systems,
                                          const core::time& clock,
                                          double render_ms,
@@ -174,6 +176,17 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                              {"pending_reads", streaming.pending_reads},
                              {"uploaded_bytes", streaming.uploaded_bytes},
                              {"transitions", streaming.transitions}};
+
+        // The virtual textures: the pages resident in the atlas against its
+        // slots, the reads in flight, the pages uploaded this frame and the
+        // distinct pages the latest feedback asked for.
+        line["virtual_texturing"] = {{"textures", virtual_texturing.residency.textures},
+                                     {"slots", virtual_texturing.residency.slots},
+                                     {"resident_pages", virtual_texturing.residency.resident_pages},
+                                     {"pending_pages", virtual_texturing.residency.pending_pages},
+                                     {"evictions", virtual_texturing.residency.evictions},
+                                     {"uploaded_pages", virtual_texturing.uploaded_pages},
+                                     {"requested_pages", virtual_texturing.requested_pages}};
 
         // The Lua state's memory: the bytes it holds (garbage not yet
         // collected included) and the blocks it has allocated since it came
