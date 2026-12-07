@@ -347,6 +347,10 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              lens.focal_length = 85.0f;
              lens.blade_count = 6;
              lens.blade_rotation = 0.25f;
+             lens.chromatic_aberration = 0.004f;
+             lens.vignette = 0.3f;
+             lens.film_grain = 0.2f;
+             lens.sharpen = 0.6f;
              camera.get()->set_lens(lens);
              n.add_component(std::move(camera));
          }},
@@ -900,6 +904,41 @@ TEST_CASE("reflection: a perspective camera saves its lens and a load holds it t
     const nlohmann::json flat_fields = check_round_trip(fixture.scene(), flat)[0]["fields"];
     CHECK_FALSE(flat_fields.contains("depth_of_field"));
     CHECK_FALSE(flat_fields.contains("focus_distance"));
+}
+
+TEST_CASE("reflection: a camera of either projection saves its film effects and a load holds them to their range")
+{
+    engine_fixture fixture;
+    runtime::camera_component camera{std::make_unique<rendering_engine::orthographic_camera>()};
+    rendering_engine::lens_settings lens{};
+    lens.chromatic_aberration = 0.01f;
+    lens.vignette = 0.5f;
+    lens.film_grain = 0.25f;
+    lens.sharpen = 0.75f;
+    camera.get()->set_lens(lens);
+    runtime::node& eye = fixture.scene().create_node(core::string_id{"eye"});
+    eye.add_component(std::move(camera));
+
+    const nlohmann::json fields = check_round_trip(fixture.scene(), eye)[0]["fields"];
+    CAPTURE(fields.dump());
+    CHECK(fields["chromatic_aberration"].get<double>() == doctest::Approx(0.01));
+    CHECK(fields["vignette"] == 0.5);
+    CHECK(fields["film_grain"] == 0.25);
+    CHECK(fields["sharpen"] == 0.75);
+
+    const std::string saved = runtime::save_subtree(eye).to_string();
+    nlohmann::json document = nlohmann::json::parse(saved);
+    document["nodes"][0]["components"][0]["fields"]["vignette"] = 4.0;
+    document["nodes"][0]["components"][0]["fields"]["chromatic_aberration"] = 1.0;
+    const auto parsed = runtime::scene_document::parse(document.dump());
+    REQUIRE(parsed.has_value());
+    const std::vector<runtime::node*> loaded = runtime::instantiate(*parsed, fixture.scene().root);
+    REQUIRE(loaded.size() == 1);
+    const runtime::camera_component* copy = loaded.front()->get_component<runtime::camera_component>();
+    REQUIRE(copy != nullptr);
+    CHECK(copy->get()->lens().vignette == 1.0f);
+    CHECK(copy->get()->lens().chromatic_aberration == rendering_engine::lens_settings::max_chromatic_aberration);
+    CHECK(copy->get()->lens().sharpen == 0.75f);
 }
 
 TEST_CASE("reflection: a camera made from the default settings has a 70 degree vertical field of view")

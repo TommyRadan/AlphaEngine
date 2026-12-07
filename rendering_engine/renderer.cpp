@@ -192,6 +192,17 @@ namespace
         settings.grading.lut = source.grading_lut;
         settings.grading.intensity = source.grading_intensity;
 
+        settings.chromatic_aberration.enabled = source.chromatic_aberration;
+        settings.chromatic_aberration.samples = static_cast<int>(source.chromatic_aberration_samples);
+        settings.vignette.enabled = source.vignette;
+        settings.vignette.smoothness = source.vignette_smoothness;
+        settings.vignette.roundness = source.vignette_roundness;
+        settings.film_grain.enabled = source.film_grain;
+        settings.film_grain.size = source.film_grain_size;
+        settings.film_grain.response = source.film_grain_response;
+        settings.sharpen.enabled = source.sharpen;
+        settings.sharpen.radius = source.sharpen_radius;
+
         // taa.enabled starts from graphics.temporal_aa (see init); the
         // feedback is a post setting.
         settings.taa.feedback = source.taa_feedback;

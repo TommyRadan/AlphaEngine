@@ -199,5 +199,40 @@ namespace rendering_engine
 
         /** @brief Stops added on top of the adapted exposure (positive brightens). */
         float auto_exposure_compensation{0.0f};
+
+        // The film effects' switches sit together, ahead of their shapes, so the struct packs them side by side.
+
+        /**
+         * @brief Whether a camera whose lens asks for chromatic aberration (@c camera::set_lens) gets it; off turns
+         *        it off for every camera.
+         */
+        bool chromatic_aberration{true};
+
+        /** @brief Whether a camera whose lens asks for a vignette gets it; off turns it off for every camera. */
+        bool vignette{true};
+
+        /** @brief Whether a camera whose lens asks for film grain gets it; off turns it off for every camera. */
+        bool film_grain{true};
+
+        /** @brief Whether a camera whose lens asks for sharpening gets it; off turns it off for every camera. */
+        bool sharpen{true};
+
+        /** @brief Samples the chromatic aberration takes along the line from the image's centre through each pixel. */
+        unsigned int chromatic_aberration_samples{3};
+
+        /** @brief How far in from the corners the vignette starts, the corners at 1. */
+        float vignette_smoothness{0.6f};
+
+        /** @brief From 0, a vignette the shape of the image, to 1, a round one. */
+        float vignette_roundness{1.0f};
+
+        /** @brief The size of a grain, in output pixels. */
+        float film_grain_size{1.5f};
+
+        /** @brief From 0, grain over every brightness alike, to 1, grain only in the mid-tones. */
+        float film_grain_response{0.8f};
+
+        /** @brief Distance, in pixels, of the neighbours the sharpening compares each pixel with. */
+        float sharpen_radius{1.0f};
     };
 } // namespace rendering_engine

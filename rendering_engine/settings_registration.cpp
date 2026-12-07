@@ -65,6 +65,12 @@ namespace rendering_engine
         constexpr float k_max_exposure_ev = 32.0f;
         constexpr float k_max_exposure_speed = 100.0f;
         constexpr float k_max_exposure_compensation = 16.0f;
+        constexpr unsigned int k_min_chromatic_aberration_samples = chromatic_aberration_settings::min_samples;
+        constexpr unsigned int k_max_chromatic_aberration_samples = chromatic_aberration_settings::max_samples;
+        constexpr float k_min_vignette_smoothness = vignette_settings::min_smoothness;
+        constexpr float k_max_film_grain_size = film_grain_settings::max_size;
+        constexpr float k_min_sharpen_radius = sharpen_settings::min_radius;
+        constexpr float k_max_sharpen_radius = sharpen_settings::max_radius;
 
         std::optional<graphics_backend> parse_graphics_backend(std::string_view text)
         {
@@ -978,6 +984,46 @@ namespace rendering_engine
                                              k_max_exposure_compensation),
                           "auto_exposure_compensation",
                           "  --auto-exposure-compensation <stops>  stops added to the adapted exposure\n");
+        with_post_surface(section.add_flag("chromatic_aberration", &post_process_settings::chromatic_aberration),
+                          "chromatic_aberration",
+                          "  --chromatic-aberration <on|off>       colour fringes for the cameras that ask\n");
+        with_post_surface(section.add_count("chromatic_aberration_samples",
+                                            &post_process_settings::chromatic_aberration_samples,
+                                            k_min_chromatic_aberration_samples,
+                                            k_max_chromatic_aberration_samples),
+                          "chromatic_aberration_samples",
+                          "  --chromatic-aberration-samples <n>    samples per pixel, 3 to 16\n");
+        with_post_surface(section.add_flag("vignette", &post_process_settings::vignette),
+                          "vignette",
+                          "  --vignette <on|off>                   dark corners for the cameras that ask\n");
+        with_post_surface(
+            section.add_number(
+                "vignette_smoothness", &post_process_settings::vignette_smoothness, k_min_vignette_smoothness, 1.0f),
+            "vignette_smoothness",
+            "  --vignette-smoothness <s>             how far in from the corners it starts\n");
+        with_post_surface(
+            section.add_number("vignette_roundness", &post_process_settings::vignette_roundness, 0.0f, 1.0f),
+            "vignette_roundness",
+            "  --vignette-roundness <r>              0 the image's shape, 1 round\n");
+        with_post_surface(section.add_flag("film_grain", &post_process_settings::film_grain),
+                          "film_grain",
+                          "  --film-grain <on|off>                 film grain for the cameras that ask\n");
+        with_post_surface(
+            section.add_number("film_grain_size", &post_process_settings::film_grain_size, 1.0f, k_max_film_grain_size),
+            "film_grain_size",
+            "  --film-grain-size <px>                grain size in pixels, 1 to 8\n");
+        with_post_surface(
+            section.add_number("film_grain_response", &post_process_settings::film_grain_response, 0.0f, 1.0f),
+            "film_grain_response",
+            "  --film-grain-response <r>             0 grain everywhere, 1 mid-tones only\n");
+        with_post_surface(section.add_flag("sharpen", &post_process_settings::sharpen),
+                          "sharpen",
+                          "  --sharpen <on|off>                    sharpening for the cameras that ask\n");
+        with_post_surface(
+            section.add_number(
+                "sharpen_radius", &post_process_settings::sharpen_radius, k_min_sharpen_radius, k_max_sharpen_radius),
+            "sharpen_radius",
+            "  --sharpen-radius <px>                 neighbour distance in pixels, 0.5 to 2\n");
 
         section.set_log_resolved(
             [](const post_process_settings& s)
@@ -1033,6 +1079,18 @@ namespace rendering_engine
                 LOG_INF("Post settings: subsurface_scattering=%s (quality=%s)",
                         core::on_off(s.subsurface_scattering),
                         subsurface_scattering_level_name(s.subsurface_scattering_quality));
+                LOG_INF("Post settings: chromatic_aberration=%s (samples=%u) vignette=%s (smoothness=%.2f "
+                        "roundness=%.2f) film_grain=%s (size=%.2f response=%.2f) sharpen=%s (radius=%.2f)",
+                        core::on_off(s.chromatic_aberration),
+                        s.chromatic_aberration_samples,
+                        core::on_off(s.vignette),
+                        static_cast<double>(s.vignette_smoothness),
+                        static_cast<double>(s.vignette_roundness),
+                        core::on_off(s.film_grain),
+                        static_cast<double>(s.film_grain_size),
+                        static_cast<double>(s.film_grain_response),
+                        core::on_off(s.sharpen),
+                        static_cast<double>(s.sharpen_radius));
             });
     }
 } // namespace rendering_engine

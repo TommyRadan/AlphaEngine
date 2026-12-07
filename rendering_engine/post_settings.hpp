@@ -423,6 +423,123 @@ namespace rendering_engine
     }
 
     /**
+     * @brief Runtime-tunable chromatic aberration
+     *        (@ref post_settings::chromatic_aberration).
+     *
+     * How far the colours part is the camera's
+     * (@c lens_settings::chromatic_aberration); these settings are the
+     * renderer's, for every camera, as for each of the film effects below:
+     * whether a camera that asks for the effect gets it at all, and its
+     * shape. @ref tonemap_pass draws the effects in the draw that maps the
+     * image, so a camera that asks for none of them draws exactly what it
+     * did without them. On by default, so the camera decides.
+     *
+     * The tonemap pass samples the HDR image @ref samples times along the
+     * line from the image's centre through each pixel, red the nearest the
+     * centre and blue the farthest, and weighs each sample's red, green and
+     * blue by where it lies between them: three samples part the image into
+     * a red, a green and a blue copy, and more smear it into a spectrum.
+     */
+    struct chromatic_aberration_settings
+    {
+        bool enabled{true};
+
+        /// Samples along the line through each pixel, from
+        /// @ref min_samples to @ref max_samples.
+        int samples{3};
+
+        /// The fewest samples the pass takes: red, green and blue.
+        static constexpr int min_samples = 3;
+        /// The most samples the pass takes.
+        static constexpr int max_samples = 16;
+
+        constexpr bool operator==(const chromatic_aberration_settings& other) const noexcept = default;
+    };
+
+    /**
+     * @brief Runtime-tunable vignette (@ref post_settings::vignette).
+     *
+     * How dark the corners get is the camera's (@c lens_settings::vignette).
+     * The darkening follows the distance from the image's centre, measured
+     * so the corners lie at 1: it starts @ref smoothness short of the
+     * corners and eases in to its full depth there. With @ref roundness 1
+     * the distance is measured in pixels, so the darkening is round on the
+     * screen; with 0 it is measured across the image's width and height
+     * alike, so it follows the image's shape.
+     */
+    struct vignette_settings
+    {
+        bool enabled{true};
+
+        /// How far in from the corners the darkening starts, in the
+        /// distance that puts the corners at 1, from @ref min_smoothness to 1.
+        float smoothness{0.6f};
+
+        /// From 0, a darkening the shape of the image, to 1, a round one.
+        float roundness{1.0f};
+
+        /// The narrowest @ref smoothness the pass draws with.
+        static constexpr float min_smoothness = 0.01f;
+
+        constexpr bool operator==(const vignette_settings& other) const noexcept = default;
+    };
+
+    /**
+     * @brief Runtime-tunable film grain (@ref post_settings::film_grain).
+     *
+     * How strong the grain is is the camera's (@c lens_settings::film_grain).
+     * The grain is noise that changes every frame, in grains of @ref size
+     * pixels, added to the displayed colour after the tonemap curve and the
+     * colour grading, as on a print. @ref response keeps it from the
+     * darkest and the brightest pixels, as film's grain shows most in its
+     * mid-tones.
+     */
+    struct film_grain_settings
+    {
+        bool enabled{true};
+
+        /// The size of a grain, in pixels of the output, from 1 to
+        /// @ref max_size.
+        float size{1.5f};
+
+        /// From 0, grain alike over every brightness, to 1, grain only in
+        /// the mid-tones and none in black or white.
+        float response{0.8f};
+
+        /// The largest grain the pass draws.
+        static constexpr float max_size = 8.0f;
+
+        constexpr bool operator==(const film_grain_settings& other) const noexcept = default;
+    };
+
+    /**
+     * @brief Runtime-tunable sharpening (@ref post_settings::sharpen).
+     *
+     * How much the image is sharpened is the camera's
+     * (@c lens_settings::sharpen). The pass compares each pixel's brightness
+     * with its four neighbours' @ref radius pixels away, after the temporal
+     * upscaler, and pushes it away from their mean, held to the range they
+     * span so an edge does not ring; it sharpens the brightness alone, so no
+     * colour fringes. A wider radius sharpens the softer detail of an image
+     * upscaled from a lower render scale.
+     */
+    struct sharpen_settings
+    {
+        bool enabled{true};
+
+        /// Distance of the neighbours, in pixels of the image, from
+        /// @ref min_radius to @ref max_radius.
+        float radius{1.0f};
+
+        /// The nearest neighbours the pass compares with.
+        static constexpr float min_radius = 0.5f;
+        /// The farthest neighbours the pass compares with.
+        static constexpr float max_radius = 2.0f;
+
+        constexpr bool operator==(const sharpen_settings& other) const noexcept = default;
+    };
+
+    /**
      * @brief Runtime-tunable eye adaptation (@ref post_settings::auto_exposure).
      *
      * @ref auto_exposure_pass meters the HDR image tonemap is about to map
@@ -509,6 +626,14 @@ namespace rendering_engine
         bloom_settings bloom{};
         auto_exposure_settings auto_exposure{};
         color_grading_settings grading{};
+
+        /// The renderer's switches and shapes of the film effects a
+        /// camera's lens asks for, which @ref tonemap_pass draws.
+        chromatic_aberration_settings chromatic_aberration{};
+        vignette_settings vignette{};
+        film_grain_settings film_grain{};
+        sharpen_settings sharpen{};
+
         taa_settings taa{};
         fxaa_settings fxaa{};
     };

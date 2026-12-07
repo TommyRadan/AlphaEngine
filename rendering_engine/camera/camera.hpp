@@ -129,17 +129,20 @@ namespace rendering_engine
 
         /**
          * @brief The camera's lens: its focus, aperture and focal length,
-         *        and whether its view blurs what lies off its focus (see
+         *        whether its view blurs what lies off its focus, and the lens
+         *        and film effects drawn over its image (see
          *        @ref lens_settings). Each field is held to its range: the
          *        aperture to [@c lens_settings::min_aperture,
          *        @c lens_settings::max_aperture], the focal length to
          *        [@c lens_settings::min_focal_length,
          *        @c lens_settings::max_focal_length], the focus distance to
          *        [@c lens_settings::min_focus_distance,
-         *        @c lens_settings::max_focus_distance] and the blades to
-         *        [0, @c lens_settings::max_blade_count]; a value that is not a
-         *        number (an infinite rotation included) keeps the field's
-         *        current one.
+         *        @c lens_settings::max_focus_distance], the blades to
+         *        [0, @c lens_settings::max_blade_count], the chromatic
+         *        aberration to [0, @c lens_settings::max_chromatic_aberration]
+         *        and the vignette, the film grain and the sharpening to
+         *        [0, 1]; a value that is not a number (an infinite rotation
+         *        included) keeps the field's current one.
          */
         void set_lens(const lens_settings& lens) noexcept;
         const lens_settings& lens() const noexcept;

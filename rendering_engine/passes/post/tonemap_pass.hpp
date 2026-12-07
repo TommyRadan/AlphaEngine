@@ -46,11 +46,11 @@ namespace rendering_engine
      * @ref post_settings::exposure and @ref post_settings::tonemap_op:
      * @ref prepare uploads the @c Tonemap block every frame, for each view.
      *
-     * Two optional stages ride on the same draw, each selected per frame
-     * by picking one of four pipeline variants (the @c USE_AUTO_EXPOSURE /
-     * @c USE_COLOR_GRADING keywords of @c shaders/passes/tonemap.hlsl)
-     * rather than by a runtime branch, so an effect that is off costs
-     * nothing:
+     * Three optional stages ride on the same draw, each selected per frame
+     * by picking one of eight pipeline variants (the @c USE_AUTO_EXPOSURE,
+     * @c USE_COLOR_GRADING and @c USE_FILM_EFFECTS keywords of
+     * @c shaders/passes/tonemap.hlsl) rather than by a runtime branch, so an
+     * effect that is off costs nothing:
      *
      *  - Eye adaptation: while @ref frame_resources::exposure is
      *    published, the exposure comes from @ref auto_exposure_pass's 1x1
@@ -62,6 +62,18 @@ namespace rendering_engine
      *    is looked up in that strip LUT and blended with the ungraded
      *    colour by the intensity, which @ref prepare uploads with the
      *    rest of the block.
+     *  - Film effects: while the view's camera asks for chromatic
+     *    aberration, a vignette, film grain or sharpening
+     *    (@ref lens_settings) and the post settings allow it
+     *    (@ref post_settings::chromatic_aberration and the rest;
+     *    @ref film_effects_active), the HDR image is sampled through the
+     *    aberration, sharpened and darkened toward its corners before the
+     *    exposure and the curve, and the grain is added to the displayed
+     *    colour after the grading, by the parameters of
+     *    @ref make_film_effects_block. Inside the variant each effect at 0
+     *    is skipped by a branch on the block, uniform across the draw; a
+     *    camera that asks for none draws a variant without them, exactly as
+     *    before.
      */
     struct tonemap_pass : pass
     {
@@ -105,10 +117,12 @@ namespace rendering_engine
         gpu::device* m_device{nullptr};
 
         // Pipeline variants, indexed by these bits: the fragment stage is
-        // compiled with USE_COLOR_GRADING and / or USE_AUTO_EXPOSURE.
+        // compiled with any of USE_COLOR_GRADING, USE_AUTO_EXPOSURE and
+        // USE_FILM_EFFECTS.
         static constexpr size_t variant_grading = 1;
         static constexpr size_t variant_auto_exposure = 2;
-        static constexpr size_t variant_count = 4;
+        static constexpr size_t variant_film = 4;
+        static constexpr size_t variant_count = 8;
 
         // The pipeline variant this frame draws with, picked by prepare().
         size_t m_variant{0};
