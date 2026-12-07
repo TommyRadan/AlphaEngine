@@ -426,9 +426,21 @@ namespace rendering_engine
     namespace frame_resources
     {
         // The swapchain image this frame presents; the renderer publishes
-        // it and imports it as valid at frame start. The UI and debug
-        // passes composite on top of what the views drew into it.
+        // it and imports it as valid at frame start. Without HDR output the
+        // views draw into it and the UI and debug passes composite on top
+        // (see @ref composition); in HDR output the display output pass
+        // writes it.
         inline constexpr resource_key<gpu::render_target> swapchain{"swapchain"};
+
+        // The target the views on the swapchain draw into and the UI and
+        // debug passes composite on top of; the renderer publishes it and
+        // imports it as valid at frame start. Without HDR output
+        // (graphics_settings::hdr_output) it is the swapchain, with no
+        // texture; in HDR output it is the renderer's rgba16f composition
+        // target, holding gamma-2.2-encoded colour with 1 at SDR white, as
+        // the SDR swapchain does, which the display output pass samples and
+        // encodes into the swapchain.
+        inline constexpr resource_key<color_target> composition{"composition"};
 
         // The view's output (see @ref view_output); the renderer publishes
         // it for every view and imports it as valid at frame start. FXAA

@@ -57,6 +57,10 @@ namespace rendering_engine
         // Tool overlays on top of everything: the debug pass in tools
         // builds (Debug and Development).
         overlay,
+        // The frame's encoding for the display: in HDR output the display
+        // output pass, which encodes the composition target into the
+        // swapchain.
+        output,
     };
 
     /**

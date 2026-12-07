@@ -64,8 +64,8 @@ namespace rendering_engine
 
         void declare_io(pass_io_builder& io) const override
         {
-            io.read(frame_resources::swapchain);
-            io.write(frame_resources::swapchain);
+            io.read(frame_resources::composition);
+            io.write(frame_resources::composition, gpu::resource_state::render_target);
         }
 
         // The per-frame layout the ui material template is built

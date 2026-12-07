@@ -76,6 +76,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/depth_of_field_tiles.hlsl
     passes/depth_pyramid_copy.hlsl
     passes/depth_pyramid_reduce.hlsl
+    passes/display_output.hlsl
     passes/editor_grid.hlsl
     passes/exposure_adapt.hlsl
     passes/exposure_downsample.hlsl

@@ -58,6 +58,7 @@
     {"path": "passes/depth_of_field_tiles.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/depth_pyramid_copy.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/depth_pyramid_reduce.hlsl", "stage": "compute", "defines": []},
+    {"path": "passes/display_output.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/editor_grid.hlsl", "stage": "fragment", "defines": [["GRID_FADE_DISTANCE", "100.000000"]]},
     {"path": "passes/exposure_adapt.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/exposure_downsample.hlsl", "stage": "fragment", "defines": []},

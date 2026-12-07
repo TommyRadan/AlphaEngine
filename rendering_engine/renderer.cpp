@@ -20,6 +20,7 @@
 #include <rendering_engine/debug_draw/line_batches.hpp>
 #include <rendering_engine/decals/decal_atlas.hpp>
 #include <rendering_engine/decals/decal_selection.hpp>
+#include <rendering_engine/display_output.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
@@ -43,6 +44,7 @@
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
 #include <rendering_engine/passes/post/bloom_pass.hpp>
 #include <rendering_engine/passes/post/depth_of_field_pass.hpp>
+#include <rendering_engine/passes/post/display_output_pass.hpp>
 #include <rendering_engine/passes/post/fsr2_pass.hpp>
 #include <rendering_engine/passes/post/fxaa_pass.hpp>
 #include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
@@ -376,6 +378,13 @@ void rendering_engine::renderer::init(const render_services& services)
         gpu::attachment_formats::single_color(view_scene_color_format, true, view_scene_depth_format));
     services.device->prewarm_attachment_formats(gpu::attachment_formats::depth_only(view_scene_depth_format));
     services.device->prewarm_attachment_formats(gpu::attachment_formats::backbuffer(false));
+    // In HDR output the UI and debug passes draw into the composition
+    // target instead; a start in HDR output compiles their pipelines for
+    // it too, and switching it on later compiles them at the first draw.
+    if (graphics.hdr_output != hdr_output_mode::off)
+    {
+        services.device->prewarm_attachment_formats(gpu::attachment_formats::single_color(composition_format));
+    }
 
     // Construct the built-in passes first — each pass owns the
     // per-frame bind-group layout its matching material reads at
@@ -588,6 +597,12 @@ void rendering_engine::renderer::init(const render_services& services)
 #if defined(ALPHAENGINE_TOOLS)
     add_pass(std::move(debug), pass_placement::in(render_stage::overlay));
 #endif
+    // The display output pass, which encodes the composition target into
+    // the swapchain, joins the list the first frame HDR output is on
+    // (update_display_output), so a run without HDR output runs the passes
+    // it always has.
+    m_display_output = nullptr;
+    m_hdr_output = false;
 
     // Start the post chain from the persisted values core::load_settings
     // resolved (settings.json, ALPHAENGINE_* variables, command line).
@@ -602,6 +617,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // before it. The list is validated, and the GPU profiler sized to it,
     // now and again before the first frame after any later change.
     m_passes.import_external(frame_resources::swapchain.name);
+    m_passes.import_external(frame_resources::composition.name);
     m_passes.import_external(frame_resources::output.name);
     m_passes.import_external(frame_resources::grading_lut.name);
     m_passes.import_external(frame_resources::reflection_probes.name);
@@ -666,6 +682,8 @@ void rendering_engine::renderer::quit()
     m_retired_views.clear();
     m_frame_views.clear();
     m_primary_view = view_key{};
+    release_composition();
+    m_display_output = nullptr;
     m_passes.clear();
     m_particles.reset();
     m_reflection_probes.reset();
@@ -743,6 +761,11 @@ void rendering_engine::renderer::render()
         m_debug_lines->capture();
     }
 #endif
+
+    // HDR output: the encoding asked of the device, the display output
+    // pass and the composition target follow graphics.hdr_output, before
+    // the pass list is validated and the frame graph compiles.
+    update_display_output();
 
     // A pass added or removed since the last frame: validate the new
     // list and resize the GPU profiler to it before anything records.
@@ -1220,11 +1243,16 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     resource_store& store = resources.resources();
     store.clear();
     store.publish(frame_resources::swapchain, gpu.swapchain_target());
+    // In HDR output the views on the swapchain draw into the composition
+    // target, which holds gamma-encoded colour as a UNORM swapchain does.
+    const color_target composition =
+        m_composition.target.valid() ? m_composition : color_target{gpu.swapchain_target(), gpu::texture{}};
+    store.publish(frame_resources::composition, composition);
     view_output output{};
-    output.target = v.on_swapchain() ? gpu.swapchain_target() : v.output;
+    output.target = v.on_swapchain() ? composition.target : v.output;
     output.viewport = v.viewport;
     output.clear = clear_output;
-    output.srgb = v.on_swapchain() ? gpu.swapchain_encodes_srgb() : true;
+    output.srgb = v.on_swapchain() ? !m_composition.target.valid() && gpu.swapchain_encodes_srgb() : true;
     store.publish(frame_resources::output, output);
     store.publish(frame_resources::scene_color, resources.scene_color());
     store.publish(frame_resources::scene_depth, resources.scene_depth());
@@ -1326,6 +1354,71 @@ void rendering_engine::renderer::record_passes(std::unique_ptr<gpu::command_enco
         encoder = gpu.create_command_encoder();
     }
     m_passes.record_range(*encoder, ctx, hooks, from, last);
+}
+
+void rendering_engine::renderer::update_display_output()
+{
+    auto& gpu = *m_services.device;
+    const hdr_output_mode mode =
+        m_services.graphics != nullptr ? m_services.graphics->hdr_output : hdr_output_mode::off;
+    const gpu::display_capabilities capabilities = gpu.query_display_capabilities();
+    gpu.request_display_encoding(requested_display_encoding(mode, capabilities));
+
+    const bool hdr_output = mode != hdr_output_mode::off;
+    if (hdr_output != m_hdr_output)
+    {
+        m_hdr_output = hdr_output;
+        if (hdr_output && m_display_output == nullptr)
+        {
+            auto display_output = std::make_unique<display_output_pass>(gpu);
+            m_display_output = display_output.get();
+            add_pass(std::move(display_output), pass_placement::in(render_stage::output));
+        }
+        else if (m_display_output != nullptr)
+        {
+            set_pass_enabled(builtin_passes::display_output, hdr_output);
+        }
+        LOG_INF("Rendering Engine: HDR output %s", hdr_output ? hdr_output_mode_name(mode) : "off");
+    }
+    if (!hdr_output)
+    {
+        release_composition();
+        return;
+    }
+    if (!m_composition.target.valid() || m_composition_width != m_target_width ||
+        m_composition_height != m_target_height)
+    {
+        // A new target before the old one goes: the passes compare the
+        // handle they bound against this frame's, and the device defers the
+        // release until the frames that used the old one have retired.
+        const color_target old = m_composition;
+        gpu::render_target_descriptor descriptor{};
+        descriptor.color = {{composition_format}};
+        descriptor.width = std::max(m_target_width, 1u);
+        descriptor.height = std::max(m_target_height, 1u);
+        descriptor.with_depth = false;
+        m_composition.target = gpu.create_render_target(descriptor);
+        m_composition.texture = gpu.render_target_color_texture(m_composition.target);
+        m_composition_width = m_target_width;
+        m_composition_height = m_target_height;
+        if (old.target.valid())
+        {
+            gpu.destroy(old.target);
+        }
+    }
+    const float setting = m_services.graphics != nullptr ? m_services.graphics->paper_white : 0.0f;
+    m_display_output->set_paper_white(resolve_paper_white(setting, capabilities));
+}
+
+void rendering_engine::renderer::release_composition()
+{
+    if (m_composition.target.valid() && m_services.device != nullptr)
+    {
+        m_services.device->destroy(m_composition.target);
+    }
+    m_composition = color_target{};
+    m_composition_width = 0;
+    m_composition_height = 0;
 }
 
 void rendering_engine::renderer::on_resize(uint32_t pixel_width, uint32_t pixel_height)

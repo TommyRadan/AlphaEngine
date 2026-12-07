@@ -98,7 +98,7 @@ namespace rendering_engine
         // this frame's slices.
         write_frame_block();
 
-        m_target = ctx.resources->get(frame_resources::swapchain);
+        m_target = ctx.resources->get(frame_resources::composition).target;
         // Kept in paint order, unsorted: an element created later paints
         // over the ones before it whatever material each draws with, and
         // only adjacent draws that share a pipeline and a material instance
