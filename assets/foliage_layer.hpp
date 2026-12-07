@@ -14,6 +14,7 @@
  *     "version": 1,
  *     "cell_size": 32,
  *     "area": { "min": [-200, -200], "max": [200, 200] },
+ *     "collision_layer": 0,
  *     "types": [
  *         {
  *             "name": "grass",
@@ -35,6 +36,11 @@
  *             "tint_variation": 0.15,
  *             "scatter": { "density": 2, "scale": [0.8, 1.2], "height": [0, 40], "max_slope": 30,
  *                          "layer": 0, "sink": 0.02, "seed": 1 }
+ *         },
+ *         {
+ *             "name": "pine",
+ *             "levels": [ { "mesh": "gltf:models/pine.glb#mesh0/prim0" } ],
+ *             "collision": { "radius": 0.3, "height": 8 }
  *         }
  *     ]
  * }
@@ -46,6 +52,9 @@
  * - @c area: the rectangle of the layer's space the rules scatter over when
  *   the layer has no terrain to stand on, on level ground at height 0;
  *   none when absent.
+ * - @c collision_layer: the collision layer, 0 to 31, of the bodies the
+ *   types with a @c collision collide as (runtime/physics/physics_layers.hpp);
+ *   0 when absent.
  * - @c types: one to @ref foliage_layer_max_types types, a plant's
  *   @c foliage_instance::type indexing them in order:
  *   - @c levels: one to @ref foliage_layer_max_levels levels of detail,
@@ -79,7 +88,11 @@
  *     plants per square metre, the range of their scales, of the ground's
  *     heights and its steepest slope in degrees, the ground layer (0 to 3)
  *     they need or -1 for any, how far they are sunk and the seed; none
- *     when absent, the type then placed by hand alone.
+ *     when absent, the type then placed by hand alone;
+ *   - @c collision: the upright capsule each plant collides as, standing
+ *     on its foot (@ref foliage_collision), its @c radius and @c height in
+ *     metres of the plant's meshes, scaled by the plant's scale; none when
+ *     absent, the plants then colliding with nothing.
  *
  * A key the format does not list is an error, as is a value outside its
  * range.
@@ -128,6 +141,22 @@ namespace assets
         friend bool operator==(const foliage_layer_level&, const foliage_layer_level&) = default;
     };
 
+    /**
+     * @brief The upright capsule a type of plant collides as: standing on
+     *        the plant's foot, in metres of its meshes, scaled by the plant's
+     *        scale.
+     */
+    struct foliage_collision
+    {
+        /** @brief The radius of its cylinder and its caps. */
+        float radius{0.25f};
+
+        /** @brief Its height from the plant's foot to its top, caps included. */
+        float height{2.0f};
+
+        friend bool operator==(const foliage_collision&, const foliage_collision&) = default;
+    };
+
     /** @brief One type of plant of a layer (see the file comment). */
     struct foliage_layer_type
     {
@@ -147,6 +176,9 @@ namespace assets
         /** @brief The rule that scatters the type, its @c type the type's index; none to place it by hand. */
         std::optional<foliage_scatter_rule> scatter;
 
+        /** @brief The capsule each plant collides as; none for plants that collide with nothing. */
+        std::optional<foliage_collision> collision;
+
         friend bool operator==(const foliage_layer_type&, const foliage_layer_type&) = default;
     };
 
@@ -155,6 +187,7 @@ namespace assets
     {
         float cell_size{32.0f};
         std::optional<foliage_area> area;
+        uint32_t collision_layer{0};
         std::vector<foliage_layer_type> types;
 
         /** @brief The rules of the types that have one, in the types' order. */

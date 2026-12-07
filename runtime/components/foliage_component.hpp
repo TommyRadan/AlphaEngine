@@ -18,9 +18,11 @@
 #include <string>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <assets/foliage.hpp>
 #include <assets/foliage_layer.hpp>
 #include <core/export.hpp>
+#include <core/math/mat4.hpp>
 #include <rendering_engine/foliage/foliage_material.hpp>
 #include <rendering_engine/foliage/foliage_renderer.hpp>
 
@@ -31,6 +33,11 @@ namespace rendering_engine
     struct render_world;
     struct texture_asset;
 } // namespace rendering_engine
+
+namespace runtime::physics
+{
+    struct instance_collider_state;
+} // namespace runtime::physics
 
 namespace runtime
 {
@@ -62,6 +69,16 @@ namespace runtime
      * cache, and on any frame it buckets plants set since the last into
      * cells. @ref on_destroy, called before the component is freed with
      * its node (or removed), removes the draws.
+     *
+     * With the engine's physics, the plants of the types with a
+     * @c collision collide as upright capsules on the description's
+     * collision layer, static bodies of the physics world, one for each
+     * cell of the layer's grid (runtime/physics/physics_body.hpp,
+     * @c instance_collider_state): a query that hits one reports the node.
+     * The extraction places them again where the plants, the description or
+     * the node's place changed, and the world builds them at its next step;
+     * they report no collision events and stay out of the navigation
+     * meshes.
      */
     struct ALPHA_API foliage_component
     {
@@ -84,11 +101,11 @@ namespace runtime
 
         /**
          * @brief Brings the draws up to the active camera of the node's
-         *        scene, after scattering the plants, making the materials
-         *        and finding the meshes when they are due. Called once per
-         *        frame by the render extraction; a layer with no render
-         *        world does nothing, and one with no GPU, renderer or asset
-         *        cache scatters its plants alone.
+         *        scene, after scattering the plants, placing their colliders,
+         *        making the materials and finding the meshes when they are
+         *        due. Called once per frame by the render extraction; a
+         *        layer with no render world, GPU, renderer or asset cache
+         *        scatters its plants and places their colliders alone.
          */
         void extract(node& owner);
 
@@ -171,6 +188,14 @@ namespace runtime
             return m_renderer.stats();
         }
 
+#if ALPHA_WITH_PHYSICS
+        /** @brief The plants' colliders; null while the node's engine has no physics world. */
+        const physics::instance_collider_state* colliders() const noexcept
+        {
+            return m_colliders.get();
+        }
+#endif
+
         /**
          * @brief The material level @p level of type @p type draws with:
          *        the type's, or the level's own for a billboard or a level
@@ -194,6 +219,15 @@ namespace runtime
         // Makes the materials and finds the meshes; false when the layer
         // has nothing to draw with.
         bool prepare(const engine_services& services);
+
+#if ALPHA_WITH_PHYSICS
+        // Places the colliders of the plants again, where the plants, the
+        // description or the node's world matrix changed.
+        void update_colliders(node& owner);
+#endif
+
+        // Leaves the physics world.
+        void release_colliders();
 
         // The plants, on the heap so the renderer keeps them by reference.
         std::shared_ptr<std::vector<assets::foliage_instance>> m_instances;
@@ -221,5 +255,15 @@ namespace runtime
         bool m_resources_failed{false};
         bool m_instances_due{true};
         std::optional<rendering_engine::foliage_wind> m_applied_wind;
+
+        // Whether the plants' colliders are to be placed again.
+        bool m_colliders_due{true};
+#if ALPHA_WITH_PHYSICS
+        // The plants' colliders in the physics world, on the heap where the
+        // world points at them, and the node's world matrix they were
+        // placed by.
+        std::unique_ptr<physics::instance_collider_state> m_colliders;
+        core::math::mat4 m_collider_world{};
+#endif
     };
 } // namespace runtime

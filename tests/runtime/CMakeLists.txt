@@ -54,6 +54,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_tests PRIVATE
         character_controller_tests.cpp
         destruction_tests.cpp
+        foliage_collision_tests.cpp
         joint_tests.cpp
         navigation_tests.cpp
         perception_tests.cpp

@@ -57,6 +57,7 @@
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
@@ -1131,6 +1132,71 @@ namespace runtime::physics
             math::vec3 ride_previous_local{};
             math::vec3 ride_current_local{};
         };
+
+        // The bodies of one instance collider set (instance_collider_state),
+        // a static body per group of capsules.
+        struct instance_set_record
+        {
+            runtime::node* owner{nullptr};
+            instance_collider_state* state{nullptr};
+            std::vector<JPH::BodyID> bodies;
+            // The state's revision and active flag the bodies were built
+            // for; none until the first step after the set was attached.
+            std::optional<std::uint64_t> built_revision;
+            bool built_active{false};
+            // The component is gone; the record is dropped at the start of
+            // the next step.
+            bool released{false};
+        };
+
+        // The shape of @p capsules, upright capsules in world space: one
+        // placed capsule, or a static compound of them; null for none.
+        // Capsules of a size share one shape.
+        JPH::ShapeRefC build_instance_group(const std::vector<instance_capsule>& capsules)
+        {
+            // Jolt's capsule runs along its Y axis; the engine's along Z.
+            const JPH::Quat upright = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), math::half_pi);
+            std::vector<std::pair<std::pair<float, float>, JPH::RefConst<JPH::Shape>>> shapes;
+            JPH::StaticCompoundShapeSettings compound;
+            for (const instance_capsule& capsule : capsules)
+            {
+                const float radius = std::max(capsule.radius, k_min_extent);
+                const float half_height = std::max(0.5f * capsule.height - radius, 0.0f);
+                const std::pair<float, float> size{radius, half_height};
+                auto shared =
+                    std::find_if(shapes.begin(), shapes.end(), [&](const auto& entry) { return entry.first == size; });
+                if (shared == shapes.end())
+                {
+                    JPH::RefConst<JPH::Shape> made;
+                    if (half_height > k_min_extent)
+                    {
+                        made = new JPH::CapsuleShape(half_height, radius);
+                    }
+                    else
+                    {
+                        made = new JPH::SphereShape(radius);
+                    }
+                    shapes.emplace_back(size, made);
+                    shared = std::prev(shapes.end());
+                }
+                const math::vec3 center = capsule.base + math::vec3{0.0f, 0.0f, radius + half_height};
+                compound.AddShape(to_jolt(center),
+                                  half_height > k_min_extent ? upright : JPH::Quat::sIdentity(),
+                                  shared->second.GetPtr());
+            }
+            if (compound.mSubShapes.empty())
+            {
+                return nullptr;
+            }
+            if (compound.mSubShapes.size() == 1)
+            {
+                // A compound holds two shapes at least.
+                const JPH::CompoundShapeSettings::SubShapeSettings& only = compound.mSubShapes.front();
+                JPH::RotatedTranslatedShapeSettings placed{only.mPosition, only.mRotation, only.mShapePtr.GetPtr()};
+                return create_shape(placed, "instance collider");
+            }
+            return create_shape(compound, "instance collider");
+        }
 
         // Stops a character that is not asked to move from sliding down
         // ground it can walk on, as gravity would otherwise make it creep.
@@ -2355,6 +2421,13 @@ namespace runtime::physics
         std::unordered_map<const vehicle_state*, vehicle_record*> by_vehicle;
         std::size_t released_vehicles{0};
 
+        // Instance collider sets in the order they were attached, kept like
+        // the body records; each one's bodies by their raw ids.
+        std::vector<std::unique_ptr<instance_set_record>> instance_sets;
+        std::unordered_map<const instance_collider_state*, instance_set_record*> by_instance_set;
+        std::unordered_map<std::uint32_t, instance_set_record*> instance_sets_by_body;
+        std::size_t released_instance_sets{0};
+
         body_record* find(std::uint32_t id) const
         {
             const auto live = by_body.find(id);
@@ -3251,15 +3324,104 @@ namespace runtime::physics
         }
 
         // The node behind body @p id: a body record's, a character's whose
-        // inner body it is, or a ragdoll part's.
+        // inner body it is, a ragdoll part's, an instance collider set's or a
+        // soft body's.
         runtime::node* owner_of(std::uint32_t id) const
         {
             if (runtime::node* node = contact_node(id))
             {
                 return node;
             }
-            const auto character = characters_by_body.find(id);
-            return character != characters_by_body.end() ? character->second->owner : soft_bodies.owner_of(id);
+            if (const auto character = characters_by_body.find(id); character != characters_by_body.end())
+            {
+                return character->second->owner;
+            }
+            if (const auto set = instance_sets_by_body.find(id); set != instance_sets_by_body.end())
+            {
+                return set->second->owner;
+            }
+            return soft_bodies.owner_of(id);
+        }
+
+        // Removes and destroys @p record's bodies.
+        void destroy_instance_bodies(instance_set_record& record)
+        {
+            if (record.bodies.empty())
+            {
+                return;
+            }
+            JPH::BodyInterface& bodies = system->GetBodyInterface();
+            for (const JPH::BodyID& id : record.bodies)
+            {
+                instance_sets_by_body.erase(raw_id(id));
+                bodies.RemoveBody(id);
+                bodies.DestroyBody(id);
+            }
+            record.bodies.clear();
+            ++revision;
+        }
+
+        // Drops the released instance collider sets, then builds the bodies
+        // again of each set whose groups, layer or active flag changed
+        // since they were built; returns how many bodies it added.
+        std::size_t sync_instance_sets()
+        {
+            if (released_instance_sets > 0)
+            {
+                std::erase_if(instance_sets,
+                              [](const std::unique_ptr<instance_set_record>& entry) { return entry->released; });
+                released_instance_sets = 0;
+            }
+            std::size_t added = 0;
+            JPH::BodyInterface& bodies = system->GetBodyInterface();
+            for (const auto& entry : instance_sets)
+            {
+                instance_set_record& record = *entry;
+                const instance_collider_state& state = *record.state;
+                if (record.built_revision == state.revision && record.built_active == state.active)
+                {
+                    continue;
+                }
+                destroy_instance_bodies(record);
+                record.built_revision = state.revision;
+                record.built_active = state.active;
+                if (!state.active)
+                {
+                    continue;
+                }
+                const rigidbody_settings settings = static_settings();
+                for (const std::vector<instance_capsule>& group : state.groups)
+                {
+                    const JPH::ShapeRefC shape = build_instance_group(group);
+                    if (shape == nullptr)
+                    {
+                        continue;
+                    }
+                    JPH::BodyCreationSettings creation{shape.GetPtr(),
+                                                       JPH::RVec3::sZero(),
+                                                       JPH::Quat::sIdentity(),
+                                                       JPH::EMotionType::Static,
+                                                       object_layer(state.layer, false)};
+                    creation.mFriction = settings.friction;
+                    creation.mRestitution = settings.restitution;
+                    JPH::Body* body = bodies.CreateBody(creation);
+                    if (body == nullptr)
+                    {
+                        if (!reported_body_limit)
+                        {
+                            LOG_WRN("Physics: body limit (%u) reached; further bodies are not simulated", k_max_bodies);
+                            reported_body_limit = true;
+                        }
+                        break;
+                    }
+                    record.bodies.push_back(body->GetID());
+                    instance_sets_by_body[raw_id(body->GetID())] = &record;
+                    bodies.AddBody(body->GetID(), JPH::EActivation::DontActivate);
+                    ++added;
+                }
+                ++revision;
+            }
+            return added;
         }
 
         // Whether body @p id belongs to one of @p nodes: its node is one, or,
@@ -4649,6 +4811,22 @@ namespace runtime::physics
             by_character.clear();
             characters_by_body.clear();
             released_characters = 0;
+            for (auto& entry : instance_sets)
+            {
+                if (entry->released)
+                {
+                    continue;
+                }
+                entry->state->attached = nullptr;
+                if (system != nullptr)
+                {
+                    destroy_instance_bodies(*entry);
+                }
+            }
+            instance_sets.clear();
+            by_instance_set.clear();
+            instance_sets_by_body.clear();
+            released_instance_sets = 0;
             for (auto& entry : records)
             {
                 if (entry->released)
@@ -4763,7 +4941,8 @@ namespace runtime::physics
         self.compact_joints();
         self.compact_ragdolls();
         self.compact_vehicles();
-        if (self.sync_in(step_seconds) >= k_bulk_add_bodies)
+        const std::size_t added = self.sync_in(step_seconds) + self.sync_instance_sets();
+        if (added >= k_bulk_add_bodies)
         {
             // Bodies added one at a time leave the broad phase unbalanced
             // until the library rebuilds it on its own; after a bulk add
@@ -4858,6 +5037,10 @@ namespace runtime::physics
                 {
                     hit_parts.push_back(id);
                 }
+                else if (const auto set = self.instance_sets_by_body.find(id); set != self.instance_sets_by_body.end())
+                {
+                    hit.push_back(set->second);
+                }
             }
             for (const auto& record : self.records)
             {
@@ -4869,6 +5052,16 @@ namespace runtime::physics
             for (const auto& record : self.characters)
             {
                 if (!record->released && std::find(hit.begin(), hit.end(), record.get()) != hit.end())
+                {
+                    nodes.push_back(record->owner);
+                }
+            }
+            // Then the instance collider sets' nodes, which may own bodies
+            // of their own as well, each node once.
+            for (const auto& record : self.instance_sets)
+            {
+                if (!record->released && std::find(hit.begin(), hit.end(), record.get()) != hit.end() &&
+                    std::find(nodes.begin(), nodes.end(), record->owner) == nodes.end())
                 {
                     nodes.push_back(record->owner);
                 }
@@ -5689,6 +5882,47 @@ namespace runtime::physics
         record.state = &state;
         self.by_character[&state] = &record;
         state.attached = this;
+    }
+
+    void world::attach(runtime::node& owner, instance_collider_state& state)
+    {
+        if (state.attached != nullptr)
+        {
+            state.attached->detach(state);
+        }
+        state.owner = &owner;
+        impl& self = *m_impl;
+        if (!self.initialized)
+        {
+            LOG_WRN("Physics: instance colliders attached before the physics world is up; they do not collide");
+            return;
+        }
+        self.instance_sets.push_back(std::make_unique<instance_set_record>());
+        instance_set_record& record = *self.instance_sets.back();
+        record.owner = &owner;
+        record.state = &state;
+        self.by_instance_set[&state] = &record;
+        state.attached = this;
+    }
+
+    void world::detach(instance_collider_state& state)
+    {
+        if (state.attached != this)
+        {
+            return;
+        }
+        state.attached = nullptr;
+        impl& self = *m_impl;
+        const auto it = self.by_instance_set.find(&state);
+        if (it == self.by_instance_set.end())
+        {
+            return;
+        }
+        instance_set_record& record = *it->second;
+        self.destroy_instance_bodies(record);
+        record.released = true;
+        ++self.released_instance_sets;
+        self.by_instance_set.erase(it);
     }
 
     void world::detach(character_state& state)

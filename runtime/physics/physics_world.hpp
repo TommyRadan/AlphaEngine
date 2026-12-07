@@ -472,6 +472,10 @@ namespace runtime::physics
          *        node is after it went on.
          */
         void refresh_active(character_state& state);
+        /** @brief Registers @p state as instance colliders of @p owner; their bodies are built at the next step. */
+        void attach(runtime::node& owner, instance_collider_state& state);
+        /** @brief Unregisters @p state; its bodies leave the simulation at once. */
+        void detach(instance_collider_state& state);
         /** @brief Registers @p state as a joint of @p owner. */
         void attach(runtime::node& owner, joint_state& state);
         /** @brief Unregisters @p state; its joint leaves the simulation at once. */

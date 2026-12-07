@@ -4,6 +4,7 @@
 #include <runtime/components/foliage_component.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <optional>
 #include <string_view>
@@ -27,6 +28,14 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_assets.hpp>
+
+#include <alpha/config.hpp>
+#if ALPHA_WITH_PHYSICS
+#include <map>
+
+#include <runtime/physics/physics_body.hpp>
+#include <runtime/physics/physics_world.hpp>
+#endif
 
 static_assert(assets::foliage_layer_max_levels == rendering_engine::foliage_max_levels,
               "a layer's type has as many levels of detail as the renderer draws");
@@ -85,7 +94,10 @@ runtime::foliage_component::foliage_component() : m_instances{std::make_shared<s
 {
 }
 
-runtime::foliage_component::~foliage_component() = default;
+runtime::foliage_component::~foliage_component()
+{
+    release_colliders();
+}
 
 runtime::foliage_component::foliage_component(foliage_component&&) noexcept = default;
 
@@ -117,6 +129,29 @@ void runtime::foliage_component::on_attach(node& owner)
     {
         m_renderer.set_visible(*m_world, m_active);
     }
+#if ALPHA_WITH_PHYSICS
+    const engine_services* services = services_of(owner);
+    if (services != nullptr && services->physics != nullptr)
+    {
+        if (m_colliders == nullptr)
+        {
+            m_colliders = std::make_unique<physics::instance_collider_state>();
+        }
+        m_colliders->active = m_active;
+        services->physics->attach(owner, *m_colliders);
+        m_colliders_due = true;
+    }
+#endif
+}
+
+void runtime::foliage_component::release_colliders()
+{
+#if ALPHA_WITH_PHYSICS
+    if (m_colliders != nullptr && m_colliders->attached != nullptr)
+    {
+        m_colliders->attached->detach(*m_colliders);
+    }
+#endif
 }
 
 void runtime::foliage_component::on_destroy()
@@ -126,6 +161,7 @@ void runtime::foliage_component::on_destroy()
         m_renderer.clear(*m_world);
     }
     m_world = nullptr;
+    release_colliders();
 }
 
 void runtime::foliage_component::on_active_changed(node& owner, bool active)
@@ -136,6 +172,12 @@ void runtime::foliage_component::on_active_changed(node& owner, bool active)
     {
         m_renderer.set_visible(*m_world, active);
     }
+#if ALPHA_WITH_PHYSICS
+    if (m_colliders != nullptr)
+    {
+        m_colliders->active = active;
+    }
+#endif
 }
 
 bool runtime::foliage_component::set_layer(const std::string& reference, const engine_services* services)
@@ -170,6 +212,7 @@ void runtime::foliage_component::set_layer(assets::foliage_layer layer, std::str
     m_resources_due = true;
     m_resources_failed = false;
     m_instances_due = true;
+    m_colliders_due = true;
     m_scatter_due = m_scattered;
 }
 
@@ -182,6 +225,7 @@ bool runtime::foliage_component::set_instances(const std::string& reference, con
         m_scattered = true;
         m_scatter_due = true;
         m_instances_due = true;
+        m_colliders_due = true;
         return true;
     }
     std::vector<std::byte> bytes;
@@ -208,6 +252,7 @@ void runtime::foliage_component::set_instances(std::vector<assets::foliage_insta
     m_scattered = false;
     m_scatter_due = false;
     m_instances_due = true;
+    m_colliders_due = true;
 }
 
 const std::vector<assets::foliage_instance>& runtime::foliage_component::instances() const noexcept
@@ -252,6 +297,7 @@ std::size_t runtime::foliage_component::scatter(node& owner)
     m_scattered = true;
     m_scatter_due = false;
     m_instances_due = true;
+    m_colliders_due = true;
     return m_instances->size();
 }
 
@@ -360,13 +406,16 @@ bool runtime::foliage_component::prepare(const engine_services& services)
 
 void runtime::foliage_component::extract(node& owner)
 {
-    if (m_world == nullptr)
-    {
-        return;
-    }
     if (m_scattered && (m_scatter_due || terrain_revision(owner) != m_scattered_revision))
     {
         scatter(owner);
+    }
+#if ALPHA_WITH_PHYSICS
+    update_colliders(owner);
+#endif
+    if (m_world == nullptr)
+    {
+        return;
     }
     const engine_services* services = services_of(owner);
     if (services == nullptr || services->gpu == nullptr || services->renderer == nullptr || services->assets == nullptr)
@@ -413,3 +462,56 @@ void runtime::foliage_component::extract(node& owner)
     const core::math::mat4 world = owner.world_matrix();
     m_renderer.update(*m_world, viewer_of(*m_world, world), world, m_draws, rendering_engine::layer_default);
 }
+
+#if ALPHA_WITH_PHYSICS
+void runtime::foliage_component::update_colliders(node& owner)
+{
+    if (m_colliders == nullptr || m_colliders->attached == nullptr)
+    {
+        return;
+    }
+    const core::math::mat4 world = owner.world_matrix();
+    if (!m_colliders_due && std::equal(world.data(), world.data() + 16, m_collider_world.data()))
+    {
+        return;
+    }
+    m_colliders_due = false;
+    m_collider_world = world;
+
+    // A plant's capsule stands upright in the world, where the node places
+    // its foot, scaled by the node's scale (taken as uniform, along its up)
+    // and by its own. The capsules of a cell of the layer's grid are one
+    // body, so each body's bounds stay small; the groups follow the order
+    // of the plants, so the bodies are made in the same order on every run.
+    const float* m = world.data();
+    const float node_scale = std::sqrt(m[8] * m[8] + m[9] * m[9] + m[10] * m[10]);
+    const float cell = m_layer.cell_size > 0.0f ? m_layer.cell_size : 32.0f;
+    std::map<std::pair<int64_t, int64_t>, std::size_t> group_of;
+    physics::instance_collider_state& state = *m_colliders;
+    state.groups.clear();
+    state.layer = m_layer.collision_layer;
+    for (const assets::foliage_instance& plant : *m_instances)
+    {
+        if (plant.type >= m_layer.types.size() || !m_layer.types[plant.type].collision.has_value())
+        {
+            continue;
+        }
+        const assets::foliage_collision& collision = *m_layer.types[plant.type].collision;
+        const std::pair<int64_t, int64_t> key{static_cast<int64_t>(std::floor(plant.position.x / cell)),
+                                              static_cast<int64_t>(std::floor(plant.position.y / cell))};
+        const auto [found, added] = group_of.try_emplace(key, state.groups.size());
+        if (added)
+        {
+            state.groups.emplace_back();
+        }
+        const core::math::vec4 foot =
+            world * core::math::vec4{plant.position.x, plant.position.y, plant.position.z, 1.0f};
+        physics::instance_capsule capsule;
+        capsule.base = core::math::vec3{foot.x, foot.y, foot.z};
+        capsule.radius = collision.radius * plant.scale * node_scale;
+        capsule.height = collision.height * plant.scale * node_scale;
+        state.groups[found->second].push_back(capsule);
+    }
+    ++state.revision;
+}
+#endif
