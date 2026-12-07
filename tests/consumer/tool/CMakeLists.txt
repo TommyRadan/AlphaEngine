@@ -13,22 +13,20 @@
 #                              and the GPU device's overlay renderer
 #   alpha_consumer_tool        a game defined with alpha_add_game(...
 #                              NO_MAIN) whose main() registers the tool,
-#                              running the Lua game's project
+#                              running the Lua game's project, whose
+#                              project.json is beside it (below)
 #   alpha_consumer_tool_tests  the tool's unit tests, which link
 #                              AlphaEngine::tools without
 #                              AlphaEngine::Engine
 #
 # The parent adds this directory in the tools configurations (Debug,
 # Development), against the static or the shared engine.
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/tool")
 
 add_library(consumer_tool STATIC src/consumer_tool.cpp src/consumer_tool.hpp)
 target_include_directories(consumer_tool PUBLIC src)
 target_link_libraries(consumer_tool PUBLIC AlphaEngine::tools PRIVATE AlphaEngine::imgui)
 
 alpha_add_game(alpha_consumer_tool
-    PROJECT ../lua_game/project.json
-    CONTENT ../lua_game/content
     SOURCES src/main.cpp
     NO_MAIN)
 target_link_libraries(alpha_consumer_tool PRIVATE consumer_tool)
@@ -43,3 +41,13 @@ alpha_windows_manifest(alpha_consumer_tool_tests)
 foreach(target IN ITEMS consumer_tool alpha_consumer_tool_tests)
     alpha_target_settings(${target})
 endforeach()
+
+# The tool's executables are written beside the Lua game's, as an editor
+# is written beside its game, the output directory set after
+# alpha_add_game() as a game may: the two games share that directory, the
+# Lua game's project.json there, which the tool runs, and the run-time
+# files alpha_add_game() copies there (the shader compiler's library, the
+# validation layer and, with the shared engine on Windows, the engine's
+# DLLs, which the unit tests load too), each copied once.
+set_target_properties(alpha_consumer_tool alpha_consumer_tool_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/lua_game")

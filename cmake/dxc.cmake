@@ -20,16 +20,14 @@
 # Outputs:
 #   ALPHAENGINE_DXC_INCLUDE_DIR  the directory holding dxc/dxcapi.h
 #   ALPHAENGINE_DXC_LIBRARY      the shared library to load, as found
-#   alpha_dxc_runtime            a target copying that library beside the
-#                                engine's executables, where alpha_shaderc
-#                                is built (and the install rule in
-#                                cmake/packaging.cmake staging it)
 #   ALPHAENGINE_DXC_LIBRARY_FILE, ALPHAENGINE_DXC_LIBRARY_NAME,
 #   ALPHAENGINE_DXC_VALIDATOR_FILE
 #                                global properties: the library's file, the
 #                                name it is loaded under and the validator
 #                                (Windows, or empty), which alpha_add_game()
 #                                copies beside a game's executable
+# and the library and its validator copied beside alpha_shaderc before
+# anything that links alpha_rhi builds.
 
 set(ALPHAENGINE_DXC "auto" CACHE STRING "Where DXC comes from: auto, sdk or fetch")
 set_property(CACHE ALPHAENGINE_DXC PROPERTY STRINGS auto sdk fetch)
@@ -113,13 +111,10 @@ file(REAL_PATH "${ALPHAENGINE_DXC_LIBRARY}" alpha_dxc_library_file)
 # refuses unsigned DXIL. The validator beside the library found is copied
 # with it (alpha_dxc_validator_file, empty when there is none).
 set(alpha_dxc_validator_file "")
-set(alpha_dxc_validator_copy "")
 if(WIN32)
     get_filename_component(alpha_dxc_library_dir "${alpha_dxc_library_file}" DIRECTORY)
     if(EXISTS "${alpha_dxc_library_dir}/dxil.dll")
         set(alpha_dxc_validator_file "${alpha_dxc_library_dir}/dxil.dll")
-        set(alpha_dxc_validator_copy COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${alpha_dxc_validator_file}" "$<TARGET_FILE_DIR:alpha_shaderc>/dxil.dll")
         message(STATUS "DXC: the validator, ${alpha_dxc_validator_file}")
     else()
         message(WARNING "DXC: no dxil.dll beside ${alpha_dxc_library_file}; the DXIL it compiles is unsigned, "
@@ -131,13 +126,16 @@ endif()
 set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_FILE "${alpha_dxc_library_file}")
 set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_NAME "${alpha_dxc_library_name}")
 set_property(GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE "${alpha_dxc_validator_file}")
-add_custom_target(alpha_dxc_runtime
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:alpha_shaderc>"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${alpha_dxc_library_file}" "$<TARGET_FILE_DIR:alpha_shaderc>/${alpha_dxc_library_name}"
-    ${alpha_dxc_validator_copy}
-    COMMENT "Copying ${alpha_dxc_library_name} beside the executables"
-    VERBATIM)
+# The library beside alpha_shaderc, which compiles a game's shader variants
+# with it in every configuration, before anything that links alpha_rhi
+# builds. It goes through _alpha_copy_beside() (cmake/AlphaEngineGame.cmake)
+# as a game's run-time files do, so a game written beside alpha_shaderc
+# shares the one copy.
+_alpha_copy_beside(alpha_shaderc FILE "${alpha_dxc_library_file}" NAME "${alpha_dxc_library_name}"
+    DEPENDENT alpha_rhi)
+if(alpha_dxc_validator_file)
+    _alpha_copy_beside(alpha_shaderc FILE "${alpha_dxc_validator_file}" NAME dxil.dll DEPENDENT alpha_rhi)
+endif()
 
 target_include_directories(alpha_rhi SYSTEM PRIVATE "${ALPHAENGINE_DXC_INCLUDE_DIR}")
 target_compile_definitions(alpha_rhi PRIVATE
@@ -148,4 +146,3 @@ if(WIN32)
     # CoTaskMemFree, for the strings DXC hands back.
     target_link_libraries(alpha_rhi PRIVATE ole32)
 endif()
-add_dependencies(alpha_rhi alpha_dxc_runtime)

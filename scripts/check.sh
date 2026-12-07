@@ -5,8 +5,9 @@
 # Runs, on Linux, the checks CI runs on a pull request and prints a
 # pass / fail summary: the SPDX lines, clang-format, the build (with
 # compiler warnings as errors), clang-tidy, the unit tests when the tree
-# has them, the cook of the minimal game fixture and the rules of a
-# plugin's manifest (tests/cmake/). The engine defines
+# has them, the cook of the minimal game fixture, the rules of a
+# plugin's manifest and the copies of the run-time files beside
+# executables (tests/cmake/). The engine defines
 # no game of its own: --samples builds and smoke-runs the sample games of
 # an AlphaSamples checkout against this tree, as CI's samples jobs do.
 #
@@ -374,6 +375,22 @@ if [ -z "$game_dir" ]; then
         record "plugin manifests" pass
     else
         record "plugin manifests" FAIL "see ${log_dir#"$repo_root"/}/plugin-manifests.log"
+    fi
+fi
+
+# ---- run-time files -----------------------------------------------------
+# The copies of the run-time files beside executables (cmake/AlphaEngineGame.cmake), each reaching a directory several
+# executables share through one build command: a project of stub executables configured and built with Ninja, from
+# CMake's script mode.
+if [ -z "$game_dir" ]; then
+    section "run-time files"
+    runtime_files_dir="$repo_root/$build_dir/runtime-files"
+    mkdir -p "$runtime_files_dir"
+    if cmake -DWORK_DIR="$runtime_files_dir" -P tests/cmake/runtime_files_tests.cmake \
+        > "$log_dir/runtime-files.log" 2>&1; then
+        record "run-time files" pass
+    else
+        record "run-time files" FAIL "see ${log_dir#"$repo_root"/}/runtime-files.log"
     fi
 fi
 

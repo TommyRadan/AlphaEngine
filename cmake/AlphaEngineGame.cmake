@@ -112,10 +112,14 @@
 #   needs, and the Vulkan SDK's Khronos validation layer, which the engine
 #   finds beside the executable (see runtime::engine::init).
 # - With the shared engine (ALPHAENGINE_SHARED) on Windows, the engine's
-#   DLL and SDL's (SDL3.dll) are copied beside the executable after every
-#   link, since Windows loads a DLL from the executable's directory; on
-#   Linux and macOS the executable finds the libraries through the RPATH
-#   CMake gives it.
+#   DLL and SDL's (SDL3.dll) are copied beside the executable, since
+#   Windows loads a DLL from the executable's directory; on Linux and
+#   macOS the executable finds the libraries through the RPATH CMake gives
+#   it.
+# - Those run-time files are copied before the executable links, and each
+#   reaches its directory through one build command however many
+#   executables are written there (_alpha_copy_beside() below), so several
+#   games, or a tool beside its game, may share an output directory.
 # - The executable and its table of shader variants take the engine's
 #   compiler settings, alpha_target_settings() below: the engine's
 #   warnings, errors with ALPHAENGINE_WARNINGS_AS_ERRORS, the DLL C runtime
@@ -212,6 +216,296 @@ function(_alpha_find_validation_layer)
     find_file(ALPHAENGINE_VALIDATION_LAYER_LIBRARY VkLayer_khronos_validation.dll
         PATHS ${vulkan_sdk_bins} NO_DEFAULT_PATH)
     mark_as_advanced(ALPHAENGINE_VALIDATION_LAYER_MANIFEST ALPHAENGINE_VALIDATION_LAYER_LIBRARY)
+endfunction()
+
+# Run-time files beside executables: alpha_add_game() puts a tools build's
+# run-time files beside a game's executable, and cmake/dxc.cmake the shader
+# compiler's library beside alpha_shaderc. Executables share an output
+# directory (a game's several executables, a tool beside its game, a game
+# beside alpha_shaderc), and copies made one per executable would write
+# the same file at once as their builds ran in parallel, so each file
+# reaches each directory through one custom command, whose output is the
+# file, and every executable written there depends on it. A target's
+# output directory is final only once the project is configured (a game
+# sets it on its executable after alpha_add_game()), so
+# _alpha_copy_beside() records each file, and _alpha_add_runtime_copies(),
+# deferred to the end of the top-level directory, groups the files by the
+# directory each target is written to and adds the commands.
+#
+#   _alpha_copy_beside(<target> (FILE <path> NAME <name> | TARGET_FILE <target>)
+#       [CONDITION <condition>] [DEPENDENT <dependent>])
+#
+# copies FILE under NAME, or the file of the target TARGET_FILE under its
+# own name, into the directory <target> is written to, in the
+# configurations where CONDITION, a generator expression of 1 or 0, is 1
+# (1, every configuration, by default; 0, none). <dependent>, <target> by
+# default, depends on the copy, so the file is there before it builds.
+function(_alpha_copy_beside target)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "FILE;NAME;TARGET_FILE;CONDITION;DEPENDENT" "")
+    if(arg_UNPARSED_ARGUMENTS OR (arg_TARGET_FILE AND (arg_FILE OR arg_NAME))
+       OR (NOT arg_TARGET_FILE AND NOT (arg_FILE AND arg_NAME)))
+        message(FATAL_ERROR "_alpha_copy_beside(${target}): give FILE and NAME, or TARGET_FILE")
+    endif()
+    if(NOT DEFINED arg_CONDITION)
+        set(arg_CONDITION 1)
+    endif()
+    if(arg_CONDITION STREQUAL "0")
+        return()
+    endif()
+    if(NOT arg_DEPENDENT)
+        set(arg_DEPENDENT ${target})
+    endif()
+    get_property(added GLOBAL PROPERTY ALPHAENGINE_RUNTIME_COPIES_ADDED)
+    if(added)
+        message(FATAL_ERROR "_alpha_copy_beside(${target}): called after the end of the top-level directory, "
+            "where the run-time files' copies are added")
+    endif()
+    get_property(count GLOBAL PROPERTY ALPHAENGINE_RUNTIME_COPY_COUNT)
+    if(NOT count)
+        set(count 0)
+        cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _alpha_add_runtime_copies)
+    endif()
+    math(EXPR count "${count} + 1")
+    set_property(GLOBAL PROPERTY ALPHAENGINE_RUNTIME_COPY_COUNT ${count})
+    set(arg_TARGET ${target})
+    foreach(field IN ITEMS TARGET FILE NAME TARGET_FILE CONDITION DEPENDENT)
+        set_property(GLOBAL PROPERTY ALPHAENGINE_RUNTIME_COPY_${count}_${field} "${arg_${field}}")
+    endforeach()
+endfunction()
+
+# The directory the executable <target> is written to, as CMake computes
+# it from the target's properties and its directory's variables, in <out>:
+# an expression of the configuration, the same for two targets written to
+# the same directory; or empty when the target's output directory is a
+# generator expression of more than the configuration ($<CONFIG>), which
+# only the build evaluates.
+function(_alpha_runtime_output_directory target out)
+    get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(multi_config)
+        set(configurations ${CMAKE_CONFIGURATION_TYPES})
+    else()
+        set(configurations "${CMAKE_BUILD_TYPE}")
+    endif()
+    get_target_property(binary_dir ${target} BINARY_DIR)
+    get_target_property(common ${target} RUNTIME_OUTPUT_DIRECTORY)
+    if(NOT common)
+        get_directory_property(common DIRECTORY "${binary_dir}" DEFINITION EXECUTABLE_OUTPUT_PATH)
+    endif()
+    if(NOT common)
+        set(common "${binary_dir}")
+    endif()
+    # Per configuration: RUNTIME_OUTPUT_DIRECTORY_<CONFIG> as it is, or the
+    # directory every configuration shares, below which a multi-config
+    # generator writes each configuration to a directory of its name.
+    set(directories "")
+    set(per_configuration "")
+    foreach(configuration IN LISTS configurations)
+        string(TOUPPER "${configuration}" upper)
+        get_target_property(directory ${target} RUNTIME_OUTPUT_DIRECTORY_${upper})
+        set(subdirectory "")
+        if(NOT directory)
+            set(directory "${common}")
+            if(multi_config)
+                set(subdirectory "/${configuration}")
+            endif()
+        endif()
+        # CMake adds no configuration's directory to a generator
+        # expression, which names its own.
+        if(directory MATCHES [[\$<]])
+            set(subdirectory "")
+            string(REPLACE "$<CONFIG>" "${configuration}" directory "${directory}")
+            if(directory MATCHES [[\$<]])
+                set(${out} "" PARENT_SCOPE)
+                return()
+            endif()
+        endif()
+        cmake_path(ABSOLUTE_PATH directory BASE_DIRECTORY "${binary_dir}" NORMALIZE)
+        string(REGEX REPLACE "(.)/+$" "\\1" directory "${directory}")
+        list(APPEND directories "${directory}${subdirectory}")
+        string(APPEND per_configuration "$<$<CONFIG:${configuration}>:${directory}${subdirectory}>")
+    endforeach()
+    # The one configuration's directory, or, when each configuration's is
+    # the directory of its name below one directory (a multi-config
+    # generator's default), the shorter expression.
+    list(GET directories 0 first)
+    if(NOT multi_config)
+        set(${out} "${first}" PARENT_SCOPE)
+        return()
+    endif()
+    cmake_path(GET first PARENT_PATH base)
+    set(expression "${base}/$<CONFIG>")
+    foreach(directory configuration IN ZIP_LISTS directories configurations)
+        if(NOT directory STREQUAL "${base}/${configuration}")
+            set(expression "${per_configuration}")
+        endif()
+    endforeach()
+    set(${out} "${expression}" PARENT_SCOPE)
+endfunction()
+
+# <conditions>, generator expressions of 1 or 0, joined into the one that
+# is 1 where any of them is, in <out>.
+function(_alpha_any_condition out)
+    set(conditions ${ARGN})
+    list(REMOVE_DUPLICATES conditions)
+    list(LENGTH conditions count)
+    if("1" IN_LIST conditions)
+        set(${out} 1 PARENT_SCOPE)
+    elseif(count EQUAL 1)
+        set(${out} "${conditions}" PARENT_SCOPE)
+    else()
+        list(JOIN conditions "," joined)
+        set(${out} "$<OR:${joined}>" PARENT_SCOPE)
+    endif()
+endfunction()
+
+# The copies _alpha_copy_beside() recorded, deferred to the end of the
+# top-level directory (see above). Each directory gets a target,
+# alpha_runtime_files_<the first target written there>, which every
+# dependent of a target written there depends on. A file of a known name
+# is copied by a command whose output is the file, in the configurations
+# where any of the copies asking for it applies, so a build copies it only
+# when it is missing or its source changed. A target's file, whose name
+# only the build knows, is copied by one command per directory that
+# writes a stamp file beside this directory's build files, as is every
+# file of a target whose output directory only the build evaluates (see
+# _alpha_runtime_output_directory()), which has a directory of its own
+# here: its files reach it through a command of their own, even when the
+# build writes another target there too.
+function(_alpha_add_runtime_copies)
+    set_property(GLOBAL PROPERTY ALPHAENGINE_RUNTIME_COPIES_ADDED ON)
+    get_property(count GLOBAL PROPERTY ALPHAENGINE_RUNTIME_COPY_COUNT)
+    set(groups "")
+    foreach(index RANGE 1 ${count})
+        get_property(target GLOBAL PROPERTY ALPHAENGINE_RUNTIME_COPY_${index}_TARGET)
+        get_property(dependent GLOBAL PROPERTY ALPHAENGINE_RUNTIME_COPY_${index}_DEPENDENT)
+        _alpha_runtime_output_directory(${target} directory)
+        if(directory)
+            string(MD5 group "${directory}")
+        else()
+            string(MD5 group "target ${target}")
+        endif()
+        if(NOT group IN_LIST groups)
+            list(APPEND groups ${group})
+            set(group_${group}_directory "${directory}")
+            set(group_${group}_targets "")
+            set(group_${group}_dependents "")
+            set(group_${group}_copies "")
+        endif()
+        list(APPEND group_${group}_targets ${target})
+        list(APPEND group_${group}_dependents ${dependent})
+        list(APPEND group_${group}_copies ${index})
+    endforeach()
+
+    foreach(group IN LISTS groups)
+        list(REMOVE_DUPLICATES group_${group}_targets)
+        list(REMOVE_DUPLICATES group_${group}_dependents)
+        list(GET group_${group}_targets 0 first)
+        list(JOIN group_${group}_targets ", " beside)
+        set(copy_target alpha_runtime_files_${first})
+        set(directory "${group_${group}_directory}")
+        set(resolved TRUE)
+        if(NOT directory)
+            set(directory "$<TARGET_FILE_DIR:${first}>")
+            set(resolved FALSE)
+        endif()
+
+        # The directory's files by the name each is written under, each
+        # from one source, with the conditions of the copies asking for it.
+        set(files "")
+        foreach(index IN LISTS group_${group}_copies)
+            foreach(field IN ITEMS FILE NAME TARGET_FILE CONDITION)
+                get_property(copy_${field} GLOBAL PROPERTY ALPHAENGINE_RUNTIME_COPY_${index}_${field})
+            endforeach()
+            if(copy_TARGET_FILE)
+                string(MD5 file "target ${copy_TARGET_FILE}")
+                set(source "$<TARGET_FILE:${copy_TARGET_FILE}>")
+            else()
+                string(MD5 file "name ${copy_NAME}")
+                set(source "${copy_FILE}")
+            endif()
+            if(NOT file IN_LIST files)
+                list(APPEND files ${file})
+                set(file_${file}_source "${source}")
+                set(file_${file}_name "${copy_NAME}")
+                set(file_${file}_target "${copy_TARGET_FILE}")
+                set(file_${file}_conditions "")
+            elseif(NOT source STREQUAL file_${file}_source)
+                message(FATAL_ERROR "Two files are copied as ${copy_NAME} beside ${beside}: "
+                    "${file_${file}_source} and ${source}")
+            endif()
+            list(APPEND file_${file}_conditions "${copy_CONDITION}")
+        endforeach()
+
+        set(outputs "")
+        set(stamp_commands "")
+        set(stamp_conditions "")
+        set(stamp_depends "")
+        set(source_targets "")
+        foreach(file IN LISTS files)
+            _alpha_any_condition(condition ${file_${file}_conditions})
+            set(source "${file_${file}_source}")
+            set(name "${file_${file}_name}")
+            if(resolved AND name)
+                set(destination "${directory}/${name}")
+                set(output "$<${condition}:${destination}>")
+                if(condition STREQUAL "1")
+                    set(output "${destination}")
+                endif()
+                add_custom_command(OUTPUT "${output}"
+                    COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}"
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${source}" "${destination}"
+                    DEPENDS "${source}"
+                    COMMENT "Copying ${name} beside ${beside}"
+                    VERBATIM)
+                list(APPEND outputs "${output}")
+            else()
+                set(destination "${directory}")
+                if(name)
+                    set(destination "${directory}/${name}")
+                else()
+                    list(APPEND source_targets ${file_${file}_target})
+                endif()
+                list(APPEND stamp_commands
+                    COMMAND "${CMAKE_COMMAND}" -E "$<IF:${condition},copy_if_different,true>" "${source}"
+                        "${destination}")
+                list(APPEND stamp_conditions "${condition}")
+                list(APPEND stamp_depends "${source}")
+            endif()
+        endforeach()
+        if(stamp_commands)
+            _alpha_any_condition(condition ${stamp_conditions})
+            set(stamp_directory "${CMAKE_CURRENT_BINARY_DIR}/alpha_runtime_files")
+            set(stamp "${stamp_directory}/${copy_target}-$<CONFIG>.stamp")
+            set(output "$<${condition}:${stamp}>")
+            if(condition STREQUAL "1")
+                set(output "${stamp}")
+            endif()
+            add_custom_command(OUTPUT "${output}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}" "${stamp_directory}"
+                ${stamp_commands}
+                COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+                DEPENDS ${stamp_depends}
+                COMMENT "Copying the run-time files beside ${beside}"
+                VERBATIM)
+            list(APPEND outputs "${output}")
+        endif()
+
+        add_custom_target(${copy_target} DEPENDS ${outputs})
+        foreach(dependent IN LISTS group_${group}_dependents)
+            add_dependencies(${dependent} ${copy_target})
+        endforeach()
+        # A target whose file is copied is built first.
+        foreach(source_target IN LISTS source_targets)
+            get_target_property(aliased ${source_target} ALIASED_TARGET)
+            if(aliased)
+                set(source_target ${aliased})
+            endif()
+            get_target_property(imported ${source_target} IMPORTED)
+            if(NOT imported)
+                add_dependencies(${copy_target} ${source_target})
+            endif()
+        endforeach()
+    endforeach()
 endfunction()
 
 # The compiler settings of a first-party target (see the contract above):
@@ -714,37 +1008,30 @@ namespace
         set_target_properties(${name} PROPERTIES ALPHAENGINE_PROJECT "${cook_project}")
     endif()
 
-    # The run-time files of a tools build, copied after every link; a
-    # configuration without the tools copies nothing (cmake -E true).
+    # The run-time files beside the executable (_alpha_copy_beside() above):
+    # those of a tools build in the configurations with the tools, and the
+    # shared engine's DLLs on Windows in every configuration.
     _alpha_find_validation_layer()
     get_property(tools GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED)
-    set(copy "$<IF:${tools},copy_if_different,true>")
     get_property(dxc_library GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_FILE)
     get_property(dxc_library_name GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_NAME)
     get_property(dxc_validator GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE)
-    set(commands "")
     if(dxc_library)
-        list(APPEND commands
-            COMMAND ${CMAKE_COMMAND} -E ${copy} "${dxc_library}" "$<TARGET_FILE_DIR:${name}>/${dxc_library_name}")
+        _alpha_copy_beside(${name} FILE "${dxc_library}" NAME "${dxc_library_name}" CONDITION "${tools}")
     endif()
     if(dxc_validator)
-        list(APPEND commands
-            COMMAND ${CMAKE_COMMAND} -E ${copy} "${dxc_validator}" "$<TARGET_FILE_DIR:${name}>/dxil.dll")
+        _alpha_copy_beside(${name} FILE "${dxc_validator}" NAME dxil.dll CONDITION "${tools}")
     endif()
     if(ALPHAENGINE_VALIDATION_LAYER_MANIFEST AND ALPHAENGINE_VALIDATION_LAYER_LIBRARY)
-        list(APPEND commands
-            COMMAND ${CMAKE_COMMAND} -E ${copy}
-                "${ALPHAENGINE_VALIDATION_LAYER_MANIFEST}" "${ALPHAENGINE_VALIDATION_LAYER_LIBRARY}"
-                "$<TARGET_FILE_DIR:${name}>")
+        foreach(layer_file IN ITEMS
+                "${ALPHAENGINE_VALIDATION_LAYER_MANIFEST}" "${ALPHAENGINE_VALIDATION_LAYER_LIBRARY}")
+            get_filename_component(layer_file_name "${layer_file}" NAME)
+            _alpha_copy_beside(${name} FILE "${layer_file}" NAME "${layer_file_name}" CONDITION "${tools}")
+        endforeach()
     endif()
     if(WIN32 AND TARGET AlphaEngine::engine_shared)
-        list(APPEND commands
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:AlphaEngine::engine_shared>" "$<TARGET_FILE:AlphaEngine::SDL3-shared>"
-                "$<TARGET_FILE_DIR:${name}>")
-    endif()
-    if(commands)
-        add_custom_command(TARGET ${name} POST_BUILD ${commands} VERBATIM)
+        _alpha_copy_beside(${name} TARGET_FILE AlphaEngine::engine_shared)
+        _alpha_copy_beside(${name} TARGET_FILE AlphaEngine::SDL3-shared)
     endif()
 endfunction()
 
