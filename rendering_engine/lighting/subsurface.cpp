@@ -71,10 +71,4 @@ namespace rendering_engine
                                 std::pow(s, 1.0f / (1.0f + color.y)),
                                 std::pow(s, 1.0f / (1.0f + color.z))};
     }
-
-    float subsurface_terminator_shadow(float shadow, float n_dot_l, const core::math::vec3& spread) noexcept
-    {
-        const float band = std::sin(std::max(spread.x, std::max(spread.y, spread.z)));
-        return std::max(shadow, std::clamp(1.0f - n_dot_l / band, 0.0f, 1.0f));
-    }
 } // namespace rendering_engine
