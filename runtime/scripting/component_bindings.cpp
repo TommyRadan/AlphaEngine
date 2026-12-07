@@ -15,7 +15,7 @@
  * reflection data cannot describe (a mesh's morph-target weights, an
  * animator's animation graph and its parameters, a rigidbody's forces, a
  * character controller's walking and jumping, where a joint is, an audio
- * source's play and stop).
+ * source's play and stop, a particle effect's playback and parameters).
  */
 
 #define LOG_CATEGORY "script"
@@ -39,6 +39,7 @@
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/components/particle_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -385,6 +386,66 @@ namespace
             component.set_morph_weight(morph_target_of(component, target), weight);
         };
         methods["mesh"] = mesh;
+
+        // A particle effect: its playback, and its parameters by name, each
+        // a number, a vector or a colour as the effect declares it.
+        sol::table particles = lua.create_table();
+        particles["play"] = [](const component_ref& self) { resolve_as<runtime::particle_component>(self).play(); };
+        particles["stop"] = [](const component_ref& self) { resolve_as<runtime::particle_component>(self).stop(); };
+        particles["clear"] = [](const component_ref& self) { resolve_as<runtime::particle_component>(self).clear(); };
+        particles["is_playing"] = [](const component_ref& self)
+        { return resolve_as<runtime::particle_component>(self).is_playing(); };
+        particles["is_alive"] = [](const component_ref& self)
+        { return resolve_as<runtime::particle_component>(self).is_alive(); };
+        particles["reset_parameters"] = [](const component_ref& self)
+        { resolve_as<runtime::particle_component>(self).reset_parameters(); };
+        particles["set_parameter"] = [](const component_ref& self, const std::string& name, const sol::object& value)
+        {
+            auto& component = resolve_as<runtime::particle_component>(self);
+            bool set = false;
+            if (value.get_type() == sol::type::number)
+            {
+                set = component.set_parameter(name, value.as<float>());
+            }
+            else if (value.is<math::vec4>())
+            {
+                set = component.set_parameter(name, value.as<math::vec4>());
+            }
+            else if (value.is<math::vec3>())
+            {
+                set = component.set_parameter(name, math::vec4{value.as<math::vec3>(), 0.0f});
+            }
+            else
+            {
+                raise("a particle parameter is a number, a vec3 or a vec4, not a " + lua_type_name(value));
+            }
+            if (!set)
+            {
+                raise("the particle effect has no parameter '" + name + "' of that kind");
+            }
+        };
+        particles["parameter"] = [](const component_ref& self, const std::string& name, sol::this_state state)
+        {
+            const auto& component = resolve_as<runtime::particle_component>(self);
+            sol::state_view view{state};
+            const std::optional<math::vec4> value = component.parameter(name);
+            if (!value.has_value())
+            {
+                return sol::make_object(view, sol::lua_nil);
+            }
+            const std::optional<uint32_t> index = assets::find_particle_parameter(*component.effect(), name);
+            switch (component.effect()->parameters[*index].kind)
+            {
+            case assets::particle_parameter_kind::number:
+                return sol::make_object(view, value->x);
+            case assets::particle_parameter_kind::vector:
+                return sol::make_object(view, math::vec3{value->x, value->y, value->z});
+            case assets::particle_parameter_kind::color:
+                break;
+            }
+            return sol::make_object(view, *value);
+        };
+        methods["particles"] = particles;
 
         // A behaviour tree: its blackboard, what its root answered, its
         // running nodes, and a halt.
@@ -982,17 +1043,19 @@ void runtime::scripting::bind_node_components(sol::usertype<node_ref>& type)
             }
             return component_ref{self, &component};
         });
-    type["get_component"] = runtime::scripting::function_member(
-        type.lua_state(),
-        [](const node_ref& self, const std::string& name) -> sol::optional<component_ref>
+    const auto get_component = [](const node_ref& self, const std::string& name) -> sol::optional<component_ref>
+    {
+        const type_info& component = component_type(name);
+        if (component.find(self.resolve()) == nullptr)
         {
-            const type_info& component = component_type(name);
-            if (component.find(self.resolve()) == nullptr)
-            {
-                return sol::nullopt;
-            }
-            return component_ref{self, &component};
-        });
+            return sol::nullopt;
+        }
+        return component_ref{self, &component};
+    };
+    type["get_component"] = runtime::scripting::function_member(type.lua_state(), get_component);
+    // The node's particle effect, the handle get_component("particles") gives.
+    type["particles"] = runtime::scripting::function_member(
+        type.lua_state(), [get_component](const node_ref& self) { return get_component(self, "particles"); });
     type["has_component"] =
         runtime::scripting::function_member(type.lua_state(),
                                             [](const node_ref& self, const std::string& name)

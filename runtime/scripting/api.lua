@@ -269,6 +269,9 @@ function node:camera() end
 function node:decal() end
 ---@return terrain?
 function node:terrain() end
+--- The node's particle effect, the handle get_component("particles") gives.
+---@return particles?
+function node:particles() end
 ---@return reflection_probe?
 function node:reflection_probe() end
 ---@return irradiance_volume?
@@ -300,8 +303,8 @@ function node:scripts() end
 ---@param properties? table declared properties to set before it starts
 ---@return table
 function node:add_script(path, properties) end
---- Adds a component of a registered type ("light", "camera", "decal", "mesh", "rigidbody", "collider",
---- "character_controller", "joint", ...).
+--- Adds a component of a registered type ("light", "camera", "decal", "particles", "mesh", "rigidbody",
+--- "collider", "character_controller", "joint", ...).
 ---@param type string
 ---@param fields? table registered fields to set before it attaches
 ---@return component
@@ -443,7 +446,8 @@ function component:valid() end
 -- without one), arrived(), velocity() and on_mesh(); a behaviour tree blackboard(), status(),
 -- active_path() and halt(); a perception component target(), sees(node), visible(), last_seen(),
 -- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); a sequence
--- player play(), pause(), stop(), seek(time), time(), length() and is_playing().
+-- player play(), pause(), stop(), seek(time), time(), length() and is_playing(); a particle effect
+-- the methods of particles below.
 
 --- A behaviour tree's blackboard (a behaviour tree component's blackboard(), a Lua leaf's ctx.blackboard).
 ---@class blackboard
@@ -463,6 +467,35 @@ function blackboard:has(key) end
 function blackboard:clear(key) end
 ---@return string[]
 function blackboard:keys() end
+
+--- A particle effect playing from its node (+Z its emitters' up).
+---@class particles: component
+---@field effect string the .particles.json path; assigning loads it, "" clears it
+---@field auto_play boolean plays as it attaches
+---@field max_particles integer the effect's budget, shared by its emitters; 0 their own
+---@field seed integer
+local particles = {}
+--- Starts every emitter from the beginning; live particles carry on.
+function particles:play() end
+--- Stops spawning; live particles die out.
+function particles:stop() end
+--- Kills every live particle.
+function particles:clear() end
+---@return boolean
+function particles:is_playing() end
+--- Whether it still spawns or a particle it spawned may still live.
+---@return boolean
+function particles:is_alive() end
+--- Sets an effect parameter by name: a number, a vec3 (a vector) or a vec4 (a colour), as the effect declares it;
+--- an error for a name the effect lacks or a value of another kind.
+---@param name string
+---@param value number|vec3|vec4
+function particles:set_parameter(name, value) end
+---@param name string
+---@return number|vec3|vec4|nil
+function particles:parameter(name) end
+--- Sets every parameter back to the effect's defaults.
+function particles:reset_parameters() end
 
 --- A mesh component's morph targets (blend shapes), each named by its 1-based index or its name.
 ---@class mesh: component

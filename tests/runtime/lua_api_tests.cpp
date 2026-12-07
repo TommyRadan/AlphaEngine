@@ -43,6 +43,7 @@
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
+#include <runtime/components/particle_component.hpp>
 #include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
@@ -536,6 +537,68 @@ return painter
     CHECK(settings.color.w == doctest::Approx(0.5f));
     CHECK(settings.angle_fade_end == doctest::Approx(85.0f));
     CHECK(settings.fade_distance_end == doctest::Approx(30.0f));
+}
+
+TEST_CASE("lua: a script plays, stops and steers a particle effect through its handle")
+{
+    engine_fixture fixture;
+    fixture.directory.write_file("fire.particles.json", R"({
+    "parameters": { "intensity": 1.0, "tint": [1, 1, 1, 1], "target": [0, 0, 2] },
+    "emitters": [ { "rate": 100, "bindings": { "rate": "intensity", "color": "tint", "attractor_position": "target" } } ]
+})");
+    const std::string root = fixture.directory.path().generic_string();
+    runtime::lua_behavior* director = fixture.attach("director", "director.lua", R"(
+local director = { properties = { root = "", none = false, waiting = false, playing = false, stopped = false,
+                                  intensity = 0, target = 0, tint = 0, missing = false, bad_name = false,
+                                  bad_kind = false, effect = "" } }
+function director:on_start()
+    local fire = self.node:scene():create_node("fire")
+    self.none = fire:particles() == nil
+    fire:add_component("particles", { effect = self.root .. "/fire.particles.json", auto_play = false, seed = 3 })
+    local particles = fire:particles()
+    self.waiting = not particles:is_playing()
+    particles:play()
+    self.playing = particles:is_playing()
+    particles:set_parameter("intensity", 2.5)
+    particles:set_parameter("target", vec3(1, 2, 3))
+    particles:set_parameter("tint", vec4(1, 0.5, 0.25, 1))
+    self.intensity = particles:parameter("intensity")
+    self.target = particles:parameter("target").y
+    self.tint = particles:parameter("tint").z
+    self.missing = particles:parameter("missing") == nil
+    self.bad_name = not pcall(function() particles:set_parameter("missing", 1) end)
+    self.bad_kind = not pcall(function() particles:set_parameter("intensity", vec3(1, 1, 1)) end)
+    particles:stop()
+    self.stopped = not particles:is_playing()
+    particles:clear()
+    self.effect = particles.effect
+end
+return director
+)");
+    REQUIRE(director != nullptr);
+    REQUIRE(director->set_property("root", runtime::field_value{root}));
+
+    fixture.frame();
+
+    CHECK_FALSE(director->has_failed());
+    CHECK(flag(*director, "none"));
+    CHECK(flag(*director, "waiting"));
+    CHECK(flag(*director, "playing"));
+    CHECK(flag(*director, "stopped"));
+    CHECK(number(*director, "intensity") == doctest::Approx(2.5f));
+    CHECK(number(*director, "target") == doctest::Approx(2.0f));
+    CHECK(number(*director, "tint") == doctest::Approx(0.25f));
+    CHECK(flag(*director, "missing"));
+    CHECK(flag(*director, "bad_name"));
+    CHECK(flag(*director, "bad_kind"));
+    CHECK(text(*director, "effect").ends_with("fire.particles.json"));
+
+    runtime::node* fire = fixture.scene().find(core::string_id{"fire"});
+    REQUIRE(fire != nullptr);
+    const auto* particles = fire->get_component<runtime::particle_component>();
+    REQUIRE(particles != nullptr);
+    CHECK(particles->seed() == 3);
+    CHECK(particles->parameter("target")->z == doctest::Approx(3.0f));
 }
 
 TEST_CASE("lua: a script adds a reflection probe and drives it through its handle")
