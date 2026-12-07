@@ -309,12 +309,14 @@ void runtime::scripting::bind_physics(script_host::state& host)
             const char* hook = collision_hook(event.phase);
             const sol::object for_self[] = {sol::make_object(lua_view, make_node_ref(*event.other)),
                                             sol::make_object(lua_view, event.point),
-                                            sol::make_object(lua_view, event.normal)};
+                                            sol::make_object(lua_view, event.normal),
+                                            sol::make_object(lua_view, event.impulse)};
             owner->dispatch(*event.self, hook, for_self);
             // The first dispatch may have destroyed nothing yet (destruction is deferred), so both nodes are alive.
             const sol::object for_other[] = {sol::make_object(lua_view, make_node_ref(*event.self)),
                                              sol::make_object(lua_view, event.point),
-                                             sol::make_object(lua_view, -event.normal)};
+                                             sol::make_object(lua_view, -event.normal),
+                                             sol::make_object(lua_view, event.impulse)};
             owner->dispatch(*event.other, hook, for_other);
         }));
     host.bus_subscriptions.push_back(host.events->subscribe<runtime::physics::trigger_event>(

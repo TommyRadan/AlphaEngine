@@ -64,6 +64,10 @@ add_subdirectory(gameplay)
 if(ALPHAENGINE_WITH_PHYSICS)
     add_subdirectory(physics)
     add_subdirectory(navigation)
+    target_sources(alpha_world PRIVATE
+        debris_pool.cpp
+        debris_pool.hpp
+    )
 endif()
 if(ALPHAENGINE_WITH_SCRIPTING)
     add_subdirectory(scripting)

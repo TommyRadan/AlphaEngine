@@ -23,9 +23,11 @@
  * @c on_destroy, each called with @c self, when and as often as the native
  * hook of the same name (runtime/behavior.hpp; both deltas in seconds of game
  * time, as there). The contact hooks @c on_collision_enter(other, point,
- * normal), @c on_collision_stay and @c on_collision_exit (the same
- * arguments: the node touched, a world-space contact point and the normal
- * pointing towards @p other) and @c on_trigger_enter(other) and
+ * normal, impulse), @c on_collision_stay and @c on_collision_exit (the same
+ * arguments: the node touched, a world-space contact point, the normal
+ * pointing towards @p other and the impulse, in newton-seconds, the two
+ * met with at the step's new contact points, 0 for none;
+ * @c physics::collision_event::impulse) and @c on_trigger_enter(other) and
  * @c on_trigger_exit(other) (the trigger's node or the node overlapping
  * it) are called on an enabled behaviour after each fixed step whose
  * simulation started, kept or ended a contact of its node's body; the
@@ -108,7 +110,7 @@
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
  *   @c camera(), @c decal(), @c terrain(), @c particles(), @c rigidbody(), @c character_controller(), @c joint(),
- *   @c ragdoll(), @c audio_source(), @c pawn(), @c spawn_point() (@c nil when the node has none);
+ *   @c ragdoll(), @c destructible(), @c audio_source(), @c pawn(), @c spawn_point() (@c nil when the node has none);
  *   @c script([path]) (the @c self of the node's first scripted behaviour, or of the first running the script at
  *   @p path; @c nil when there is none), @c scripts() (every scripted behaviour's @c self, in the order they were
  *   added),
@@ -430,7 +432,11 @@
  *   @c recover([blend_seconds]) (stands the model up where it lies and
  *   blends back; false when it cannot), @c add_impulse(i[, point]),
  *   @c set_velocity(v) and @c part_position(joint) (@c nil without a part
- *   there or bodies); an audio source: @c play(), @c stop(),
+ *   there or bodies); a destructible: @c break_impulse, @c density,
+ *   @c debris_lifetime, @c burst_speed, the read-only @c broken and
+ *   @c pieces, @c break_at(point[, impulse]) (breaks it at the next fixed
+ *   step; false when it is broken or has no fracture) and @c restore();
+ *   an audio source: @c play(), @c stop(),
  *   @c playing, @c gain, @c pitch, @c bus (the mixer bus it plays into,
  *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve
  *   (@c "linear", @c "inverse", @c "exponential" or @c "custom") and

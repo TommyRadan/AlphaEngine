@@ -136,6 +136,7 @@ namespace runtime
 
         // stage::post_physics
         inline constexpr int animation_step = 0; ///< Every animator advances by the fixed step.
+        inline constexpr int debris = 500;       ///< Broken destructible nodes go to pieces; expired pieces go.
 
         // stage::post_physics and stage::update
         inline constexpr int deferred_commands = 1000; ///< Every scene applies its deferred commands, last.

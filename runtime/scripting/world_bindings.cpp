@@ -63,6 +63,7 @@
 #endif
 #if ALPHA_WITH_PHYSICS
 #include <runtime/components/character_controller_component.hpp>
+#include <runtime/components/destructible_component.hpp>
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
@@ -423,6 +424,16 @@ namespace
         runtime::ragdoll_component& resolve() const
         {
             return component_of<runtime::ragdoll_component>(owner, "ragdoll");
+        }
+    };
+
+    struct destructible_ref
+    {
+        node_ref owner;
+
+        runtime::destructible_component& resolve() const
+        {
+            return component_of<runtime::destructible_component>(owner, "destructible");
         }
     };
 
@@ -1067,6 +1078,43 @@ namespace
         type["jump"] = runtime::scripting::function_member(
             type.lua_state(), [](const character_controller_ref& self, float speed) { self.resolve().jump(speed); });
     }
+
+    // A float setting of the destructible as a read-write property.
+    template<typename Get, typename Set>
+    auto destructible_setting(Get get, Set set)
+    {
+        return sol::property([get](const destructible_ref& self) { return (self.resolve().*get)(); },
+                             [set](const destructible_ref& self, float value) { (self.resolve().*set)(value); });
+    }
+
+    void bind_destructible(sol::table& types)
+    {
+        using destructible = runtime::destructible_component;
+        sol::usertype<destructible_ref> type =
+            types.new_usertype<destructible_ref>("destructible", sol::no_constructor);
+        type["break_impulse"] = destructible_setting(&destructible::break_impulse, &destructible::set_break_impulse);
+        type["density"] = destructible_setting(&destructible::density, &destructible::set_density);
+        type["debris_lifetime"] =
+            destructible_setting(&destructible::debris_lifetime, &destructible::set_debris_lifetime);
+        type["burst_speed"] = destructible_setting(&destructible::burst_speed, &destructible::set_burst_speed);
+        type["broken"] =
+            sol::readonly_property([](const destructible_ref& self) { return self.resolve().is_broken(); });
+        type["pieces"] = sol::readonly_property(
+            [](const destructible_ref& self)
+            {
+                const auto& fracture = self.resolve().fracture();
+                return fracture != nullptr ? fracture->mesh.pieces.size() : std::size_t{0};
+            });
+        type["break_at"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const destructible_ref& self, const math::vec3& point, sol::optional<math::vec3> impulse)
+            {
+                runtime::node& owner = self.owner.resolve();
+                return self.resolve().break_apart(owner, point, impulse.value_or(math::vec3{}));
+            });
+        type["restore"] = runtime::scripting::function_member(
+            type.lua_state(), [](const destructible_ref& self) { self.resolve().restore(self.owner.resolve()); });
+    }
 #endif
 
 #if ALPHA_WITH_AUDIO
@@ -1394,6 +1442,10 @@ namespace
         type["ragdoll"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::ragdoll_component, ragdoll_ref>(self); });
+        type["destructible"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self)
+            { return component_ref<runtime::destructible_component, destructible_ref>(self); });
 #endif
 #if ALPHA_WITH_AUDIO
         type["audio_source"] = runtime::scripting::function_member(
@@ -1788,6 +1840,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_character_controller(types);
     bind_joint(types);
     bind_ragdoll(types);
+    bind_destructible(types);
 #endif
 #if ALPHA_WITH_AUDIO
     bind_audio_source(types);

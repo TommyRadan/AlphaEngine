@@ -71,6 +71,16 @@ namespace runtime::physics
          *        @ref other. For @c exit, the last normal seen.
          */
         core::math::vec3 normal{};
+        /**
+         * @brief How hard the two met, in newton-seconds: for the contact
+         *        points that began at this step, the speed at which they
+         *        were closing along the normal times the pair's reduced mass
+         *        (a static or kinematic body counting as infinitely heavy),
+         *        the impulse that stops them meeting; the largest when
+         *        several began. 0 for @c exit and for a @c stay that began
+         *        no new point.
+         */
+        float impulse{0.0f};
     };
 
     /**
