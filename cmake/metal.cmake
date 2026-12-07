@@ -12,8 +12,9 @@
 #
 # The backend translates the engine's SPIR-V to the Metal Shading
 # Language with SPIRV-Cross (its core, GLSL and MSL libraries): the Vulkan
-# SDK's, which the LunarG SDK on macOS ships, or else the release of the
-# same SDK version fetched and built here.
+# SDK's, which the LunarG SDK on macOS ships, when it translates task and
+# mesh stages to object and mesh functions (from SDK 1.4.304), or else the
+# release pinned here, fetched and built.
 
 if(NOT APPLE)
     return()
@@ -35,7 +36,7 @@ target_include_directories(alpha_rhi SYSTEM PRIVATE ${metal_cpp_SOURCE_DIR})
 target_link_libraries(alpha_rhi PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation"
                                         "-framework CoreGraphics")
 
-set(ALPHAENGINE_SPIRV_CROSS_TAG "vulkan-sdk-1.3.296.0")
+set(ALPHAENGINE_SPIRV_CROSS_TAG "vulkan-sdk-1.4.304.0")
 
 set(alpha_spirv_cross_roots)
 if(DEFINED ENV{VULKAN_SDK})
@@ -60,12 +61,26 @@ foreach(part IN ITEMS msl glsl core)
     endif()
 endforeach()
 
+# An SDK's SPIRV-Cross that predates mesh shaders declares no helper for
+# their outputs.
+set(alpha_spirv_cross_meshes FALSE)
+if(ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR)
+    file(STRINGS "${ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR}/spirv_msl.hpp" alpha_spirv_cross_mesh_helper
+        REGEX "SPVFuncImplSetMeshOutputsEXT")
+    if(alpha_spirv_cross_mesh_helper)
+        set(alpha_spirv_cross_meshes TRUE)
+    endif()
+endif()
+
 if(ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR AND ALPHAENGINE_SPIRV_CROSS_msl AND ALPHAENGINE_SPIRV_CROSS_glsl AND
-   ALPHAENGINE_SPIRV_CROSS_core)
+   ALPHAENGINE_SPIRV_CROSS_core AND alpha_spirv_cross_meshes)
     message(STATUS "SPIRV-Cross: the Vulkan SDK's, ${ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR}")
     target_include_directories(alpha_rhi SYSTEM PRIVATE "${ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR}")
     target_link_libraries(alpha_rhi PRIVATE ${alpha_spirv_cross_libraries})
 else()
+    if(ALPHAENGINE_SPIRV_CROSS_INCLUDE_DIR AND NOT alpha_spirv_cross_meshes)
+        message(STATUS "SPIRV-Cross: the Vulkan SDK's translates no mesh shaders")
+    endif()
     message(STATUS "SPIRV-Cross: fetching ${ALPHAENGINE_SPIRV_CROSS_TAG}")
     set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
     set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
