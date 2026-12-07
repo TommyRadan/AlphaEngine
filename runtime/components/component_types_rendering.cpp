@@ -1504,6 +1504,12 @@ namespace
                 "layer_roughness",
                 [](const component& c) { return c.layers().roughness; },
                 [](component& c, const math::vec4& value) { c.layers().roughness = value; })
+            .field(
+                "virtual_albedo",
+                [](const component& c) { return c.virtual_albedo_path(); },
+                [](component& c, const std::string& path, const runtime::engine_services* services)
+                { c.set_virtual_albedo(path, services != nullptr ? services->assets : nullptr); })
+            .asset("texture")
             .field("lod_distance", &component::lod_distance)
             .field("casts_shadow", &component::casts_shadow);
     }

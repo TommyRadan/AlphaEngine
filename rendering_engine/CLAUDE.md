@@ -290,6 +290,19 @@ so the components reach it through `scene::world()` rather than a global.
   the residency of virtual textures' pages (`virtual_texture_residency.hpp`, device-free and unit-tested: the feedback texels decoded into the pages a frame wanted,
   a cache of the physical atlas's slots evicted least recently used, a page loaded only after the pages above it,
   and each texture's page table, which names for every page the slot of itself or of its nearest resident ancestor),
+  the virtual textures on the GPU (`virtual_texture.hpp`, settings in the `virtual_texturing` section, `virtual_texturing_settings.hpp`:
+  the `virtual_texture_system` the cache owns keeps every resident page in one physical atlas of `atlas_pages` pages square
+  and each texture's page table as an RGBA8 texture with a level per level;
+  a texture's pages come from its cooked `.vtex` file, read a page at a time on the I/O thread (`asset_cache::load_virtual_texture`),
+  or from a generator, an image held in memory among them;
+  the `virtual_texture_feedback` pass (`passes/virtual_texture_feedback_pass.hpp`), at the end of the scene stage,
+  draws the primary view's draws whose material binds a page table into a target `feedback_divisor` times smaller with a sub-pixel jitter cycling over sixteen frames,
+  each pixel the page its footprint asks for, copies it into a read-back buffer of the frame slot and, a few frames later, hands it the system's `update`,
+  which marks the pages the frame uses, reads no more pages than the atlas's free or unused slots take,
+  and uploads at most `uploads_per_frame` pages and the page table rows that changed;
+  a material samples one through `shaders/include/virtual_texture.hlsli`, a software page table every backend runs,
+  blending two levels as trilinear filtering does and falling back to the nearest resident ancestor;
+  a terrain draws one as its albedo, `terrain_component::set_virtual_albedo`, and `--stats-out` reports its residency),
   and tools-build texture hot reload.
   Every file loader also takes a `core::guid`, looked up in the `assets::asset_database` the engine installs (`set_database`), so a reference by GUID survives a rename;
   the path loaders stay.
@@ -400,7 +413,9 @@ so the components reach it through `scene::world()` rather than a global.
 - **`terrain/`** — heightmap terrains: the quadtree over a terrain's heightfield and the tiles a viewer picks from it, each the same grid of quads, finer near the viewer,
   with hysteresis so a tile at the threshold keeps its level (`terrain_lod.hpp`, device-free and unit-tested);
   the terrain material, four layers blended by a splat map's channels with holes cut out,
-  lit as the standard material through `shaders/include/material_graph.hlsli` and registered with the material library by the first terrain (`terrain_material.hpp`);
+  lit as the standard material through `shaders/include/material_graph.hlsli` and registered with the material library by the first terrain,
+  or, with its `VIRTUAL_ALBEDO` keyword, a virtual texture spread once across the terrain as its albedo,
+  its page table and atlas bound in the first two layers' slots (`terrain_material.hpp`);
   and `terrain_renderer`, which builds the picked tiles on the CPU (`assets::build_terrain_tile`) and draws each as a mesh proxy through the scene, depth pre-pass and shadow passes,
   and builds again only the tiles over a rectangle of samples an edit changed (`invalidate`) (`terrain_renderer.hpp`).
   A template that declares the environment's parameter and texture slots, as the terrain material and every material graph do,

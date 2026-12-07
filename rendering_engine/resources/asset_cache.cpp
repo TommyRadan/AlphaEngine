@@ -24,6 +24,8 @@
 #include <assets/image.hpp>
 #include <assets/lightmap_uv.hpp>
 #include <assets/mesh_optimize.hpp>
+#include <assets/texture_decode.hpp>
+#include <assets/virtual_texture.hpp>
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <core/os/directory_watcher.hpp>
@@ -283,6 +285,61 @@ namespace rendering_engine
         m_renderer = &renderer;
         m_mesh_arena = std::make_shared<mesh_arena>(device);
         m_streamer.init(device, m_io, m_streaming_settings);
+        m_virtual_textures.init(device, m_io, m_virtual_texturing_settings);
+    }
+
+    void asset_cache::set_virtual_texturing(const virtual_texturing_settings& settings)
+    {
+        m_virtual_texturing_settings = settings;
+    }
+
+    std::shared_ptr<virtual_texture> asset_cache::load_virtual_texture(const std::filesystem::path& path,
+                                                                       assets::color_space space)
+    {
+        if (!m_virtual_textures.enabled())
+        {
+            return nullptr;
+        }
+        const std::string label = core::os::path_to_utf8(path);
+        const std::filesystem::path file = readable_file(path);
+        if (file.extension() == ".vtex")
+        {
+            return m_virtual_textures.open_file(file, label);
+        }
+        std::uint32_t page_size = assets::default_virtual_page_size;
+        std::uint32_t border = assets::default_virtual_page_border;
+        if (m_database != nullptr)
+        {
+            if (const assets::asset_record* record =
+                    m_database->find(core::os::generic_path_to_utf8(path.lexically_normal())))
+            {
+                page_size = record->settings.value("page_size", page_size);
+                border = record->settings.value("page_border", border);
+            }
+        }
+        try
+        {
+            const assets::decoded_texture decoded = assets::decode_texture_file(file, space, {});
+            if (!decoded.has_levels())
+            {
+                return m_virtual_textures.create_from_image(decoded.image, space, page_size, border, label);
+            }
+            const std::size_t texels = std::size_t{decoded.width} * decoded.height;
+            if (decoded.format != assets::texel_format::rgba8 || decoded.levels.front().size() < texels * 4)
+            {
+                LOG_ERR("virtual texture '%s' is not an RGBA8 image", label.c_str());
+                return nullptr;
+            }
+            auto pixels = std::make_unique<assets::color[]>(texels);
+            std::memcpy(pixels.get(), decoded.levels.front().data(), texels * 4);
+            const assets::image base{decoded.width, decoded.height, pixels.release()};
+            return m_virtual_textures.create_from_image(base, space, page_size, border, label);
+        }
+        catch (const std::exception& e)
+        {
+            LOG_ERR("virtual texture '%s' could not be loaded: %s", label.c_str(), e.what());
+            return nullptr;
+        }
     }
 
     void asset_cache::set_streaming(const streaming_settings& settings)
@@ -306,6 +363,7 @@ namespace rendering_engine
 
         disable_hot_reload();
         m_streamer.quit();
+        m_virtual_textures.quit();
 
         // Jobs still running finish on their workers (they never touch the
         // device), then are dropped unresolved: a loading texture keeps the

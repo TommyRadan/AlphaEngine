@@ -296,6 +296,7 @@ namespace runtime
         platform::register_settings(registry, out.window);
         rendering_engine::register_settings(registry, out.graphics, out.camera, out.shadows);
         rendering_engine::register_streaming_settings(registry, out.streaming);
+        rendering_engine::register_virtual_texturing_settings(registry, out.virtual_texturing);
         core::register_settings(registry, out.input);
 #if ALPHA_WITH_AUDIO
         core::register_settings(registry, out.audio);

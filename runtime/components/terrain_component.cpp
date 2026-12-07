@@ -26,6 +26,7 @@
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
+#include <rendering_engine/resources/virtual_texture.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -152,6 +153,8 @@ runtime::terrain_component runtime::terrain_component::clone() const
     copy.m_layers = m_layers;
     copy.m_layer_textures = m_layer_textures;
     copy.m_layer_paths = m_layer_paths;
+    copy.m_virtual_albedo = m_virtual_albedo;
+    copy.m_virtual_albedo_path = m_virtual_albedo_path;
     return copy;
 }
 
@@ -487,6 +490,33 @@ bool runtime::terrain_component::set_layer_albedo(uint32_t layer,
     }
 }
 
+bool runtime::terrain_component::set_virtual_albedo(const std::string& path, rendering_engine::asset_cache* cache)
+{
+    if (path.empty())
+    {
+        m_virtual_albedo = nullptr;
+        m_virtual_albedo_path.clear();
+        m_virtual_albedo_dirty = true;
+        return true;
+    }
+    if (cache == nullptr)
+    {
+        LOG_WRN("runtime::terrain_component: no asset cache to load the virtual albedo '%s' with", path.c_str());
+        return false;
+    }
+    std::shared_ptr<rendering_engine::virtual_texture> texture =
+        cache->load_virtual_texture(core::os::utf8_path(path), assets::color_space::srgb);
+    if (texture == nullptr)
+    {
+        LOG_WRN("runtime::terrain_component: the virtual albedo '%s' could not be loaded", path.c_str());
+        return false;
+    }
+    m_virtual_albedo = std::move(texture);
+    m_virtual_albedo_path = path;
+    m_virtual_albedo_dirty = true;
+    return true;
+}
+
 const std::string& runtime::terrain_component::layer_albedo_path(uint32_t layer) const noexcept
 {
     return m_layer_paths[std::min(layer, rendering_engine::terrain_layer_count - 1u)];
@@ -560,6 +590,7 @@ void runtime::terrain_component::prepare(const engine_services& services)
         m_renderer.set_material(m_material.get());
         m_splat_dirty = true;
         m_layer_textures_dirty = true;
+        m_virtual_albedo_dirty = true;
         m_applied_layers.reset();
     }
 
@@ -632,9 +663,10 @@ void runtime::terrain_component::prepare(const engine_services& services)
         }
     }
 
-    if (m_layer_textures_dirty)
+    if (m_layer_textures_dirty || m_virtual_albedo_dirty)
     {
         m_layer_textures_dirty = false;
+        m_virtual_albedo_dirty = true;
         for (uint32_t layer = 0; layer < rendering_engine::terrain_layer_count; ++layer)
         {
             if (m_layer_textures[layer] != nullptr)
@@ -646,6 +678,19 @@ void runtime::terrain_component::prepare(const engine_services& services)
                 (void)m_material->clear_texture(names::layer_albedo[layer]);
             }
         }
+    }
+
+    if (m_virtual_albedo_dirty)
+    {
+        // Bound over the first two layers' slots, after the layers, which
+        // the loop above rebinds whenever this changes.
+        m_virtual_albedo_dirty = false;
+        const bool bound = m_virtual_albedo != nullptr && m_virtual_albedo->bind(*m_material,
+                                                                                 names::virtual_albedo_table,
+                                                                                 names::virtual_albedo_atlas,
+                                                                                 names::virtual_albedo_layout,
+                                                                                 names::virtual_albedo_pages);
+        (void)m_material->set_keyword(names::virtual_albedo_keyword, bound);
     }
 
     if (!m_applied_layers.has_value() || *m_applied_layers != m_layers || m_applied_size != size)

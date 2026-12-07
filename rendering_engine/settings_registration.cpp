@@ -17,6 +17,7 @@
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/post_settings.hpp>
 #include <rendering_engine/resources/streaming_settings.hpp>
+#include <rendering_engine/resources/virtual_texturing_settings.hpp>
 
 namespace rendering_engine
 {
@@ -546,6 +547,36 @@ namespace rendering_engine
                     s.max_shadowed_point_lights,
                     s.max_shadowed_area_lights,
                     s.area_penumbra ? "on" : "off");
+            });
+    }
+
+    void register_virtual_texturing_settings(core::settings_registry& registry, virtual_texturing_settings& settings)
+    {
+        using vt = virtual_texturing_settings;
+        core::typed_section<vt> section = core::add_typed_section(registry, "virtual_texturing", settings);
+        section.add_flag("enabled", &vt::enabled)
+            .with_env("ALPHAENGINE_VIRTUAL_TEXTURING")
+            .with_cli("--virtual-texturing")
+            .with_help("  --virtual-texturing <on|off>\n"
+                       "                           stream virtual textures' pages where they are seen\n");
+        section.add_count("atlas_pages", &vt::atlas_pages, 2, vt::max_atlas_pages)
+            .with_env("ALPHAENGINE_VIRTUAL_TEXTURE_PAGES")
+            .with_cli("--virtual-texture-pages")
+            .with_help("  --virtual-texture-pages <n>\n"
+                       "                           pages across the virtual textures' page atlas\n");
+        section.add_count("feedback_divisor", &vt::feedback_divisor, 1, vt::max_feedback_divisor);
+        section.add_count("uploads_per_frame", &vt::uploads_per_frame, 1, vt::max_uploads_per_frame);
+        section.add_count("max_pending_reads", &vt::max_pending_reads, 1, vt::max_max_pending_reads);
+        section.set_log_resolved(
+            [](const vt& s)
+            {
+                LOG_INF("Virtual texturing settings resolved: enabled=%s atlas_pages=%u feedback_divisor=%u "
+                        "uploads_per_frame=%u max_pending_reads=%u",
+                        core::on_off(s.enabled),
+                        s.atlas_pages,
+                        s.feedback_divisor,
+                        s.uploads_per_frame,
+                        s.max_pending_reads);
             });
     }
 

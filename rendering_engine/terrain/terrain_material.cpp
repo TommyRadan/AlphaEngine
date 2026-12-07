@@ -49,6 +49,12 @@ namespace rendering_engine
                                          core::math::vec4{0.9f, 0.9f, 0.9f, 0.9f}});
         descriptor.parameters.push_back(
             {std::string{names::terrain}, material_parameter_type::float4, core::math::vec4{1.0f, 0.0f, 0.0f, 0.0f}});
+        descriptor.parameters.push_back({std::string{names::virtual_albedo_layout},
+                                         material_parameter_type::float4,
+                                         core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f}});
+        descriptor.parameters.push_back({std::string{names::virtual_albedo_pages},
+                                         material_parameter_type::float4,
+                                         core::math::vec4{1.0f, 0.0f, 1.0f, 0.0f}});
 
         descriptor.textures.push_back({std::string{environment::irradiance}, gpu::texture_dimension::cube, {}});
         descriptor.textures.push_back({std::string{environment::prefiltered}, gpu::texture_dimension::cube, {}});
@@ -58,6 +64,7 @@ namespace rendering_engine
         {
             descriptor.textures.push_back({std::string{name}, gpu::texture_dimension::d2, {}});
         }
+        descriptor.keywords.push_back(std::string{names::virtual_albedo_keyword});
 
         descriptor.create_instance = [](const std::shared_ptr<material_template>& tmpl)
         { return std::make_unique<material>(tmpl); };
