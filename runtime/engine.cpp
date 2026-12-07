@@ -65,6 +65,7 @@
 #include <assets/navmesh_data.hpp>
 #include <runtime/ai/perception.hpp>
 #include <runtime/components/ragdoll_component.hpp>
+#include <runtime/debris_pool.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_settings.hpp>
 #include <runtime/physics/physics_world.hpp>
@@ -343,6 +344,7 @@ namespace runtime
         physics = std::make_unique<runtime::physics::world>();
         navigation = std::make_unique<runtime::navigation::world>();
         perception = std::make_unique<runtime::ai::perception_world>();
+        debris = std::make_unique<runtime::debris_pool>();
 #endif
 #if ALPHA_WITH_SCRIPTING
         scripts = std::make_unique<runtime::script_host>();
@@ -376,6 +378,7 @@ namespace runtime
         m_services.physics = physics.get();
         m_services.navigation = navigation.get();
         m_services.perception = perception.get();
+        m_services.debris = debris.get();
 #endif
 #if ALPHA_WITH_SCRIPTING
         m_services.scripts = scripts.get();
@@ -418,6 +421,7 @@ namespace runtime
         scripts.reset();
 #endif
 #if ALPHA_WITH_PHYSICS
+        debris.reset();
         perception.reset();
         navigation.reset();
         physics.reset();
@@ -608,6 +612,7 @@ namespace runtime
         // Jolt runs its jobs on the engine's worker pool rather than on
         // threads of its own.
         physics->init(events.get(), *jobs);
+        debris->init(events.get());
         {
             std::vector<std::string> problems;
             physics->set_layers(runtime::physics::resolve_collision_layers(settings->physics, &problems));
@@ -699,6 +704,7 @@ namespace runtime
 #endif
 #if ALPHA_WITH_PHYSICS
         // Every physics component has unregistered with its scene.
+        debris->quit();
         physics->quit();
 #endif
         if (m_capture != nullptr)
@@ -914,6 +920,15 @@ namespace runtime
             order::animation_step,
             game,
             [this](const frame_time& frame) { advance_animators(*scenes, jobs.get(), events.get(), frame.delta); });
+#if ALPHA_WITH_PHYSICS
+        // The destructible nodes the step's contacts broke go to pieces,
+        // and the pieces whose time is up go, on game time.
+        add(stage::post_physics,
+            "debris",
+            order::debris,
+            game,
+            [this](const frame_time& frame) { debris->update(static_cast<float>(frame.delta)); });
+#endif
         add(stage::post_physics,
             "deferred_commands",
             order::deferred_commands,

@@ -53,6 +53,7 @@ namespace runtime
     struct script_host;
     class world_streamer;
     class network_hub;
+    struct debris_pool;
 } // namespace runtime
 namespace runtime::physics
 {
@@ -122,6 +123,8 @@ namespace runtime
         navigation::world* navigation{nullptr};
         /** @brief What AI agents see and hear, and the noises gameplay makes (with the engine's physics). */
         ai::perception_world* perception{nullptr};
+        /** @brief The pieces of the broken destructible nodes (runtime/debris_pool.hpp; with the engine's physics). */
+        debris_pool* debris{nullptr};
         /** @brief The Lua state scripted behaviours run in. */
         script_host* scripts{nullptr};
         /** @brief The servers and clients the game opens on the network transport (runtime/networking.hpp). */

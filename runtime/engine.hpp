@@ -76,6 +76,7 @@ namespace rendering_engine
 namespace runtime
 {
     class frame_capture;
+    struct debris_pool;
     struct scene;
     struct scene_manager;
     struct tool;
@@ -310,6 +311,9 @@ namespace runtime
         std::unique_ptr<runtime::navigation::world> navigation;
         // What AI agents see and hear, and the noises gameplay makes.
         std::unique_ptr<runtime::ai::perception_world> perception;
+        // The pieces of the broken destructible nodes, within their lifetime
+        // and budget.
+        std::unique_ptr<runtime::debris_pool> debris;
 #endif
         // The Lua state scripted behaviours run in. Outlives the scenes, so
         // every scripted behaviour is gone before the state closes.

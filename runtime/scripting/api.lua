@@ -284,6 +284,8 @@ function node:character_controller() end
 function node:joint() end
 ---@return ragdoll?
 function node:ragdoll() end
+---@return destructible?
+function node:destructible() end
 ---@return audio_source?
 function node:audio_source() end
 --- The node's pawn component, which a player possesses (gameplay), or nil.
@@ -789,6 +791,22 @@ function ragdoll:set_velocity(velocity) end
 ---@param joint string
 ---@return vec3?
 function ragdoll:part_position(joint) end
+
+---@class destructible
+---@field break_impulse number newton seconds, the contact impulse that breaks it; 0 breaks only when asked
+---@field density number kilograms per cubic metre of its pieces
+---@field debris_lifetime number seconds of game time each piece lasts
+---@field burst_speed number metres per second the pieces fly out from the blow
+---@field broken boolean read only: it broke, or a break was asked for
+---@field pieces integer read only: how many pieces its fracture has
+local destructible = {}
+--- Breaks it at the next fixed step, as a blow of impulse at the world point; false when it cannot.
+---@param point vec3
+---@param impulse? vec3 newton seconds
+---@return boolean
+function destructible:break_at(point, impulse) end
+--- Makes it whole again; the pieces of its last break stay until their time is up.
+function destructible:restore() end
 
 ---@class audio_source
 ---@field playing boolean read only
@@ -1791,9 +1809,9 @@ function log.error(...) end
 ---@field on_fixed_update? fun(self: behaviour, dt: number)
 ---@field on_update? fun(self: behaviour, dt: number)
 ---@field on_destroy? fun(self: behaviour)
----@field on_collision_enter? fun(self: behaviour, other: node, point: vec3, normal: vec3)
----@field on_collision_stay? fun(self: behaviour, other: node, point: vec3, normal: vec3)
----@field on_collision_exit? fun(self: behaviour, other: node, point: vec3, normal: vec3)
+---@field on_collision_enter? fun(self: behaviour, other: node, point: vec3, normal: vec3, impulse: number)
+---@field on_collision_stay? fun(self: behaviour, other: node, point: vec3, normal: vec3, impulse: number)
+---@field on_collision_exit? fun(self: behaviour, other: node, point: vec3, normal: vec3, impulse: number)
 ---@field on_trigger_enter? fun(self: behaviour, other: node)
 ---@field on_trigger_exit? fun(self: behaviour, other: node)
 ---@field on_animation_state? fun(self: behaviour, layer: string, state: string, previous: string) the node's animator graph took a transition

@@ -205,6 +205,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         assets/physics_material_tests.cpp
         assets/ragdoll_tests.cpp
         runtime/character_controller_tests.cpp
+        runtime/destruction_tests.cpp
         runtime/joint_tests.cpp
         runtime/navigation_tests.cpp
         runtime/perception_tests.cpp

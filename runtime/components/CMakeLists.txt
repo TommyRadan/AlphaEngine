@@ -70,6 +70,8 @@ if(ALPHAENGINE_WITH_PHYSICS)
         character_controller_component.hpp
         collider_component.cpp
         collider_component.hpp
+        destructible_component.cpp
+        destructible_component.hpp
         joint_component.cpp
         joint_component.hpp
         nav_agent_component.cpp

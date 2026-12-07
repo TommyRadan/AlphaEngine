@@ -1253,6 +1253,9 @@ namespace runtime::physics
             math::vec3 point1{};
             math::vec3 point2{};
             math::vec3 normal{};
+            // For an added contact, the impulse the bodies met with (see
+            // collision_event::impulse); 0 otherwise.
+            float impulse{0.0f};
         };
 
         // Buffers the callbacks for the main thread. They arrive concurrently
@@ -1328,6 +1331,26 @@ namespace runtime::physics
             }
 
         private:
+            // The closing speed along the contact normal times the pair's
+            // reduced mass, a static or kinematic body counting as
+            // infinitely heavy: the impulse that stops the two meeting,
+            // read before the solver acts on it.
+            static float meeting_impulse(const JPH::Body& body1,
+                                         const JPH::Body& body2,
+                                         JPH::RVec3Arg point,
+                                         const JPH::ContactManifold& manifold)
+            {
+                const float inverse1 = body1.IsDynamic() ? body1.GetMotionProperties()->GetInverseMass() : 0.0f;
+                const float inverse2 = body2.IsDynamic() ? body2.GetMotionProperties()->GetInverseMass() : 0.0f;
+                if (!(inverse1 + inverse2 > 0.0f))
+                {
+                    return 0.0f;
+                }
+                const JPH::Vec3 relative = body1.GetPointVelocity(point) - body2.GetPointVelocity(point);
+                const float closing = relative.Dot(manifold.mWorldSpaceNormal);
+                return closing > 0.0f ? closing / (inverse1 + inverse2) : 0.0f;
+            }
+
             void
             record(raw_kind kind, const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold)
             {
@@ -1353,6 +1376,10 @@ namespace runtime::physics
                     const float scale = 1.0f / static_cast<float>(count);
                     contact.point1 = from_jolt_position(manifold.mBaseOffset + sum1 * scale);
                     contact.point2 = from_jolt_position(manifold.mBaseOffset + sum2 * scale);
+                    if (kind == raw_kind::added && !contact.trigger)
+                    {
+                        contact.impulse = meeting_impulse(body1, body2, manifold.mBaseOffset + sum1 * scale, manifold);
+                    }
                 }
                 const std::lock_guard<std::mutex> lock{m_mutex};
                 m_buffer.push_back(contact);
@@ -1382,6 +1409,8 @@ namespace runtime::physics
             math::vec3 point1{};
             math::vec3 point2{};
             math::vec3 normal{};
+            // The largest impulse of this step's added contacts.
+            float impulse{0.0f};
         };
 
         struct pending_event
@@ -1395,6 +1424,7 @@ namespace runtime::physics
             math::vec3 point1{};
             math::vec3 point2{};
             math::vec3 normal{};
+            float impulse{0.0f};
         };
 
         void add_segment(std::vector<math::vec3>& positions,
@@ -2750,6 +2780,7 @@ namespace runtime::physics
             event.point1 = pair.point1;
             event.point2 = pair.point2;
             event.normal = pair.normal;
+            event.impulse = phase == contact_phase::exit ? 0.0f : pair.impulse;
             pending.push_back(event);
         }
 
@@ -2786,6 +2817,7 @@ namespace runtime::physics
                 pair.point1 = contact.point1;
                 pair.point2 = contact.point2;
                 pair.normal = contact.normal;
+                pair.impulse = std::max(pair.impulse, contact.impulse);
                 if (!contact.trigger)
                 {
                     contact_points.push_back(contact.point1);
@@ -2828,6 +2860,7 @@ namespace runtime::physics
                     keep = false;
                 }
                 pair.touched = false;
+                pair.impulse = 0.0f;
                 it = keep ? std::next(it) : pairs.erase(it);
             }
 
@@ -2933,6 +2966,7 @@ namespace runtime::physics
                     event.other = second_node;
                     event.point = entry.point1;
                     event.normal = entry.normal;
+                    event.impulse = entry.impulse;
                     if (events != nullptr)
                     {
                         events->emit<collision_event>(event);

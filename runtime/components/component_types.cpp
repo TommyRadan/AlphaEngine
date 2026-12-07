@@ -82,6 +82,10 @@
  *   saved), the mode, whether a powered ragdoll's root is pinned, its
  *   motors' frequency, damping and largest torque, and the collision
  *   layer. A blend under way and the bodies' poses are not saved.
+ * - @c "destructible": the fracture asset as a VFS path (a
+ *   @c .fracture.json; one made in code has no path and is not saved), the
+ *   impulse that breaks it, its pieces' density, lifetime and burst speed.
+ *   Whether it broke is not saved: a broken node is a disabled one.
  * - @c "audio_source": the clip as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
  * - @c "behavior_tree": the tree as an asset reference (a @c .btree.json)
@@ -156,6 +160,7 @@
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/destructible_component.hpp>
 #include <runtime/components/game_mode_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/joint_component.hpp>
@@ -2283,6 +2288,47 @@ namespace
         ragdoll.field("layer", &ragdoll_component::layer, &ragdoll_component::set_layer);
     }
 
+    using runtime::destructible_component;
+
+    std::string fracture_reference(const std::shared_ptr<const runtime::fracture_asset>& fracture)
+    {
+        return fracture != nullptr ? fracture->path : std::string{};
+    }
+
+    std::optional<std::shared_ptr<const runtime::fracture_asset>>
+    load_fracture_reference(const std::string& reference, const runtime::engine_services* services)
+    {
+        if (reference.empty())
+        {
+            return std::shared_ptr<const runtime::fracture_asset>{};
+        }
+        std::shared_ptr<const runtime::fracture_asset> fracture = runtime::load_fracture(reference, services);
+        if (fracture == nullptr)
+        {
+            return std::nullopt;
+        }
+        return fracture;
+    }
+
+    void register_destructible(runtime::type_registry& registry)
+    {
+        auto destructible = registry.register_component<destructible_component>("destructible");
+        destructible
+            .field("fracture",
+                   &destructible_component::fracture,
+                   &destructible_component::set_fracture,
+                   fracture_reference,
+                   load_fracture_reference)
+            .asset("fracture");
+        destructible.field(
+            "break_impulse", &destructible_component::break_impulse, &destructible_component::set_break_impulse);
+        destructible.field("density", &destructible_component::density, &destructible_component::set_density);
+        destructible.field(
+            "debris_lifetime", &destructible_component::debris_lifetime, &destructible_component::set_debris_lifetime);
+        destructible.field(
+            "burst_speed", &destructible_component::burst_speed, &destructible_component::set_burst_speed);
+    }
+
 #endif
 
 #if ALPHA_WITH_AUDIO
@@ -2605,6 +2651,7 @@ void runtime::register_component_types(type_registry& registry)
     register_perception(registry);
     register_joint(registry);
     register_ragdoll(registry);
+    register_destructible(registry);
 #endif
 #if ALPHA_WITH_AUDIO
     register_audio(registry);
