@@ -287,6 +287,9 @@ namespace rendering_engine::gpu::backend::d3d12
         /** @brief The command signature of indexed draws whose arguments are @p stride bytes apart. */
         ID3D12CommandSignature* draw_indexed_signature(uint32_t stride);
 
+        /** @brief The command signature of mesh-task launches whose arguments are @p stride bytes apart. */
+        ID3D12CommandSignature* dispatch_mesh_signature(uint32_t stride);
+
         /**
          * @brief Records in @p states the state every resource @p group names
          *        enters for a dispatch of @p pipeline, which binds it at
@@ -478,6 +481,7 @@ namespace rendering_engine::gpu::backend::d3d12
         // kept until generate_mipmaps builds the chain from it on the CPU.
         std::unordered_map<uint64_t, std::vector<std::vector<std::byte>>> m_mip_sources;
         std::unordered_map<uint32_t, com_ptr<ID3D12CommandSignature>> m_draw_signatures;
+        std::unordered_map<uint32_t, com_ptr<ID3D12CommandSignature>> m_mesh_signatures;
         d3d12_pipeline_cache m_pipeline_cache;
         // Held by what a parallel pass's secondaries reach from their
         // workers and may change: a pipeline's variants, a host-visible

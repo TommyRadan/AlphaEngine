@@ -19,7 +19,9 @@
  * so the input layout names the vertex attributes @c LOC by location: the
  * attributes of the pipeline's vertex buffer layouts at the locations the
  * vertex stage's input signature declares (vertex_input.hpp), each buffer
- * keeping its stride.
+ * keeping its stride. A mesh pipeline's state is created from a pipeline
+ * state stream of its task, mesh and pixel stages and the same
+ * fixed-function state, with no input layout (d3d12_pipeline_cache.hpp).
  */
 
 #define LOG_CATEGORY "gpu"
@@ -292,40 +294,69 @@ namespace rendering_engine::gpu::backend::d3d12
 
     pipeline d3d12_device::create_pipeline(const pipeline_descriptor& descriptor)
     {
-        if (is_mesh_pipeline(descriptor) || descriptor.task_shader.valid())
+        if (const std::string problems = mesh_pipeline_problems(descriptor); !problems.empty())
         {
-            // The device reports no mesh shaders (device_features::mesh_shader).
-            LOG_ERR("d3d12: create_pipeline: mesh pipelines are not supported");
+            LOG_ERR("d3d12: create_pipeline: %s", problems.c_str());
+            return {};
+        }
+        const bool mesh = is_mesh_pipeline(descriptor);
+        if (mesh && !m_features.mesh_shader)
+        {
+            LOG_ERR("d3d12: create_pipeline: the device has no mesh shaders (device_features::mesh_shader)");
             return {};
         }
         d3d12_pipeline record{};
         record.compute = false;
+        record.mesh = mesh;
         record.graphics = descriptor;
         record.topology = d3d12_topology(descriptor.topology, descriptor.patch_control_points);
         for (size_t slot = 0; slot < descriptor.vertex_buffers.size() && slot < record.vertex_strides.size(); ++slot)
         {
             record.vertex_strides[slot] = descriptor.vertex_buffers[slot].stride;
         }
+        // The vertex, fragment, geometry and tessellation stages, then the
+        // task and mesh stages.
         const d3d12_shader_module* stages[] = {
             m_shader_modules.lookup(descriptor.vertex_shader.id),
             m_shader_modules.lookup(descriptor.fragment_shader.id),
             m_shader_modules.lookup(descriptor.geometry_shader.id),
             m_shader_modules.lookup(descriptor.tessellation_control_shader.id),
             m_shader_modules.lookup(descriptor.tessellation_evaluation_shader.id),
+            m_shader_modules.lookup(descriptor.task_shader.id),
+            m_shader_modules.lookup(descriptor.mesh_shader.id),
         };
-        if (stages[0] == nullptr || stages[0]->dxil.empty())
+        if (mesh)
         {
-            LOG_ERR("d3d12: create_pipeline: the vertex stage has no DXIL");
-            return {};
+            const d3d12_shader_module* task = stages[5];
+            const d3d12_shader_module* mesh_stage = stages[6];
+            if (mesh_stage == nullptr || mesh_stage->stage != shader_stage::mesh || mesh_stage->dxil.empty())
+            {
+                LOG_ERR("d3d12: create_pipeline: the mesh stage has no DXIL");
+                return {};
+            }
+            if (descriptor.task_shader.valid() &&
+                (task == nullptr || task->stage != shader_stage::task || task->dxil.empty()))
+            {
+                LOG_ERR("d3d12: create_pipeline: the task stage has no DXIL");
+                return {};
+            }
         }
-        if (const vertex_input_selection input = vertex_input_of(descriptor, stages[0]); !input.problems.empty())
+        else
         {
-            LOG_ERR("d3d12: create_pipeline: the vertex buffer layouts do not match the vertex shader; the pipeline "
-                    "is not created:\n%s",
-                    input.problems.c_str());
-            return {};
+            if (stages[0] == nullptr || stages[0]->dxil.empty())
+            {
+                LOG_ERR("d3d12: create_pipeline: the vertex stage has no DXIL");
+                return {};
+            }
+            if (const vertex_input_selection input = vertex_input_of(descriptor, stages[0]); !input.problems.empty())
+            {
+                LOG_ERR("d3d12: create_pipeline: the vertex buffer layouts do not match the vertex shader; the "
+                        "pipeline is not created:\n%s",
+                        input.problems.c_str());
+                return {};
+            }
+            record.instance_index = stages[0]->instance_index;
         }
-        record.instance_index = stages[0]->instance_index;
         for (const d3d12_shader_module* stage : stages)
         {
             if (stage == nullptr)
@@ -423,8 +454,10 @@ namespace rendering_engine::gpu::backend::d3d12
         desc.DS = bytecode(m_shader_modules.lookup(descriptor.tessellation_evaluation_shader.id));
 
         // Read from the module as it is now, so a reloaded vertex stage that
-        // reads an attribute the layouts lack compiles no state.
-        const vertex_input_selection input = vertex_input_of(descriptor, vertex);
+        // reads an attribute the layouts lack compiles no state. A mesh
+        // pipeline reads no vertex input.
+        const vertex_input_selection input =
+            record.mesh ? vertex_input_selection{} : vertex_input_of(descriptor, vertex);
         if (!input.problems.empty())
         {
             LOG_ERR("d3d12: the vertex buffer layouts do not match the vertex shader; the pipeline state is not "
@@ -517,6 +550,20 @@ namespace rendering_engine::gpu::backend::d3d12
         }
         desc.SampleDesc.Count = std::max(formats.sample_count, 1u);
 
+        if (record.mesh)
+        {
+            com_ptr<ID3D12PipelineState> state =
+                m_pipeline_cache.mesh(desc,
+                                      bytecode(m_shader_modules.lookup(descriptor.task_shader.id)),
+                                      bytecode(m_shader_modules.lookup(descriptor.mesh_shader.id)),
+                                      record.root->digest);
+            if (!state)
+            {
+                LOG_ERR("d3d12: CreatePipelineState failed for a mesh pipeline");
+                m_messages.drain();
+            }
+            return state;
+        }
         com_ptr<ID3D12PipelineState> state = m_pipeline_cache.graphics(desc, record.root->digest);
         if (!state)
         {

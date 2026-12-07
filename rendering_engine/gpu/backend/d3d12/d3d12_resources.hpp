@@ -256,6 +256,10 @@ namespace rendering_engine::gpu::backend::d3d12
         D3D12_PRIMITIVE_TOPOLOGY topology{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
         std::array<uint32_t, 16> vertex_strides{};
         bool instance_index{false};
+        // A mesh pipeline: its variants are created from a pipeline state
+        // stream of its task, mesh and pixel stages, and it is drawn with
+        // DispatchMesh.
+        bool mesh{false};
         // Per group, whether each storage buffer binding is written (an
         // unordered-access view) rather than only read.
         std::array<std::unordered_map<uint32_t, bool>, max_bind_groups> buffer_written{};
