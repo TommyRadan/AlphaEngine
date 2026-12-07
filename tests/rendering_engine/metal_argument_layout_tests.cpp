@@ -107,3 +107,50 @@ TEST_CASE("metal argument layout: a texture without its own sampler takes one me
     CHECK_FALSE(layout->slots[2].has_sampler);
     CHECK(layout->slots[2].member == 3);
 }
+
+TEST_CASE("metal argument layout: an acceleration structure takes one member and no sampler")
+{
+    gpu::bind_group_layout_descriptor descriptor{};
+    gpu::bind_group_layout_entry results{};
+    results.binding = 0;
+    results.kind = gpu::binding_kind::storage_buffer;
+    gpu::bind_group_layout_entry structure{};
+    structure.binding = 1;
+    structure.kind = gpu::binding_kind::acceleration_structure;
+    descriptor.entries = {structure, results};
+    std::string error;
+    const std::optional<metal::argument_layout> layout = metal::make_argument_layout(descriptor, error);
+    REQUIRE(layout.has_value());
+    REQUIRE(layout->slots.size() == 2);
+    CHECK(layout->slots[1].kind == gpu::binding_kind::acceleration_structure);
+    CHECK(layout->slots[1].member == 1);
+    CHECK_FALSE(layout->slots[1].has_sampler);
+    CHECK(layout->member_count == 2);
+}
+
+TEST_CASE("metal argument layout: an acceleration structure member read through a pointer is held directly")
+{
+    // What SPIRV-Cross 1.3.296 emits for a structure in an argument buffer.
+    const std::string pointer_form = "struct spvDescriptorSetBuffer0\n"
+                                     "{\n"
+                                     "    device type_RWStructuredBuffer_uint* hits [[id(0)]];\n"
+                                     "    constant raytracing::acceleration_structure<raytracing::instancing>* scene "
+                                     "[[id(1)]];\n"
+                                     "};\n"
+                                     "    q.reset(r, (*spvDescriptorSet0.scene), 255u, p);\n"
+                                     "    q.reset(r, (*spvDescriptorSet0.scene_two), 255u, p);\n";
+    // What newer releases emit, and what a bind group writes: the
+    // structure itself, read directly.
+    const std::string direct_form = "struct spvDescriptorSetBuffer0\n"
+                                    "{\n"
+                                    "    device type_RWStructuredBuffer_uint* hits [[id(0)]];\n"
+                                    "    raytracing::acceleration_structure<raytracing::instancing> scene [[id(1)]];\n"
+                                    "};\n"
+                                    "    q.reset(r, spvDescriptorSet0.scene, 255u, p);\n"
+                                    "    q.reset(r, (*spvDescriptorSet0.scene_two), 255u, p);\n";
+    CHECK(metal::inline_acceleration_structure_members(pointer_form) == direct_form);
+    // The direct form, and source with no structure, stay as they are.
+    CHECK(metal::inline_acceleration_structure_members(direct_form) == direct_form);
+    const std::string plain = "struct spvDescriptorSetBuffer0 { device float* data [[id(0)]]; };\n";
+    CHECK(metal::inline_acceleration_structure_members(plain) == plain);
+}

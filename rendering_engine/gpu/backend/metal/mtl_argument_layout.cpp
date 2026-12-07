@@ -4,6 +4,9 @@
 #include <rendering_engine/gpu/backend/metal/mtl_argument_layout.hpp>
 
 #include <algorithm>
+#include <regex>
+#include <string>
+#include <vector>
 
 namespace rendering_engine::gpu::backend::metal
 {
@@ -52,5 +55,33 @@ namespace rendering_engine::gpu::backend::metal
             layout.slots.push_back(slot);
         }
         return layout;
+    }
+
+    std::string inline_acceleration_structure_members(std::string msl)
+    {
+        // "constant raytracing::acceleration_structure<...>* name [[id(n)]];"
+        static const std::regex member{
+            R"((?:constant|device|const device) (raytracing::(?:acceleration_structure<[^>]*>|instance_acceleration_structure))\* (\w+) \[\[id\((\d+)\)\]\];)"};
+        std::vector<std::string> names;
+        for (std::sregex_iterator it{msl.begin(), msl.end(), member}, end; it != end; ++it)
+        {
+            names.push_back((*it)[2].str());
+        }
+        if (names.empty())
+        {
+            return msl;
+        }
+        msl = std::regex_replace(msl, member, "$1 $2 [[id($3)]];");
+        for (const std::string& name : names)
+        {
+            // "(*spvDescriptorSet0.name)" reads the structure through the pointer.
+            std::string pattern = R"(\(\*(spvDescriptorSet\d+)\.)";
+            pattern += name;
+            pattern += R"(\))";
+            std::string replacement = "$1.";
+            replacement += name;
+            msl = std::regex_replace(msl, std::regex{pattern}, replacement);
+        }
+        return msl;
     }
 } // namespace rendering_engine::gpu::backend::metal

@@ -314,8 +314,23 @@ namespace rendering_engine::gpu::backend::metal
                 record.resources.push_back({view, slot.access != storage_access::read_only, slot.stages});
                 break;
             }
-            case binding_kind::sampler:
             case binding_kind::acceleration_structure:
+            {
+                const mtl_acceleration_structure* structure =
+                    value != nullptr ? m_acceleration_structures.lookup(value->acceleration_structure_value.id)
+                                     : nullptr;
+                if (structure == nullptr || structure->structure == nullptr)
+                {
+                    LOG_ERR("metal: bind group slot %u names no live acceleration structure", slot.binding);
+                    ok = false;
+                    break;
+                }
+                write_member(arguments, slot.member, resource_id(structure->structure->gpuResourceID()));
+                // Made resident, with the structures it names, when bound.
+                record.acceleration_structures.emplace_back(value->acceleration_structure_value.id, slot.stages);
+                break;
+            }
+            case binding_kind::sampler:
                 break;
             }
         }
