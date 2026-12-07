@@ -127,7 +127,7 @@ The root `CMakeLists.txt` states these rules as the modules' links. A module's p
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request to `master`:
+`.github/workflows/ci.yml` runs on every push and pull request to `master`, and on demand (`workflow_dispatch`) on any branch, where a push to `master` does not cancel it:
 
 - **`format`** (Ubuntu) — clang-format 18 `--dry-run -Werror` over `core/`, `platform/`, `runtime/`, `assets/`, `rendering_engine/`, `app/`, `tests/`, plus the SPDX-header check over those directories and `shaders/`, `cmake/`, `scripts/`, `CMakeLists.txt` and `.github/workflows/`.
 - **`tidy`** (Ubuntu, Clang 18 + libc++) — configures the tree for `compile_commands.json`, then runs `run-clang-tidy` (the checks `.clang-tidy` enables, every finding an error) over `core/`, `platform/`, `runtime/`, `assets/`, `rendering_engine/`, `app/`, `tests/`.
