@@ -49,6 +49,8 @@ target_sources(alpha_render PRIVATE
     spot_light.hpp
     subsurface.cpp
     subsurface.hpp
+    traced_lights.cpp
+    traced_lights.hpp
     tube_light.cpp
     tube_light.hpp
 )

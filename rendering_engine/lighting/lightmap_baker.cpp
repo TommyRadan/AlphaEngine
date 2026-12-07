@@ -20,6 +20,7 @@
 #include <core/math/math.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/lighting/traced_lights.hpp>
 
 namespace rendering_engine
 {
@@ -73,20 +74,6 @@ namespace rendering_engine
             std::array<float, 4> normal{};
         };
 
-        struct gpu_light
-        {
-            std::array<float, 4> color{};
-            std::array<float, 4> position_range{};
-            std::array<float, 4> direction_outer{};
-            std::array<float, 4> attenuation_inner{};
-            // The kind of light, an integer (never float bits a compiler
-            // could flush as a denormal).
-            uint32_t type{0};
-            std::array<uint32_t, 3> pad{};
-        };
-        static_assert(sizeof(gpu_light) == 80, "a light mirrors the kernel's std430 record");
-        static_assert(offsetof(gpu_light, type) == 64, "a light's type follows its four vectors");
-
         constexpr uint32_t workgroup_size = 64;
         // The width of the resolve's output texture; its height follows.
         constexpr uint32_t output_width = 1024;
@@ -103,29 +90,6 @@ namespace rendering_engine
         std::array<float, 4> four(const math::vec3& v, float w = 0.0f)
         {
             return {v.x, v.y, v.z, w};
-        }
-
-        uint32_t light_type_code(light_type type)
-        {
-            switch (type)
-            {
-            case light_type::directional:
-                return 1;
-            case light_type::point:
-                return 2;
-            case light_type::spot:
-                return 3;
-            case light_type::rect:
-                return 4;
-            case light_type::disc:
-                return 5;
-            case light_type::tube:
-                return 6;
-            case light_type::ambient:
-                // The ambient term is not a traced light.
-                break;
-            }
-            return 0;
         }
 
         gpu::bind_group_layout_entry compute_entry(uint32_t binding, gpu::binding_kind kind)
@@ -436,61 +400,8 @@ namespace rendering_engine
         {
             gpu_texels.push_back(gpu_texel{four(texel.position), four(texel.normal)});
         }
-        std::vector<gpu_light> gpu_lights;
-        for (const light_proxy& light : lights)
-        {
-            const uint32_t code = light_type_code(light.type);
-            if (code == 0)
-            {
-                continue;
-            }
-            // A directional, spot or area light needs a direction; one
-            // without would light everything with NaN.
-            const float reach = math::length(light.direction);
-            if (code != 2 && !(reach > 1e-8f))
-            {
-                continue;
-            }
-            gpu_light out;
-            out.color = four(light.color * light.intensity);
-            out.type = code;
-            out.position_range = four(light.position, light.range);
-            if (code >= 4)
-            {
-                // The surface's axes, as the lit materials' packing has
-                // them (packed_lights.cpp): a rect's half extents or a
-                // disc's radius axes, emitting along their cross product,
-                // which is the light's direction; a tube's half axis and
-                // its radius.
-                const math::vec3 forward = light.direction / reach;
-                const math::vec3 across = math::normalize(light.tangent);
-                const math::vec3 up = math::cross(forward, across);
-                const float two_sided = light.two_sided ? 1.0f : 0.0f;
-                if (light.type == light_type::rect)
-                {
-                    out.direction_outer = four(across * (0.5f * light.width), two_sided);
-                    out.attenuation_inner = four(up * (0.5f * light.height));
-                }
-                else if (light.type == light_type::disc)
-                {
-                    out.direction_outer = four(across * light.radius, two_sided);
-                    out.attenuation_inner = four(up * light.radius);
-                }
-                else
-                {
-                    out.direction_outer = four(across * (0.5f * light.length));
-                    out.attenuation_inner = {light.radius, 0.0f, 0.0f, 0.0f};
-                }
-                gpu_lights.push_back(out);
-                continue;
-            }
-            out.direction_outer = four(math::normalize(light.direction), std::cos(light.outer_angle));
-            out.attenuation_inner = {light.constant_attenuation,
-                                     light.linear_attenuation,
-                                     light.quadratic_attenuation,
-                                     std::cos(light.inner_angle)};
-            gpu_lights.push_back(out);
-        }
+        std::vector<traced_light> gpu_lights;
+        pack_traced_lights(lights, gpu_lights);
 
         // What the device can hold, checked before anything is made: the
         // output's rows and each storage buffer's range.
