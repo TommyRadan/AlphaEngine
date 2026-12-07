@@ -37,6 +37,13 @@
  *   layer's albedo as an asset reference and its tint, the layers' scales
  *   and roughness, the distance its tiles split at and the shadow flag.
  *   The terrain is placed by its node.
+ * - @c "scatter": the placement rule (assets/scatter.hpp: the spacing,
+ *   jitter, density, layer weights, height and slope limits in metres and
+ *   degrees, scale range, random yaw, alignment to the normal, sink and
+ *   seed), the most copies drawn, the mesh as an asset reference, the
+ *   material as a @c "standard" description (drawn instanced), the mask and
+ *   the baked placements as asset references. The copies are placed by the
+ *   terrain's node.
  * - @c "renderable" and @c "ui_element": registered so they have names,
  *   but what they hold (a mesh source or a UI element built in code) has
  *   no data form yet, so a populated one is saved as a placeholder and left
@@ -173,6 +180,7 @@
 #if ALPHA_WITH_NETWORKING
 #include <runtime/replication/replicated_component.hpp>
 #endif
+#include <runtime/components/scatter_component.hpp>
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -1589,6 +1597,110 @@ namespace
             .field("casts_shadow", &component::casts_shadow);
     }
 
+    // The material a scatter's copies draw with: the standard material the
+    // description @p value describes, drawn instanced.
+    std::optional<std::shared_ptr<rendering_engine::material>>
+    resolve_scatter_material(const runtime::object_value& value, const runtime::engine_services* services)
+    {
+        if (value.empty())
+        {
+            return std::shared_ptr<rendering_engine::material>{};
+        }
+        if (value.type != "standard")
+        {
+            LOG_WRN("runtime::scatter_component: the copies draw with a 'standard' material, not a '%s' one",
+                    value.type.c_str());
+            return std::nullopt;
+        }
+        if (services == nullptr || services->renderer == nullptr)
+        {
+            LOG_WRN("runtime::scatter_component: no renderer to build its material with");
+            return std::nullopt;
+        }
+        standard_material_description description;
+        if (!material_type("standard")->apply(&description, value, services))
+        {
+            return std::nullopt;
+        }
+        description.instanced = true;
+        std::shared_ptr<rendering_engine::material> material =
+            runtime::acquire_standard_material(*services->renderer, description, services->assets);
+        if (material == nullptr)
+        {
+            return std::nullopt;
+        }
+        return material;
+    }
+
+    void register_scatter(runtime::type_registry& registry)
+    {
+        using component = runtime::scatter_component;
+        using rule = assets::scatter_rule;
+        const auto rule_field = [](float rule::*member)
+        {
+            return std::pair{[member](const component& c) { return c.rule.*member; },
+                             [member](component& c, float value) { c.rule.*member = value; }};
+        };
+        auto scatter = registry.register_component<component>("scatter");
+        const auto add_float = [&](const char* name, float rule::*member)
+        {
+            auto [get, set] = rule_field(member);
+            scatter.field(name, get, set);
+        };
+        add_float("spacing", &rule::spacing);
+        add_float("jitter", &rule::jitter);
+        add_float("density", &rule::density);
+        scatter.field(
+            "layer_weights",
+            [](const component& c) { return c.rule.layer_weights; },
+            [](component& c, const math::vec4& value) { c.rule.layer_weights = value; });
+        add_float("min_height", &rule::min_height);
+        add_float("max_height", &rule::max_height);
+        add_float("min_slope", &rule::min_slope);
+        add_float("max_slope", &rule::max_slope);
+        add_float("min_scale", &rule::min_scale);
+        add_float("max_scale", &rule::max_scale);
+        scatter.field(
+            "random_yaw",
+            [](const component& c) { return c.rule.random_yaw; },
+            [](component& c, bool value) { c.rule.random_yaw = value; });
+        add_float("align_to_normal", &rule::align_to_normal);
+        add_float("sink", &rule::sink);
+        scatter
+            .field(
+                "seed",
+                [](const component& c) { return c.rule.seed; },
+                [](component& c, uint32_t value) { c.rule.seed = value; })
+            .field("max_instances", &component::max_instances)
+            .field(
+                "mesh",
+                [](const component& c) { return c.mesh(); },
+                [](component& c, std::shared_ptr<rendering_engine::mesh_asset> mesh) { c.set_mesh(std::move(mesh)); },
+                mesh_reference_of,
+                resolve_mesh)
+            .asset("mesh")
+            .field(
+                "material",
+                [](const component& c) { return c.material(); },
+                [](component& c, std::shared_ptr<rendering_engine::material> material)
+                { c.set_material(std::move(material)); },
+                [](const std::shared_ptr<rendering_engine::material>& material)
+                { return describe_material(material.get()); },
+                resolve_scatter_material)
+            .field(
+                "mask",
+                [](const component& c) { return c.mask_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_mask(reference, services); })
+            .asset("scatter_mask")
+            .field(
+                "baked",
+                [](const component& c) { return c.baked_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_baked(reference, services); })
+            .asset("scatter");
+    }
+
     // A behaviour tree field's value: the tree and the asset reference a
     // scene file saves for it.
     struct behavior_tree_asset
@@ -2479,6 +2591,7 @@ void runtime::register_component_types(type_registry& registry)
     register_decal(registry);
     register_terrain(registry);
     register_particles(registry);
+    register_scatter(registry);
     register_mesh(registry);
     register_behavior_tree(registry);
     register_sequence_player(registry);

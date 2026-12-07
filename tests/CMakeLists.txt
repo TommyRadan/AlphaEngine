@@ -49,6 +49,7 @@ target_sources(alpha_tests PRIVATE
     assets/png_encode_tests.cpp
     assets/reflection_capture_tests.cpp
     assets/skin_bounds_tests.cpp
+    assets/scatter_tests.cpp
     assets/terrain_edit_tests.cpp
     assets/terrain_tests.cpp
     assets/texture_decode_tests.cpp
@@ -176,6 +177,7 @@ target_sources(alpha_tests PRIVATE
     runtime/scene_tests.cpp
     runtime/scheduler_tests.cpp
     runtime/standard_material_description_tests.cpp
+    runtime/scatter_component_tests.cpp
     runtime/terrain_component_tests.cpp
     runtime/tool_tests.cpp
     runtime/transform_hierarchy_tests.cpp

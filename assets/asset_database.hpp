@@ -138,9 +138,12 @@ namespace assets
      * assets/navmesh_data.hpp), @c reflection_capture (.probe.ktx2, a
      * reflection probe's baked capture, assets/reflection_capture.hpp),
      * @c lightmap (.lightmap.ktx2, a baked lightmap, assets/lightmap.hpp),
-     * @c heightmap (.heightmap.png .r16, a terrain's heightmap) and
-     * @c splatmap (.splatmap.png, a terrain's splat map, assets/terrain.hpp);
-     * no @c texture claims any of the last four.
+     * @c heightmap (.heightmap.png .r16, a terrain's heightmap),
+     * @c splatmap (.splatmap.png, a terrain's splat map, assets/terrain.hpp),
+     * @c scatter_mask (.mask.png, a placement rule's mask) and @c scatter
+     * (.scatter, baked placements, assets/scatter.hpp); no @c texture
+     * claims any of the reflection capture, lightmap, heightmap, splat map
+     * or mask.
      */
     ALPHA_API std::string importer_for(std::string_view file_name);
 

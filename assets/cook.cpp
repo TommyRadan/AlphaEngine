@@ -42,6 +42,7 @@
 #include <assets/mesh_optimize.hpp>
 #include <assets/particle_effect.hpp>
 #include <assets/reflection_capture.hpp>
+#include <assets/scatter.hpp>
 #include <assets/sequence.hpp>
 #include <assets/string_table.hpp>
 #include <assets/terrain.hpp>
@@ -358,7 +359,8 @@ namespace assets
                 }
                 return true;
             }
-            if (importer == "heightmap" || importer == "splatmap")
+            if (importer == "heightmap" || importer == "splatmap" || importer == "scatter_mask" ||
+                importer == "scatter")
             {
                 // Shipped as they are: a terrain reads them through the
                 // VFS at the same path, cooked or not.
@@ -374,7 +376,7 @@ namespace assets
                     LOG_ERR("cook: %s is not a heightmap: %s", label.c_str(), error.c_str());
                     return false;
                 }
-                if (importer == "splatmap")
+                if (importer == "splatmap" || importer == "scatter_mask")
                 {
                     try
                     {
@@ -382,9 +384,16 @@ namespace assets
                     }
                     catch (const std::exception&)
                     {
-                        LOG_ERR("cook: %s is not a splat map", label.c_str());
+                        LOG_ERR("cook: %s is not a %s",
+                                label.c_str(),
+                                importer == "splatmap" ? "splat map" : "placement mask");
                         return false;
                     }
+                }
+                if (importer == "scatter" && !decode_scatter_placements(bytes, error).has_value())
+                {
+                    LOG_ERR("cook: %s is not a set of baked placements: %s", label.c_str(), error.c_str());
+                    return false;
                 }
                 return true;
             }

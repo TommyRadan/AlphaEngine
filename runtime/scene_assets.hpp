@@ -155,6 +155,10 @@ namespace runtime
         float anisotropy_rotation{0.0f};
         bool tangents{true};
         bool skinned{false};
+        // Whether the material draws an instanced mesh, each instance placed
+        // by its own record (rendering_engine::standard_material::set_instanced);
+        // set by the code that draws one, never read from a scene file.
+        bool instanced{false};
         std::string albedo_map;
         std::string normal_map;
         std::string metalness_map;

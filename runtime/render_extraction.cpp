@@ -13,6 +13,7 @@
 #include <runtime/components/particle_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
+#include <runtime/components/scatter_component.hpp>
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/node.hpp>
@@ -39,6 +40,8 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         target.each<mesh_component>([](node& owner, mesh_component& mesh) { mesh.extract(owner); });
         // After the cameras, whose eye picks the terrain's tiles.
         target.each<terrain_component>([](node& owner, terrain_component& terrain) { terrain.extract(owner); });
+        // After the terrains, whose edits the copies follow in the same frame.
+        target.each<scatter_component>([](node& owner, scatter_component& scatter) { scatter.extract(owner); });
         target.each<renderable_component>([](node& owner, renderable_component& drawn) { drawn.extract(owner); });
         target.each<ui_element_component>([](node& owner, ui_element_component& ui) { ui.extract(owner); });
     }
