@@ -75,6 +75,7 @@ target_sources(alpha_tests PRIVATE
     taa_resolve_math_tests.cpp
     temporal_upscaler_tests.cpp
     terrain_tests.cpp
+    terrain_virtual_texture_tests.cpp
     texture_residency_tests.cpp
     transient_aliasing_tests.cpp
     ui_clip_tests.cpp

@@ -232,6 +232,19 @@ namespace runtime
         /** @brief How near, in tile sides, a tile comes to the camera before it splits (@c terrain_draw_settings). */
         float lod_distance{1.0f};
 
+        /**
+         * @brief When above 0 and no @ref set_virtual_albedo texture is set,
+         *        the texels per metre of a virtual albedo composited from the
+         *        layers: their albedos, tints, scales and the splat map's
+         *        weights baked a page at a time on the job pool, as the
+         *        terrain is seen (rendering_engine/terrain/terrain_virtual_texture.hpp),
+         *        drawn in place of the per-pixel blend. It is composited again
+         *        when the splat map is set, a layer's albedo, tint or scale
+         *        changes, or the size or this density does; a brush's strokes
+         *        reach it with the next of those. 0 blends per pixel.
+         */
+        float virtual_texels_per_metre{0.0f};
+
         /** @brief Whether the terrain casts shadows. */
         bool casts_shadow{true};
 
@@ -372,13 +385,32 @@ namespace runtime
         assets::image m_splat;
         std::string m_splat_reference;
         bool m_has_holes{false};
+        bool m_virtual_albedo_dirty{true};
+        // Whether m_composed_from holds what the virtual albedo was composited from.
+        bool m_composed{false};
         terrain_layers m_layers{};
         std::array<std::shared_ptr<rendering_engine::texture_asset>, rendering_engine::terrain_layer_count>
             m_layer_textures{};
         std::array<std::string, rendering_engine::terrain_layer_count> m_layer_paths{};
         std::shared_ptr<rendering_engine::virtual_texture> m_virtual_albedo;
         std::string m_virtual_albedo_path;
-        bool m_virtual_albedo_dirty{true};
+        // The virtual albedo composited from the layers, and what it was
+        // composited from.
+        std::shared_ptr<rendering_engine::virtual_texture> m_composed_albedo;
+        struct composed_inputs
+        {
+            uint64_t maps_revision{0};
+            std::array<std::string, rendering_engine::terrain_layer_count> paths{};
+            terrain_layers layers{};
+            float size{0.0f};
+            float density{0.0f};
+
+            friend bool operator==(const composed_inputs&, const composed_inputs&) = default;
+        };
+        composed_inputs m_composed_from;
+        // Composites the layers into m_composed_albedo when what it is made
+        // from changed; true when the texture bound to the material changed.
+        bool refresh_composed_albedo(const engine_services& services);
 
         // The world the tiles live in (the owning scene's), and the tiles.
         rendering_engine::render_world* m_world{nullptr};

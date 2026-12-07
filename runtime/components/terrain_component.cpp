@@ -27,6 +27,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/resources/virtual_texture.hpp>
+#include <rendering_engine/terrain/terrain_virtual_texture.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -517,6 +518,58 @@ bool runtime::terrain_component::set_virtual_albedo(const std::string& path, ren
     return true;
 }
 
+bool runtime::terrain_component::refresh_composed_albedo(const engine_services& services)
+{
+    if (m_virtual_albedo != nullptr || virtual_texels_per_metre <= 0.0f || services.assets == nullptr)
+    {
+        const bool had = m_composed_albedo != nullptr;
+        m_composed_albedo = nullptr;
+        m_composed = false;
+        return had;
+    }
+    const composed_inputs inputs{m_maps_revision, m_layer_paths, m_layers, size, virtual_texels_per_metre};
+    if (m_composed && m_composed_from == inputs)
+    {
+        return false;
+    }
+    m_composed_from = inputs;
+    m_composed = true;
+    const bool had = m_composed_albedo != nullptr;
+    m_composed_albedo = nullptr;
+
+    rendering_engine::asset_cache& cache = *services.assets;
+    const std::optional<assets::virtual_texture_layout> layout = rendering_engine::terrain_virtual_layout(
+        size, virtual_texels_per_metre, assets::default_virtual_page_size, assets::default_virtual_page_border);
+    if (!layout.has_value())
+    {
+        LOG_WRN("runtime::terrain_component: %.0f texels per metre across %.0f m is no virtual albedo it can make",
+                static_cast<double>(virtual_texels_per_metre),
+                static_cast<double>(size));
+        return had;
+    }
+    std::array<assets::image, rendering_engine::terrain_layer_count> layers;
+    for (uint32_t layer = 0; layer < rendering_engine::terrain_layer_count; ++layer)
+    {
+        if (!m_layer_paths[layer].empty())
+        {
+            std::optional<assets::image> image = cache.decode_image(core::os::utf8_path(m_layer_paths[layer]));
+            if (image.has_value())
+            {
+                layers[layer] = std::move(*image);
+            }
+        }
+    }
+    std::shared_ptr<const rendering_engine::terrain_composite_source> source =
+        rendering_engine::make_terrain_composite_source(m_splat, layers, m_layers.colors, m_layers.scale, size);
+    const assets::virtual_texture_layout shape = *layout;
+    m_composed_albedo = cache.virtual_textures().create(
+        shape,
+        [source, shape](const assets::virtual_page& page, std::span<std::byte> out)
+        { return rendering_engine::composite_terrain_page(*source, shape, page, out); },
+        "terrain layers");
+    return true;
+}
+
 const std::string& runtime::terrain_component::layer_albedo_path(uint32_t layer) const noexcept
 {
     return m_layer_paths[std::min(layer, rendering_engine::terrain_layer_count - 1u)];
@@ -680,16 +733,23 @@ void runtime::terrain_component::prepare(const engine_services& services)
         }
     }
 
+    if (refresh_composed_albedo(services))
+    {
+        m_virtual_albedo_dirty = true;
+    }
+
     if (m_virtual_albedo_dirty)
     {
         // Bound over the first two layers' slots, after the layers, which
         // the loop above rebinds whenever this changes.
         m_virtual_albedo_dirty = false;
-        const bool bound = m_virtual_albedo != nullptr && m_virtual_albedo->bind(*m_material,
-                                                                                 names::virtual_albedo_table,
-                                                                                 names::virtual_albedo_atlas,
-                                                                                 names::virtual_albedo_layout,
-                                                                                 names::virtual_albedo_pages);
+        const std::shared_ptr<rendering_engine::virtual_texture>& albedo =
+            m_virtual_albedo != nullptr ? m_virtual_albedo : m_composed_albedo;
+        const bool bound = albedo != nullptr && albedo->bind(*m_material,
+                                                             names::virtual_albedo_table,
+                                                             names::virtual_albedo_atlas,
+                                                             names::virtual_albedo_layout,
+                                                             names::virtual_albedo_pages);
         (void)m_material->set_keyword(names::virtual_albedo_keyword, bound);
     }
 
