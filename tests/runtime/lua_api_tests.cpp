@@ -1296,6 +1296,70 @@ return knock
     CHECK(number(*script, "standing") == doctest::Approx(1.6).epsilon(0.02));
 }
 
+TEST_CASE("lua: a script drives a car, steering it, and reads its speed, gear and wheels")
+{
+    engine_fixture fixture{{}, true};
+    runtime::lua_behavior* driver = fixture.attach("driver", "driver.lua", R"(
+local driver = { properties = { simulated = false, speed = 0, rpm = 0, gear = 0, wheels = 0, touching = 0,
+                                contact = false, steer = 0, ground = "", throttle = 0, steering = 0,
+                                bad_wheel = false, axles = 0, torque = 0 } }
+function driver:on_start()
+    local scene = self.node:scene()
+    local ground = scene:create_node("ground")
+    ground.position = vec3(0, 0, -0.5)
+    ground:add_component("collider", { fit_to_mesh = false, half_extents = vec3(100, 100, 0.5) })
+    local car = scene:create_node("car")
+    car.position = vec3(-40, 0, 0.9)
+    car:add_component("collider", { fit_to_mesh = false, half_extents = vec3(2, 0.9, 0.3) })
+    car:add_component("rigidbody", { mass = 1500 })
+    local vehicle = car:add_component("vehicle", { max_engine_torque = 600 })
+    vehicle:set_input(1, 0.5)
+end
+function driver:on_fixed_update(dt)
+    local vehicle = self.node:scene():find("car"):get_component("vehicle")
+    self.simulated = vehicle:is_simulated()
+    self.speed = vehicle:forward_speed()
+    self.rpm = vehicle:engine_rpm()
+    self.gear = vehicle:gear()
+    self.wheels = vehicle:wheel_count()
+    self.touching = vehicle:wheels_in_contact()
+    local wheel = vehicle:wheel(1)
+    self.contact = wheel.contact
+    self.steer = wheel.steer_angle
+    self.ground = wheel.contact_node and wheel.contact_node.name or ""
+    local input = vehicle:input()
+    self.throttle = input.throttle
+    self.steering = input.steering
+    self.bad_wheel = not pcall(function() return vehicle:wheel(5) end)
+    self.axles = vehicle.axle_count
+    self.torque = vehicle.max_engine_torque
+end
+return driver
+)");
+    REQUIRE(driver != nullptr);
+
+    fixture.frame();
+    fixture.fixed_steps(150);
+    fixture.frame();
+
+    CHECK_FALSE(driver->has_failed());
+    CHECK(flag(*driver, "simulated"));
+    CHECK(number(*driver, "speed") > 3.0f);
+    CHECK(number(*driver, "rpm") > 1000.0f);
+    CHECK(number(*driver, "gear") >= 1.0f);
+    CHECK(number(*driver, "wheels") == 4.0f);
+    CHECK(number(*driver, "touching") >= 3.0f);
+    CHECK(flag(*driver, "contact"));
+    // Steering right turns the front wheels by half their 30 degrees, to the right.
+    CHECK(number(*driver, "steer") == doctest::Approx(-15.0f).epsilon(0.01));
+    CHECK(text(*driver, "ground") == "ground");
+    CHECK(number(*driver, "throttle") == 1.0f);
+    CHECK(number(*driver, "steering") == 0.5f);
+    CHECK(flag(*driver, "bad_wheel"));
+    CHECK(number(*driver, "axles") == 2.0f);
+    CHECK(number(*driver, "torque") == 600.0f);
+}
+
 TEST_CASE("lua: scripts emit and hear custom events, and a script's subscriptions go with it")
 {
     engine_fixture fixture;

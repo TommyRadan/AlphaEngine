@@ -56,6 +56,7 @@
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/perception_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
+#include <runtime/components/vehicle_component.hpp>
 #endif
 
 namespace
@@ -359,6 +360,85 @@ namespace
         methods["animator"] = animator;
     }
 
+#if ALPHA_WITH_PHYSICS
+    // A vehicle: its driver's input and how it drives. Its settings are
+    // its fields.
+    void bind_vehicle_methods(sol::table& methods, sol::state& lua)
+    {
+        using runtime::vehicle_component;
+        sol::table vehicle = lua.create_table();
+        vehicle["set_input"] = [](const component_ref& self,
+                                  float throttle,
+                                  float steering,
+                                  sol::optional<float> brake,
+                                  sol::optional<float> handbrake) {
+            resolve_as<vehicle_component>(self).set_input(
+                throttle, steering, brake.value_or(0.0f), handbrake.value_or(0.0f));
+        };
+        vehicle["set_throttle"] = [](const component_ref& self, float throttle)
+        { resolve_as<vehicle_component>(self).set_throttle(throttle); };
+        vehicle["set_steering"] = [](const component_ref& self, float steering)
+        { resolve_as<vehicle_component>(self).set_steering(steering); };
+        vehicle["set_brake"] = [](const component_ref& self, float brake)
+        { resolve_as<vehicle_component>(self).set_brake(brake); };
+        vehicle["set_handbrake"] = [](const component_ref& self, float handbrake)
+        { resolve_as<vehicle_component>(self).set_handbrake(handbrake); };
+        vehicle["set_gear"] = [](const component_ref& self, int gear)
+        { resolve_as<vehicle_component>(self).set_gear(gear); };
+        vehicle["input"] = [](const component_ref& self, sol::this_state state)
+        {
+            const runtime::physics::vehicle_input& input = resolve_as<vehicle_component>(self).input();
+            sol::state_view view{state};
+            sol::table out = view.create_table();
+            out["throttle"] = input.throttle;
+            out["steering"] = input.steering;
+            out["brake"] = input.brake;
+            out["handbrake"] = input.handbrake;
+            out["gear"] = input.gear;
+            return out;
+        };
+        vehicle["is_simulated"] = [](const component_ref& self)
+        { return resolve_as<vehicle_component>(self).is_simulated(); };
+        vehicle["forward_speed"] = [](const component_ref& self)
+        { return resolve_as<vehicle_component>(self).forward_speed(); };
+        vehicle["engine_rpm"] = [](const component_ref& self)
+        { return resolve_as<vehicle_component>(self).engine_rpm(); };
+        vehicle["gear"] = [](const component_ref& self) { return resolve_as<vehicle_component>(self).gear(); };
+        vehicle["wheel_count"] = [](const component_ref& self)
+        { return resolve_as<vehicle_component>(self).wheel_count(); };
+        vehicle["wheels_in_contact"] = [](const component_ref& self)
+        { return resolve_as<vehicle_component>(self).wheels_in_contact(); };
+        // Wheel @p index, 1-based: 2i - 1 is axle i's left wheel, 2i its right one.
+        vehicle["wheel"] = [](const component_ref& self, std::size_t index, sol::this_state state)
+        {
+            const auto& found = resolve_as<vehicle_component>(self);
+            if (index < 1 || index > found.wheel_count())
+            {
+                raise("the vehicle has no wheel " + std::to_string(index) + " (it has " +
+                      std::to_string(found.wheel_count()) + ")");
+            }
+            const runtime::physics::vehicle_wheel_state wheel = found.wheel(index - 1);
+            sol::state_view view{state};
+            sol::table out = view.create_table();
+            out["contact"] = wheel.contact;
+            if (wheel.contact)
+            {
+                out["contact_point"] = wheel.contact_point;
+                if (runtime::node* ground = wheel.contact_node.get(); ground != nullptr)
+                {
+                    out["contact_node"] = runtime::scripting::make_node_ref(*ground);
+                }
+            }
+            out["suspension_length"] = wheel.suspension_length;
+            out["steer_angle"] = wheel.steer_angle;
+            out["rotation"] = wheel.rotation;
+            out["spin"] = wheel.spin;
+            return out;
+        };
+        methods["vehicle"] = vehicle;
+    }
+#endif
+
     // Methods the reflection data does not describe, by type name.
     void bind_methods(sol::state& lua)
     {
@@ -608,6 +688,7 @@ namespace
         joint["is_simulated"] = [](const component_ref& self)
         { return resolve_as<runtime::joint_component>(self).is_simulated(); };
         methods["joint"] = joint;
+        bind_vehicle_methods(methods, lua);
 #endif
 
 #if ALPHA_WITH_AUDIO
