@@ -319,6 +319,8 @@ so the components reach it through `scene::world()` rather than a global.
   the residency of virtual geometry's cluster pages (`cluster_page_residency.hpp`, device-free and unit-tested: the root pages always held, a page asked for loaded once the pages it depends on are held, most wanted first,
   and the least recently used page no held page depends on evicted for it within the budget;
   the per-group table the level-of-detail selection reads, and `cluster_residency_of`, which group of a cluster is held as the cut rule takes it (`passes/cluster_lod.hpp`: a cluster drawn in place of its finer group until that group is held, so the surface stays closed whatever is held)),
+  the streaming of those pages (`cluster_page_streamer.hpp`: each planned page read as a range of its cooked model's page section on the I/O thread, or taken from memory,
+  handed to the renderer's upload step, which answers where its geometry words start in the page pool, and each evicted page handed to its release step),
   and tools-build texture hot reload.
   Every file loader also takes a `core::guid`, looked up in the `assets::asset_database` the engine installs (`set_database`), so a reference by GUID survives a rename;
   the path loaders stay.
