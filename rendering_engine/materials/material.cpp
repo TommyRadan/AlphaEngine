@@ -435,9 +435,17 @@ namespace rendering_engine
         // pre-passed either: depth it never writes in the scene pass
         // would otherwise start occluding other surfaces. An alpha-tested
         // variant discards in its fragment stage, which the depth-only
-        // twin does not have, so it lays down its own depth instead.
+        // twin does not have, so it lays down its own depth instead. A
+        // variant that reads the scene colour draws after the opaque queue
+        // has been copied, and depth laid down ahead of that copy would hide
+        // what it refracts.
         return m_template->descriptor().depth_prepass && !m_params.transparent && m_key.depth_test &&
-               m_key.depth_write && !is_alpha_tested();
+               m_key.depth_write && !is_alpha_tested() && !reads_scene_color();
+    }
+
+    bool material::reads_scene_color() const
+    {
+        return (m_key.keywords & keyword_bit(material_keyword::use_transmission)) != 0;
     }
 
     bool material::is_alpha_tested() const

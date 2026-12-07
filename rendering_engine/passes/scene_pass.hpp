@@ -19,6 +19,7 @@
 #include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/instance_culling.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/scene_color_copy.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
 #include <rendering_engine/render_stats.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
@@ -37,8 +38,8 @@ namespace rendering_engine
      *        (@ref frame_context::scene_draws, one per mesh proxy) against
      *        the camera, collects the survivors' draw items, sorts them by
      *        @ref draw_item::sort_key (opaque by pipeline, material and
-     *        depth bucket; transparent back-to-front),
-     *        and dispatches them. Every draw reaches the pass as a mesh
+     *        depth bucket, then transmissive the same way; transparent
+     *        back-to-front), and dispatches them. Every draw reaches the pass as a mesh
      *        proxy's @ref draw_item; @ref record runs no event listener.
      *
      * The per-frame uploads, the sorted draw list and the pipeline every
@@ -79,11 +80,19 @@ namespace rendering_engine
      * draw without bounds is always collected. The tallies land in
      * @ref render_stats::submitted / @ref render_stats::culled. Each
      * survivor's item is then keyed by @ref make_sort_key from the item's
-     * material queue (opaque or transparent), the view-space depth to the
+     * material queue (opaque, transmissive or transparent), the view-space depth to the
      * draw's bounds centre, the item's pipeline and its material's rank,
      * so the final sort draws opaque geometry grouped by state — each
      * pipeline and material bound once, front-to-back within a group —
      * and transparent geometry back-to-front.
+     *
+     * The transmissive queue holds the surfaces that refract what lies
+     * behind them (@ref material::reads_scene_color). On a frame that
+     * draws one, the pass ends after the opaque queue, copies the scene
+     * colour into the view's @ref scene_color_copy, a mip chain the per-
+     * frame group binds, and draws the transmissive and transparent queues
+     * in a pass that loads the colour and depth. A view whose scene holds
+     * no such surface makes no copy and binds a black texel in its place.
      *
      * Owns the per-frame bind-group layout (the @ref view_globals block at
      * binding 0, the packed lights block at binding 2, the local-light
@@ -278,7 +287,16 @@ namespace rendering_engine
                                       const reflection_probe_data* reflection_probes,
                                       gpu::texture decal_atlas,
                                       const screen_space_reflection_data* reflections,
-                                      const baked_lighting_data* baked_lighting);
+                                      const baked_lighting_data* baked_lighting,
+                                      gpu::texture scene_color_copy);
+
+        // Makes @p state's copy of the opaque scene colour, at the view's
+        // size, while a surface of the frame's scene draws that the camera
+        // sees and reads it (@ref material::reads_scene_color), and
+        // releases it while none does; returns the copy for the per-frame
+        // group, or an invalid handle for the stand-in. Points
+        // @ref m_color_copy at it. Called by @ref prepare.
+        gpu::texture prepare_scene_color_copy(view_state& state, const frame_context& ctx);
 
         // Uploads this frame's view_globals (and its unjittered overlay
         // twin), lights and shadow blocks into the device's upload buffer,
@@ -297,12 +315,15 @@ namespace rendering_engine
         // least two and at most one per recording thread.
         uint32_t plan_chunks(size_t draw_count) const;
 
-        // Begins @p descriptor's pass on @p encoder, dispatches the
-        // @p phase's share of @ref m_items — serially, or in parallel
-        // through one secondary encoder per chunk (see the class comment)
-        // — and ends the pass.
-        void
-        record_phase(gpu::command_encoder& encoder, gpu::render_pass_descriptor descriptor, draw_phase phase) const;
+        // Begins @p descriptor's pass on @p encoder, dispatches the items of
+        // @ref m_items in [@p begin, @p end) for @p phase — serially, or in
+        // parallel through one secondary encoder per chunk (see the class
+        // comment) — and ends the pass.
+        void record_phase(gpu::command_encoder& encoder,
+                          gpu::render_pass_descriptor descriptor,
+                          draw_phase phase,
+                          size_t begin,
+                          size_t end) const;
 
         // Binds and draws @ref m_items in [@p first, @p last) for @p phase
         // into @p pass_encoder: the per-frame group once, the pipeline
@@ -323,6 +344,14 @@ namespace rendering_engine
             // Every batch, then the direct draws from @ref m_opaque_end on
             // (the second phase of two).
             rest,
+            // Every batch alone (the second phase of two, on a frame that
+            // copies the scene colour before the direct draws after the
+            // opaque queue).
+            second_batches,
+            // The direct draws from @ref m_opaque_end on alone: the
+            // transmissive and transparent queues, after the scene colour
+            // copy.
+            after_opaque,
         };
 
         // Builds this frame's cull plan from @ref m_items and uploads it,
@@ -386,6 +415,13 @@ namespace rendering_engine
         // screen-space reflection pass publishes its history, when the
         // per-frame block's reflection settings trace nothing.
         gpu::texture m_no_reflection_history{};
+
+        // The texel the per-frame group binds as the scene colour copy while
+        // no surface of the view reads it, and the clamped trilinear sampler
+        // the group binds for the reflection history, which the copy is read
+        // through as well.
+        gpu::texture m_no_scene_color_copy{};
+        gpu::sampler m_screen_sampler{};
 
         // The group of the view being drawn, picked by prepare().
         gpu::bind_group m_frame_bind_group{};
@@ -452,7 +488,8 @@ namespace rendering_engine
         // draws visible the frame before are drawn first, the depth they
         // leave is reduced into @ref m_pyramid, and the rest are tested
         // against it and drawn in a second pass that loads the first's
-        // colour and depth, followed by the transparent queue. With the
+        // colour and depth, followed by the transmissive and transparent
+        // queues. With the
         // pre-pass a single frustum-culling dispatch, recorded before the
         // pre-pass, serves both walks. Each view keeps its own culling,
         // with its history, and pyramid (in its view_state); these point
@@ -471,10 +508,22 @@ namespace rendering_engine
         std::vector<cull_candidate> m_candidates;
         std::size_t m_walk{0};
         // Whether this frame's draws go through the plan, and in two
-        // phases; the index of the first transparent item of the list.
+        // phases; the index of the first item of the list after the opaque
+        // queue.
         bool m_gpu_culled{false};
         bool m_two_phase{false};
         size_t m_opaque_end{0};
+
+        // The scene colour this frame draws into, the view's copy of it
+        // (its view_state's, null while the view holds none) and whether
+        // this frame copies it, after the opaque queue and before the
+        // transmissive one (@ref render_queue::transmissive), which reads
+        // the copy; decided by @ref prepare. Without the copy's kernels the
+        // transmissive queue reads the stand-in, which is warned about once.
+        gpu::texture m_scene_color{};
+        scene_color_copy* m_color_copy{nullptr};
+        bool m_copy_scene_color{false};
+        bool m_warned_no_color_copy{false};
         // The world bounds of each collected item (@ref m_collected), and
         // whether it has any, for the plan.
         std::vector<core::math::aabb> m_collected_bounds;

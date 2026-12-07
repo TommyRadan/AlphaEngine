@@ -99,9 +99,17 @@ namespace rendering_engine
         // (not @c transparent, so unblended), depth-tested and
         // depth-writing, and the template allows it
         // (@ref material_template_descriptor::depth_prepass), and not
-        // alpha-tested (@ref is_alpha_tested). Anything else keeps drawing
-        // with @ref pipeline in the scene pass alone.
+        // alpha-tested (@ref is_alpha_tested), and not reading the scene
+        // colour (@ref reads_scene_color). Anything else keeps drawing with
+        // @ref pipeline in the scene pass alone.
         bool draws_in_depth_prepass() const;
+
+        // Whether the bound variant reads the copy of the opaque scene
+        // colour (the @c USE_TRANSMISSION keyword): the scene pass then
+        // draws it in its transmissive queue, after the opaque queue and
+        // the copy (@ref render_queue::transmissive), unless it is
+        // transparent.
+        bool reads_scene_color() const;
 
         // Whether the bound variant is alpha-tested (the @c ALPHA_TEST
         // keyword): its fragment stage discards below the material's

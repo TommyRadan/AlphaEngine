@@ -36,6 +36,8 @@ target_sources(alpha_render PRIVATE
     ray_traced_shadow_pass.hpp
     resource_store.cpp
     resource_store.hpp
+    scene_color_copy.cpp
+    scene_color_copy.hpp
     scene_pass.cpp
     scene_pass.hpp
     screen_space_reflection_pass.cpp

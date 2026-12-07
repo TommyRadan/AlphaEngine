@@ -206,6 +206,15 @@ namespace rendering_engine
         // colouring the terminator and the shadows' edges. Set while the
         // profile's radius and colour are above 0.
         use_subsurface = 1u << 24,
+
+        // The surface lets light through (KHR_materials_transmission): its
+        // fragment stage reads the copy of the opaque scene colour
+        // (passes/scene_color_copy.hpp) behind it, so the scene pass draws
+        // the variant after its opaque queue, in the transmissive one
+        // (@ref render_queue::transmissive), and keeps it out of the depth
+        // pre-pass. Set while the standard material's transmission factor
+        // is above 0.
+        use_transmission = 1u << 25,
     };
 
     constexpr uint64_t keyword_bit(material_keyword keyword)
@@ -213,7 +222,7 @@ namespace rendering_engine
         return static_cast<uint64_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 25;
+    constexpr uint32_t material_keyword_count = 26;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -242,6 +251,7 @@ namespace rendering_engine
         material_keyword::use_anisotropy,
         material_keyword::use_anisotropy_map,
         material_keyword::use_subsurface,
+        material_keyword::use_transmission,
     };
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
@@ -299,6 +309,8 @@ namespace rendering_engine
             return "USE_ANISOTROPY_MAP";
         case material_keyword::use_subsurface:
             return "USE_SUBSURFACE";
+        case material_keyword::use_transmission:
+            return "USE_TRANSMISSION";
         }
         return "";
     }

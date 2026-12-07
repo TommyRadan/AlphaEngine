@@ -105,6 +105,26 @@ TEST_CASE("draw sort: every opaque draw sorts before every transparent one")
     CHECK(opaque_key < transparent_key);
 }
 
+TEST_CASE("draw sort: transmissive draws sort after the opaque ones and before the transparent ones")
+{
+    const uint64_t opaque_key = make_sort_key(render_queue::opaque, 1.0e30f, 0xFFFFFF, 0xFFFF);
+    const uint64_t transmissive_key = make_sort_key(render_queue::transmissive, 0.0f, 0, 0);
+    const uint64_t last_transmissive_key = make_sort_key(render_queue::transmissive, 1.0e30f, 0xFFFFFF, 0xFFFF);
+    const uint64_t transparent_key = make_sort_key(render_queue::transparent, 1.0e30f, 0, 0);
+    CHECK(opaque_key < transmissive_key);
+    CHECK(last_transmissive_key < transparent_key);
+    CHECK(rendering_engine::sort_key_queue(opaque_key) == render_queue::opaque);
+    CHECK(rendering_engine::sort_key_queue(transmissive_key) == render_queue::transmissive);
+    CHECK(rendering_engine::sort_key_queue(transparent_key) == render_queue::transparent);
+}
+
+TEST_CASE("draw sort: transmissive draws group by state like the opaque ones")
+{
+    const uint64_t far_first_pipeline = make_sort_key(render_queue::transmissive, 500.0f, 1, 0);
+    const uint64_t near_second_pipeline = make_sort_key(render_queue::transmissive, 1.0f, 2, 0);
+    CHECK(far_first_pipeline < near_second_pipeline);
+}
+
 TEST_CASE("draw sort: a material rank past the key's field saturates")
 {
     const uint64_t last = make_sort_key(render_queue::opaque, 1.0f, 3, rendering_engine::max_material_rank);
