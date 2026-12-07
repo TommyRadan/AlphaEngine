@@ -107,7 +107,7 @@
  *   parent's frame), @c active_in_hierarchy, @c destroy_pending (read
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
- *   @c camera(), @c decal(), @c rigidbody(), @c character_controller(), @c joint(),
+ *   @c camera(), @c decal(), @c terrain(), @c rigidbody(), @c character_controller(), @c joint(),
  *   @c audio_source() (@c nil when the node has none); @c script([path]) (the @c self of the node's first scripted
  * behaviour, or of the first running the script at @p path; @c nil when there is none), @c scripts() (every scripted
  * behaviour's @c self, in the order they were added),
@@ -357,7 +357,14 @@
  *   @c fade_distance_start, @c fade_distance_end, @c enabled, and
  *   @c albedo_map, @c normal_map and @c surface_map (the paths they were
  *   loaded from; assigning one loads it through the scene's asset cache,
- *   an error when it does not load, and @c "" clears it); a reflection
+ *   an error when it does not load, and @c "" clears it); a terrain
+ *   (@c node:terrain()): @c size, @c height_scale, @c lod_distance,
+ *   @c casts_shadow, @c heightmap and @c splat_map (the GUIDs or paths
+ *   they were read from; assigning one reads it, an error when it does not
+ *   read, and @c "" clears it), @c resolution, @c has_holes and
+ *   @c tile_count (read only), @c height_at(x, y) (the surface's height in
+ *   the world under the world point, @c nil off the terrain or in a hole)
+ *   and @c normal_at(x, y); a reflection
  *   probe (@c node:reflection_probe()): @c size, @c blend_distance,
  *   @c intensity, @c priority, @c baked_capture (the path of the
  *   @c .probe.ktx2 it takes in place of capturing; assigning one loads it,

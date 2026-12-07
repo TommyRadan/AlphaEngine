@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <runtime/components/terrain_component.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <utility>
+#include <vector>
+
+#include <assets/asset_database.hpp>
+#include <core/guid.hpp>
+#include <core/log.hpp>
+#include <core/math/mat4.hpp>
+#include <core/math/math.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
+#include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/material_library.hpp>
+#include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/materials/pipeline_variant.hpp>
+#include <rendering_engine/render_world.hpp>
+#include <rendering_engine/renderer.hpp>
+#include <rendering_engine/resources/asset_cache.hpp>
+#include <rendering_engine/resources/texture_asset.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+
+namespace
+{
+    namespace math = core::math;
+    namespace names = rendering_engine::terrain_material_names;
+
+    // Reads the file @p reference names, a GUID (looked up in @p services'
+    // asset database) or a VFS path, into @p bytes, with the path it read
+    // in @p path; false with @p error saying why when it cannot.
+    bool read_reference(const std::string& reference,
+                        const runtime::engine_services* services,
+                        std::vector<std::byte>& bytes,
+                        std::string& path,
+                        std::string& error)
+    {
+        path = reference;
+        if (const std::optional<core::guid> id = core::guid::parse(reference))
+        {
+            const assets::asset_database* database = services != nullptr ? services->asset_database : nullptr;
+            const std::optional<std::string> found = database != nullptr ? database->path_of(*id) : std::nullopt;
+            if (!found.has_value())
+            {
+                error = database == nullptr ? "no asset database to look the GUID up in"
+                                            : "the asset database has no asset of that GUID";
+                return false;
+            }
+            path = *found;
+        }
+        return core::default_vfs().read_file(core::os::utf8_path(path), bytes, &error);
+    }
+
+    bool any_hole(const assets::image& splat)
+    {
+        const assets::color* pixels = splat.get_pixels();
+        if (pixels == nullptr)
+        {
+            return false;
+        }
+        const std::size_t count = static_cast<std::size_t>(splat.get_width()) * splat.get_height();
+        return std::any_of(
+            pixels, pixels + count, [](const assets::color& texel) { return assets::is_terrain_hole(texel); });
+    }
+
+    core::math::vec3 transform_point(const core::math::mat4& m, const core::math::vec3& p)
+    {
+        const core::math::vec4 result = m * core::math::vec4{p.x, p.y, p.z, 1.0f};
+        return core::math::vec3{result.x, result.y, result.z};
+    }
+
+    // The point the tiles are picked from: the active camera's eye, or,
+    // with no camera, a point high above the terrain, which draws it
+    // coarsest.
+    core::math::vec3 viewer_of(const rendering_engine::render_world& world, const core::math::mat4& terrain_world)
+    {
+        if (const rendering_engine::camera_proxy* camera = world.camera(world.active_camera()))
+        {
+            const float* m = camera->world.data();
+            return core::math::vec3{m[12], m[13], m[14]};
+        }
+        return transform_point(terrain_world, core::math::vec3{0.0f, 0.0f, 1.0e6f});
+    }
+
+    const assets::heightmap& empty_heightmap()
+    {
+        static const assets::heightmap empty{};
+        return empty;
+    }
+} // namespace
+
+runtime::terrain_component::terrain_component() : m_heights{std::make_shared<assets::heightmap>()} {}
+
+runtime::terrain_component::~terrain_component() = default;
+
+runtime::terrain_component::terrain_component(terrain_component&&) noexcept = default;
+
+runtime::terrain_component& runtime::terrain_component::operator=(terrain_component&&) noexcept = default;
+
+runtime::terrain_component runtime::terrain_component::clone() const
+{
+    terrain_component copy;
+    copy.size = size;
+    copy.height_scale = height_scale;
+    copy.lod_distance = lod_distance;
+    copy.casts_shadow = casts_shadow;
+    copy.set_heightmap(heightmap(), m_heightmap_reference);
+    copy.set_splat_map(m_splat, m_splat_reference);
+    copy.m_layers = m_layers;
+    copy.m_layer_textures = m_layer_textures;
+    copy.m_layer_paths = m_layer_paths;
+    return copy;
+}
+
+const assets::heightmap& runtime::terrain_component::heightmap() const noexcept
+{
+    return m_heights != nullptr ? *m_heights : empty_heightmap();
+}
+
+void runtime::terrain_component::on_attach(node& owner)
+{
+    runtime::scene* scene = owner.scene();
+    m_world = scene != nullptr ? scene->world() : nullptr;
+    if (m_world == nullptr)
+    {
+        LOG_WRN("runtime::terrain_component::on_attach: node has no scene render_world; the terrain is not drawn");
+    }
+    m_active = owner.is_effective_active();
+}
+
+void runtime::terrain_component::on_destroy()
+{
+    if (m_world != nullptr)
+    {
+        m_renderer.release(*m_world);
+    }
+    m_world = nullptr;
+}
+
+void runtime::terrain_component::on_active_changed(node& owner, bool active)
+{
+    (void)owner;
+    m_active = active;
+    if (m_world != nullptr)
+    {
+        m_renderer.set_visible(*m_world, active);
+    }
+}
+
+bool runtime::terrain_component::set_heightmap(const std::string& reference, const engine_services* services)
+{
+    if (reference.empty())
+    {
+        set_heightmap(assets::heightmap{});
+        return true;
+    }
+    std::vector<std::byte> bytes;
+    std::string path;
+    std::string error;
+    if (!read_reference(reference, services, bytes, path, error))
+    {
+        LOG_WRN(
+            "runtime::terrain_component: the heightmap '%s' could not be read (%s)", reference.c_str(), error.c_str());
+        return false;
+    }
+    std::optional<assets::heightmap> heights = assets::decode_heightmap(bytes, path, error);
+    if (!heights.has_value())
+    {
+        LOG_WRN("runtime::terrain_component: the heightmap '%s' is not one (%s)", reference.c_str(), error.c_str());
+        return false;
+    }
+    set_heightmap(std::move(*heights), reference);
+    return true;
+}
+
+void runtime::terrain_component::set_heightmap(assets::heightmap heights, std::string reference)
+{
+    m_heights = std::make_shared<assets::heightmap>(std::move(heights));
+    m_heightmap_reference = m_heights->valid() ? std::move(reference) : std::string{};
+    m_heights_dirty = true;
+}
+
+bool runtime::terrain_component::set_splat_map(const std::string& reference, const engine_services* services)
+{
+    if (reference.empty())
+    {
+        set_splat_map(assets::image{});
+        return true;
+    }
+    std::vector<std::byte> bytes;
+    std::string path;
+    std::string error;
+    if (!read_reference(reference, services, bytes, path, error))
+    {
+        LOG_WRN(
+            "runtime::terrain_component: the splat map '%s' could not be read (%s)", reference.c_str(), error.c_str());
+        return false;
+    }
+    try
+    {
+        set_splat_map(assets::image{reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, reference);
+        return true;
+    }
+    catch (const std::exception& decode_error)
+    {
+        LOG_WRN("runtime::terrain_component: the splat map '%s' is not an image (%s)",
+                reference.c_str(),
+                decode_error.what());
+        return false;
+    }
+}
+
+void runtime::terrain_component::set_splat_map(assets::image splat, std::string reference)
+{
+    m_splat = std::move(splat);
+    m_splat_reference = m_splat.get_pixels() != nullptr ? std::move(reference) : std::string{};
+    m_has_holes = any_hole(m_splat);
+    m_splat_dirty = true;
+}
+
+bool runtime::terrain_component::set_layer_albedo(uint32_t layer,
+                                                  const std::string& path,
+                                                  rendering_engine::asset_cache* cache)
+{
+    if (layer >= rendering_engine::terrain_layer_count)
+    {
+        LOG_WRN("runtime::terrain_component: a terrain has %u layers, so it has no layer %u",
+                rendering_engine::terrain_layer_count,
+                layer);
+        return false;
+    }
+    if (path.empty())
+    {
+        m_layer_textures[layer] = nullptr;
+        m_layer_paths[layer].clear();
+        m_layer_textures_dirty = true;
+        return true;
+    }
+    if (cache == nullptr)
+    {
+        LOG_WRN(
+            "runtime::terrain_component: no asset cache to load the albedo '%s' of layer %u with", path.c_str(), layer);
+        return false;
+    }
+    try
+    {
+        m_layer_textures[layer] = cache->load_texture(core::os::utf8_path(path), assets::color_space::srgb);
+        m_layer_paths[layer] = path;
+        m_layer_textures_dirty = true;
+        return true;
+    }
+    catch (const std::exception& error)
+    {
+        LOG_WRN("runtime::terrain_component: the albedo '%s' of layer %u could not be loaded (%s)",
+                path.c_str(),
+                layer,
+                error.what());
+        return false;
+    }
+}
+
+const std::string& runtime::terrain_component::layer_albedo_path(uint32_t layer) const noexcept
+{
+    return m_layer_paths[std::min(layer, rendering_engine::terrain_layer_count - 1u)];
+}
+
+assets::terrain_heightfield runtime::terrain_component::heightfield() const noexcept
+{
+    return assets::terrain_heightfield{m_heights.get(), size, height_scale};
+}
+
+bool runtime::terrain_component::is_hole(float x, float y) const noexcept
+{
+    const uint32_t width = m_splat.get_width();
+    const uint32_t height = m_splat.get_height();
+    if (!m_has_holes || width == 0 || height == 0 || !(size > 0.0f))
+    {
+        return false;
+    }
+    const core::math::vec2 uv = heightfield().uv(x, y);
+    const auto column = static_cast<uint32_t>(std::clamp(uv.x * static_cast<float>(width), 0.0f, width - 1.0f));
+    const auto row = static_cast<uint32_t>(std::clamp(uv.y * static_cast<float>(height), 0.0f, height - 1.0f));
+    return assets::is_terrain_hole(m_splat.get_pixel(column, row));
+}
+
+std::optional<float> runtime::terrain_component::height_at(const node& owner, float x, float y) const
+{
+    const assets::terrain_heightfield field = heightfield();
+    if (!field.valid())
+    {
+        return std::nullopt;
+    }
+    const core::math::mat4 world = owner.world_matrix();
+    const core::math::vec3 local = transform_point(core::math::inverse(world), core::math::vec3{x, y, 0.0f});
+    if (!field.contains(local.x, local.y) || is_hole(local.x, local.y))
+    {
+        return std::nullopt;
+    }
+    return transform_point(world, core::math::vec3{local.x, local.y, field.height(local.x, local.y)}).z;
+}
+
+core::math::vec3 runtime::terrain_component::normal_at(const node& owner, float x, float y) const
+{
+    const core::math::mat4 world = owner.world_matrix();
+    const core::math::vec3 local = transform_point(core::math::inverse(world), core::math::vec3{x, y, 0.0f});
+    const core::math::vec3 normal = heightfield().normal(local.x, local.y);
+    const core::math::vec4 turned =
+        core::math::transpose(core::math::inverse(world)) * core::math::vec4{normal.x, normal.y, normal.z, 0.0f};
+    return math::normalize(core::math::vec3{turned.x, turned.y, turned.z});
+}
+
+void runtime::terrain_component::prepare(const engine_services& services)
+{
+    if (m_material == nullptr)
+    {
+        if (m_material_failed)
+        {
+            return;
+        }
+        rendering_engine::material_library& library = services.renderer->materials();
+        if (rendering_engine::terrain_material_template(library) == nullptr)
+        {
+            m_material_failed = true;
+            return;
+        }
+        m_material = library.create_material(names::template_name);
+        if (m_material == nullptr)
+        {
+            m_material_failed = true;
+            return;
+        }
+        m_renderer.set_material(m_material.get());
+        m_splat_dirty = true;
+        m_layer_textures_dirty = true;
+        m_applied_layers.reset();
+    }
+
+    if (m_splat_dirty)
+    {
+        m_splat_dirty = false;
+        m_splat_texture.reset();
+        const assets::color* pixels = m_splat.get_pixels();
+        if (pixels != nullptr)
+        {
+            rendering_engine::gpu::device& device = *services.gpu;
+            rendering_engine::gpu::texture_descriptor descriptor{};
+            descriptor.format = rendering_engine::gpu::texture_format::rgba8_unorm;
+            descriptor.width = m_splat.get_width();
+            descriptor.height = m_splat.get_height();
+            // One level, sampled with the edges clamped: a hole stays as
+            // sharp at a distance as near by, as the queries see it.
+            descriptor.address_u = rendering_engine::gpu::address_mode::clamp_edge;
+            descriptor.address_v = rendering_engine::gpu::address_mode::clamp_edge;
+            auto texture = std::make_shared<rendering_engine::texture_asset>(device);
+            texture->texture = device.create_texture(descriptor);
+            texture->width = descriptor.width;
+            texture->height = descriptor.height;
+            device.set_debug_name(texture->texture, "terrain splat map");
+            device.write_texture(
+                texture->texture, pixels, static_cast<std::size_t>(descriptor.width) * descriptor.height * 4u);
+            m_splat_texture = std::move(texture);
+            (void)m_material->set_texture(names::splat_map, m_splat_texture);
+        }
+        else
+        {
+            (void)m_material->clear_texture(names::splat_map);
+        }
+        (void)m_material->set_keyword(rendering_engine::keyword_define(rendering_engine::material_keyword::alpha_test),
+                                      m_has_holes);
+    }
+
+    if (m_layer_textures_dirty)
+    {
+        m_layer_textures_dirty = false;
+        for (uint32_t layer = 0; layer < rendering_engine::terrain_layer_count; ++layer)
+        {
+            if (m_layer_textures[layer] != nullptr)
+            {
+                (void)m_material->set_texture(names::layer_albedo[layer], m_layer_textures[layer]);
+            }
+            else
+            {
+                (void)m_material->clear_texture(names::layer_albedo[layer]);
+            }
+        }
+    }
+
+    if (!m_applied_layers.has_value() || *m_applied_layers != m_layers || m_applied_size != size)
+    {
+        for (uint32_t layer = 0; layer < rendering_engine::terrain_layer_count; ++layer)
+        {
+            (void)m_material->set_vector(names::layer_color[layer], m_layers.colors[layer]);
+        }
+        (void)m_material->set_vector(names::layer_scale, m_layers.scale);
+        (void)m_material->set_vector(names::layer_roughness, m_layers.roughness);
+        (void)m_material->set_vector(names::terrain, core::math::vec4{size, 0.0f, 0.0f, 0.0f});
+        m_applied_layers = m_layers;
+    }
+
+    if (m_heights_dirty || m_applied_size != size || m_applied_height_scale != height_scale)
+    {
+        m_heights_dirty = false;
+        m_applied_size = size;
+        m_applied_height_scale = height_scale;
+        m_renderer.set_heightfield(heightfield());
+    }
+}
+
+void runtime::terrain_component::extract(const node& owner)
+{
+    if (m_world == nullptr)
+    {
+        return;
+    }
+    const engine_services* services = services_of(owner);
+    if (services == nullptr || services->gpu == nullptr || services->renderer == nullptr)
+    {
+        return;
+    }
+    prepare(*services);
+    if (m_material == nullptr)
+    {
+        return;
+    }
+    const core::math::mat4 world = owner.world_matrix();
+    rendering_engine::terrain_draw_settings settings{};
+    settings.lod_distance = lod_distance;
+    settings.casts_shadow = casts_shadow;
+    m_renderer.update(*m_world, *services->gpu, world, viewer_of(*m_world, world), settings);
+}

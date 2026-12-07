@@ -267,6 +267,8 @@ function node:light() end
 function node:camera() end
 ---@return decal?
 function node:decal() end
+---@return terrain?
+function node:terrain() end
 ---@return reflection_probe?
 function node:reflection_probe() end
 ---@return irradiance_volume?
@@ -566,6 +568,29 @@ function animator:root_motion() end
 ---@field albedo_map string path; assigning loads it, "" clears it
 ---@field normal_map string path; assigning loads it, "" clears it
 ---@field surface_map string path (glTF ORM: G roughness, B metalness); assigning loads it
+
+--- A heightmap terrain centred on its node, rising along its +Z, drawn in tiles finer near the camera.
+---@class terrain
+---@field size number side in metres
+---@field height_scale number height of the heightmap's top above its bottom, in metres
+---@field lod_distance number how near, in tile sides, a tile comes to the camera before it splits
+---@field casts_shadow boolean
+---@field heightmap string GUID or path of the .heightmap.png / .r16 it reads; assigning reads it, "" clears it
+---@field splat_map string GUID or path of the .splatmap.png it blends its layers by; assigning reads it
+---@field resolution integer the heightmap's samples along each side (read only)
+---@field has_holes boolean whether the splat map has a texel whose four weights are all 0 (read only)
+---@field tile_count integer the tiles drawn last frame (read only)
+local terrain = {}
+--- The surface's height in the world under the world point (x, y).
+---@param x number
+---@param y number
+---@return number? height nil off the terrain or in a hole
+function terrain:height_at(x, y) end
+--- The surface's unit normal in the world under the world point (x, y).
+---@param x number
+---@param y number
+---@return vec3
+function terrain:normal_at(x, y) end
 
 --- A local reflection probe: the scene captured around its node, which the lit materials inside its box reflect.
 ---@class reflection_probe

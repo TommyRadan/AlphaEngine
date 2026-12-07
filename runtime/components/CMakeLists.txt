@@ -32,6 +32,8 @@ target_sources(alpha_world PRIVATE
     sequence_player_component.hpp
     save_component.hpp
     streaming_source_component.hpp
+    terrain_component.cpp
+    terrain_component.hpp
     ui_element_component.cpp
     ui_element_component.hpp
 )

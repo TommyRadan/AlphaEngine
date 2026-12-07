@@ -51,6 +51,7 @@
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
+#include <runtime/components/terrain_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -292,6 +293,32 @@ namespace
             {
                 raise("the decal of node '" + label(target) + "' could not load the map '" + path +
                       "' (the log has the reason)");
+            }
+        }
+    };
+
+    struct terrain_ref
+    {
+        node_ref owner;
+
+        runtime::terrain_component& resolve() const
+        {
+            return component_of<runtime::terrain_component>(owner, "terrain");
+        }
+
+        // Reads the heightmap (or, with @p splat, the splat map) @p reference
+        // names through the node's scene's services; an error when it does
+        // not read.
+        void set_map(bool splat, const std::string& reference) const
+        {
+            runtime::node& target = owner.resolve();
+            const runtime::engine_services* services = runtime::services_of(target);
+            const bool read =
+                splat ? resolve().set_splat_map(reference, services) : resolve().set_heightmap(reference, services);
+            if (!read)
+            {
+                raise("the terrain of node '" + label(target) + "' could not read the " +
+                      (splat ? "splat map '" : "heightmap '") + reference + "' (the log has the reason)");
             }
         }
     };
@@ -635,6 +662,48 @@ namespace
                 }
                 return {false, error};
             });
+    }
+
+    void bind_terrain(sol::table& types)
+    {
+        sol::usertype<terrain_ref> type = types.new_usertype<terrain_ref>("terrain", sol::no_constructor);
+        type["size"] = sol::property([](const terrain_ref& self) { return self.resolve().size; },
+                                     [](const terrain_ref& self, float value) { self.resolve().size = value; });
+        type["height_scale"] =
+            sol::property([](const terrain_ref& self) { return self.resolve().height_scale; },
+                          [](const terrain_ref& self, float value) { self.resolve().height_scale = value; });
+        type["lod_distance"] =
+            sol::property([](const terrain_ref& self) { return self.resolve().lod_distance; },
+                          [](const terrain_ref& self, float value) { self.resolve().lod_distance = value; });
+        type["casts_shadow"] =
+            sol::property([](const terrain_ref& self) { return self.resolve().casts_shadow; },
+                          [](const terrain_ref& self, bool value) { self.resolve().casts_shadow = value; });
+        // The maps, by the reference they were read from; assigning one
+        // reads it, and "" clears it.
+        type["heightmap"] = sol::property([](const terrain_ref& self) { return self.resolve().heightmap_reference(); },
+                                          [](const terrain_ref& self, const std::string& reference)
+                                          { self.set_map(false, reference); });
+        type["splat_map"] =
+            sol::property([](const terrain_ref& self) { return self.resolve().splat_map_reference(); },
+                          [](const terrain_ref& self, const std::string& reference) { self.set_map(true, reference); });
+        type["resolution"] =
+            sol::readonly_property([](const terrain_ref& self) { return self.resolve().heightmap().resolution; });
+        type["has_holes"] = sol::readonly_property([](const terrain_ref& self) { return self.resolve().has_holes(); });
+        type["tile_count"] =
+            sol::readonly_property([](const terrain_ref& self) { return self.resolve().tile_count(); });
+        // The surface's height in the world under the world point (x, y), or
+        // nil off the terrain or in a hole.
+        type["height_at"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const terrain_ref& self, float x, float y) -> sol::optional<float>
+            {
+                const std::optional<float> height = self.resolve().height_at(self.owner.resolve(), x, y);
+                return height.has_value() ? sol::optional<float>{*height} : sol::nullopt;
+            });
+        type["normal_at"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const terrain_ref& self, float x, float y)
+                                                { return self.resolve().normal_at(self.owner.resolve(), x, y); });
     }
 
     void bind_irradiance_volume(sol::table& types)
@@ -1189,6 +1258,9 @@ namespace
         type["decal"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::decal_component, decal_ref>(self); });
+        type["terrain"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::terrain_component, terrain_ref>(self); });
         type["reflection_probe"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self)
@@ -1594,6 +1666,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_light(types);
     bind_camera(types);
     bind_decal(types);
+    bind_terrain(types);
     bind_reflection_probe(types);
     bind_irradiance_volume(types);
 #if ALPHA_WITH_PHYSICS

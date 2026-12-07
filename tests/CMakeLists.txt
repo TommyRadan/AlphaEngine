@@ -159,6 +159,7 @@ target_sources(alpha_tests PRIVATE
     runtime/scene_tests.cpp
     runtime/scheduler_tests.cpp
     runtime/standard_material_description_tests.cpp
+    runtime/terrain_component_tests.cpp
     runtime/tool_tests.cpp
     runtime/transform_hierarchy_tests.cpp
     runtime/ui_instance_tests.cpp
