@@ -79,6 +79,12 @@ namespace runtime::animation
         const std::vector<skeleton_skin>& skins() const noexcept;
         std::size_t joint_count() const noexcept;
 
+        /** @brief Every joint's index, each parent ahead of its children. */
+        const std::vector<std::size_t>& evaluation_order() const noexcept
+        {
+            return m_order;
+        }
+
         /** @brief The first joint named @p name, or @ref no_joint. */
         std::size_t find_joint(std::string_view name) const noexcept;
 

@@ -141,6 +141,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/view_list_tests.cpp
     runtime/animation_graph_tests.cpp
     runtime/animator_graph_tests.cpp
+    runtime/animator_pose_tests.cpp
     runtime/behavior_tree_tests.cpp
     runtime/decal_component_tests.cpp
     runtime/localization_tests.cpp
