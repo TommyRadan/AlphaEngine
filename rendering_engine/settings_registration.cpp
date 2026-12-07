@@ -298,6 +298,8 @@ namespace rendering_engine
         graphics_section.add_flag("depth_prepass", &graphics_settings::depth_prepass)
             .with_env("ALPHAENGINE_DEPTH_PREPASS");
         graphics_section.add_flag("gpu_culling", &graphics_settings::gpu_culling).with_env("ALPHAENGINE_GPU_CULLING");
+        graphics_section.add_flag("cluster_culling", &graphics_settings::cluster_culling)
+            .with_env("ALPHAENGINE_CLUSTER_CULLING");
         graphics_section.add_flag("ground_grid", &graphics_settings::ground_grid)
             .with_env("ALPHAENGINE_GROUND_GRID")
             .with_cli("--ground-grid", core::settings_cli_style::presence)
@@ -408,8 +410,9 @@ namespace rendering_engine
             {
                 LOG_INF("Graphics settings resolved: backend=%s d3d12_adapter=%s d3d12_debug_layer=%s temporal_aa=%s "
                         "upscaler=%s upscaler_quality=%s render_scale=%.3f depth_prepass=%s "
-                        "gpu_culling=%s anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u "
-                        "local_light_budget=%u lod_error_pixels=%.2f split_submit=%s async_compute=%s "
+                        "gpu_culling=%s cluster_culling=%s anisotropy=%u frames_in_flight=%u "
+                        "parallel_draw_threshold=%u local_light_budget=%u lod_error_pixels=%.2f split_submit=%s "
+                        "async_compute=%s "
                         "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
                         "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u",
                         graphics_backend_name(s.backend),
@@ -421,6 +424,7 @@ namespace rendering_engine
                         static_cast<double>(s.render_scale),
                         core::on_off(s.depth_prepass),
                         core::on_off(s.gpu_culling),
+                        core::on_off(s.cluster_culling),
                         s.anisotropy,
                         s.frames_in_flight,
                         s.parallel_draw_threshold,

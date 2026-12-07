@@ -59,6 +59,14 @@ namespace rendering_engine
          */
         void free(range allocated);
 
+        /**
+         * @brief Extends the span to @p capacity bytes, the new bytes past
+         *        the old end free (merged with a free range that reached the
+         *        old end); every range handed out keeps its offset. A
+         *        capacity no larger than the current one changes nothing.
+         */
+        void grow(uint64_t capacity);
+
         /** @brief Bytes the allocator manages. */
         uint64_t capacity() const noexcept
         {

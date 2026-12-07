@@ -68,12 +68,18 @@ namespace rendering_engine
         uint32_t local_lights_culled{0};
         uint32_t local_lights_dropped{0};
 
-        // Draws the scene pass's GPU culling dropped (frustum and
-        // occlusion) from the opaque draws @ref submitted handed it, as
-        // read back from the newest frame whose results are on the CPU, a
-        // few frames behind (see @c gpu_culling::last_culled); 0 without
-        // GPU culling.
+        // Draws, and clusters of clustered draws, the scene pass's GPU
+        // culling dropped (frustum, backface cone and occlusion) from the
+        // opaque draws @ref submitted handed it, as read back from the
+        // newest frame whose results are on the CPU, a few frames behind
+        // (see @c gpu_culling::last_culled); 0 without GPU culling.
         uint32_t gpu_culled{0};
+
+        // Triangles the draws and clusters the scene pass's GPU culling kept
+        // drew, read back with @ref gpu_culled; 0 without GPU culling. The
+        // opaque draws the culling took are counted in @ref triangles whole,
+        // as handed to it.
+        uint64_t gpu_triangles{0};
 
         // Draw calls the scene pass issued this frame: one per direct
         // draw, and one per GPU-culled batch and phase, whatever number of

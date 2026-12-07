@@ -196,9 +196,10 @@ namespace rendering_engine::gpu::shader_bindings
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the
     // views a dispatch tests against, the members and batches of the
-    // pass's cull plan, each member's verdict, the indirect records and
-    // per-batch counts the compaction writes, the scene's per-draw
-    // visibility history, and the depth pyramid the occlusion test reads.
+    // pass's cull plan, each member's and each record slot's verdict, the
+    // indirect records and per-batch counts the compaction writes, the
+    // scene's per-draw visibility history, the depth pyramid the occlusion
+    // test reads and the mesh arena's clusters (resources/mesh_arena.hpp).
     constexpr uint32_t cull_views = 0;
     constexpr uint32_t cull_members = 1;
     constexpr uint32_t cull_batches = 2;
@@ -207,6 +208,7 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t cull_counts = 5;
     constexpr uint32_t cull_history = 6;
     constexpr uint32_t cull_depth_pyramid = 7;
+    constexpr uint32_t cull_clusters = 8;
 
     // Set 0 of the depth pyramid kernels (passes/depth_pyramid.hpp,
     // shaders/passes/depth_pyramid*.hlsl): the scene depth the first

@@ -810,6 +810,7 @@ namespace rendering_engine
         m_collected_bounds.clear();
         m_collected_bounded.clear();
         m_collected_geometry_bounds.clear();
+        m_collected_draws.clear();
         m_sort_entries.clear();
         m_material_ranks.clear();
         for (const mesh_draw& draw : ctx.scene_draws)
@@ -834,6 +835,7 @@ namespace rendering_engine
                 m_collected_bounds.push_back(has_bounds ? bounds : core::math::aabb{});
                 m_collected_bounded.push_back(has_bounds ? 1 : 0);
                 m_collected_geometry_bounds.push_back(draw.geometry_bounds);
+                m_collected_draws.push_back(&draw);
             }
 
             float view_depth = 0.0f;
@@ -912,6 +914,7 @@ namespace rendering_engine
             if (m_gpu_culled)
             {
                 m_stats->gpu_culled = m_culling->last_culled();
+                m_stats->gpu_triangles = m_culling->last_triangles();
                 // A GPU-culled batch is one indirect call per phase,
                 // however many of its draws the culling keeps.
                 uint32_t calls = 0;
@@ -1011,7 +1014,7 @@ namespace rendering_engine
         // pyramid of what they left, then the opaque draws it does not hide
         // and the transparent queue, over the first phase's colour and
         // depth.
-        m_culling->cull(encoder, cull_phase::first, 0, nullptr);
+        m_culling->cull(encoder, cull_phase::first, 0, m_pyramid);
         record_walk(encoder, descriptor, draw_phase::shading, walk_part::opaque, 0);
         m_pyramid->build(encoder, m_scene_depth, m_depth_width, m_depth_height);
         m_culling->cull(encoder, cull_phase::second, 1, m_pyramid);
@@ -1230,6 +1233,9 @@ namespace rendering_engine
         // is one batch.
         m_candidates.assign(m_items.size(), cull_candidate{});
         uint32_t history_slots = 0;
+        // Every clustered draw reads one cluster buffer, the mesh arena's;
+        // a draw whose clusters lie elsewhere is culled whole.
+        gpu::buffer cluster_buffer{};
         for (std::size_t i = 0; i < m_opaque_end; ++i)
         {
             const draw_item& item = m_items[i];
@@ -1255,6 +1261,20 @@ namespace rendering_engine
             candidate.base_vertex = item.vertex_offset;
             candidate.draw_index = item.draw_index;
             history_slots = std::max(history_slots, item.draw_index + 1);
+
+            const mesh_draw& draw = *m_collected_draws[collected];
+            if (draw.cluster_count > 0 && draw.cluster_buffer.valid() &&
+                (!cluster_buffer.valid() || draw.cluster_buffer == cluster_buffer))
+            {
+                cluster_buffer = draw.cluster_buffer;
+                candidate.first_cluster = draw.first_cluster;
+                candidate.cluster_count = draw.cluster_count;
+                candidate.world = draw.world;
+                // A cone holds only where the draw culls back faces and its
+                // placement keeps the geometry's angles.
+                const material_params& params = item.mat->params();
+                candidate.cone_cull = draw.uniform_scale && !params.double_sided && !params.wireframe;
+            }
         }
 
         m_plan.clear();
@@ -1267,7 +1287,27 @@ namespace rendering_engine
         // The culling tests against the view the pass rasterises with,
         // jitter included: its frustum is the one the draws are clipped to.
         m_culling->set_history_slots(history_slots);
-        m_culling->upload(m_plan, {&m_view_projection, 1});
+        // The camera's eye for the clusters' cone test: its position, or
+        // its forward direction under an orthographic projection.
+        const core::math::mat4& camera_world = ctx.active_camera->world;
+        cull_eye eye{};
+        if (ctx.active_camera->projection.m[11] != 0.0f)
+        {
+            eye.position = core::math::vec3{camera_world.m[12], camera_world.m[13], camera_world.m[14]};
+            eye.test = cull_cone_test::point;
+        }
+        else
+        {
+            const core::math::vec3 forward{-camera_world.m[8], -camera_world.m[9], -camera_world.m[10]};
+            const float length = core::math::length(forward);
+            if (length > 0.0f)
+            {
+                eye.position = forward / length;
+                eye.test = cull_cone_test::direction;
+            }
+        }
+        m_culling->set_cluster_buffer(cluster_buffer);
+        m_culling->upload(m_plan, {&m_view_projection, 1}, {&eye, 1});
         m_gpu_culled = true;
 
         // The second phase tests against the depth the first leaves, which

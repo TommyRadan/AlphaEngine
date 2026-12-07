@@ -92,6 +92,16 @@ namespace rendering_engine
         // kept on the CPU for the renderer's cluster culling; empty for
         // geometry without clusters.
         std::vector<assets::mesh_cluster> clusters;
+        // Where the clusters sit in the arena's cluster buffer
+        // (@ref mesh_arena::cluster_buffer), for the GPU culling; meaningful
+        // only while @ref has_gpu_clusters.
+        uint32_t first_cluster{0};
+
+        /** @brief Whether the clusters are on the GPU, in the arena's cluster buffer. */
+        bool has_gpu_clusters() const noexcept
+        {
+            return !clusters.empty() && arena != nullptr && allocation.clusters.size == clusters.size();
+        }
 
         // The geometry's lightmap UVs, one per vertex (copied from
         // @c assets::mesh_data::lightmap_uvs), kept on the CPU: the renderer

@@ -44,6 +44,23 @@ namespace rendering_engine
             record.lightmap_uv_base = lightmap->uv_base;
             record.lightmap_fill = lightmap->fill;
         }
+
+        // Whether @p world's three axes have lengths within a hundredth of
+        // one another.
+        bool scales_uniformly(const core::math::mat4& world)
+        {
+            const auto axis = [&world](int column)
+            {
+                return core::math::length(
+                    core::math::vec3{world.m[column * 4 + 0], world.m[column * 4 + 1], world.m[column * 4 + 2]});
+            };
+            const float x = axis(0);
+            const float y = axis(1);
+            const float z = axis(2);
+            const float largest = std::max({x, y, z});
+            const float smallest = std::min({x, y, z});
+            return smallest > 0.0f && largest - smallest <= largest * 0.01f;
+        }
     } // namespace
 
     void mesh_draw_builder::build(render_world& world,
@@ -219,6 +236,17 @@ namespace rendering_engine
                         resources.record_stale = false;
                     }
                 }
+            }
+            // A rigid placement of the full level culls cluster by cluster.
+            const bool full_level = geometry->lods.empty() || resources.lod == 0;
+            if (m_cluster_culling && drawable && !source.instanced && !skinned && geometry->morph_target_count == 0 &&
+                full_level && geometry->has_gpu_clusters())
+            {
+                draw.cluster_buffer = geometry->arena->cluster_buffer();
+                draw.first_cluster = geometry->first_cluster;
+                draw.cluster_count = static_cast<uint32_t>(geometry->clusters.size());
+                draw.world = proxy.world;
+                draw.uniform_scale = scales_uniformly(proxy.world);
             }
             item.draw_index = slot;
             draw.drawable = drawable;

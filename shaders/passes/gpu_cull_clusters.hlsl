@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+// Turns each member's verdict (gpu_cull.hlsl) into the verdicts of its
+// record slots, which follow the members' in the verdicts buffer (see
+// rendering_engine::gpu_culling): one workgroup per member, a slot per
+// cluster of a member with clusters, one slot for any other. A slot's
+// verdict is the member's index plus one when its record is drawn, else 0.
+//
+// A member without clusters keeps its slot when the member is kept. A
+// member with clusters tests each of them while the member passed: its box,
+// placed by the member's world matrix, against the view's frustum, its
+// backface cone against the view's eye (when the member's flags and the view
+// allow it), and its box against the depth pyramid when the dispatch tests
+// one. In a first phase that pyramid is the previous frame's, tested through
+// that frame's view-projection, so a cluster hidden then is left for the
+// second phase, which tests every cluster of every visible member against
+// the pyramid of this frame's first phase and draws those the first phase
+// did not: a cluster the first phase drew keeps its slot's verdict from
+// then, which tells the second phase not to draw it again.
+
+#include "include/gpu_cull.hlsli"
+
+#define WIDTH 64
+
+[[vk::binding(BINDING_CULL_MEMBERS, 0)]] StructuredBuffer<CullMember> members;
+[[vk::binding(BINDING_CULL_VERDICTS, 0)]] RWStructuredBuffer<uint> verdicts;
+[[vk::binding(BINDING_CULL_CLUSTERS, 0)]] StructuredBuffer<CullCluster> clusters;
+
+float3 cull_transform_point(CullMember member, float3 position)
+{
+    float4 p = float4(position, 1.0);
+    return float3(dot(member.worldRows[0], p), dot(member.worldRows[1], p), dot(member.worldRows[2], p));
+}
+
+float3 cull_transform_vector(CullMember member, float3 direction)
+{
+    return float3(dot(member.worldRows[0].xyz, direction),
+                  dot(member.worldRows[1].xyz, direction),
+                  dot(member.worldRows[2].xyz, direction));
+}
+
+// The world box around an object-space box (Arvo's method).
+void cull_world_box(CullMember member, float3 boxMin, float3 boxMax, out float3 worldMin, out float3 worldMax)
+{
+    float3 center = cull_transform_point(member, (boxMin + boxMax) * 0.5);
+    float3 halfExtent = (boxMax - boxMin) * 0.5;
+    float3 extent = float3(dot(abs(member.worldRows[0].xyz), halfExtent),
+                           dot(abs(member.worldRows[1].xyz), halfExtent),
+                           dot(abs(member.worldRows[2].xyz), halfExtent));
+    worldMin = center - extent;
+    worldMax = center + extent;
+}
+
+// Whether every triangle of the cluster faces away from the view.
+bool cull_backfacing(CullView view, CullMember member, CullCluster cluster)
+{
+    uint mode = (uint)view.eye.w;
+    float cutoff = cluster.coneApex.w;
+    if (mode == 0u || (member.clusterFlags & 1u) == 0u || cutoff >= 1.0)
+    {
+        return false;
+    }
+    float3 axis = cull_transform_vector(member, cluster.coneAxis.xyz);
+    float axisLength = length(axis);
+    if (axisLength <= 1.0e-8)
+    {
+        return false;
+    }
+    axis /= axisLength;
+    float3 toApex;
+    if (mode == 1u)
+    {
+        toApex = cull_transform_point(member, cluster.coneApex.xyz) - view.eye.xyz;
+        float distance = length(toApex);
+        if (distance <= 1.0e-6)
+        {
+            return false;
+        }
+        toApex /= distance;
+    }
+    else
+    {
+        toApex = view.eye.xyz;
+    }
+    return dot(toApex, axis) >= cutoff;
+}
+
+[numthreads(WIDTH, 1, 1)]
+void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
+{
+    // Members past the dispatch's x limit continue along y, counts.z to a
+    // row.
+    uint memberIndex = group_id.x + group_id.y * u_cull.counts.z;
+    if (memberIndex >= u_cull.counts.x)
+    {
+        return;
+    }
+    CullMember member = members[memberIndex];
+    uint verdict = verdicts[memberIndex];
+    uint firstSlot = u_cull.counts.x + asuint(member.boundsMax.w);
+    uint lane = local_id.x;
+    uint drawn = memberIndex + 1u;
+
+    if (member.clusterCount == 0u)
+    {
+        if (lane == 0u)
+        {
+            verdicts[firstSlot] = (verdict & CULL_KEEP) != 0u ? drawn : 0u;
+        }
+        return;
+    }
+
+    CullView view = u_cull.views[asuint(member.boundsMin.w)];
+    uint phase = view.flags.x;
+    bool testPyramid = view.flags.y != 0u;
+    float4x4 pyramidViewProjection = phase == 1u ? u_cull.previousViewProjection : view.viewProjection;
+    // A first phase tests the members drawn the frame before, a second the
+    // members visible now, single phases the members kept.
+    bool live = phase == 2u ? (verdict & CULL_VISIBLE) != 0u : (verdict & CULL_KEEP) != 0u;
+    bool drawnBefore = (verdict & CULL_DRAWN_BEFORE) != 0u;
+
+    for (uint local = lane; local < member.clusterCount; local += WIDTH)
+    {
+        uint slot = firstSlot + local;
+        bool keep = false;
+        if (live)
+        {
+            CullCluster cluster = clusters[member.firstCluster + local];
+            float3 worldMin;
+            float3 worldMax;
+            cull_world_box(member, cluster.boundsMin.xyz, cluster.boundsMax.xyz, worldMin, worldMax);
+            keep = cull_in_frustum(view, worldMin, worldMax) && !cull_backfacing(view, member, cluster);
+            if (keep && testPyramid)
+            {
+                keep = !cull_occluded(pyramidViewProjection, worldMin, worldMax);
+            }
+            if (keep && phase == 2u && drawnBefore)
+            {
+                // The first phase drew it already.
+                keep = verdicts[slot] == 0u;
+            }
+        }
+        verdicts[slot] = keep ? drawn : 0u;
+    }
+}

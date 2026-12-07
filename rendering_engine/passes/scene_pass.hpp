@@ -473,6 +473,9 @@ namespace rendering_engine
         // The object-space bounds of each collected item's geometry, which
         // the instance culling places by each instance's matrix.
         std::vector<core::math::aabb> m_collected_geometry_bounds;
+        // The draw each collected item came from, whose clusters the plan
+        // culls one by one.
+        std::vector<const mesh_draw*> m_collected_draws;
         // The scene depth this frame draws into, and its size, which the
         // pyramid is reduced from.
         gpu::texture m_scene_depth{};

@@ -72,6 +72,7 @@
     {"path": "passes/fullscreen.hlsl", "stage": "vertex", "defines": []},
     {"path": "passes/fxaa.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/gpu_cull.hlsl", "stage": "compute", "defines": []},
+    {"path": "passes/gpu_cull_clusters.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/gpu_cull_compact.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/gtao.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/gtao_temporal.hlsl", "stage": "compute", "defines": []},

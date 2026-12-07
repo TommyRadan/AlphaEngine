@@ -4,39 +4,51 @@
 // The GPU culling kernels' shared declarations (see
 // rendering_engine::gpu_culling, passes/gpu_culling.hpp): the views a
 // dispatch tests against, the members and batches of the pass's cull plan
-// (passes/cull_plan.hpp), each member's verdict and the indirect records the
-// compaction writes.
+// (passes/cull_plan.hpp), the mesh arena's clusters, each member's and each
+// record slot's verdict, the indirect records the compaction writes, and
+// the frustum and occlusion tests the kernels share.
+
 #ifndef AE_GPU_CULL_HLSLI
 #define AE_GPU_CULL_HLSLI
 
 #include "include/bindings.hlsli"
+#include "include/coordinates.hlsli"
 
 // Must match rendering_engine::max_cull_views.
 #define MAX_CULL_VIEWS 48
 
 // flags.x: the phase (0 a single phase, 1 the first of two, 2 the second);
-// flags.y: whether the second phase tests the depth pyramid.
+// flags.y: whether the dispatch tests the depth pyramid (in the first phase,
+// the previous frame's, through previousViewProjection). eye.w: how a
+// cluster's backface cone is tested, 0 not at all, 1 from the eye at
+// eye.xyz, 2 along the view direction eye.xyz (an orthographic view).
 struct CullView
 {
     float4x4 viewProjection;
     float4 planes[6];
     uint4 flags;
+    float4 eye;
 };
 
 // counts.x: the member count; counts.y: the batch count; counts.z: the
-// compaction's workgroups along x, a row of batches. pyramid.x: the
-// depth pyramid's level count (0 for none); pyramid.zw: its first level's
-// size, the scene depth's.
+// workgroups along x of a dispatch of one workgroup per batch or member, a
+// row of them; counts.w: the record slot count. pyramid.x: the depth
+// pyramid's level count (0 for none); pyramid.zw: its first level's size,
+// the scene depth's. previousViewProjection: the view-projection of the
+// frame the pyramid was built in, which a first phase tests it through.
 struct CullViews
 {
     CullView views[MAX_CULL_VIEWS];
     uint4 counts;
     uint4 pyramid;
+    float4x4 previousViewProjection;
 };
 
 [[vk::binding(BINDING_CULL_VIEWS, 0)]] ConstantBuffer<CullViews> u_cull;
 
-// boundsMin.w holds the member's view index, as the bits of a uint.
+// boundsMin.w holds the member's view index, boundsMax.w its first record
+// slot, as the bits of a uint. clusterFlags bit 0: the clusters may be culled
+// by their cones. worldRows: the first three rows of the world matrix.
 struct CullMember
 {
     float4 boundsMin;
@@ -45,6 +57,11 @@ struct CullMember
     uint firstIndex;
     int baseVertex;
     uint drawIndex;
+    uint firstCluster;
+    uint clusterCount;
+    uint clusterFlags;
+    uint padding;
+    float4 worldRows[3];
 };
 
 struct CullBatch
@@ -53,6 +70,19 @@ struct CullBatch
     uint memberCount;
     uint firstRecord;
     uint view;
+    uint recordCount;
+    uint3 padding;
+};
+
+// rendering_engine::gpu_cluster: the object-space box with the first index
+// (relative to the mesh's) in boundsMin.w and the index count in boundsMax.w,
+// as the bits of a uint, and the cone's apex with its cutoff in w and axis.
+struct CullCluster
+{
+    float4 boundsMin;
+    float4 boundsMax;
+    float4 coneApex;
+    float4 coneAxis;
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes, the stride the draws take.
@@ -64,5 +94,91 @@ struct IndirectRecord
     int vertexOffset;
     uint firstInstance;
 };
+
+// Bits of a member's verdict (the first counts.x words of the verdicts).
+#define CULL_KEEP 1u
+#define CULL_VISIBLE 2u
+#define CULL_DRAWN_BEFORE 4u
+
+[[vk::binding(BINDING_CULL_DEPTH_PYRAMID, 0)]] Texture2D depthPyramidTexture;
+[[vk::binding(BINDING_CULL_DEPTH_PYRAMID + BINDING_SAMPLER_OFFSET, 0)]] SamplerState depthPyramidSampler;
+
+// The CPU's test (core::math::frustum::intersects): a box is culled when it
+// lies wholly behind one of the six planes.
+bool cull_in_frustum(CullView view, float3 boxMin, float3 boxMax)
+{
+    for (int i = 0; i < 6; ++i)
+    {
+        float4 plane = view.planes[i];
+        float3 positive = float3(plane.x >= 0.0 ? boxMax.x : boxMin.x,
+                                 plane.y >= 0.0 ? boxMax.y : boxMin.y,
+                                 plane.z >= 0.0 ? boxMax.z : boxMin.z);
+        if (dot(plane.xyz, positive) + plane.w < 0.0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+float cull_pyramid_depth(int2 texel, int level)
+{
+    return depthPyramidTexture.Load(int3(texel, level)).r;
+}
+
+// Conservative: the box's eight corners are projected through
+// viewProjection, and the box is hidden only when its nearest depth lies
+// past the farthest depth the pyramid holds anywhere under its screen
+// rectangle, grown by a pixel. A box that reaches the camera plane or the
+// near plane is never hidden.
+bool cull_occluded(float4x4 viewProjection, float3 boxMin, float3 boxMax)
+{
+    uint levels = u_cull.pyramid.x;
+    if (levels == 0u)
+    {
+        return false;
+    }
+    float2 lowest = (float2)1.0e30;
+    float2 highest = (float2)-1.0e30;
+    float nearest = 1.0;
+    for (int corner = 0; corner < 8; ++corner)
+    {
+        float3 position = float3((corner & 1) != 0 ? boxMax.x : boxMin.x,
+                                 (corner & 2) != 0 ? boxMax.y : boxMin.y,
+                                 (corner & 4) != 0 ? boxMax.z : boxMin.z);
+        float4 clip = mul(viewProjection, float4(position, 1.0));
+        if (clip.w <= 1.0e-5)
+        {
+            return false;
+        }
+        float3 ndc = clip.xyz / clip.w;
+        // y-up NDC to a top-left texture origin (include/coordinates.hlsli).
+        float2 uv = ndc_to_uv(ndc.xy);
+        lowest = min(lowest, uv);
+        highest = max(highest, uv);
+        nearest = min(nearest, ndc.z);
+    }
+    if (nearest <= 0.0)
+    {
+        return false;
+    }
+
+    float2 size = float2(u_cull.pyramid.zw);
+    float2 first = clamp(lowest * size - 1.0, (float2)0.0, size - 1.0);
+    float2 last = clamp(highest * size + 1.0, (float2)0.0, size - 1.0);
+    float2 extent = last - first;
+    // The level at which the rectangle spans no more than two texels a
+    // side, so its four corner texels cover all of it.
+    int level = int(ceil(log2(max(max(extent.x, extent.y), 1.0))));
+    level = clamp(level, 0, int(levels) - 1);
+    int2 levelSize = max(int2(u_cull.pyramid.zw) >> level, (int2)1);
+    int2 a = min(int2(first) >> level, levelSize - 1);
+    int2 b = min(int2(last) >> level, levelSize - 1);
+    float farthest = max(max(cull_pyramid_depth(a, level), cull_pyramid_depth(int2(b.x, a.y), level)),
+                         max(cull_pyramid_depth(int2(a.x, b.y), level), cull_pyramid_depth(b, level)));
+    // A margin above the depth buffer's precision keeps a box that touches
+    // its occluder drawn.
+    return nearest > farthest + 1.0e-5;
+}
 
 #endif // AE_GPU_CULL_HLSLI
