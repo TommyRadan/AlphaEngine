@@ -4,6 +4,8 @@
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -130,4 +132,123 @@ TEST_CASE("model animation: a cooked model carries its animations' events")
     CHECK(events[1].data == "right");
     CHECK(events[2].name == "wave");
     CHECK(events[2].data.empty());
+}
+
+TEST_CASE("model animation: the humanoid rig's bones have names, and the hips and legs are what retargeting needs")
+{
+    for (std::size_t b = 0; b < assets::humanoid_bone_count; ++b)
+    {
+        const auto bone = static_cast<assets::humanoid_bone>(b);
+        CAPTURE(assets::humanoid_bone_name(bone));
+        CHECK_FALSE(assets::humanoid_bone_name(bone).empty());
+        CHECK(assets::find_humanoid_bone(assets::humanoid_bone_name(bone)) == bone);
+    }
+    CHECK_FALSE(assets::find_humanoid_bone("tail").has_value());
+    CHECK(assets::humanoid_bone_required(assets::humanoid_bone::hips));
+    CHECK(assets::humanoid_bone_required(assets::humanoid_bone::right_lower_leg));
+    CHECK_FALSE(assets::humanoid_bone_required(assets::humanoid_bone::head));
+
+    assets::humanoid_map map;
+    CHECK(map.empty());
+    CHECK(map.missing_required() == assets::humanoid_bone::hips);
+    for (const assets::humanoid_bone bone : {assets::humanoid_bone::hips,
+                                             assets::humanoid_bone::left_upper_leg,
+                                             assets::humanoid_bone::left_lower_leg,
+                                             assets::humanoid_bone::left_foot,
+                                             assets::humanoid_bone::right_upper_leg,
+                                             assets::humanoid_bone::right_lower_leg})
+    {
+        map[bone] = 1;
+    }
+    CHECK_FALSE(map.empty());
+    CHECK(map.missing_required() == assets::humanoid_bone::right_foot);
+    map[assets::humanoid_bone::right_foot] = 2;
+    CHECK_FALSE(map.missing_required().has_value());
+}
+
+TEST_CASE("model animation: a meta maps humanoid bones to its nodes, which a document resolves by name")
+{
+    std::string error;
+    const std::optional<assets::model_animation_settings> settings = read(R"({ "animation": { "humanoid": {
+        "left_foot": "ankle.L", "hips": "pelvis", "head": "skull" } } })",
+                                                                          error);
+    REQUIRE(settings.has_value());
+    REQUIRE(settings->humanoid.size() == 3);
+    CHECK(settings->humanoid[0].first == assets::humanoid_bone::hips);
+    CHECK(settings->humanoid[0].second == "pelvis");
+    CHECK(settings->humanoid[2].first == assets::humanoid_bone::left_foot);
+
+    assets::gltf_document document;
+    for (const char* name : {"armature", "pelvis", "ankle.L"})
+    {
+        assets::gltf_node node;
+        node.name = name;
+        document.nodes.push_back(node);
+    }
+    const std::vector<std::string> unmatched = assets::apply_humanoid_rig(document, *settings);
+    CHECK(unmatched == std::vector<std::string>{"skull"});
+    CHECK(document.humanoid[assets::humanoid_bone::hips] == 1);
+    CHECK(document.humanoid[assets::humanoid_bone::left_foot] == 2);
+    CHECK(document.humanoid[assets::humanoid_bone::head] == assets::humanoid_map::npos);
+
+    // A meta that maps no bone leaves the document's rig alone.
+    const std::optional<assets::model_animation_settings> none = read(R"({ "animation": { } })", error);
+    REQUIRE(none.has_value());
+    CHECK(assets::apply_humanoid_rig(document, *none).empty());
+    CHECK(document.humanoid[assets::humanoid_bone::hips] == 1);
+}
+
+TEST_CASE("model animation: a malformed humanoid map is refused and the error says why")
+{
+    const std::vector<std::string_view> malformed = {
+        R"({ "animation": { "humanoid": [] } })",
+        R"({ "animation": { "humanoid": { "tail": "tail" } } })",
+        R"({ "animation": { "humanoid": { "hips": 3 } } })",
+        R"({ "animation": { "humanoid": { "hips": "" } } })",
+        R"({ "animation": { "humanoid": { "hips": "pelvis", "spine": "pelvis" } } })",
+    };
+    for (const std::string_view text : malformed)
+    {
+        CAPTURE(text);
+        std::string error;
+        CHECK_FALSE(read(text, error).has_value());
+        CHECK_FALSE(error.empty());
+    }
+}
+
+TEST_CASE("model animation: a cooked model carries its humanoid rig, and an earlier version has none")
+{
+    assets::gltf_document source;
+    source.identity = "models/walker.glb";
+    for (const char* name : {"pelvis", "thigh.L", "shin.L"})
+    {
+        assets::gltf_node node;
+        node.name = name;
+        source.nodes.push_back(node);
+    }
+    source.root_nodes = {0};
+    source.humanoid[assets::humanoid_bone::hips] = 0;
+    source.humanoid[assets::humanoid_bone::left_lower_leg] = 2;
+
+    const std::vector<std::byte> bytes = assets::write_cooked_model(source, core::os::utf8_path("/content"));
+    const auto no_image = [](const std::string&) { return std::optional<assets::image>{}; };
+    const assets::gltf_document cooked = assets::read_cooked_model(as_text(bytes), "models/walker.glb", no_image);
+    CHECK(cooked.humanoid == source.humanoid);
+
+    // Version 9 ends where the rig would start, and reads as a model with none.
+    assets::gltf_document plain = source;
+    plain.humanoid = assets::humanoid_map{};
+    std::vector<std::byte> version_9 = assets::write_cooked_model(plain, core::os::utf8_path("/content"));
+    version_9.resize(version_9.size() - sizeof(uint32_t));
+    const uint32_t nine = 9;
+    std::memcpy(version_9.data() + 8, &nine, sizeof(nine));
+    const assets::gltf_document earlier = assets::read_cooked_model(as_text(version_9), "models/walker.glb", no_image);
+    CHECK(earlier.humanoid.empty());
+    CHECK(earlier.nodes.size() == 3);
+
+    // A rig naming a node the model does not have is refused.
+    assets::gltf_document broken = source;
+    broken.humanoid[assets::humanoid_bone::head] = 7;
+    const std::vector<std::byte> broken_bytes = assets::write_cooked_model(broken, core::os::utf8_path("/content"));
+    CHECK_THROWS(assets::read_cooked_model(as_text(broken_bytes), "models/walker.glb", no_image));
 }

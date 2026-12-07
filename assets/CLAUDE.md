@@ -92,7 +92,8 @@ It holds:
     and, for a model whose meta sets `lightmap`,
     given lightmap UVs first (`lightmap_uv.hpp`, through xatlas: the glTF's `TEXCOORD_1` when it has one inside [0, 1], else charts cut, flattened and packed into the unit square for a lightmap of about the meta's `lightmap_resolution`,
     the vertices on their seams split and the morph targets with them, the same every time, in `mesh_data::lightmap_uvs`, a stream beside the vertex records that the optimiser moves with them and every level of detail shares),
-    its animations given the events its meta lists (`model_animation.hpp`: `animation.events`, by animation name, which a tools build's loose import applies as well)
+    its animations given the events its meta lists (`model_animation.hpp`: `animation.events`, by animation name, which a tools build's loose import applies as well),
+    its humanoid rig the meta maps (`animation.humanoid`: each bone of the humanoid rig, `humanoid_rig.hpp`, named by the node it is, resolved to the document's nodes as `gltf_document::humanoid` by `apply_humanoid_rig`, a tools build's loose import as well, and carried by the cooked model, so the model's skeleton knows its hips, legs and feet for retargeting, `runtime/animation/retarget.hpp`)
     and compressed within an error bound (`animation_compression.hpp`, in the manner of ACL: each channel fitted to the fewest keys a linear blend reproduces
     and quantised to 16 bits per component of its range, or kept as floats when its range is too wide, held so that no joint, and no point 3 cm from one, moves more than `max_error`,
     0.1 mm by default, from where the source puts it, measured in the model's space at every source key and halfway between;

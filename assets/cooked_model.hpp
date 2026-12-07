@@ -54,11 +54,11 @@ namespace assets
      *        1 to 5 no texture samplers, so their textures read with the
      *        default @ref gltf_texture::sampler, versions 1 to 6 no
      *        clusters, @ref mesh_data::clusters, versions 1 to 7 no
-     *        animation events or compressed animations, and versions 1 to
-     *        8 no cluster hierarchy, @ref mesh_data::cluster_hierarchy, nor
-     *        the clusters' errors).
+     *        animation events or compressed animations, versions 1 to 8
+     *        no cluster hierarchy, @ref mesh_data::cluster_hierarchy, nor
+     *        the clusters' errors, and versions 1 to 9 no humanoid rig).
      */
-    inline constexpr uint32_t cooked_model_version = 9;
+    inline constexpr uint32_t cooked_model_version = 10;
 
     /**
      * @brief @p document in the cooked model format.

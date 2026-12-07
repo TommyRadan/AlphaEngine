@@ -20,6 +20,7 @@
 #include <vector>
 
 #include <assets/color.hpp>
+#include <assets/humanoid_rig.hpp>
 #include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
 #include <assets/texture_sampler.hpp>
@@ -424,6 +425,10 @@ namespace assets
         std::vector<gltf_image> images;
         std::vector<gltf_skin> skins;
         std::vector<gltf_animation> animations;
+
+        // The node each bone of the humanoid rig is, as the model's meta maps
+        // them (assets/model_animation.hpp); empty when it maps none.
+        humanoid_map humanoid;
     };
 
     /**

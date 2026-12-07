@@ -126,8 +126,8 @@ TEST_CASE("cooked model: a material's extensions are kept, and a material withou
 TEST_CASE("cooked model: an earlier version reads without extensions, and a file that mixes versions is refused")
 {
     // One plain material and nothing after it: the presence byte of its
-    // extensions is the material's last, 17 bytes from the end (the empty
-    // sections after the materials).
+    // extensions is the material's last, 21 bytes from the end (the empty
+    // sections after the materials, and the humanoid rig's empty count).
     assets::gltf_document source;
     source.identity = "models/materials.glb";
     assets::gltf_material plain;
@@ -136,7 +136,7 @@ TEST_CASE("cooked model: an earlier version reads without extensions, and a file
     source.materials = {plain};
     const std::vector<std::byte> current = assets::write_cooked_model(source, core::os::utf8_path("/content"));
     constexpr std::size_t version_at = 8;
-    const std::size_t presence_at = current.size() - 17;
+    const std::size_t presence_at = current.size() - 21;
     REQUIRE(current[presence_at] == std::byte{0});
     REQUIRE(current[presence_at - 1] == std::byte{1}); // double_sided, the byte before it
     const auto with_version = [](std::vector<std::byte> bytes, uint32_t version)
@@ -148,9 +148,12 @@ TEST_CASE("cooked model: an earlier version reads without extensions, and a file
     without_presence.erase(without_presence.begin() + static_cast<std::ptrdiff_t>(presence_at));
     const auto none = [](const std::string&) { return std::optional<assets::image>{}; };
 
-    // Version 4: the same material, no extensions.
+    // Version 4: the same material, no extensions, and no humanoid rig after
+    // the animations.
+    std::vector<std::byte> version_4 = without_presence;
+    version_4.resize(version_4.size() - sizeof(uint32_t));
     const assets::gltf_document read =
-        assets::read_cooked_model(as_text(with_version(without_presence, 4)), "models/materials.glb", none);
+        assets::read_cooked_model(as_text(with_version(version_4, 4)), "models/materials.glb", none);
     REQUIRE(read.materials.size() == 1);
     CHECK(read.materials[0].name == "plain");
     CHECK(read.materials[0].double_sided);
