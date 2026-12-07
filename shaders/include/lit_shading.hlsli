@@ -13,9 +13,9 @@
 // transformed cosines (include/area_lights.hlsli), image-based ambient
 // from the environment tables when one is attached, its diffuse light from the draw's lightmap
 // where it has one (include/baked_lighting.hlsli), occluded by the
-// surface's own occlusion or the screen's, emissive, a clear coat over
-// all of it where USE_CLEARCOAT is set, and distance fog unless NO_FOG is
-// set.
+// surface's own occlusion or the screen's, a sheen over the lit surface
+// where USE_SHEEN is set, emissive, a clear coat over all of it where
+// USE_CLEARCOAT is set, and distance fog unless NO_FOG is set.
 //
 // The includer declares the environment's maps before it includes this
 // file, under the names ibl_ambient samples: irradianceMap (a TextureCube,
@@ -70,6 +70,11 @@ struct lit_surface
     float clearcoat;
     float clearcoat_roughness;
     float3 clearcoat_normal;
+    // The colour of a sheen over it, linear, black for none
+    // (KHR_materials_sheen's sheenColorFactor), and its perceptual
+    // roughness, drawn only where USE_SHEEN is set, on the shading normal.
+    float3 sheen_color;
+    float sheen_roughness;
 };
 
 // Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019,
@@ -112,6 +117,15 @@ float2 shading_table_brdf(float nDotV, float roughness)
 {
     float x = clamp(nDotV * AE_SHADING_TABLE_SIZE, 0.5, AE_SHADING_TABLE_SIZE - 0.5);
     return brdfLut.SampleLevel(brdfLut_sampler, float2(x / AE_SHADING_TABLE_WIDTH, roughness), 0.0).rg;
+}
+
+// The sheen's directional albedo at (N.V, perceptual sheen roughness), the
+// third channel of the split-sum table's tile, read as shading_table_brdf
+// reads the first two.
+float shading_table_sheen(float nDotV, float roughness)
+{
+    float x = clamp(nDotV * AE_SHADING_TABLE_SIZE, 0.5, AE_SHADING_TABLE_SIZE - 0.5);
+    return brdfLut.SampleLevel(brdfLut_sampler, float2(x / AE_SHADING_TABLE_WIDTH, roughness), 0.0).b;
 }
 
 // The LTC cell for a surface of roughness at N.V: the cell coordinates
@@ -232,6 +246,14 @@ float3 shade_lit_surface(lit_surface surface,
     float coatNDotV = clamp(dot(Nc, V), 1e-4, 1.0);
     float3 coatLo = ((float3)(0.0));
 #endif
+#ifdef USE_SHEEN
+    // The sheen lies on the shading normal, its roughness clamped as the
+    // shading tables integrate its albedo.
+    float3 sheenColor = surface.sheen_color;
+    float sheenRoughness = clamp(surface.sheen_roughness, AE_SHEEN_MIN_ROUGHNESS, 1.0);
+    float sheenAlbedo = shading_table_sheen(clamp(dot(N, V), 1e-4, 1.0), sheenRoughness);
+    float3 sheenLo = ((float3)(0.0));
+#endif
 
     for (int i = 0; i < u_lights.counts.x; ++i)
     {
@@ -239,6 +261,9 @@ float3 shade_lit_surface(lit_surface surface,
         float3 radiance = u_lights.directional[i].color.rgb;
         float shadow = directional_shadow(input.worldPosition, i, N, L);
         Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#ifdef USE_SHEEN
+        sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
+#endif
 #ifdef USE_CLEARCOAT
         coatLo += shadow * clearcoat_brdf(Nc, V, L, radiance, coatRoughness);
 #endif
@@ -284,6 +309,9 @@ float3 shade_lit_surface(lit_surface surface,
             float3 radiance = light.color.rgb * atten;
             float shadow = point_shadow(input.worldPosition, i, N, L);
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#ifdef USE_SHEEN
+            sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
+#endif
 #ifdef USE_CLEARCOAT
             coatLo += shadow * clearcoat_brdf(Nc, V, L, radiance, coatRoughness);
 #endif
@@ -303,6 +331,11 @@ float3 shade_lit_surface(lit_surface surface,
                                        N,
                                        toLight / max(dist, 0.0001));
             Lo += light.color.rgb * window * shadow * (areaKD * albedo * area.diffuse + specular);
+#ifdef USE_SHEEN
+            // The sheen's lobe is broad: it takes the area light as a
+            // diffuse surface of its directional albedo would.
+            sheenLo += light.color.rgb * window * shadow * sheenColor * sheenAlbedo * area.diffuse;
+#endif
 #ifdef USE_CLEARCOAT
             AreaLightIntegrals coatArea = area_light_integrals(input.worldPosition,
                                                                Nc,
@@ -329,6 +362,9 @@ float3 shade_lit_surface(lit_surface surface,
             float3 radiance = light.color.rgb * atten;
             float shadow = spot_shadow(input.worldPosition, i, N, L);
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#ifdef USE_SHEEN
+            sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
+#endif
 #ifdef USE_CLEARCOAT
             coatLo += shadow * clearcoat_brdf(Nc, V, L, radiance, coatRoughness);
 #endif
@@ -339,10 +375,22 @@ float3 shade_lit_surface(lit_surface surface,
 #ifdef USE_CLEARCOAT
     float3 coatAmbient = ((float3)(0.0));
 #endif
+#ifdef USE_SHEEN
+    // The sheen takes the ambient as a diffuse surface of its directional
+    // albedo would, from the same irradiance as the surface's diffuse.
+    float3 sheenAmbient;
+#endif
     if (ibl_enabled)
     {
         ambient = ibl_ambient(
             input.worldPosition, N, V, albedo, metalness, roughness, F0, f90, BAKED_LIGHTING_COORD(input), ibl_intensity);
+#ifdef USE_SHEEN
+        sheenAmbient = scene_diffuse_irradiance(input.worldPosition,
+                                                N,
+                                                BAKED_LIGHTING_COORD(input),
+                                                irradianceMap.Sample(irradianceMap_sampler, N).rgb) *
+                       sheenColor * sheenAlbedo * ibl_intensity;
+#endif
 #ifdef USE_CLEARCOAT
         float2 coatEnvBrdf = shading_table_brdf(coatNDotV, coatRoughness);
         coatAmbient = ibl_reflection(input.worldPosition, reflect(-V, Nc), coatRoughness) *
@@ -354,9 +402,21 @@ float3 shade_lit_surface(lit_surface surface,
         // Flat ambient fallback when no environment is attached;
         // pure metals reflect nothing without one, so the ambient
         // diffuse fades out as metalness rises.
-        ambient = scene_diffuse_irradiance(input.worldPosition, N, BAKED_LIGHTING_COORD(input), u_lights.ambient.rgb) *
-                  albedo * (1.0 - metalness);
+        float3 flatIrradiance =
+            scene_diffuse_irradiance(input.worldPosition, N, BAKED_LIGHTING_COORD(input), u_lights.ambient.rgb);
+        ambient = flatIrradiance * albedo * (1.0 - metalness);
+#ifdef USE_SHEEN
+        sheenAmbient = flatIrradiance * sheenColor * sheenAlbedo;
+#endif
     }
+#ifdef USE_SHEEN
+    // What the sheen reflects at the view's angle no longer reaches the
+    // surface below, nor leaves it (the glTF albedo scaling, at the view's
+    // angle for every light).
+    float sheenScaling = 1.0 - max(sheenColor.r, max(sheenColor.g, sheenColor.b)) * sheenAlbedo;
+    Lo = Lo * sheenScaling + sheenLo;
+    ambient = ambient * sheenScaling + sheenAmbient;
+#endif
     // The surface's own occlusion and the screen's both stand for what
     // hides the environment from the surface, so the stronger one applies
     // rather than their product. Direct light is never occluded here.

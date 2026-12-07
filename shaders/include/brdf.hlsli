@@ -14,6 +14,7 @@
 #define AE_BRDF_HLSLI
 
 #include "include/constants.hlsli"
+#include "include/sheen.hlsli"
 
 float distribution_ggx(float3 N, float3 H, float roughness)
 {
@@ -104,6 +105,24 @@ float3 clearcoat_brdf(float3 N, float3 V, float3 L, float3 radiance, float rough
     float3 F = fresnel_schlick(max(dot(H, V), 0.0), ((float3)(AE_CLEARCOAT_F0)), 1.0);
     float3 specular = NDF * G * F / (4.0 * max(dot(N, V), 0.0) * nDotL + 0.0001);
     return specular * radiance * nDotL;
+}
+
+// Outgoing radiance from one light off a sheen of the given colour and
+// perceptual roughness (clamped to AE_SHEEN_MIN_ROUGHNESS by the caller)
+// over normal N: its lobe alone, without what it takes from the surface
+// below (shade_lit_surface, include/lit_shading.hlsli).
+float3 sheen_brdf(float3 N, float3 V, float3 L, float3 radiance, float3 color, float roughness)
+{
+    float nDotL = max(dot(N, L), 0.0);
+    if (nDotL <= 0.0)
+    {
+        return ((float3)(0.0));
+    }
+    float nDotV = max(dot(N, V), 1e-4);
+    float3 H = normalize(V + L);
+    float distribution = sheen_distribution_charlie(max(dot(N, H), 0.0), roughness);
+    float visibility = sheen_visibility_neubelt(nDotL, nDotV);
+    return color * distribution * visibility * radiance * nDotL;
 }
 
 #endif // AE_BRDF_HLSLI

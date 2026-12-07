@@ -23,7 +23,7 @@
 
 namespace
 {
-    // std140 layout for the per-material params UBO, six vec4 rows:
+    // std140 layout for the per-material params UBO, seven vec4 rows:
     //   0  baseColor   (rgb tint, a alpha)
     //   16 emissive    (rgb colour, a intensity)
     //   32 params      (x metalness, y roughness, z opacity, w occlusion strength)
@@ -31,9 +31,10 @@ namespace
     //                   w dielectric F0 from the ior)
     //   64 specular    (rgb specular colour, linear; a specular factor)
     //   80 clearcoat   (x clear coat factor, y clear coat roughness)
-    // 96 bytes total. Which maps are sampled is a compile-time keyword,
+    //   96 sheen       (rgb sheen colour, linear; a sheen roughness)
+    // 112 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
-    constexpr size_t material_ubo_size = 96;
+    constexpr size_t material_ubo_size = 112;
     constexpr size_t material_param_count = material_ubo_size / sizeof(float);
 
     // The record standard.hlsl reads when the template draws by index
@@ -49,7 +50,7 @@ namespace
         std::array<float, material_param_count> params{};
         std::array<uint32_t, 28> maps{};
     };
-    static_assert(sizeof(standard_record) == 208, "a standard record is six vec4s and seven uvec4s");
+    static_assert(sizeof(standard_record) == 224, "a standard record is seven vec4s and seven uvec4s");
     static_assert(2 * record_map_count <= std::tuple_size_v<decltype(standard_record::maps)>);
 
     // Attribute location of the tangent in the position+uv+normal+tangent
@@ -116,6 +117,14 @@ namespace
     float held_clearcoat_value(float value)
     {
         return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
+    }
+
+    // A sheen colour as set_sheen_color holds it: each component 0 to 1, 0
+    // for one that is not finite.
+    core::math::vec3 held_sheen_color(const core::math::vec3& color)
+    {
+        return core::math::vec3{
+            held_clearcoat_value(color.x), held_clearcoat_value(color.y), held_clearcoat_value(color.z)};
     }
 } // namespace
 
@@ -317,6 +326,8 @@ namespace rendering_engine
         m_specular_color = held_specular_color(values.specular_color);
         m_clearcoat_factor = held_clearcoat_value(values.clearcoat_factor);
         m_clearcoat_roughness = held_clearcoat_value(values.clearcoat_roughness);
+        m_sheen_color = held_sheen_color(values.sheen_color);
+        m_sheen_roughness = held_clearcoat_value(values.sheen_roughness);
         update_keywords();
         upload_params();
     }
@@ -477,6 +488,29 @@ namespace rendering_engine
     float standard_material::clearcoat_roughness() const noexcept
     {
         return m_clearcoat_roughness;
+    }
+
+    void standard_material::set_sheen_color(const core::math::vec3& color)
+    {
+        m_sheen_color = held_sheen_color(color);
+        update_keywords();
+        upload_params();
+    }
+
+    const core::math::vec3& standard_material::sheen_color() const noexcept
+    {
+        return m_sheen_color;
+    }
+
+    void standard_material::set_sheen_roughness(float roughness)
+    {
+        m_sheen_roughness = held_clearcoat_value(roughness);
+        upload_params();
+    }
+
+    float standard_material::sheen_roughness() const noexcept
+    {
+        return m_sheen_roughness;
     }
 
     void standard_material::set_clearcoat_map(const assets::image& image, assets::color_space space)
@@ -843,6 +877,10 @@ namespace rendering_engine
                 mask |= keyword_bit(material_keyword::use_clearcoat_normal_map);
             }
         }
+        if (m_sheen_color.x > 0.0f || m_sheen_color.y > 0.0f || m_sheen_color.z > 0.0f)
+        {
+            mask |= keyword_bit(material_keyword::use_sheen);
+        }
         set_keywords(mask);
     }
 
@@ -979,6 +1017,10 @@ namespace rendering_engine
         payload[19] = m_specular_factor;
         payload[20] = m_clearcoat_factor;
         payload[21] = m_clearcoat_roughness;
+        payload[24] = m_sheen_color.x;
+        payload[25] = m_sheen_color.y;
+        payload[26] = m_sheen_color.z;
+        payload[27] = m_sheen_roughness;
 
         if (m_uploaded != payload)
         {

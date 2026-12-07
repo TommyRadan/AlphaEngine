@@ -157,6 +157,12 @@ namespace rendering_engine
                 material->set_clearcoat_factor(description.clearcoat->factor);
                 material->set_clearcoat_roughness(description.clearcoat->roughness_factor);
             }
+            // KHR_materials_sheen: the sheen's colour and roughness.
+            if (description.sheen.has_value())
+            {
+                material->set_sheen_color(description.sheen->color_factor);
+                material->set_sheen_roughness(description.sheen->roughness_factor);
+            }
 
             // Each map binds the cache's texture, shared with the model's
             // textures and followed by a debug hot reload.
